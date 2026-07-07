@@ -62,7 +62,7 @@ const CATEGORY_ORDER = [
 const categoryRoute = (slug: string) => `/dashboard/c/${slug}`;
 
 // ── Width constants ───────────────────────────────────────────────────────────
-export const SIDEBAR_WIDTH = { expanded: "15rem", collapsed: "3rem" } as const;
+export const SIDEBAR_WIDTH = { expanded: "15rem", collapsed: "var(--sidebar-width)" } as const;
 
 // Fixed layout offsets (must match TitleBar + AppTopbar heights)
 const TOP_OFFSET = "5rem"; // TitleBar(2rem) + AppTopbar(3rem)
@@ -114,33 +114,36 @@ export const CategorySidebar = component$<Props>(
     return (
       <aside style={`
         position: fixed;
-        left: 3rem;
-        top: ${TOP_OFFSET};
-        height: calc(100vh - ${TOP_OFFSET});
-        width: ${w};
-        z-index: 20;
+        left: var(--sidebar-width);
+        top: 2rem;
         display: flex;
         flex-direction: column;
+        width: ${w};
+        min-width: ${w};
+        flex-shrink: 0;
+        height: calc(100vh - 2rem);
         background: var(--surface-2);
         border-right: 1px solid var(--border);
-        transition: width 0.2s ease;
         overflow: hidden;
+        z-index: 20;
+        transition: width 0.2s ease, min-width 0.2s ease;
       `}>
 
-        {/* ── Header row — title + toggle button ── */}
+        {/* ── Toggle button row ── */}
         <div style={`
           display: flex;
           align-items: center;
           justify-content: ${isCollapsed ? "center" : "space-between"};
-          height: 3rem;
+          height: var(--sidebar-width);
           flex-shrink: 0;
           border-bottom: 1px solid var(--border);
           padding: ${isCollapsed ? "0 0.5rem" : "0 1.5rem"};
+          box-sizing: border-box;
         `}>
           {!isCollapsed && (
-            <h2 style="margin:0;font-size:1.125rem;font-weight:600;color:var(--text-primary);white-space:nowrap;">
+            <h1 style="color:var(--text-primary);font-size:1.125rem;font-weight:600;margin:0;">
               Links + CMS
-            </h2>
+            </h1>
           )}
           <button
             type="button"

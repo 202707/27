@@ -10,13 +10,13 @@
 //
 // FLOW:
 //   open.value = true → modal renders
-//   User edits → Submit → onSave$(SeoFormData) → page calls saveSeoSettings()
+//   User edits → Submit → onSave$(SeoFormData) → page calls updatePageSettings()
 //   close → open.value = false
 
 import { component$, useSignal, useTask$, $, type Signal, type QRL } from "@builder.io/qwik";
 import { LuX, LuSave, LuLoader } from "@qwikest/icons/lucide";
 import type { SettingsRow } from "~/lib/types";
-import type { SeoFormData } from "~/lib/links-service";
+import type { SeoFormData } from "~/lib/ipc";
 
 export type { SeoFormData };
 

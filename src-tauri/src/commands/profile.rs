@@ -7,7 +7,6 @@ use std::sync::Arc;
 use crate::AppState;
 use crate::db::user::{
     ProfileRow, UpdateProfileData,
-    LinkRow, CreateLinkData, UpdateLinkData,
     ProductRow, CreateProductData, UpdateProductData,
     SettingsRow, UpsertSettingsData,
     AnalyticsSummary,
@@ -37,58 +36,6 @@ pub async fn update_profile(
     let db = state.require_user_db().await?;
     db.update_profile(&profile_id, &data).await.map_err(|e| e.to_string())?;
     db.get_profile(&profile_id).await.map_err(|e| e.to_string())
-}
-
-// ── Links ─────────────────────────────────────────────────────────────────────
-
-/// Get all links for the active profile, ordered by order_index.
-#[tauri::command]
-pub async fn get_links(
-    state: State<'_, Arc<AppState>>,
-) -> Result<Vec<LinkRow>, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
-    db.get_links(&profile_id).await.map_err(|e| e.to_string())
-}
-
-/// Create a new link under the active profile.
-#[tauri::command]
-pub async fn create_link(
-    mut data: CreateLinkData,
-    state: State<'_, Arc<AppState>>,
-) -> Result<LinkRow, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    data.profile_id = profile_id; // always use active profile
-    let db = state.require_user_db().await?;
-    db.create_link(&data).await.map_err(|e| e.to_string())
-}
-
-/// Update a link by ID. Only supplied fields change.
-#[tauri::command]
-pub async fn update_link(
-    link_id: String,
-    data: UpdateLinkData,
-    state: State<'_, Arc<AppState>>,
-) -> Result<LinkRow, String> {
-    state.require_license().await?;
-    state.require_profile().await?;
-    let db = state.require_user_db().await?;
-    db.update_link(&link_id, &data).await.map_err(|e| e.to_string())?;
-    db.get_link(&link_id).await.map_err(|e| e.to_string())
-}
-
-/// Delete a link by ID.
-#[tauri::command]
-pub async fn delete_link(
-    link_id: String,
-    state: State<'_, Arc<AppState>>,
-) -> Result<(), String> {
-    state.require_license().await?;
-    state.require_profile().await?;
-    let db = state.require_user_db().await?;
-    db.delete_link(&link_id).await.map_err(|e| e.to_string())
 }
 
 // ── Page Settings ─────────────────────────────────────────────────────────────

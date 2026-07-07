@@ -139,6 +139,7 @@ export interface LinkRow {
   id: string;
   profile_id: string;
   category_id: string;
+  category_slug: string | null;
   title: string;
   url: string;
   description: string | null;

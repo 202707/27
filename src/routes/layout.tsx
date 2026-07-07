@@ -11,7 +11,7 @@
 //   Mount → invoke 3 commands → set context signals → render shell + <Slot />
 
 import {
-  $, component$,
+  component$,
   Slot,
   useContextProvider,
   useSignal,
@@ -21,8 +21,6 @@ import { useNavigate, useLocation } from "@builder.io/qwik-city";
 import { AppContext, type AppContextState } from "~/lib/app-context";
 import { CategoryCtx, type CategoryContextState } from "~/lib/category-context";
 import { SeoSettingsModal } from "~/components/SeoSettingsModal";
-import { CategorySidebar, SIDEBAR_WIDTH } from "~/components/CategorySidebar";
-import { PageTypesModal } from "~/components/PageTypesModal";
 import {
   authStatus,
   getLicenseStatus,
@@ -33,14 +31,12 @@ import {
   switchProject,
   getActiveProfileId,
   getProvisionStatus,
-  getLinks,
-  getProfile,
 } from "~/lib/ipc";
 import AppSidebar from "~/components/app/AppSidebar";
 import AppTopbar from "~/components/app/AppTopbar";
 import TitleBar from "~/components/app/TitleBar";
 import type { LicenseStatus, Organization, Profile } from "~/lib/types";
-import type { SettingsRow, LinkRow } from "~/lib/types";
+import type { SettingsRow } from "~/lib/types";
 
 
 // Routes that don't use the app shell
@@ -96,7 +92,8 @@ export default component$(() => {
   const catSeoOpen     = useSignal(false);
   const catSeoSettings = useSignal<SettingsRow | null>(null);
   const catSeoSaving   = useSignal(false);
-  const catOnSeoSave   = useSignal<any>(null);
+  const catOnSeoSave   = useSignal<QRL<(data: any) => Promise<void>> | null>(null);
+  const catSidebarCollapsed = useSignal(false);
   useContextProvider(CategoryCtx, {
     categorySlug:  catSlug,
     profileSlug:   catProfSlug,
@@ -106,28 +103,8 @@ export default component$(() => {
     seoSettings:   catSeoSettings,
     seoSaving:     catSeoSaving,
     onSeoSave$:    catOnSeoSave,
+    sidebarCollapsed: catSidebarCollapsed,
   } satisfies CategoryContextState);
-
-  // ── CategorySidebar state (must live at root — outside scroll container) ──
-  const catCollapsed       = useSignal(false);
-  const catLinks           = useSignal<LinkRow[]>([]);
-  const catEnabledCats     = useSignal<string[]>(["links"]);
-  const catPageTypesOpen   = useSignal(false);
-  const catPageTypesSaving = useSignal(false);
-
-  // Load sidebar data when first landing on a /dashboard/c/* route
-  useVisibleTask$(async () => {
-    if (!window.location.pathname.startsWith("/dashboard/c/")) return;
-    try {
-      const [links, profile] = await Promise.all([getLinks(), getProfile()]);
-      catLinks.value = links;
-      try {
-        const parsed = JSON.parse(profile.enabled_categories || "[]") as string[];
-        catEnabledCats.value = [...new Set(["links", ...parsed])];
-      } catch { /* keep default */ }
-    } catch (e) { console.error("[layout] cat sidebar load failed:", e); }
-  });
-
 
   // Apply saved theme on mount + register fullscreen keyboard shortcut
   useVisibleTask$(() => {
@@ -317,13 +294,12 @@ export default component$(() => {
     }
   });
 
-  const path = loc.url.pathname;
+
+  const path     = loc.url.pathname;
   const isPublic = PUBLIC_ROUTES.some((r) => path.startsWith(r));
 
-  // Public routes (login / onboarding) — no shell
-  if (isPublic) {
-    return <Slot />;
-  }
+  // Public routes — no shell
+  if (isPublic) return <Slot />;
 
   // Loading boot state
   if (loading.value) {
@@ -339,74 +315,42 @@ export default component$(() => {
 
   const pageTitle = (() => {
     const p = loc.url.pathname;
-    if (p.startsWith("/apps")) return "Apps";
-    if (p.startsWith("/dashboard/profile")) return "Links";
-    if (p.startsWith("/dashboard/analytics")) return "Analytics";
-    if (p.startsWith("/dashboard/crm")) return "CRM";
-    if (p.startsWith("/dashboard/community")) return "Community";
-    if (p.startsWith("/dashboard/newsletter")) return "Newsletter";
-    if (p.startsWith("/dashboard/store")) return "Store";
-    if (p.startsWith("/dashboard/affiliate")) return "Affiliate";
-    if (p.startsWith("/dashboard/agents")) return "Agents";
-    if (p.startsWith("/dashboard/deploy")) return "Deploy";
-    if (p.startsWith("/dashboard/settings/profile")) return "Profile Settings";
-    if (p.startsWith("/dashboard/settings/status")) return "UserDB Status";
-    if (p.startsWith("/dashboard/settings")) return "Settings";
+    if (p.startsWith("/apps"))                       return "Apps";
+    if (p.startsWith("/dashboard/c/"))               return loc.params?.category
+      ? (loc.params.category.charAt(0).toUpperCase() + loc.params.category.slice(1))
+      : "Links";
+    if (p.startsWith("/dashboard/profile"))           return "Links";
+    if (p.startsWith("/dashboard/analytics"))         return "Analytics";
+    if (p.startsWith("/dashboard/crm"))               return "CRM";
+    if (p.startsWith("/dashboard/store"))             return "Store";
+    if (p.startsWith("/dashboard/affiliate"))         return "Affiliate";
+    if (p.startsWith("/dashboard/settings/profile"))  return "Profile Settings";
+    if (p.startsWith("/dashboard/settings/status"))   return "UserDB Status";
+    if (p.startsWith("/dashboard/settings"))          return "Settings";
     return "Dashboard";
   })();
 
-  // ── isCatRoute: does the current route need the CategorySidebar? ─────────
-  const isCatRoute  = loc.url.pathname.startsWith("/dashboard/c/");
-  const catSidebarW = isCatRoute
-    ? (catCollapsed.value ? SIDEBAR_WIDTH.collapsed : SIDEBAR_WIDTH.expanded)
+  const isCatPage = loc.url.pathname.startsWith("/dashboard/c/");
+  const catWidth = isCatPage 
+    ? (catSidebarCollapsed.value ? "var(--sidebar-width)" : "15rem")
     : "0px";
-  // Total margin-left for app-main = AppSidebar (3rem) + CategorySidebar (variable)
-  const appMainML = isCatRoute
-    ? `calc(3rem + ${catSidebarW})`
-    : "3rem";
 
   return (
     <div class="app-layout" style="padding-top: 2rem;">
       <TitleBar />
       <AppSidebar />
-
-      {/* CategorySidebar — fixed, sibling of AppSidebar, OUTSIDE app-content scroll container */}
-      {isCatRoute && (
-        <CategorySidebar
-          collapsed={catCollapsed}
-          allLinks={catLinks}
-          enabledCategories={catEnabledCats}
-          onToggle$={$(() => { catCollapsed.value = !catCollapsed.value; })}
-          onManageCms$={$(() => { catPageTypesOpen.value = true; })}
-        />
-      )}
-
-      {/* app-main shifts right to make room for CategorySidebar */}
-      <div class="app-main" style={`margin-left:${appMainML};transition:margin-left 0.2s ease;`}>
+      <div class="app-main" style={`padding-left: ${catWidth}; transition: padding-left 0.2s ease;`}>
         <AppTopbar title={pageTitle} />
         <main class="app-content">
           <Slot />
         </main>
       </div>
-
-      {/* Root-level modals — always outside any scroll container */}
       <SeoSettingsModal
         open={catSeoOpen}
         profileTitle={catProfTitle.value}
         initialValues={catSeoSettings}
         saving={catSeoSaving}
         onSave$={async (data) => { if (catOnSeoSave.value) await catOnSeoSave.value(data); }}
-      />
-      <PageTypesModal
-        open={catPageTypesOpen}
-        enabled={catEnabledCats}
-        saving={catPageTypesSaving}
-        onSave$={async (enabled) => {
-          catPageTypesSaving.value = true;
-          catEnabledCats.value = [...new Set(["links", ...enabled])];
-          catPageTypesOpen.value = false;
-          catPageTypesSaving.value = false;
-        }}
       />
     </div>
   );

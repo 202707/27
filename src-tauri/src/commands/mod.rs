@@ -3,6 +3,7 @@ pub mod auth;
 pub mod license;
 pub mod organization;
 pub mod profile;
+pub mod links;
 pub mod crm;
 pub mod subscribers;
 pub mod deploy;

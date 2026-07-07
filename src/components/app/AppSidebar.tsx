@@ -86,7 +86,7 @@ const PALETTE = {
 // ThinSidebar: apps, links(DB), store, sales(wallet), subscribers, analytics, affiliate
 const NAV_ITEMS = [
   { id: "apps", icon: "apps", href: "/apps", label: "Apps" },
-  { id: "links", icon: "db", href: "/dashboard/profile", label: "Links" },
+  { id: "links", icon: "db", href: "/dashboard/c/links", label: "Links" },
   { id: "store", icon: "store", href: "/dashboard/store", label: "Store" },
   { id: "sales", icon: "wallet", href: "/dashboard/crm", label: "Sales / CRM" },
   { id: "subscribers", icon: "mail", href: "/dashboard/newsletter", label: "Subscribers" },
@@ -248,10 +248,10 @@ export default component$(() => {
   const profileInitials = activeProfile?.title?.slice(0, 2).toUpperCase() ?? userInitials.value;
 
   return (
-    <aside style={`position:fixed;left:0;top:2rem;height:calc(100% - 2rem);width:3rem;max-width:3rem;display:flex;flex-direction:column;align-items:center;background-color:${p.surface};border-right:1px solid ${p.border};border-top:0px solid ${p.border};z-index:30;`}>
+    <aside style={`position:fixed;left:0;top:2rem;height:calc(100% - 2rem);width:var(--sidebar-width);max-width:var(--sidebar-width);display:flex;flex-direction:column;align-items:center;background-color:${p.surface};border-right:1px solid ${p.border};border-top:0px solid ${p.border};z-index:30;box-sizing:border-box;`}>
 
       {/* ── Logo header ────────────────────────────────────────────────── */}
-      <div style={`width:100%;height:3rem;flex-shrink:0;display:flex;align-items:center;justify-content:center;border-bottom:1px solid ${p.border};`}>
+      <div style={`width:100%;height:var(--sidebar-width);flex-shrink:0;display:flex;align-items:center;justify-content:center;border-bottom:1px solid ${p.border};box-sizing:border-box;`}>
         <Link href="/dashboard" style={`display:flex;align-items:center;justify-content:center;color:${p.iconActive};`}>
           {/* Outlined BK logo — same as ThinSidebar header */}
           <svg width="28" height="28" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg" style="width:1.125rem;height:1.125rem;">

@@ -142,3 +142,4 @@ export const updatePageSettings = (data: import("./types").UpsertSettingsData) =
 
 // ── Window management ─────────────────────────────────────────────────────────
 export const toggleFullscreen = () => invoke<void>("toggle_fullscreen");
+export const reorderLinks = (updates: {id: string, order_index: number}[]) => invoke('reorder_links', { updates });

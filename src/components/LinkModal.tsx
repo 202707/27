@@ -61,11 +61,12 @@ const CATEGORIES = [
   { value: "menu", label: "Menu" },
 ];
 
-interface LinkModalProps {
+export interface LinkModalProps {
   open: Signal<boolean>;
   editingLink: Signal<LinkRow | null>;
   profileId: Signal<string | null>;
-  onSaved$: QRL<(link: LinkRow) => void>;
+  activeCategory?: string;
+  onSaved$: PropFunction<(link: LinkRow) => void>;
 }
 
 interface FormState {
@@ -150,7 +151,7 @@ function SectionTitle({ children }: { children: string }) {
 
 // ── Main component ───────────────────────────────────────────────────────────
 
-export const LinkModal = component$<LinkModalProps>(({ open, editingLink, profileId, onSaved$ }) => {
+export const LinkModal = component$<LinkModalProps>(({ open, editingLink, profileId, activeCategory, onSaved$ }) => {
   const form = useStore<FormState>({ ...EMPTY_FORM });
   const saving = useSignal(false);
   const error = useSignal<string | null>(null);
@@ -174,7 +175,7 @@ export const LinkModal = component$<LinkModalProps>(({ open, editingLink, profil
       form.title = link.title ?? "";
       form.url = link.url ?? "";
       form.description = link.description ?? "";
-      form.category_id = link.category_id ?? "links";
+      form.category_id = link.category_id || activeCategory || "links";
       form.image_url = link.image_url ?? "";
       form.logo_url = link.logo_url ?? "";
       form.video_url = "";
@@ -190,6 +191,7 @@ export const LinkModal = component$<LinkModalProps>(({ open, editingLink, profil
     } else {
       isEditMode.value = false;
       Object.assign(form, EMPTY_FORM);
+      form.category_id = activeCategory && activeCategory !== "all" ? activeCategory : "links";
     }
     error.value = null;
   });

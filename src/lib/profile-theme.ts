@@ -1,5 +1,19 @@
 import { lightTheme } from "./design-system";
-import { isValidUrl, normalizeUrl } from "./metadata";
+const isValidUrl = (url: string) => {
+  try {
+    new URL(url);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const normalizeUrl = (url: string) => {
+  if (!url.startsWith("http://") && !url.startsWith("https://")) {
+    return `https://${url}`;
+  }
+  return url;
+};
 
 export interface ProfileThemeSettings {
   backgroundColor: string;

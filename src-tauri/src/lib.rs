@@ -277,10 +277,11 @@ pub fn run() {
             commands::profile::get_profile,
             commands::profile::update_profile,
             // Phase 2 — Links
-            commands::profile::get_links,
-            commands::profile::create_link,
-            commands::profile::update_link,
-            commands::profile::delete_link,
+            commands::links::get_links,
+            commands::links::create_link,
+            commands::links::update_link,
+            commands::links::delete_link,
+            commands::links::reorder_links,
             // Phase 2 — Page Settings
             commands::profile::get_page_settings,
             commands::profile::update_page_settings,

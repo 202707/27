@@ -12,15 +12,105 @@ pub async fn provision_user_database(db: &UserDb) -> Result<()> {
     log::info!("Provisioning UserDB schema...");
     let conn = db.conn()?;
 
+    let core_schema = SCHEMA_SQL.to_vec();
+    let all_schema_sql = [
+        core_schema.as_slice(),
+        crate::db::schema::ads::SCHEMA_SQL,
+        crate::db::schema::affiliate::SCHEMA_SQL,
+        crate::db::schema::agents::SCHEMA_SQL,
+        crate::db::schema::community::SCHEMA_SQL,
+        crate::db::schema::content::SCHEMA_SQL,
+        crate::db::schema::crm::SCHEMA_SQL,
+        crate::db::schema::email::SCHEMA_SQL,
+        crate::db::schema::feedback::SCHEMA_SQL,
+        crate::db::schema::forms::SCHEMA_SQL,
+        crate::db::schema::gsc::SCHEMA_SQL,
+        crate::db::schema::jobs::SCHEMA_SQL,
+        crate::db::schema::review::SCHEMA_SQL,
+        crate::db::schema::social::SCHEMA_SQL,
+        crate::db::schema::chat_agent::SCHEMA_SQL,
+        crate::db::schema::voice_calls::SCHEMA_SQL,
+        crate::db::schema::community_triggers::SCHEMA_SQL,
+        crate::db::schema::product_triggers::SCHEMA_SQL,
+    ].concat();
+
     // Execute each statement individually (libsql HTTP mode doesn't support multi-statement)
-    for (i, sql) in SCHEMA_SQL.iter().enumerate() {
-        if let Err(e) = conn.execute(sql, libsql::params![]).await {
+    for (i, sql) in all_schema_sql.iter().enumerate() {
+        if let Err(e) = conn.execute(*sql, libsql::params![]).await {
             log::warn!("Schema statement {} failed (may be safe to ignore): {}", i, e);
             // Don't abort — idempotent migration; some may fail if already applied
         }
     }
 
-    log::info!("UserDB provisioning complete ({} statements)", SCHEMA_SQL.len());
+    log::info!("UserDB core provisioning complete ({} statements)", all_schema_sql.len());
+    
+    // ── Migrations runner ────────────────────────────────────────────────────────
+    
+    let core_migrations = vec![
+        crate::db::schema::Migration { id: "settings_language_p220", table: "settings", sql: "ALTER TABLE settings ADD COLUMN language TEXT" }
+    ];
+    let all_migrations = [
+        core_migrations.as_slice(),
+        crate::db::schema::ads::MIGRATIONS_SQL,
+        crate::db::schema::affiliate::MIGRATIONS_SQL,
+        crate::db::schema::agents::MIGRATIONS_SQL,
+        crate::db::schema::community::MIGRATIONS_SQL,
+        crate::db::schema::content::MIGRATIONS_SQL,
+        crate::db::schema::crm::MIGRATIONS_SQL,
+        crate::db::schema::email::MIGRATIONS_SQL,
+        crate::db::schema::feedback::MIGRATIONS_SQL,
+        crate::db::schema::forms::MIGRATIONS_SQL,
+        crate::db::schema::gsc::MIGRATIONS_SQL,
+        crate::db::schema::jobs::MIGRATIONS_SQL,
+        crate::db::schema::review::MIGRATIONS_SQL,
+        crate::db::schema::social::MIGRATIONS_SQL,
+        crate::db::schema::chat_agent::MIGRATIONS_SQL,
+        crate::db::schema::voice_calls::MIGRATIONS_SQL,
+        crate::db::schema::community_triggers::MIGRATIONS_SQL,
+        crate::db::schema::product_triggers::MIGRATIONS_SQL,
+    ].concat();
+
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS _schema_migrations (
+            id         TEXT PRIMARY KEY,
+            applied_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+        )", 
+        libsql::params![],
+    ).await?;
+
+    let mut applied_ids = std::collections::HashSet::new();
+    if let Ok(mut rows) = conn.query("SELECT id FROM _schema_migrations", libsql::params![]).await {
+        while let Ok(Some(row)) = rows.next().await {
+            if let Ok(id) = row.get::<String>(0) {
+                applied_ids.insert(id);
+            }
+        }
+    }
+
+    let mut pending = Vec::new();
+    for m in &all_migrations {
+        if !applied_ids.contains(m.id) {
+            pending.push(*m);
+        }
+    }
+
+    if !pending.is_empty() {
+        let is_bootstrap = applied_ids.is_empty() || pending.len() > 20;
+        
+        for m in pending {
+            if !is_bootstrap {
+                if let Err(e) = conn.execute(m.sql, libsql::params![]).await {
+                    log::warn!("Migration {} failed: {}", m.id, e);
+                    continue; // Skip marking as applied if the SQL failed
+                }
+            }
+            let _ = conn.execute(
+                "INSERT OR IGNORE INTO _schema_migrations (id) VALUES (?)", 
+                libsql::params![m.id],
+            ).await;
+        }
+    }
+
     Ok(())
 }
 
@@ -30,15 +120,15 @@ pub async fn provision_user_database(db: &UserDb) -> Result<()> {
 const SCHEMA_SQL: &[&str] = &[
 
     // _schema_migrations
-    "CREATE TABLE IF NOT EXISTS _schema_migrations (
+    r#"CREATE TABLE IF NOT EXISTS _schema_migrations (
         id          TEXT PRIMARY KEY,
         applied_at  INTEGER NOT NULL DEFAULT (strftime('%s','now')),
         duration_ms INTEGER,
         error       TEXT
-    )",
+    )"#, 
 
     // users
-    "CREATE TABLE IF NOT EXISTS users (
+    r#"CREATE TABLE IF NOT EXISTS users (
         id TEXT PRIMARY KEY,
         workos_id TEXT UNIQUE,
         email TEXT NOT NULL UNIQUE,
@@ -54,10 +144,10 @@ const SCHEMA_SQL: &[&str] = &[
         updated_at INTEGER DEFAULT (strftime('%s','now')),
         last_login INTEGER,
         is_active INTEGER DEFAULT 1
-    )",
+    )"#, 
 
     // credentials
-    "CREATE TABLE IF NOT EXISTS credentials (
+    r#"CREATE TABLE IF NOT EXISTS credentials (
         id TEXT PRIMARY KEY,
         profile_id TEXT,
         ses_access_key TEXT,
@@ -70,11 +160,11 @@ const SCHEMA_SQL: &[&str] = &[
         n8n_webhook_url TEXT,
         created_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
         updated_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
-    )",
-    "CREATE INDEX IF NOT EXISTS idx_credentials_profile ON credentials (profile_id)",
+    )"#, 
+    r#"CREATE INDEX IF NOT EXISTS idx_credentials_profile ON credentials (profile_id)"#, 
 
     // settings
-    "CREATE TABLE IF NOT EXISTS settings (
+    r#"CREATE TABLE IF NOT EXISTS settings (
         id TEXT PRIMARY KEY,
         profile_id TEXT NOT NULL,
         site_title TEXT,
@@ -102,21 +192,21 @@ const SCHEMA_SQL: &[&str] = &[
         language TEXT,
         created_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
         updated_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
-    )",
-    "CREATE UNIQUE INDEX IF NOT EXISTS idx_settings_profile ON settings (profile_id)",
+    )"#, 
+    r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_settings_profile ON settings (profile_id)"#, 
 
     // categories
-    "CREATE TABLE IF NOT EXISTS categories (
+    r#"CREATE TABLE IF NOT EXISTS categories (
         id TEXT PRIMARY KEY,
         name TEXT NOT NULL,
         slug TEXT NOT NULL UNIQUE,
         description TEXT,
         created_at INTEGER DEFAULT (strftime('%s','now')),
         order_index INTEGER DEFAULT 0
-    )",
+    )"#, 
 
     // profiles
-    "CREATE TABLE IF NOT EXISTS profiles (
+    r#"CREATE TABLE IF NOT EXISTS profiles (
         id TEXT PRIMARY KEY,
         user_id TEXT NOT NULL,
         slug TEXT NOT NULL UNIQUE,
@@ -163,11 +253,11 @@ const SCHEMA_SQL: &[&str] = &[
         avatar_agent_personality TEXT,
         form_id TEXT,
         is_hiring INTEGER NOT NULL DEFAULT 0
-    )",
-    "CREATE INDEX IF NOT EXISTS idx_profiles_user_id ON profiles (user_id)",
+    )"#, 
+    r#"CREATE INDEX IF NOT EXISTS idx_profiles_user_id ON profiles (user_id)"#, 
 
     // links
-    "CREATE TABLE IF NOT EXISTS links (
+    r#"CREATE TABLE IF NOT EXISTS links (
         id TEXT PRIMARY KEY,
         profile_id TEXT NOT NULL,
         media_id TEXT,
@@ -196,13 +286,13 @@ const SCHEMA_SQL: &[&str] = &[
         slug TEXT UNIQUE,
         in_app INTEGER NOT NULL DEFAULT 0,
         geo_redirect TEXT NOT NULL DEFAULT '{}'
-    )",
-    "CREATE INDEX IF NOT EXISTS idx_links_profile_id ON links (profile_id)",
-    "CREATE INDEX IF NOT EXISTS idx_links_category_id ON links (category_id)",
-    "CREATE INDEX IF NOT EXISTS idx_links_collection_id ON links (collection_id)",
+    )"#, 
+    r#"CREATE INDEX IF NOT EXISTS idx_links_profile_id ON links (profile_id)"#, 
+    r#"CREATE INDEX IF NOT EXISTS idx_links_category_id ON links (category_id)"#, 
+    r#"CREATE INDEX IF NOT EXISTS idx_links_collection_id ON links (collection_id)"#, 
 
     // link_analytics
-    "CREATE TABLE IF NOT EXISTS link_analytics (
+    r#"CREATE TABLE IF NOT EXISTS link_analytics (
         id TEXT PRIMARY KEY,
         link_id TEXT NOT NULL UNIQUE,
         profile_id TEXT NOT NULL,
@@ -216,12 +306,12 @@ const SCHEMA_SQL: &[&str] = &[
         last_clicked INTEGER,
         created_at INTEGER DEFAULT (strftime('%s','now')),
         updated_at INTEGER DEFAULT (strftime('%s','now'))
-    )",
-    "CREATE INDEX IF NOT EXISTS idx_link_analytics_link_id ON link_analytics (link_id)",
-    "CREATE INDEX IF NOT EXISTS idx_link_analytics_profile_id ON link_analytics (profile_id)",
+    )"#, 
+    r#"CREATE INDEX IF NOT EXISTS idx_link_analytics_link_id ON link_analytics (link_id)"#, 
+    r#"CREATE INDEX IF NOT EXISTS idx_link_analytics_profile_id ON link_analytics (profile_id)"#, 
 
     // clicks_analytics
-    "CREATE TABLE IF NOT EXISTS clicks_analytics (
+    r#"CREATE TABLE IF NOT EXISTS clicks_analytics (
         id TEXT PRIMARY KEY,
         link_id TEXT NOT NULL,
         profile_id TEXT NOT NULL,
@@ -233,14 +323,14 @@ const SCHEMA_SQL: &[&str] = &[
         city TEXT,
         referrer TEXT,
         ip_hash TEXT
-    )",
-    "CREATE INDEX IF NOT EXISTS idx_clicks_analytics_link_id ON clicks_analytics (link_id)",
-    "CREATE INDEX IF NOT EXISTS idx_clicks_analytics_profile_id ON clicks_analytics (profile_id)",
-    "CREATE INDEX IF NOT EXISTS idx_clicks_analytics_clicked_at ON clicks_analytics (clicked_at)",
-    "CREATE INDEX IF NOT EXISTS idx_clicks_profile_time ON clicks_analytics (profile_id, clicked_at)",
+    )"#, 
+    r#"CREATE INDEX IF NOT EXISTS idx_clicks_analytics_link_id ON clicks_analytics (link_id)"#, 
+    r#"CREATE INDEX IF NOT EXISTS idx_clicks_analytics_profile_id ON clicks_analytics (profile_id)"#, 
+    r#"CREATE INDEX IF NOT EXISTS idx_clicks_analytics_clicked_at ON clicks_analytics (clicked_at)"#, 
+    r#"CREATE INDEX IF NOT EXISTS idx_clicks_profile_time ON clicks_analytics (profile_id, clicked_at)"#, 
 
     // collections
-    "CREATE TABLE IF NOT EXISTS collections (
+    r#"CREATE TABLE IF NOT EXISTS collections (
         id TEXT PRIMARY KEY,
         profile_id TEXT NOT NULL,
         name TEXT NOT NULL,
@@ -253,14 +343,14 @@ const SCHEMA_SQL: &[&str] = &[
         order_index INTEGER DEFAULT 0,
         created_at INTEGER DEFAULT (strftime('%s','now')),
         updated_at INTEGER DEFAULT (strftime('%s','now'))
-    )",
-    "CREATE INDEX IF NOT EXISTS idx_collections_profile_id ON collections (profile_id)",
-    "CREATE INDEX IF NOT EXISTS idx_collections_profile_type ON collections (profile_id, type)",
-    "CREATE INDEX IF NOT EXISTS idx_collections_profile_slug ON collections (profile_id, slug)",
-    "CREATE INDEX IF NOT EXISTS idx_collections_category_id ON collections (category_id)",
+    )"#, 
+    r#"CREATE INDEX IF NOT EXISTS idx_collections_profile_id ON collections (profile_id)"#, 
+    r#"CREATE INDEX IF NOT EXISTS idx_collections_profile_type ON collections (profile_id, type)"#, 
+    r#"CREATE INDEX IF NOT EXISTS idx_collections_profile_slug ON collections (profile_id, slug)"#, 
+    r#"CREATE INDEX IF NOT EXISTS idx_collections_category_id ON collections (category_id)"#, 
 
     // products
-    "CREATE TABLE IF NOT EXISTS products (
+    r#"CREATE TABLE IF NOT EXISTS products (
         id TEXT PRIMARY KEY,
         profile_id TEXT NOT NULL,
         user_id TEXT,
@@ -295,15 +385,15 @@ const SCHEMA_SQL: &[&str] = &[
         cta_clicks INTEGER NOT NULL DEFAULT 0,
         created_at INTEGER DEFAULT (strftime('%s','now')),
         updated_at INTEGER DEFAULT (strftime('%s','now'))
-    )",
-    "CREATE INDEX IF NOT EXISTS idx_products_profile ON products (profile_id)",
-    "CREATE INDEX IF NOT EXISTS idx_products_user ON products (user_id)",
-    "CREATE INDEX IF NOT EXISTS idx_products_type ON products (type)",
-    "CREATE INDEX IF NOT EXISTS idx_products_category ON products (category_id)",
-    "CREATE INDEX IF NOT EXISTS idx_products_collection_id ON products (collection_id)",
+    )"#, 
+    r#"CREATE INDEX IF NOT EXISTS idx_products_profile ON products (profile_id)"#, 
+    r#"CREATE INDEX IF NOT EXISTS idx_products_user ON products (user_id)"#, 
+    r#"CREATE INDEX IF NOT EXISTS idx_products_type ON products (type)"#, 
+    r#"CREATE INDEX IF NOT EXISTS idx_products_category ON products (category_id)"#, 
+    r#"CREATE INDEX IF NOT EXISTS idx_products_collection_id ON products (collection_id)"#, 
 
     // subscribers
-    "CREATE TABLE IF NOT EXISTS subscribers (
+    r#"CREATE TABLE IF NOT EXISTS subscribers (
         id TEXT PRIMARY KEY,
         profile_id TEXT NOT NULL,
         email TEXT NOT NULL,
@@ -313,12 +403,12 @@ const SCHEMA_SQL: &[&str] = &[
         status TEXT NOT NULL DEFAULT 'active',
         created_at INTEGER DEFAULT (strftime('%s','now')),
         updated_at INTEGER DEFAULT (strftime('%s','now'))
-    )",
-    "CREATE INDEX IF NOT EXISTS idx_subscribers_profile ON subscribers (profile_id)",
-    "CREATE UNIQUE INDEX IF NOT EXISTS idx_subscribers_email_profile ON subscribers (profile_id, email)",
+    )"#, 
+    r#"CREATE INDEX IF NOT EXISTS idx_subscribers_profile ON subscribers (profile_id)"#, 
+    r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_subscribers_email_profile ON subscribers (profile_id, email)"#, 
 
     // purchases
-    "CREATE TABLE IF NOT EXISTS purchases (
+    r#"CREATE TABLE IF NOT EXISTS purchases (
         id TEXT PRIMARY KEY,
         profile_id TEXT NOT NULL,
         product_id TEXT NOT NULL,
@@ -331,24 +421,24 @@ const SCHEMA_SQL: &[&str] = &[
         payment_id TEXT,
         created_at INTEGER DEFAULT (strftime('%s','now')),
         updated_at INTEGER DEFAULT (strftime('%s','now'))
-    )",
-    "CREATE INDEX IF NOT EXISTS idx_purchases_profile ON purchases (profile_id)",
-    "CREATE INDEX IF NOT EXISTS idx_purchases_product ON purchases (product_id)",
+    )"#, 
+    r#"CREATE INDEX IF NOT EXISTS idx_purchases_profile ON purchases (profile_id)"#, 
+    r#"CREATE INDEX IF NOT EXISTS idx_purchases_product ON purchases (product_id)"#, 
 
     // sessions
-    "CREATE TABLE IF NOT EXISTS sessions (
+    r#"CREATE TABLE IF NOT EXISTS sessions (
         id TEXT PRIMARY KEY,
         user_id TEXT NOT NULL,
         profile_id TEXT,
         token TEXT NOT NULL UNIQUE,
         expires_at INTEGER NOT NULL,
         created_at INTEGER DEFAULT (strftime('%s','now'))
-    )",
-    "CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions (user_id)",
-    "CREATE INDEX IF NOT EXISTS idx_sessions_token ON sessions (token)",
+    )"#, 
+    r#"CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions (user_id)"#, 
+    r#"CREATE INDEX IF NOT EXISTS idx_sessions_token ON sessions (token)"#, 
 
     // profile_analytics
-    "CREATE TABLE IF NOT EXISTS profile_analytics (
+    r#"CREATE TABLE IF NOT EXISTS profile_analytics (
         id TEXT PRIMARY KEY,
         profile_id TEXT NOT NULL UNIQUE,
         total_views INTEGER DEFAULT 0,
@@ -363,10 +453,10 @@ const SCHEMA_SQL: &[&str] = &[
         last_visited INTEGER,
         created_at INTEGER DEFAULT (strftime('%s','now')),
         updated_at INTEGER DEFAULT (strftime('%s','now'))
-    )",
+    )"#, 
 
     // visits_analytics
-    "CREATE TABLE IF NOT EXISTS visits_analytics (
+    r#"CREATE TABLE IF NOT EXISTS visits_analytics (
         id TEXT PRIMARY KEY,
         profile_id TEXT NOT NULL,
         visited_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
@@ -381,14 +471,14 @@ const SCHEMA_SQL: &[&str] = &[
         entity_id TEXT,
         cms_id TEXT,
         duration_seconds INTEGER
-    )",
-    "CREATE INDEX IF NOT EXISTS idx_visits_analytics_profile ON visits_analytics (profile_id, visited_at DESC)",
-    "CREATE INDEX IF NOT EXISTS idx_visits_analytics_cms ON visits_analytics (profile_id, cms_id)",
-    "CREATE INDEX IF NOT EXISTS idx_visits_analytics_entity ON visits_analytics (profile_id, entity_type, entity_id)",
+    )"#, 
+    r#"CREATE INDEX IF NOT EXISTS idx_visits_analytics_profile ON visits_analytics (profile_id, visited_at DESC)"#, 
+    r#"CREATE INDEX IF NOT EXISTS idx_visits_analytics_cms ON visits_analytics (profile_id, cms_id)"#, 
+    r#"CREATE INDEX IF NOT EXISTS idx_visits_analytics_entity ON visits_analytics (profile_id, entity_type, entity_id)"#, 
 
     // ── CRM ──────────────────────────────────────────────────────────────────
 
-    "CREATE TABLE IF NOT EXISTS crm_contacts (
+    r#"CREATE TABLE IF NOT EXISTS crm_contacts (
         id TEXT PRIMARY KEY,
         profile_id TEXT NOT NULL,
         user_id TEXT,
@@ -494,18 +584,18 @@ const SCHEMA_SQL: &[&str] = &[
         merged_at INTEGER,
         created_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
         updated_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
-    )",
-    "CREATE INDEX IF NOT EXISTS idx_crm_contacts_profile   ON crm_contacts (profile_id, created_at DESC)",
-    "CREATE INDEX IF NOT EXISTS idx_crm_contacts_email     ON crm_contacts (profile_id, email)",
-    "CREATE INDEX IF NOT EXISTS idx_crm_contacts_status    ON crm_contacts (profile_id, status)",
-    "CREATE INDEX IF NOT EXISTS idx_crm_contacts_outreach  ON crm_contacts (profile_id, outreach_status)",
-    "CREATE INDEX IF NOT EXISTS idx_crm_contacts_score     ON crm_contacts (profile_id, lead_score DESC)",
-    "CREATE INDEX IF NOT EXISTS idx_crm_contacts_agent     ON crm_contacts (profile_id, agent_status)",
-    "CREATE INDEX IF NOT EXISTS idx_crm_contacts_followup  ON crm_contacts (profile_id, next_follow_up_at ASC)",
-    "CREATE INDEX IF NOT EXISTS idx_crm_contacts_activity  ON crm_contacts (profile_id, last_activity_at DESC)",
-    "CREATE UNIQUE INDEX IF NOT EXISTS idx_crm_contacts_email_unique ON crm_contacts (profile_id, email) WHERE email IS NOT NULL",
+    )"#, 
+    r#"CREATE INDEX IF NOT EXISTS idx_crm_contacts_profile   ON crm_contacts (profile_id, created_at DESC)"#, 
+    r#"CREATE INDEX IF NOT EXISTS idx_crm_contacts_email     ON crm_contacts (profile_id, email)"#, 
+    r#"CREATE INDEX IF NOT EXISTS idx_crm_contacts_status    ON crm_contacts (profile_id, status)"#, 
+    r#"CREATE INDEX IF NOT EXISTS idx_crm_contacts_outreach  ON crm_contacts (profile_id, outreach_status)"#, 
+    r#"CREATE INDEX IF NOT EXISTS idx_crm_contacts_score     ON crm_contacts (profile_id, lead_score DESC)"#, 
+    r#"CREATE INDEX IF NOT EXISTS idx_crm_contacts_agent     ON crm_contacts (profile_id, agent_status)"#, 
+    r#"CREATE INDEX IF NOT EXISTS idx_crm_contacts_followup  ON crm_contacts (profile_id, next_follow_up_at ASC)"#, 
+    r#"CREATE INDEX IF NOT EXISTS idx_crm_contacts_activity  ON crm_contacts (profile_id, last_activity_at DESC)"#, 
+    r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_crm_contacts_email_unique ON crm_contacts (profile_id, email) WHERE email IS NOT NULL"#, 
 
-    "CREATE TABLE IF NOT EXISTS crm_deals (
+    r#"CREATE TABLE IF NOT EXISTS crm_deals (
         id TEXT PRIMARY KEY,
         profile_id TEXT NOT NULL,
         contact_id TEXT NOT NULL,
@@ -522,12 +612,12 @@ const SCHEMA_SQL: &[&str] = &[
         line_items TEXT DEFAULT '[]',
         created_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
         updated_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
-    )",
-    "CREATE INDEX IF NOT EXISTS idx_crm_deals_profile ON crm_deals (profile_id, created_at DESC)",
-    "CREATE INDEX IF NOT EXISTS idx_crm_deals_contact ON crm_deals (contact_id)",
-    "CREATE INDEX IF NOT EXISTS idx_crm_deals_stage   ON crm_deals (profile_id, stage)",
+    )"#, 
+    r#"CREATE INDEX IF NOT EXISTS idx_crm_deals_profile ON crm_deals (profile_id, created_at DESC)"#, 
+    r#"CREATE INDEX IF NOT EXISTS idx_crm_deals_contact ON crm_deals (contact_id)"#, 
+    r#"CREATE INDEX IF NOT EXISTS idx_crm_deals_stage   ON crm_deals (profile_id, stage)"#, 
 
-    "CREATE TABLE IF NOT EXISTS crm_activities (
+    r#"CREATE TABLE IF NOT EXISTS crm_activities (
         id TEXT PRIMARY KEY,
         profile_id TEXT NOT NULL,
         contact_id TEXT NOT NULL,
@@ -548,15 +638,15 @@ const SCHEMA_SQL: &[&str] = &[
         occurred_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
         created_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
         idempotency_key TEXT
-    )",
-    "CREATE INDEX IF NOT EXISTS idx_crm_activities_contact  ON crm_activities (contact_id, occurred_at DESC)",
-    "CREATE INDEX IF NOT EXISTS idx_crm_activities_profile  ON crm_activities (profile_id, occurred_at DESC)",
-    "CREATE INDEX IF NOT EXISTS idx_crm_activities_deal     ON crm_activities (deal_id)",
-    "CREATE INDEX IF NOT EXISTS idx_crm_activities_type     ON crm_activities (profile_id, type)",
-    "CREATE INDEX IF NOT EXISTS idx_crm_activities_approval ON crm_activities (profile_id, approval_status)",
-    "CREATE UNIQUE INDEX IF NOT EXISTS idx_crm_activities_idem ON crm_activities (idempotency_key) WHERE idempotency_key IS NOT NULL",
+    )"#, 
+    r#"CREATE INDEX IF NOT EXISTS idx_crm_activities_contact  ON crm_activities (contact_id, occurred_at DESC)"#, 
+    r#"CREATE INDEX IF NOT EXISTS idx_crm_activities_profile  ON crm_activities (profile_id, occurred_at DESC)"#, 
+    r#"CREATE INDEX IF NOT EXISTS idx_crm_activities_deal     ON crm_activities (deal_id)"#, 
+    r#"CREATE INDEX IF NOT EXISTS idx_crm_activities_type     ON crm_activities (profile_id, type)"#, 
+    r#"CREATE INDEX IF NOT EXISTS idx_crm_activities_approval ON crm_activities (profile_id, approval_status)"#, 
+    r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_crm_activities_idem ON crm_activities (idempotency_key) WHERE idempotency_key IS NOT NULL"#, 
 
-    "CREATE TABLE IF NOT EXISTS crm_tasks (
+    r#"CREATE TABLE IF NOT EXISTS crm_tasks (
         id TEXT PRIMARY KEY,
         profile_id TEXT NOT NULL,
         contact_id TEXT,
@@ -570,13 +660,13 @@ const SCHEMA_SQL: &[&str] = &[
         idempotency_key TEXT,
         created_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
         updated_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
-    )",
-    "CREATE INDEX IF NOT EXISTS idx_crm_tasks_profile ON crm_tasks (profile_id, due_at ASC)",
-    "CREATE INDEX IF NOT EXISTS idx_crm_tasks_contact ON crm_tasks (contact_id)",
-    "CREATE INDEX IF NOT EXISTS idx_crm_tasks_status  ON crm_tasks (profile_id, status)",
-    "CREATE UNIQUE INDEX IF NOT EXISTS idx_crm_tasks_idem ON crm_tasks (idempotency_key) WHERE idempotency_key IS NOT NULL",
+    )"#, 
+    r#"CREATE INDEX IF NOT EXISTS idx_crm_tasks_profile ON crm_tasks (profile_id, due_at ASC)"#, 
+    r#"CREATE INDEX IF NOT EXISTS idx_crm_tasks_contact ON crm_tasks (contact_id)"#, 
+    r#"CREATE INDEX IF NOT EXISTS idx_crm_tasks_status  ON crm_tasks (profile_id, status)"#, 
+    r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_crm_tasks_idem ON crm_tasks (idempotency_key) WHERE idempotency_key IS NOT NULL"#, 
 
-    "CREATE TABLE IF NOT EXISTS crm_notes (
+    r#"CREATE TABLE IF NOT EXISTS crm_notes (
         id TEXT PRIMARY KEY,
         profile_id TEXT NOT NULL,
         contact_id TEXT NOT NULL,
@@ -586,12 +676,12 @@ const SCHEMA_SQL: &[&str] = &[
         idempotency_key TEXT,
         created_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
         updated_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
-    )",
-    "CREATE INDEX IF NOT EXISTS idx_crm_notes_contact ON crm_notes (contact_id, created_at DESC)",
-    "CREATE INDEX IF NOT EXISTS idx_crm_notes_profile ON crm_notes (profile_id)",
-    "CREATE UNIQUE INDEX IF NOT EXISTS idx_crm_notes_idem ON crm_notes (idempotency_key) WHERE idempotency_key IS NOT NULL",
+    )"#, 
+    r#"CREATE INDEX IF NOT EXISTS idx_crm_notes_contact ON crm_notes (contact_id, created_at DESC)"#, 
+    r#"CREATE INDEX IF NOT EXISTS idx_crm_notes_profile ON crm_notes (profile_id)"#, 
+    r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_crm_notes_idem ON crm_notes (idempotency_key) WHERE idempotency_key IS NOT NULL"#, 
 
-    "CREATE TABLE IF NOT EXISTS crm_groups (
+    r#"CREATE TABLE IF NOT EXISTS crm_groups (
         id TEXT PRIMARY KEY,
         profile_id TEXT NOT NULL,
         name TEXT NOT NULL,
@@ -599,20 +689,20 @@ const SCHEMA_SQL: &[&str] = &[
         color TEXT,
         contact_count INTEGER NOT NULL DEFAULT 0,
         created_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
-    )",
-    "CREATE INDEX IF NOT EXISTS idx_crm_groups_profile ON crm_groups (profile_id)",
-    "CREATE UNIQUE INDEX IF NOT EXISTS idx_crm_groups_name ON crm_groups (profile_id, name)",
+    )"#, 
+    r#"CREATE INDEX IF NOT EXISTS idx_crm_groups_profile ON crm_groups (profile_id)"#, 
+    r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_crm_groups_name ON crm_groups (profile_id, name)"#, 
 
-    "CREATE TABLE IF NOT EXISTS crm_contact_groups (
+    r#"CREATE TABLE IF NOT EXISTS crm_contact_groups (
         contact_id TEXT NOT NULL,
         group_id   TEXT NOT NULL,
         added_at   INTEGER NOT NULL DEFAULT (strftime('%s','now')),
         PRIMARY KEY (contact_id, group_id)
-    )",
-    "CREATE INDEX IF NOT EXISTS idx_ccg_group   ON crm_contact_groups(group_id)",
-    "CREATE INDEX IF NOT EXISTS idx_ccg_contact ON crm_contact_groups(contact_id)",
+    )"#, 
+    r#"CREATE INDEX IF NOT EXISTS idx_ccg_group   ON crm_contact_groups(group_id)"#, 
+    r#"CREATE INDEX IF NOT EXISTS idx_ccg_contact ON crm_contact_groups(contact_id)"#, 
 
-    "CREATE TABLE IF NOT EXISTS crm_templates (
+    r#"CREATE TABLE IF NOT EXISTS crm_templates (
         id TEXT PRIMARY KEY,
         profile_id TEXT NOT NULL,
         name TEXT NOT NULL,
@@ -625,19 +715,12 @@ const SCHEMA_SQL: &[&str] = &[
         reply_rate_pct INTEGER NOT NULL DEFAULT 0,
         created_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
         updated_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
-    )",
-    "CREATE INDEX IF NOT EXISTS idx_crm_templates_profile ON crm_templates (profile_id)",
-    "CREATE INDEX IF NOT EXISTS idx_crm_templates_type    ON crm_templates (profile_id, type)",
+    )"#, 
+    r#"CREATE INDEX IF NOT EXISTS idx_crm_templates_profile ON crm_templates (profile_id)"#, 
+    r#"CREATE INDEX IF NOT EXISTS idx_crm_templates_type    ON crm_templates (profile_id, type)"#, 
 
     // ── Phase 4: Subscribers + Email Tracking ────────────────────────────────
-    //
-    // subscribers         — one row per email address; immutable (no hard-delete)
-    // newsletter_topics   — optional topic/segment tags per profile
-    // email_events        — append-only event log (open/click/bounce/unsub)
-    // newsletter_stats    — 1 row per newsletter; trigger-updated counters
-    // email_tracking_stats— 1 row per profile; global health + growth series
-
-    "CREATE TABLE IF NOT EXISTS subscribers (
+    r#"CREATE TABLE IF NOT EXISTS subscribers (
         id TEXT PRIMARY KEY,
         profile_id TEXT NOT NULL,
         email TEXT NOT NULL,
@@ -658,12 +741,12 @@ const SCHEMA_SQL: &[&str] = &[
         block_reason TEXT,
         topics TEXT DEFAULT '[]',
         signup_timestamp INTEGER NOT NULL DEFAULT (strftime('%s','now'))
-    )",
-    "CREATE INDEX IF NOT EXISTS idx_subscribers_profile_id ON subscribers (profile_id)",
-    "CREATE UNIQUE INDEX IF NOT EXISTS idx_subscribers_email_profile ON subscribers (profile_id, email)",
-    "CREATE INDEX IF NOT EXISTS idx_subscribers_active ON subscribers (is_blocked, is_unsubscribed)",
+    )"#, 
+    r#"CREATE INDEX IF NOT EXISTS idx_subscribers_profile_id ON subscribers (profile_id)"#, 
+    r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_subscribers_email_profile ON subscribers (profile_id, email)"#, 
+    r#"CREATE INDEX IF NOT EXISTS idx_subscribers_active ON subscribers (is_blocked, is_unsubscribed)"#, 
 
-    "CREATE TABLE IF NOT EXISTS newsletter_topics (
+    r#"CREATE TABLE IF NOT EXISTS newsletter_topics (
         id TEXT PRIMARY KEY,
         profile_id TEXT NOT NULL,
         name TEXT NOT NULL,
@@ -671,77 +754,6 @@ const SCHEMA_SQL: &[&str] = &[
         description TEXT,
         is_active INTEGER DEFAULT 1,
         created_at INTEGER DEFAULT (strftime('%s','now'))
-    )",
-    "CREATE UNIQUE INDEX IF NOT EXISTS idx_newsletter_topics_profile_slug ON newsletter_topics (profile_id, slug)",
-
-    "CREATE TABLE IF NOT EXISTS email_events (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        profile_id TEXT NOT NULL,
-        newsletter_id TEXT,
-        purchase_id TEXT,
-        product_id TEXT,
-        proposal_id TEXT,
-        invoice_id TEXT,
-        subscriber_id TEXT NOT NULL,
-        email TEXT NOT NULL,
-        event_type TEXT NOT NULL,
-        click_url TEXT,
-        ses_message_id TEXT,
-        ses_event_raw TEXT,
-        user_agent TEXT,
-        ip_address TEXT,
-        country TEXT,
-        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
-    )",
-    "CREATE INDEX IF NOT EXISTS idx_email_events_profile    ON email_events (profile_id, created_at DESC)",
-    "CREATE INDEX IF NOT EXISTS idx_email_events_newsletter ON email_events (newsletter_id, event_type)",
-    "CREATE INDEX IF NOT EXISTS idx_email_events_subscriber ON email_events (subscriber_id, event_type)",
-    "CREATE INDEX IF NOT EXISTS idx_email_events_type       ON email_events (profile_id, event_type, created_at DESC)",
-    "CREATE UNIQUE INDEX IF NOT EXISTS idx_email_events_ses_dedup ON email_events (ses_message_id, event_type) WHERE ses_message_id IS NOT NULL",
-
-    "CREATE TABLE IF NOT EXISTS newsletter_stats (
-        newsletter_id TEXT PRIMARY KEY,
-        profile_id TEXT NOT NULL,
-        sent_count INTEGER NOT NULL DEFAULT 0,
-        open_count INTEGER NOT NULL DEFAULT 0,
-        unique_open_count INTEGER NOT NULL DEFAULT 0,
-        click_count INTEGER NOT NULL DEFAULT 0,
-        unique_click_count INTEGER NOT NULL DEFAULT 0,
-        unsubscribe_count INTEGER NOT NULL DEFAULT 0,
-        bounce_count INTEGER NOT NULL DEFAULT 0,
-        complaint_count INTEGER NOT NULL DEFAULT 0,
-        open_rate_bps INTEGER NOT NULL DEFAULT 0,
-        click_rate_bps INTEGER NOT NULL DEFAULT 0,
-        bounce_rate_bps INTEGER NOT NULL DEFAULT 0,
-        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
-    )",
-    "CREATE INDEX IF NOT EXISTS idx_newsletter_stats_profile ON newsletter_stats (profile_id)",
-
-    "CREATE TABLE IF NOT EXISTS email_tracking_stats (
-        profile_id TEXT PRIMARY KEY,
-        total_sent INTEGER NOT NULL DEFAULT 0,
-        total_opens INTEGER NOT NULL DEFAULT 0,
-        total_clicks INTEGER NOT NULL DEFAULT 0,
-        total_unsubscribes INTEGER NOT NULL DEFAULT 0,
-        total_bounces INTEGER NOT NULL DEFAULT 0,
-        total_complaints INTEGER NOT NULL DEFAULT 0,
-        total_subscribers INTEGER NOT NULL DEFAULT 0,
-        total_blocked INTEGER NOT NULL DEFAULT 0,
-        total_unsubscribed INTEGER NOT NULL DEFAULT 0,
-        subscriber_7d TEXT NOT NULL DEFAULT '[]',
-        subscriber_30d TEXT NOT NULL DEFAULT '[]',
-        subscriber_12m TEXT NOT NULL DEFAULT '[]',
-        subscriber_lifetime TEXT NOT NULL DEFAULT '{}',
-        subscriber_device TEXT NOT NULL DEFAULT '{}',
-        subscriber_os TEXT NOT NULL DEFAULT '{}',
-        subscriber_browser TEXT NOT NULL DEFAULT '{}',
-        subscriber_countries TEXT NOT NULL DEFAULT '{}',
-        subscriber_cities TEXT NOT NULL DEFAULT '{}',
-        subscriber_referrer TEXT NOT NULL DEFAULT '{}',
-        utm_source_subscriber TEXT NOT NULL DEFAULT '{}',
-        utm_medium_subscriber TEXT NOT NULL DEFAULT '{}',
-        utm_campaign_subscriber TEXT NOT NULL DEFAULT '{}',
-        last_aggregated_at INTEGER NOT NULL DEFAULT 0,
-        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
-    )"
+    )"#, 
+    r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_newsletter_topics_profile_slug ON newsletter_topics (profile_id, slug)"#
 ];

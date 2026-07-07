@@ -53,7 +53,7 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
     display: grid;
     grid-template-columns: 1fr auto 1fr;
     align-items: center;
-    height: 3rem;
+    height: var(--sidebar-width);
     padding: 0 1.5rem;
     background: var(--surface-2);
     border-bottom: 1px solid var(--border);

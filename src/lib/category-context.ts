@@ -34,6 +34,8 @@ export interface CategoryContextState {
   seoSaving: Signal<boolean>;
   /** Callback from category page — called when AppTopbar "Save SEO" is triggered */
   onSeoSave$: Signal<QRL<(data: any) => Promise<void>> | null>;
+  /** Sidebar collapse state */
+  sidebarCollapsed: Signal<boolean>;
 }
 
 export const CategoryCtx = createContextId<CategoryContextState>("bk.category-ctx");

@@ -84,3 +84,51 @@ Mac App Store · iOS · Android · Windows
 ## Standards
 
 Industry standard practices · scalable architecture · clean code
+
+When porting any component or route from the web app (businesskit-web):
+
+1. Use the web app file as the COMPLETE reference for fields, types, UX, and logic
+2. Rewrite fully — no copy-paste. Replace ALL web patterns with Tauri equivalents:
+   - routeLoader$ / routeAction$ / sharedMap → invoke() in useVisibleTask$
+   - fetch() / HTTP calls → invoke()
+   - event.env.* → AppState via context
+   - routeAction$ form submissions → invoke() in onClick$ handlers
+3. Keep identical field structure, validation rules, and UX flow
+4. Web app path is always: /Users/2.o/businesskit/businesskit-web/
+5. When in doubt — read the web file first, then rewrite for Tauri
+6. All UI must be fully responsive — mobile-first. Same breakpoints as web app.
+   Desktop layout collapses cleanly to mobile for iOS/Android Tauri builds.
+   No fixed pixel widths. Use Tailwind responsive prefixes (sm: md: lg:) everywhere.
+   Sidebar collapses to bottom nav on mobile. Tables collapse to cards on small screens.
+
+Split provision.rs into domain files under src-tauri/src/db/schema/:
+
+src-tauri/src/db/schema/
+├── mod.rs          — pub mod for all, single run_all() that calls each
+├── core.rs         — profiles, links, products, purchases, sessions,
+                      subscribers, settings, categories, pages, gateways
+├── crm.rs          — crm_contacts, deals, activities, notes, tasks,
+                      groups, templates + triggers + views
+├── social.rs       — social_accounts, posts, queue, analytics + triggers
+├── content.rs      — cms_tables, cms_analytics + views + triggers
+├── community.rs    — community_profiles, spaces, members, posts,
+                      leaderboard, events + triggers
+├── affiliate.rs    — user_affiliate_programs, commissions, payouts
+├── agents.rs       — agents, agent_skills, agent_tasks, agent_memory
+├── ads.rs          — ads_campaigns, ads_analytics
+├── forms.rs        — forms, questions, submissions, form_analytics
+├── jobs.rs         — job_listings, job_applications
+├── feedback.rs     — feedback_boards, feedback_posts, feedback_votes
+├── gsc.rs          — gsc_sites, gsc_analytics
+└── email.rs        — email_tracking_events, email_tracking_stats
+
+Each file has one pub fn provision(conn: &Connection) -> Result<()>
+that runs all CREATE TABLE IF NOT EXISTS + indexes + triggers + views for that domain.
+
+mod.rs run_all() calls them in order:
+core → crm → social → content → community →
+affiliate → agents → ads → forms → jobs → feedback → gsc → email
+
+Reference SQL from web app src/lib/*.ts files for each domain.
+Update provision.rs to just call schema::run_all().
+cargo build after.
