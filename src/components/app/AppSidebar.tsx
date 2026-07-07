@@ -1,0 +1,557 @@
+// src/components/app/AppSidebar.tsx
+//
+// 1:1 port of businesskit-web/src/components/ThinSidebar.tsx
+//
+// Structure:
+//   [Logo header]          — 3rem, border-bottom
+//   [Profile switcher]     — avatar → dropdown with all org profiles + "New project"
+//   [flex-1 nav]           — 7 items + theme toggle at bottom
+//   [Bottom 4 icons]       — Profile · Settings · Deploy · ···(5-item submenu)
+
+import {
+  $,
+  component$,
+  useComputed$,
+  useOnDocument,
+  useSignal,
+  useVisibleTask$,
+} from "@builder.io/qwik";
+import { Link, useLocation, useNavigate } from "@builder.io/qwik-city";
+import {
+  LuBarChart2,
+  LuDatabase,
+  LuDollarSign,
+  LuLogOut,
+  LuMail,
+  LuMailCheck,
+  LuMoon,
+  LuMoreHorizontal,
+  LuPlus,
+  LuRocket,
+  LuSettings,
+  LuShoppingBag,
+  LuSun,
+  LuUser,
+  LuWallet,
+  LuCheck,
+  LuArrowRight,
+  LuFolderOpen,
+} from "@qwikest/icons/lucide";
+import { useAppContext } from "~/lib/app-context";
+import { authStatus, signOut, switchProject, switchOrganization, getUserdbStatus } from "~/lib/ipc";
+
+// ── Exact AppsIcon from ThinSidebar (businesskit flame) ──────────────────────
+const AppsIcon = (props: { style?: string }) => (
+  <svg
+    width="43" height="38" viewBox="0 0 43 38" fill="none"
+    xmlns="http://www.w3.org/2000/svg"
+    style={props.style}
+  >
+    <path
+      fill-rule="evenodd" clip-rule="evenodd"
+      d="M34.2 36.3C34.9 37.6 36.5 38 37.8 37.3C39.1 36.6 39.5 34.9 38.8 33.7L36.1 29H40C41.5 29 42.7 27.8 42.7 26.4C42.7 24.9 41.5 23.7 40 23.7H33L25.3 10.4C24 12.1 22.7 14.4 23.2 17.3L34.2 36.3ZM18.3 8.8L15.5 4C14.8 2.7 15.2 1.1 16.5 0.4C17.8 -0.4 19.4 0.1 20.1 1.3L21.3 3.4L22.5 1.3C23.3 0.1 24.9 -0.4 26.2 0.4C27.5 1.1 27.9 2.7 27.2 4L15.8 23.7H24.5C26.1 24.2 27.3 26 27.3 27.7C27.3 28.1 27.2 28.5 27.1 29H2.7C1.2 29 0 27.8 0 26.4C0 24.9 1.2 23.7 2.7 23.7H9.6L18.3 8.8ZM8 30C9.1 30 10.1 30.6 11.2 31.6L8.5 36.3C7.8 37.6 6.1 38 4.9 37.3C3.6 36.6 3.1 34.9 3.9 33.7L5.8 30.3C6.3 30.2 6.6 30.1 6.9 30.1C7.2 30 7.5 30 8 30Z"
+      fill="currentColor"
+    />
+  </svg>
+);
+
+// ── DatabaseLinkIcon — exact SVG from ThinSidebar ────────────────────────────
+const DatabaseLinkIcon = (props: { style?: string }) => (
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    width="24" height="24" viewBox="0 0 24 24"
+    fill="none" stroke="currentColor"
+    stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+    style={props.style}
+  >
+    <ellipse cx="12" cy="5" rx="9" ry="3" />
+    <path d="M3 5V19A9 3 0 0 0 12 21.5" />
+    <path d="M21 5V8" />
+    <path d="M3 12A9 3 0 0 0 12 14.5" />
+    <g transform="translate(12, 10) scale(0.6)" stroke-width="3">
+      <path d="M17 9V7A5 5 0 0 0 7 7v2" />
+      <path d="M7 15v2a5 5 0 1 0 10 0v-2" />
+      <line x1="12" x2="12" y1="8" y2="16" />
+    </g>
+  </svg>
+);
+
+// ── Palette ───────────────────────────────────────────────────────────────────
+const PALETTE = {
+  light: { surface: "#FFFFFF", border: "#D8D8D8", iconActive: "#000000", iconInactive: "#808080", activeBackground: "#f0f8ff" },
+  dark: { surface: "#2C2C2C", border: "#444444", iconActive: "#FFFFFF", iconInactive: "#BFBFBF", activeBackground: "#141413" },
+} as const;
+
+// ── 7 Nav items — exact ThinSidebar NAV_ITEMS mapping ───────────────────────
+// ThinSidebar: apps, links(DB), store, sales(wallet), subscribers, analytics, affiliate
+const NAV_ITEMS = [
+  { id: "apps", icon: "apps", href: "/apps", label: "Apps" },
+  { id: "links", icon: "db", href: "/dashboard/profile", label: "Links" },
+  { id: "store", icon: "store", href: "/dashboard/store", label: "Store" },
+  { id: "sales", icon: "wallet", href: "/dashboard/crm", label: "Sales / CRM" },
+  { id: "subscribers", icon: "mail", href: "/dashboard/newsletter", label: "Subscribers" },
+  { id: "analytics", icon: "chart", href: "/dashboard/analytics", label: "Analytics" },
+  { id: "affiliate", icon: "dollar", href: "/dashboard/affiliate", label: "Affiliate" },
+];
+
+// ── Bottom 3 (before the ··· button) ───────────────────────────────────────────────────
+const BOTTOM_ITEMS = [
+  { id: "profile", Icon: LuUser, href: "/dashboard/settings/profile", label: "Profile" },
+  { id: "status", Icon: LuDatabase, href: "/dashboard/settings/status", label: "Workspace Status" },
+  { id: "deploy", Icon: LuRocket, href: "/dashboard/deploy", label: "Deploy" },
+];
+
+const BTN = `width:2rem;height:2rem;display:flex;align-items:center;justify-content:center;cursor:pointer;border-radius:0.5rem;transition:background-color 0.15s ease;border:none;padding:0;text-decoration:none;background:transparent;`;
+const ICON = `width:1rem;height:1rem;stroke-width:1.5px;`;
+
+// ─────────────────────────────────────────────────────────────────────────────
+export default component$(() => {
+  const ctx = useAppContext();
+  const loc = useLocation();
+  const nav = useNavigate();
+
+  const menuOpen = useSignal(false);
+  const menuBtnRef = useSignal<HTMLElement>();
+  const profileBtnRef = useSignal<HTMLElement>();
+  const menuRef = useSignal<Element>();
+  const profileRef = useSignal<Element>();
+  const orgMenuRef = useSignal<Element>();
+
+  const userEmail = useSignal<string | null>(null);
+  const userInitials = useSignal("BK");
+  const profileOpen = useSignal(false);
+  const orgMenuOpen = useSignal(false);
+  const switching = useSignal(false);
+  const switchingOrg = useSignal(false);
+
+  // Sync theme on first paint
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(() => {
+    const stored = localStorage.getItem("bk-theme") as "light" | "dark" | null;
+    const dark = window.matchMedia?.("(prefers-color-scheme: dark)")?.matches;
+    const r = stored ?? (dark ? "dark" : "light");
+    ctx.theme.value = r;
+    document.documentElement.setAttribute("data-theme", r);
+  });
+
+  // Load user info from session
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(async () => {
+    try {
+      const info = await authStatus();
+      if (info?.user?.email) {
+        userEmail.value = info.user.email;
+        userInitials.value = info.user.email.slice(0, 2).toUpperCase();
+      }
+    } catch { /* ignore */ }
+  });
+
+  // Close dropdowns on outside click
+  useOnDocument(
+    "click",
+    $((event) => {
+      const target = event.target as Element;
+
+      if (
+        menuOpen.value &&
+        menuRef.value &&
+        !menuRef.value.contains(target) &&
+        !menuBtnRef.value?.contains(target)
+      ) {
+        menuOpen.value = false;
+      }
+
+      if (
+        profileOpen.value &&
+        profileRef.value &&
+        !profileRef.value.contains(target) &&
+        !profileBtnRef.value?.contains(target) &&
+        (!orgMenuRef.value || !orgMenuRef.value.contains(target))
+      ) {
+        profileOpen.value = false;
+        orgMenuOpen.value = false;
+      }
+    })
+  );
+
+  const palette = useComputed$(() => PALETTE[ctx.theme.value === "dark" ? "dark" : "light"]);
+
+  const activeId = NAV_ITEMS.find((item) =>
+    item.href === "/dashboard"
+      ? loc.url.pathname === "/dashboard" || loc.url.pathname === "/dashboard/"
+      : loc.url.pathname.startsWith(item.href)
+  )?.id ?? "dashboard";
+
+  const toggleTheme = $(() => {
+    const next = ctx.theme.value === "light" ? "dark" : "light";
+    ctx.theme.value = next;
+    document.documentElement.setAttribute("data-theme", next);
+    localStorage.setItem("bk-theme", next);
+  });
+
+  const handleSwitchProfile = $(async (id: string) => {
+    if (ctx.activeProfileId.value === id) {
+      profileOpen.value = false;
+      return;
+    }
+    switching.value = true;
+    try {
+      await switchProject(id);
+      ctx.activeProfileId.value = id;
+      localStorage.setItem("bk-active-profile", id);
+      profileOpen.value = false;
+
+      // Check provision status — use localStorage cache to avoid Turso query on every switch
+      const cacheKey = `bk-provisioned-${id}`;
+      const cached = localStorage.getItem(cacheKey);
+      if (!cached) {
+        try {
+          const dbStatus = await getUserdbStatus();
+          if (!dbStatus.last_provisioned_at) {
+            nav("/dashboard/settings/status");
+            return;
+          }
+          localStorage.setItem(cacheKey, String(dbStatus.last_provisioned_at));
+        } catch { /* proceed to dashboard if check fails */ }
+      }
+      nav("/dashboard");
+    } catch (err) { console.error(err); }
+    finally { switching.value = false; }
+  });
+
+  const handleSwitchOrg = $(async (id: string) => {
+    if (ctx.org.value?.id === id) {
+      profileOpen.value = false;
+      orgMenuOpen.value = false;
+      return;
+    }
+    switchingOrg.value = true;
+    try {
+      await switchOrganization(id);
+      profileOpen.value = false;
+      orgMenuOpen.value = false;
+      nav("/dashboard");
+    } catch (err) { console.error(err); }
+    finally { switchingOrg.value = false; }
+  });
+
+  const handleSignOut = $(async () => {
+    menuOpen.value = false;
+    try { await signOut(); } catch { /* ignore */ }
+    nav("/login");
+  });
+
+  const p = palette.value;
+
+  // Active profile for avatar display
+  const activeProfile = ctx.profiles.value.find(pr => pr.id === ctx.activeProfileId.value);
+  const profileInitials = activeProfile?.title?.slice(0, 2).toUpperCase() ?? userInitials.value;
+
+  return (
+    <aside style={`position:fixed;left:0;top:2rem;height:calc(100% - 2rem);width:3rem;max-width:3rem;display:flex;flex-direction:column;align-items:center;background-color:${p.surface};border-right:1px solid ${p.border};border-top:0px solid ${p.border};z-index:30;`}>
+
+      {/* ── Logo header ────────────────────────────────────────────────── */}
+      <div style={`width:100%;height:3rem;flex-shrink:0;display:flex;align-items:center;justify-content:center;border-bottom:1px solid ${p.border};`}>
+        <Link href="/dashboard" style={`display:flex;align-items:center;justify-content:center;color:${p.iconActive};`}>
+          {/* Outlined BK logo — same as ThinSidebar header */}
+          <svg width="28" height="28" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg" style="width:1.125rem;height:1.125rem;">
+            <path
+              d="M14 4.66683C12.3892 4.66683 11.0833 5.97267 11.0833 7.5835C11.0833 9.19433 12.3892 10.5002 14 10.5002C15.6108 10.5002 16.9167 9.19433 16.9167 7.5835C16.9167 5.97267 15.6108 4.66683 14 4.66683ZM14 4.66683V2.3335M24.5 17.4272C21.9347 20.3337 18.1814 22.1668 14 22.1668C9.81858 22.1668 6.06531 20.3337 3.5 17.4272M12.5356 10.1055L3.5 25.6668M15.4644 10.1055L24.5 25.6668"
+              stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"
+            />
+          </svg>
+        </Link>
+      </div>
+
+      {/* ── Profile switcher (top of nav — mirrors ThinSidebar) ────────── */}
+      <div style="position:relative;margin-top:1rem;">
+        <button
+          ref={profileBtnRef}
+          onClick$={() => { profileOpen.value = !profileOpen.value; }}
+          title={activeProfile?.title ?? "Switch profile"}
+          style={`${BTN} overflow:hidden; border-radius:1rem;`}
+        >
+          <div style={`width:2rem;height:2rem;border-radius:1rem;background:${p.iconActive};color:${p.surface};display:flex;align-items:center;justify-content:center;font-size:0.6rem;font-weight:700;`}>
+            {profileInitials}
+          </div>
+        </button>
+
+        {/* Org switcher dropdown — matches screenshot pattern */}
+        {profileOpen.value && (
+          <div
+            ref={profileRef}
+            style="position:absolute;top:0;left:100%;margin-left:0.5rem;min-width:13rem;background-color:var(--surface-2);border:1px solid var(--border);border-radius:0.5rem;box-shadow:var(--shadow-md);display:flex;flex-direction:column;z-index:50;"
+          >
+            {/* Organization Header */}
+            {ctx.org.value && (
+              <div style="padding:0.75rem 1rem;font-size:0.75rem;font-weight:600;color:var(--text-secondary);text-transform:uppercase;letter-spacing:0.05em;border-bottom:1px solid var(--border);">
+                {ctx.org.value.name}
+              </div>
+            )}
+
+            {/* Profiles List */}
+            <div style="max-height:15rem; overflow-y:auto; padding:0.25rem 0;">
+              {ctx.profiles.value.map(profile => (
+                <a
+                  key={profile.id}
+                  href={`/dashboard?switch=${profile.id}`}
+                  onClick$={() => { profileOpen.value = false; }}
+                  style={`display:flex;align-items:center;gap:0.75rem;padding:0.5rem 1rem;color:var(--text-primary);font-size:0.875rem;text-decoration:none;transition:background-color 0.15s;${ctx.activeProfileId.value === profile.id ? 'background-color:var(--muted);' : ''}`}
+                  onMouseOver$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "var(--muted)"; }}
+                  onMouseOut$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = ctx.activeProfileId.value === profile.id ? "var(--muted)" : "transparent"; }}
+                >
+                  <div style={`width:1.5rem;height:1.5rem;border-radius:1.5rem;background:${p.iconActive};color:${p.surface};display:flex;align-items:center;justify-content:center;font-size:0.6rem;font-weight:700;flex-shrink:0;overflow:hidden;`}>
+                    {profile.avatar_url ? <img src={profile.avatar_url} style="width:100%;height:100%;object-fit:cover;" /> : (profile.title?.slice(0, 2).toUpperCase() ?? "PR")}
+                  </div>
+                  <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;">
+                    {profile.title}
+                  </span>
+                  {ctx.activeProfileId.value === profile.id && (
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--success)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;">
+                      <polyline points="20 6 9 17 4 12" />
+                    </svg>
+                  )}
+                </a>
+              ))}
+            </div>
+
+            {/* Add project */}
+            <div style="border-top:1px solid var(--border);">
+              <Link
+                href="/onboarding"
+                onClick$={() => { profileOpen.value = false; }}
+                style="display:flex;align-items:center;gap:0.75rem;padding:0.75rem 1rem;color:var(--text-primary);font-size:0.875rem;font-weight:500;border:none;background:none;width:100%;cursor:pointer;font-family:inherit;text-align:left;transition:background-color 0.15s;text-decoration:none;"
+                onMouseOver$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "var(--muted)"; }}
+                onMouseOut$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"; }}
+              >
+                <LuPlus style="width:1rem;height:1rem;flex-shrink:0;" />
+                <span>Create New Profile</span>
+              </Link>
+            </div>
+
+            {/* Switch org trigger */}
+            <div style="border-top:1px solid var(--border); position:relative;">
+              <button
+                onClick$={() => { orgMenuOpen.value = !orgMenuOpen.value; }}
+                onMouseEnter$={() => { orgMenuOpen.value = true; }}
+                style="display:flex;align-items:center;justify-content:space-between;gap:0.75rem;padding:0.75rem 1rem;color:var(--text-primary);font-size:0.875rem;font-weight:500;text-decoration:none;transition:background-color 0.15s;border:none;background:none;width:100%;cursor:pointer;font-family:inherit;text-align:left;"
+                onMouseOver$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "var(--muted)"; }}
+                onMouseOut$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"; }}
+              >
+                <span>Switch organization</span>
+                <LuArrowRight style="width:1rem;height:1rem;" />
+              </button>
+
+              {/* Nested Org Menu */}
+              {orgMenuOpen.value && (
+                <div
+                  ref={orgMenuRef}
+                  style="position:absolute;top:0;left:100%;margin-left:0.5rem;min-width:13rem;background-color:var(--surface-2);border:1px solid var(--border);border-radius:0.5rem;box-shadow:var(--shadow-lg);display:flex;flex-direction:column;z-index:60;"
+                >
+                  {/* Email header */}
+                  {userEmail.value && (
+                    <div style="padding:0.625rem 1rem;border-bottom:1px solid var(--border);">
+                      <div style="font-size:0.75rem;color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                        {userEmail.value}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Orgs List */}
+                  <div style="max-height:15rem; overflow-y:auto; padding:0.25rem 0;">
+                    {ctx.organizations.value.map(organization => (
+                      <button
+                        key={organization.id}
+                        data-org-id={organization.id}
+                        onClick$={async (e) => {
+                          const id = (e.currentTarget as HTMLElement).dataset.orgId!;
+                          if (!id || ctx.org.value?.id === id) {
+                            profileOpen.value = false;
+                            orgMenuOpen.value = false;
+                            return;
+                          }
+                          switchingOrg.value = true;
+                          try {
+                            await switchOrganization(id);
+                            profileOpen.value = false;
+                            orgMenuOpen.value = false;
+                            nav("/dashboard");
+                          } catch (err) {
+                            console.error("switch org failed:", err);
+                          } finally {
+                            switchingOrg.value = false;
+                          }
+                        }}
+                        disabled={switchingOrg.value}
+                        style={`display:flex;align-items:center;justify-content:space-between;gap:0.75rem;padding:0.5rem 1rem;color:var(--text-primary);font-size:0.875rem;text-decoration:none;transition:background-color 0.15s;border:none;background:none;width:100%;cursor:pointer;font-family:inherit;text-align:left;${ctx.org.value?.id === organization.id ? 'background-color:var(--muted);' : ''}`}
+                        onMouseOver$={(e) => { if (ctx.org.value?.id !== (e.currentTarget as HTMLElement).dataset.orgId) (e.currentTarget as HTMLElement).style.backgroundColor = "var(--surface-overlay)"; }}
+                        onMouseOut$={(e) => { if (ctx.org.value?.id !== (e.currentTarget as HTMLElement).dataset.orgId) (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"; }}
+                      >
+                        <div style="display:flex;align-items:center;gap:0.75rem;">
+                          <div style={`width:1.5rem;height:1.5rem;border-radius:0.25rem;background:${p.iconActive};color:${p.surface};display:flex;align-items:center;justify-content:center;font-size:0.6rem;font-weight:700;flex-shrink:0;`}>
+                            {organization.name.slice(0, 2).toUpperCase()}
+                          </div>
+                          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;">
+                            {organization.name}
+                          </span>
+                        </div>
+                        {ctx.org.value?.id === organization.id && (
+                          <LuCheck style="width:1rem;height:1rem;color:var(--success);flex-shrink:0;" />
+                        )}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Create organization */}
+                  <div style="border-top:1px solid var(--border);">
+                    <Link
+                      href="/onboarding"
+                      onClick$={() => { profileOpen.value = false; orgMenuOpen.value = false; }}
+                      style="display:flex;align-items:center;gap:0.75rem;padding:0.75rem 1rem;color:var(--text-primary);font-size:0.875rem;font-weight:500;border:none;background:none;width:100%;cursor:pointer;font-family:inherit;text-align:left;transition:background-color 0.15s;text-decoration:none;"
+                      onMouseOver$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "var(--muted)"; }}
+                      onMouseOut$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"; }}
+                    >
+                      <LuPlus style="width:1rem;height:1rem;flex-shrink:0;" />
+                      <span>Create organization</span>
+                    </Link>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* ── Main nav (flex-1) — 7 items + theme toggle ─────────────────── */}
+      <nav style="flex:1;display:flex;flex-direction:column;align-items:center;width:100%;padding:1rem 0;overflow-y:auto;min-height:0;row-gap:0.25rem;">
+        {NAV_ITEMS.map(({ id, icon, href, label }) => {
+          const isActive = id === activeId;
+          const color = isActive ? p.iconActive : p.iconInactive;
+          const bg = isActive ? p.activeBackground : "transparent";
+
+          // Render the correct icon for each nav item
+          const iconEl = (() => {
+            if (icon === "apps") return <AppsIcon style="width:1rem;height:1rem;" />;
+            if (icon === "db") return <DatabaseLinkIcon style="width:1rem;height:1rem;" />;
+            if (icon === "store") return <LuShoppingBag style={ICON} />;
+            if (icon === "wallet") return <LuWallet style={ICON} />;
+            if (icon === "mail") return <LuMailCheck style={ICON} />;
+            if (icon === "chart") return <LuBarChart2 style={ICON} />;
+            if (icon === "dollar") return <LuDollarSign style={ICON} />;
+            return <LuShoppingBag style={ICON} />;
+          })();
+
+          return (
+            <Link key={id} href={href} title={label}
+              style={`${BTN} color:${color}; background-color:${bg};`}>
+              {iconEl}
+            </Link>
+          );
+        })}
+
+        {/* Theme toggle — bottom of flex-1, same as ThinSidebar */}
+        <div style="margin-top:1rem;">
+          <button onClick$={toggleTheme}
+            title={ctx.theme.value === "dark" ? "Switch to Light" : "Switch to Dark"}
+            style={`${BTN} color:${p.iconInactive}; cursor:pointer;`}>
+            {ctx.theme.value === "dark" ? <LuSun style={ICON} /> : <LuMoon style={ICON} />}
+          </button>
+        </div>
+      </nav>
+
+      {/* ── Bottom 4 icons (mt-auto) ────────────────────────────────────── */}
+      <div style="margin-top:auto;display:flex;flex-direction:column;align-items:center;flex-shrink:0;row-gap:0.25rem;padding:1rem 0 2.5rem;">
+
+        {/* 3 bottom nav icons */}
+        {BOTTOM_ITEMS.map(({ id, Icon, href, label }) => {
+          const isActive = loc.url.pathname.startsWith(href);
+          return (
+            <Link key={id} href={href} title={label}
+              style={`${BTN} color:${isActive ? p.iconActive : p.iconInactive}; background-color:${isActive ? p.activeBackground : "transparent"};`}>
+              <Icon style={ICON} />
+            </Link>
+          );
+        })}
+
+        {/* ··· user menu — 5 items in submenu */}
+        <div style="position:relative;">
+          <button
+            ref={menuBtnRef}
+            type="button"
+            onClick$={() => { menuOpen.value = !menuOpen.value; }}
+            title="User menu"
+            style={`${BTN} color:${p.iconInactive}; cursor:pointer;`}
+          >
+            <LuMoreHorizontal style="width:1.125rem;height:1.125rem;" />
+          </button>
+
+          {menuOpen.value && (
+            <div
+              ref={menuRef}
+              style="position:absolute;bottom:0;left:100%;margin-left:0.5rem;margin-bottom:0.5rem;min-width:11rem;background-color:var(--surface-2);border:1px solid var(--border);border-radius:0.5rem;box-shadow:var(--shadow-md);display:flex;flex-direction:column;z-index:50;"
+            >
+              {/* 1 — signed in as */}
+              {userEmail.value && (
+                <div style="padding:0.75rem 1rem;border-bottom:1px solid var(--border);">
+                  <div style="font-size:0.6875rem;font-weight:600;color:var(--text-secondary);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:2px;">Signed in as</div>
+                  <div style="font-size:0.75rem;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:9rem;font-weight:500;">{userEmail.value}</div>
+                </div>
+              )}
+
+              {/* 2 — Profile */}
+              <Link href="/dashboard/settings/profile" onClick$={() => { menuOpen.value = false; }}
+                style="display:flex;align-items:center;gap:0.5rem;padding:0.75rem 1rem;color:var(--text-primary);font-size:0.875rem;font-weight:500;text-decoration:none;transition:background-color 0.15s;"
+                onMouseOver$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "var(--muted)"; }}
+                onMouseOut$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"; }}
+              >
+                <LuUser style="width:1rem;height:1rem;stroke-width:1.5px;flex-shrink:0;" />
+                <span>Profile</span>
+              </Link>
+
+              {/* 3 — Settings */}
+              <Link href="/dashboard/settings" onClick$={() => { menuOpen.value = false; }}
+                style="display:flex;align-items:center;gap:0.5rem;padding:0.75rem 1rem;color:var(--text-primary);font-size:0.875rem;font-weight:500;text-decoration:none;border-top:1px solid var(--border);transition:background-color 0.15s;"
+                onMouseOver$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "var(--muted)"; }}
+                onMouseOut$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"; }}
+              >
+                <LuSettings style="width:1rem;height:1rem;stroke-width:1.5px;flex-shrink:0;" />
+                <span>Settings</span>
+              </Link>
+
+              {/* 4 — Workspace Status */}
+              <button
+                onClick$={() => { menuOpen.value = false; nav("/dashboard/settings/status"); }}
+                style="display:flex;align-items:center;gap:0.5rem;padding:0.75rem 1rem;color:var(--text-primary);font-size:0.875rem;font-weight:500;text-decoration:none;border-top:1px solid var(--border);transition:background-color 0.15s;background:transparent;border-left:none;border-right:none;border-bottom:none;cursor:pointer;width:100%;"
+                onMouseOver$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "var(--muted)"; }}
+                onMouseOut$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"; }}
+              >
+                <LuDatabase style="width:1rem;height:1rem;stroke-width:1.5px;flex-shrink:0;" />
+                <span>Workspace Status</span>
+              </button>
+
+              {/* 5 — Deploy */}
+              <Link href="/dashboard/deploy" onClick$={() => { menuOpen.value = false; }}
+                style="display:flex;align-items:center;gap:0.5rem;padding:0.75rem 1rem;color:var(--text-primary);font-size:0.875rem;font-weight:500;text-decoration:none;border-top:1px solid var(--border);transition:background-color 0.15s;"
+                onMouseOver$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "var(--muted)"; }}
+                onMouseOut$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"; }}
+              >
+                <LuRocket style="width:1rem;height:1rem;stroke-width:1.5px;flex-shrink:0;" />
+                <span>Deploy</span>
+              </Link>
+
+              {/* 5 — Sign out */}
+              <button onClick$={handleSignOut}
+                style="display:flex;align-items:center;gap:0.5rem;padding:0.75rem 1rem;color:var(--text-primary);font-size:0.875rem;font-weight:500;border-top:1px solid var(--border);transition:background-color 0.15s;background:none;border-left:none;border-right:none;border-bottom:none;width:100%;cursor:pointer;border-radius:0 0 0.5rem 0.5rem;text-align:left;font-family:inherit;"
+                onMouseOver$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "var(--muted)"; }}
+                onMouseOut$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"; }}
+              >
+                <LuLogOut style="width:1rem;height:1rem;stroke-width:1.5px;flex-shrink:0;" />
+                <span>Sign out</span>
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    </aside>
+  );
+});

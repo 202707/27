@@ -1,0 +1,565 @@
+// src-tauri/src/commands/organization.rs
+// Tauri IPC commands — organization, project management, UserDB connect.
+// get_organization and connect_user_db are license-exempt (needed to set up).
+//
+// IMPORTANT: All central_db access uses state.cdb().await? which returns Err
+// if the DB isn't connected yet (startup race). Frontend handles this gracefully.
+
+use tauri::State;
+use std::sync::Arc;
+use uuid::Uuid;
+use crate::{AppState, Organization, Profile};
+use crate::db::provision::provision_user_database;
+
+/// Returns true once the Central DB async connection is ready.
+/// Frontend polls this before running boot fetches to avoid the startup race.
+#[tauri::command]
+pub async fn is_central_db_ready(
+    state: State<'_, Arc<AppState>>,
+) -> Result<bool, String> {
+    Ok(state.has_central_db().await)
+}
+
+/// Returns the currently active profile_id from Rust in-memory state.
+/// Persists across webview reloads (process stays alive).
+/// Returns None if no profile has been selected yet this session.
+#[tauri::command]
+pub async fn get_active_profile_id(
+    state: State<'_, Arc<AppState>>,
+) -> Result<Option<String>, String> {
+    Ok(state.active_profile_id.read().await.clone())
+}
+
+/// Debug: returns current state of all three guards as a JSON-like string.
+/// Call from frontend console: invoke("get_app_debug") to diagnose boot issues.
+#[tauri::command]
+pub async fn get_app_debug(
+    state: State<'_, Arc<AppState>>,
+) -> Result<String, String> {
+    let profile_id = state.active_profile_id.read().await.clone();
+    let has_user_db = state.user_db.read().await.is_some();
+    let has_central_db = state.central_db.read().await.is_some();
+    let license_status = state.license.read().await.status.clone();
+    Ok(format!(
+        "active_profile_id={:?} | has_user_db={} | has_central_db={} | license={}",
+        profile_id, has_user_db, has_central_db, license_status
+    ))
+}
+
+
+/// Returns the current organization from in-memory state.
+
+/// UserDB status — UNION ALL query (1 UserDB + 1 Central DB round-trip).
+/// Result cached in AppState per profile for 5 minutes — instant on revisit.
+#[tauri::command]
+pub async fn get_userdb_status(
+    state: State<'_, Arc<AppState>>,
+) -> Result<serde_json::Value, String> {
+    use serde_json::json;
+    const CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(300); // 5 min
+
+    let profile_id = state.active_profile_id.read().await.clone()
+        .ok_or("No active profile selected")?;
+
+    // ── Cache read (instant) ──────────────────────────────────────────────────
+    {
+        let cache = state.schema_cache.read().await;
+        if let Some((cached_val, cached_at)) = cache.get(&profile_id) {
+            if cached_at.elapsed() < CACHE_TTL {
+                return Ok(cached_val.clone()); // instant return
+            }
+        }
+    }
+
+    // ── Cache miss: query Turso ───────────────────────────────────────────────
+    // 1 Central DB round-trip: url + last_provisioned_at together
+    let db = state.cdb().await.map_err(|e| e.to_string())?;
+    let (turso_url, last_provisioned_at) = db
+        .get_url_and_provision_status(&profile_id).await
+        .unwrap_or_default();
+    drop(db);
+
+    let udb = state.user_db.read().await;
+    let Some(udb) = udb.as_ref() else {
+        return Ok(json!({
+            "profile_id": profile_id,
+            "turso_url": turso_url,
+            "last_provisioned_at": last_provisioned_at,
+            "table_count": 0, "tables": [],
+            "index_count": 0, "indexes": [],
+            "trigger_count": 0, "triggers": [],
+            "view_count": 0, "views": [],
+        }));
+    };
+
+    let conn = udb.conn().map_err(|e| e.to_string())?;
+
+    // Single UNION ALL — 1 UserDB HTTP round-trip for all 4 types
+    let sql = "
+        SELECT 'table'   AS obj_type, name, ''       AS tbl_name FROM sqlite_master WHERE type='table'   AND name NOT LIKE 'sqlite_%'
+        UNION ALL
+        SELECT 'index'   AS obj_type, name, tbl_name             FROM sqlite_master WHERE type='index'   AND name NOT LIKE 'sqlite_%'
+        UNION ALL
+        SELECT 'trigger' AS obj_type, name, tbl_name             FROM sqlite_master WHERE type='trigger'
+        UNION ALL
+        SELECT 'view'    AS obj_type, name, ''       AS tbl_name FROM sqlite_master WHERE type='view'
+        ORDER BY obj_type, tbl_name, name
+    ";
+
+    let mut tables: Vec<String> = vec![];
+    let mut indexes: Vec<serde_json::Value> = vec![];
+    let mut triggers: Vec<serde_json::Value> = vec![];
+    let mut views: Vec<serde_json::Value> = vec![];
+
+    if let Ok(mut rows) = conn.query(sql, libsql::params![]).await {
+        while let Ok(Some(row)) = rows.next().await {
+            let obj_type = row.get::<String>(0).unwrap_or_default();
+            let name     = row.get::<String>(1).unwrap_or_default();
+            let tbl_name = row.get::<String>(2).unwrap_or_default();
+            match obj_type.as_str() {
+                "table"   => tables.push(name),
+                "index"   => indexes.push(serde_json::json!({"name": name, "table": tbl_name})),
+                "trigger" => triggers.push(serde_json::json!({"name": name, "table": tbl_name})),
+                "view"    => views.push(serde_json::json!({"name": name})),
+                _ => {}
+            }
+        }
+    }
+
+    let result = json!({
+        "profile_id": profile_id,
+        "turso_url": turso_url,
+        "last_provisioned_at": last_provisioned_at,
+        "table_count": tables.len(),
+        "tables": tables,
+        "index_count": indexes.len(),
+        "indexes": indexes,
+        "trigger_count": triggers.len(),
+        "triggers": triggers,
+        "view_count": views.len(),
+        "views": views,
+    });
+
+    // ── Cache write ───────────────────────────────────────────────────────────
+    {
+        let mut cache = state.schema_cache.write().await;
+        cache.insert(profile_id, (result.clone(), std::time::Instant::now()));
+    }
+
+    Ok(result)
+}
+
+/// Lightweight provision check — Central DB only, no UserDB queries.
+/// Used by layout.tsx to decide redirect; avoids heavy status query on every boot.
+#[tauri::command]
+pub async fn get_provision_status(
+    state: State<'_, Arc<AppState>>,
+) -> Result<serde_json::Value, String> {
+    use serde_json::json;
+    let profile_id = state.active_profile_id.read().await.clone()
+        .ok_or("No active profile selected")?;
+    let db = state.cdb().await.map_err(|e| e.to_string())?;
+    let lpa = db.get_last_provisioned_at(&profile_id).await.ok().flatten();
+    Ok(json!({ "last_provisioned_at": lpa }))
+}
+
+/// Run full schema provision on active UserDB.
+/// Stamps last_provisioned_at in Central DB on success.
+#[tauri::command]
+pub async fn provision_user_db_now(
+    state: State<'_, Arc<AppState>>,
+) -> Result<String, String> {
+    let profile_id = state.active_profile_id.read().await.clone()
+        .ok_or("No active profile selected")?;
+
+    let udb_guard = state.user_db.read().await;
+    let udb = udb_guard.as_ref().ok_or("UserDB not connected")?;
+
+    provision_user_database(udb).await.map_err(|e| e.to_string())?;
+
+    // Stamp in Central DB
+    if let Ok(db) = state.cdb().await {
+        let _ = db.mark_provisioned(&profile_id).await;
+    }
+
+    // Invalidate schema cache so next status page visit shows fresh data
+    state.schema_cache.write().await.remove(&profile_id);
+
+    Ok(format!("Provisioned successfully for profile {}", profile_id))
+}
+
+/// License-exempt — needed to show org info even if license is queried.
+#[tauri::command]
+pub async fn get_organization(
+    state: State<'_, Arc<AppState>>,
+) -> Result<Option<Organization>, String> {
+    let mut org = state.organization.read().await.clone();
+    
+    if org.is_none() {
+        if let Some(org_id) = crate::license::load_cached_org_id() {
+            if let Ok(db) = state.cdb().await {
+                if let Ok(fetched) = db.get_organization_by_id(&org_id).await {
+                    *state.organization.write().await = Some(fetched.clone());
+                    org = Some(fetched);
+                }
+            }
+        }
+    }
+    
+    Ok(org)
+}
+
+/// Returns all profiles (projects) for the currently active organization.
+/// License-exempt — needed for sidebar navigation even before license loads.
+///
+/// Resolves org_id in 3 tiers:
+///   1. state.organization (fastest — set by setup_app or switch_organization)
+///   2. load_cached_org_id() — org_id.txt or keychain session
+///   3. DB lookup via users table + workos_id (handles old sessions with null org_id)
+#[tauri::command]
+pub async fn get_projects(
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<Profile>, String> {
+    let db = state.cdb().await?;
+
+    // Tier 1: org already in memory
+    let org_id = if let Some(org) = state.organization.read().await.clone() {
+        org.id
+
+    // Tier 2: cached on disk / in keychain
+    } else if let Some(cached) = crate::license::load_cached_org_id() {
+        cached
+
+    // Tier 3: resolve from DB via session workos_id
+    } else {
+        let auth_info = crate::commands::auth::auth_status()
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| "Not authenticated".to_string())?;
+
+        let user_id = db
+            .get_user_id_by_workos_id(&auth_info.user.workos_id)
+            .await
+            .map_err(|e| e.to_string())?;
+
+        let orgs = db
+            .get_user_organizations(&user_id)
+            .await
+            .map_err(|e| e.to_string())?;
+
+        let org = match orgs.into_iter().next() {
+            Some(o) => o,
+            None => return Ok(vec![]),
+        };
+
+        // Persist so Tier 2 hits on next call
+        crate::license::save_org_id(&org.id);
+        let id = org.id.clone();
+        *state.organization.write().await = Some(org);
+        id
+    };
+
+    db.get_profiles_for_org(&org_id)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Returns all organizations for the current user.
+#[tauri::command]
+pub async fn get_user_organizations(
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<Organization>, String> {
+    let auth_info = crate::commands::auth::auth_status()?
+        .ok_or_else(|| "Not authenticated".to_string())?;
+
+    let db = state.cdb().await?;
+
+    // Resolve users.id from workos_id — organizations.owner_user_id = users.id
+    let user_id = db
+        .get_user_id_by_workos_id(&auth_info.user.workos_id)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    db.get_user_organizations(&user_id)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Switches the active organization and saves it to cache.
+#[tauri::command]
+pub async fn switch_organization(
+    org_id: String,
+    state: State<'_, Arc<AppState>>,
+) -> Result<(), String> {
+    let auth_info = crate::commands::auth::auth_status()?
+        .ok_or_else(|| "Not authenticated".to_string())?;
+
+    // Verify org belongs to user
+    let orgs = state.cdb().await?
+        .get_user_organizations(&auth_info.user.workos_id)
+        .await
+        .map_err(|e| e.to_string())?;
+        
+    let org = orgs.into_iter().find(|o| o.id == org_id)
+        .ok_or_else(|| "Organization not found or access denied".to_string())?;
+
+    let license = state.cdb().await?
+        .get_license_status(&org_id)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    *state.organization.write().await = Some(org);
+    *state.license.write().await = license;
+    
+    crate::license::save_org_id(&org_id);
+    
+    // Disconnect UserDB since we switched orgs (they need to connect to new DB)
+    *state.user_db.write().await = None;
+    *state.active_profile_id.write().await = None;
+
+    log::info!("Switched to organization: {}", org_id);
+    Ok(())
+}
+
+/// Sets the active profile_id in AppState.
+/// License-exempt — switching profiles is navigation, not a licensed data action.
+#[tauri::command]
+pub async fn switch_project(
+    profile_id: String,
+    state: State<'_, Arc<AppState>>,
+) -> Result<(), String> {
+    // Set active_profile_id immediately — never leave it as None
+    // even if the downstream verification or DB connect fails.
+    *state.active_profile_id.write().await = Some(profile_id.clone());
+    crate::license::save_profile_id(&profile_id);
+
+    // Best-effort: verify profile exists in Central DB.
+    // Failures are non-fatal — wrong profile_id will surface when
+    // actually querying the UserDB, not as a misleading state error.
+    if let Ok(db) = state.cdb().await {
+        if let Err(e) = db.get_profile_by_id(&profile_id).await {
+            log::warn!("switch_project: profile {} not found in Central DB: {}", profile_id, e);
+        }
+
+        // Refresh license if needed
+        let needs_refresh = {
+            let lic = state.license.read().await;
+            !matches!(lic.status.as_str(), "active" | "grace")
+        };
+        if needs_refresh {
+            if let Some(org_id) = crate::license::load_cached_org_id() {
+                if let Ok(fresh_lic) = db.get_license_status(&org_id).await {
+                    *state.license.write().await = fresh_lic;
+                    log::info!("License refreshed on profile switch");
+                }
+            }
+        }
+    }
+
+    // Always reconnect UserDB for the new profile.
+    // Each profile has its own Turso DB — we must not reuse the previous profile's connection.
+    *state.user_db.write().await = None;
+    if let Err(e) = connect_from_keychain(&state, &profile_id).await {
+        log::warn!("Could not connect UserDB for profile {}: {}", profile_id, e);
+    }
+
+    log::info!("Switched to project: {}", profile_id);
+    Ok(())
+}
+
+/// Creates a new profile (project) in Central DB.
+#[tauri::command]
+pub async fn create_project(
+    name: String,
+    slug: String,
+    state: State<'_, Arc<AppState>>,
+) -> Result<Profile, String> {
+    state.require_license().await?;
+
+    let org = state.organization.read().await.clone()
+        .ok_or_else(|| "No organization loaded".to_string())?;
+
+    let id = Uuid::new_v4().to_string();
+    let profile = state.cdb().await?
+        .create_profile(&id, &org.owner_user_id, &slug, &name, &org.id)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    Ok(profile)
+}
+
+/// Connect to the user's Turso DB using provided credentials.
+/// Stores credentials in OS keychain. License-exempt — needed during initial setup.
+#[tauri::command]
+pub async fn connect_user_db(
+    turso_url: String,
+    turso_token: String,
+    org_id: String,
+    state: State<'_, Arc<AppState>>,
+) -> Result<(), String> {
+    use crate::db::user::UserDb;
+
+    let user_db = UserDb::connect(&turso_url, &turso_token)
+        .await
+        .map_err(|e| format!("Failed to connect to UserDB: {}", e))?;
+
+    provision_user_database(&user_db)
+        .await
+        .map_err(|e| format!("Provisioning failed: {}", e))?;
+
+    store_in_keychain(&org_id, &turso_url, &turso_token)
+        .map_err(|e| format!("Keychain error: {}", e))?;
+
+    // Load org + license from Central DB
+    let db_guard = state.cdb().await?;
+    let org = db_guard
+        .get_organization_by_id(&org_id)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let license = db_guard
+        .get_license_status(&org_id)
+        .await
+        .map_err(|e| e.to_string())?;
+    drop(db_guard);
+
+    *state.user_db.write().await = Some(user_db);
+    *state.organization.write().await = Some(org);
+    *state.license.write().await = license;
+
+    crate::license::save_org_id(&org_id);
+
+    log::info!("Connected to UserDB for org: {}", org_id);
+    Ok(())
+}
+
+// ── Keychain helpers — keyed per profile_id (userdb is per-project) ──────────
+
+fn keyring_service() -> &'static str {
+    "io.businesskit.app"
+}
+
+/// Store decrypted UserDB credentials in the OS keychain, keyed by profile_id.
+/// userdb is per-project — each profile has its own Turso DB.
+pub fn store_in_keychain(profile_id: &str, turso_url: &str, turso_token: &str) -> anyhow::Result<()> {
+    keyring::Entry::new(keyring_service(), &format!("turso_url_{}", profile_id))?
+        .set_password(turso_url)?;
+    keyring::Entry::new(keyring_service(), &format!("turso_token_{}", profile_id))?
+        .set_password(turso_token)?;
+    Ok(())
+}
+
+/// Load decrypted UserDB credentials from the OS keychain, keyed by profile_id.
+pub fn load_from_keychain(profile_id: &str) -> anyhow::Result<(String, String)> {
+    let url = keyring::Entry::new(keyring_service(), &format!("turso_url_{}", profile_id))?
+        .get_password()?;
+    let token = keyring::Entry::new(keyring_service(), &format!("turso_token_{}", profile_id))?
+        .get_password()?;
+    Ok((url, token))
+}
+
+/// Public entry point called from setup_app at boot to restore user DB connection.
+pub async fn connect_from_keychain_pub(state: Arc<AppState>, profile_id: &str) -> anyhow::Result<()> {
+    connect_from_keychain(&state, profile_id).await
+}
+
+/// Connect UserDB for a profile.
+///
+/// Flow:
+///   1. Central DB → get (url, encrypted_token, last_provisioned_at) in 1 query
+///   2. OS keychain → plaintext token (from a previous login, offline-capable)
+///      OR decrypt inline with ENCRYPTION_SECRET:profile_id, save to keychain
+///   3. Connect UserDB
+///   4. If last_provisioned_at is NULL → run full schema provision (748 stmts)
+///      then stamp last_provisioned_at so future connects skip this entirely
+///   5. Seed profile row from Central DB if missing (INSERT OR IGNORE)
+///   6. Mark profile in ready_profiles session cache — re-switches skip steps 1–5
+async fn connect_from_keychain(state: &Arc<AppState>, profile_id: &str) -> anyhow::Result<()> {
+    use crate::db::user::UserDb;
+
+    // ── Fast path: profile already fully verified this session ──────────────
+    // ready_profiles is populated after first successful connect.
+    // Re-switches skip ALL guard queries (Central DB + UserDB seed check).
+    let already_ready = state.ready_profiles.read().await.contains(profile_id);
+    if already_ready {
+        if let Ok(creds) = load_from_keychain(profile_id) {
+            log::debug!("Profile {} is ready (cached) — reconnecting only", profile_id);
+            let user_db = UserDb::connect(&creds.0, &creds.1).await?;
+            *state.user_db.write().await = Some(user_db);
+            return Ok(());
+        }
+        // Keychain somehow lost — fall through to full path
+    }
+
+    let db = state.cdb().await
+        .map_err(|e| anyhow::anyhow!("Central DB not ready: {}", e))?;
+
+    // ── Step 1 + 2: Keychain (fast path) or Central DB decrypt (slow path) ──
+    // Keychain hit: only fetch last_provisioned_at from Central DB (1 small column).
+    // Keychain miss: fetch full row (url + encrypted_token + last_provisioned_at).
+    let (url, token, last_provisioned_at) = if let Ok(creds) = load_from_keychain(profile_id) {
+        log::debug!("UserDB creds from keychain for profile {}", profile_id);
+        let lpa = db.get_last_provisioned_at(profile_id).await.ok().flatten();
+        (creds.0, creds.1, lpa)
+    } else {
+        log::info!("Keychain miss — fetching full UserDB creds for profile {}", profile_id);
+        let (turso_url, encrypted_token, lpa) = db
+            .get_userdb_creds_full(profile_id).await
+            .map_err(|e| anyhow::anyhow!("No creds for profile {}: {}", profile_id, e))?;
+        let secret = option_env!("ENCRYPTION_SECRET")
+            .ok_or_else(|| anyhow::anyhow!("ENCRYPTION_SECRET not baked into binary"))?;
+        let plaintext = crate::vault::decrypt(&encrypted_token, secret, profile_id)
+            .map_err(|e| anyhow::anyhow!("Decrypt failed for profile {}: {}", profile_id, e))?;
+        if let Err(e) = store_in_keychain(profile_id, &turso_url, &plaintext) {
+            log::warn!("Keychain save failed for profile {}: {}", profile_id, e);
+        }
+        (turso_url, plaintext, lpa)
+    };
+
+    // ── Step 3: Connect ─────────────────────────────────────────────────────
+    let user_db = UserDb::connect(&url, &token).await?;
+
+    // ── Step 4: Provision only if never done (last_provisioned_at IS NULL) ──
+    if last_provisioned_at.is_none() {
+        log::info!("UserDB never provisioned — running schema for profile {}", profile_id);
+        if let Err(e) = crate::db::provision::provision_user_database(&user_db).await {
+            log::warn!("Provision error for profile {}: {}", profile_id, e);
+        } else {
+            if let Err(e) = db.mark_provisioned(profile_id).await {
+                log::warn!("mark_provisioned failed for profile {}: {}", profile_id, e);
+            }
+        }
+    }
+
+    // ── Step 5: Seed profile row if missing (INSERT OR IGNORE, 1 query) ────
+    {
+        let conn = user_db.conn()?;
+        let mut check = conn.query(
+            "SELECT id FROM profiles WHERE id = ?1 LIMIT 1",
+            libsql::params![profile_id],
+        ).await;
+        let needs_seed = match check.as_mut() {
+            Ok(r) => r.next().await.ok().flatten().is_none(),
+            Err(_) => true,
+        };
+        if needs_seed {
+            if let Ok(p) = db.get_profile_by_id(profile_id).await {
+                let _ = conn.execute(
+                    "INSERT OR IGNORE INTO profiles (id, user_id, slug, title, bio, avatar_url)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    libsql::params![
+                        p.id, p.user_id, p.slug, p.title,
+                        p.bio.unwrap_or_default(),
+                        p.avatar_url.unwrap_or_default(),
+                    ],
+                ).await;
+                log::info!("Profile row seeded in UserDB for {}", profile_id);
+            }
+        }
+    }
+
+    // ── Step 6: Mark ready — future re-switches skip all guard queries ───────
+    state.ready_profiles.write().await.insert(profile_id.to_string());
+
+    *state.user_db.write().await = Some(user_db);
+    Ok(())
+}

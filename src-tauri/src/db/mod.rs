@@ -1,0 +1,6 @@
+// src-tauri/src/db/mod.rs
+pub mod central;
+pub mod user;
+pub mod provision;
+pub mod crm;
+pub mod subscribers;

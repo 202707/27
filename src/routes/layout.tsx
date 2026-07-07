@@ -1,0 +1,413 @@
+// src/routes/layout.tsx
+//
+// WHAT:  Root app shell — gate, sidebar, topbar, context provider.
+//
+// HOW:   On mount: invoke get_license_status + get_organization + get_projects.
+//        Provides AppContext to every child route via useContextProvider.
+//        Redirects: not logged in → /login | no org → /onboarding
+//        All data fetched ONCE here — child routes read from context signals.
+//
+// FLOW:
+//   Mount → invoke 3 commands → set context signals → render shell + <Slot />
+
+import {
+  $, component$,
+  Slot,
+  useContextProvider,
+  useSignal,
+  useVisibleTask$,
+} from "@builder.io/qwik";
+import { useNavigate, useLocation } from "@builder.io/qwik-city";
+import { AppContext, type AppContextState } from "~/lib/app-context";
+import { CategoryCtx, type CategoryContextState } from "~/lib/category-context";
+import { SeoSettingsModal } from "~/components/SeoSettingsModal";
+import { CategorySidebar, SIDEBAR_WIDTH } from "~/components/CategorySidebar";
+import { PageTypesModal } from "~/components/PageTypesModal";
+import {
+  authStatus,
+  getLicenseStatus,
+  getOrganization,
+  getProjects,
+  getUserOrganizations,
+  isCentralDbReady,
+  switchProject,
+  getActiveProfileId,
+  getProvisionStatus,
+  getLinks,
+  getProfile,
+} from "~/lib/ipc";
+import AppSidebar from "~/components/app/AppSidebar";
+import AppTopbar from "~/components/app/AppTopbar";
+import TitleBar from "~/components/app/TitleBar";
+import type { LicenseStatus, Organization, Profile } from "~/lib/types";
+import type { SettingsRow, LinkRow } from "~/lib/types";
+
+
+// Routes that don't use the app shell
+const PUBLIC_ROUTES = ["/login", "/auth", "/onboarding"];
+
+/** Maps URL path segments → human-readable page names for the native title bar. */
+const ROUTE_LABELS: Record<string, string> = {
+  "/dashboard":                  "Dashboard",
+  "/apps":                       "Apps",
+  "/dashboard/profile":          "Links",
+  "/dashboard/c/links":          "Links",
+  "/dashboard/store":            "Store",
+  "/sales":                      "Sales",
+  "/subscribers":                "Subscribers",
+  "/dashboard/analytics":        "Analytics",
+  "/affiliate":                  "Affiliate",
+  "/dashboard/settings":         "Settings",
+  "/dashboard/settings/profile": "Profile Settings",
+  "/dashboard/settings/status":  "UserDB Status",
+};
+
+function routeLabel(pathname: string): string {
+  if (ROUTE_LABELS[pathname]) return ROUTE_LABELS[pathname];
+  const match = Object.keys(ROUTE_LABELS)
+    .filter(k => pathname.startsWith(k))
+    .sort((a, b) => b.length - a.length)[0];
+  return match ? ROUTE_LABELS[match] : "BusinessKit";
+}
+
+export default component$(() => {
+  const nav = useNavigate();
+  const loc = useLocation();
+
+  const license = useSignal<LicenseStatus | null>(null);
+  const org = useSignal<Organization | null>(null);
+  const organizations = useSignal<Organization[]>([]);
+  const profiles = useSignal<Profile[]>([]);
+  const activeProfileId = useSignal<string | null>(null);
+  const theme = useSignal<"light" | "dark">("light");
+  const loading = useSignal(true);
+  const viewMode = useSignal<"grid" | "list">("grid");
+
+  // Provide AppContext to all children
+  useContextProvider(AppContext, {
+    license, org, organizations, profiles, activeProfileId, theme, loading, viewMode,
+  } satisfies AppContextState);
+
+  // ── CategoryCtx — shared between category pages and AppTopbar ────────────
+  const catSlug        = useSignal("");
+  const catProfSlug    = useSignal("");
+  const catProfTitle   = useSignal("");
+  const catHidden      = useSignal(false);
+  const catSeoOpen     = useSignal(false);
+  const catSeoSettings = useSignal<SettingsRow | null>(null);
+  const catSeoSaving   = useSignal(false);
+  const catOnSeoSave   = useSignal<any>(null);
+  useContextProvider(CategoryCtx, {
+    categorySlug:  catSlug,
+    profileSlug:   catProfSlug,
+    profileTitle:  catProfTitle,
+    isHidden:      catHidden,
+    seoOpen:       catSeoOpen,
+    seoSettings:   catSeoSettings,
+    seoSaving:     catSeoSaving,
+    onSeoSave$:    catOnSeoSave,
+  } satisfies CategoryContextState);
+
+  // ── CategorySidebar state (must live at root — outside scroll container) ──
+  const catCollapsed       = useSignal(false);
+  const catLinks           = useSignal<LinkRow[]>([]);
+  const catEnabledCats     = useSignal<string[]>(["links"]);
+  const catPageTypesOpen   = useSignal(false);
+  const catPageTypesSaving = useSignal(false);
+
+  // Load sidebar data when first landing on a /dashboard/c/* route
+  useVisibleTask$(async () => {
+    if (!window.location.pathname.startsWith("/dashboard/c/")) return;
+    try {
+      const [links, profile] = await Promise.all([getLinks(), getProfile()]);
+      catLinks.value = links;
+      try {
+        const parsed = JSON.parse(profile.enabled_categories || "[]") as string[];
+        catEnabledCats.value = [...new Set(["links", ...parsed])];
+      } catch { /* keep default */ }
+    } catch (e) { console.error("[layout] cat sidebar load failed:", e); }
+  });
+
+
+  // Apply saved theme on mount + register fullscreen keyboard shortcut
+  useVisibleTask$(() => {
+    const saved = localStorage.getItem("bk-theme") as "light" | "dark" | null;
+    const preferred = window.matchMedia("(prefers-color-scheme: dark)").matches
+      ? "dark"
+      : "light";
+    const t = saved ?? preferred;
+    theme.value = t;
+    document.documentElement.setAttribute("data-theme", t);
+
+    // ── Fullscreen shortcut: Cmd+Ctrl+F (macOS standard) ───────────────────
+    // Uses toggleFullscreen IPC which calls set_simple_fullscreen on macOS
+    // so ●●● traffic lights stay visible (Chrome-like behaviour).
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.ctrlKey && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        import("~/lib/ipc").then(({ toggleFullscreen }) => toggleFullscreen()).catch(() => {});
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  });
+
+  // ── Native window title: "ProfileName · RouteName" ───────────────────────
+  // Updates whenever active profile or route changes.
+  // Uses Tauri v2 getCurrentWindow().setTitle() — works on macOS, iOS,
+  // Android (Activity label) and Windows (window caption).
+  useVisibleTask$(({ track }) => {
+    track(() => activeProfileId.value);
+    track(() => loc.url.pathname);
+
+    const activeProfile = profiles.value.find(p => p.id === activeProfileId.value);
+    const profileName = activeProfile?.title ?? org.value?.name ?? "BusinessKit";
+    const page = routeLabel(window.location.pathname);
+    const title = profileName ? `${profileName} · ${page}` : page;
+
+    // Tauri v2 async — fire-and-forget, no await needed in useVisibleTask$
+    import("@tauri-apps/api/window")
+      .then(({ getCurrentWindow }) => getCurrentWindow().setTitle(title))
+      .catch(() => { document.title = title; }); // fallback for web/dev
+  });
+
+
+  // Boot sequence — runs once on mount
+  useVisibleTask$(async () => {
+    const path = loc.url.pathname;
+    const isPublic = PUBLIC_ROUTES.some((r) => path.startsWith(r));
+
+    try {
+      // ── Step 1: Check keychain session (instant, no network) ────────────────
+      const session = await authStatus();
+
+      if (!session && !isPublic) {
+        nav("/login");
+        loading.value = false;
+        return;
+      }
+
+      // ── Step 2: Wait for Central DB to be ready (max 10s, 300ms polls) ──────
+      // Rust setup_app() connects Turso async — this eliminates the startup race.
+      const DB_READY_TIMEOUT = 10_000;
+      const DB_POLL_MS = 300;
+      const dbStart = Date.now();
+      let dbReady = false;
+      while (!dbReady && Date.now() - dbStart < DB_READY_TIMEOUT) {
+        try { dbReady = await isCentralDbReady(); } catch { /* not ready yet */ }
+        if (!dbReady) await new Promise((r) => setTimeout(r, DB_POLL_MS));
+      }
+      if (!dbReady) console.warn("Central DB readiness timeout — proceeding anyway");
+
+      // ── Step 3: Load license + org + profiles ────────────────────────────────
+      const [lic, fetchedOrg, fetchedProfiles, fetchedOrganizations] = await Promise.all([
+        getLicenseStatus().catch(() => null),
+        getOrganization().catch(() => null),
+        getProjects().catch(() => [] as Profile[]),
+        getUserOrganizations().catch(() => [] as Organization[]),
+      ]) as [LicenseStatus | null, Organization | null, Profile[], Organization[]];
+
+      let activeOrg = fetchedOrg;
+      let finalProfiles = fetchedProfiles;
+
+      // If org not in Rust state yet but user has orgs, auto-switch to first one
+      if (!activeOrg && fetchedOrganizations.length > 0) {
+        activeOrg = fetchedOrganizations[0];
+        try {
+          const { switchOrganization, getProjects: refetchProjects } = await import("~/lib/ipc");
+          await switchOrganization(activeOrg.id);
+          finalProfiles = await refetchProjects().catch(() => [] as Profile[]);
+        } catch (e) {
+          console.error("Auto-switch org failed:", e);
+        }
+      }
+
+      // ── Step 4: Resolve active profile ───────────────────────────────────────
+      // Priority:
+      //   1. ?switch=profileId  — explicit sidebar navigation
+      //   2. Rust in-memory state  — survives webview reloads (process stays alive)
+      //   3. localStorage  — survives app restarts
+      //   4. First profile  — fallback on first ever launch
+      const switchParam = new URLSearchParams(window.location.search).get("switch");
+      const requestedId = switchParam && finalProfiles.find(p => p.id === switchParam)
+        ? switchParam
+        : null;
+
+      // Check Rust state (survives webview reload)
+      let rustActiveId: string | null = null;
+      try { rustActiveId = await getActiveProfileId(); } catch {}
+
+      // localStorage fallback (survives app restart)
+      const storedId = localStorage.getItem("bk-active-profile");
+
+      const resolvedId =
+        requestedId ??
+        (rustActiveId && finalProfiles.find(p => p.id === rustActiveId) ? rustActiveId : null) ??
+        (storedId   && finalProfiles.find(p => p.id === storedId)   ? storedId   : null) ??
+        finalProfiles[0]?.id ?? null;
+
+      // Persist choice so next restart remembers
+      if (resolvedId) localStorage.setItem("bk-active-profile", resolvedId);
+
+      license.value = lic;
+      org.value = activeOrg;
+      profiles.value = finalProfiles;
+      organizations.value = fetchedOrganizations.length > 0
+        ? fetchedOrganizations
+        : activeOrg ? [activeOrg] : [];
+      activeProfileId.value = resolvedId;
+
+      // Sync Rust state to the resolved profile
+      if (resolvedId) {
+        try {
+          await switchProject(resolvedId);
+          console.log("[boot] switchProject OK for:", resolvedId);
+        } catch (e) {
+          console.error("[boot] switchProject FAILED:", e);
+        }
+        // Log full Rust state so we can diagnose which guard is None
+        try {
+          const debug = await (window as any).__TAURI__?.core?.invoke?.("get_app_debug") ??
+            await import("@tauri-apps/api/core").then(m => m.invoke("get_app_debug"));
+          console.log("[boot] Rust state:", debug);
+        } catch (e) { /* web mode — ignore */ }
+      }
+
+      // Check if active profile's UserDB needs provisioning.
+      // Uses lightweight get_provision_status (Central DB only — no UserDB queries).
+      // Result is cached in localStorage per profile — only one query ever per profile.
+      if (resolvedId && !isPublic) {
+        const statusPath = "/dashboard/settings/status";
+        if (path !== statusPath) {
+          const cacheKey = `bk-provisioned-${resolvedId}`;
+          const cached = localStorage.getItem(cacheKey);
+          if (!cached) {
+            try {
+              const ps = await getProvisionStatus();
+              if (!ps.last_provisioned_at) {
+                nav(statusPath);
+                return;
+              }
+              localStorage.setItem(cacheKey, String(ps.last_provisioned_at));
+            } catch { /* Central DB not ready yet — skip */ }
+          }
+        }
+      }
+
+      // Clean ?switch= from URL so refreshes don't re-fire the switch
+      if (requestedId) {
+        window.history.replaceState({}, "", window.location.pathname);
+      }
+
+      // Only redirect to /onboarding when truly no org exists
+      if (!activeOrg && fetchedOrganizations.length === 0 && !isPublic) {
+        nav("/onboarding");
+        return;
+      }
+
+      // ── Step 5: Route ────────────────────────────────────────────────────────
+      if (!isPublic && (path === "/" || path === "")) {
+        nav("/dashboard");
+      }
+    } catch (e) {
+      console.error("Boot error:", e);
+      if (!isPublic) nav("/login");
+    } finally {
+      loading.value = false;
+    }
+  });
+
+  const path = loc.url.pathname;
+  const isPublic = PUBLIC_ROUTES.some((r) => path.startsWith(r));
+
+  // Public routes (login / onboarding) — no shell
+  if (isPublic) {
+    return <Slot />;
+  }
+
+  // Loading boot state
+  if (loading.value) {
+    return (
+      <div style="display:flex;align-items:center;justify-content:center;height:100vh;background:var(--surface-1)">
+        <div style="display:flex;flex-direction:column;align-items:center;gap:16px">
+          <div class="spinner" />
+          <span class="text-sm text-secondary">Starting BusinessKit…</span>
+        </div>
+      </div>
+    );
+  }
+
+  const pageTitle = (() => {
+    const p = loc.url.pathname;
+    if (p.startsWith("/apps")) return "Apps";
+    if (p.startsWith("/dashboard/profile")) return "Links";
+    if (p.startsWith("/dashboard/analytics")) return "Analytics";
+    if (p.startsWith("/dashboard/crm")) return "CRM";
+    if (p.startsWith("/dashboard/community")) return "Community";
+    if (p.startsWith("/dashboard/newsletter")) return "Newsletter";
+    if (p.startsWith("/dashboard/store")) return "Store";
+    if (p.startsWith("/dashboard/affiliate")) return "Affiliate";
+    if (p.startsWith("/dashboard/agents")) return "Agents";
+    if (p.startsWith("/dashboard/deploy")) return "Deploy";
+    if (p.startsWith("/dashboard/settings/profile")) return "Profile Settings";
+    if (p.startsWith("/dashboard/settings/status")) return "UserDB Status";
+    if (p.startsWith("/dashboard/settings")) return "Settings";
+    return "Dashboard";
+  })();
+
+  // ── isCatRoute: does the current route need the CategorySidebar? ─────────
+  const isCatRoute  = loc.url.pathname.startsWith("/dashboard/c/");
+  const catSidebarW = isCatRoute
+    ? (catCollapsed.value ? SIDEBAR_WIDTH.collapsed : SIDEBAR_WIDTH.expanded)
+    : "0px";
+  // Total margin-left for app-main = AppSidebar (3rem) + CategorySidebar (variable)
+  const appMainML = isCatRoute
+    ? `calc(3rem + ${catSidebarW})`
+    : "3rem";
+
+  return (
+    <div class="app-layout" style="padding-top: 2rem;">
+      <TitleBar />
+      <AppSidebar />
+
+      {/* CategorySidebar — fixed, sibling of AppSidebar, OUTSIDE app-content scroll container */}
+      {isCatRoute && (
+        <CategorySidebar
+          collapsed={catCollapsed}
+          allLinks={catLinks}
+          enabledCategories={catEnabledCats}
+          onToggle$={$(() => { catCollapsed.value = !catCollapsed.value; })}
+          onManageCms$={$(() => { catPageTypesOpen.value = true; })}
+        />
+      )}
+
+      {/* app-main shifts right to make room for CategorySidebar */}
+      <div class="app-main" style={`margin-left:${appMainML};transition:margin-left 0.2s ease;`}>
+        <AppTopbar title={pageTitle} />
+        <main class="app-content">
+          <Slot />
+        </main>
+      </div>
+
+      {/* Root-level modals — always outside any scroll container */}
+      <SeoSettingsModal
+        open={catSeoOpen}
+        profileTitle={catProfTitle.value}
+        initialValues={catSeoSettings}
+        saving={catSeoSaving}
+        onSave$={async (data) => { if (catOnSeoSave.value) await catOnSeoSave.value(data); }}
+      />
+      <PageTypesModal
+        open={catPageTypesOpen}
+        enabled={catEnabledCats}
+        saving={catPageTypesSaving}
+        onSave$={async (enabled) => {
+          catPageTypesSaving.value = true;
+          catEnabledCats.value = [...new Set(["links", ...enabled])];
+          catPageTypesOpen.value = false;
+          catPageTypesSaving.value = false;
+        }}
+      />
+    </div>
+  );
+});

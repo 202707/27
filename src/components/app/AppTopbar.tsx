@@ -1,0 +1,189 @@
+// src/components/app/AppTopbar.tsx
+//
+// WHAT:  Fixed topbar — same position as before (top: 2rem, left: 3rem, right: 0).
+//        Right slot changes based on route:
+//          /dashboard/c/* → Hide On Profile toggle + SEO button + Eye preview
+//          /apps          → grid / list view toggle
+//          everything else → <Slot name="actions" />
+//
+// HOW:   Reads AppContext (profile name, viewMode).
+//        Reads CategoryCtx (isHidden, seoOpen, categorySlug, profileSlug).
+//        Eye icon uses catCtx.profileSlug if set, falls back to active profile.slug.
+//        No prop drilling. No data fetching.
+
+import { component$, Slot, $ } from "@builder.io/qwik";
+import { useLocation } from "@builder.io/qwik-city";
+import { LuLayoutGrid, LuList, LuEye } from "@qwikest/icons/lucide";
+import { useAppContext } from "~/lib/app-context";
+import { useCategoryCtx } from "~/lib/category-context";
+
+interface AppTopbarProps {
+  title?: string;
+  breadcrumb?: string[];
+}
+
+export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) => {
+  const ctx    = useAppContext();
+  const catCtx = useCategoryCtx();
+  const loc    = useLocation();
+
+  const isApps    = loc.url.pathname.startsWith("/apps");
+  const isCatPage = loc.url.pathname.startsWith("/dashboard/c/");
+
+  // Profile slug for preview — use context value (set by category page) or fall back
+  const activeProfile  = ctx.profiles.value.find((p) => p.id === ctx.activeProfileId.value);
+  const profileSlugFb  = activeProfile?.slug ?? "";
+  const profileSlug    = catCtx.profileSlug.value || profileSlugFb;
+  const categorySlug   = catCtx.categorySlug.value || loc.url.pathname.split("/").pop() || "links";
+
+  const licenseExpired =
+    ctx.license.value !== null &&
+    (ctx.license.value.status === "cancelled" || ctx.license.value.status === "grace");
+
+  const profileName = activeProfile?.title ?? ctx.org.value?.name ?? "";
+
+  // TopBar height = 3rem. Position fixed so it never scrolls away.
+  // Left = 0 (width 100%) — app-main already has margin-left so no need to offset here.
+  const topbarStyle = `
+    position: sticky;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 30;
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    height: 3rem;
+    padding: 0 1.5rem;
+    background: var(--surface-2);
+    border-bottom: 1px solid var(--border);
+    box-sizing: border-box;
+    flex-shrink: 0;
+  `;
+
+  return (
+    <>
+      {/* License warning banner */}
+      {licenseExpired && (
+        <div style="background:#F59E0B;color:#000;font-size:0.8125rem;font-weight:500;padding:5px 1.5rem;display:flex;align-items:center;gap:8px;flex-shrink:0;">
+          ⚠ License expired.
+          <a href="https://businesskit.io/billing" target="_blank" style="font-weight:700;text-decoration:underline;">Renew →</a>
+        </div>
+      )}
+
+      <div style={topbarStyle}>
+
+        {/* Left — page title */}
+        <div style="display:flex;align-items:center;min-width:0;">
+          {breadcrumb && breadcrumb.length > 1 ? (
+            <h1 style="font-size:1rem;font-weight:600;color:var(--text-primary);margin:0;display:flex;align-items:center;gap:0;">
+              {breadcrumb.slice(0, -1).map((c, i) => (
+                <span key={i}>
+                  <span style="color:var(--text-secondary);font-weight:500;">{c}</span>
+                  <span style="color:var(--text-secondary);opacity:0.5;margin:0 0.25rem;">/</span>
+                </span>
+              ))}
+              <span style="color:var(--text-primary);font-weight:700;">{breadcrumb[breadcrumb.length - 1]}</span>
+            </h1>
+          ) : (
+            <h1 style="font-size:1rem;font-weight:600;color:var(--text-primary);margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{title}</h1>
+          )}
+        </div>
+
+        {/* Center — ProfileName · RouteName */}
+        <div style="display:flex;justify-content:center;">
+          <Slot name="center">
+            {profileName && (
+              <span style="font-size:0.8125rem;font-weight:500;color:var(--text-secondary);display:flex;align-items:center;gap:0.375rem;white-space:nowrap;">
+                <span style="color:var(--text-primary);font-weight:600;">{profileName}</span>
+                <span style="opacity:0.35;">·</span>
+                <span>{title}</span>
+              </span>
+            )}
+          </Slot>
+        </div>
+
+        {/* Right — route-specific actions */}
+        <div style="display:flex;gap:0.5rem;align-items:center;justify-content:flex-end;">
+
+          {isCatPage ? (
+            <>
+              {/* Hide On Profile toggle */}
+              <button
+                type="button"
+                onClick$={$(() => { catCtx.isHidden.value = !catCtx.isHidden.value; })}
+                aria-pressed={catCtx.isHidden.value}
+                style={`
+                  display:inline-flex;align-items:center;gap:0.5rem;
+                  height:2rem;padding:0 0.75rem;border-radius:0.5rem;
+                  font-size:0.8125rem;font-weight:500;cursor:pointer;
+                  border:1px solid ${catCtx.isHidden.value ? "var(--accent)" : "var(--border)"};
+                  background:transparent;
+                  color:${catCtx.isHidden.value ? "var(--accent)" : "var(--text-secondary)"};
+                  white-space:nowrap;
+                `}
+              >
+                Hide on Profile
+                <span style={`
+                  position:relative;display:inline-flex;align-items:center;
+                  width:2rem;height:1.125rem;border-radius:9999px;flex-shrink:0;
+                  background:${catCtx.isHidden.value ? "var(--accent)" : "var(--muted)"};
+                  transition:background 0.2s;
+                `}>
+                  <span style={`
+                    position:absolute;top:50%;left:0.125rem;
+                    width:0.875rem;height:0.875rem;border-radius:9999px;
+                    background:var(--surface-2);
+                    transform:translateY(-50%) translateX(${catCtx.isHidden.value ? "0.875rem" : "0"});
+                    transition:transform 0.2s;box-shadow:0 1px 3px rgba(0,0,0,0.2);
+                  `} />
+                </span>
+              </button>
+
+              {/* SEO */}
+              <button
+                type="button"
+                onClick$={$(() => { catCtx.seoOpen.value = true; })}
+                style="display:inline-flex;align-items:center;height:2rem;padding:0 0.75rem;border-radius:0.5rem;font-size:0.8125rem;font-weight:500;cursor:pointer;border:1px solid var(--border);background:transparent;color:var(--text-secondary);white-space:nowrap;"
+              >
+                SEO
+              </button>
+
+              {/* Eye — live preview */}
+              <a
+                href={`https://${profileSlug}.businesskit.co/${categorySlug}`}
+                target="_blank"
+                title="Live preview"
+                style="display:inline-flex;align-items:center;justify-content:center;width:2rem;height:2rem;border-radius:0.5rem;border:1px solid var(--border);background:transparent;color:var(--text-secondary);text-decoration:none;"
+              >
+                <LuEye style="width:0.875rem;height:0.875rem;" />
+              </a>
+            </>
+
+          ) : isApps ? (
+            /* Grid / list toggle */
+            <div style="display:flex;gap:2px;background:var(--surface-3);padding:3px;border-radius:6px;">
+              <button
+                onClick$={() => { ctx.viewMode.value = "grid"; }}
+                title="Grid"
+                style={`padding:4px 5px;border-radius:4px;border:none;cursor:pointer;display:flex;align-items:center;transition:all 0.15s;${ctx.viewMode.value === "grid" ? "background:var(--surface-2);color:var(--text-primary);box-shadow:0 1px 2px rgba(0,0,0,0.08);" : "background:transparent;color:var(--text-secondary);"}`}
+              >
+                <LuLayoutGrid style="width:14px;height:14px;" />
+              </button>
+              <button
+                onClick$={() => { ctx.viewMode.value = "list"; }}
+                title="List"
+                style={`padding:4px 5px;border-radius:4px;border:none;cursor:pointer;display:flex;align-items:center;transition:all 0.15s;${ctx.viewMode.value === "list" ? "background:var(--surface-2);color:var(--text-primary);box-shadow:0 1px 2px rgba(0,0,0,0.08);" : "background:transparent;color:var(--text-secondary);"}`}
+              >
+                <LuList style="width:14px;height:14px;" />
+              </button>
+            </div>
+
+          ) : (
+            <Slot name="actions" />
+          )}
+        </div>
+      </div>
+    </>
+  );
+});

@@ -1,0 +1,508 @@
+// src-tauri/src/lib.rs
+// Shared types, AppState, error handling
+
+use std::sync::Arc;
+use tauri::Manager;
+use tokio::sync::RwLock;
+use serde::{Deserialize, Serialize};
+
+pub mod db;
+pub mod commands;
+pub mod license;
+pub mod vault;
+pub mod deploy;
+
+// ── Error type ────────────────────────────────────────────────────────────────
+
+pub type Result<T> = std::result::Result<T, AppError>;
+
+#[derive(Debug, thiserror::Error)]
+pub enum AppError {
+    #[error("Database error: {0}")]
+    Database(#[from] libsql::Error),
+
+    #[error("License expired or inactive")]
+    LicenseInactive,
+
+    #[error("Not connected: {0}")]
+    NotConnected(String),
+
+    #[error("Keyring error: {0}")]
+    Keyring(String),
+
+    #[error("Encryption error: {0}")]
+    Encryption(String),
+
+    #[error("HTTP error: {0}")]
+    Http(#[from] reqwest::Error),
+
+    #[error("Serialization error: {0}")]
+    Serialization(#[from] serde_json::Error),
+
+    #[error("{0}")]
+    Other(String),
+}
+
+impl From<anyhow::Error> for AppError {
+    fn from(e: anyhow::Error) -> Self {
+        AppError::Other(e.to_string())
+    }
+}
+
+// Tauri commands require Result<T, String>
+impl From<AppError> for String {
+    fn from(e: AppError) -> Self {
+        e.to_string()
+    }
+}
+
+// ── Domain types ──────────────────────────────────────────────────────────────
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Organization {
+    pub id: String,
+    pub name: String,
+    pub owner_user_id: String,
+    pub plan: String,                     // starter | pro | business
+    pub subscription_status: String,      // active | inactive | cancelled
+    pub subscription_expires_at: Option<i64>,
+    pub cf_account_id: Option<String>,
+    pub cf_api_token: Option<String>,     // encrypted in DB
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Profile {
+    pub id: String,
+    pub user_id: String,
+    pub slug: String,
+    pub title: String,
+    pub bio: Option<String>,
+    pub avatar_url: Option<String>,
+    pub organization_id: Option<String>,
+    pub created_at: Option<i64>,
+    pub updated_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LicenseStatus {
+    pub status: String,       // active | inactive | cancelled | grace
+    pub plan: String,
+    pub expires_at: Option<i64>,
+    pub checked_at: i64,
+    pub grace_until: Option<i64>,
+}
+
+impl LicenseStatus {
+    pub fn is_active(&self) -> bool {
+        matches!(self.status.as_str(), "active" | "grace")
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Deployment {
+    pub id: String,
+    pub organization_id: String,
+    pub profile_id: String,
+    pub slug: String,
+    pub deploy_mode: String,          // project | workspace
+    pub cf_deployment_url: Option<String>,
+    pub cf_worker_name: Option<String>,
+    pub current_version: Option<String>,
+    pub latest_version: Option<String>,
+    pub status: String,               // pending | active | failed
+    pub deployed_at: Option<i64>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UserDbCredentials {
+    pub turso_url: String,
+    pub turso_token: String,
+}
+
+// ── AppState ──────────────────────────────────────────────────────────────────
+
+pub struct AppState {
+    pub central_db: Arc<RwLock<Option<db::central::CentralDb>>>,  // None until connected
+    pub user_db: Arc<RwLock<Option<db::user::UserDb>>>,
+    pub active_profile_id: Arc<RwLock<Option<String>>>,
+    pub license: Arc<RwLock<LicenseStatus>>,
+    pub organization: Arc<RwLock<Option<Organization>>>,
+    /// Profiles fully connected this session — skip guard queries on re-switch.
+    pub ready_profiles: Arc<RwLock<std::collections::HashSet<String>>>,
+    /// Per-profile schema cache (tables/indexes/triggers/views) with 5-min TTL.
+    /// Keyed by profile_id. Avoids re-querying Turso on every status page visit.
+    pub schema_cache: Arc<RwLock<std::collections::HashMap<String, (serde_json::Value, std::time::Instant)>>>,
+}
+
+impl AppState {
+    pub fn new_empty() -> Self {
+        let now = chrono::Utc::now().timestamp();
+        Self {
+            central_db: Arc::new(RwLock::new(None)),
+            user_db: Arc::new(RwLock::new(None)),
+            active_profile_id: Arc::new(RwLock::new(None)),
+            license: Arc::new(RwLock::new(LicenseStatus {
+                status: "inactive".to_string(),
+                plan: "starter".to_string(),
+                expires_at: None,
+                checked_at: now,
+                grace_until: None,
+            })),
+            organization: Arc::new(RwLock::new(None)),
+            ready_profiles: Arc::new(RwLock::new(std::collections::HashSet::new())),
+            schema_cache: Arc::new(RwLock::new(std::collections::HashMap::new())),
+        }
+    }
+
+    /// Returns Err if license is not active
+    pub async fn require_license(&self) -> std::result::Result<(), String> {
+        let lic = self.license.read().await;
+        if matches!(lic.status.as_str(), "active" | "grace") {
+            Ok(())
+        } else {
+            Err("License inactive. Please check your subscription.".to_string())
+        }
+    }
+
+    /// Returns active profile id or Err
+    pub async fn require_profile(&self) -> std::result::Result<String, String> {
+        self.active_profile_id.read().await
+            .clone().ok_or_else(|| "No active project selected.".to_string())
+    }
+
+    /// Returns user db or Err
+    pub async fn require_user_db(&self) -> std::result::Result<db::user::UserDb, String> {
+        self.user_db.read().await
+            .clone().ok_or_else(|| "Not connected to project database.".to_string())
+    }
+
+    /// Returns true if Central DB is connected (after async setup)
+    pub async fn has_central_db(&self) -> bool {
+        self.central_db.read().await.is_some()
+    }
+
+    /// Returns Err if Central DB not connected yet (still starting up).
+    /// Use: let db = state.cdb().await?; db.get_xxx().await
+    pub async fn cdb(&self) -> std::result::Result<db::central::CentralDbRef<'_>, String> {
+        let guard = self.central_db.read().await;
+        if guard.is_some() {
+            Ok(db::central::CentralDbRef(guard))
+        } else {
+            Err("Central DB not connected yet — app is still starting up.".to_string())
+        }
+    }
+}
+
+// ── Tauri app entry ───────────────────────────────────────────────────────────
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    // ── Load .env — must be before ANY std::env::var() call ───────────────────
+    // CARGO_MANIFEST_DIR = /Users/2.o/businesskit/src-tauri  (set at compile time)
+    // Project root .env  = /Users/2.o/businesskit/.env
+    // We try two locations so it works regardless of CWD:
+    let manifest_dir = env!("CARGO_MANIFEST_DIR"); // src-tauri/
+    let project_env = std::path::Path::new(manifest_dir).join("../.env");
+    dotenvy::from_path(&project_env).ok();  // preferred: absolute project root
+    dotenvy::dotenv().ok();                 // fallback: CWD (production .app bundle)
+
+    // ── Clear stale dev-bypass token when real WorkOS creds are now set ─────────
+    // Without this: a previous dev-bypass run stores "dev-session-token" in
+    // keychain → check_session() returns true → login screen is forever skipped.
+    let client_id = std::env::var("WORKOS_CLIENT_ID").unwrap_or_default();
+    if !client_id.is_empty() {
+        // Real WorkOS configured — wipe any dev-bypass token
+        if let Ok(entry) = keyring::Entry::new("io.businesskit.app", "workos_session") {
+            if let Ok(token) = entry.get_password() {
+                if token == "dev-session-token" {
+                    let _ = entry.delete_credential();
+                    log::info!("Cleared stale dev-bypass session token");
+                }
+            }
+        }
+    }
+    tauri::Builder::default()
+        .plugin(tauri_plugin_log::Builder::new().build())
+        .setup(|app| {
+            // ── CRITICAL: manage() MUST be called synchronously in setup()
+            // before invoke_handler can inject State<AppState>.
+            let central_url = std::env::var("TURSO_DATABASE_URL")
+                .or_else(|_| std::env::var("CENTRAL_TURSO_URL"))
+                .unwrap_or_else(|_| option_env!("TURSO_DATABASE_URL").unwrap_or("").to_string());
+            let central_token = std::env::var("TURSO_AUTH_TOKEN")
+                .or_else(|_| std::env::var("CENTRAL_TURSO_TOKEN"))
+                .unwrap_or_else(|_| option_env!("TURSO_AUTH_TOKEN").unwrap_or("").to_string());
+
+            // Build empty AppState — manage() called SYNCHRONOUSLY before spawn
+            let state = Arc::new(AppState::new_empty());
+            app.manage(state.clone());
+
+            // Async: connect real DB + run license check
+            let app_handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                match setup_app(app_handle, state, central_url, central_token).await {
+                    Ok(_) => log::info!("BusinessKit ready"),
+                    Err(e) => log::error!("Setup failed: {}", e),
+                }
+            });
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            // Auth (exempt from license gate)
+            commands::auth::sign_in,
+            commands::auth::auth_status,
+            commands::auth::sign_out,
+            // License (exempt from license gate)
+            commands::license::get_license_status,
+            commands::license::refresh_license,
+            // Organization (partially exempt)
+            commands::organization::is_central_db_ready,
+            commands::organization::get_active_profile_id,
+            commands::organization::get_app_debug,
+            commands::organization::get_userdb_status,
+            commands::organization::get_provision_status,
+            commands::organization::provision_user_db_now,
+            commands::organization::get_organization,
+            commands::organization::get_user_organizations,
+            commands::organization::switch_organization,
+            commands::organization::get_projects,
+            commands::organization::switch_project,
+            commands::organization::create_project,
+            commands::organization::connect_user_db,
+            // Phase 2 — Profile
+            commands::profile::get_profile,
+            commands::profile::update_profile,
+            // Phase 2 — Links
+            commands::profile::get_links,
+            commands::profile::create_link,
+            commands::profile::update_link,
+            commands::profile::delete_link,
+            // Phase 2 — Page Settings
+            commands::profile::get_page_settings,
+            commands::profile::update_page_settings,
+            // Phase 2 — Products
+            commands::profile::get_products,
+            commands::profile::get_product,
+            commands::profile::create_product,
+            commands::profile::update_product,
+            // Phase 2 — Analytics
+            commands::profile::get_analytics_summary,
+            // Phase 3 — CRM Contacts
+            commands::crm::list_contacts,
+            commands::crm::get_contact,
+            commands::crm::create_contact,
+            commands::crm::update_contact,
+            commands::crm::archive_contact,
+            // Phase 3 — CRM Deals
+            commands::crm::list_deals,
+            commands::crm::create_deal,
+            commands::crm::update_deal_stage,
+            // Phase 3 — CRM Activities
+            commands::crm::log_activity,
+            commands::crm::list_activities,
+            commands::crm::list_pending_approvals,
+            commands::crm::approve_activity,
+            commands::crm::reject_activity,
+            commands::crm::mark_activity_read,
+            // Phase 3 — CRM Tasks
+            commands::crm::list_tasks,
+            commands::crm::create_task,
+            commands::crm::complete_task,
+            // Phase 3 — CRM Notes
+            commands::crm::list_notes,
+            commands::crm::create_note,
+            commands::crm::delete_note,
+            // Phase 3 — CRM Groups
+            commands::crm::list_crm_groups,
+            commands::crm::create_crm_group,
+            // Phase 3 — CRM Templates
+            commands::crm::list_crm_templates,
+            commands::crm::create_crm_template,
+            commands::crm::increment_template_use_count,
+            // Phase 4 — Subscribers
+            commands::subscribers::list_subscribers,
+            commands::subscribers::get_subscriber,
+            commands::subscribers::import_subscribers,
+            commands::subscribers::block_subscriber,
+            commands::subscribers::unsubscribe_subscriber,
+            commands::subscribers::count_active_subscribers,
+            commands::subscribers::get_subscriber_events,
+            // Phase 4 — Email Health
+            commands::subscribers::get_email_health,
+            // Phase 4 — Newsletter Topics
+            commands::subscribers::list_newsletter_topics,
+            commands::subscribers::create_newsletter_topic,
+            // Phase 4 — Credentials / API Keys
+            commands::subscribers::get_credentials,
+            commands::subscribers::save_credentials,
+            // Phase 5 — Deploy pipeline
+            commands::deploy::connect_cloudflare,
+            commands::deploy::check_for_updates,
+            commands::deploy::get_deployment_status,
+            commands::deploy::deploy_frontend,
+            // Phase 6 — Social media
+            commands::social::list_social_accounts,
+            commands::social::upsert_social_account,
+            commands::social::disconnect_social_account,
+            commands::social::list_social_posts,
+            commands::social::create_social_post,
+            commands::social::schedule_post,
+            commands::social::list_social_inbox,
+            commands::social::mark_inbox_read,
+            // Phase 6 — Content / CMS
+            commands::content::list_content,
+            commands::content::get_content,
+            commands::content::create_content,
+            commands::content::update_content,
+            commands::content::publish_content,
+            commands::content::unpublish_content,
+            commands::content::archive_content,
+            commands::content::get_content_analytics,
+            // Phase 6 — Community
+            commands::community::list_communities,
+            commands::community::create_community,
+            commands::community::get_community_members,
+            commands::community::approve_member,
+            commands::community::ban_member,
+            commands::community::list_community_posts,
+            commands::community::get_community_leaderboard,
+            commands::community::list_community_events,
+            // Phase 6 — Analytics
+            commands::analytics::get_profile_analytics,
+            commands::analytics::get_link_analytics,
+            commands::analytics::get_product_analytics,
+            commands::analytics::get_page_analytics,
+            // Phase 6 — Affiliate
+            commands::affiliate::get_affiliate_program,
+            commands::affiliate::update_affiliate_program,
+            commands::affiliate::list_referrers,
+            commands::affiliate::list_commissions,
+            commands::affiliate::approve_commission,
+            commands::affiliate::reject_commission,
+            commands::affiliate::list_payouts,
+            commands::affiliate::create_payout,
+            // Phase 6 — AI Agents
+            commands::agents::list_agents,
+            commands::agents::create_agent,
+            commands::agents::list_agent_tasks,
+            commands::agents::create_agent_task,
+            commands::agents::update_task_result,
+            commands::agents::get_agent_memory,
+            commands::agents::list_agent_kb,
+            // Phase 6 — Ads
+            commands::ads::list_ad_accounts,
+            commands::ads::upsert_ad_account,
+            commands::ads::disconnect_ad_account,
+            commands::ads::list_campaigns,
+            commands::ads::create_campaign,
+            commands::ads::pause_campaign,
+            commands::ads::activate_campaign,
+            commands::ads::archive_campaign,
+            // Phase 6 — Forms
+            commands::forms::list_forms,
+            commands::forms::create_form,
+            commands::forms::publish_form,
+            commands::forms::add_form_question,
+            commands::forms::list_form_questions,
+            commands::forms::list_submissions,
+            commands::forms::get_form_analytics,
+            // Phase 6 — Jobs
+            commands::jobs::list_job_listings,
+            commands::jobs::create_job_listing,
+            commands::jobs::publish_job_listing,
+            commands::jobs::close_job_listing,
+            commands::jobs::list_applications,
+            commands::jobs::update_application_status,
+            // Phase 6 — Feedback
+            commands::feedback::list_feedback_boards,
+            commands::feedback::create_feedback_board,
+            commands::feedback::list_feedback_posts,
+            commands::feedback::change_post_status,
+            commands::feedback::toggle_pin_post,
+            commands::feedback::add_to_roadmap,
+            commands::feedback::get_roadmap_posts,
+            commands::feedback::list_changelog,
+            // Phase 6 — GSC / GA4
+            commands::gsc::get_gsc_sync_config,
+            commands::gsc::save_gsc_sync_config,
+            commands::gsc::get_gsc_summary,
+            commands::gsc::list_gsc_queries,
+            commands::gsc::list_gsc_pages,
+            commands::gsc::get_ga4_summary,
+            commands::gsc::list_ga4_sources,
+            // Phase 6 — Settings
+            commands::settings::get_settings,
+            commands::settings::update_settings,
+            commands::settings::save_api_key,
+            commands::settings::get_api_key,
+            commands::settings::delete_api_key,
+            commands::settings::get_billing_portal_url,
+            // Phase 6 — Email Tracking
+            commands::email_tracking::get_email_health_stats,
+            commands::email_tracking::get_newsletter_stats,
+            commands::email_tracking::list_newsletter_stats,
+            commands::email_tracking::get_subscriber_analytics,
+            // Window management (platform-aware fullscreen)
+            commands::window::toggle_fullscreen,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}
+
+async fn setup_app(
+    app: tauri::AppHandle,
+    state: Arc<AppState>,
+    central_url: String,
+    central_token: String,
+) -> anyhow::Result<()> {
+    if central_url.is_empty() {
+        log::warn!("TURSO_DATABASE_URL not set — running in dev mode without central DB");
+        return Ok(());
+    }
+
+    // Connect real Central DB and write into the RwLock
+    let central_db = db::central::CentralDb::connect(&central_url, &central_token).await?;
+    *state.central_db.write().await = Some(central_db);
+    log::info!("Central DB connected: {}", central_url);
+
+    // Attempt initial license check (also loads license into state)
+    license::check_on_launch(state.clone()).await;
+
+    // Eagerly load organization into state so get_organization() IPC calls
+    // succeed immediately on reload without a second round-trip from the frontend.
+    if let Some(org_id) = license::load_cached_org_id() {
+        if let Ok(db) = state.cdb().await {
+            match db.get_organization_by_id(&org_id).await {
+                Ok(org) => {
+                    log::info!("Loaded organization '{}' into state on startup", org.name);
+                    *state.organization.write().await = Some(org);
+                }
+                Err(e) => log::warn!("Could not pre-load org {}: {}", org_id, e),
+            }
+        }
+    }
+
+    // ── Connect User DB ───────────────────────────────────────────────────────
+    // Try to restore the user DB connection from a previous session.
+    // Keychain hit → instant offline connect.
+    // Keychain miss → calls /api/user/db-token (requires network + login).
+    // Errors are non-fatal — user can trigger reconnect via UI if needed.
+    if let Some(profile_id) = license::load_cached_profile_id() {
+        // Restore active_profile_id so require_profile() works without a sidebar click
+        *state.active_profile_id.write().await = Some(profile_id.clone());
+
+        match commands::organization::connect_from_keychain_pub(state.clone(), &profile_id).await {
+            Ok(()) => log::info!("User DB connected at boot for profile {}", profile_id),
+            Err(e) => log::warn!("Could not connect User DB at boot: {}", e),
+        }
+    }
+
+    // Start background 24hr recheck
+    license::start_background_recheck(state, app).await;
+
+    Ok(())
+}

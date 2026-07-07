@@ -1,0 +1,144 @@
+// src/lib/ipc.ts
+// Tauri v2: #[tauri::command] deserializes args as camelCase.
+// ALL invoke() arg keys must be camelCase — snake_case silently fails.
+
+import { invoke } from "@tauri-apps/api/core";
+import type {
+  LicenseStatus, Organization, Profile, ProfileAnalytics,
+  UpdateInfo, Deployment,
+} from "./types";
+
+// AuthSession — returned by sign_in and auth_status (Tauri Rust command)
+export interface AuthSession {
+  user_id: string;
+  email: string;
+  name: string | null;
+  token: string;
+}
+
+// ── Auth ──────────────────────────────────────────────────────────────────────
+export const authStatus = () =>
+  invoke<AuthSession | null>("auth_status");
+
+export const signIn = () =>
+  invoke<string>("sign_in"); // returns WorkOS auth URL
+
+export const signOut = () =>
+  invoke<void>("sign_out");
+
+// ── License ───────────────────────────────────────────────────────────────────
+export const getLicenseStatus = () =>
+  invoke<LicenseStatus>("get_license_status");
+
+export const refreshLicense = () =>
+  invoke<LicenseStatus>("refresh_license");
+
+// ── Organization ──────────────────────────────────────────────────────────────
+export const getOrganization = () =>
+  invoke<Organization | null>("get_organization");
+
+export const getUserOrganizations = () =>
+  invoke<Organization[]>("get_user_organizations");
+
+export const isCentralDbReady = () =>
+  invoke<boolean>("is_central_db_ready");
+
+export const getActiveProfileId = () =>
+  invoke<string | null>("get_active_profile_id");
+
+export const switchOrganization = (orgId: string) =>
+  invoke<void>("switch_organization", { orgId });   // ← camelCase
+
+// ── Projects / Profiles ───────────────────────────────────────────────────────
+export const getProjects = () =>
+  invoke<Profile[]>("get_projects");
+
+export const createProject = (name: string, slug: string) =>
+  invoke<Profile>("create_project", { name, slug });
+
+// Tauri v2: profile_id → profileId
+export const switchProject = (profileId: string) =>
+  invoke<void>("switch_project", { profileId });    // ← camelCase
+
+export const getUserdbStatus = () =>
+  invoke<{
+    profile_id: string;
+    turso_url: string;
+    last_provisioned_at: number | null;
+    table_count: number;
+    tables: string[];
+    index_count: number;
+    indexes: { name: string; table: string }[];
+    trigger_count: number;
+    triggers: { name: string; table: string }[];
+    view_count: number;
+    views: { name: string }[];
+  }>("get_userdb_status");
+
+/** Lightweight: Central DB only, no UserDB queries. Use for layout redirect check. */
+export const getProvisionStatus = () =>
+  invoke<{ last_provisioned_at: number | null }>("get_provision_status");
+
+export const provisionUserDbNow = () =>
+  invoke<string>("provision_user_db_now");
+
+// ── UserDB connect (manual) ───────────────────────────────────────────────────
+export const connectUserDb = (tursoUrl: string, tursoToken: string, orgId: string) =>
+  invoke<void>("connect_user_db", { tursoUrl, tursoToken, orgId });  // ← camelCase
+
+// ── API Keys (keychain) ───────────────────────────────────────────────────────
+export const saveApiKey = (keyName: string, keyValue: string) =>
+  invoke<void>("save_api_key", { keyName, keyValue });  // ← camelCase
+
+export const getApiKey = (keyName: string) =>
+  invoke<string | null>("get_api_key", { keyName });   // ← camelCase
+
+export const deleteApiKey = (keyName: string) =>
+  invoke<void>("delete_api_key", { keyName });          // ← camelCase
+
+// ── Analytics ─────────────────────────────────────────────────────────────────
+export const getProfileAnalytics = () =>
+  invoke<ProfileAnalytics | null>("get_profile_analytics");
+
+// ── Deploy ────────────────────────────────────────────────────────────────────
+export const checkForUpdates = () =>
+  invoke<UpdateInfo>("check_for_updates");
+
+export const getDeploymentStatus = (profileId: string) =>
+  invoke<Deployment | null>("get_deployment_status", { profileId });  // ← camelCase
+
+export const connectCloudflare = (cfAccountId: string, cfApiToken: string) =>
+  invoke<void>("connect_cloudflare", { cfAccountId, cfApiToken });    // ← camelCase
+
+export const deployFrontend = (profileId: string, deployMode: string) =>
+  invoke<void>("deploy_frontend", { profileId, deployMode });          // ← camelCase
+
+// ── Profile editor ────────────────────────────────────────────────────────────
+export const getProfile = () =>
+  invoke<import("./types").ProfileRow>("get_profile");
+
+export const updateProfile = (data: import("./types").UpdateProfileData) =>
+  invoke<import("./types").ProfileRow>("update_profile", { data });
+
+// ── Links ─────────────────────────────────────────────────────────────────────
+export const getLinks = () =>
+  invoke<import("./types").LinkRow[]>("get_links");
+
+export const createLink = (data: import("./types").CreateLinkData) =>
+  invoke<import("./types").LinkRow>("create_link", { data });
+
+export const updateLink = (linkId: string, data: import("./types").UpdateLinkData) =>
+  invoke<import("./types").LinkRow>("update_link", { linkId, data }); // ← camelCase
+
+export const deleteLink = (linkId: string) =>
+  invoke<void>("delete_link", { linkId });                             // ← camelCase
+
+// ── Page settings ─────────────────────────────────────────────────────────────
+export const getPageSettings = () =>
+  invoke<import("./types").SettingsRow | null>("get_page_settings");
+
+export const updatePageSettings = (data: import("./types").UpsertSettingsData) =>
+  invoke<import("./types").SettingsRow>("update_page_settings", { data });
+
+// ── Window management ─────────────────────────────────────────────────────────
+export const toggleFullscreen = () => invoke<void>("toggle_fullscreen");

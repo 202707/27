@@ -1,0 +1,22 @@
+// src-tauri/src/commands/mod.rs
+pub mod auth;
+pub mod license;
+pub mod organization;
+pub mod profile;
+pub mod crm;
+pub mod subscribers;
+pub mod deploy;
+pub mod social;
+pub mod content;
+pub mod community;
+pub mod analytics;
+pub mod affiliate;
+pub mod agents;
+pub mod ads;
+pub mod forms;
+pub mod jobs;
+pub mod feedback;
+pub mod gsc;
+pub mod settings;
+pub mod email_tracking;
+pub mod window;
