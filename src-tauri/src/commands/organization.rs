@@ -106,7 +106,7 @@ pub async fn get_userdb_status(
         ORDER BY obj_type, tbl_name, name
     ";
 
-    let mut tables: Vec<String> = vec![];
+    let mut existing_table_names: Vec<String> = vec![];
     let mut indexes: Vec<serde_json::Value> = vec![];
     let mut triggers: Vec<serde_json::Value> = vec![];
     let mut views: Vec<serde_json::Value> = vec![];
@@ -117,7 +117,7 @@ pub async fn get_userdb_status(
             let name     = row.get::<String>(1).unwrap_or_default();
             let tbl_name = row.get::<String>(2).unwrap_or_default();
             match obj_type.as_str() {
-                "table"   => tables.push(name),
+                "table"   => existing_table_names.push(name),
                 "index"   => indexes.push(serde_json::json!({"name": name, "table": tbl_name})),
                 "trigger" => triggers.push(serde_json::json!({"name": name, "table": tbl_name})),
                 "view"    => views.push(serde_json::json!({"name": name})),
@@ -126,17 +126,100 @@ pub async fn get_userdb_status(
         }
     }
 
+    // ── Parse expected schemas ──────────────────────────────────────────────
+    let mut expected_tables = std::collections::HashMap::new();
+    let mut expected_indexes = 0;
+    let mut expected_triggers = 0;
+    let mut expected_views = 0;
+    for stmt in crate::db::provision::get_all_schema_sql() {
+        let stmt_trimmed = stmt.trim();
+        if stmt_trimmed.starts_with("CREATE TABLE IF NOT EXISTS ") {
+            if let Some(paren_idx) = stmt_trimmed.find('(') {
+                let name_part = &stmt_trimmed[27..paren_idx].trim().trim_matches('"');
+                if let Some(end_paren) = stmt_trimmed.rfind(')') {
+                    let body = &stmt_trimmed[paren_idx + 1..end_paren];
+                    let mut commas = 0;
+                    let mut depth = 0;
+                    for c in body.chars() {
+                        if c == '(' { depth += 1; }
+                        else if c == ')' { depth -= 1; }
+                        else if c == ',' && depth == 0 { commas += 1; }
+                    }
+                    expected_tables.insert(name_part.to_string(), commas + 1);
+                } else {
+                    expected_tables.insert(name_part.to_string(), 0);
+                }
+            }
+        } else if stmt_trimmed.starts_with("CREATE INDEX ") || stmt_trimmed.starts_with("CREATE UNIQUE INDEX ") {
+            expected_indexes += 1;
+        } else if stmt_trimmed.starts_with("CREATE TRIGGER ") {
+            expected_triggers += 1;
+        } else if stmt_trimmed.starts_with("CREATE VIEW ") {
+            expected_views += 1;
+        }
+    }
+
+    let mut table_details: Vec<serde_json::Value> = vec![];
+    let mut queried_details = std::collections::HashMap::new();
+
+    if !existing_table_names.is_empty() {
+        let mut union_queries = vec![];
+        for t in &existing_table_names {
+            union_queries.push(format!(
+                "SELECT '{}' as name, (SELECT count(*) FROM pragma_table_info('{}')) as cols, (SELECT count(*) FROM \"{}\") as rows",
+                t, t, t
+            ));
+        }
+        let detail_sql = union_queries.join(" UNION ALL ");
+        if let Ok(mut rows) = conn.query(&detail_sql, libsql::params![]).await {
+            while let Ok(Some(row)) = rows.next().await {
+                let name = row.get::<String>(0).unwrap_or_default();
+                let cols = row.get::<i64>(1).unwrap_or(0);
+                let count = row.get::<i64>(2).unwrap_or(0);
+                queried_details.insert(name, (cols, count));
+            }
+        }
+    }
+
+    // Merge expected and existing
+    let mut all_table_names: Vec<String> = expected_tables.keys().cloned().collect();
+    for ex in &existing_table_names {
+        if !all_table_names.contains(ex) { all_table_names.push(ex.clone()); }
+    }
+    all_table_names.sort();
+
+    for t in all_table_names {
+        let exists = existing_table_names.contains(&t);
+        let expected_cols = expected_tables.get(&t).cloned().unwrap_or(0);
+        if exists {
+            let (cols, rows) = queried_details.get(&t).cloned().unwrap_or((0, 0));
+            table_details.push(serde_json::json!({
+                "name": t, "exists": true,
+                "rowCount": rows, "colCount": cols, "expectedCols": expected_cols
+            }));
+        } else {
+            table_details.push(serde_json::json!({
+                "name": t, "exists": false,
+                "rowCount": serde_json::Value::Null, "colCount": serde_json::Value::Null, "expectedCols": expected_cols
+            }));
+        }
+    }
+
     let result = json!({
         "profile_id": profile_id,
         "turso_url": turso_url,
         "last_provisioned_at": last_provisioned_at,
-        "table_count": tables.len(),
-        "tables": tables,
+        "table_count": existing_table_names.len(),
+        "expected_table_count": expected_tables.len(),
+        "tables": table_details,
         "index_count": indexes.len(),
+        "expected_index_count": expected_indexes,
         "indexes": indexes,
         "trigger_count": triggers.len(),
+        "expected_trigger_count": expected_triggers,
         "triggers": triggers,
         "view_count": views.len(),
+        "expected_view_count": expected_views,
         "views": views,
     });
 

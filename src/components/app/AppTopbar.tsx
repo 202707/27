@@ -111,7 +111,13 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
               {/* Hide On Profile toggle */}
               <button
                 type="button"
-                onClick$={$(() => { catCtx.isHidden.value = !catCtx.isHidden.value; })}
+                onClick$={$(async () => {
+                  const newVal = !catCtx.isHidden.value;
+                  catCtx.isHidden.value = newVal;
+                  if (catCtx.onHiddenSave$.value) {
+                    await catCtx.onHiddenSave$.value(newVal);
+                  }
+                })}
                 aria-pressed={catCtx.isHidden.value}
                 style={`
                   display:inline-flex;align-items:center;gap:0.5rem;

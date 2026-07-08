@@ -11,7 +11,7 @@ import { isLicenseActive } from "~/lib/types";
 
 export default component$(() => {
   const nav = useNavigate();
-
+  // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async () => {
     try {
       const lic = await getLicenseStatus();

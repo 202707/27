@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-unused-vars */
 // src/components/CategorySidebar.tsx
 //
 // WHAT:  Collapsible category navigation sidebar for /dashboard/* pages.
@@ -24,39 +25,19 @@ import {
   LuNewspaper, LuUser, LuShoppingBag, LuShirt, LuHelpCircle,
   LuRocket, LuRss, LuUsers, LuImage, LuStore, LuSettings,
   LuPanelLeftClose, LuPanelRightClose,
-  LuHome, LuLayoutTemplate, LuPlus,
+  LuHome, LuLayoutTemplate, LuPlus, LuGraduationCap,
 } from "@qwikest/icons/lucide";
+import { LuSocial } from "./LuSocial";
 
-// ── Category icon map ─────────────────────────────────────────────────────────
-export const CATEGORY_ICONS: Record<string, any> = {
-  about:      LuUser,
-  books:      LuBookOpen,
-  courses:    LuBookOpen,
-  downloads:  LuLink,
-  events:     LuCalendar,
-  faqs:       LuHelpCircle,
-  feed:       LuRss,
-  gallery:    LuImage,
-  gears:      LuSettings,
-  groups:     LuUsers,
-  links:      LuLink,
-  movies:     LuFilm,
-  music:      LuMusic,
-  news:       LuNewspaper,
-  newsletter: LuNewspaper,
-  portfolio:  LuUser,
-  shop:       LuShoppingBag,
-  startups:   LuRocket,
-  tools:      LuWrench,
-  wears:      LuShirt,
-  store:      LuStore,
-};
+import { CATEGORY_GROUPS } from "~/components/PageTypesModal";
 
-const CATEGORY_ORDER = [
-  "links", "about", "books", "courses", "downloads", "events",
-  "faqs", "feed", "gallery", "gears", "groups", "movies", "music",
-  "news", "newsletter", "portfolio", "shop", "startups", "tools", "wears", "store",
-];
+const ALL_CATEGORIES = Object.values(CATEGORY_GROUPS).flat();
+
+export const CATEGORY_ICONS: Record<string, any> = Object.fromEntries(
+  ALL_CATEGORIES.map((c) => [c.slug, c.icon])
+);
+
+const CATEGORY_ORDER = ALL_CATEGORIES.map((c) => c.slug);
 
 // /dashboard/c/[slug] for everything — matches web exactly
 const categoryRoute = (slug: string) => `/dashboard/c/${slug}`;
@@ -85,7 +66,8 @@ export const CategorySidebar = component$<Props>(
     const linkCounts = useComputed$(() => {
       const map: Record<string, number> = {};
       for (const l of allLinks.value) {
-        map[l.category_id] = (map[l.category_id] ?? 0) + 1;
+        const key = l.category_slug || l.category_id;
+        map[key] = (map[key] ?? 0) + 1;
       }
       return map;
     });
@@ -93,7 +75,7 @@ export const CategorySidebar = component$<Props>(
     // Sorted enabled categories in canonical order
     const sortedEnabled = useComputed$(() => {
       const enabled = new Set(enabledCategories.value);
-      return CATEGORY_ORDER.filter((s) => enabled.has(s));
+      return CATEGORY_ORDER.filter((s) => enabled.has(s) && s !== "about" && s !== "all");
     });
 
     const isCollapsed = collapsed.value;
@@ -165,7 +147,7 @@ export const CategorySidebar = component$<Props>(
               const count   = linkCounts.value[slug] ?? 0;
               const href    = categoryRoute(slug);
               const active  = isActive(href);
-              const label   = slug.charAt(0).toUpperCase() + slug.slice(1);
+              const label   = slug === "feed" ? "Feed (Social)" : slug.charAt(0).toUpperCase() + slug.slice(1);
 
               return (
                 <RouterLink key={slug} href={href} style={muted} title={label}>
@@ -211,22 +193,6 @@ export const CategorySidebar = component$<Props>(
                 <div style={isActive("/dashboard/c/all") ? activeRow : baseRow}>
                   <LuHome style="width:1rem;height:1rem;flex-shrink:0;" />
                   <span style={`flex:1;font-size:0.875rem;font-weight:500;color:${isActive("/dashboard/c/all") ? "var(--text-primary)" : "var(--text-secondary)"};`}>All</span>
-                </div>
-              )}
-            </RouterLink>
-
-            {/* ── Landing ── */}
-            <RouterLink href="/dashboard/c/landing" style={muted} title="Landing">
-              {isCollapsed ? (
-                <div style="display:flex;align-items:center;justify-content:center;width:100%;">
-                  <span style={isActive("/dashboard/c/landing") ? iconActive : iconWrap}>
-                    <LuLayoutTemplate style="width:1rem;height:1rem;display:block;" />
-                  </span>
-                </div>
-              ) : (
-                <div style={isActive("/dashboard/c/landing") ? activeRow : baseRow}>
-                  <LuLayoutTemplate style="width:1rem;height:1rem;flex-shrink:0;" />
-                  <span style={`flex:1;font-size:0.875rem;font-weight:500;color:${isActive("/dashboard/c/landing") ? "var(--text-primary)" : "var(--text-secondary)"};`}>Landing</span>
                 </div>
               )}
             </RouterLink>

@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-unused-vars */
 // src/components/LinkModal.tsx
 //
 // WHAT:  Create / Edit link SlideOver form for the Profile Links page.
@@ -24,7 +25,9 @@ import {
   useTask$,
   type Signal,
   type QRL,
+  type PropFunction,
   $,
+  useComputed$,
 } from "@builder.io/qwik";
 import {
   LuEye,
@@ -60,6 +63,24 @@ const CATEGORIES = [
   { value: "listing", label: "Listing" },
   { value: "menu", label: "Menu" },
 ];
+const COMMERCE_CATEGORY_SLUGS = new Set(["shop", "store", "gears", "wears", "events", "downloads", "courses"]);
+const LOGO_CATEGORY_SLUGS = new Set(["startups", "featured", "links", "tools"]);
+const HIDE_IMAGE_URL_SLUGS = new Set(["links", "tools"]);
+const HIDE_LOGO_FIELD_SLUGS = new Set(["feed"]);
+const FEED_CATEGORY_SLUG = "feed";
+const SOCIAL_PLATFORMS = [
+  { value: "instagram", label: "Instagram" },
+  { value: "youtube", label: "YouTube" },
+  { value: "twitter", label: "Twitter/X" },
+  { value: "tiktok", label: "TikTok" },
+  { value: "facebook", label: "Facebook" },
+  { value: "linkedin", label: "LinkedIn" },
+  { value: "pinterest", label: "Pinterest" },
+  { value: "snapchat", label: "Snapchat" },
+  { value: "threads", label: "Threads" },
+  { value: "reddit", label: "Reddit" },
+  { value: "spotify", label: "Spotify" },
+];
 
 export interface LinkModalProps {
   open: Signal<boolean>;
@@ -86,6 +107,7 @@ interface FormState {
   price: string;
   is_active: boolean;
   hidden_from_profile: boolean;
+  post_url: string[];
 }
 
 const EMPTY_FORM: FormState = {
@@ -105,6 +127,7 @@ const EMPTY_FORM: FormState = {
   price: "",
   is_active: true,
   hidden_from_profile: false,
+  post_url: ["", "", "", ""],
 };
 
 // ── Shared styles ────────────────────────────────────────────────────────────
@@ -157,6 +180,17 @@ export const LinkModal = component$<LinkModalProps>(({ open, editingLink, profil
   const error = useSignal<string | null>(null);
   const isEditMode = useSignal(false);
 
+  const isCommerceCategory = useComputed$(() => COMMERCE_CATEGORY_SLUGS.has(form.category_id));
+  const showLogoField = useComputed$(() => !HIDE_LOGO_FIELD_SLUGS.has(form.category_id) && LOGO_CATEGORY_SLUGS.has(form.category_id));
+  const hideImageUrl = useComputed$(() => HIDE_IMAGE_URL_SLUGS.has(form.category_id));
+  const isFeedCategory = useComputed$(() => form.category_id === FEED_CATEGORY_SLUG);
+
+  const currentCategoryLabel = useComputed$(() => {
+    if (form.category_id === "all" || !form.category_id) return "Link";
+    const cat = CATEGORIES.find(c => c.value === form.category_id);
+    return cat ? cat.label : "Link";
+  });
+
   // Sync form when editingLink changes or panel opens/closes
   useTask$(({ track }) => {
     const link = track(() => editingLink.value);
@@ -188,6 +222,7 @@ export const LinkModal = component$<LinkModalProps>(({ open, editingLink, profil
       form.price = link.price ?? "";
       form.is_active = link.is_active ?? true;
       form.hidden_from_profile = link.hidden_from_profile ?? false;
+      form.post_url = link.post_url ? [...link.post_url, "", "", "", ""].slice(0, 4) : ["", "", "", ""];
     } else {
       isEditMode.value = false;
       Object.assign(form, EMPTY_FORM);
@@ -214,11 +249,23 @@ export const LinkModal = component$<LinkModalProps>(({ open, editingLink, profil
 
       if (isEditMode.value && editingLink.value) {
         saved = await updateLink(editingLink.value.id, {
-          title: form.title.trim(),
-          url: form.url.trim(),
+          title: form.title.trim() || null,
+          url: form.url.trim() || null,
           description: form.description.trim() || null,
           image_url: form.image_url.trim() || null,
+          logo_url: form.logo_url.trim() || null,
+          video_url: form.video_url.trim() || null,
+          order_index: editingLink.value.order_index,
           is_active: form.is_active,
+          keywords: form.keywords.trim() || null,
+          platform_name: form.platform_name.trim() || null,
+          slug: null,
+          post_url: form.post_url.filter((u) => u.trim() !== "").length > 0 ? form.post_url.filter((u) => u.trim() !== "") : null,
+          sale_price: form.sale_price.trim() || null,
+          price: form.price.trim() || null,
+          button_text: form.button_text.trim() || null,
+          location: form.location.trim() || null,
+          date: form.date.trim() || null,
         });
       } else {
         saved = await createLink({
@@ -232,6 +279,12 @@ export const LinkModal = component$<LinkModalProps>(({ open, editingLink, profil
           keywords: form.keywords.trim() || null,
           platform_name: form.platform_name.trim() || null,
           slug: null,
+          post_url: form.post_url.filter((u) => u.trim() !== "").length > 0 ? form.post_url.filter((u) => u.trim() !== "") : null,
+          sale_price: form.sale_price.trim() || null,
+          price: form.price.trim() || null,
+          button_text: form.button_text.trim() || null,
+          location: form.location.trim() || null,
+          date: form.date.trim() || null,
         });
       }
 
@@ -247,7 +300,7 @@ export const LinkModal = component$<LinkModalProps>(({ open, editingLink, profil
   return (
     <SlideOver
       open={open}
-      title={isEditMode.value ? "Edit Link" : "Add Link"}
+      title={isEditMode.value ? `Edit ${currentCategoryLabel.value}` : `Add ${currentCategoryLabel.value}`}
       subtitle={isEditMode.value ? "Update the details below and save." : "Fill in the details below to add a new link."}
       width="520px"
     >
@@ -346,27 +399,16 @@ export const LinkModal = component$<LinkModalProps>(({ open, editingLink, profil
                 ))}
               </select>
             </div>
-
-            <div>
-              <label style={labelStyle}>Button Text</label>
-              <input
-                type="text"
-                value={form.button_text}
-                onInput$={(e) => { form.button_text = (e.target as HTMLInputElement).value; }}
-                placeholder="e.g. Buy Now, Learn More…"
-                style={inputStyle}
-                onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
-                onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
-              />
-            </div>
           </div>
         </div>
 
         {/* ═══ Section 2 — Media ══════════════════════════════════════ */}
+        {(!hideImageUrl.value || showLogoField.value || isFeedCategory.value) && (
         <div>
           <SectionTitle>Media</SectionTitle>
           <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
 
+            {!hideImageUrl.value && (
             <div>
               <label style={labelStyle}>Cover Image URL</label>
               <input
@@ -394,7 +436,9 @@ export const LinkModal = component$<LinkModalProps>(({ open, editingLink, profil
                 />
               )}
             </div>
+            )}
 
+            {showLogoField.value && (
             <div>
               <label style={labelStyle}>Logo / Icon URL</label>
               <input
@@ -407,6 +451,7 @@ export const LinkModal = component$<LinkModalProps>(({ open, editingLink, profil
                 onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
               />
             </div>
+            )}
 
             <div>
               <label style={labelStyle}>Video URL</label>
@@ -422,30 +467,47 @@ export const LinkModal = component$<LinkModalProps>(({ open, editingLink, profil
             </div>
           </div>
         </div>
+        )}
 
         {/* ═══ Section 3 — Commerce ═══════════════════════════════════ */}
+        {isCommerceCategory.value && (
         <div>
           <SectionTitle>Commerce</SectionTitle>
-          <div style={{ display: "flex", gap: "0.75rem" }}>
-            <div style={{ flex: "1" }}>
-              <label style={labelStyle}>Price</label>
-              <input
-                type="text"
-                value={form.price}
-                onInput$={(e) => { form.price = (e.target as HTMLInputElement).value; }}
-                placeholder="e.g. $49"
-                style={inputStyle}
-                onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
-                onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
-              />
+          <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+            <div style={{ display: "flex", gap: "0.75rem" }}>
+              <div style={{ flex: "1" }}>
+                <label style={labelStyle}>Price</label>
+                <input
+                  type="text"
+                  value={form.price}
+                  onInput$={(e) => { form.price = (e.target as HTMLInputElement).value; }}
+                  placeholder="e.g. $49"
+                  style={inputStyle}
+                  onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
+                  onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
+                />
+              </div>
+              <div style={{ flex: "1" }}>
+                <label style={labelStyle}>Sale Price</label>
+                <input
+                  type="text"
+                  value={form.sale_price}
+                  onInput$={(e) => { form.sale_price = (e.target as HTMLInputElement).value; }}
+                  placeholder="e.g. $29"
+                  style={inputStyle}
+                  onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
+                  onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
+                />
+              </div>
             </div>
-            <div style={{ flex: "1" }}>
-              <label style={labelStyle}>Sale Price</label>
+
+            <div>
+              <label style={labelStyle}>Button Text</label>
               <input
                 type="text"
-                value={form.sale_price}
-                onInput$={(e) => { form.sale_price = (e.target as HTMLInputElement).value; }}
-                placeholder="e.g. $29"
+                value={form.button_text}
+                onInput$={(e) => { form.button_text = (e.target as HTMLInputElement).value; }}
+                placeholder="e.g. Buy Now, Learn More…"
                 style={inputStyle}
                 onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
                 onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
@@ -453,6 +515,7 @@ export const LinkModal = component$<LinkModalProps>(({ open, editingLink, profil
             </div>
           </div>
         </div>
+        )}
 
         {/* ═══ Section 4 — Metadata ═══════════════════════════════════ */}
         <div>
@@ -472,19 +535,65 @@ export const LinkModal = component$<LinkModalProps>(({ open, editingLink, profil
               />
             </div>
 
-            <div>
-              <label style={labelStyle}>Platform Name</label>
-              <input
-                type="text"
-                value={form.platform_name}
-                onInput$={(e) => { form.platform_name = (e.target as HTMLInputElement).value; }}
-                placeholder="e.g. Gumroad, Stripe, YouTube"
-                style={inputStyle}
-                onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
-                onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
-              />
-            </div>
+            {isFeedCategory.value && (
+            <>
+              <div>
+                <label style={labelStyle}>
+                  Social Platform *
+                  {form.platform_name === "linkedin" && (
+                    <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginLeft: "0.5rem" }}>
+                      (Paste embed iframe code)
+                    </span>
+                  )}
+                </label>
+                <select
+                  value={form.platform_name}
+                  onChange$={(e) => { form.platform_name = (e.target as HTMLSelectElement).value; }}
+                  style={inputStyle}
+                  required
+                >
+                  <option value="">Select a platform</option>
+                  {SOCIAL_PLATFORMS.map((platform) => (
+                    <option key={platform.value} value={platform.value}>
+                      {platform.label}
+                    </option>
+                  ))}
+                </select>
+                <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.25rem" }}>Choose the social media platform for your feed.</div>
+              </div>
+              
+              <div>
+                <label style={labelStyle}>
+                  {form.platform_name === "linkedin" ? "Embed Code / URN (Max 4)" : "Post URLs (Max 4)"}
+                </label>
+                <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+                  {[0, 1, 2, 3].map((index) => (
+                    <input
+                      key={`post-url-${index}`}
+                      type={form.platform_name === "linkedin" ? "text" : "url"}
+                      value={form.post_url[index] || ""}
+                      onInput$={(e) => {
+                        const newUrls = [...form.post_url];
+                        newUrls[index] = (e.target as HTMLInputElement).value;
+                        form.post_url = newUrls;
+                      }}
+                      placeholder={form.platform_name === "linkedin" ? `Embed code / URN ${index + 1}` : `Post URL ${index + 1}`}
+                      style={inputStyle}
+                      onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
+                      onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
+                    />
+                  ))}
+                </div>
+                <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.25rem" }}>
+                  {form.platform_name === "linkedin" 
+                    ? "Paste LinkedIn embed iframe code or URN (e.g., urn:li:share:123456789)." 
+                    : "Paste social media post URLs (we'll extract the IDs automatically)."}
+                </div>
+              </div>
+            </>
+            )}
 
+            {form.category_id === "events" && (
             <div style={{ display: "flex", gap: "0.75rem" }}>
               <div style={{ flex: "1" }}>
                 <label style={labelStyle}>Location</label>
@@ -510,6 +619,7 @@ export const LinkModal = component$<LinkModalProps>(({ open, editingLink, profil
                 />
               </div>
             </div>
+            )}
           </div>
         </div>
 
@@ -531,7 +641,7 @@ export const LinkModal = component$<LinkModalProps>(({ open, editingLink, profil
               }}
             >
               <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                <LuEye style="width:1rem;height:1rem;color:var(--text-secondary);" />
+                <LuEye style="width:1rem;height:1rem;color:var(--text-secondary);" stroke-width="1" />
                 <div>
                   <div style={{ fontSize: "0.875rem", fontWeight: "500", color: "var(--text-primary)" }}>
                     Active
@@ -564,7 +674,7 @@ export const LinkModal = component$<LinkModalProps>(({ open, editingLink, profil
                     left: form.is_active ? "1.3125rem" : "0.1875rem",
                     width: "1.125rem",
                     height: "1.125rem",
-                    background: "white",
+                    background: form.is_active ? "var(--button-primary-text)" : "white",
                     borderRadius: "9999px",
                     transition: "left 200ms ease",
                     boxShadow: "0 1px 3px rgba(0,0,0,0.2)",
@@ -586,7 +696,7 @@ export const LinkModal = component$<LinkModalProps>(({ open, editingLink, profil
               }}
             >
               <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                <LuEyeOff style="width:1rem;height:1rem;color:var(--text-secondary);" />
+                <LuEyeOff style="width:1rem;height:1rem;color:var(--text-secondary);" stroke-width="1" />
                 <div>
                   <div style={{ fontSize: "0.875rem", fontWeight: "500", color: "var(--text-primary)" }}>
                     Hidden from profile
@@ -619,7 +729,7 @@ export const LinkModal = component$<LinkModalProps>(({ open, editingLink, profil
                     left: form.hidden_from_profile ? "1.3125rem" : "0.1875rem",
                     width: "1.125rem",
                     height: "1.125rem",
-                    background: "white",
+                    background: form.hidden_from_profile ? "var(--button-primary-text)" : "white",
                     borderRadius: "9999px",
                     transition: "left 200ms ease",
                     boxShadow: "0 1px 3px rgba(0,0,0,0.2)",
@@ -647,8 +757,8 @@ export const LinkModal = component$<LinkModalProps>(({ open, editingLink, profil
             style={{
               width: "100%",
               height: "2.625rem",
-              background: saving.value ? "var(--muted)" : "var(--accent)",
-              color: saving.value ? "var(--text-secondary)" : "#fff",
+              background: saving.value ? "var(--muted)" : "var(--button-primary-bg)",
+              color: saving.value ? "var(--text-secondary)" : "var(--button-primary-text)",
               border: "none",
               borderRadius: "0.375rem",
               fontSize: "0.875rem",
@@ -663,13 +773,13 @@ export const LinkModal = component$<LinkModalProps>(({ open, editingLink, profil
           >
             {saving.value ? (
               <>
-                <LuLoader style="width:1rem;height:1rem;animation:spin 1s linear infinite;" />
+                <LuLoader style="width:1rem;height:1rem;animation:spin 1s linear infinite;" stroke-width="1" />
                 Saving…
               </>
             ) : (
               <>
-                <LuSave style="width:1rem;height:1rem;" />
-                {isEditMode.value ? "Save Changes" : "Add Link"}
+                <LuSave style="width:1rem;height:1rem;" stroke-width="1" />
+                {isEditMode.value ? "Save Changes" : `Add ${currentCategoryLabel.value}`}
               </>
             )}
           </button>

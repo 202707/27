@@ -66,12 +66,16 @@ export const getUserdbStatus = () =>
     turso_url: string;
     last_provisioned_at: number | null;
     table_count: number;
-    tables: string[];
+    expected_table_count: number;
+    tables: { name: string; exists: boolean; rowCount: number | null; colCount: number | null; expectedCols: number }[];
     index_count: number;
+    expected_index_count: number;
     indexes: { name: string; table: string }[];
     trigger_count: number;
+    expected_trigger_count: number;
     triggers: { name: string; table: string }[];
     view_count: number;
+    expected_view_count: number;
     views: { name: string }[];
   }>("get_userdb_status");
 
@@ -99,6 +103,9 @@ export const deleteApiKey = (keyName: string) =>
 // ── Analytics ─────────────────────────────────────────────────────────────────
 export const getProfileAnalytics = () =>
   invoke<ProfileAnalytics | null>("get_profile_analytics");
+
+export const getCategoryAnalytics = () =>
+  invoke<import("./types").CategoryAnalyticsRow[]>("get_category_analytics");
 
 // ── Deploy ────────────────────────────────────────────────────────────────────
 export const checkForUpdates = () =>
@@ -139,6 +146,13 @@ export const getPageSettings = () =>
 
 export const updatePageSettings = (data: import("./types").UpsertSettingsData) =>
   invoke<import("./types").SettingsRow>("update_page_settings", { data });
+
+// ── Link Pages ────────────────────────────────────────────────────────────────
+export const getLinkPage = (categorySlug: string) =>
+  invoke<import("./types").LinkPageRow | null>("get_link_page", { categorySlug });
+
+export const upsertLinkPage = (data: import("./types").UpsertLinkPageData) =>
+  invoke<import("./types").LinkPageRow>("upsert_link_page", { data });
 
 // ── Window management ─────────────────────────────────────────────────────────
 export const toggleFullscreen = () => invoke<void>("toggle_fullscreen");

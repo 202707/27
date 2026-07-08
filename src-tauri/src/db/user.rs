@@ -39,6 +39,78 @@ impl UserDb {
         self.db.connect().map_err(|e| anyhow!("UserDB connection error: {}", e))
     }
 
+    // ── Link Pages (Category SEO) ───────────────────────────────────────────────
+
+    pub async fn get_link_page(&self, profile_id: &str, category_slug: &str) -> Result<Option<LinkPageRow>> {
+        let conn = self.conn()?;
+        let mut rows = conn
+            .query(
+                "SELECT id, profile_id, category_id, category_slug, seo_title, seo_description,
+                        seo_og_image, seo_robots, seo_block_indexing
+                 FROM link_pages WHERE profile_id = ?1 AND category_slug = ?2",
+                libsql::params![profile_id, category_slug],
+            )
+            .await?;
+
+        if let Some(row) = rows.next().await? {
+            Ok(Some(LinkPageRow {
+                id: row.get(0)?,
+                profile_id: row.get(1)?,
+                category_id: row.get(2)?,
+                category_slug: row.get(3)?,
+                seo_title: row.get(4)?,
+                seo_description: row.get(5)?,
+                seo_og_image: row.get(6)?,
+                seo_robots: row.get(7)?,
+                seo_block_indexing: row.get(8)?,
+            }))
+        } else {
+            Ok(None)
+        }
+    }
+
+    pub async fn upsert_link_page(&self, data: &UpsertLinkPageData) -> Result<LinkPageRow> {
+        let id = uuid::Uuid::new_v4().to_string();
+        let conn = self.conn()?;
+        
+        let mut cat_id = data.category_id.clone();
+        if cat_id.is_none() {
+            let mut rows = conn.query("SELECT id FROM categories WHERE slug = ?1", libsql::params![data.category_slug.clone()]).await?;
+            if let Some(r) = rows.next().await? {
+                cat_id = Some(r.get::<String>(0)?);
+            }
+        }
+
+        conn.execute(
+            "INSERT INTO link_pages
+               (id, profile_id, category_id, category_slug, seo_title, seo_description, seo_og_image, seo_robots, seo_block_indexing)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)
+             ON CONFLICT(profile_id, category_slug) DO UPDATE SET
+               category_id = COALESCE(excluded.category_id, link_pages.category_id),
+               seo_title = excluded.seo_title,
+               seo_description = excluded.seo_description,
+               seo_og_image = excluded.seo_og_image,
+               seo_robots = excluded.seo_robots,
+               seo_block_indexing = excluded.seo_block_indexing,
+               updated_at = (strftime('%s','now'))",
+            libsql::params![
+                id,
+                data.profile_id.clone(),
+                cat_id,
+                data.category_slug.clone(),
+                data.seo_title.clone(),
+                data.seo_description.clone(),
+                data.seo_og_image.clone(),
+                data.seo_robots.clone(),
+                data.seo_block_indexing.unwrap_or(0),
+            ],
+        )
+        .await?;
+        
+        let row = self.get_link_page(&data.profile_id, &data.category_slug).await?;
+        row.ok_or_else(|| anyhow!("Failed to retrieve link_page after upsert"))
+    }
+
     // ── Profile ───────────────────────────────────────────────────────────────
 
     pub async fn get_profile(&self, profile_id: &str) -> Result<ProfileRow> {
@@ -48,7 +120,8 @@ impl UserDb {
                 "SELECT id, user_id, slug, title, bio, avatar_url, navigation_menu,
                         footer_menu, enabled_categories, home_visibility, category_visibility,
                         profile_theme, collect_emails, social_links, about,
-                        cover_images, support_email, is_primary, welcome_video_url, form_id
+                        cover_images, support_email, is_primary, welcome_video_url, form_id,
+                        about_visibility, landing_visibility, info_visibility
                  FROM profiles WHERE id = ?1",
                 libsql::params![profile_id],
             )
@@ -76,6 +149,9 @@ impl UserDb {
                 is_primary: row.get::<i64>(17)? != 0,
                 welcome_video_url: row.get(18)?,
                 form_id: row.get(19)?,
+                about_visibility: row.get(20)?,
+                landing_visibility: row.get(21)?,
+                info_visibility: row.get(22)?,
             })
         } else {
             Err(anyhow!("Profile not found: {}", profile_id))
@@ -93,8 +169,14 @@ impl UserDb {
                social_links = COALESCE(?5, social_links),
                about = COALESCE(?6, about),
                support_email = COALESCE(?7, support_email),
+               enabled_categories = COALESCE(?8, enabled_categories),
+               home_visibility = COALESCE(?9, home_visibility),
+               category_visibility = COALESCE(?10, category_visibility),
+               about_visibility = COALESCE(?11, about_visibility),
+               landing_visibility = COALESCE(?12, landing_visibility),
+               info_visibility = COALESCE(?13, info_visibility),
                updated_at = unixepoch()
-             WHERE id = ?8",
+             WHERE id = ?14",
             libsql::params![
                 data.title.clone(),
                 data.bio.clone(),
@@ -103,6 +185,12 @@ impl UserDb {
                 data.social_links.clone(),
                 data.about.clone(),
                 data.support_email.clone(),
+                data.enabled_categories.clone(),
+                data.home_visibility.clone(),
+                data.category_visibility.clone(),
+                data.about_visibility.clone(),
+                data.landing_visibility.clone(),
+                data.info_visibility.clone(),
                 profile_id
             ],
         )
@@ -422,6 +510,9 @@ pub struct ProfileRow {
     pub is_primary: bool,
     pub welcome_video_url: Option<String>,
     pub form_id: Option<String>,
+    pub about_visibility: Option<String>,
+    pub landing_visibility: Option<String>,
+    pub info_visibility: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -446,6 +537,19 @@ pub struct SettingsRow {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LinkPageRow {
+    pub id: String,
+    pub profile_id: String,
+    pub category_id: Option<String>,
+    pub category_slug: String,
+    pub seo_title: Option<String>,
+    pub seo_description: Option<String>,
+    pub seo_og_image: Option<String>,
+    pub seo_robots: Option<String>,
+    pub seo_block_indexing: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UpdateProfileData {
     pub title: Option<String>,
     pub bio: Option<String>,
@@ -454,6 +558,12 @@ pub struct UpdateProfileData {
     pub social_links: Option<String>,
     pub about: Option<String>,
     pub support_email: Option<String>,
+    pub enabled_categories: Option<String>,
+    pub home_visibility: Option<String>,
+    pub category_visibility: Option<String>,
+    pub about_visibility: Option<String>,
+    pub landing_visibility: Option<String>,
+    pub info_visibility: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -499,6 +609,18 @@ pub struct UpsertSettingsData {
     pub industry: Option<String>,
     pub theme: Option<String>,
     pub language: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpsertLinkPageData {
+    pub profile_id: String,
+    pub category_id: Option<String>,
+    pub category_slug: String,
+    pub seo_title: Option<String>,
+    pub seo_description: Option<String>,
+    pub seo_og_image: Option<String>,
+    pub seo_robots: Option<String>,
+    pub seo_block_indexing: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

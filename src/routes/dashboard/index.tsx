@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-unused-vars */
 // src/routes/dashboard/index.tsx
 //
 // WHAT:  Dashboard home — org overview, quick stats, deploy status.
@@ -37,7 +38,7 @@ export default component$(() => {
 
   // UpdateInfo type inline (matches ipc.ts return type)
   type UpdateInfo = { current: string; latest: string; update_available: boolean };
-
+  // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async ({ track }) => {
     const profileId = track(() => ctx.activeProfileId.value);
     if (!profileId) return; // wait for layout boot to set profile

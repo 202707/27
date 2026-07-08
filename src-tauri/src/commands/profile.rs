@@ -64,6 +64,31 @@ pub async fn update_page_settings(
     db.upsert_settings(&data).await.map_err(|e| e.to_string())
 }
 
+// ── Link Pages ────────────────────────────────────────────────────────────────
+
+#[tauri::command]
+pub async fn get_link_page(
+    category_slug: String,
+    state: State<'_, Arc<AppState>>,
+) -> Result<Option<crate::db::user::LinkPageRow>, String> {
+    state.require_license().await?;
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    db.get_link_page(&profile_id, &category_slug).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn upsert_link_page(
+    mut data: crate::db::user::UpsertLinkPageData,
+    state: State<'_, Arc<AppState>>,
+) -> Result<crate::db::user::LinkPageRow, String> {
+    state.require_license().await?;
+    let profile_id = state.require_profile().await?;
+    data.profile_id = profile_id;
+    let db = state.require_user_db().await?;
+    db.upsert_link_page(&data).await.map_err(|e| e.to_string())
+}
+
 // ── Products ──────────────────────────────────────────────────────────────────
 
 /// Get all products for the active profile. Optionally filter by type.

@@ -1,7 +1,7 @@
 // src/routes/dashboard/settings/status/index.tsx
 // Mirrors businesskit-web/src/routes/settings/status/index.tsx
 
-import { component$, useSignal, useVisibleTask$ } from "@builder.io/qwik";
+import { component$, useSignal, useVisibleTask$, $ } from "@builder.io/qwik";
 import { useNavigate } from "@builder.io/qwik-city";
 import { useAppContext } from "~/lib/app-context";
 import { getUserdbStatus, provisionUserDbNow } from "~/lib/ipc";
@@ -29,6 +29,7 @@ export default component$(() => {
   const provisioning = useSignal(false);
   const provisionMsg = useSignal<{ ok: boolean; msg: string } | null>(null);
 
+  // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async ({ track }) => {
     const profileId = track(() => ctx.activeProfileId.value);
     if (!profileId) return;
@@ -40,11 +41,11 @@ export default component$(() => {
     }
   });
 
-  const refresh = async () => {
+  const refresh = $(async () => {
     try { status.value = await getUserdbStatus(); } catch { /* ignore */ }
-  };
+  });
 
-  const runProvision = async () => {
+  const runProvision = $(async () => {
     provisioning.value = true;
     provisionMsg.value = null;
     try {
@@ -61,7 +62,7 @@ export default component$(() => {
     } finally {
       provisioning.value = false;
     }
-  };
+  });
 
   const activeProfile = ctx.profiles.value.find(p => p.id === ctx.activeProfileId.value);
   const s = status.value;
@@ -177,7 +178,7 @@ export default component$(() => {
           {/* Header row */}
           <div style="display:flex;align-items:center;justify-content:space-between;padding:1rem 1.5rem;border-bottom:1px solid var(--border);">
             <span style="font-weight:600;font-size:0.95rem;">
-              Schema — {s.table_count}T · {s.index_count}I · {s.trigger_count}Tr · {s.view_count}V
+              Schema — {s.table_count}/{s.expected_table_count}T · {s.index_count}/{s.expected_index_count}I · {s.trigger_count}/{s.expected_trigger_count}Tr · {s.view_count}/{s.expected_view_count}V
             </span>
             <button
               disabled={provisioning.value}
@@ -189,11 +190,13 @@ export default component$(() => {
           </div>
 
           {/* Tables */}
-          <details open style="border-bottom:1px solid var(--border);">
+          <details style="border-bottom:1px solid var(--border);">
             <summary style="list-style:none;outline:none;cursor:pointer;padding:0.875rem 1.5rem;display:flex;align-items:center;gap:0.5rem;font-weight:600;font-size:0.875rem;color:var(--text-primary);">
               <LuTable style="width:1rem;height:1rem;flex-shrink:0;" />
-              Tables ({s.table_count})
-              {s.table_count > 0 && <span style="color:var(--success,#10B981);margin-left:auto;">✓</span>}
+              Tables ({s.table_count}/{s.expected_table_count})
+              {s.table_count >= s.expected_table_count 
+                ? <span style="color:var(--success,#10B981);margin-left:auto;">✓</span>
+                : <span style="color:var(--error,#EF4444);margin-left:auto;">— missing tables</span>}
             </summary>
             <div style="overflow-x:auto;">
               <table style="width:100%;border-collapse:collapse;">
@@ -201,15 +204,28 @@ export default component$(() => {
                   <tr style="border-bottom:1px solid var(--border);background:var(--surface-1);">
                     <th style="text-align:left;padding:0.5rem 1.5rem;font-size:0.8rem;color:var(--text-secondary);font-weight:500;">Table Name</th>
                     <th style="text-align:center;padding:0.5rem 1.5rem;font-size:0.8rem;color:var(--text-secondary);font-weight:500;width:5rem;">Status</th>
+                    <th style="text-align:center;padding:0.5rem 1.5rem;font-size:0.8rem;color:var(--text-secondary);font-weight:500;">Columns</th>
+                    <th style="text-align:right;padding:0.5rem 1.5rem;font-size:0.8rem;color:var(--text-secondary);font-weight:500;">Rows</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {s.tables.map(t => (
-                    <tr key={t} style="border-bottom:1px solid var(--border);">
-                      <td style="padding:0.4rem 1.5rem;font-family:monospace;font-size:0.82rem;">{t}</td>
-                      <td style="padding:0.4rem 1.5rem;text-align:center;color:var(--success,#10B981);font-size:0.85rem;">✓</td>
-                    </tr>
-                  ))}
+                  {s.tables.map((t: any) => {
+                    const colOk = t.colCount !== null && t.colCount >= t.expectedCols;
+                    return (
+                      <tr key={t.name} style={`border-bottom:1px solid var(--border);background:${!t.exists ? "var(--surface-1)" : "transparent"};`}>
+                        <td style="padding:0.4rem 1.5rem;font-family:monospace;font-size:0.82rem;">{t.name}</td>
+                        <td style="padding:0.4rem 1.5rem;text-align:center;">
+                          {t.exists 
+                            ? <span style="color:var(--success,#10B981);font-size:0.85rem;">✓</span>
+                            : <span style="color:var(--error,#EF4444);font-size:0.85rem;">✗ Missing</span>}
+                        </td>
+                        <td style={`padding:0.4rem 1.5rem;text-align:center;font-family:monospace;font-size:0.82rem;color:${colOk ? "var(--success,#10B981)" : t.exists ? "var(--error,#EF4444)" : "var(--text-secondary)"};`}>
+                          {t.colCount !== null ? `${t.colCount}/${t.expectedCols}` : "—"}
+                        </td>
+                        <td style="padding:0.4rem 1.5rem;text-align:right;font-family:monospace;font-size:0.82rem;">{t.rowCount ?? "—"}</td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -219,8 +235,10 @@ export default component$(() => {
           <details style="border-bottom:1px solid var(--border);">
             <summary style="list-style:none;outline:none;cursor:pointer;padding:0.875rem 1.5rem;display:flex;align-items:center;gap:0.5rem;font-weight:600;font-size:0.875rem;color:var(--text-primary);">
               <LuGitBranch style="width:1rem;height:1rem;flex-shrink:0;" />
-              Indexes ({s.index_count})
-              {s.index_count > 0 && <span style="color:var(--success,#10B981);margin-left:auto;">✓</span>}
+              Indexes ({s.index_count}/{s.expected_index_count})
+              {s.index_count >= s.expected_index_count
+                ? <span style="color:var(--success,#10B981);margin-left:auto;">✓</span>
+                : <span style="color:var(--error,#EF4444);margin-left:auto;">— missing</span>}
             </summary>
             {s.index_count === 0
               ? <p style="padding:0.75rem 1.5rem;color:var(--warning,#F59E0B);font-size:0.875rem;margin:0;">No indexes found.</p>
@@ -250,8 +268,10 @@ export default component$(() => {
           <details style="border-bottom:1px solid var(--border);">
             <summary style="list-style:none;outline:none;cursor:pointer;padding:0.875rem 1.5rem;display:flex;align-items:center;gap:0.5rem;font-weight:600;font-size:0.875rem;color:var(--text-primary);">
               <LuZap style="width:1rem;height:1rem;flex-shrink:0;" />
-              Triggers ({s.trigger_count})
-              {s.trigger_count > 0 && <span style="color:var(--success,#10B981);margin-left:auto;">✓</span>}
+              Triggers ({s.trigger_count}/{s.expected_trigger_count})
+              {s.trigger_count >= s.expected_trigger_count
+                ? <span style="color:var(--success,#10B981);margin-left:auto;">✓</span>
+                : <span style="color:var(--error,#EF4444);margin-left:auto;">— missing</span>}
             </summary>
             {s.trigger_count === 0
               ? <p style="padding:0.75rem 1.5rem;color:var(--warning,#F59E0B);font-size:0.875rem;margin:0;">No triggers found.</p>
@@ -281,8 +301,10 @@ export default component$(() => {
           <details>
             <summary style="list-style:none;outline:none;cursor:pointer;padding:0.875rem 1.5rem;display:flex;align-items:center;gap:0.5rem;font-weight:600;font-size:0.875rem;color:var(--text-primary);">
               <LuEye style="width:1rem;height:1rem;flex-shrink:0;" />
-              Views ({s.view_count})
-              {s.view_count > 0 && <span style="color:var(--success,#10B981);margin-left:auto;">✓</span>}
+              Views ({s.view_count}/{s.expected_view_count})
+              {s.view_count >= s.expected_view_count
+                ? <span style="color:var(--success,#10B981);margin-left:auto;">✓</span>
+                : <span style="color:var(--error,#EF4444);margin-left:auto;">— missing</span>}
             </summary>
             {s.view_count === 0
               ? <p style="padding:0.75rem 1.5rem;color:var(--warning,#F59E0B);font-size:0.875rem;margin:0;">No views found.</p>

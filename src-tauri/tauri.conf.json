@@ -46,7 +46,7 @@
     "macOS": {
       "entitlements": null,
       "exceptionDomain": "",
-      "frameworks": ["Security"],
+      "frameworks": [],
       "minimumSystemVersion": "12.0"
     },
     "windows": {

@@ -285,6 +285,8 @@ pub fn run() {
             // Phase 2 — Page Settings
             commands::profile::get_page_settings,
             commands::profile::update_page_settings,
+            commands::profile::get_link_page,
+            commands::profile::upsert_link_page,
             // Phase 2 — Products
             commands::profile::get_products,
             commands::profile::get_product,
@@ -375,6 +377,7 @@ pub fn run() {
             // Phase 6 — Analytics
             commands::analytics::get_profile_analytics,
             commands::analytics::get_link_analytics,
+            commands::analytics::get_category_analytics,
             commands::analytics::get_product_analytics,
             commands::analytics::get_page_analytics,
             // Phase 6 — Affiliate

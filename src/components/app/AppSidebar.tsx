@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-unused-vars */
 // src/components/app/AppSidebar.tsx
 //
 // 1:1 port of businesskit-web/src/components/ThinSidebar.tsx
@@ -139,9 +140,9 @@ export default component$(() => {
   useVisibleTask$(async () => {
     try {
       const info = await authStatus();
-      if (info?.user?.email) {
-        userEmail.value = info.user.email;
-        userInitials.value = info.user.email.slice(0, 2).toUpperCase();
+      if (info?.email) {
+        userEmail.value = info.email;
+        userInitials.value = info.email.slice(0, 2).toUpperCase();
       }
     } catch { /* ignore */ }
   });

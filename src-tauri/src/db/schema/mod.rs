@@ -17,6 +17,7 @@ pub mod chat_agent;
 pub mod voice_calls;
 pub mod community_triggers;
 pub mod product_triggers;
+pub mod links;
 
 #[derive(Clone, Copy)]
 pub struct Migration {

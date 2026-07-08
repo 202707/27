@@ -64,9 +64,8 @@ pub async fn reorder_links(
     let db = state.require_user_db().await?;
     for (id, order_index) in updates {
         db.update_link(&id, &UpdateLinkData {
-            title: None, url: None, description: None, image_url: None,
             order_index: Some(order_index),
-            is_active: None,
+            ..Default::default()
         }).await.map_err(|e| e.to_string())?;
     }
     Ok(())

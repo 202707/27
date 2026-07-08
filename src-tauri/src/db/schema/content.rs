@@ -409,9 +409,43 @@ pub const SCHEMA_SQL: &[&str] = &[
       INSERT OR IGNORE INTO doc_analytics (
         id, doc_id, profile_id
       ) VALUES (
-        hex(randomblob(16)), NEW.id, NEW.profile_id
       );
-    END"#
+    END"#,
+
+    // ── Seeds ────────────────────────────────────────────────────────────────
+    r#"INSERT OR IGNORE INTO doc_collections (slug, title, description, icon, sort_order, is_default) VALUES ('getting-started', 'Getting Started', 'Learn the basics', '🚀', 1, 1)"#,
+    r#"INSERT OR IGNORE INTO doc_collections (slug, title, description, icon, sort_order, is_default) VALUES ('account', 'Account', 'Manage your account settings', '👤', 2, 1)"#,
+    r#"INSERT OR IGNORE INTO doc_collections (slug, title, description, icon, sort_order, is_default) VALUES ('billing', 'Billing', 'Payment and subscription info', '💳', 3, 1)"#,
+    r#"INSERT OR IGNORE INTO doc_collections (slug, title, description, icon, sort_order, is_default) VALUES ('faq', 'FAQ', 'Frequently asked questions', '❓', 4, 1)"#,
+    r#"INSERT OR IGNORE INTO doc_collections (slug, title, description, icon, sort_order, is_default) VALUES ('api-and-integrations', 'API & Integrations', 'Developer resources', '🔌', 5, 1)"#,
+    r#"INSERT OR IGNORE INTO doc_collections (slug, title, description, icon, sort_order, is_default) VALUES ('other-guides', 'Other Guides', 'Additional help articles', '📚', 6, 1)"#,
+
+    r#"INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000101', 'Docs', 'Documentation and Support', 'docs', 'cat_32')"#,
+    r#"INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000102', 'Blog', 'Read the latest blog', 'blog', 'cat_35')"#,
+    r#"INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000103', 'Notes', 'Share Notes with audience', 'notes', 'cat_37')"#,
+    r#"INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000104', 'Guides', 'Share guides to your subscribers', 'guides', 'cat_36')"#,
+    r#"INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000105', 'Newsletter', 'Newsletter subscriptions', 'n', 'cat_20')"#,
+    r#"INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000106', 'Forms', 'Fill the form', 'forms', 'cat_34')"#,
+    r#"INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000107', 'Jobs', 'Jobs Listing for hiring', 'jobs', 'cat_31')"#,
+    r#"INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000108', 'Links', 'General links and bookmarks', 'links', 'cat_1')"#,
+    r#"INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000109', 'Skills', 'Highlight your Skills', 'skills', 'cat_38')"#,
+    r#"INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000110', 'Prompt', 'Share AI Prompts', 'prompt', 'cat_39')"#,
+    r#"INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000111', 'Compare', 'Compare options', 'compare', 'cat_40')"#,
+    r#"INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000112', 'Alternative', 'List alternatives', 'alternative', 'cat_41')"#,
+    r#"INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000113', 'Listing', 'Real estate or item listings', 'listing', 'cat_27')"#,
+    r#"INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000114', 'Booking', 'Schedule appointments', 'booking', 'cat_30')"#,
+    r#"INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000115', 'Services', 'Offer professional services', 'services', 'cat_25')"#,
+    r#"INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000116', 'Courses', 'Educational courses', 'courses', 'cat_18')"#,
+    r#"INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000117', 'Sponsorship', 'Sponsorship opportunities', 'sponsorship', 'cat_21')"#,
+    r#"INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000118', 'Downloads', 'Digital downloads', 'downloads', 'cat_19')"#,
+    r#"INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000119', 'Events', 'Upcoming events', 'events', 'cat_8')"#,
+    r#"INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000120', 'Posts', 'Short posts and updates', 'posts', 'cat_45')"#,
+    r#"INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000121', 'Meetings', 'Schedule meetings', 'meetings', 'cat_22')"#,
+    r#"INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000122', 'Webinars', 'Host webinars', 'webinars', 'cat_24')"#,
+    r#"INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000123', 'Community', 'Join our community', 'community', 'cat_42')"#,
+    r#"INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000124', 'Pages', 'Custom pages', 'page', 'cat_47')"#,
+    r#"INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000125', 'Videos', 'Video content and library', 'videos', 'cat_46')"#,
+    r#"INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000126', 'Podcast', 'Podcast episodes and shows', 'podcast', 'cat_48')"#
 ];
 
 pub const MIGRATIONS_SQL: &[Migration] = &[

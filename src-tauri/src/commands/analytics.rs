@@ -77,6 +77,18 @@ pub struct PageAnalyticsRow {
     pub updated_at: i64,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct CategoryAnalyticsRow {
+    pub category_id: String,
+    pub category_slug: Option<String>,
+    pub profile_id: String,
+    pub total_links: i64,
+    pub active_links: i64,
+    pub total_clicks: i64,
+    pub total_views: i64,
+    pub updated_at: String,
+}
+
 // ── Commands ──────────────────────────────────────────────────────────────────
 
 /// Get the top-level profile analytics row (visits, clicks, revenue totals).
@@ -147,6 +159,42 @@ pub async fn get_link_analytics(
             unique_clicks: row.get::<i64>(3).unwrap_or(0),
             top_referrers: row.get::<String>(4).unwrap_or_else(|_| "{}".into()),
             updated_at:    row.get::<i64>(5).unwrap_or(0),
+        });
+    }
+    Ok(items)
+}
+
+/// Get category analytics for all categories belonging to the active profile.
+#[tauri::command]
+pub async fn get_category_analytics(
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<CategoryAnalyticsRow>, String> {
+    state.require_license().await?;
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let mut rows = conn.query(
+        "SELECT a.category_id, a.profile_id, a.total_links, a.active_links,
+                a.total_clicks, a.total_views, a.updated_at, c.slug
+         FROM link_analytics_by_category a
+         LEFT JOIN categories c ON c.id = a.category_id
+         WHERE a.profile_id = ?1
+         ORDER BY a.total_clicks DESC",
+        libsql::params![profile_id],
+    ).await.map_err(|e| e.to_string())?;
+
+    let mut items = Vec::new();
+    while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
+        items.push(CategoryAnalyticsRow {
+            category_id:   row.get(0).map_err(|e| e.to_string())?,
+            profile_id:    row.get(1).map_err(|e| e.to_string())?,
+            total_links:   row.get::<i64>(2).unwrap_or(0),
+            active_links:  row.get::<i64>(3).unwrap_or(0),
+            total_clicks:  row.get::<i64>(4).unwrap_or(0),
+            total_views:   row.get::<i64>(5).unwrap_or(0),
+            updated_at:    row.get::<String>(6).unwrap_or_else(|_| "".into()),
+            category_slug: row.get(7).ok(),
         });
     }
     Ok(items)

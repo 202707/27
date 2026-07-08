@@ -29,11 +29,13 @@ export interface CategoryContextState {
   /** SEO modal open state — AppTopbar controls, category page reads */
   seoOpen: Signal<boolean>;
   /** SEO settings fetched by category page */
-  seoSettings: Signal<SettingsRow | null>;
+  seoSettings: Signal<import("./types").LinkPageRow | SettingsRow | null>;
   /** SEO saving in-flight flag */
   seoSaving: Signal<boolean>;
   /** Callback from category page — called when AppTopbar "Save SEO" is triggered */
   onSeoSave$: Signal<QRL<(data: any) => Promise<void>> | null>;
+  /** Callback from category page — called when AppTopbar "Hide on Profile" is toggled */
+  onHiddenSave$: Signal<QRL<(hidden: boolean) => Promise<void>> | null>;
   /** Sidebar collapse state */
   sidebarCollapsed: Signal<boolean>;
 }

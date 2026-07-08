@@ -94,6 +94,17 @@ export interface ProfileAnalytics {
   updated_at: number;
 }
 
+export interface CategoryAnalyticsRow {
+  category_id: string;
+  category_slug?: string | null;
+  profile_id: string;
+  total_links: number;
+  active_links: number;
+  total_clicks: number;
+  total_views: number;
+  updated_at: string;
+}
+
 // ── Auth callback event ────────────────────────────────────────────────────────
 // Matches: src-tauri/src/commands/auth.rs → AuthCallbackPayload
 export interface AuthCallbackPayload {
@@ -132,6 +143,9 @@ export interface ProfileRow {
   is_primary: boolean;
   welcome_video_url: string | null;
   form_id: string | null;
+  about_visibility: string | null;
+  landing_visibility: string | null;
+  info_visibility: string | null;
 }
 
 // ── LinkRow ────────────────────────────────────────────────────────────────────
@@ -157,7 +171,9 @@ export interface LinkRow {
   slug: string | null;
   platform_name: string | null;
   logo_url: string | null;
+  video_url: string | null;
   in_app: boolean;
+  post_url: string[] | null;
 }
 
 // ── SettingsRow ───────────────────────────────────────────────────────────────
@@ -190,6 +206,12 @@ export interface UpdateProfileData {
   social_links?: string | null;
   about?: string | null;
   support_email?: string | null;
+  enabled_categories?: string | null;
+  home_visibility?: string | null;
+  category_visibility?: string | null;
+  about_visibility?: string | null;
+  landing_visibility?: string | null;
+  info_visibility?: string | null;
 }
 
 export interface CreateLinkData {
@@ -204,6 +226,14 @@ export interface CreateLinkData {
   slug?: string | null;
   platform_name?: string | null;
   logo_url?: string | null;
+  video_url?: string | null;
+  post_url?: string[] | null;
+  sale_price?: string | null;
+  price?: string | null;
+  button_text?: string | null;
+  location?: string | null;
+  date?: string | null;
+  collection_name?: string | null;
 }
 
 export interface UpdateLinkData {
@@ -211,8 +241,20 @@ export interface UpdateLinkData {
   url?: string | null;
   description?: string | null;
   image_url?: string | null;
+  logo_url?: string | null;
+  video_url?: string | null;
   order_index?: number | null;
   is_active?: boolean | null;
+  keywords?: string | null;
+  platform_name?: string | null;
+  slug?: string | null;
+  post_url?: string[] | null;
+  sale_price?: string | null;
+  price?: string | null;
+  button_text?: string | null;
+  location?: string | null;
+  date?: string | null;
+  collection_name?: string | null;
 }
 
 export interface UpsertSettingsData {
@@ -232,4 +274,27 @@ export interface UpsertSettingsData {
   industry?: string | null;
   theme?: string | null;
   language?: string | null;
+}
+
+export interface LinkPageRow {
+  id: string;
+  profile_id: string;
+  category_id: string | null;
+  category_slug: string;
+  seo_title: string | null;
+  seo_description: string | null;
+  seo_og_image: string | null;
+  seo_robots: string | null;
+  seo_block_indexing: number;
+}
+
+export interface UpsertLinkPageData {
+  profile_id: string;
+  category_id?: string | null;
+  category_slug: string;
+  seo_title?: string | null;
+  seo_description?: string | null;
+  seo_og_image?: string | null;
+  seo_robots?: string | null;
+  seo_block_indexing?: number;
 }

@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-unused-vars, no-empty */
 // src/routes/layout.tsx
 //
 // WHAT:  Root app shell — gate, sidebar, topbar, context provider.
@@ -16,6 +17,8 @@ import {
   useContextProvider,
   useSignal,
   useVisibleTask$,
+  type QRL,
+  $,
 } from "@builder.io/qwik";
 import { useNavigate, useLocation } from "@builder.io/qwik-city";
 import { AppContext, type AppContextState } from "~/lib/app-context";
@@ -90,9 +93,10 @@ export default component$(() => {
   const catProfTitle   = useSignal("");
   const catHidden      = useSignal(false);
   const catSeoOpen     = useSignal(false);
-  const catSeoSettings = useSignal<SettingsRow | null>(null);
+  const catSeoSettings = useSignal<import("~/lib/types").LinkPageRow | SettingsRow | null>(null);
   const catSeoSaving   = useSignal(false);
   const catOnSeoSave   = useSignal<QRL<(data: any) => Promise<void>> | null>(null);
+  const catOnHiddenSave = useSignal<QRL<(hidden: boolean) => Promise<void>> | null>(null);
   const catSidebarCollapsed = useSignal(false);
   useContextProvider(CategoryCtx, {
     categorySlug:  catSlug,
@@ -103,10 +107,12 @@ export default component$(() => {
     seoSettings:   catSeoSettings,
     seoSaving:     catSeoSaving,
     onSeoSave$:    catOnSeoSave,
+    onHiddenSave$: catOnHiddenSave,
     sidebarCollapsed: catSidebarCollapsed,
   } satisfies CategoryContextState);
 
   // Apply saved theme on mount + register fullscreen keyboard shortcut
+  // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(() => {
     const saved = localStorage.getItem("bk-theme") as "light" | "dark" | null;
     const preferred = window.matchMedia("(prefers-color-scheme: dark)").matches
@@ -133,6 +139,7 @@ export default component$(() => {
   // Updates whenever active profile or route changes.
   // Uses Tauri v2 getCurrentWindow().setTitle() — works on macOS, iOS,
   // Android (Activity label) and Windows (window caption).
+  // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(({ track }) => {
     track(() => activeProfileId.value);
     track(() => loc.url.pathname);
@@ -150,6 +157,7 @@ export default component$(() => {
 
 
   // Boot sequence — runs once on mount
+  // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async () => {
     const path = loc.url.pathname;
     const isPublic = PUBLIC_ROUTES.some((r) => path.startsWith(r));

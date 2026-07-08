@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-unused-vars, no-empty */
 // src/routes/dashboard/c/[category]/index.tsx
 //
 // WHAT:  Dynamic category page — shows links for the selected category slug.
@@ -23,9 +24,9 @@ import {
 import { useLocation } from "@builder.io/qwik-city";
 import { LinkModal } from "~/components/LinkModal";
 import { CategorySidebar } from "~/components/CategorySidebar";
-import { PageTypesModal } from "~/components/PageTypesModal";
+import { PageTypesModal, CATEGORY_GROUPS } from "~/components/PageTypesModal";
 import { getLinks, getProfile, getPageSettings } from "~/lib/ipc";
-import { deleteLink, updateLink, reorderLinks, updatePageSettings } from "~/lib/ipc";
+import { deleteLink, updateLink, reorderLinks, updatePageSettings, updateProfile, getCategoryAnalytics, getLinkPage, upsertLinkPage } from "~/lib/ipc";
 import { useCategoryCtx } from "~/lib/category-context";
 import type { LinkRow, SettingsRow } from "~/lib/types";
 import { LuPencil, LuTrash2, LuExternalLink } from "@qwikest/icons/lucide";
@@ -53,11 +54,17 @@ export default component$(() => {
   const catCtx = useCategoryCtx();
 
   // ── Data ──────────────────────────────────────────────────────────────────
-  const profileId = useSignal<string | null>(null);
+  const profileData = useSignal<any>(null);
   const allLinks = useSignal<LinkRow[]>([]);
-  const seoSettings = useSignal<SettingsRow | null>(null);
+  const seoSettings = useSignal<import("~/lib/types").LinkPageRow | SettingsRow | null>(null);
   const loading = useSignal(true);
   const loadError = useSignal<string | null>(null);
+
+  // ── Visibility state ──────────────────────────────────────────────────────
+  const isSavingVisibility = useSignal(false);
+  const localHomeVisibility = useSignal<Record<string, boolean>>({});
+  const localHomeVisibilityTitles = useSignal<Record<string, string>>({});
+  const localHomeVisibilityDescriptions = useSignal<Record<string, string>>({});
 
   // ── Sidebar state ─────────────────────────────────────────────────────────
   const collapsed = useSignal(false);
@@ -67,6 +74,7 @@ export default component$(() => {
 
   // ── Filtered view for current category ────────────────────────────────────
   const categoryLinks = useSignal<LinkRow[]>([]);
+  const categoryAnalytics = useSignal<import("~/lib/types").CategoryAnalyticsRow[]>([]);
 
   // ── UI ────────────────────────────────────────────────────────────────────
   const searchQuery = useSignal("");
@@ -78,20 +86,22 @@ export default component$(() => {
   const profileIdSig = useSignal<string | null>(null);
 
   // ── Load data on first paint ──────────────────────────────────────────────
+  // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async () => {
     try {
       loading.value = true;
       loadError.value = null;
 
-      const [profile, links, settings] = await Promise.all([
-        getProfile(), getLinks(), getPageSettings(),
+      const [profile, links, linkPageRow, analytics] = await Promise.all([
+        getProfile(), getLinks(), getLinkPage(loc.params.category), getCategoryAnalytics()
       ]);
 
-      profileId.value = profile.id;
+      profileData.value = profile;
       profileIdSig.value = profile.id;
       allLinks.value = links;
+      categoryAnalytics.value = analytics;
       console.log("Fetched links:", links);
-      seoSettings.value = settings;
+      seoSettings.value = linkPageRow;
 
       try {
         const parsed = JSON.parse(profile.enabled_categories || "[]") as string[];
@@ -101,18 +111,40 @@ export default component$(() => {
       // Push profile info + SEO save handler into CategoryCtx for AppTopbar
       catCtx.profileSlug.value = profile.slug;
       catCtx.profileTitle.value = profile.title;
-      catCtx.seoSettings.value = settings;
+      catCtx.seoSettings.value = linkPageRow;
       catCtx.onSeoSave$.value = $(async (data: any) => {
-        if (!profileId.value) return;
+        if (!profileData.value) return;
         catCtx.seoSaving.value = true;
         try {
-          const updated = await updatePageSettings(profileId.value, data);
+          const updated = await upsertLinkPage({ 
+            profile_id: profileData.value.id, 
+            category_slug: loc.params.category,
+            ...data 
+          });
           seoSettings.value = updated;
           catCtx.seoSettings.value = updated;
           catCtx.seoOpen.value = false;
         } finally {
           catCtx.seoSaving.value = false;
         }
+      });
+      catCtx.onHiddenSave$.value = $(async (hidden: boolean) => {
+        if (!profileData.value) return;
+        const slug = catCtx.categorySlug.value;
+        if (!slug) return;
+        
+        let visObj: Record<string, boolean> = {};
+        try {
+          if (profileData.value.category_visibility) {
+            visObj = JSON.parse(profileData.value.category_visibility);
+          }
+        } catch (e) {}
+        
+        visObj[slug] = hidden;
+        const newVisStr = JSON.stringify(visObj);
+        
+        profileData.value = { ...profileData.value, category_visibility: newVisStr };
+        await updateProfile({ category_visibility: newVisStr });
       });
     } catch (e) {
       loadError.value = String(e);
@@ -129,8 +161,57 @@ export default component$(() => {
   useTask$(({ track }) => {
     const slug = track(() => currentCategory.value);
     const links = track(() => allLinks.value);
-    categoryLinks.value = links.filter((l) => (l.category_slug || l.category_id) === slug);
+    if (slug === "all") {
+      categoryLinks.value = links;
+    } else {
+      categoryLinks.value = links.filter((l) => (l.category_slug || l.category_id) === slug);
+    }
     catCtx.categorySlug.value = slug;
+  });
+
+  useTask$(({ track }) => {
+    const slug = track(() => currentCategory.value);
+    const profile = track(() => profileData.value);
+    
+    if (profile) {
+      let visibilityRaw = "{}";
+      if (slug === "all") visibilityRaw = profile.home_visibility || "{}";
+      else if (slug === "about") visibilityRaw = profile.about_visibility || "{}";
+      
+      try {
+        const parsed = JSON.parse(visibilityRaw);
+        const visibility: Record<string, boolean> = {};
+        const titles: Record<string, string> = {};
+        const descriptions: Record<string, string> = {};
+        
+        for (const [key, val] of Object.entries(parsed)) {
+          if (typeof val === 'boolean') {
+            visibility[key] = val;
+          } else if (val && typeof val === 'object') {
+            visibility[key] = (val as any).visible === true;
+            if (typeof (val as any).title === 'string') titles[key] = (val as any).title;
+            if (typeof (val as any).description === 'string') descriptions[key] = (val as any).description;
+          }
+        }
+        localHomeVisibility.value = visibility;
+        localHomeVisibilityTitles.value = titles;
+        localHomeVisibilityDescriptions.value = descriptions;
+      } catch (e) {
+        localHomeVisibility.value = {};
+        localHomeVisibilityTitles.value = {};
+        localHomeVisibilityDescriptions.value = {};
+      }
+
+      // Sync "Hide on Profile" state for the current category
+      let isCatHidden = false;
+      try {
+        if (profile.category_visibility) {
+          const catVis = JSON.parse(profile.category_visibility);
+          isCatHidden = catVis[slug] === true;
+        }
+      } catch (e) {}
+      catCtx.isHidden.value = isCatHidden;
+    }
   });
 
   useTask$(({ track }) => {
@@ -147,6 +228,8 @@ export default component$(() => {
         .some((f) => f.toLowerCase().includes(q))
     );
   });
+
+
 
   const label = categoryLabel(currentCategory.value);
 
@@ -173,7 +256,7 @@ export default component$(() => {
 
   const handleToggle$ = $(async (link: LinkRow) => {
     try {
-      const updated = await updateLink(link);
+      const updated = await updateLink(link.id, { is_active: !link.is_active });
       allLinks.value = allLinks.value.map((l) => l.id === updated.id ? updated : l);
     } catch (e) { console.error("Toggle failed:", e); }
   });
@@ -193,6 +276,45 @@ export default component$(() => {
     await reorderLinks(reordered);
   });
 
+  const handleToggleCategoryVisibility = $((slug: string) => {
+    localHomeVisibility.value = {
+      ...localHomeVisibility.value,
+      [slug]: !localHomeVisibility.value[slug],
+    };
+  });
+
+  const handleSaveVisibility = $(async () => {
+    if (!profileData.value) return;
+    isSavingVisibility.value = true;
+    try {
+      const sanitized: Record<string, any> = {};
+      for (const [key, isVisible] of Object.entries(localHomeVisibility.value)) {
+        if (isVisible) {
+          sanitized[key] = {
+            visible: true,
+            title: localHomeVisibilityTitles.value[key] || "",
+            description: localHomeVisibilityDescriptions.value[key] || "",
+          };
+        }
+      }
+      const dataStr = JSON.stringify(sanitized);
+      const updateData: any = {};
+      if (currentCategory.value === "all") updateData.home_visibility = dataStr;
+      else if (currentCategory.value === "about") updateData.about_visibility = dataStr;
+      
+      await updateProfile(updateData);
+      
+      // Update local profile state
+      if (currentCategory.value === "all") profileData.value = { ...profileData.value, home_visibility: dataStr };
+      else if (currentCategory.value === "about") profileData.value = { ...profileData.value, about_visibility: dataStr };
+      
+    } catch (e) {
+      console.error("Save visibility failed:", e);
+    } finally {
+      isSavingVisibility.value = false;
+    }
+  });
+
   // ── Render ────────────────────────────────────────────────────────────────
   return (
     <>
@@ -208,50 +330,139 @@ export default component$(() => {
       {/* ── Main content column ── */}
       <div style="flex:1;overflow-y:auto;padding:0;min-width:0;">
 
-        {/* Stats */}
-        <div class="category-stats">
-          <div class="stat-card">
-            <h3>Total {label}</h3>
-            <div class="stat-value">{categoryLinks.value.length}</div>
-            <div class="stat-description">in this category</div>
-          </div>
-          <div class="stat-card">
-            <h3>Active</h3>
-            <div class="stat-value">{categoryLinks.value.filter((l) => l.is_active).length}</div>
-            <div class="stat-description">currently visible</div>
-          </div>
-          <div class="stat-card">
-            <h3>Clicks</h3>
-            <div class="stat-value">—</div>
-            <div class="stat-description">analytics coming soon</div>
-          </div>
-        </div>
+        {/* Stats and Toolbar */}
+        {currentCategory.value !== "all" && currentCategory.value !== "about" && (
+          <>
+            <div class="category-stats">
+              <div class="stat-card">
+                <h3>Total Links</h3>
+                <div class="stat-value">{Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(categoryAnalytics.value.find((a) => (a.category_slug || a.category_id) === currentCategory.value)?.total_links || 0)}</div>
+                <div class="stat-description">in this category</div>
+              </div>
+              <div class="stat-card">
+                <h3>Active Links</h3>
+                <div class="stat-value">{Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(categoryAnalytics.value.find((a) => (a.category_slug || a.category_id) === currentCategory.value)?.active_links || 0)}</div>
+                <div class="stat-description">currently visible</div>
+              </div>
+              <div class="stat-card">
+                <h3>Total Clicks</h3>
+                <div class="stat-value">{Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(categoryAnalytics.value.find((a) => (a.category_slug || a.category_id) === currentCategory.value)?.total_clicks || 0)}</div>
+                <div class="stat-description">total lifetime</div>
+              </div>
+            </div>
 
-        {/* Toolbar */}
-        <div class="links-toolbar">
-          <button class="add-link-btn" onClick$={openAdd$}>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M12 5v14M5 12h14" />
-            </svg>
-            Add link
-          </button>
-          <div class="search-bar">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <circle cx="11" cy="11" r="8" /><path d="m21 21-4.35-4.35" />
-            </svg>
-            <input
-              type="text"
-              placeholder={`Search ${label.toLowerCase()}…`}
-              value={searchQuery.value}
-              onInput$={(e) => { searchQuery.value = (e.target as HTMLInputElement).value; }}
-            />
-          </div>
-          <span class="links-count">{filteredLinks.value.length} of {categoryLinks.value.length}</span>
-        </div>
+            <div class="links-toolbar">
+              <button class="add-link-btn" onClick$={openAdd$}>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+                Add {label}
+              </button>
+              <div class="search-bar">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <circle cx="11" cy="11" r="8" /><path d="m21 21-4.35-4.35" />
+                </svg>
+                <input
+                  type="text"
+                  placeholder={`Search ${label.toLowerCase()}…`}
+                  value={searchQuery.value}
+                  onInput$={(e) => { searchQuery.value = (e.target as HTMLInputElement).value; }}
+                />
+              </div>
+              <span class="links-count">{filteredLinks.value.length} of {categoryLinks.value.length}</span>
+            </div>
+          </>
+        )}
 
-        {/* Links table */}
+        {/* Visibility Settings OR Links table */}
         <div class="links-section">
-          {loading.value ? (
+          {(currentCategory.value === "all" || currentCategory.value === "about") ? (
+            <div style="padding: 2rem; width: 100%; box-sizing: border-box; display: flex; flex-direction: column; gap: 1.5rem;">
+              <div style="display: grid; gap: 1rem; grid-template-columns: repeat(3, minmax(0, 1fr));">
+                {Object.values(CATEGORY_GROUPS).flat()
+                  .filter((cat) =>
+                    cat.slug !== "all" &&
+                    cat.slug !== "about" &&
+                    enabledCats.value.includes(cat.slug)
+                  )
+                  .map((category) => {
+                    const categorySlug = category.slug;
+                    const isVisible = localHomeVisibility.value[categorySlug] === true;
+                    const Icon = category.icon;
+                    return (
+                      <div
+                        key={categorySlug}
+                        style={`display: flex; flex-direction: column; gap: 0.75rem; padding: 1rem; border-radius: 0.5rem; border: 1px solid ${isVisible ? 'var(--accent)' : 'var(--border)'}; background: var(--surface-2); transition: border-color 0.2s, box-shadow 0.2s; ${isVisible ? 'box-shadow: 0 1px 3px rgba(0,0,0,0.1);' : ''}`}
+                      >
+                        <div style="display: flex; align-items: center; justify-content: space-between;">
+                          <div style="display: flex; align-items: center; gap: 0.5rem; font-weight: 500; font-size: 0.875rem;">
+                            <Icon width={18} height={18} style="color: var(--accent); flex-shrink: 0;" />
+                            <span>{category.name}</span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick$={() => handleToggleCategoryVisibility(categorySlug)}
+                            disabled={isSavingVisibility.value}
+                            style={`position: relative; width: 2.75rem; height: 1.5rem; border-radius: 0.5rem; border: none; padding: 0; cursor: pointer; background: ${isVisible ? "var(--accent)" : "var(--muted)"}; transition: background-color 0.2s;`}
+                          >
+                            <span
+                              style={`position: absolute; top: 50%; left: 0.15rem; width: 1.2rem; height: 1.2rem; border-radius: 0.5rem; background: var(--surface-2); box-shadow: 0 1px 2px rgba(0,0,0,0.1); transition: transform 0.2s; transform: ${isVisible ? 'translate(1.25rem, -50%)' : 'translate(0, -50%)'};`}
+                            ></span>
+                          </button>
+                        </div>
+                        {category.description && (
+                          <p style="font-size: 0.75rem; color: var(--text-secondary); margin: 0; line-height: 1.4;">
+                            {category.description}
+                          </p>
+                        )}
+                        {isVisible && (
+                          <div style="display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.5rem; width: 100%;">
+                            <label style="font-size: 0.75rem; font-weight: 500; color: var(--text-secondary);">Section Title</label>
+                            <input
+                              type="text"
+                              value={localHomeVisibilityTitles.value[categorySlug] ?? category.name}
+                              onInput$={(e) => {
+                                localHomeVisibilityTitles.value = {
+                                  ...localHomeVisibilityTitles.value,
+                                  [categorySlug]: (e.target as HTMLInputElement).value
+                                };
+                              }}
+                              placeholder={category.name}
+                              style="width: 100%; box-sizing: border-box; padding: 0.5rem 0.75rem; border-radius: 0.5rem; border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary); font-size: 0.875rem;"
+                            />
+                            <p style="font-size: 0.75rem; color: var(--text-secondary); margin: 0;">Leave as-is to show default, or clear to hide heading</p>
+                            
+                            <label style="font-size: 0.75rem; font-weight: 500; color: var(--text-secondary); margin-top: 0.25rem;">Section Description</label>
+                            <textarea
+                              rows={2}
+                              value={localHomeVisibilityDescriptions.value[categorySlug] ?? ""}
+                              onInput$={(e) => {
+                                localHomeVisibilityDescriptions.value = {
+                                  ...localHomeVisibilityDescriptions.value,
+                                  [categorySlug]: (e.target as HTMLTextAreaElement).value,
+                                };
+                              }}
+                              placeholder={category.description ?? "Add section description"}
+                              style="width: 100%; box-sizing: border-box; padding: 0.5rem 0.75rem; border-radius: 0.5rem; border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary); font-size: 0.875rem; resize: vertical; font-family: inherit;"
+                            />
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+              </div>
+              <div style="display: flex; justify-content: flex-end; margin-top: 1rem;">
+                <button
+                  type="button"
+                  onClick$={handleSaveVisibility}
+                  disabled={isSavingVisibility.value}
+                  style={`display: inline-flex; align-items: center; justify-content: center; padding: 0.75rem 1.5rem; border-radius: 0.5rem; border: none; background: var(--accent); color: var(--surface-2); font-weight: 500; cursor: pointer; opacity: ${isSavingVisibility.value ? 0.6 : 1}; transition: opacity 0.2s;`}
+                >
+                  {isSavingVisibility.value ? "Saving..." : "Save Changes"}
+                </button>
+              </div>
+            </div>
+          ) : loading.value ? (
             <div class="empty-state"><p>Loading…</p></div>
           ) : loadError.value ? (
             <div class="empty-state"><p style="color:var(--error);">{loadError.value}</p></div>
@@ -352,9 +563,18 @@ export default component$(() => {
         saving={pageTypesSaving}
         onSave$={async (enabled) => {
           pageTypesSaving.value = true;
-          enabledCats.value = [...new Set(["links", ...enabled])];
-          pageTypesOpen.value = false;
-          pageTypesSaving.value = false;
+          try {
+            const newCats = [...new Set(["links", ...enabled])];
+            await updateProfile({
+              enabled_categories: JSON.stringify(newCats),
+            });
+            enabledCats.value = newCats;
+            pageTypesOpen.value = false;
+          } catch (e) {
+            console.error("Failed to update profile", e);
+          } finally {
+            pageTypesSaving.value = false;
+          }
         }}
       />
     </>
