@@ -424,6 +424,8 @@ export const LinkModal = component$<LinkModalProps>(({ open, editingLink, profil
                 <img
                   src={form.image_url}
                   alt="Preview"
+                  width="400"
+                  height="128"
                   style={{
                     marginTop: "0.5rem",
                     width: "100%",

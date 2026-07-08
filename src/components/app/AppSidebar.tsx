@@ -302,7 +302,7 @@ export default component$(() => {
                   onMouseOut$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = ctx.activeProfileId.value === profile.id ? "var(--muted)" : "transparent"; }}
                 >
                   <div style={`width:1.5rem;height:1.5rem;border-radius:1.5rem;background:${p.iconActive};color:${p.surface};display:flex;align-items:center;justify-content:center;font-size:0.6rem;font-weight:700;flex-shrink:0;overflow:hidden;`}>
-                    {profile.avatar_url ? <img src={profile.avatar_url} style="width:100%;height:100%;object-fit:cover;" /> : (profile.title?.slice(0, 2).toUpperCase() ?? "PR")}
+                    {profile.avatar_url ? <img src={profile.avatar_url} width="24" height="24" style="width:100%;height:100%;object-fit:cover;" /> : (profile.title?.slice(0, 2).toUpperCase() ?? "PR")}
                   </div>
                   <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;">
                     {profile.title}

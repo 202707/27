@@ -11,10 +11,10 @@
  *   --radius-lg  = 24px  (hero cards, large panels)
  */
 
-@import "tailwindcss";
-
 /* ─── Google Fonts ──────────────────────────────────────────────────────────── */
 @import url("https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap");
+
+@import "tailwindcss";
 
 /* ─── Light Theme (default) — matches businesskit-web design-system.ts ─────── */
 :root {

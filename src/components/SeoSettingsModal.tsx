@@ -153,7 +153,7 @@ export const SeoSettingsModal = component$<SeoSettingsModalProps>(
                 placeholder="https://example.com/preview.jpg" style={inp} />
               {ogImage.value && (
                 <div style="position:relative;margin-top:0.5rem;border:1px solid var(--border);border-radius:0.375rem;overflow:hidden;">
-                  <img src={ogImage.value} alt="OG preview" style="width:100%;height:10rem;object-fit:cover;display:block;"
+                  <img src={ogImage.value} alt="OG preview" width="1200" height="630" style="width:100%;height:10rem;object-fit:cover;display:block;"
                     onError$={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} />
                   <button type="button" onClick$={() => { ogImage.value = ""; imageInput.value = ""; }}
                     style="position:absolute;top:0.5rem;right:0.5rem;padding:0.25rem 0.5rem;font-size:0.75rem;border:1px solid var(--border);border-radius:0.25rem;background:var(--surface-2);color:var(--text-secondary);cursor:pointer;">
