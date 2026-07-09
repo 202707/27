@@ -601,20 +601,6 @@ pub const SCHEMA_SQL: &[&str] = &[
     updated_at INTEGER DEFAULT (strftime('%s','now'))
   )"#,
     r#"CREATE INDEX IF NOT EXISTS idx_crm_segments_profile ON crm_segments (profile_id)"#,
-    r#"DROP TRIGGER IF EXISTS trg_after_contact_insert"#,
-    r#"DROP TRIGGER IF EXISTS trg_after_contact_converted"#,
-    r#"DROP TRIGGER IF EXISTS trg_after_contact_archived"#,
-    r#"DROP TRIGGER IF EXISTS trg_after_contact_duplicate_check"#,
-    r#"DROP TRIGGER IF EXISTS trg_after_activity_insert"#,
-    r#"DROP TRIGGER IF EXISTS trg_after_activity_pending"#,
-    r#"DROP TRIGGER IF EXISTS trg_after_activity_approve"#,
-    r#"DROP TRIGGER IF EXISTS trg_after_activity_reject"#,
-    r#"DROP TRIGGER IF EXISTS trg_after_inbound_reply"#,
-    r#"DROP TRIGGER IF EXISTS trg_after_deal_insert"#,
-    r#"DROP TRIGGER IF EXISTS trg_after_deal_won"#,
-    r#"DROP TRIGGER IF EXISTS trg_after_deal_lost"#,
-    r#"DROP TRIGGER IF EXISTS trg_after_deal_forecast"#,
-    r#"DROP TRIGGER IF EXISTS trg_crm_activities_no_delete"#,
     r#"CREATE TRIGGER IF NOT EXISTS trg_after_contact_insert
    AFTER INSERT ON crm_contacts
    BEGIN
@@ -777,12 +763,11 @@ pub const SCHEMA_SQL: &[&str] = &[
        updated_at = strftime('%s','now')
      WHERE profile_id = NEW.profile_id;
    END"#,
-    r#"is_test INTEGER DEFAULT 0"#,
     r#"CREATE TRIGGER IF NOT EXISTS trg_crm_activities_no_delete
    BEFORE DELETE ON crm_activities
    BEGIN
      SELECT RAISE(ABORT, 'crm_activities is append-only — activities cannot be deleted');
-   END"#
+   END"#,
 ];
 
 pub const MIGRATIONS_SQL: &[Migration] = &[

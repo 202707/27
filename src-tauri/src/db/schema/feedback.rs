@@ -474,14 +474,6 @@ pub const SCHEMA_SQL: &[&str] = &[
     updated_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
     last_aggregated_at INTEGER NOT NULL DEFAULT 0
   )"#,
-    r#"DROP TRIGGER IF EXISTS trg_fb_vote_insert"#,
-    r#"DROP TRIGGER IF EXISTS trg_fb_vote_delete"#,
-    r#"DROP TRIGGER IF EXISTS trg_fb_comment_insert"#,
-    r#"DROP TRIGGER IF EXISTS trg_fb_comment_delete"#,
-    r#"DROP TRIGGER IF EXISTS trg_fb_post_insert"#,
-    r#"DROP TRIGGER IF EXISTS trg_fb_post_status_change"#,
-    r#"DROP TRIGGER IF EXISTS trg_fb_post_pin"#,
-    r#"DROP TRIGGER IF EXISTS trg_fb_voter_insert"#,
     r#"CREATE TRIGGER IF NOT EXISTS trg_fb_vote_insert
    AFTER INSERT ON feedback_votes
    BEGIN
@@ -685,7 +677,104 @@ pub const SCHEMA_SQL: &[&str] = &[
      ON CONFLICT(board_id) DO UPDATE SET
        total_voters = total_voters + 1,
        updated_at   = strftime('%s','now');
-   END"#
+   END"#,
+    r#"CREATE VIEW IF NOT EXISTS feedback_leaderboard_view AS
+SELECT
+  fv.id,
+  fv.board_id,
+  fv.profile_id,
+  fv.user_id,
+  fv.email,
+  fv.name,
+  fv.avatar_url,
+  fv.role,
+  fv.post_count,
+  fv.vote_count,
+  fv.comment_count,
+  (fv.post_count * 5 + fv.comment_count * 2 + fv.vote_count) AS points_total,
+  RANK() OVER (PARTITION BY fv.board_id ORDER BY (fv.post_count * 5 + fv.comment_count * 2 + fv.vote_count) DESC) AS rank_overall,
+  fv.joined_at,
+  fv.last_active_at
+FROM feedback_voters fv
+WHERE fv.is_blocked = 0"#,
+    r#"CREATE VIEW IF NOT EXISTS feedback_board_context_view AS
+SELECT
+  b.id                                    AS board_id,
+  b.profile_id,
+  b.name                                  AS board_name,
+  b.slug                                  AS board_slug,
+  b.is_active,
+  b.is_public,
+  b.total_posts,
+  b.total_votes,
+  b.total_comments,
+  b.total_voters,
+  b.pending_posts,
+  b.completed_posts,
+  b.pinned_count,
+
+  -- Status breakdown (live correlated subqueries — always fresh)
+  COALESCE((SELECT COUNT(*) FROM feedback_posts WHERE board_id=b.id AND status='open'),          0) AS posts_open,
+  COALESCE((SELECT COUNT(*) FROM feedback_posts WHERE board_id=b.id AND status='under_review'),  0) AS posts_under_review,
+  COALESCE((SELECT COUNT(*) FROM feedback_posts WHERE board_id=b.id AND status='planned'),       0) AS posts_planned,
+  COALESCE((SELECT COUNT(*) FROM feedback_posts WHERE board_id=b.id AND status='in_progress'),   0) AS posts_in_progress,
+  COALESCE((SELECT COUNT(*) FROM feedback_posts WHERE board_id=b.id AND status='completed'),     0) AS posts_completed,
+  COALESCE((SELECT COUNT(*) FROM feedback_posts WHERE board_id=b.id AND status='declined'),      0) AS posts_declined,
+
+  -- Top post by votes
+  (SELECT title      FROM feedback_posts WHERE board_id=b.id AND hidden=0 ORDER BY vote_count DESC LIMIT 1) AS top_post_title,
+  (SELECT vote_count FROM feedback_posts WHERE board_id=b.id AND hidden=0 ORDER BY vote_count DESC LIMIT 1) AS top_post_votes,
+  (SELECT status     FROM feedback_posts WHERE board_id=b.id AND hidden=0 ORDER BY vote_count DESC LIMIT 1) AS top_post_status,
+
+  -- Completion rate (%)
+  CASE
+    WHEN b.total_posts = 0 THEN 0
+    ELSE ROUND(CAST(b.completed_posts AS REAL) / b.total_posts * 100, 1)
+  END AS completion_rate_pct,
+
+  -- Recent activity (last 7 days)
+  COALESCE((SELECT COUNT(*) FROM feedback_posts WHERE board_id=b.id AND created_at >= strftime('%s','now') - 604800), 0) AS new_posts_7d,
+  COALESCE((SELECT COUNT(*) FROM feedback_votes WHERE board_id=b.id AND created_at >= strftime('%s','now') - 604800), 0) AS new_votes_7d,
+
+  -- Agent action hint
+  CASE
+    WHEN b.pending_posts >= 5
+      THEN b.pending_posts || ' posts awaiting approval — review at /dashboard/feedback/' || b.slug
+    WHEN (SELECT COUNT(*) FROM feedback_posts WHERE board_id=b.id AND status='open' AND vote_count >= 10) >= 3
+      THEN 'Multiple high-voted open posts — consider moving to planned or in_progress.'
+    WHEN b.total_posts = 0
+      THEN 'Board is empty. Share /feedback/' || b.slug || ' to collect your first feedback.'
+    ELSE 'Board activity nominal.'
+  END AS agent_action_hint,
+
+  b.updated_at
+
+FROM feedback_boards b
+WHERE b.is_active = 1"#,
+    r#"CREATE VIEW IF NOT EXISTS feedback_trending_view AS
+SELECT
+  p.id,
+  p.board_id,
+  p.profile_id,
+  p.title,
+  p.status,
+  p.vote_count,
+  p.comment_count,
+  p.created_at,
+  p.hot_score,
+  -- Rank by hot_score within each board
+  RANK() OVER (PARTITION BY p.board_id ORDER BY p.hot_score DESC) AS trend_rank,
+  -- Tags (JSON array of tag names for this post)
+  COALESCE((
+    SELECT json_group_array(t.name)
+    FROM feedback_post_tags pt
+    JOIN feedback_tags t ON t.id = pt.tag_id
+    WHERE pt.post_id = p.id
+  ), '[]') AS tags_json
+FROM feedback_posts p
+WHERE p.hidden = 0
+  AND p.status NOT IN ('declined', 'duplicate')
+  AND p.created_at >= strftime('%s','now') - 2592000"#,
 ];
 
 pub const MIGRATIONS_SQL: &[Migration] = &[

@@ -470,7 +470,112 @@ pub const SCHEMA_SQL: &[&str] = &[
     online_count INTEGER NOT NULL DEFAULT 0,
     updated_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
     last_aggregated_at INTEGER NOT NULL DEFAULT 0
-  )"#
+  )"#,
+    r#"CREATE VIEW IF NOT EXISTS community_leaderboard_view AS
+SELECT
+  cl.id,
+  cl.community_id,
+  cl.member_id,
+
+  -- Live display name from users table (never stale)
+  COALESCE(
+    NULLIF(TRIM(COALESCE(u.first_name,'') || ' ' || COALESCE(u.last_name,'')), ''),
+    u.email,
+    cl.display_name
+  ) AS display_name,
+
+  -- Live avatar from users table
+  COALESCE(u.profile_picture_url, cl.avatar_url) AS avatar_url,
+
+  cl.points_total,
+  cl.post_count,
+  cl.comment_count,
+  cl.likes_received,
+  cl.lessons_completed,
+  cl.streak_days,
+  cl.streak_best,
+  cl.level,
+  cl.joined_at,
+  cl.last_active_at,
+  cl.updated_at,
+
+  -- TRUE 7-day rolling window counted directly from source tables
+  COALESCE((
+    SELECT COUNT(*) FROM community_posts p
+    WHERE p.member_id = cl.member_id AND p.community_id = cl.community_id
+      AND p.hidden = 0 AND p.status = 'published'
+      AND p.created_at >= strftime('%Y-%m-%dT%H:%M:%SZ', datetime('now', '-7 days'))
+  ), 0) +
+  COALESCE((
+    SELECT COUNT(*) FROM community_comments c
+    WHERE c.member_id = cl.member_id AND c.community_id = cl.community_id
+      AND c.hidden = 0 AND c.status = 'published'
+      AND c.created_at >= strftime('%Y-%m-%dT%H:%M:%SZ', datetime('now', '-7 days'))
+  ), 0) +
+  COALESCE((
+    SELECT COUNT(*) FROM community_post_reactions r
+      JOIN community_posts p2 ON p2.id = r.target_id AND r.target_type = 'post'
+    WHERE p2.member_id = cl.member_id AND r.community_id = cl.community_id
+      AND r.created_at >= strftime('%s','now') - 604800
+  ), 0) +
+  COALESCE((
+    SELECT COUNT(*) FROM community_post_reactions r
+      JOIN community_comments c2 ON c2.id = r.target_id AND r.target_type = 'comment'
+    WHERE c2.member_id = cl.member_id AND r.community_id = cl.community_id
+      AND r.created_at >= strftime('%s','now') - 604800
+  ), 0) AS points_7d,
+
+  -- TRUE 30-day rolling window
+  COALESCE((
+    SELECT COUNT(*) FROM community_posts p
+    WHERE p.member_id = cl.member_id AND p.community_id = cl.community_id
+      AND p.hidden = 0 AND p.status = 'published'
+      AND p.created_at >= strftime('%Y-%m-%dT%H:%M:%SZ', datetime('now', '-30 days'))
+  ), 0) +
+  COALESCE((
+    SELECT COUNT(*) FROM community_comments c
+    WHERE c.member_id = cl.member_id AND c.community_id = cl.community_id
+      AND c.hidden = 0 AND c.status = 'published'
+      AND c.created_at >= strftime('%Y-%m-%dT%H:%M:%SZ', datetime('now', '-30 days'))
+  ), 0) +
+  COALESCE((
+    SELECT COUNT(*) FROM community_post_reactions r
+      JOIN community_posts p2 ON p2.id = r.target_id AND r.target_type = 'post'
+    WHERE p2.member_id = cl.member_id AND r.community_id = cl.community_id
+      AND r.created_at >= strftime('%s','now') - 2592000
+  ), 0) +
+  COALESCE((
+    SELECT COUNT(*) FROM community_post_reactions r
+      JOIN community_comments c2 ON c2.id = r.target_id AND r.target_type = 'comment'
+    WHERE c2.member_id = cl.member_id AND r.community_id = cl.community_id
+      AND r.created_at >= strftime('%s','now') - 2592000
+  ), 0) AS points_30d,
+
+  -- Live ranks via SQLite window functions — no cron, always correct
+  RANK() OVER (PARTITION BY cl.community_id ORDER BY cl.points_total DESC) AS rank_overall,
+  RANK() OVER (PARTITION BY cl.community_id ORDER BY (
+    COALESCE((SELECT COUNT(*) FROM community_posts p WHERE p.member_id=cl.member_id AND p.community_id=cl.community_id AND p.hidden=0 AND p.status='published' AND p.created_at>=strftime('%Y-%m-%dT%H:%M:%SZ',datetime('now','-7 days'))),0) +
+    COALESCE((SELECT COUNT(*) FROM community_comments c WHERE c.member_id=cl.member_id AND c.community_id=cl.community_id AND c.hidden=0 AND c.status='published' AND c.created_at>=strftime('%Y-%m-%dT%H:%M:%SZ',datetime('now','-7 days'))),0) +
+    COALESCE((SELECT COUNT(*) FROM community_post_reactions r JOIN community_posts p2 ON p2.id=r.target_id AND r.target_type='post' WHERE p2.member_id=cl.member_id AND r.community_id=cl.community_id AND r.created_at>=strftime('%s','now')-604800),0) +
+    COALESCE((SELECT COUNT(*) FROM community_post_reactions r JOIN community_comments c2 ON c2.id=r.target_id AND r.target_type='comment' WHERE c2.member_id=cl.member_id AND r.community_id=cl.community_id AND r.created_at>=strftime('%s','now')-604800),0)
+  ) DESC) AS rank_7d,
+  RANK() OVER (PARTITION BY cl.community_id ORDER BY (
+    COALESCE((SELECT COUNT(*) FROM community_posts p WHERE p.member_id=cl.member_id AND p.community_id=cl.community_id AND p.hidden=0 AND p.status='published' AND p.created_at>=strftime('%Y-%m-%dT%H:%M:%SZ',datetime('now','-30 days'))),0) +
+    COALESCE((SELECT COUNT(*) FROM community_comments c WHERE c.member_id=cl.member_id AND c.community_id=cl.community_id AND c.hidden=0 AND c.status='published' AND c.created_at>=strftime('%Y-%m-%dT%H:%M:%SZ',datetime('now','-30 days'))),0) +
+    COALESCE((SELECT COUNT(*) FROM community_post_reactions r JOIN community_posts p2 ON p2.id=r.target_id AND r.target_type='post' WHERE p2.member_id=cl.member_id AND r.community_id=cl.community_id AND r.created_at>=strftime('%s','now')-2592000),0) +
+    COALESCE((SELECT COUNT(*) FROM community_post_reactions r JOIN community_comments c2 ON c2.id=r.target_id AND r.target_type='comment' WHERE c2.member_id=cl.member_id AND r.community_id=cl.community_id AND r.created_at>=strftime('%s','now')-2592000),0)
+  ) DESC) AS rank_30d
+
+FROM community_leaderboard cl
+LEFT JOIN community_members cm ON cm.id = cl.member_id
+LEFT JOIN users u ON u.id = cm.user_id;"#,
+    r#"CREATE VIEW IF NOT EXISTS community_online_view AS
+SELECT
+  community_id,
+  COUNT(*) AS online_count
+FROM community_leaderboard
+WHERE updated_at > (strftime('%s','now') - 3600)
+GROUP BY community_id"#,
 ];
 
 pub const MIGRATIONS_SQL: &[Migration] = &[

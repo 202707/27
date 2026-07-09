@@ -297,7 +297,7 @@ impl UserDb {
         let mut rows = if let Some(t) = product_type {
             conn.query(
                 "SELECT id, profile_id, user_id, type, title, slug, excerpt, description,
-                        price_cents, sale_price_cents, currency, is_active, thumbnail_url,
+                        price_cents, sale_price_cents, currency, published, thumbnail_url,
                         hero_image_url, visibility, tags, category_id, collection_id,
                         is_featured, order_index, created_at, updated_at, published_at
                  FROM products WHERE profile_id = ?1 AND type = ?2
@@ -307,7 +307,7 @@ impl UserDb {
         } else {
             conn.query(
                 "SELECT id, profile_id, user_id, type, title, slug, excerpt, description,
-                        price_cents, sale_price_cents, currency, is_active, thumbnail_url,
+                        price_cents, sale_price_cents, currency, published, thumbnail_url,
                         hero_image_url, visibility, tags, category_id, collection_id,
                         is_featured, order_index, created_at, updated_at, published_at
                  FROM products WHERE profile_id = ?1
@@ -328,7 +328,7 @@ impl UserDb {
         let mut rows = conn
             .query(
                 "SELECT id, profile_id, user_id, type, title, slug, excerpt, description,
-                        price_cents, sale_price_cents, currency, is_active, thumbnail_url,
+                        price_cents, sale_price_cents, currency, published, thumbnail_url,
                         hero_image_url, visibility, tags, category_id, collection_id,
                         is_featured, order_index, created_at, updated_at, published_at
                  FROM products WHERE id = ?1",
@@ -349,7 +349,7 @@ impl UserDb {
         conn.execute(
             "INSERT INTO products
                (id, profile_id, user_id, type, title, slug, excerpt, description,
-                price_cents, sale_price_cents, currency, is_active, thumbnail_url,
+                price_cents, sale_price_cents, currency, published, thumbnail_url,
                 hero_image_url, visibility, tags, category_id, is_featured,
                 order_index, created_at, updated_at)
              VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,1,?12,?13,
@@ -390,7 +390,7 @@ impl UserDb {
                sale_price_cents = COALESCE(?6, sale_price_cents),
                thumbnail_url  = COALESCE(?7,  thumbnail_url),
                hero_image_url = COALESCE(?8,  hero_image_url),
-               is_active      = COALESCE(?9,  is_active),
+               published      = COALESCE(?9,  published),
                visibility     = COALESCE(?10, visibility),
                tags           = COALESCE(?11, tags),
                category_id    = COALESCE(?12, category_id),
@@ -407,7 +407,7 @@ impl UserDb {
                 data.sale_price_cents,
                 data.thumbnail_url.clone(),
                 data.hero_image_url.clone(),
-                data.is_active.map(|b| if b { 1i64 } else { 0i64 }),
+                data.published.map(|b| if b { 1i64 } else { 0i64 }),
                 data.visibility.clone(),
                 data.tags.clone(),
                 data.category_id.clone(),
@@ -461,7 +461,7 @@ impl UserDb {
 
         // Product count
         let mut prod_rows = conn.query(
-            "SELECT COUNT(*) FROM products WHERE profile_id = ?1 AND is_active = 1",
+            "SELECT COUNT(*) FROM products WHERE profile_id = ?1 AND published = 1",
             libsql::params![profile_id],
         ).await?;
         let active_products = if let Some(r) = prod_rows.next().await? {
@@ -636,7 +636,7 @@ pub struct ProductRow {
     pub price_cents: i64,
     pub sale_price_cents: Option<i64>,
     pub currency: String,
-    pub is_active: bool,
+    pub published: bool,
     pub thumbnail_url: Option<String>,
     pub hero_image_url: Option<String>,
     pub visibility: String,
@@ -680,7 +680,7 @@ pub struct UpdateProductData {
     pub sale_price_cents: Option<i64>,
     pub thumbnail_url: Option<String>,
     pub hero_image_url: Option<String>,
-    pub is_active: Option<bool>,
+    pub published: Option<bool>,
     pub visibility: Option<String>,
     pub tags: Option<String>,
     pub category_id: Option<String>,
@@ -716,7 +716,7 @@ fn product_from_row(row: &libsql::Row) -> Result<ProductRow> {
         price_cents: row.get::<i64>(8).unwrap_or(0),
         sale_price_cents: row.get(9)?,
         currency: row.get::<String>(10).unwrap_or_else(|_| "usd".to_string()),
-        is_active: row.get::<i64>(11).unwrap_or(1) != 0,
+        published: row.get::<i64>(11).unwrap_or(1) != 0,
         thumbnail_url: row.get(12)?,
         hero_image_url: row.get(13)?,
         visibility: row.get::<String>(14).unwrap_or_else(|_| "published".to_string()),

@@ -52,6 +52,7 @@ const ROUTE_LABELS: Record<string, string> = {
   "/dashboard/profile":          "Links",
   "/dashboard/c/links":          "Links",
   "/dashboard/store":            "Store",
+  "/dashboard/store/digital-download": "Digital Downloads",
   "/sales":                      "Sales",
   "/subscribers":                "Subscribers",
   "/dashboard/analytics":        "Analytics",
@@ -80,7 +81,7 @@ export default component$(() => {
   const activeProfileId = useSignal<string | null>(null);
   const theme = useSignal<"light" | "dark">("light");
   const loading = useSignal(true);
-  const viewMode = useSignal<"grid" | "list">("grid");
+  const viewMode = useSignal<"grid" | "list">("list");
 
   // Provide AppContext to all children
   useContextProvider(AppContext, {
@@ -323,19 +324,12 @@ export default component$(() => {
 
   const pageTitle = (() => {
     const p = loc.url.pathname;
-    if (p.startsWith("/apps"))                       return "Apps";
-    if (p.startsWith("/dashboard/c/"))               return loc.params?.category
-      ? (loc.params.category.charAt(0).toUpperCase() + loc.params.category.slice(1))
-      : "Links";
-    if (p.startsWith("/dashboard/profile"))           return "Links";
-    if (p.startsWith("/dashboard/analytics"))         return "Analytics";
-    if (p.startsWith("/dashboard/crm"))               return "CRM";
-    if (p.startsWith("/dashboard/store"))             return "Store";
-    if (p.startsWith("/dashboard/affiliate"))         return "Affiliate";
-    if (p.startsWith("/dashboard/settings/profile"))  return "Profile Settings";
-    if (p.startsWith("/dashboard/settings/status"))   return "UserDB Status";
-    if (p.startsWith("/dashboard/settings"))          return "Settings";
-    return "Dashboard";
+    if (p.startsWith("/dashboard/c/")) {
+      return loc.params?.category
+        ? (loc.params.category.charAt(0).toUpperCase() + loc.params.category.slice(1))
+        : "Links";
+    }
+    return routeLabel(p);
   })();
 
   const isCatPage = loc.url.pathname.startsWith("/dashboard/c/");
@@ -345,7 +339,7 @@ export default component$(() => {
 
   return (
     <div class="app-layout" style="padding-top: 2rem;">
-      <TitleBar />
+      <TitleBar title={pageTitle} />
       <AppSidebar />
       <div class="app-main" style={`padding-left: ${catWidth}; transition: padding-left 0.2s ease;`}>
         <AppTopbar title={pageTitle} />

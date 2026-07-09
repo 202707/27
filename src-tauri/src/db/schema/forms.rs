@@ -121,12 +121,6 @@ pub const SCHEMA_SQL: &[&str] = &[
     r#"CREATE INDEX IF NOT EXISTS idx_forms_collection ON forms (collection_id)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_questions_form ON questions (form_id, position ASC)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_submissions_form ON submissions (form_id, created_at DESC)"#,
-    r#"DROP TRIGGER IF EXISTS trg_submission_insert"#,
-    r#"DROP TRIGGER IF EXISTS trg_submission_delete"#,
-    r#"DROP TRIGGER IF EXISTS trg_form_insert"#,
-    r#"DROP TRIGGER IF EXISTS trg_form_update_published"#,
-    r#"DROP TRIGGER IF EXISTS trg_form_delete"#,
-    r#"DROP TRIGGER IF EXISTS trg_submissions_no_delete"#,
     r#"CREATE TRIGGER IF NOT EXISTS trg_submissions_no_delete
    BEFORE DELETE ON submissions
    BEGIN SELECT RAISE(ABORT, 'submissions are append-only'); END"#,
@@ -196,7 +190,7 @@ pub const SCHEMA_SQL: &[&str] = &[
        total_submissions = MAX(0, total_submissions - 1),
        updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now')
      WHERE cms_id = (SELECT id FROM cms WHERE profile_id = (SELECT profile_id FROM forms WHERE id = OLD.form_id) AND category_id = 'cat_34');
-   END"#
+   END"#,
 ];
 
 pub const MIGRATIONS_SQL: &[Migration] = &[

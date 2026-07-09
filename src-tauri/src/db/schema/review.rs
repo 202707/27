@@ -90,10 +90,6 @@ pub const SCHEMA_SQL: &[&str] = &[
     last_aggregated_at INTEGER NOT NULL DEFAULT 0,
     updated_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
   )"#,
-    r#"DROP TRIGGER IF EXISTS trg_review_request_insert"#,
-    r#"DROP TRIGGER IF EXISTS trg_review_request_status_update"#,
-    r#"DROP TRIGGER IF EXISTS trg_review_synced_insert"#,
-    r#"DROP TRIGGER IF EXISTS trg_testimonials_no_delete"#,
     r#"CREATE TRIGGER IF NOT EXISTS trg_testimonials_no_delete
    BEFORE DELETE ON testimonials
    BEGIN SELECT RAISE(ABORT, 'testimonials are append-only. Set hidden=1 instead.'); END"#,
@@ -129,7 +125,6 @@ pub const SCHEMA_SQL: &[&str] = &[
        updated_at = strftime('%s','now')
      WHERE profile_id = NEW.profile_id;
    END"#,
-    r#"DROP VIEW IF EXISTS vw_review_analytics"#,
     r#"CREATE VIEW vw_review_analytics AS
    SELECT 
      ra.profile_id,
@@ -152,7 +147,7 @@ pub const SCHEMA_SQL: &[&str] = &[
           SELECT rating FROM testimonials WHERE profile_id = ra.profile_id AND rating > 0
         )
      ), 0) AS avg_rating
-   FROM review_analytics ra;"#
+   FROM review_analytics ra;"#,
 ];
 
 pub const MIGRATIONS_SQL: &[Migration] = &[

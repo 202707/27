@@ -11,11 +11,12 @@
 //        Eye icon uses catCtx.profileSlug if set, falls back to active profile.slug.
 //        No prop drilling. No data fetching.
 
-import { component$, Slot, $ } from "@builder.io/qwik";
-import { useLocation } from "@builder.io/qwik-city";
-import { LuLayoutGrid, LuList, LuEye } from "@qwikest/icons/lucide";
+import { component$, Slot, $, useSignal, useVisibleTask$ } from "@builder.io/qwik";
+import { useLocation, useNavigate } from "@builder.io/qwik-city";
+import { LuLayoutGrid, LuList, LuEye, LuRefreshCw } from "@qwikest/icons/lucide";
 import { useAppContext } from "~/lib/app-context";
 import { useCategoryCtx } from "~/lib/category-context";
+import { StoreTabs } from "~/components/StoreTabs";
 
 interface AppTopbarProps {
   title?: string;
@@ -26,9 +27,47 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
   const ctx    = useAppContext();
   const catCtx = useCategoryCtx();
   const loc    = useLocation();
+  const nav    = useNavigate();
 
   const isApps    = loc.url.pathname.startsWith("/apps");
   const isCatPage = loc.url.pathname.startsWith("/dashboard/c/");
+  const isAnalytics = loc.url.pathname.includes("/analytics");
+
+  const lastUpdated = useSignal<string | null>(null);
+  const isRefreshing = useSignal(false);
+
+  useVisibleTask$(async ({ track }) => {
+    const currentPath = track(() => loc.url.pathname);
+    if (!currentPath.includes("/analytics")) return;
+    try {
+      const { invoke } = await import("@tauri-apps/api/core");
+      const profileData: any = await invoke("get_profile_analytics");
+      if (profileData) {
+        if (profileData.last_aggregated_at && profileData.last_aggregated_at > 0) {
+          const date = new Date(profileData.last_aggregated_at * 1000);
+          const formattedDate = date.toLocaleDateString("en-GB", {
+            day: "numeric",
+            month: "short",
+            year: "numeric"
+          });
+          const formattedTime = date.toLocaleTimeString("en-US", {
+            hour: "numeric",
+            minute: "2-digit",
+            hour12: true
+          });
+          lastUpdated.value = `${formattedDate}, ${formattedTime}`;
+        } else {
+          lastUpdated.value = "Never aggregated";
+        }
+      } else {
+        lastUpdated.value = "No data yet";
+      }
+    } catch (e: any) {
+      console.error(e);
+      lastUpdated.value = "Error: " + String(e);
+    }
+  });
+
 
   // Profile slug for preview — use context value (set by category page) or fall back
   const activeProfile  = ctx.profiles.value.find((p) => p.id === ctx.activeProfileId.value);
@@ -63,6 +102,12 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
 
   return (
     <>
+      <style>{`
+        @keyframes spin {
+          from { transform: rotate(0deg); }
+          to { transform: rotate(360deg); }
+        }
+      `}</style>
       {/* License warning banner */}
       {licenseExpired && (
         <div style="background:#F59E0B;color:#000;font-size:0.8125rem;font-weight:500;padding:5px 1.5rem;display:flex;align-items:center;gap:8px;flex-shrink:0;">
@@ -90,21 +135,54 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
           )}
         </div>
 
-        {/* Center — ProfileName · RouteName */}
+        {/* Center — RouteName or StoreTabs */}
         <div style="display:flex;justify-content:center;">
-          <Slot name="center">
-            {profileName && (
-              <span style="font-size:0.8125rem;font-weight:500;color:var(--text-secondary);display:flex;align-items:center;gap:0.375rem;white-space:nowrap;">
-                <span style="color:var(--text-primary);font-weight:600;">{profileName}</span>
-                <span style="opacity:0.35;">·</span>
-                <span>{title}</span>
-              </span>
-            )}
-          </Slot>
+          {loc.url.pathname.startsWith("/dashboard/store/") && loc.url.pathname !== "/dashboard/store/" && loc.url.pathname !== "/dashboard/store" ? (
+            <StoreTabs />
+          ) : null}
         </div>
 
         {/* Right — route-specific actions */}
         <div style="display:flex;gap:0.5rem;align-items:center;justify-content:flex-end;">
+
+          {isAnalytics && (
+            <div style="display:flex;align-items:center;gap:0.75rem;">
+              {lastUpdated.value && (
+                <span style="font-size:0.75rem;color:var(--text-secondary);white-space:nowrap;">
+                  Last updated: {lastUpdated.value}
+                </span>
+              )}
+              <button
+                type="button"
+                onClick$={$(async () => {
+                  if (isRefreshing.value) return;
+                  isRefreshing.value = true;
+                  const { invoke } = await import("@tauri-apps/api/core");
+                  try {
+                    await invoke("aggregate_analytics", { forceRefresh: true, force_refresh: true });
+                    // Re-trigger the get_profile_analytics to fetch the newly updated date instantly
+                    const profileData: any = await invoke("get_profile_analytics");
+                    if (profileData && profileData.last_aggregated_at && profileData.last_aggregated_at > 0) {
+                      const date = new Date(profileData.last_aggregated_at * 1000);
+                      const formattedDate = date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+                      const formattedTime = date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true });
+                      lastUpdated.value = `${formattedDate}, ${formattedTime}`;
+                    }
+                    // Refresh the route data natively via Qwik instead of a hard window reload
+                    await nav(loc.url.pathname, { forceReload: true });
+                  } catch (e: any) {
+                    alert("Refresh failed: " + String(e));
+                  } finally {
+                    isRefreshing.value = false;
+                  }
+                })}
+                style="display:inline-flex;align-items:center;height:2rem;width:2rem;justify-content:center;border-radius:0.5rem;cursor:pointer;border:1px solid var(--border);background:var(--surface-1);color:var(--text-secondary);transition:all 0.2s;"
+                title="Force Refresh Analytics"
+              >
+                <LuRefreshCw style={`width:1rem;height:1rem; transition: transform 0.3s; ${isRefreshing.value ? 'animation: spin 1s linear infinite;' : ''}`} />
+              </button>
+            </div>
+          )}
 
           {isCatPage ? (
             <>

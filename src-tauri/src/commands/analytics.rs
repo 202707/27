@@ -42,6 +42,7 @@ pub struct ProfileAnalyticsRow {
     pub visits_7d: String,          // JSON []
     pub visits_30d: String,         // JSON []
     pub updated_at: i64,
+    pub last_aggregated_at: i64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -65,6 +66,24 @@ pub struct ProductAnalyticsRow {
     pub email_open: i64,
     pub email_clicks: i64,
     pub updated_at: i64,
+    pub views_7d: Option<String>,
+    pub views_30d: Option<String>,
+    pub views_12m: Option<String>,
+    pub sales_7d: Option<String>,
+    pub sales_30d: Option<String>,
+    pub sales_12m: Option<String>,
+    pub revenue_7d: Option<String>,
+    pub revenue_30d: Option<String>,
+    pub revenue_12m: Option<String>,
+    pub visits_7d: Option<String>,
+    pub visits_30d: Option<String>,
+    pub visits_12m: Option<String>,
+    pub device_breakdown: Option<String>,
+    pub os_breakdown: Option<String>,
+    pub browser_breakdown: Option<String>,
+    pub views_country_breakdown: Option<String>,
+    pub views_city_breakdown: Option<String>,
+    pub views_referrer_breakdown: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -89,6 +108,23 @@ pub struct CategoryAnalyticsRow {
     pub updated_at: String,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct CmsAnalyticsRow {
+    pub total_posts: i64,
+    pub total_published: i64,
+    pub total_sales: i64,
+    pub total_revenue: i64,
+    pub views_7d: Option<String>,
+    pub views_30d: Option<String>,
+    pub views_12m: Option<String>,
+    pub sales_7d: Option<String>,
+    pub sales_30d: Option<String>,
+    pub sales_12m: Option<String>,
+    pub revenue_7d: Option<String>,
+    pub revenue_30d: Option<String>,
+    pub revenue_12m: Option<String>,
+}
+
 // ── Commands ──────────────────────────────────────────────────────────────────
 
 /// Get the top-level profile analytics row (visits, clicks, revenue totals).
@@ -101,13 +137,19 @@ pub async fn get_profile_analytics(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
+    // Ensure a row exists so the UI can always display last_aggregated_at
+    conn.execute(
+        "INSERT OR IGNORE INTO profile_analytics (id, profile_id) VALUES (hex(randomblob(16)), ?1)",
+        libsql::params![profile_id.clone()],
+    ).await.map_err(|e| e.to_string())?;
+
     let mut rows = conn.query(
-        "SELECT profile_id, total_visits, unique_visits, total_link_clicks,
-                total_product_views, total_revenue,
-                COALESCE(top_countries,'{}'), COALESCE(top_referrers,'{}'),
-                COALESCE(device_breakdown,'{}'),
+        "SELECT profile_id, total_visits, 0 as unique_visits, total_clicks as total_link_clicks,
+                total_views as total_product_views, total_earnings as total_revenue,
+                COALESCE(visits_country_breakdown,'{}'), COALESCE(visits_referrer_breakdown,'{}'),
+                COALESCE(visits_device_breakdown,'{}'),
                 COALESCE(visits_7d,'[]'), COALESCE(visits_30d,'[]'),
-                updated_at
+                updated_at, last_aggregated_at
          FROM profile_analytics WHERE profile_id = ?1 LIMIT 1",
         libsql::params![profile_id],
     ).await.map_err(|e| e.to_string())?;
@@ -126,6 +168,7 @@ pub async fn get_profile_analytics(
             visits_7d:           row.get::<String>(9).unwrap_or_else(|_| "[]".into()),
             visits_30d:          row.get::<String>(10).unwrap_or_else(|_| "[]".into()),
             updated_at:          row.get::<i64>(11).unwrap_or(0),
+            last_aggregated_at:  row.get::<i64>(12).unwrap_or(0),
         }))
     } else {
         Ok(None)
@@ -200,6 +243,49 @@ pub async fn get_category_analytics(
     Ok(items)
 }
 
+/// Get cms analytics for a specific item/category (slug).
+#[tauri::command]
+pub async fn get_cms_analytics(
+    slug: String,
+    state: State<'_, Arc<AppState>>,
+) -> Result<Option<CmsAnalyticsRow>, String> {
+    state.require_license().await?;
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let mut rows = conn.query(
+        "SELECT a.total_posts, a.total_published, a.total_sales, a.total_revenue,
+                a.views_7d, a.views_30d, a.views_12m,
+                a.sales_7d, a.sales_30d, a.sales_12m,
+                a.revenue_7d, a.revenue_30d, a.revenue_12m
+         FROM cms_analytics a
+         JOIN cms c ON c.id = a.cms_id
+         WHERE c.slug = ?1 AND a.profile_id = ?2 LIMIT 1",
+        libsql::params![slug, profile_id],
+    ).await.map_err(|e| e.to_string())?;
+
+    if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
+        Ok(Some(CmsAnalyticsRow {
+            total_posts:     row.get::<i64>(0).unwrap_or(0),
+            total_published: row.get::<i64>(1).unwrap_or(0),
+            total_sales:     row.get::<i64>(2).unwrap_or(0),
+            total_revenue:   row.get::<i64>(3).unwrap_or(0),
+            views_7d:        row.get(4).ok(),
+            views_30d:       row.get(5).ok(),
+            views_12m:       row.get(6).ok(),
+            sales_7d:        row.get(7).ok(),
+            sales_30d:       row.get(8).ok(),
+            sales_12m:       row.get(9).ok(),
+            revenue_7d:      row.get(10).ok(),
+            revenue_30d:     row.get(11).ok(),
+            revenue_12m:     row.get(12).ok(),
+        }))
+    } else {
+        Ok(None)
+    }
+}
+
 /// Get product analytics for all products belonging to the active profile.
 #[tauri::command]
 pub async fn get_product_analytics(
@@ -211,10 +297,15 @@ pub async fn get_product_analytics(
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn.query(
-        "SELECT product_id, profile_id, total_views, unique_views,
-                total_sales, total_revenue, email_open, email_clicks, updated_at
+        "SELECT product_id, profile_id, total_views, 0 as unique_views,
+                total_sales, total_revenue_cents, 0 as email_open, 0 as email_clicks, updated_at,
+                views_7d, views_30d, views_12m, views_device_breakdown, views_os_breakdown,
+                views_browser_breakdown, views_country_breakdown, views_city_breakdown, views_referrer_breakdown,
+                sales_7d, sales_30d, sales_12m,
+                revenue_7d, revenue_30d, revenue_12m,
+                visits_7d, visits_30d, visits_12m
          FROM product_analytics WHERE profile_id = ?1
-         ORDER BY total_revenue DESC",
+         ORDER BY total_revenue_cents DESC",
         libsql::params![profile_id],
     ).await.map_err(|e| e.to_string())?;
 
@@ -224,12 +315,30 @@ pub async fn get_product_analytics(
             product_id:    row.get(0).map_err(|e| e.to_string())?,
             profile_id:    row.get(1).map_err(|e| e.to_string())?,
             total_views:   row.get::<i64>(2).unwrap_or(0),
-            unique_views:  row.get::<i64>(3).unwrap_or(0),
+            unique_views:  0,
             total_sales:   row.get::<i64>(4).unwrap_or(0),
             total_revenue: row.get::<i64>(5).unwrap_or(0),
-            email_open:    row.get::<i64>(6).unwrap_or(0),
-            email_clicks:  row.get::<i64>(7).unwrap_or(0),
+            email_open:    0,
+            email_clicks:  0,
             updated_at:    row.get::<i64>(8).unwrap_or(0),
+            views_7d:      row.get(9).ok(),
+            views_30d:     row.get(10).ok(),
+            views_12m:     row.get(11).ok(),
+            device_breakdown: row.get(12).ok(),
+            os_breakdown:  row.get(13).ok(),
+            browser_breakdown: row.get(14).ok(),
+            views_country_breakdown: row.get(15).ok(),
+            views_city_breakdown: row.get(16).ok(),
+            views_referrer_breakdown: row.get(17).ok(),
+            sales_7d: row.get(18).ok(),
+            sales_30d: row.get(19).ok(),
+            sales_12m: row.get(20).ok(),
+            revenue_7d: row.get(21).ok(),
+            revenue_30d: row.get(22).ok(),
+            revenue_12m: row.get(23).ok(),
+            visits_7d: row.get(24).ok(),
+            visits_30d: row.get(25).ok(),
+            visits_12m: row.get(26).ok(),
         });
     }
     Ok(items)
@@ -264,4 +373,262 @@ pub async fn get_page_analytics(
         });
     }
     Ok(items)
+}
+
+/// Run background aggregation of analytics data. Throttled to 60 minutes unless force_refresh is true.
+#[tauri::command]
+pub async fn aggregate_analytics(
+    force_refresh: bool,
+    state: State<'_, Arc<AppState>>,
+) -> Result<(), String> {
+    state.require_license().await?;
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let now = chrono::Utc::now().timestamp();
+
+    if !force_refresh {
+        // Throttle check (60 min = 3600s)
+        let mut throttle_stmt = conn.prepare("SELECT MAX(last_aggregated_at) FROM profile_analytics WHERE profile_id = ?1").await.map_err(|e| e.to_string())?;
+        let mut rows = throttle_stmt.query(libsql::params![profile_id.clone()]).await.map_err(|e| e.to_string())?;
+        if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
+            let last_agg: i64 = row.get(0).unwrap_or(0);
+            if now - last_agg < 3600 {
+                return Ok(());
+            }
+        }
+    }
+
+    // 1. Self-heal product_analytics scalar counters (sales, revenue) from purchases table
+    // This ensures that products with purchases (but before triggers were enabled) still get tracked
+    let heal_sales_sql = r#"
+        INSERT INTO product_analytics (id, product_id, profile_id, total_sales, total_revenue_cents)
+        SELECT hex(randomblob(16)), product_id, profile_id, COUNT(*), SUM(amount_cents)
+        FROM purchases
+        WHERE payment_status = 'completed' AND profile_id = ?1
+        GROUP BY product_id, profile_id
+        ON CONFLICT(product_id) DO UPDATE SET
+            total_sales = EXCLUDED.total_sales,
+            total_revenue_cents = EXCLUDED.total_revenue_cents,
+            updated_at = strftime('%s','now');
+    "#;
+    conn.execute(heal_sales_sql, libsql::params![profile_id.clone()]).await.map_err(|e| e.to_string())?;
+
+    // 2. We use SQLite's json_group_object to natively aggregate the breakdowns across product visits
+    let sql = r#"
+        WITH product_views AS (
+            SELECT 
+                entity_id as product_id,
+                json_group_object(device, c) as device_breakdown,
+                json_group_object(os, c) as os_breakdown,
+                json_group_object(browser, c) as browser_breakdown,
+                json_group_object(country, c) as country_breakdown
+            FROM (
+                SELECT entity_id, COALESCE(device, 'Unknown') as device, COALESCE(os, 'Unknown') as os, COALESCE(browser, 'Unknown') as browser, COALESCE(country, 'Unknown') as country, count(*) as c 
+                FROM visits_analytics 
+                WHERE entity_type = 'product' AND profile_id = ?1
+                GROUP BY entity_id, device, os, browser, country
+            ) GROUP BY entity_id
+        )
+        UPDATE product_analytics 
+        SET 
+            device_breakdown = COALESCE((SELECT device_breakdown FROM product_views pv WHERE pv.product_id = product_analytics.product_id), '{}'),
+            os_breakdown = COALESCE((SELECT os_breakdown FROM product_views pv WHERE pv.product_id = product_analytics.product_id), '{}'),
+            browser_breakdown = COALESCE((SELECT browser_breakdown FROM product_views pv WHERE pv.product_id = product_analytics.product_id), '{}'),
+            views_country_breakdown = COALESCE((SELECT country_breakdown FROM product_views pv WHERE pv.product_id = product_analytics.product_id), '{}'),
+            last_aggregated_at = ?2
+        WHERE profile_id = ?1;
+    "#;
+    
+    conn.execute(sql, libsql::params![profile_id.clone(), now]).await.map_err(|e| e.to_string())?;
+
+    // We use the same json_group_object approach to natively aggregate click breakdowns for links
+    let link_sql = r#"
+        WITH link_clicks AS (
+            SELECT 
+                link_id,
+                json_group_object(device, c) as device_clicks,
+                json_group_object(os, c) as os_clicks,
+                json_group_object(browser, c) as browser_clicks,
+                json_group_object(country, c) as country_clicks,
+                json_group_object(city, c) as city_clicks,
+                json_group_object(referrer, c) as referrer_clicks
+            FROM (
+                SELECT 
+                    link_id, 
+                    COALESCE(device, 'Unknown') as device, 
+                    COALESCE(os, 'Unknown') as os, 
+                    COALESCE(browser, 'Unknown') as browser, 
+                    COALESCE(country, 'Unknown') as country, 
+                    COALESCE(city, 'Unknown') as city, 
+                    COALESCE(referrer, 'Unknown') as referrer, 
+                    count(*) as c 
+                FROM clicks_analytics 
+                WHERE profile_id = ?1
+                GROUP BY link_id, device, os, browser, country, city, referrer
+            ) GROUP BY link_id
+        )
+        UPDATE link_analytics 
+        SET 
+            device_clicks = COALESCE((SELECT device_clicks FROM link_clicks lc WHERE lc.link_id = link_analytics.link_id), '{}'),
+            os_clicks = COALESCE((SELECT os_clicks FROM link_clicks lc WHERE lc.link_id = link_analytics.link_id), '{}'),
+            browser_clicks = COALESCE((SELECT browser_clicks FROM link_clicks lc WHERE lc.link_id = link_analytics.link_id), '{}'),
+            country_clicks = COALESCE((SELECT country_clicks FROM link_clicks lc WHERE lc.link_id = link_analytics.link_id), '{}'),
+            city_clicks = COALESCE((SELECT city_clicks FROM link_clicks lc WHERE lc.link_id = link_analytics.link_id), '{}'),
+            referrer_clicks = COALESCE((SELECT referrer_clicks FROM link_clicks lc WHERE lc.link_id = link_analytics.link_id), '{}'),
+            last_aggregated_at = ?2
+        WHERE profile_id = ?1;
+    "#;
+    
+    conn.execute(link_sql, libsql::params![profile_id.clone(), now]).await.map_err(|e| e.to_string())?;
+
+    // 3. We use the same json_group_object approach to natively aggregate view breakdowns for CMS hubs
+    let cms_sql = r#"
+        WITH cms_views AS (
+            SELECT 
+                cms_id,
+                json_group_object(device, c) as device_breakdown,
+                json_group_object(os, c) as os_breakdown,
+                json_group_object(browser, c) as browser_breakdown,
+                json_group_object(country, c) as country_breakdown,
+                json_group_object(city, c) as city_breakdown,
+                json_group_object(referrer, c) as referrer_breakdown
+            FROM (
+                SELECT 
+                    cms_id, 
+                    COALESCE(device, 'Unknown') as device, 
+                    COALESCE(os, 'Unknown') as os, 
+                    COALESCE(browser, 'Unknown') as browser, 
+                    COALESCE(country, 'Unknown') as country, 
+                    COALESCE(city, 'Unknown') as city, 
+                    COALESCE(referrer, 'Unknown') as referrer, 
+                    count(*) as c 
+                FROM views_analytics 
+                WHERE profile_id = ?1 AND cms_id IS NOT NULL
+                GROUP BY cms_id, device, os, browser, country, city, referrer
+            ) GROUP BY cms_id
+        )
+        UPDATE cms_analytics 
+        SET 
+            views_device_breakdown = COALESCE((SELECT device_breakdown FROM cms_views cv WHERE cv.cms_id = cms_analytics.cms_id), '{}'),
+            views_os_breakdown = COALESCE((SELECT os_breakdown FROM cms_views cv WHERE cv.cms_id = cms_analytics.cms_id), '{}'),
+            views_browser_breakdown = COALESCE((SELECT browser_breakdown FROM cms_views cv WHERE cv.cms_id = cms_analytics.cms_id), '{}'),
+            views_country_breakdown = COALESCE((SELECT country_breakdown FROM cms_views cv WHERE cv.cms_id = cms_analytics.cms_id), '{}'),
+            views_city_breakdown = COALESCE((SELECT city_breakdown FROM cms_views cv WHERE cv.cms_id = cms_analytics.cms_id), '{}'),
+            views_referrer_breakdown = COALESCE((SELECT referrer_breakdown FROM cms_views cv WHERE cv.cms_id = cms_analytics.cms_id), '{}'),
+            last_aggregated_at = ?2
+        WHERE profile_id = ?1;
+    "#;
+    
+    conn.execute(cms_sql, libsql::params![profile_id.clone(), now]).await.map_err(|e| e.to_string())?;
+
+    // 4. Aggregate visit breakdowns for CMS hubs
+    let cms_visits_sql = r#"
+        WITH cms_visits AS (
+            SELECT 
+                cms_id,
+                json_group_object(device, c) as device_breakdown,
+                json_group_object(os, c) as os_breakdown,
+                json_group_object(browser, c) as browser_breakdown,
+                json_group_object(country, c) as country_breakdown,
+                json_group_object(city, c) as city_breakdown,
+                json_group_object(referrer, c) as referrer_breakdown
+            FROM (
+                SELECT 
+                    cms_id, 
+                    COALESCE(device, 'Unknown') as device, 
+                    COALESCE(os, 'Unknown') as os, 
+                    COALESCE(browser, 'Unknown') as browser, 
+                    COALESCE(country, 'Unknown') as country, 
+                    COALESCE(city, 'Unknown') as city, 
+                    COALESCE(referrer, 'Unknown') as referrer, 
+                    count(*) as c 
+                FROM visits_analytics 
+                WHERE profile_id = ?1 AND cms_id IS NOT NULL
+                GROUP BY cms_id, device, os, browser, country, city, referrer
+            ) GROUP BY cms_id
+        )
+        UPDATE cms_analytics 
+        SET 
+            visits_device_breakdown = COALESCE((SELECT device_breakdown FROM cms_visits cv WHERE cv.cms_id = cms_analytics.cms_id), '{}'),
+            visits_os_breakdown = COALESCE((SELECT os_breakdown FROM cms_visits cv WHERE cv.cms_id = cms_analytics.cms_id), '{}'),
+            visits_browser_breakdown = COALESCE((SELECT browser_breakdown FROM cms_visits cv WHERE cv.cms_id = cms_analytics.cms_id), '{}'),
+            visits_country_breakdown = COALESCE((SELECT country_breakdown FROM cms_visits cv WHERE cv.cms_id = cms_analytics.cms_id), '{}'),
+            visits_city_breakdown = COALESCE((SELECT city_breakdown FROM cms_visits cv WHERE cv.cms_id = cms_analytics.cms_id), '{}'),
+            visits_referrer_breakdown = COALESCE((SELECT referrer_breakdown FROM cms_visits cv WHERE cv.cms_id = cms_analytics.cms_id), '{}')
+        WHERE profile_id = ?1;
+    "#;
+    
+    conn.execute(cms_visits_sql, libsql::params![profile_id.clone()]).await.map_err(|e| e.to_string())?;
+
+    // 5. Aggregate sales breakdowns for CMS hubs
+    let cms_sales_sql = r#"
+        WITH cms_sales AS (
+            SELECT 
+                c.cms_id,
+                json_group_object(p.device, c_count) as device_breakdown,
+                json_group_object(p.os, c_count) as os_breakdown,
+                json_group_object(p.browser, c_count) as browser_breakdown,
+                json_group_object(p.country, c_count) as country_breakdown,
+                json_group_object(p.city, c_count) as city_breakdown,
+                json_group_object(p.referrer, c_count) as referrer_breakdown,
+                json_group_object(p.utm_source, c_count) as utm_source_breakdown,
+                json_group_object(p.utm_medium, c_count) as utm_medium_breakdown,
+                json_group_object(p.utm_campaign, c_count) as utm_campaign_breakdown,
+                SUM(p.sum_revenue) as total_revenue,
+                SUM(p.c_count) as total_sales
+            FROM (
+                SELECT 
+                    product_id, 
+                    COALESCE(device, 'Unknown') as device, 
+                    COALESCE(os, 'Unknown') as os, 
+                    COALESCE(browser, 'Unknown') as browser, 
+                    COALESCE(country, 'Unknown') as country, 
+                    COALESCE(city, 'Unknown') as city, 
+                    COALESCE(referrer, 'Unknown') as referrer, 
+                    COALESCE(utm_source, 'Unknown') as utm_source, 
+                    COALESCE(utm_medium, 'Unknown') as utm_medium, 
+                    COALESCE(utm_campaign, 'Unknown') as utm_campaign, 
+                    count(*) as c_count,
+                    sum(amount_cents) as sum_revenue
+                FROM purchases 
+                WHERE profile_id = ?1 AND payment_status = 'completed'
+                GROUP BY product_id, device, os, browser, country, city, referrer, utm_source, utm_medium, utm_campaign
+            ) p
+            JOIN content c ON p.product_id = c.id
+            WHERE c.cms_id IS NOT NULL
+            GROUP BY c.cms_id
+        )
+        UPDATE cms_analytics 
+        SET 
+            sales_device_breakdown = COALESCE((SELECT device_breakdown FROM cms_sales cs WHERE cs.cms_id = cms_analytics.cms_id), '{}'),
+            sales_os_breakdown = COALESCE((SELECT os_breakdown FROM cms_sales cs WHERE cs.cms_id = cms_analytics.cms_id), '{}'),
+            sales_browser_breakdown = COALESCE((SELECT browser_breakdown FROM cms_sales cs WHERE cs.cms_id = cms_analytics.cms_id), '{}'),
+            sales_country_breakdown = COALESCE((SELECT country_breakdown FROM cms_sales cs WHERE cs.cms_id = cms_analytics.cms_id), '{}'),
+            sales_city_breakdown = COALESCE((SELECT city_breakdown FROM cms_sales cs WHERE cs.cms_id = cms_analytics.cms_id), '{}'),
+            sales_referrer_breakdown = COALESCE((SELECT referrer_breakdown FROM cms_sales cs WHERE cs.cms_id = cms_analytics.cms_id), '{}'),
+            sales_utm_source = COALESCE((SELECT utm_source_breakdown FROM cms_sales cs WHERE cs.cms_id = cms_analytics.cms_id), '{}'),
+            sales_utm_medium = COALESCE((SELECT utm_medium_breakdown FROM cms_sales cs WHERE cs.cms_id = cms_analytics.cms_id), '{}'),
+            sales_utm_campaign = COALESCE((SELECT utm_campaign_breakdown FROM cms_sales cs WHERE cs.cms_id = cms_analytics.cms_id), '{}'),
+            total_sales = COALESCE((SELECT total_sales FROM cms_sales cs WHERE cs.cms_id = cms_analytics.cms_id), 0),
+            total_revenue = COALESCE((SELECT total_revenue FROM cms_sales cs WHERE cs.cms_id = cms_analytics.cms_id), 0)
+        WHERE profile_id = ?1;
+    "#;
+    
+    conn.execute(cms_sales_sql, libsql::params![profile_id.clone()]).await.map_err(|e| e.to_string())?;
+
+    // Update profile_analytics throttle cursor so we don't spam this on every route visit
+    // Ensure a row exists first
+    conn.execute(
+        "INSERT OR IGNORE INTO profile_analytics (id, profile_id) VALUES (hex(randomblob(16)), ?1)",
+        libsql::params![profile_id.clone()],
+    ).await.map_err(|e| e.to_string())?;
+
+    conn.execute(
+        "UPDATE profile_analytics SET last_aggregated_at = ?2 WHERE profile_id = ?1",
+        libsql::params![profile_id, now]
+    ).await.map_err(|e| e.to_string())?;
+
+    Ok(())
 }

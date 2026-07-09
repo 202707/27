@@ -21,3 +21,4 @@ pub mod gsc;
 pub mod settings;
 pub mod email_tracking;
 pub mod window;
+pub mod sales;

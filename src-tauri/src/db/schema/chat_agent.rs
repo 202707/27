@@ -55,7 +55,7 @@ pub const SCHEMA_SQL: &[&str] = &[
     updated_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
   )"#,
     r#"CREATE INDEX IF NOT EXISTS idx_voice_calls_profile ON voice_calls (profile_id, created_at DESC)"#,
-    r#"CREATE INDEX IF NOT EXISTS idx_voice_calls_vapi_id ON voice_calls (vapi_call_id)"#
+    r#"CREATE INDEX IF NOT EXISTS idx_voice_calls_vapi_id ON voice_calls (vapi_call_id)"#,
 ];
 
 pub const MIGRATIONS_SQL: &[Migration] = &[

@@ -140,7 +140,7 @@ pub const SCHEMA_SQL: &[&str] = &[
   )"#,
     r#"CREATE INDEX IF NOT EXISTS idx_afpy_profile ON affiliate_payouts (profile_id, created_at DESC)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_afpy_referrer ON affiliate_payouts (referrer_id, created_at DESC)"#,
-    r#"CREATE INDEX IF NOT EXISTS idx_afpy_status ON affiliate_payouts (program_id, status)"#
+    r#"CREATE INDEX IF NOT EXISTS idx_afpy_status ON affiliate_payouts (program_id, status)"#,
 ];
 
 pub const MIGRATIONS_SQL: &[Migration] = &[

@@ -58,6 +58,8 @@ UserDB credentials (URL + plaintext token) are stored per-profile in the OS keyc
 - **Design Parity**: 1:1 visual match with `businesskit-web`. Use `src/lib/design-system.ts`.
 - **Spacing**: All pages = `2rem` padding, `3rem` top/left margin. Nothing else.
 - **explain**: All files = on top 5-20 line explain about it what it is, does and flow.
+- **No src/lib/ services**: src/lib/ is UI helpers only (ipc.ts, types.ts, design-system.ts,
+  app-context.tsx). Zero DB logic, zero business logic. All of that lives in src-tauri/src/
 
 ## Getting Started
 
@@ -81,6 +83,11 @@ Mac App Store · iOS · Android · Windows
 >
 > Do NOT use `"shell:all"` — App Store review will reject it.
 
+- Same Rust codebase builds for all targets — no platform-specific code
+- Keyring crate handles Mac Keychain / Windows Credential Store / Android Keystore automatically
+- No window.location.reload() anywhere — breaks mobile Tauri builds
+- No hardcoded localhost — Tauri custom protocol handles asset loading on all platforms
+
 ## Standards
 
 Industry standard practices · scalable architecture · clean code
@@ -100,3 +107,9 @@ When porting any component or route from the web app (businesskit-web):
    Desktop layout collapses cleanly to mobile for iOS/Android Tauri builds.
    No fixed pixel widths. Use Tailwind responsive prefixes (sm: md: lg:) everywhere.
    Sidebar collapses to bottom nav on mobile. Tables collapse to cards on small screens.
+
+webapp = ThinSidebar.tsx = Tauri app /Users/2.o/businesskit/src/components/app/AppSidebar.tsx
+
+webapp = DashboardBar.tsx = Tauri app /Users/2.o/businesskit/src/components/app/AppTopbar.tsx
+
+never touch code in businesskit-app

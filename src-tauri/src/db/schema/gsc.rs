@@ -248,10 +248,6 @@ pub const SCHEMA_SQL: &[&str] = &[
   )"#,
     r#"CREATE INDEX IF NOT EXISTS idx_ga4_countries_profile ON ga4_countries (profile_id, sessions DESC)"#,
     r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_ga4_countries_unique ON ga4_countries (profile_id, country)"#,
-    r#"DROP TRIGGER IF EXISTS trg_gsc_query_status"#,
-    r#"DROP TRIGGER IF EXISTS trg_gsc_page_status"#,
-    r#"DROP TRIGGER IF EXISTS trg_gsc_sync_query_counts"#,
-    r#"DROP TRIGGER IF EXISTS trg_gsc_sync_page_counts"#,
     r#"CREATE TRIGGER IF NOT EXISTS trg_gsc_query_status
    AFTER INSERT ON gsc_queries
    BEGIN
@@ -305,9 +301,6 @@ pub const SCHEMA_SQL: &[&str] = &[
        gsc_page_count = (SELECT COUNT(*) FROM gsc_pages WHERE profile_id = NEW.profile_id),
        updated_at     = strftime('%s','now');
    END"#,
-    r#"DROP VIEW IF EXISTS gsc_agent_context_view"#,
-    r#"DROP VIEW IF EXISTS gsc_opportunities_view"#,
-    r#"DROP VIEW IF EXISTS gsc_content_health_view"#,
     r#"CREATE VIEW IF NOT EXISTS gsc_agent_context_view AS
   SELECT
     s.profile_id,
@@ -442,7 +435,7 @@ pub const SCHEMA_SQL: &[&str] = &[
   FROM gsc_pages gp
   LEFT JOIN ga4_pages a4
     ON  a4.profile_id = gp.profile_id
-    AND gp.page LIKE '%' || a4.page"#
+    AND gp.page LIKE '%' || a4.page"#,
 ];
 
 pub const MIGRATIONS_SQL: &[Migration] = &[

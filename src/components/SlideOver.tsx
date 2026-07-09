@@ -73,36 +73,40 @@ export const SlideOver = component$<SlideOverProps>(({ open, title, subtitle, wi
         <div
           style={{
             display: "flex",
-            alignItems: "flex-start",
+            alignItems: "center",
             justifyContent: "space-between",
-            padding: "1.25rem 1.5rem",
+            padding: "0 1.5rem",
+            height: "3.5rem",
             borderBottom: "1px solid var(--border)",
             flexShrink: "0",
           }}
         >
-          <div>
-            <h2
-              style={{
-                margin: "0",
-                fontSize: "1rem",
-                fontWeight: "600",
-                color: "var(--text-primary)",
-                lineHeight: "1.4",
-              }}
-            >
-              {title}
-            </h2>
+          <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+            <Slot name="icon" />
+            <div style={{ display: "flex", alignItems: "baseline" }}>
+              <h2
+                style={{
+                  margin: "0",
+                  fontSize: "1rem",
+                  fontWeight: "600",
+                  color: "var(--text-primary)",
+                  lineHeight: "1",
+                }}
+              >
+                {title}
+              </h2>
             {subtitle && (
               <p
                 style={{
-                  margin: "0.25rem 0 0",
+                  margin: "0 0 0 0.5rem",
                   fontSize: "0.8125rem",
                   color: "var(--text-secondary)",
                 }}
               >
                 {subtitle}
               </p>
-            )}
+              )}
+            </div>
           </div>
 
           <button

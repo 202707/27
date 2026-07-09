@@ -155,26 +155,6 @@ pub const SCHEMA_SQL: &[&str] = &[
 
     updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
   )"#,
-    r#"DROP TRIGGER IF EXISTS trg_email_block_on_bounce"#,
-    r#"DROP TRIGGER IF EXISTS trg_email_block_on_complaint"#,
-    r#"DROP TRIGGER IF EXISTS trg_email_unsubscribe"#,
-    r#"DROP TRIGGER IF EXISTS trg_email_stats_open_newsletter"#,
-    r#"DROP TRIGGER IF EXISTS trg_email_stats_open_product"#,
-    r#"DROP TRIGGER IF EXISTS trg_email_stats_click_newsletter"#,
-    r#"DROP TRIGGER IF EXISTS trg_email_stats_click_product"#,
-    r#"DROP TRIGGER IF EXISTS trg_email_stats_bounce"#,
-    r#"DROP TRIGGER IF EXISTS trg_email_stats_complaint"#,
-    r#"DROP TRIGGER IF EXISTS trg_email_stats_unsubscribe"#,
-    r#"DROP TRIGGER IF EXISTS trg_subscriber_insert"#,
-    r#"DROP TRIGGER IF EXISTS trg_subscriber_block"#,
-    r#"DROP TRIGGER IF EXISTS trg_subscriber_unsub"#,
-    r#"DROP TRIGGER IF EXISTS trg_email_stats_open_proposal"#,
-    r#"DROP TRIGGER IF EXISTS trg_email_stats_click_proposal"#,
-    r#"DROP TRIGGER IF EXISTS trg_email_stats_open_invoice"#,
-    r#"DROP TRIGGER IF EXISTS trg_email_stats_click_invoice"#,
-    r#"DROP TRIGGER IF EXISTS trg_email_open_purchase_row"#,
-    r#"DROP TRIGGER IF EXISTS trg_email_click_purchase_row"#,
-    r#"DROP TRIGGER IF EXISTS trg_email_events_xor"#,
     r#"CREATE TRIGGER IF NOT EXISTS trg_email_events_xor
    BEFORE INSERT ON email_events
    WHEN (
@@ -185,6 +165,186 @@ pub const SCHEMA_SQL: &[&str] = &[
    ) != 1
    BEGIN
      SELECT RAISE(ABORT, 'email_events requires exactly one of newsletter_id/purchase_id/proposal_id/invoice_id');
+   END"#,
+    r#"CREATE TRIGGER IF NOT EXISTS trg_email_block_on_bounce
+   AFTER INSERT ON email_events
+   WHEN NEW.event_type = 'bounce'
+   BEGIN
+     UPDATE subscribers
+     SET is_blocked   = 1,
+         blocked_at   = strftime('%s','now'),
+         block_reason = 'bounce'
+     WHERE email = NEW.email
+       AND profile_id = NEW.profile_id
+       AND is_blocked = 0;
+
+     INSERT INTO email_tracking_stats (profile_id, total_bounces, total_blocked)
+     VALUES (NEW.profile_id, 1,
+       CASE WHEN EXISTS(
+         SELECT 1 FROM subscribers
+         WHERE email = NEW.email AND profile_id = NEW.profile_id AND is_blocked = 0
+       ) THEN 1 ELSE 0 END
+     )
+     ON CONFLICT(profile_id) DO UPDATE SET
+       total_bounces = total_bounces + 1,
+       total_blocked = total_blocked + CASE
+         WHEN EXISTS(
+           SELECT 1 FROM subscribers
+           WHERE email = NEW.email AND profile_id = NEW.profile_id AND is_blocked = 0
+         ) THEN 1 ELSE 0
+       END,
+       updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now');
+   END"#,
+    r#"CREATE TRIGGER IF NOT EXISTS trg_email_block_on_complaint
+   AFTER INSERT ON email_events
+   WHEN NEW.event_type = 'complaint'
+   BEGIN
+     UPDATE subscribers
+     SET is_blocked   = 1,
+         blocked_at   = strftime('%s','now'),
+         block_reason = 'complaint'
+     WHERE email = NEW.email
+       AND profile_id = NEW.profile_id
+       AND is_blocked = 0;
+
+     INSERT INTO email_tracking_stats (profile_id, total_complaints, total_blocked)
+     VALUES (NEW.profile_id, 1,
+       CASE WHEN EXISTS(
+         SELECT 1 FROM subscribers
+         WHERE email = NEW.email AND profile_id = NEW.profile_id AND is_blocked = 0
+       ) THEN 1 ELSE 0 END
+     )
+     ON CONFLICT(profile_id) DO UPDATE SET
+       total_complaints = total_complaints + 1,
+       total_blocked    = total_blocked + CASE
+         WHEN EXISTS(
+           SELECT 1 FROM subscribers
+           WHERE email = NEW.email AND profile_id = NEW.profile_id AND is_blocked = 0
+         ) THEN 1 ELSE 0
+       END,
+       updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now');
+   END"#,
+    r#"CREATE TRIGGER IF NOT EXISTS trg_email_unsubscribe
+   AFTER INSERT ON email_events
+   WHEN NEW.event_type = 'unsubscribe'
+   BEGIN
+     UPDATE subscribers
+     SET is_unsubscribed = 1,
+         unsubscribed_at = strftime('%s','now')
+     WHERE id = NEW.subscriber_id
+       AND profile_id = NEW.profile_id
+       AND is_unsubscribed = 0;
+
+     INSERT INTO email_tracking_stats (profile_id, total_unsubscribes, total_unsubscribed)
+     VALUES (NEW.profile_id, 1,
+       CASE WHEN EXISTS(
+         SELECT 1 FROM subscribers
+         WHERE id = NEW.subscriber_id AND profile_id = NEW.profile_id AND is_unsubscribed = 0
+       ) THEN 1 ELSE 0 END
+     )
+     ON CONFLICT(profile_id) DO UPDATE SET
+       total_unsubscribes = total_unsubscribes + 1,
+       total_unsubscribed = total_unsubscribed + CASE
+         WHEN EXISTS(
+           SELECT 1 FROM subscribers
+           WHERE id = NEW.subscriber_id AND profile_id = NEW.profile_id AND is_unsubscribed = 0
+         ) THEN 1 ELSE 0
+       END,
+       updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now');
+   END"#,
+    r#"CREATE TRIGGER IF NOT EXISTS trg_email_stats_open_newsletter
+   AFTER INSERT ON email_events
+   WHEN NEW.event_type = 'open' AND NEW.newsletter_id IS NOT NULL
+   BEGIN
+     INSERT INTO newsletter_stats (newsletter_id, profile_id, open_count)
+     VALUES (NEW.newsletter_id, NEW.profile_id, 1)
+     ON CONFLICT(newsletter_id) DO UPDATE SET
+       open_count = open_count + 1,
+       updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now');
+
+     INSERT INTO email_tracking_stats (profile_id, total_opens)
+     VALUES (NEW.profile_id, 1)
+     ON CONFLICT(profile_id) DO UPDATE SET
+       total_opens = total_opens + 1,
+       updated_at  = strftime('%Y-%m-%dT%H:%M:%SZ','now');
+   END"#,
+    r#"CREATE TRIGGER IF NOT EXISTS trg_email_stats_open_product
+   AFTER INSERT ON email_events
+   WHEN NEW.event_type = 'open'
+     AND NEW.purchase_id IS NOT NULL
+     AND NEW.product_id IS NOT NULL
+   BEGIN
+     UPDATE product_analytics
+     SET email_opens = email_opens + 1,
+         updated_at = strftime('%s','now')
+     WHERE product_id = NEW.product_id AND profile_id = NEW.profile_id;
+
+     UPDATE profile_analytics
+     SET product_email_opens = product_email_opens + 1,
+         updated_at         = strftime('%s','now')
+     WHERE profile_id = NEW.profile_id;
+   END"#,
+    r#"CREATE TRIGGER IF NOT EXISTS trg_email_stats_click_newsletter
+   AFTER INSERT ON email_events
+   WHEN NEW.event_type = 'click' AND NEW.newsletter_id IS NOT NULL
+   BEGIN
+     INSERT INTO newsletter_stats (newsletter_id, profile_id, click_count)
+     VALUES (NEW.newsletter_id, NEW.profile_id, 1)
+     ON CONFLICT(newsletter_id) DO UPDATE SET
+       click_count = click_count + 1,
+       updated_at  = strftime('%Y-%m-%dT%H:%M:%SZ','now');
+
+     INSERT INTO email_tracking_stats (profile_id, total_clicks)
+     VALUES (NEW.profile_id, 1)
+     ON CONFLICT(profile_id) DO UPDATE SET
+       total_clicks = total_clicks + 1,
+       updated_at   = strftime('%Y-%m-%dT%H:%M:%SZ','now');
+   END"#,
+    r#"CREATE TRIGGER IF NOT EXISTS trg_email_stats_click_product
+   AFTER INSERT ON email_events
+   WHEN NEW.event_type = 'click'
+     AND NEW.purchase_id IS NOT NULL
+     AND NEW.product_id IS NOT NULL
+   BEGIN
+     UPDATE product_analytics
+     SET email_clicks = email_clicks + 1,
+         updated_at   = strftime('%s','now')
+     WHERE product_id = NEW.product_id AND profile_id = NEW.profile_id;
+
+     UPDATE profile_analytics
+     SET product_email_clicks = product_email_clicks + 1,
+         updated_at            = strftime('%s','now')
+     WHERE profile_id = NEW.profile_id;
+   END"#,
+    r#"CREATE TRIGGER IF NOT EXISTS trg_email_stats_bounce
+   AFTER INSERT ON email_events
+   WHEN NEW.event_type = 'bounce' AND NEW.newsletter_id IS NOT NULL
+   BEGIN
+     INSERT INTO newsletter_stats (newsletter_id, profile_id, bounce_count)
+     VALUES (NEW.newsletter_id, NEW.profile_id, 1)
+     ON CONFLICT(newsletter_id) DO UPDATE SET
+       bounce_count = bounce_count + 1,
+       updated_at   = strftime('%Y-%m-%dT%H:%M:%SZ','now');
+   END"#,
+    r#"CREATE TRIGGER IF NOT EXISTS trg_email_stats_complaint
+   AFTER INSERT ON email_events
+   WHEN NEW.event_type = 'complaint' AND NEW.newsletter_id IS NOT NULL
+   BEGIN
+     INSERT INTO newsletter_stats (newsletter_id, profile_id, complaint_count)
+     VALUES (NEW.newsletter_id, NEW.profile_id, 1)
+     ON CONFLICT(newsletter_id) DO UPDATE SET
+       complaint_count = complaint_count + 1,
+       updated_at      = strftime('%Y-%m-%dT%H:%M:%SZ','now');
+   END"#,
+    r#"CREATE TRIGGER IF NOT EXISTS trg_email_stats_unsubscribe
+   AFTER INSERT ON email_events
+   WHEN NEW.event_type = 'unsubscribe' AND NEW.newsletter_id IS NOT NULL
+   BEGIN
+     INSERT INTO newsletter_stats (newsletter_id, profile_id, unsubscribe_count)
+     VALUES (NEW.newsletter_id, NEW.profile_id, 1)
+     ON CONFLICT(newsletter_id) DO UPDATE SET
+       unsubscribe_count = unsubscribe_count + 1,
+       updated_at        = strftime('%Y-%m-%dT%H:%M:%SZ','now');
    END"#,
     r#"CREATE TRIGGER IF NOT EXISTS trg_subscriber_insert
    AFTER INSERT ON subscribers
@@ -280,7 +440,28 @@ pub const SCHEMA_SQL: &[&str] = &[
      ON CONFLICT(profile_id) DO UPDATE SET
        total_clicks = total_clicks + 1,
        updated_at   = strftime('%Y-%m-%dT%H:%M:%SZ','now');
-   END"#
+   END"#,
+    r#"CREATE TRIGGER IF NOT EXISTS trg_email_open_purchase_row
+   AFTER INSERT ON email_events
+   WHEN NEW.event_type = 'open'
+     AND NEW.purchase_id IS NOT NULL
+   BEGIN
+     UPDATE purchases SET
+       email_opened_at  = COALESCE(email_opened_at, strftime('%s','now')),
+       email_open_count = email_open_count + 1,
+       updated_at       = strftime('%s','now')
+     WHERE id = NEW.purchase_id AND profile_id = NEW.profile_id;
+   END"#,
+    r#"CREATE TRIGGER IF NOT EXISTS trg_email_click_purchase_row
+   AFTER INSERT ON email_events
+   WHEN NEW.event_type = 'click'
+     AND NEW.purchase_id IS NOT NULL
+   BEGIN
+     UPDATE purchases SET
+       email_clicked_at = COALESCE(email_clicked_at, strftime('%s','now')),
+       updated_at       = strftime('%s','now')
+     WHERE id = NEW.purchase_id AND profile_id = NEW.profile_id;
+   END"#,
 ];
 
 pub const MIGRATIONS_SQL: &[Migration] = &[

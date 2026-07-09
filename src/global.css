@@ -316,7 +316,8 @@ body {
   color: var(--button-primary-text);
 }
 .btn-primary:hover:not(:disabled) {
-  background: var(--accent-hover);
+  background: var(--button-primary-text);
+  color: var(--button-primary-bg);
 }
 
 .btn-secondary {

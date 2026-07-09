@@ -86,6 +86,9 @@ export const getProvisionStatus = () =>
 export const provisionUserDbNow = () =>
   invoke<string>("provision_user_db_now");
 
+export const recreateUserTable = (tableName: string) =>
+  invoke<string>("recreate_user_table", { tableName });
+
 // ── UserDB connect (manual) ───────────────────────────────────────────────────
 export const connectUserDb = (tursoUrl: string, tursoToken: string, orgId: string) =>
   invoke<void>("connect_user_db", { tursoUrl, tursoToken, orgId });  // ← camelCase
@@ -106,6 +109,10 @@ export const getProfileAnalytics = () =>
 
 export const getCategoryAnalytics = () =>
   invoke<import("./types").CategoryAnalyticsRow[]>("get_category_analytics");
+
+export const getCmsCategoryAnalytics = async (slug: string): Promise<import("./types").CmsAnalyticsRow | null> => {
+  return await invoke("get_cms_analytics", { slug });
+};
 
 // ── Deploy ────────────────────────────────────────────────────────────────────
 export const checkForUpdates = () =>
@@ -157,3 +164,24 @@ export const upsertLinkPage = (data: import("./types").UpsertLinkPageData) =>
 // ── Window management ─────────────────────────────────────────────────────────
 export const toggleFullscreen = () => invoke<void>("toggle_fullscreen");
 export const reorderLinks = (updates: {id: string, order_index: number}[]) => invoke('reorder_links', { updates });
+
+// ── Products ──────────────────────────────────────────────────────────────────
+export const getProducts = (productType?: string) =>
+  invoke<import("./types").ProductRow[]>("get_products", { productType }); // ← camelCase
+
+export const getProduct = (productId: string) =>
+  invoke<import("./types").ProductRow>("get_product", { productId }); // ← camelCase
+
+export const createProduct = (data: import("./types").CreateProductData) =>
+  invoke<import("./types").ProductRow>("create_product", { data });
+
+export const updateProduct = (productId: string, data: import("./types").UpdateProductData) =>
+  invoke<import("./types").ProductRow>("update_product", { productId, data }); // ← camelCase
+
+// ── Product Analytics ─────────────────────────────────────────────────────────
+export const getProductAnalytics = () =>
+  invoke<import("./types").ProductAnalyticsRow[]>("get_product_analytics");
+
+// ── Sales ─────────────────────────────────────────────────────────────────────
+export const getProductPurchases = (productType?: string) =>
+  invoke<import("./types").PurchaseRow[]>("get_product_purchases", { productType });

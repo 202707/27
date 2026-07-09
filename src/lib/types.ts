@@ -244,6 +244,7 @@ export interface UpdateLinkData {
   logo_url?: string | null;
   video_url?: string | null;
   order_index?: number | null;
+  published?: boolean | null;
   is_active?: boolean | null;
   keywords?: string | null;
   platform_name?: string | null;
@@ -297,4 +298,159 @@ export interface UpsertLinkPageData {
   seo_og_image?: string | null;
   seo_robots?: string | null;
   seo_block_indexing?: number;
+}
+
+// ── Products (Phase 2) ──────────────────────────────────────────────────────────
+export interface ProductRow {
+  id: string;
+  profile_id: string;
+  user_id: string;
+  product_type: string;
+  title: string;
+  slug: string | null;
+  excerpt: string | null;
+  description: string | null;
+  price_cents: number;
+  sale_price_cents: number | null;
+  currency: string;
+  published: boolean;
+  thumbnail_url: string | null;
+  hero_image_url: string | null;
+  visibility: string;
+  tags: string | null;
+  category_id: string | null;
+  collection_id: string | null;
+  is_featured: boolean;
+  order_index: number;
+  created_at: number | null;
+  updated_at: number | null;
+  published_at: number | null;
+}
+
+export interface CreateProductData {
+  profile_id: string;
+  user_id: string;
+  product_type: string;
+  title: string;
+  slug: string | null;
+  excerpt: string | null;
+  description: string | null;
+  price_cents: number | null;
+  sale_price_cents: number | null;
+  currency: string | null;
+  thumbnail_url: string | null;
+  hero_image_url: string | null;
+  visibility: string | null;
+  tags: string | null;
+  category_id: string | null;
+  order_index: number | null;
+}
+
+export interface UpdateProductData {
+  title?: string | null;
+  slug?: string | null;
+  excerpt?: string | null;
+  description?: string | null;
+  price_cents?: number | null;
+  sale_price_cents?: number | null;
+  thumbnail_url?: string | null;
+  hero_image_url?: string | null;
+  published?: boolean | null;
+  visibility?: string | null;
+  tags?: string | null;
+  category_id?: string | null;
+  is_featured?: boolean | null;
+  order_index?: number | null;
+}
+
+export interface ProductAnalyticsRow {
+  product_id: string;
+  profile_id: string;
+  total_views: number;
+  unique_views: number;
+  total_sales: number;
+  total_revenue: number;
+  email_open: number;
+  email_clicks: number;
+  updated_at: number;
+  views_7d?: string;
+  views_30d?: string;
+  views_12m?: string;
+  sales_7d?: string;
+  sales_30d?: string;
+  sales_12m?: string;
+  revenue_7d?: string;
+  revenue_30d?: string;
+  revenue_12m?: string;
+  visits_7d?: string;
+  visits_30d?: string;
+  visits_12m?: string;
+  device_breakdown?: string;
+  os_breakdown?: string;
+  browser_breakdown?: string;
+  views_country_breakdown?: string;
+  views_city_breakdown?: string;
+  views_referrer_breakdown?: string;
+}
+
+export interface CmsAnalyticsRow {
+  total_posts: number;
+  total_published: number;
+  total_sales: number;
+  total_revenue: number;
+  views_7d: string | null;
+  views_30d: string | null;
+  views_12m: string | null;
+  sales_7d: string | null;
+  sales_30d: string | null;
+  sales_12m: string | null;
+  revenue_7d: string | null;
+  revenue_30d: string | null;
+  revenue_12m: string | null;
+  visits_7d: string | null;
+  visits_30d: string | null;
+  visits_12m: string | null;
+  device_breakdown: string | null;
+}
+
+export interface ProfileAnalyticsRow {
+  profile_id: string;
+  total_views: number;
+  unique_views: number;
+  total_sales: number;
+  total_revenue: number;
+  email_open: number;
+  email_clicks: number;
+  updated_at: number;
+  last_aggregated_at: number;
+  views_7d?: string;
+  views_30d?: string;
+  views_12m?: string;
+  device_breakdown?: string;
+  os_breakdown?: string;
+  browser_breakdown?: string;
+  views_country_breakdown?: string;
+  views_city_breakdown?: string;
+  views_referrer_breakdown?: string;
+}
+
+export interface PurchaseRow {
+  id: string;
+  email: string;
+  customer_name: string | null;
+  amount_cents: number;
+  platform_fee_cents: number;
+  currency: string;
+  payment_processor: string;
+  payment_status: string;
+  status: string;
+  created_at: number;
+  access_token: string;
+  access_count: number;
+  last_accessed_at: number | null;
+  approval_status: string | null;
+  product_id: string;
+  product_title: string | null;
+  product_type: string | null;
+  product_slug: string | null;
 }

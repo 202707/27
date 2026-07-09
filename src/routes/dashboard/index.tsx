@@ -27,6 +27,7 @@ import {
 import { useAppContext } from "~/lib/app-context";
 import { getProfileAnalytics, checkForUpdates } from "~/lib/ipc";
 import type { ProfileAnalytics, UpdateInfo } from "~/lib/types";
+import { AppsDashboardCard } from "~/components/AppsDashboardCard";
 
 export default component$(() => {
   const ctx = useAppContext();
@@ -141,79 +142,112 @@ export default component$(() => {
         </div>
       )}
 
-      {/* Bottom grid */}
-      <div style="display:grid;grid-template-columns:1fr 320px;gap:var(--space-md)">
-        {/* Quick links */}
-        <div class="card">
-          <div class="page-header" style="margin-bottom:var(--space-md)">
-            <h2 style="font-size:1rem;font-weight:600;color:var(--text-primary)">Quick actions</h2>
-          </div>
-          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:var(--space-sm)">
-            {[
-              { href: "/dashboard/crm", icon: LuUsers, label: "Add contact" },
-              { href: "/dashboard/content", icon: LuMail, label: "Write post" },
-              { href: "/dashboard/social", icon: LuTrendingUp, label: "Schedule social" },
-              { href: "/dashboard/store", icon: LuShoppingBag, label: "Add product" },
-              { href: "/dashboard/newsletter", icon: LuMail, label: "Subscribers" },
-              { href: "/dashboard/analytics", icon: LuTrendingUp, label: "Analytics" },
-            ].map(({ href, icon: Icon, label }) => (
-              <Link key={href} href={href} style="display:flex;flex-direction:column;align-items:center;gap:8px;padding:16px 12px;border-radius:var(--radius-sm);background:var(--surface-3);border:1px solid var(--border);text-decoration:none;transition:all var(--transition-fast)" class="quick-action">
-                <Icon style="width:20px;height:20px;color:var(--accent)" />
-                <span style="font-size:0.75rem;font-weight:500;color:var(--text-secondary);text-align:center">{label}</span>
-              </Link>
-            ))}
-          </div>
-        </div>
-
-        {/* Deploy status */}
-        <div class="card">
-          <div style="display:flex;align-items:center;gap:8px;margin-bottom:var(--space-md)">
-            <LuRocket style="width:16px;height:16px;color:var(--accent)" />
-            <h2 style="font-size:1rem;font-weight:600;color:var(--text-primary)">Deploy status</h2>
-          </div>
-
-          {deployLoading.value ? (
-            <div style="display:flex;flex-direction:column;gap:8px">
-              <div class="skeleton" style="height:14px;width:100%" />
-              <div class="skeleton" style="height:14px;width:70%" />
-            </div>
-          ) : updateInfo.value ? (
-            <>
-              <div style="display:flex;justify-content:space-between;margin-bottom:8px">
-                <span class="text-sm text-secondary">Current</span>
-                <span class="text-sm font-medium">{updateInfo.value.current || "Not deployed"}</span>
-              </div>
-              <div style="display:flex;justify-content:space-between;margin-bottom:16px">
-                <span class="text-sm text-secondary">Latest</span>
-                <span class="text-sm font-medium">{updateInfo.value.latest}</span>
-              </div>
-
-              {updateInfo.value.update_available ? (
-                <Link href="/dashboard/deploy" class="btn btn-primary w-full">
-                  <LuArrowRight style="width:14px;height:14px" />
-                  Update available — Deploy now
-                </Link>
-              ) : (
-                <div style="display:flex;align-items:center;gap:6px;color:var(--success);font-size:0.875rem;font-weight:500">
-                  <LuCheck style="width:16px;height:16px" />
-                  Up to date
-                </div>
-              )}
-            </>
-          ) : (
-            <div style="display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center;padding:16px 0">
-              <LuAlertCircle style="width:24px;height:24px;color:var(--text-muted)" />
-              <p class="text-sm text-secondary">Connect Cloudflare to deploy</p>
-              <Link href="/dashboard/deploy" class="btn btn-primary btn-sm">
-                Set up deploy
-              </Link>
-            </div>
-          )}
-
-          <Link href="/dashboard/analytics" style="display:flex;align-items:center;gap:4px;font-size:0.8125rem;color:var(--accent);text-decoration:none;margin-top:16px;padding-top:16px;border-top:1px solid var(--border)">
-            View analytics <LuArrowRight style="width:12px;height:12px" />
-          </Link>
-        </div>
+      {/* Apps Grid */}
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1rem; margin-bottom: var(--space-xl);">
+        <AppsDashboardCard
+          href="/dashboard/agents/"
+          backgroundImageUrl=""
+          label="LIVE NOW"
+          title="AI"
+          subtitle="AI-powered automation"
+          appName="Agents"
+          appDescription="Get done by Talking"
+          footerColor="#06B6D4"
+          iconId="agents"
+          ctaLabel="Open"
+          layout="list"
+        />
+        <AppsDashboardCard
+          href="/dashboard/crm/"
+          backgroundImageUrl=""
+          label="LIVE NOW"
+          title="CRM"
+          subtitle="Manage your customers"
+          appName="CRM"
+          appDescription="Manage Your Leads"
+          footerColor="#14B8A6"
+          iconId="crm"
+          ctaLabel="Open"
+          layout="list"
+        />
+        <AppsDashboardCard
+          href="/dashboard/live-agent/"
+          backgroundImageUrl=""
+          label="LIVE NOW"
+          title="Live Agent"
+          subtitle="Live chat support"
+          appName="Live Agent"
+          appDescription="Open live agent"
+          footerColor="#3B82F6"
+          iconId="chat-agent"
+          ctaLabel="Open"
+          layout="list"
+        />
+        <AppsDashboardCard
+          href="/dashboard/newsletter/"
+          backgroundImageUrl=""
+          label="LIVE NOW"
+          title="Newsletter"
+          subtitle="Send updates to subscribers"
+          appName="Newsletter"
+          appDescription="Open workspace"
+          footerColor="#F43F5E"
+          iconId="newsletter"
+          ctaLabel="Open"
+          layout="list"
+        />
+        <AppsDashboardCard
+          href="/dashboard/store/"
+          backgroundImageUrl=""
+          label="LIVE NOW"
+          title="Store"
+          subtitle="Sell products & services"
+          appName="Store"
+          appDescription="Open workspace"
+          footerColor="#F59E0B"
+          iconId="digital-download"
+          ctaLabel="Open"
+          layout="list"
+        />
+        <AppsDashboardCard
+          href="/dashboard/content/"
+          backgroundImageUrl=""
+          label="LIVE NOW"
+          title="Content"
+          subtitle="Blog, guides, notes & more"
+          appName="Content"
+          appDescription="Open workspace"
+          footerColor="#22C55E"
+          iconId="blog"
+          ctaLabel="Open"
+          layout="list"
+        />
+        <AppsDashboardCard
+          href="/dashboard/docs/"
+          backgroundImageUrl=""
+          label="LIVE NOW"
+          title="Docs"
+          subtitle="Build public documentation"
+          appName="Docs"
+          appDescription="Open workspace"
+          footerColor="#6366F1"
+          iconId="docs"
+          ctaLabel="Open"
+          layout="list"
+        />
+        <AppsDashboardCard
+          href="/dashboard/c/links/"
+          backgroundImageUrl=""
+          label="LIVE NOW"
+          title="Link in Bio"
+          subtitle="Your personal landing page"
+          appName="Link in Bio"
+          appDescription="Manage your links"
+          footerColor="#3B82F6"
+          iconId="link-in-bio"
+          ctaLabel="Open"
+          layout="list"
+        />
       </div>
     </div>
   );

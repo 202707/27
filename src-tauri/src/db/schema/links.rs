@@ -122,31 +122,7 @@ pub const SCHEMA_SQL: &[&str] = &[
     r#"CREATE INDEX IF NOT EXISTS idx_clicks_analytics_clicked_at ON clicks_analytics (clicked_at)"#,
     // P1-3: composite index for retention + aggregation queries (profile+time)
     r#"CREATE INDEX IF NOT EXISTS idx_clicks_profile_time ON clicks_analytics (profile_id, clicked_at)"#,
-    // ── collections (article groupings + optional SEO overrides) ─────────────
-    r#"CREATE TABLE IF NOT EXISTS collections (
-    id TEXT PRIMARY KEY,
-    profile_id TEXT NOT NULL,
-    media_id TEXT,
-    title TEXT NOT NULL DEFAULT '',
-    slug TEXT NOT NULL DEFAULT '',
-    description TEXT,
-    icon TEXT,
-    sort_order INTEGER NOT NULL DEFAULT 0,
-    type TEXT,
-    category_id TEXT,
-    category_slug TEXT,
-    seo_title TEXT,
-    seo_description TEXT,
-    seo_og_image TEXT,
-    seo_robots TEXT,
-    seo_block_indexing INTEGER NOT NULL DEFAULT 0,
-    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
-    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
-  )"#,
-    r#"CREATE INDEX IF NOT EXISTS idx_collections_profile_id ON collections (profile_id)"#,
-    r#"CREATE INDEX IF NOT EXISTS idx_collections_profile_type ON collections (profile_id, type)"#,
-    r#"CREATE INDEX IF NOT EXISTS idx_collections_profile_slug ON collections (profile_id, slug)"#,
-    r#"CREATE INDEX IF NOT EXISTS idx_collections_category_id ON collections (category_id)"#,
+
     // ── link_pages (per-category SEO settings — replaces old collections purpose) ──
     r#"CREATE TABLE IF NOT EXISTS link_pages (
     id TEXT PRIMARY KEY,

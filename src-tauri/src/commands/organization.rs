@@ -163,20 +163,22 @@ pub async fn get_userdb_status(
     let mut queried_details = std::collections::HashMap::new();
 
     if !existing_table_names.is_empty() {
-        let mut union_queries = vec![];
-        for t in &existing_table_names {
-            union_queries.push(format!(
-                "SELECT '{}' as name, (SELECT count(*) FROM pragma_table_info('{}')) as cols, (SELECT count(*) FROM \"{}\") as rows",
-                t, t, t
-            ));
-        }
-        let detail_sql = union_queries.join(" UNION ALL ");
-        if let Ok(mut rows) = conn.query(&detail_sql, libsql::params![]).await {
-            while let Ok(Some(row)) = rows.next().await {
-                let name = row.get::<String>(0).unwrap_or_default();
-                let cols = row.get::<i64>(1).unwrap_or(0);
-                let count = row.get::<i64>(2).unwrap_or(0);
-                queried_details.insert(name, (cols, count));
+        for chunk in existing_table_names.chunks(40) {
+            let mut union_queries = vec![];
+            for t in chunk {
+                union_queries.push(format!(
+                    "SELECT '{}' as name, (SELECT count(*) FROM pragma_table_info('{}')) as cols, (SELECT count(*) FROM \"{}\") as rows",
+                    t, t, t
+                ));
+            }
+            let detail_sql = union_queries.join(" UNION ALL ");
+            if let Ok(mut rows) = conn.query(&detail_sql, libsql::params![]).await {
+                while let Ok(Some(row)) = rows.next().await {
+                    let name = row.get::<String>(0).unwrap_or_default();
+                    let cols = row.get::<i64>(1).unwrap_or(0);
+                    let count = row.get::<i64>(2).unwrap_or(0);
+                    queried_details.insert(name, (cols, count));
+                }
             }
         }
     }
@@ -269,6 +271,39 @@ pub async fn provision_user_db_now(
     state.schema_cache.write().await.remove(&profile_id);
 
     Ok(format!("Provisioned successfully for profile {}", profile_id))
+}
+
+/// Drop a specific table and reprovision to create it fresh.
+#[tauri::command]
+pub async fn recreate_user_table(
+    state: State<'_, Arc<AppState>>,
+    table_name: String,
+) -> Result<String, String> {
+    // Only allow alphanumeric table names to prevent injection
+    if !table_name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        return Err("Invalid table name".into());
+    }
+
+    let profile_id = state.active_profile_id.read().await.clone()
+        .ok_or("No active profile selected")?;
+
+    let udb_guard = state.user_db.read().await;
+    let udb = udb_guard.as_ref().ok_or("UserDB not connected")?;
+    let conn = udb.conn().map_err(|e| e.to_string())?;
+
+    let drop_sql = format!("DROP TABLE IF EXISTS \"{}\"", table_name);
+    conn.execute(&drop_sql, libsql::params![]).await.map_err(|e| e.to_string())?;
+
+    // Drop the connection before provisioning to release the lock!
+    drop(conn);
+
+    // Re-provision the entire DB (which will re-create the dropped table and its indexes)
+    crate::db::provision::provision_user_database(udb).await.map_err(|e| e.to_string())?;
+
+    // Invalidate schema cache
+    state.schema_cache.write().await.remove(&profile_id);
+
+    Ok(format!("Table {} recreated successfully", table_name))
 }
 
 /// License-exempt — needed to show org info even if license is queried.

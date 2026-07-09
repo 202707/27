@@ -288,7 +288,7 @@ pub const SCHEMA_SQL: &[&str] = &[
    BEGIN SELECT RAISE(ABORT, 'agent_audit is append-only'); END"#,
     r#"CREATE TRIGGER IF NOT EXISTS trg_agent_audit_no_delete
    BEFORE DELETE ON agent_audit
-   BEGIN SELECT RAISE(ABORT, 'agent_audit is append-only'); END"#
+   BEGIN SELECT RAISE(ABORT, 'agent_audit is append-only'); END"#,
 ];
 
 pub const MIGRATIONS_SQL: &[Migration] = &[

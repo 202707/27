@@ -133,11 +133,6 @@ pub const SCHEMA_SQL: &[&str] = &[
     r#"CREATE INDEX IF NOT EXISTS idx_job_analytics_profile_id ON job_analytics (profile_id)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_job_applications_stage ON job_applications (job_id, stage)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_job_applications_decision ON job_applications (job_id, decision)"#,
-    r#"DROP TRIGGER IF EXISTS trg_job_application_insert"#,
-    r#"DROP TRIGGER IF EXISTS trg_job_application_delete"#,
-    r#"DROP TRIGGER IF EXISTS trg_job_listing_insert"#,
-    r#"DROP TRIGGER IF EXISTS trg_job_listing_update_published"#,
-    r#"DROP TRIGGER IF EXISTS trg_job_listing_delete"#,
     r#"CREATE TRIGGER IF NOT EXISTS trg_job_application_insert
    AFTER INSERT ON job_applications
    BEGIN
@@ -216,7 +211,7 @@ pub const SCHEMA_SQL: &[&str] = &[
        total_applications = MAX(0, total_applications - 1),
        updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now')
      WHERE cms_id = (SELECT id FROM cms WHERE profile_id = OLD.profile_id AND category_id = 'cat_31');
-   END"#
+   END"#,
 ];
 
 pub const MIGRATIONS_SQL: &[Migration] = &[

@@ -226,6 +226,7 @@ pub fn run() {
         }
     }
     tauri::Builder::default()
+        .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_log::Builder::new().build())
         .setup(|app| {
             // ── CRITICAL: manage() MUST be called synchronously in setup()
@@ -266,6 +267,7 @@ pub fn run() {
             commands::organization::get_userdb_status,
             commands::organization::get_provision_status,
             commands::organization::provision_user_db_now,
+            commands::organization::recreate_user_table,
             commands::organization::get_organization,
             commands::organization::get_user_organizations,
             commands::organization::switch_organization,
@@ -292,6 +294,7 @@ pub fn run() {
             commands::profile::get_product,
             commands::profile::create_product,
             commands::profile::update_product,
+            commands::sales::get_product_purchases,
             // Phase 2 — Analytics
             commands::profile::get_analytics_summary,
             // Phase 3 — CRM Contacts
@@ -378,7 +381,9 @@ pub fn run() {
             commands::analytics::get_profile_analytics,
             commands::analytics::get_link_analytics,
             commands::analytics::get_category_analytics,
+            commands::analytics::get_cms_analytics,
             commands::analytics::get_product_analytics,
+            commands::analytics::aggregate_analytics,
             commands::analytics::get_page_analytics,
             // Phase 6 — Affiliate
             commands::affiliate::get_affiliate_program,
@@ -509,4 +514,174 @@ async fn setup_app(
     license::start_background_recheck(state, app).await;
 
     Ok(())
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Session {
+    pub id: String,
+    pub user_id: String,
+    pub expires_at: i64,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Category {
+    pub id: String,
+    pub name: String,
+    pub slug: String,
+    pub description: Option<String>,
+    pub created_at: i64,
+    pub order: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Subscriber {
+    pub id: String,
+    pub profile_id: String,
+    pub email: String,
+    pub name: Option<String>,
+    pub referrer_domain: Option<String>,
+    pub timezone: Option<String>,
+    pub browser_name: Option<String>,
+    pub os_name: Option<String>,
+    pub device_type: Option<String>,
+    pub ip_address: Option<String>,
+    pub country: Option<String>,
+    pub city: Option<String>,
+    pub signup_timestamp: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Plan {
+    pub id: String,
+    pub name: String,
+    pub display_name: String,
+    pub price_cents: i64,
+    pub stripe_price_id: Option<String>,
+    pub paddle_product_id: Option<String>,
+    pub paddle_price_id_monthly: Option<String>,
+    pub paddle_price_id_yearly: Option<String>,
+    pub features: Option<String>,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Subscription {
+    pub id: String,
+    pub profile_id: String,
+    pub plan_id: Option<String>,
+    pub provider: String,
+    pub external_customer_id: Option<String>,
+    pub external_subscription_id: Option<String>,
+    pub paddle_customer_id: Option<String>,
+    pub paddle_subscription_id: Option<String>,
+    pub paddle_transaction_id: Option<String>,
+    pub status: String,
+    pub current_period_end: Option<i64>,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CustomDomain {
+    pub id: String,
+    pub profile_id: String,
+    pub domain: String,
+    pub is_verified: i64,
+    pub verified_at: Option<i64>,
+    pub ssl_status: Option<String>,
+    pub cf_hostname_id: Option<String>,
+    pub cf_dns_record_id: Option<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct User {
+    pub id: String,
+    pub workos_id: String,
+    pub email: String,
+    pub first_name: Option<String>,
+    pub last_name: Option<String>,
+    pub username: Option<String>,
+    pub bio: Option<String>,
+    pub social_links: String,
+    pub profile_picture_url: Option<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub last_login: Option<i64>,
+    pub is_active: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Team {
+    pub id: String,
+    pub name: String,
+    pub slug: String,
+    pub description: Option<String>,
+    pub profile_id: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TeamMember {
+    pub id: String,
+    pub team_id: String,
+    pub user_id: String,
+    pub role: String,
+    pub invited_by: Option<String>,
+    pub invited_at: i64,
+    pub joined_at: Option<i64>,
+    pub status: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TeamInvite {
+    pub id: String,
+    pub team_id: String,
+    pub email: String,
+    pub role: String,
+    pub invited_by: String,
+    pub token: String,
+    pub expires_at: i64,
+    pub status: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TeamActivityLog {
+    pub id: String,
+    pub team_id: String,
+    pub user_id: String,
+    pub action: String,
+    pub resource_type: Option<String>,
+    pub resource_id: Option<String>,
+    pub details: String,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PayoutAccount {
+    pub id: String,
+    pub user_id: String,
+    pub label: Option<String>,
+    pub method: String,
+    pub email: Option<String>,
+    pub stripe_account_id: Option<String>,
+    pub account_holder: Option<String>,
+    pub bank_name: Option<String>,
+    pub bank_country: Option<String>,
+    pub currency: Option<String>,
+    pub iban: Option<String>,
+    pub swift_bic: Option<String>,
+    pub routing_number: Option<String>,
+    pub account_number: Option<String>,
+    pub sort_code: Option<String>,
+    pub ifsc_code: Option<String>,
+    pub is_default: i64,
+    pub is_verified: i64,
+    pub created_at: i64,
+    pub updated_at: i64,
 }

@@ -35,7 +35,14 @@ pub async fn update_profile(
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     db.update_profile(&profile_id, &data).await.map_err(|e| e.to_string())?;
-    db.get_profile(&profile_id).await.map_err(|e| e.to_string())
+    let updated = db.get_profile(&profile_id).await.map_err(|e| e.to_string())?;
+
+    // Push the full updated row to CentralDB so it stays in sync
+    if let Ok(cdb) = state.cdb().await {
+        let _ = cdb.sync_profile_to_central(&updated).await;
+    }
+
+    Ok(updated)
 }
 
 // ── Page Settings ─────────────────────────────────────────────────────────────

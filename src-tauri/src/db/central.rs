@@ -427,6 +427,63 @@ impl CentralDb {
             Err(anyhow!("Profile not found: {}", profile_id))
         }
     }
+
+    pub async fn sync_profile_to_central(&self, row: &crate::db::user::ProfileRow) -> Result<()> {
+        let conn = self.conn()?;
+        // Sync the fields from UserDB's ProfileRow to CentralDB's profiles table.
+        // We only sync fields that exist in the CentralDB profiles schema (schema.ts).
+        conn.execute(
+            "UPDATE profiles SET 
+                title = ?1,
+                bio = ?2,
+                about = ?3,
+                avatar_url = ?4,
+                navigation_menu = ?5,
+                enabled_categories = ?6,
+                category_visibility = ?7,
+                home_visibility = ?8,
+                about_visibility = ?9,
+                landing_visibility = ?10,
+                info_visibility = ?11,
+                cover_images = ?12,
+                collect_emails = ?13,
+                profile_theme = ?14,
+                social_links = ?15,
+                footer_menu = ?16,
+                support_email = ?17,
+                is_primary = ?18,
+                welcome_video_url = ?19,
+                form_id = ?20,
+                updated_at = unixepoch()
+             WHERE id = ?21",
+            libsql::params![
+                row.title.clone(),
+                row.bio.clone(),
+                row.about.clone(),
+                row.avatar_url.clone(),
+                row.navigation_menu.clone().unwrap_or_else(|| "[]".to_string()),
+                row.enabled_categories.clone().unwrap_or_else(|| "[\"links\", \"startups\"]".to_string()),
+                row.category_visibility.clone().unwrap_or_else(|| "{}".to_string()),
+                row.home_visibility.clone().unwrap_or_else(|| "{}".to_string()),
+                row.about_visibility.clone().unwrap_or_else(|| "{}".to_string()),
+                row.landing_visibility.clone().unwrap_or_else(|| "{}".to_string()),
+                row.info_visibility.clone().unwrap_or_else(|| "{}".to_string()),
+                row.cover_images.clone().unwrap_or_else(|| "[]".to_string()),
+                row.collect_emails.clone().unwrap_or_else(|| "{}".to_string()),
+                row.profile_theme.clone().unwrap_or_else(|| "{}".to_string()),
+                row.social_links.clone().unwrap_or_else(|| "[]".to_string()),
+                row.footer_menu.clone().unwrap_or_else(|| "[]".to_string()),
+                row.support_email.clone(),
+                if row.is_primary { 1 } else { 0 },
+                row.welcome_video_url.clone(),
+                row.form_id.clone(),
+                row.id.clone()
+            ],
+        )
+        .await?;
+        
+        Ok(())
+    }
 }
 
 // ── Row mappers ───────────────────────────────────────────────────────────────
@@ -464,6 +521,7 @@ fn row_to_deployment(row: &libsql::Row) -> Result<Deployment> {
     })
 }
 
+
 fn row_to_profile(row: &libsql::Row) -> Result<crate::Profile> {
     Ok(crate::Profile {
         id: row.get(0)?,
@@ -475,5 +533,203 @@ fn row_to_profile(row: &libsql::Row) -> Result<crate::Profile> {
         organization_id: row.get(6).ok().flatten(),
         created_at: row.get(7)?,
         updated_at: row.get(8)?,
+    })
+}
+
+
+// ── Generated Mappers ─────────────────────────────────────────────────────────
+
+#[allow(dead_code)]
+fn row_to_session(row: &libsql::Row) -> crate::Result<crate::Session> {
+    Ok(crate::Session {
+        id: row.get(0)?,
+        user_id: row.get(1)?,
+        expires_at: row.get(2)?,
+        created_at: row.get(3)?,
+    })
+}
+
+#[allow(dead_code)]
+fn row_to_category(row: &libsql::Row) -> crate::Result<crate::Category> {
+    Ok(crate::Category {
+        id: row.get(0)?,
+        name: row.get(1)?,
+        slug: row.get(2)?,
+        description: row.get(3).ok().flatten(),
+        created_at: row.get(4)?,
+        order: row.get(5).ok().flatten(),
+    })
+}
+
+#[allow(dead_code)]
+fn row_to_subscriber(row: &libsql::Row) -> crate::Result<crate::Subscriber> {
+    Ok(crate::Subscriber {
+        id: row.get(0)?,
+        profile_id: row.get(1)?,
+        email: row.get(2)?,
+        name: row.get(3).ok().flatten(),
+        referrer_domain: row.get(4).ok().flatten(),
+        timezone: row.get(5).ok().flatten(),
+        browser_name: row.get(6).ok().flatten(),
+        os_name: row.get(7).ok().flatten(),
+        device_type: row.get(8).ok().flatten(),
+        ip_address: row.get(9).ok().flatten(),
+        country: row.get(10).ok().flatten(),
+        city: row.get(11).ok().flatten(),
+        signup_timestamp: row.get(12)?,
+    })
+}
+
+#[allow(dead_code)]
+fn row_to_plan(row: &libsql::Row) -> crate::Result<crate::Plan> {
+    Ok(crate::Plan {
+        id: row.get(0)?,
+        name: row.get(1)?,
+        display_name: row.get(2)?,
+        price_cents: row.get(3)?,
+        stripe_price_id: row.get(4).ok().flatten(),
+        paddle_product_id: row.get(5).ok().flatten(),
+        paddle_price_id_monthly: row.get(6).ok().flatten(),
+        paddle_price_id_yearly: row.get(7).ok().flatten(),
+        features: row.get(8).ok().flatten(),
+        created_at: row.get(9)?,
+    })
+}
+
+#[allow(dead_code)]
+fn row_to_subscription(row: &libsql::Row) -> crate::Result<crate::Subscription> {
+    Ok(crate::Subscription {
+        id: row.get(0)?,
+        profile_id: row.get(1)?,
+        plan_id: row.get(2).ok().flatten(),
+        provider: row.get(3)?,
+        external_customer_id: row.get(4).ok().flatten(),
+        external_subscription_id: row.get(5).ok().flatten(),
+        paddle_customer_id: row.get(6).ok().flatten(),
+        paddle_subscription_id: row.get(7).ok().flatten(),
+        paddle_transaction_id: row.get(8).ok().flatten(),
+        status: row.get(9)?,
+        current_period_end: row.get(10).ok().flatten(),
+        updated_at: row.get(11)?,
+    })
+}
+
+#[allow(dead_code)]
+fn row_to_custom_domain(row: &libsql::Row) -> crate::Result<crate::CustomDomain> {
+    Ok(crate::CustomDomain {
+        id: row.get(0)?,
+        profile_id: row.get(1)?,
+        domain: row.get(2)?,
+        is_verified: row.get(3)?,
+        verified_at: row.get(4).ok().flatten(),
+        ssl_status: row.get(5).ok().flatten(),
+        cf_hostname_id: row.get(6).ok().flatten(),
+        cf_dns_record_id: row.get(7).ok().flatten(),
+        created_at: row.get(8)?,
+        updated_at: row.get(9)?,
+    })
+}
+
+#[allow(dead_code)]
+fn row_to_user(row: &libsql::Row) -> crate::Result<crate::User> {
+    Ok(crate::User {
+        id: row.get(0)?,
+        workos_id: row.get(1)?,
+        email: row.get(2)?,
+        first_name: row.get(3).ok().flatten(),
+        last_name: row.get(4).ok().flatten(),
+        username: row.get(5).ok().flatten(),
+        bio: row.get(6).ok().flatten(),
+        social_links: row.get(7)?,
+        profile_picture_url: row.get(8).ok().flatten(),
+        created_at: row.get(9)?,
+        updated_at: row.get(10)?,
+        last_login: row.get(11).ok().flatten(),
+        is_active: row.get(12)?,
+    })
+}
+
+#[allow(dead_code)]
+fn row_to_team(row: &libsql::Row) -> crate::Result<crate::Team> {
+    Ok(crate::Team {
+        id: row.get(0)?,
+        name: row.get(1)?,
+        slug: row.get(2)?,
+        description: row.get(3).ok().flatten(),
+        profile_id: row.get(4)?,
+        created_at: row.get(5)?,
+        updated_at: row.get(6)?,
+    })
+}
+
+#[allow(dead_code)]
+fn row_to_team_member(row: &libsql::Row) -> crate::Result<crate::TeamMember> {
+    Ok(crate::TeamMember {
+        id: row.get(0)?,
+        team_id: row.get(1)?,
+        user_id: row.get(2)?,
+        role: row.get(3)?,
+        invited_by: row.get(4).ok().flatten(),
+        invited_at: row.get(5)?,
+        joined_at: row.get(6).ok().flatten(),
+        status: row.get(7)?,
+        created_at: row.get(8)?,
+        updated_at: row.get(9)?,
+    })
+}
+
+#[allow(dead_code)]
+fn row_to_team_invite(row: &libsql::Row) -> crate::Result<crate::TeamInvite> {
+    Ok(crate::TeamInvite {
+        id: row.get(0)?,
+        team_id: row.get(1)?,
+        email: row.get(2)?,
+        role: row.get(3)?,
+        invited_by: row.get(4)?,
+        token: row.get(5)?,
+        expires_at: row.get(6)?,
+        status: row.get(7)?,
+        created_at: row.get(8)?,
+        updated_at: row.get(9)?,
+    })
+}
+
+#[allow(dead_code)]
+fn row_to_team_activity_log(row: &libsql::Row) -> crate::Result<crate::TeamActivityLog> {
+    Ok(crate::TeamActivityLog {
+        id: row.get(0)?,
+        team_id: row.get(1)?,
+        user_id: row.get(2)?,
+        action: row.get(3)?,
+        resource_type: row.get(4).ok().flatten(),
+        resource_id: row.get(5).ok().flatten(),
+        details: row.get(6)?,
+        created_at: row.get(7)?,
+    })
+}
+
+#[allow(dead_code)]
+fn row_to_payout_account(row: &libsql::Row) -> crate::Result<crate::PayoutAccount> {
+    Ok(crate::PayoutAccount {
+        id: row.get(0)?,
+        user_id: row.get(1)?,
+        label: row.get(2).ok().flatten(),
+        method: row.get(3)?,
+        email: row.get(4).ok().flatten(),
+        stripe_account_id: row.get(5).ok().flatten(),
+        account_holder: row.get(6).ok().flatten(),
+        bank_name: row.get(7).ok().flatten(),
+        bank_country: row.get(8).ok().flatten(),
+        currency: row.get(9).ok().flatten(),
+        iban: row.get(10).ok().flatten(),
+        swift_bic: row.get(11).ok().flatten(),
+        routing_number: row.get(12).ok().flatten(),
+        account_number: row.get(13).ok().flatten(),
+        sort_code: row.get(14).ok().flatten(),
+        ifsc_code: row.get(15).ok().flatten(),
+        is_default: row.get(16)?,
+        is_verified: row.get(17)?,
+        created_at: row.get(18)?,
+        updated_at: row.get(19)?,
     })
 }

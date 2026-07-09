@@ -156,7 +156,7 @@ export const AppsDashboardCard = component$<AppsDashboardCardProps>((props) => {
   const shellStyleGrid = `
     width: 100%;
     max-width: 320px;
-    height: 420px;
+    height: 320px;
     border-radius: ${borderRadius["2xl"]};
     background: var(--surface-2) url('${props.backgroundImageUrl}') center / cover no-repeat;
     display: flex;
@@ -184,14 +184,14 @@ export const AppsDashboardCard = component$<AppsDashboardCardProps>((props) => {
 
   const shellStyle = isList ? shellStyleList : shellStyleGrid;
 
-  const interactiveStyle = isDisabled ? "opacity: 0.7; cursor: default;" : "cursor: pointer;";
+  const interactiveClass = isDisabled ? "opacity-70 cursor-default" : "hover:-translate-y-0.5 cursor-pointer";
 
   const content = (
     <>
       {!isList && (
         <div
           style={`
-            height: 320px;
+            flex: 1;
             padding: 1rem;
             display: flex;
             align-items: flex-end;
@@ -280,7 +280,8 @@ export const AppsDashboardCard = component$<AppsDashboardCardProps>((props) => {
     return (
       <div
         aria-disabled="true"
-        style={`${shellStyle} ${interactiveStyle}`}
+        class={interactiveClass}
+        style={shellStyle}
       >
         {content}
       </div>
@@ -290,15 +291,8 @@ export const AppsDashboardCard = component$<AppsDashboardCardProps>((props) => {
   return (
     <Link
       href={props.href}
-      style={`${shellStyle} ${interactiveStyle}`}
-      onMouseOver$={(e, el) => {
-        const target = (el || e.currentTarget || e.target) as HTMLElement;
-        if (target?.style) target.style.transform = "translateY(-2px)";
-      }}
-      onMouseOut$={(e, el) => {
-        const target = (el || e.currentTarget || e.target) as HTMLElement;
-        if (target?.style) target.style.transform = "translateY(0)";
-      }}
+      class={interactiveClass}
+      style={shellStyle}
     >
       {content}
     </Link>

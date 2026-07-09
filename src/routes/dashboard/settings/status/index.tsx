@@ -4,7 +4,7 @@
 import { component$, useSignal, useVisibleTask$, $ } from "@builder.io/qwik";
 import { useNavigate } from "@builder.io/qwik-city";
 import { useAppContext } from "~/lib/app-context";
-import { getUserdbStatus, provisionUserDbNow } from "~/lib/ipc";
+import { getUserdbStatus, provisionUserDbNow, recreateUserTable } from "~/lib/ipc";
 import {
   LuUser, LuLink, LuDatabase, LuCalendar,
   LuTable, LuGitBranch, LuZap, LuEye,
@@ -61,6 +61,22 @@ export default component$(() => {
       provisionMsg.value = { ok: false, msg: String(e) };
     } finally {
       provisioning.value = false;
+    }
+  });
+
+  const recreatingTable = useSignal<string | null>(null);
+
+  const runRecreateTable = $(async (tableName: string) => {
+    recreatingTable.value = tableName;
+    provisionMsg.value = null;
+    try {
+      const msg = await recreateUserTable(tableName);
+      provisionMsg.value = { ok: true, msg };
+      await refresh();
+    } catch (e: any) {
+      provisionMsg.value = { ok: false, msg: String(e) };
+    } finally {
+      recreatingTable.value = null;
     }
   });
 
@@ -206,6 +222,7 @@ export default component$(() => {
                     <th style="text-align:center;padding:0.5rem 1.5rem;font-size:0.8rem;color:var(--text-secondary);font-weight:500;width:5rem;">Status</th>
                     <th style="text-align:center;padding:0.5rem 1.5rem;font-size:0.8rem;color:var(--text-secondary);font-weight:500;">Columns</th>
                     <th style="text-align:right;padding:0.5rem 1.5rem;font-size:0.8rem;color:var(--text-secondary);font-weight:500;">Rows</th>
+                    <th style="text-align:right;padding:0.5rem 1.5rem;font-size:0.8rem;color:var(--text-secondary);font-weight:500;">Action</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -223,6 +240,35 @@ export default component$(() => {
                           {t.colCount !== null ? `${t.colCount}/${t.expectedCols}` : "—"}
                         </td>
                         <td style="padding:0.4rem 1.5rem;text-align:right;font-family:monospace;font-size:0.82rem;">{t.rowCount ?? "—"}</td>
+                        <td style="padding:0.4rem 1.5rem;text-align:right;display:flex;gap:0.4rem;justify-content:flex-end;">
+                          {!t.exists ? (
+                            <button
+                              disabled={recreatingTable.value === t.name}
+                              onClick$={() => runRecreateTable(t.name)}
+                              style="background:var(--button-primary-bg);color:var(--button-primary-text);border:none;padding:0.25rem 0.75rem;border-radius:4px;cursor:pointer;font-size:0.8rem;"
+                            >
+                              {recreatingTable.value === t.name ? "..." : "Create Table"}
+                            </button>
+                          ) : (
+                            <button
+                              disabled={recreatingTable.value === t.name}
+                              onClick$={() => runRecreateTable(t.name)}
+                              style="background:transparent;color:var(--text-secondary);border:1px solid var(--border);padding:0.25rem 0.75rem;border-radius:4px;cursor:pointer;font-size:0.8rem;transition:all 0.15s;"
+                              onMouseOver$={(e) => { 
+                                (e.target as HTMLElement).style.color = 'white'; 
+                                (e.target as HTMLElement).style.background = 'var(--error, #EF4444)'; 
+                                (e.target as HTMLElement).style.borderColor = 'var(--error, #EF4444)'; 
+                              }}
+                              onMouseOut$={(e) => { 
+                                (e.target as HTMLElement).style.color = 'var(--text-secondary)'; 
+                                (e.target as HTMLElement).style.background = 'transparent'; 
+                                (e.target as HTMLElement).style.borderColor = 'var(--border)'; 
+                              }}
+                            >
+                              {recreatingTable.value === t.name ? "..." : "Drop & Recreate Fresh"}
+                            </button>
+                          )}
+                        </td>
                       </tr>
                     );
                   })}

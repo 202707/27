@@ -605,13 +605,6 @@ pub const SCHEMA_SQL: &[&str] = &[
 
     synced_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
   )"#,
-    r#"DROP TRIGGER IF EXISTS trg_ad_campaign_insert"#,
-    r#"DROP TRIGGER IF EXISTS trg_ad_campaign_activate"#,
-    r#"DROP TRIGGER IF EXISTS trg_ad_campaign_pause"#,
-    r#"DROP TRIGGER IF EXISTS trg_ad_group_insert"#,
-    r#"DROP TRIGGER IF EXISTS trg_ad_insert"#,
-    r#"DROP TRIGGER IF EXISTS trg_ad_spend_update"#,
-    r#"DROP TRIGGER IF EXISTS trg_ad_conversion_update"#,
     r#"CREATE TRIGGER IF NOT EXISTS trg_ad_campaign_insert
    AFTER INSERT ON ad_campaigns
    BEGIN
@@ -730,9 +723,6 @@ pub const SCHEMA_SQL: &[&str] = &[
        updated_at          = strftime('%s','now')
      WHERE id = NEW.account_id;
    END"#,
-    r#"DROP VIEW IF EXISTS ads_agent_context_view"#,
-    r#"DROP VIEW IF EXISTS ads_performance_view"#,
-    r#"DROP VIEW IF EXISTS ads_budget_pacing_view"#,
     r#"CREATE VIEW IF NOT EXISTS ads_agent_context_view AS
   SELECT
     aa.profile_id,
@@ -925,7 +915,7 @@ pub const SCHEMA_SQL: &[&str] = &[
     END AS pacing_status,
     ROUND(CAST(c.roas_x100 AS REAL) / 100.0, 2) AS roas
   FROM ad_campaigns c
-  WHERE c.status = 'active'"#
+  WHERE c.status = 'active'"#,
 ];
 
 pub const MIGRATIONS_SQL: &[Migration] = &[

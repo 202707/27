@@ -74,5 +74,6 @@ open = "5"
 
 # Loopback OAuth callback server (RFC 8252 desktop auth pattern)
 tiny_http = "0.12"
+tauri-plugin-shell = "2.3.5"
 
 

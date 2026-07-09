@@ -517,6 +517,37 @@ pub const SCHEMA_SQL: &[&str] = &[
     r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_social_analytics_account ON social_analytics (account_id)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_social_analytics_profile        ON social_analytics (profile_id)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_social_analytics_sync           ON social_analytics (last_synced_at ASC)"#,
+    r#"CREATE TABLE IF NOT EXISTS social_media_kit (
+    id TEXT PRIMARY KEY,
+    profile_id TEXT NOT NULL UNIQUE,
+    total_followers INTEGER NOT NULL DEFAULT 0,
+    total_reach_30d INTEGER NOT NULL DEFAULT 0,
+    avg_engagement_rate INTEGER NOT NULL DEFAULT 0,
+    follower_growth_30d INTEGER NOT NULL DEFAULT 0,
+    platform_breakdown TEXT NOT NULL DEFAULT '{}',
+    audience_country_breakdown TEXT NOT NULL DEFAULT '{}',
+    audience_city_breakdown TEXT NOT NULL DEFAULT '{}',
+    audience_gender_breakdown TEXT NOT NULL DEFAULT '{}',
+    audience_age_breakdown TEXT NOT NULL DEFAULT '{}',
+    audience_language_breakdown TEXT NOT NULL DEFAULT '{}',
+    audience_interest_breakdown TEXT NOT NULL DEFAULT '{}',
+    audience_device_breakdown TEXT NOT NULL DEFAULT '{}',
+    top_posts TEXT NOT NULL DEFAULT '[]',
+    content_type_breakdown TEXT NOT NULL DEFAULT '{}',
+    best_time_breakdown TEXT NOT NULL DEFAULT '{}',
+    -- Visibility settings
+    is_public INTEGER NOT NULL DEFAULT 1,
+    show_country INTEGER NOT NULL DEFAULT 1,
+    show_city INTEGER NOT NULL DEFAULT 0,
+    show_gender INTEGER NOT NULL DEFAULT 1,
+    show_age INTEGER NOT NULL DEFAULT 1,
+    show_platform_breakdown INTEGER NOT NULL DEFAULT 1,
+    show_engagement_rate INTEGER NOT NULL DEFAULT 1,
+    last_computed_at INTEGER,
+    created_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+    updated_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+  )"#,
+    r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_social_media_kit_profile ON social_media_kit (profile_id)"#,
     r#"CREATE TABLE IF NOT EXISTS social_queue (
     id TEXT PRIMARY KEY,
     profile_id TEXT NOT NULL,
@@ -665,36 +696,428 @@ pub const SCHEMA_SQL: &[&str] = &[
   )"#,
     r#"CREATE INDEX IF NOT EXISTS idx_social_labels_profile    ON social_labels (profile_id)"#,
     r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_social_labels_name ON social_labels (profile_id, name)"#,
-    r#","#,
-    r#","#,
-    r#","#,
-    r#","#,
-    r#","#,
-    r#","#,
-    r#","#,
-    r#","#,
-    r#",
+    r#"CREATE TABLE IF NOT EXISTS social_automations (
+    id TEXT PRIMARY KEY,
+    profile_id TEXT NOT NULL,
+    account_id TEXT,             -- FK → social_accounts.id (required for engagement)
+    name TEXT NOT NULL,
+    description TEXT,
+    automation_family TEXT NOT NULL DEFAULT 'content',
+    -- 'content' | 'engagement'
 
-  // ── social_sequence_step_analytics ───────────────────────────────────────────
-  // Per-step funnel metrics for DM sequences.
-  // Enables ManyChat-style open rate / reply rate / branch analytics per step.
-  //
-  // Update pattern:
-  //   upsertStepAnalytics() in social-service.ts does INSERT + ON CONFLICT DO UPDATE
-  //   with atomic increments (sql"#,
-    r#") — safe under concurrent webhook writes.
-  //
-  // condition_true_count  = contacts that took the TRUE branch at a conditional step
-  // condition_false_count = contacts that took the FALSE branch
-  // skipped_count         = step was skipped (condition type = non-linear, condition not evaluated)"#,
-    r#","#,
-    r#","#,
-    r#"DROP TRIGGER IF EXISTS trg_social_post_published_insert"#,
-    r#"DROP TRIGGER IF EXISTS trg_social_post_scheduled_insert"#,
-    r#"DROP TRIGGER IF EXISTS trg_social_post_status_published"#,
-    r#"DROP TRIGGER IF EXISTS trg_social_post_status_failed"#,
-    r#"DROP TRIGGER IF EXISTS trg_social_post_analytics_insert"#,
-    r#"DROP TRIGGER IF EXISTS trg_social_post_group_count"#,
+    trigger_type TEXT NOT NULL,
+    -- Content:
+    --   'new_blog_post' | 'new_product' | 'new_subscriber_milestone'
+    --   | 'schedule' | 'manual' | 'n8n_webhook' | 'rss_update'
+    -- Engagement:
+    --   'comment_keyword_dm' — comment matches keyword → auto DM (Instagram + Facebook only)
+    --   'dm_keyword_reply'   — incoming DM matches keyword → auto-reply
+    --     trigger_config shape: {
+    --       "keywords": ["price", "how much", "cost"],
+    --       "reply_message": "Hey {{firstName}}, our pricing starts at...",
+    --       "add_to_crm": true,
+    --       "enroll_sequence_id": "seq_xxx"  -- optional follow-up sequence
+    --     }
+    trigger_config TEXT NOT NULL DEFAULT '{}',
+
+    -- Zernio automation ID (engagement type only — set after POST /v1/automations)
+    zernio_automation_id TEXT UNIQUE,
+
+    -- Content automation: target accounts + action
+    target_account_ids TEXT NOT NULL DEFAULT '[]',
+    -- JSON: [account_id, ...]
+    action_type TEXT NOT NULL DEFAULT 'schedule_post',
+    -- 'schedule_post' | 'publish_now' | 'add_to_queue' | 'draft_only'
+    content_template TEXT,
+    -- Handlebars: {{title}} {{url}} {{excerpt}} {{price}} {{firstName}}
+    ai_generate INTEGER NOT NULL DEFAULT 0,
+    ai_prompt_template TEXT,
+    use_queue INTEGER NOT NULL DEFAULT 0,
+
+    is_active INTEGER NOT NULL DEFAULT 1,
+    last_triggered_at INTEGER,
+    trigger_count INTEGER NOT NULL DEFAULT 0,
+    dm_sent_count INTEGER NOT NULL DEFAULT 0,
+    crm_leads_created INTEGER NOT NULL DEFAULT 0,
+    last_error TEXT,
+
+    created_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+    updated_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+  )"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_social_automations_profile  ON social_automations (profile_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_social_automations_active   ON social_automations (profile_id, is_active)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_social_automations_trigger  ON social_automations (profile_id, trigger_type)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_social_automations_family   ON social_automations (profile_id, automation_family)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_social_automations_zernio   ON social_automations (zernio_automation_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_social_automations_account  ON social_automations (account_id)"#,
+    r#"CREATE TABLE IF NOT EXISTS social_automation_logs (
+    id TEXT PRIMARY KEY,
+    profile_id TEXT NOT NULL,
+    automation_id TEXT NOT NULL,
+    trigger_type TEXT NOT NULL,
+    triggered_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+    -- Engagement: commenter context
+    commenter_platform_id TEXT,
+    commenter_username TEXT,
+    commenter_display_name TEXT,
+    comment_content TEXT,
+    keyword_matched TEXT,
+    -- Result
+    status TEXT NOT NULL DEFAULT 'sent',
+    -- 'sent' | 'failed' | 'skipped'
+    dm_sent INTEGER NOT NULL DEFAULT 0,
+    comment_reply_sent INTEGER NOT NULL DEFAULT 0,
+    -- CRM
+    crm_contact_id TEXT,
+    -- Content automation
+    social_post_id TEXT,         -- FK → social_posts.id
+    error TEXT,
+    created_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+  )"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_sal_automation  ON social_automation_logs (automation_id, triggered_at DESC)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_sal_profile     ON social_automation_logs (profile_id, triggered_at DESC)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_sal_commenter   ON social_automation_logs (commenter_platform_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_sal_crm         ON social_automation_logs (crm_contact_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_sal_status      ON social_automation_logs (automation_id, status)"#,
+    r#"CREATE TABLE IF NOT EXISTS social_sequences (
+    id TEXT PRIMARY KEY,
+    profile_id TEXT NOT NULL,
+    account_id TEXT NOT NULL,
+    zernio_sequence_id TEXT UNIQUE,
+    name TEXT NOT NULL,
+    description TEXT,
+    platform TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'draft',
+    -- 'draft' | 'active' | 'paused' | 'archived'
+    total_enrolled INTEGER NOT NULL DEFAULT 0,
+    total_completed INTEGER NOT NULL DEFAULT 0,
+    total_unsubscribed INTEGER NOT NULL DEFAULT 0,
+    total_replied INTEGER NOT NULL DEFAULT 0,
+    reply_rate_pct INTEGER NOT NULL DEFAULT 0,
+    is_active INTEGER NOT NULL DEFAULT 0,
+    activated_at INTEGER,
+    created_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+    updated_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+  )"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_social_sequences_profile  ON social_sequences (profile_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_social_sequences_account  ON social_sequences (account_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_social_sequences_active   ON social_sequences (profile_id, is_active)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_social_sequences_zernio   ON social_sequences (zernio_sequence_id)"#,
+    r#"CREATE TABLE IF NOT EXISTS social_sequence_steps (
+    id TEXT PRIMARY KEY,
+    sequence_id TEXT NOT NULL,
+    profile_id TEXT NOT NULL,
+    step_order INTEGER NOT NULL DEFAULT 1,
+    delay_minutes INTEGER NOT NULL DEFAULT 0,
+    message_text TEXT NOT NULL,
+    media_urls TEXT NOT NULL DEFAULT '[]',
+
+    -- ── Conditional branching — ManyChat-style flow logic ──────────────────────
+    -- condition_type:
+    --   NULL              = linear — always execute (default, backwards-compatible)
+    --   'keyword_match'   = contact's last reply contains keyword
+    --   'replied'         = contact replied to any previous step
+    --   'not_replied'     = contact has not replied
+    --   'tag_has'         = contact has CRM tag
+    --   'crm_status'      = contact.status matches value
+    condition_type TEXT,
+    -- condition_value JSON:
+    --   keyword_match:  {"keywords":["yes","interested","sign me up"]}
+    --   tag_has:        {"tag":"vip"}
+    --   crm_status:     {"status":"customer"}
+    condition_value TEXT,
+    on_condition_true TEXT,   -- FK → social_sequence_steps.id (branch if condition met)
+    on_condition_false TEXT,  -- FK → social_sequence_steps.id (branch if condition not met)
+
+    created_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+  )"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_sss_sequence ON social_sequence_steps (sequence_id, step_order ASC)"#,
+    r#"CREATE TABLE IF NOT EXISTS social_sequence_enrollments (
+    id TEXT PRIMARY KEY,
+    sequence_id TEXT NOT NULL,
+    profile_id TEXT NOT NULL,
+    zernio_enrollment_id TEXT,
+    zernio_contact_id TEXT,
+    contact_platform_id TEXT NOT NULL,
+    contact_username TEXT,
+    contact_display_name TEXT,
+    crm_contact_id TEXT,
+    status TEXT NOT NULL DEFAULT 'active',
+    -- 'active' | 'completed' | 'unsubscribed' | 'failed' | 'paused' | 'opted_out'
+    current_step INTEGER NOT NULL DEFAULT 1,
+    -- current_step_id tracks position within branched (non-linear) flows
+    current_step_id TEXT,                    -- FK → social_sequence_steps.id
+    last_message_sent_at INTEGER,
+    next_message_at INTEGER,
+    replied INTEGER NOT NULL DEFAULT 0,
+    replied_at INTEGER,
+
+    -- ── DM opt-out compliance ─────────────────────────────────────────────────
+    -- Triggered when contact sends social_accounts.dm_opt_out_keyword
+    opted_out INTEGER NOT NULL DEFAULT 0,
+    opted_out_at INTEGER,
+    opted_out_reason TEXT,
+    -- 'user_request' | 'keyword_stop' | 'admin'
+
+    enrolled_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+    completed_at INTEGER,
+    created_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+    updated_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+  )"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_sse_sequence     ON social_sequence_enrollments (sequence_id, enrolled_at DESC)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_sse_profile      ON social_sequence_enrollments (profile_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_sse_status       ON social_sequence_enrollments (sequence_id, status)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_sse_crm          ON social_sequence_enrollments (crm_contact_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_sse_contact      ON social_sequence_enrollments (contact_platform_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_sse_next_message ON social_sequence_enrollments (status, next_message_at ASC)"#,
+    r#"CREATE TABLE IF NOT EXISTS social_broadcasts (
+    id TEXT PRIMARY KEY,
+    profile_id TEXT NOT NULL,
+    account_id TEXT NOT NULL,
+    zernio_broadcast_id TEXT UNIQUE,
+    name TEXT NOT NULL,
+    platform TEXT NOT NULL,
+    message_text TEXT NOT NULL,
+    media_urls TEXT NOT NULL DEFAULT '[]',
+    status TEXT NOT NULL DEFAULT 'draft',
+    -- 'draft' | 'scheduled' | 'sending' | 'sent' | 'cancelled' | 'failed'
+    scheduled_at INTEGER,
+    sent_at INTEGER,
+    recipient_count INTEGER NOT NULL DEFAULT 0,
+    delivered_count INTEGER NOT NULL DEFAULT 0,
+    failed_count INTEGER NOT NULL DEFAULT 0,
+    reply_count INTEGER NOT NULL DEFAULT 0,
+    segment_config TEXT,
+    -- {"tags":["vip"],"platforms":["instagram"]}
+
+    -- ── CRM campaign/group targeting ──────────────────────────────────────────
+    -- Send to everyone in a CRM campaign or specific contact group
+    campaign_id TEXT,    -- FK → crm_campaigns.id
+    crm_group_id TEXT,   -- FK → crm_contact_groups.group_id
+
+    created_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+    updated_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+  )"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_social_broadcasts_profile ON social_broadcasts (profile_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_social_broadcasts_status  ON social_broadcasts (profile_id, status)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_social_broadcasts_zernio  ON social_broadcasts (zernio_broadcast_id)"#,
+    r#"CREATE TABLE IF NOT EXISTS social_competitors (
+    id TEXT PRIMARY KEY,
+    profile_id TEXT NOT NULL,
+    platform TEXT NOT NULL,
+    -- Platform handle / username (without @)
+    username TEXT NOT NULL,
+    -- Platform-native user/page/channel ID (set after first API lookup)
+    platform_user_id TEXT,
+    display_name TEXT,
+    avatar_url TEXT,
+    bio TEXT,
+    platform_url TEXT,
+    website TEXT,
+    category TEXT,
+    is_verified INTEGER NOT NULL DEFAULT 0,
+    -- Reach metrics (synced periodically)
+    follower_count INTEGER NOT NULL DEFAULT 0,
+    following_count INTEGER NOT NULL DEFAULT 0,
+    platform_post_count INTEGER NOT NULL DEFAULT 0,
+    avg_engagement_rate INTEGER NOT NULL DEFAULT 0, -- basis points
+    avg_likes_per_post INTEGER NOT NULL DEFAULT 0,
+    avg_comments_per_post INTEGER NOT NULL DEFAULT 0,
+    avg_views_per_post INTEGER NOT NULL DEFAULT 0,
+    -- Audience demographics (JSON, same format as social_accounts)
+    audience_country_breakdown TEXT,
+    audience_age_breakdown TEXT,
+    audience_gender_breakdown TEXT,
+    -- Classification / relationship
+    relationship TEXT NOT NULL DEFAULT 'competitor',
+    -- 'competitor' | 'inspiration' | 'partner' | 'client' | 'influencer' | 'watch'
+    tags TEXT NOT NULL DEFAULT '[]',    -- JSON string[]
+    niche TEXT,                          -- e.g. "SaaS" "Creator Economy" "Fitness"
+    -- Agent-generated notes (updated by /cmo or /seo agent)
+    analysis_notes TEXT,
+    last_analyzed_at INTEGER,
+    -- Tracking state
+    is_active INTEGER NOT NULL DEFAULT 1,
+    track_posts INTEGER NOT NULL DEFAULT 1,   -- whether to mirror their posts
+    metrics_synced_at INTEGER,
+    created_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+    updated_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+  )"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_competitors_profile    ON social_competitors (profile_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_competitors_platform   ON social_competitors (profile_id, platform)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_competitors_username   ON social_competitors (profile_id, platform, username)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_competitors_active     ON social_competitors (profile_id, is_active)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_competitors_rel        ON social_competitors (profile_id, relationship)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_competitors_sync       ON social_competitors (profile_id, metrics_synced_at ASC)"#,
+    r#"CREATE TABLE IF NOT EXISTS social_competitor_posts (
+    id TEXT PRIMARY KEY,
+    profile_id TEXT NOT NULL,
+    competitor_id TEXT NOT NULL,    -- FK → social_competitors.id
+    platform TEXT NOT NULL,
+    platform_post_id TEXT NOT NULL, -- the actual post ID on the platform
+    platform_post_url TEXT,
+    -- Content snapshot (truncated/summarized — we don't store full copyrighted text)
+    content_preview TEXT,           -- first 500 chars max
+    media_type TEXT,                -- 'image' | 'video' | 'carousel' | 'text' | 'link'
+    thumbnail_url TEXT,
+    post_type TEXT NOT NULL DEFAULT 'post',
+    -- Published timestamp on the platform
+    posted_at INTEGER NOT NULL,
+    -- Engagement metrics at time of sync
+    likes INTEGER NOT NULL DEFAULT 0,
+    comments INTEGER NOT NULL DEFAULT 0,
+    shares INTEGER NOT NULL DEFAULT 0,
+    views INTEGER NOT NULL DEFAULT 0,
+    saves INTEGER NOT NULL DEFAULT 0,
+    engagement_rate INTEGER NOT NULL DEFAULT 0,  -- basis points
+    -- AI analysis (set by agent, NULL until processed)
+    ai_analyzed INTEGER NOT NULL DEFAULT 0,
+    ai_topic TEXT,
+    ai_hook TEXT,
+    ai_cta TEXT,
+    ai_notes TEXT,
+    -- How interesting is this post? 0-100 score set by agent (for sorting/filtering)
+    ai_score INTEGER NOT NULL DEFAULT 0,
+    -- User actions
+    is_bookmarked INTEGER NOT NULL DEFAULT 0,
+    is_archived INTEGER NOT NULL DEFAULT 0,
+    metrics_synced_at INTEGER,
+    created_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+    updated_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+  )"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_comp_posts_profile     ON social_competitor_posts (profile_id, posted_at DESC)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_comp_posts_competitor  ON social_competitor_posts (competitor_id, posted_at DESC)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_comp_posts_platform    ON social_competitor_posts (profile_id, platform, posted_at DESC)"#,
+    r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_comp_posts_unique ON social_competitor_posts (competitor_id, platform_post_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_comp_posts_score       ON social_competitor_posts (profile_id, ai_score DESC)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_comp_posts_bookmarked  ON social_competitor_posts (profile_id, is_bookmarked)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_comp_posts_analyzed    ON social_competitor_posts (profile_id, ai_analyzed)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_comp_posts_sync        ON social_competitor_posts (competitor_id, metrics_synced_at ASC)"#,
+    r#"CREATE TABLE IF NOT EXISTS social_sequence_step_analytics (
+    id TEXT PRIMARY KEY,
+    step_id TEXT NOT NULL UNIQUE,    -- FK → social_sequence_steps.id
+    sequence_id TEXT NOT NULL,
+    profile_id TEXT NOT NULL,
+    sent_count INTEGER NOT NULL DEFAULT 0,
+    delivered_count INTEGER NOT NULL DEFAULT 0,
+    reply_count INTEGER NOT NULL DEFAULT 0,
+    skipped_count INTEGER NOT NULL DEFAULT 0,
+    opted_out_count INTEGER NOT NULL DEFAULT 0,
+    condition_true_count INTEGER NOT NULL DEFAULT 0,
+    condition_false_count INTEGER NOT NULL DEFAULT 0,
+    reply_rate_pct INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+  )"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_ssa_step     ON social_sequence_step_analytics (step_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_ssa_sequence ON social_sequence_step_analytics (sequence_id)"#,
+    r#"CREATE VIEW IF NOT EXISTS social_analytics_view AS
+SELECT
+  sa.profile_id,
+  COUNT(DISTINCT sa.id) AS total_accounts,
+  -- Follower totals
+  SUM(sa.follower_count) AS total_followers,
+  MAX(sa.follower_count) AS top_account_followers,
+  -- Platform breakdown JSON: {"twitter":{"followers":X,"engagement_rate":Y},...}
+  -- Built as aggregated JSON — SQLite json_group_object
+  json_group_object(
+    sa.platform,
+    json_object(
+      'account_id',       sa.id,
+      'username',         sa.platform_username,
+      'followers',        sa.follower_count,
+      'engagement_rate',  COALESCE(san.avg_engagement_rate, 0),
+      'total_posts',      COALESCE(san.total_posts, 0),
+      'total_impressions',COALESCE(san.total_impressions, 0),
+      'total_likes',      COALESCE(san.total_likes, 0),
+      'follower_change_30d', COALESCE(san.follower_change_30d, 0),
+      'metrics_synced_at',COALESCE(sa.metrics_synced_at, 0),
+      'token_status',     sa.token_status,
+      'is_connected',     sa.is_connected
+    )
+  ) AS platform_breakdown,
+  -- Aggregate totals across all accounts for this profile
+  SUM(COALESCE(san.total_posts, 0)) AS total_posts_all_platforms,
+  SUM(COALESCE(san.total_published, 0)) AS total_published_all_platforms,
+  SUM(COALESCE(san.total_impressions, 0)) AS total_impressions_all_platforms,
+  SUM(COALESCE(san.total_likes, 0)) AS total_likes_all_platforms,
+  SUM(COALESCE(san.total_comments, 0)) AS total_comments_all_platforms,
+  SUM(COALESCE(san.total_shares, 0)) AS total_shares_all_platforms,
+  SUM(COALESCE(san.total_reach, 0)) AS total_reach_all_platforms,
+  SUM(COALESCE(san.total_views, 0)) AS total_views_all_platforms,
+  -- Weighted avg engagement rate
+  CASE
+    WHEN SUM(sa.follower_count) > 0
+    THEN CAST(
+      SUM(COALESCE(san.avg_engagement_rate, 0) * sa.follower_count) / SUM(sa.follower_count)
+    AS INTEGER)
+    ELSE 0
+  END AS weighted_avg_engagement_rate,
+  -- Follower growth (sum across platforms)
+  SUM(COALESCE(san.follower_change_30d, 0)) AS total_follower_change_30d,
+  -- Health: any accounts with token issues?
+  SUM(CASE WHEN sa.token_status != 'valid' THEN 1 ELSE 0 END) AS unhealthy_accounts,
+  -- Last sync timestamps
+  MIN(COALESCE(sa.metrics_synced_at, 0)) AS oldest_metrics_sync,
+  MAX(COALESCE(sa.metrics_synced_at, 0)) AS newest_metrics_sync
+FROM social_accounts sa
+LEFT JOIN social_analytics san ON san.account_id = sa.id
+WHERE sa.is_active = 1
+GROUP BY sa.profile_id;"#,
+    r#"CREATE VIEW IF NOT EXISTS social_posts_analytics_view AS
+SELECT
+  sp.profile_id,
+  -- Total posts across all platforms last 30 days
+  COUNT(DISTINCT sp.id)                          AS posts_30d,
+  COUNT(DISTINCT sp.platform)                    AS active_platforms_30d,
+  -- Engagement totals
+  SUM(COALESCE(spa.impressions, 0))              AS impressions_30d,
+  SUM(COALESCE(spa.reach, 0))                    AS reach_30d,
+  SUM(COALESCE(spa.likes, 0))                    AS likes_30d,
+  SUM(COALESCE(spa.comments, 0))                 AS comments_30d,
+  SUM(COALESCE(spa.shares, 0))                   AS shares_30d,
+  SUM(COALESCE(spa.clicks, 0))                   AS clicks_30d,
+  SUM(COALESCE(spa.saves, 0))                    AS saves_30d,
+  SUM(COALESCE(spa.views, 0))                    AS video_views_30d,
+  -- Averages
+  CAST(AVG(COALESCE(spa.engagement_rate, 0)) AS INTEGER) AS avg_engagement_rate_30d,
+  CAST(AVG(COALESCE(spa.impressions, 0)) AS INTEGER)     AS avg_impressions_per_post_30d,
+  CAST(AVG(COALESCE(spa.likes, 0)) AS INTEGER)           AS avg_likes_per_post_30d,
+  -- Platform with most posts in period
+  (
+    SELECT sp2.platform
+    FROM social_posts sp2
+    WHERE sp2.profile_id = sp.profile_id
+      AND sp2.status = 'published'
+      AND sp2.published_at >= strftime('%s','now') - 2592000
+    GROUP BY sp2.platform
+    ORDER BY COUNT(*) DESC
+    LIMIT 1
+  ) AS top_platform_by_posts,
+  -- Platform with highest avg engagement
+  (
+    SELECT sp3.platform
+    FROM social_posts sp3
+    LEFT JOIN social_post_analytics spa3 ON spa3.post_id = sp3.id
+    WHERE sp3.profile_id = sp.profile_id
+      AND sp3.status = 'published'
+      AND sp3.published_at >= strftime('%s','now') - 2592000
+    GROUP BY sp3.platform
+    ORDER BY AVG(COALESCE(spa3.engagement_rate, 0)) DESC
+    LIMIT 1
+  ) AS top_platform_by_engagement,
+  -- AI label breakdown (JSON object: {"promotional":12,"educational":8,...})
+  -- Only counts rows where ai_labeled = 1
+  json_group_object(
+    COALESCE(sp.ai_label, 'unlabeled'),
+    COUNT(CASE WHEN sp.ai_labeled = 1 THEN 1 ELSE NULL END)
+  ) AS ai_label_breakdown,
+  MIN(sp.published_at) AS first_post_at_30d,
+  MAX(sp.published_at) AS last_post_at_30d
+FROM social_posts sp
+LEFT JOIN social_post_analytics spa ON spa.post_id = sp.id
+WHERE sp.status = 'published'
+  AND sp.published_at >= strftime('%s','now') - 2592000
+GROUP BY sp.profile_id;"#,
     r#"CREATE TRIGGER IF NOT EXISTS trg_social_post_published_insert
    AFTER INSERT ON social_posts
    WHEN NEW.status = 'published'
@@ -758,8 +1181,9 @@ pub const SCHEMA_SQL: &[&str] = &[
      UPDATE social_post_groups SET
        platform_count = platform_count + 1
      WHERE id = NEW.group_id;
-   END"#
+   END"#,
 ];
+
 
 pub const MIGRATIONS_SQL: &[Migration] = &[
 
