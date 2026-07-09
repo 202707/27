@@ -1,5 +1,4 @@
 import { component$, useContext } from "@builder.io/qwik";
-import { useLocation } from "@builder.io/qwik-city";
 import { ProductAnalytics } from "~/components/ProductAnalytics";
 import { StoreContext } from "../../layout";
 

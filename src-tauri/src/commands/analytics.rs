@@ -41,6 +41,19 @@ pub struct ProfileAnalyticsRow {
     pub device_breakdown: String,   // JSON {}
     pub visits_7d: String,          // JSON []
     pub visits_30d: String,         // JSON []
+    pub visits_12m: Option<String>,
+    pub views_7d: Option<String>,
+    pub views_30d: Option<String>,
+    pub views_12m: Option<String>,
+    pub clicks_7d: Option<String>,
+    pub clicks_30d: Option<String>,
+    pub clicks_12m: Option<String>,
+    pub device_clicks: Option<String>,
+    pub os_clicks: Option<String>,
+    pub browser_clicks: Option<String>,
+    pub country_clicks: Option<String>,
+    pub city_clicks: Option<String>,
+    pub referrer_clicks: Option<String>,
     pub updated_at: i64,
     pub last_aggregated_at: i64,
 }
@@ -56,10 +69,10 @@ pub struct LinkAnalyticsRow {
     pub country_clicks: Option<String>,
     pub city_clicks: Option<String>,
     pub referrer_clicks: Option<String>,
-    pub analytics_lifetime: Option<String>,
-    pub analytics_7d: Option<String>,
-    pub analytics_30d: Option<String>,
-    pub analytics_12m: Option<String>,
+    pub clicks_lifetime: Option<String>,
+    pub clicks_7d: Option<String>,
+    pub clicks_30d: Option<String>,
+    pub clicks_12m: Option<String>,
     pub updated_at: i64,
 }
 
@@ -113,18 +126,31 @@ pub struct CategoryAnalyticsRow {
     pub active_links: i64,
     pub total_clicks: i64,
     pub total_views: i64,
+    pub total_visits: i64,
     pub views_7d: Option<String>,
     pub views_30d: Option<String>,
     pub views_12m: Option<String>,
+    pub views_lifetime: Option<String>,
+    pub visits_device_breakdown: Option<String>,
+    pub visits_os_breakdown: Option<String>,
+    pub visits_browser_breakdown: Option<String>,
+    pub visits_country_breakdown: Option<String>,
+    pub visits_city_breakdown: Option<String>,
+    pub visits_referrer_breakdown: Option<String>,
+    pub visits_7d: Option<String>,
+    pub visits_30d: Option<String>,
+    pub visits_12m: Option<String>,
+    pub visits_lifetime: Option<String>,
     pub device_clicks: Option<String>,
     pub os_clicks: Option<String>,
     pub browser_clicks: Option<String>,
     pub country_clicks: Option<String>,
     pub city_clicks: Option<String>,
     pub referrer_clicks: Option<String>,
-    pub analytics_7d: Option<String>,
-    pub analytics_30d: Option<String>,
-    pub analytics_12m: Option<String>,
+    pub clicks_lifetime: Option<String>,
+    pub clicks_7d: Option<String>,
+    pub clicks_30d: Option<String>,
+    pub clicks_12m: Option<String>,
     pub updated_at: String,
 }
 
@@ -168,7 +194,10 @@ pub async fn get_profile_analytics(
                 total_views as total_product_views, total_earnings as total_revenue,
                 COALESCE(visits_country_breakdown,'{}'), COALESCE(visits_referrer_breakdown,'{}'),
                 COALESCE(visits_device_breakdown,'{}'),
-                COALESCE(visits_7d,'[]'), COALESCE(visits_30d,'[]'),
+                COALESCE(visits_7d,'[]'), COALESCE(visits_30d,'[]'), visits_12m,
+                views_7d, views_30d, views_12m,
+                clicks_7d, clicks_30d, clicks_12m,
+                device_clicks, os_clicks, browser_clicks, country_clicks, city_clicks, referrer_clicks,
                 updated_at, last_aggregated_at
          FROM profile_analytics WHERE profile_id = ?1 LIMIT 1",
         libsql::params![profile_id],
@@ -187,8 +216,21 @@ pub async fn get_profile_analytics(
             device_breakdown:    row.get::<String>(8).unwrap_or_else(|_| "{}".into()),
             visits_7d:           row.get::<String>(9).unwrap_or_else(|_| "[]".into()),
             visits_30d:          row.get::<String>(10).unwrap_or_else(|_| "[]".into()),
-            updated_at:          row.get::<i64>(11).unwrap_or(0),
-            last_aggregated_at:  row.get::<i64>(12).unwrap_or(0),
+            visits_12m:          row.get(11).unwrap_or(None),
+            views_7d:            row.get(12).unwrap_or(None),
+            views_30d:           row.get(13).unwrap_or(None),
+            views_12m:           row.get(14).unwrap_or(None),
+            clicks_7d:           row.get(15).unwrap_or(None),
+            clicks_30d:          row.get(16).unwrap_or(None),
+            clicks_12m:          row.get(17).unwrap_or(None),
+            device_clicks:       row.get(18).unwrap_or(None),
+            os_clicks:           row.get(19).unwrap_or(None),
+            browser_clicks:      row.get(20).unwrap_or(None),
+            country_clicks:      row.get(21).unwrap_or(None),
+            city_clicks:         row.get(22).unwrap_or(None),
+            referrer_clicks:     row.get(23).unwrap_or(None),
+            updated_at:          row.get::<i64>(24).unwrap_or(0),
+            last_aggregated_at:  row.get::<i64>(25).unwrap_or(0),
         }))
     } else {
         Ok(None)
@@ -224,10 +266,10 @@ pub async fn get_link_analytics(
             country_clicks: None,
             city_clicks: None,
             referrer_clicks: None,
-            analytics_lifetime: None,
-            analytics_7d: None,
-            analytics_30d: None,
-            analytics_12m: None,
+            clicks_lifetime: None,
+            clicks_7d: None,
+            clicks_30d: None,
+            clicks_12m: None,
             updated_at:    row.get::<i64>(3).unwrap_or(0),
         });
     }
@@ -248,7 +290,7 @@ pub async fn get_single_link_analytics(
     let mut rows = conn.query(
         "SELECT link_id, profile_id, total_clicks,
                 device_clicks, os_clicks, browser_clicks, country_clicks, city_clicks, referrer_clicks,
-                analytics_lifetime, analytics_7d, analytics_30d, analytics_12m, updated_at
+                clicks_lifetime, clicks_7d, clicks_30d, clicks_12m, updated_at
          FROM link_analytics
          WHERE link_id = ?1 AND profile_id = ?2",
         libsql::params![link_id, profile_id],
@@ -265,10 +307,10 @@ pub async fn get_single_link_analytics(
             country_clicks: row.get(6).unwrap_or(None),
             city_clicks: row.get(7).unwrap_or(None),
             referrer_clicks: row.get(8).unwrap_or(None),
-            analytics_lifetime: row.get(9).unwrap_or(None),
-            analytics_7d: row.get(10).unwrap_or(None),
-            analytics_30d: row.get(11).unwrap_or(None),
-            analytics_12m: row.get(12).unwrap_or(None),
+            clicks_lifetime: row.get(9).unwrap_or(None),
+            clicks_7d: row.get(10).unwrap_or(None),
+            clicks_30d: row.get(11).unwrap_or(None),
+            clicks_12m: row.get(12).unwrap_or(None),
             updated_at:    row.get::<i64>(13).unwrap_or(0),
         }))
     } else {
@@ -288,7 +330,7 @@ pub async fn get_category_analytics(
 
     let mut rows = conn.query(
         "SELECT a.category_id, a.profile_id, a.total_links, a.active_links,
-                a.total_clicks, a.total_views, a.updated_at, c.slug
+                a.total_clicks, a.total_views, a.updated_at, c.slug, a.total_visits
          FROM link_analytics_by_category a
          LEFT JOIN categories c ON c.id = a.category_id
          WHERE a.profile_id = ?1
@@ -305,18 +347,31 @@ pub async fn get_category_analytics(
             active_links:  row.get::<i64>(3).unwrap_or(0),
             total_clicks:  row.get::<i64>(4).unwrap_or(0),
             total_views:   row.get::<i64>(5).unwrap_or(0),
+            total_visits:  row.get::<i64>(8).unwrap_or(0),
             views_7d:      None,
             views_30d:     None,
             views_12m:     None,
+            views_lifetime:None,
+            visits_device_breakdown: None,
+            visits_os_breakdown: None,
+            visits_browser_breakdown: None,
+            visits_country_breakdown: None,
+            visits_city_breakdown: None,
+            visits_referrer_breakdown: None,
+            visits_7d:     None,
+            visits_30d:    None,
+            visits_12m:    None,
+            visits_lifetime:None,
             device_clicks: None,
             os_clicks:     None,
             browser_clicks:None,
             country_clicks:None,
             city_clicks:   None,
             referrer_clicks:None,
-            analytics_7d:  None,
-            analytics_30d: None,
-            analytics_12m: None,
+            clicks_lifetime:None,
+            clicks_7d:     None,
+            clicks_30d:    None,
+            clicks_12m:    None,
             updated_at:    row.get::<String>(6).unwrap_or_else(|_| "".into()),
             category_slug: row.get(7).ok(),
         });
@@ -338,10 +393,13 @@ pub async fn get_single_category_analytics(
     let mut rows = conn.query(
         "SELECT a.category_id, a.profile_id, a.total_links, a.active_links,
                 a.total_clicks, a.total_views, a.updated_at, c.slug,
-                a.views_7d, a.views_30d, a.views_12m,
+                a.views_7d, a.views_30d, a.views_12m, a.views_lifetime,
+                a.visits_device_breakdown, a.visits_os_breakdown, a.visits_browser_breakdown,
+                a.visits_country_breakdown, a.visits_city_breakdown, a.visits_referrer_breakdown,
+                a.visits_7d, a.visits_30d, a.visits_12m, a.visits_lifetime,
                 a.device_clicks, a.os_clicks, a.browser_clicks,
                 a.country_clicks, a.city_clicks, a.referrer_clicks,
-                a.analytics_7d, a.analytics_30d, a.analytics_12m
+                a.clicks_lifetime, a.clicks_7d, a.clicks_30d, a.clicks_12m, a.total_visits
          FROM link_analytics_by_category a
          LEFT JOIN categories c ON c.id = a.category_id
          WHERE a.profile_id = ?1 AND c.slug = ?2",
@@ -356,20 +414,33 @@ pub async fn get_single_category_analytics(
             active_links:  row.get::<i64>(3).unwrap_or(0),
             total_clicks:  row.get::<i64>(4).unwrap_or(0),
             total_views:   row.get::<i64>(5).unwrap_or(0),
+            total_visits:  row.get::<i64>(32).unwrap_or(0),
             updated_at:    row.get::<String>(6).unwrap_or_else(|_| "".into()),
             category_slug: row.get(7).ok(),
             views_7d:      row.get(8).unwrap_or(None),
             views_30d:     row.get(9).unwrap_or(None),
             views_12m:     row.get(10).unwrap_or(None),
-            device_clicks: row.get(11).unwrap_or(None),
-            os_clicks:     row.get(12).unwrap_or(None),
-            browser_clicks:row.get(13).unwrap_or(None),
-            country_clicks:row.get(14).unwrap_or(None),
-            city_clicks:   row.get(15).unwrap_or(None),
-            referrer_clicks:row.get(16).unwrap_or(None),
-            analytics_7d:  row.get(17).unwrap_or(None),
-            analytics_30d: row.get(18).unwrap_or(None),
-            analytics_12m: row.get(19).unwrap_or(None),
+            views_lifetime:row.get(11).unwrap_or(None),
+            visits_device_breakdown: row.get(12).unwrap_or(None),
+            visits_os_breakdown: row.get(13).unwrap_or(None),
+            visits_browser_breakdown: row.get(14).unwrap_or(None),
+            visits_country_breakdown: row.get(15).unwrap_or(None),
+            visits_city_breakdown: row.get(16).unwrap_or(None),
+            visits_referrer_breakdown: row.get(17).unwrap_or(None),
+            visits_7d:     row.get(18).unwrap_or(None),
+            visits_30d:    row.get(19).unwrap_or(None),
+            visits_12m:    row.get(20).unwrap_or(None),
+            visits_lifetime:row.get(21).unwrap_or(None),
+            device_clicks: row.get(22).unwrap_or(None),
+            os_clicks:     row.get(23).unwrap_or(None),
+            browser_clicks:row.get(24).unwrap_or(None),
+            country_clicks:row.get(25).unwrap_or(None),
+            city_clicks:   row.get(26).unwrap_or(None),
+            referrer_clicks:row.get(27).unwrap_or(None),
+            clicks_lifetime:row.get(28).unwrap_or(None),
+            clicks_7d:     row.get(29).unwrap_or(None),
+            clicks_30d:    row.get(30).unwrap_or(None),
+            clicks_12m:    row.get(31).unwrap_or(None),
         }))
     } else {
         Ok(None)
@@ -566,15 +637,17 @@ pub async fn aggregate_analytics(
         )
         UPDATE product_analytics 
         SET 
-            device_breakdown = COALESCE((SELECT device_breakdown FROM product_views pv WHERE pv.product_id = product_analytics.product_id), '{}'),
-            os_breakdown = COALESCE((SELECT os_breakdown FROM product_views pv WHERE pv.product_id = product_analytics.product_id), '{}'),
-            browser_breakdown = COALESCE((SELECT browser_breakdown FROM product_views pv WHERE pv.product_id = product_analytics.product_id), '{}'),
+            views_device_breakdown = COALESCE((SELECT device_breakdown FROM product_views pv WHERE pv.product_id = product_analytics.product_id), '{}'),
+            views_os_breakdown = COALESCE((SELECT os_breakdown FROM product_views pv WHERE pv.product_id = product_analytics.product_id), '{}'),
+            views_browser_breakdown = COALESCE((SELECT browser_breakdown FROM product_views pv WHERE pv.product_id = product_analytics.product_id), '{}'),
             views_country_breakdown = COALESCE((SELECT country_breakdown FROM product_views pv WHERE pv.product_id = product_analytics.product_id), '{}'),
             last_aggregated_at = ?2
         WHERE profile_id = ?1;
     "#;
     
-    conn.execute(sql, libsql::params![profile_id.clone(), now]).await.map_err(|e| e.to_string())?;
+    if let Err(e) = conn.execute(sql, libsql::params![profile_id.clone(), now]).await {
+        log::error!("product_analytics sql failed: {}", e);
+    }
 
     // We use the same json_group_object approach to natively aggregate click breakdowns for links
     let link_sql = r#"
@@ -614,7 +687,136 @@ pub async fn aggregate_analytics(
         WHERE profile_id = ?1;
     "#;
     
-    conn.execute(link_sql, libsql::params![profile_id.clone(), now]).await.map_err(|e| e.to_string())?;
+    if let Err(e) = conn.execute(link_sql, libsql::params![profile_id.clone(), now]).await {
+        log::error!("link_analytics sql failed: {}", e);
+    }
+
+    // Aggregate clicks for link_analytics_by_category
+    let link_cat_clicks_sql = r#"
+        WITH cat_clicks AS (
+            SELECT 
+                l.category_id,
+                json_group_object(c.device, c_count) as device_clicks,
+                json_group_object(c.os, c_count) as os_clicks,
+                json_group_object(c.browser, c_count) as browser_clicks,
+                json_group_object(c.country, c_count) as country_clicks,
+                json_group_object(c.city, c_count) as city_clicks,
+                json_group_object(c.referrer, c_count) as referrer_clicks
+            FROM (
+                SELECT 
+                    link_id, 
+                    COALESCE(device, 'Unknown') as device, 
+                    COALESCE(os, 'Unknown') as os, 
+                    COALESCE(browser, 'Unknown') as browser, 
+                    COALESCE(country, 'Unknown') as country, 
+                    COALESCE(city, 'Unknown') as city, 
+                    COALESCE(referrer, 'Unknown') as referrer, 
+                    count(*) as c_count 
+                FROM clicks_analytics 
+                WHERE profile_id = ?1
+                GROUP BY link_id, device, os, browser, country, city, referrer
+            ) c
+            JOIN links l ON c.link_id = l.id
+            GROUP BY l.category_id
+        )
+        UPDATE link_analytics_by_category 
+        SET 
+            device_clicks = COALESCE((SELECT device_clicks FROM cat_clicks cc WHERE cc.category_id = link_analytics_by_category.category_id), '{}'),
+            os_clicks = COALESCE((SELECT os_clicks FROM cat_clicks cc WHERE cc.category_id = link_analytics_by_category.category_id), '{}'),
+            browser_clicks = COALESCE((SELECT browser_clicks FROM cat_clicks cc WHERE cc.category_id = link_analytics_by_category.category_id), '{}'),
+            country_clicks = COALESCE((SELECT country_clicks FROM cat_clicks cc WHERE cc.category_id = link_analytics_by_category.category_id), '{}'),
+            city_clicks = COALESCE((SELECT city_clicks FROM cat_clicks cc WHERE cc.category_id = link_analytics_by_category.category_id), '{}'),
+            referrer_clicks = COALESCE((SELECT referrer_clicks FROM cat_clicks cc WHERE cc.category_id = link_analytics_by_category.category_id), '{}'),
+            last_aggregated_at = ?2
+        WHERE profile_id = ?1;
+    "#;
+    if let Err(e) = conn.execute(link_cat_clicks_sql, libsql::params![profile_id.clone(), now]).await {
+        log::error!("link_cat_clicks_sql failed: {}", e);
+    }
+
+    // Aggregate views for link_analytics_by_category
+    let link_cat_views_sql = r#"
+        WITH cat_views AS (
+            SELECT 
+                lp.category_id,
+                json_group_object(v.device, c_count) as device_breakdown,
+                json_group_object(v.os, c_count) as os_breakdown,
+                json_group_object(v.browser, c_count) as browser_breakdown,
+                json_group_object(v.country, c_count) as country_breakdown,
+                json_group_object(v.city, c_count) as city_breakdown,
+                json_group_object(v.referrer, c_count) as referrer_breakdown
+            FROM (
+                SELECT 
+                    link_page_id, 
+                    COALESCE(device, 'Unknown') as device, 
+                    COALESCE(os, 'Unknown') as os, 
+                    COALESCE(browser, 'Unknown') as browser, 
+                    COALESCE(country, 'Unknown') as country, 
+                    COALESCE(city, 'Unknown') as city, 
+                    COALESCE(referrer, 'Unknown') as referrer, 
+                    count(*) as c_count 
+                FROM views_analytics 
+                WHERE profile_id = ?1 AND link_page_id IS NOT NULL
+                GROUP BY link_page_id, device, os, browser, country, city, referrer
+            ) v
+            JOIN link_pages lp ON v.link_page_id = lp.id
+            GROUP BY lp.category_id
+        )
+        UPDATE link_analytics_by_category 
+        SET 
+            views_device_breakdown = COALESCE((SELECT device_breakdown FROM cat_views cv WHERE cv.category_id = link_analytics_by_category.category_id), '{}'),
+            views_os_breakdown = COALESCE((SELECT os_breakdown FROM cat_views cv WHERE cv.category_id = link_analytics_by_category.category_id), '{}'),
+            views_browser_breakdown = COALESCE((SELECT browser_breakdown FROM cat_views cv WHERE cv.category_id = link_analytics_by_category.category_id), '{}'),
+            views_country_breakdown = COALESCE((SELECT country_breakdown FROM cat_views cv WHERE cv.category_id = link_analytics_by_category.category_id), '{}'),
+            views_city_breakdown = COALESCE((SELECT city_breakdown FROM cat_views cv WHERE cv.category_id = link_analytics_by_category.category_id), '{}'),
+            views_referrer_breakdown = COALESCE((SELECT referrer_breakdown FROM cat_views cv WHERE cv.category_id = link_analytics_by_category.category_id), '{}')
+        WHERE profile_id = ?1;
+    "#;
+    if let Err(e) = conn.execute(link_cat_views_sql, libsql::params![profile_id.clone()]).await {
+        log::error!("link_cat_views_sql failed: {}", e);
+    }
+
+    // Aggregate visits for link_analytics_by_category
+    let link_cat_visits_sql = r#"
+        WITH cat_visits AS (
+            SELECT 
+                lp.category_id,
+                json_group_object(v.device, c_count) as device_breakdown,
+                json_group_object(v.os, c_count) as os_breakdown,
+                json_group_object(v.browser, c_count) as browser_breakdown,
+                json_group_object(v.country, c_count) as country_breakdown,
+                json_group_object(v.city, c_count) as city_breakdown,
+                json_group_object(v.referrer, c_count) as referrer_breakdown
+            FROM (
+                SELECT 
+                    entity_id, 
+                    COALESCE(device, 'Unknown') as device, 
+                    COALESCE(os, 'Unknown') as os, 
+                    COALESCE(browser, 'Unknown') as browser, 
+                    COALESCE(country, 'Unknown') as country, 
+                    COALESCE(city, 'Unknown') as city, 
+                    COALESCE(referrer, 'Unknown') as referrer, 
+                    count(*) as c_count 
+                FROM visits_analytics 
+                WHERE profile_id = ?1 AND entity_type = 'link_page'
+                GROUP BY entity_id, device, os, browser, country, city, referrer
+            ) v
+            JOIN link_pages lp ON v.entity_id = lp.id
+            GROUP BY lp.category_id
+        )
+        UPDATE link_analytics_by_category 
+        SET 
+            visits_device_breakdown = COALESCE((SELECT device_breakdown FROM cat_visits cv WHERE cv.category_id = link_analytics_by_category.category_id), '{}'),
+            visits_os_breakdown = COALESCE((SELECT os_breakdown FROM cat_visits cv WHERE cv.category_id = link_analytics_by_category.category_id), '{}'),
+            visits_browser_breakdown = COALESCE((SELECT browser_breakdown FROM cat_visits cv WHERE cv.category_id = link_analytics_by_category.category_id), '{}'),
+            visits_country_breakdown = COALESCE((SELECT country_breakdown FROM cat_visits cv WHERE cv.category_id = link_analytics_by_category.category_id), '{}'),
+            visits_city_breakdown = COALESCE((SELECT city_breakdown FROM cat_visits cv WHERE cv.category_id = link_analytics_by_category.category_id), '{}'),
+            visits_referrer_breakdown = COALESCE((SELECT referrer_breakdown FROM cat_visits cv WHERE cv.category_id = link_analytics_by_category.category_id), '{}')
+        WHERE profile_id = ?1;
+    "#;
+    if let Err(e) = conn.execute(link_cat_visits_sql, libsql::params![profile_id.clone()]).await {
+        log::error!("link_cat_visits_sql failed: {}", e);
+    }
 
     // 3. We use the same json_group_object approach to natively aggregate view breakdowns for CMS hubs
     let cms_sql = r#"
@@ -654,7 +856,9 @@ pub async fn aggregate_analytics(
         WHERE profile_id = ?1;
     "#;
     
-    conn.execute(cms_sql, libsql::params![profile_id.clone(), now]).await.map_err(|e| e.to_string())?;
+    if let Err(e) = conn.execute(cms_sql, libsql::params![profile_id.clone(), now]).await {
+        log::error!("cms_sql failed: {}", e);
+    }
 
     // 4. Aggregate visit breakdowns for CMS hubs
     let cms_visits_sql = r#"
@@ -693,7 +897,9 @@ pub async fn aggregate_analytics(
         WHERE profile_id = ?1;
     "#;
     
-    conn.execute(cms_visits_sql, libsql::params![profile_id.clone()]).await.map_err(|e| e.to_string())?;
+    if let Err(e) = conn.execute(cms_visits_sql, libsql::params![profile_id.clone()]).await {
+        log::error!("cms_visits_sql failed: {}", e);
+    }
 
     // 5. Aggregate sales breakdowns for CMS hubs
     let cms_sales_sql = r#"
@@ -749,7 +955,50 @@ pub async fn aggregate_analytics(
         WHERE profile_id = ?1;
     "#;
     
-    conn.execute(cms_sales_sql, libsql::params![profile_id.clone()]).await.map_err(|e| e.to_string())?;
+    if let Err(e) = conn.execute(cms_sales_sql, libsql::params![profile_id.clone()]).await {
+        log::error!("cms_sales_sql failed: {}", e);
+    }
+
+    // 6. Aggregate global clicks breakdowns for the entire profile (used in global analytics view)
+    let profile_clicks_sql = r#"
+        WITH global_clicks AS (
+            SELECT 
+                profile_id,
+                json_group_object(device, c_count) as device_clicks,
+                json_group_object(os, c_count) as os_clicks,
+                json_group_object(browser, c_count) as browser_clicks,
+                json_group_object(country, c_count) as country_clicks,
+                json_group_object(city, c_count) as city_clicks,
+                json_group_object(referrer, c_count) as referrer_clicks
+            FROM (
+                SELECT 
+                    profile_id, 
+                    COALESCE(device, 'Unknown') as device, 
+                    COALESCE(os, 'Unknown') as os, 
+                    COALESCE(browser, 'Unknown') as browser, 
+                    COALESCE(country, 'Unknown') as country, 
+                    COALESCE(city, 'Unknown') as city, 
+                    COALESCE(referrer, 'Unknown') as referrer, 
+                    count(*) as c_count 
+                FROM clicks_analytics 
+                WHERE profile_id = ?1
+                GROUP BY profile_id, device, os, browser, country, city, referrer
+            )
+            GROUP BY profile_id
+        )
+        UPDATE profile_analytics 
+        SET 
+            device_clicks = COALESCE((SELECT device_clicks FROM global_clicks gc WHERE gc.profile_id = profile_analytics.profile_id), '{}'),
+            os_clicks = COALESCE((SELECT os_clicks FROM global_clicks gc WHERE gc.profile_id = profile_analytics.profile_id), '{}'),
+            browser_clicks = COALESCE((SELECT browser_clicks FROM global_clicks gc WHERE gc.profile_id = profile_analytics.profile_id), '{}'),
+            country_clicks = COALESCE((SELECT country_clicks FROM global_clicks gc WHERE gc.profile_id = profile_analytics.profile_id), '{}'),
+            city_clicks = COALESCE((SELECT city_clicks FROM global_clicks gc WHERE gc.profile_id = profile_analytics.profile_id), '{}'),
+            referrer_clicks = COALESCE((SELECT referrer_clicks FROM global_clicks gc WHERE gc.profile_id = profile_analytics.profile_id), '{}')
+        WHERE profile_id = ?1;
+    "#;
+    if let Err(e) = conn.execute(profile_clicks_sql, libsql::params![profile_id.clone()]).await {
+        log::error!("profile_clicks_sql failed: {}", e);
+    }
 
     // Update profile_analytics throttle cursor so we don't spam this on every route visit
     // Ensure a row exists first

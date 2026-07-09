@@ -6,7 +6,7 @@ import {
   $,
 } from "@builder.io/qwik";
 import { 
-  LuX, LuTrash2, LuPlus, LuChevronDown, LuChevronUp,
+  LuTrash2, LuPlus, LuChevronDown, LuChevronUp,
   LuDownload, LuGraduationCap, LuCalendar, LuList,
   LuUsers, LuWrench, LuHeartHandshake, LuVideo, LuPackage
 } from "@qwikest/icons/lucide";

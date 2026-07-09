@@ -28,7 +28,7 @@ export const SingleProductAnalytics = component$<SingleProductAnalyticsProps>(({
   });
 
   return (
-    <div style="position: fixed; inset: 0; z-index: 50; display: flex; justify-content: flex-end;">
+    <div style="position: fixed; inset: 0; z-index: 400; display: flex; justify-content: flex-end;">
       <style>{`
         .analytics-slideout-panel {
           position: relative;

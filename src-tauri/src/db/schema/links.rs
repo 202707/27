@@ -1,5 +1,7 @@
 // src-tauri/src/db/schema/links.rs
 
+use super::Migration;
+
 pub const SCHEMA_SQL: &[&str] = &[
     // ── links ─────────────────────────────────────────────────────────────────
     r#"CREATE TABLE IF NOT EXISTS links (
@@ -47,11 +49,11 @@ pub const SCHEMA_SQL: &[&str] = &[
     country_clicks TEXT DEFAULT '{}',
     city_clicks TEXT DEFAULT '{}',
     referrer_clicks TEXT DEFAULT '{}',
-    analytics_lifetime TEXT DEFAULT '{}',
-    analytics_24h TEXT DEFAULT '[]',
-    analytics_7d TEXT DEFAULT '[]',
-    analytics_30d TEXT DEFAULT '[]',
-    analytics_12m TEXT DEFAULT '[]',
+    clicks_lifetime TEXT DEFAULT '{}',
+    clicks_24h TEXT DEFAULT '[]',
+    clicks_7d TEXT DEFAULT '[]',
+    clicks_30d TEXT DEFAULT '[]',
+    clicks_12m TEXT DEFAULT '[]',
     utm_source_clicks TEXT DEFAULT '{}',
     utm_medium_clicks TEXT DEFAULT '{}',
     utm_campaign_clicks TEXT DEFAULT '{}',
@@ -72,6 +74,8 @@ pub const SCHEMA_SQL: &[&str] = &[
     bot_clicks INTEGER NOT NULL DEFAULT 0,
     bot_views INTEGER NOT NULL DEFAULT 0,
     total_views INTEGER NOT NULL DEFAULT 0,
+    bot_visits INTEGER NOT NULL DEFAULT 0,
+    total_visits INTEGER NOT NULL DEFAULT 0,
     views_device_breakdown TEXT NOT NULL DEFAULT '{}',
     views_os_breakdown TEXT NOT NULL DEFAULT '{}',
     views_browser_breakdown TEXT NOT NULL DEFAULT '{}',
@@ -82,16 +86,26 @@ pub const SCHEMA_SQL: &[&str] = &[
     views_30d TEXT NOT NULL DEFAULT '[]',
     views_12m TEXT NOT NULL DEFAULT '[]',
     views_lifetime TEXT NOT NULL DEFAULT '{}',
+    visits_device_breakdown TEXT NOT NULL DEFAULT '{}',
+    visits_os_breakdown TEXT NOT NULL DEFAULT '{}',
+    visits_browser_breakdown TEXT NOT NULL DEFAULT '{}',
+    visits_country_breakdown TEXT NOT NULL DEFAULT '{}',
+    visits_city_breakdown TEXT NOT NULL DEFAULT '{}',
+    visits_referrer_breakdown TEXT NOT NULL DEFAULT '{}',
+    visits_7d TEXT NOT NULL DEFAULT '[]',
+    visits_30d TEXT NOT NULL DEFAULT '[]',
+    visits_12m TEXT NOT NULL DEFAULT '[]',
+    visits_lifetime TEXT NOT NULL DEFAULT '{}',
     device_clicks TEXT NOT NULL DEFAULT '{}',
     os_clicks TEXT NOT NULL DEFAULT '{}',
     browser_clicks TEXT NOT NULL DEFAULT '{}',
     country_clicks TEXT NOT NULL DEFAULT '{}',
     city_clicks TEXT NOT NULL DEFAULT '{}',
     referrer_clicks TEXT NOT NULL DEFAULT '{}',
-    analytics_lifetime TEXT NOT NULL DEFAULT '{}',
-    analytics_7d TEXT NOT NULL DEFAULT '[]',
-    analytics_30d TEXT NOT NULL DEFAULT '[]',
-    analytics_12m TEXT NOT NULL DEFAULT '[]',
+    clicks_lifetime TEXT NOT NULL DEFAULT '{}',
+    clicks_7d TEXT NOT NULL DEFAULT '[]',
+    clicks_30d TEXT NOT NULL DEFAULT '[]',
+    clicks_12m TEXT NOT NULL DEFAULT '[]',
     last_aggregated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
     updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
@@ -154,4 +168,8 @@ pub const SCHEMA_SQL: &[&str] = &[
     r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_link_pages_profile_cat ON link_pages (profile_id, category_slug)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_link_pages_profile_id ON link_pages (profile_id)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_link_pages_category_id ON link_pages (category_id)"#,
+];
+
+pub const MIGRATIONS_SQL: &[Migration] = &[
+
 ];

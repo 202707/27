@@ -1,16 +1,16 @@
 import {
   component$,
   useSignal,
-  useVisibleTask$,
+
   $,
   useComputed$,
   useOnDocument,
 } from "@builder.io/qwik";
-import { LuVideo, LuArrowLeft } from "@qwikest/icons/lucide";
+import { LuVideo } from "@qwikest/icons/lucide";
 
 import { ProductTable } from "~/components/ProductTable";
 import { ProductForm, defaultProductFormState } from "~/components/ProductForm";
-import { getProfile, createProduct, updateProduct, getCmsCategoryAnalytics } from "~/lib/ipc";
+import { createProduct, updateProduct } from "~/lib/ipc";
 import "~/routes/dashboard/c/[category]/category.css";
 import { useContext } from "@builder.io/qwik";
 import { StoreContext } from "../layout";

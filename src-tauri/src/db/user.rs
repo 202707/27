@@ -428,7 +428,7 @@ impl UserDb {
         // Profile-level analytics
         let mut rows = conn.query(
             "SELECT total_views, total_clicks, total_sales, total_earnings,
-                    views_7d, views_30d, analytics_7d, analytics_30d
+                    views_7d, views_30d, clicks_7d, clicks_30d
              FROM profile_analytics WHERE profile_id = ?1",
             libsql::params![profile_id],
         ).await?;

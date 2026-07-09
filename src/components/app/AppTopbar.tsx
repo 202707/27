@@ -13,7 +13,7 @@
 
 import { component$, Slot, $, useSignal, useVisibleTask$ } from "@builder.io/qwik";
 import { useLocation, useNavigate } from "@builder.io/qwik-city";
-import { LuLayoutGrid, LuList, LuEye, LuRefreshCw } from "@qwikest/icons/lucide";
+import { LuLayoutGrid, LuList, LuEye, LuRefreshCw, LuBarChart2 } from "@qwikest/icons/lucide";
 import { useAppContext } from "~/lib/app-context";
 import { useCategoryCtx } from "~/lib/category-context";
 import { StoreTabs } from "~/components/StoreTabs";
@@ -21,6 +21,18 @@ import { StoreTabs } from "~/components/StoreTabs";
 interface AppTopbarProps {
   title?: string;
   breadcrumb?: string[];
+}
+
+function categoryLabel(slug: string): string {
+  const map: Record<string, string> = {
+    links: "Links", about: "About", landing: "Landing", all: "All Pages",
+    books: "Books", courses: "Courses", events: "Events", gallery: "Gallery",
+    faqs: "FAQs", feed: "Feed", gears: "Gears", groups: "Groups",
+    movies: "Movies", music: "Music", news: "News", newsletter: "Newsletter",
+    portfolio: "Portfolio", shop: "Shop", startups: "Startups",
+    tools: "Tools", wears: "Wears", store: "Store", downloads: "Downloads",
+  };
+  return map[slug] ?? (slug.charAt(0).toUpperCase() + slug.slice(1));
 }
 
 export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) => {
@@ -36,6 +48,7 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
   const lastUpdated = useSignal<string | null>(null);
   const isRefreshing = useSignal(false);
 
+  // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async ({ track }) => {
     const currentPath = track(() => loc.url.pathname);
     if (!currentPath.includes("/analytics")) return;
@@ -79,7 +92,7 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
     ctx.license.value !== null &&
     (ctx.license.value.status === "cancelled" || ctx.license.value.status === "grace");
 
-  const profileName = activeProfile?.title ?? ctx.org.value?.name ?? "";
+
 
   // TopBar height = 3rem. Position fixed so it never scrolls away.
   // Left = 0 (width 100%) — app-main already has margin-left so no need to offset here.
@@ -118,9 +131,26 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
 
       <div style={topbarStyle}>
 
-        {/* Left — page title */}
-        <div style="display:flex;align-items:center;min-width:0;">
-          {breadcrumb && breadcrumb.length > 1 ? (
+        {/* Left — page title or tabs */}
+        <div style="display:flex;align-items:center;min-width:0;gap:0.75rem;">
+          {isCatPage && !isAnalytics && categorySlug !== "all" && categorySlug !== "about" ? (
+            <div style="display:flex;gap:0.25rem;background:var(--surface-3);padding:2px;border-radius:0.5rem;height:32px;align-items:center;box-sizing:border-box;">
+              <button
+                type="button"
+                onClick$={() => catCtx.activeTab.value = "Links"}
+                style={`padding:0 0.75rem;border-radius:0.375rem;font-size:0.8125rem;font-weight:500;display:flex;align-items:center;height:100%;box-sizing:border-box;transition:background 0.15s;border:none;cursor:pointer;${catCtx.activeTab.value === "Links" ? 'background:var(--surface-2);color:var(--text-primary);box-shadow:0 1px 3px rgba(0,0,0,0.1);' : 'background:transparent;color:var(--text-secondary);'}`}
+              >
+                {categoryLabel(categorySlug)}
+              </button>
+              <button
+                type="button"
+                onClick$={() => catCtx.activeTab.value = "Analytics"}
+                style={`padding:0 0.75rem;border-radius:0.375rem;font-size:0.8125rem;font-weight:500;display:flex;align-items:center;height:100%;box-sizing:border-box;transition:background 0.15s;border:none;cursor:pointer;${catCtx.activeTab.value === "Analytics" ? 'background:var(--surface-2);color:var(--text-primary);box-shadow:0 1px 3px rgba(0,0,0,0.1);' : 'background:transparent;color:var(--text-secondary);'}`}
+              >
+                Analytics
+              </button>
+            </div>
+          ) : breadcrumb && breadcrumb.length > 1 ? (
             <h1 style="font-size:1rem;font-weight:600;color:var(--text-primary);margin:0;display:flex;align-items:center;gap:0;">
               {breadcrumb.slice(0, -1).map((c, i) => (
                 <span key={i}>
@@ -135,7 +165,7 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
           )}
         </div>
 
-        {/* Center — RouteName or StoreTabs */}
+        {/* Center — StoreTabs */}
         <div style="display:flex;justify-content:center;">
           {loc.url.pathname.startsWith("/dashboard/store/") && loc.url.pathname !== "/dashboard/store/" && loc.url.pathname !== "/dashboard/store" ? (
             <StoreTabs />
@@ -184,8 +214,17 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
             </div>
           )}
 
-          {isCatPage ? (
+          {isCatPage && !isAnalytics ? (
             <>
+              <button
+                type="button"
+                onClick$={() => nav("/dashboard/c/analytics")}
+                style="display:flex;align-items:center;justify-content:center;width:32px;height:32px;border:none;border-radius:0.375rem;cursor:pointer;background:transparent;color:var(--text-secondary);transition:background 0.15s,color 0.15s;hover:background:var(--surface-2);"
+                title="View Analytics"
+              >
+                <LuBarChart2 style="width: 1.125rem; height: 1.125rem;" />
+              </button>
+
               {/* Hide On Profile toggle */}
               <button
                 type="button"

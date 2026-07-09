@@ -70,6 +70,7 @@ export default component$(() => {
 
   useContextProvider(StoreContext, state);
 
+  // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async () => {
     await fetchData();
   });

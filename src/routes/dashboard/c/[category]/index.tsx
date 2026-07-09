@@ -26,10 +26,12 @@ import { LinkModal } from "~/components/LinkModal";
 import { CategorySidebar } from "~/components/CategorySidebar";
 import { PageTypesModal, CATEGORY_GROUPS } from "~/components/PageTypesModal";
 import { getLinks, getProfile, getPageSettings } from "~/lib/ipc";
-import { deleteLink, updateLink, reorderLinks, updatePageSettings, updateProfile, getCategoryAnalytics, getLinkPage, upsertLinkPage } from "~/lib/ipc";
+import { deleteLink, updateLink, reorderLinks, updatePageSettings, updateProfile, getCategoryAnalytics, getSingleCategoryAnalytics, getLinkPage, upsertLinkPage } from "~/lib/ipc";
+import { LinksAnalytics } from "~/components/LinksAnalytics";
+import { SingleLinksAnalytics } from "~/components/SingleLinksAnalytics";
 import { useCategoryCtx } from "~/lib/category-context";
 import type { LinkRow, SettingsRow } from "~/lib/types";
-import { LuPencil, LuTrash2, LuExternalLink } from "@qwikest/icons/lucide";
+import { LuPencil, LuTrash2, LuExternalLink, LuBarChart2 } from "@qwikest/icons/lucide";
 import styles from "./category.css?inline";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -84,6 +86,14 @@ export default component$(() => {
   const modalOpen = useSignal(false);
   const editingLink = useSignal<LinkRow | null>(null);
   const profileIdSig = useSignal<string | null>(null);
+
+  // ── Tabs & Analytics ──────────────────────────────────────────────────────
+  const activeTab = catCtx.activeTab;
+  const fullCategoryAnalytics = useSignal<import("~/lib/types").CategoryAnalyticsRow | null>(null);
+  const loadingCategoryAnalytics = useSignal(false);
+
+  const selectedAnalyticsLinkId = useSignal<string | null>(null);
+  const selectedAnalyticsLinkTitle = useSignal<string>("");
 
   // ── Load data on first paint ──────────────────────────────────────────────
   // eslint-disable-next-line qwik/no-use-visible-task
@@ -157,6 +167,23 @@ export default component$(() => {
   });
 
   const currentCategory = useComputed$(() => loc.params.category);
+
+  useTask$(async ({ track }) => {
+    const tab = track(() => activeTab.value);
+    const cat = track(() => currentCategory.value);
+    
+    if (tab === "Analytics" && cat !== "all" && cat !== "about") {
+      loadingCategoryAnalytics.value = true;
+      try {
+        const data = await getSingleCategoryAnalytics(cat);
+        fullCategoryAnalytics.value = data;
+      } catch (e) {
+        console.error("Failed to load category analytics:", e);
+      } finally {
+        loadingCategoryAnalytics.value = false;
+      }
+    }
+  });
 
   useTask$(({ track }) => {
     const slug = track(() => currentCategory.value);
@@ -330,49 +357,67 @@ export default component$(() => {
       {/* ── Main content column ── */}
       <div style="flex:1;overflow-y:auto;padding:0;min-width:0;">
 
-        {/* Stats and Toolbar */}
-        {currentCategory.value !== "all" && currentCategory.value !== "about" && (
+        {/* Tab switch moved to AppTopbar */}
+        {activeTab.value === "Analytics" && currentCategory.value !== "all" && currentCategory.value !== "about" ? (
+          <div style="width: 100%; box-sizing: border-box;">
+            {loadingCategoryAnalytics.value ? (
+              <div style="padding: 1.5rem; display: flex; flex-direction: column; gap: 1.5rem;">
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem;">
+                  <div style="height: 100px; background: var(--surface-2); border-radius: 0.75rem; animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;" />
+                  <div style="height: 100px; background: var(--surface-2); border-radius: 0.75rem; animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite; animation-delay: 150ms;" />
+                  <div style="height: 100px; background: var(--surface-2); border-radius: 0.75rem; animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite; animation-delay: 300ms;" />
+                </div>
+                <div style="height: 300px; background: var(--surface-2); border-radius: 0.75rem; animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite; animation-delay: 450ms;" />
+              </div>
+            ) : (
+              <LinksAnalytics data={fullCategoryAnalytics.value || { total_views: 0, total_clicks: 0 }} />
+            )}
+          </div>
+        ) : (
           <>
-            <div class="category-stats">
-              <div class="stat-card">
-                <h3>Total Links</h3>
-                <div class="stat-value">{Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(categoryAnalytics.value.find((a) => (a.category_slug || a.category_id) === currentCategory.value)?.total_links || 0)}</div>
-                <div class="stat-description">in this category</div>
-              </div>
-              <div class="stat-card">
-                <h3>Active Links</h3>
-                <div class="stat-value">{Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(categoryAnalytics.value.find((a) => (a.category_slug || a.category_id) === currentCategory.value)?.active_links || 0)}</div>
-                <div class="stat-description">currently visible</div>
-              </div>
-              <div class="stat-card">
-                <h3>Total Clicks</h3>
-                <div class="stat-value">{Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(categoryAnalytics.value.find((a) => (a.category_slug || a.category_id) === currentCategory.value)?.total_clicks || 0)}</div>
-                <div class="stat-description">total lifetime</div>
-              </div>
-            </div>
+            {/* Stats and Toolbar */}
+            {currentCategory.value !== "all" && currentCategory.value !== "about" && (
+              <>
+                <div class="category-stats">
+                  <div class="stat-card">
+                    <h3>Total Links</h3>
+                    <div class="stat-value">{Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(categoryAnalytics.value.find((a) => (a.category_slug || a.category_id) === currentCategory.value)?.total_links || 0)}</div>
+                    <div class="stat-description">in this category</div>
+                  </div>
+                  <div class="stat-card">
+                    <h3>Active Links</h3>
+                    <div class="stat-value">{Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(categoryAnalytics.value.find((a) => (a.category_slug || a.category_id) === currentCategory.value)?.active_links || 0)}</div>
+                    <div class="stat-description">currently visible</div>
+                  </div>
+                  <div class="stat-card">
+                    <h3>Total Clicks</h3>
+                    <div class="stat-value">{Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(categoryAnalytics.value.find((a) => (a.category_slug || a.category_id) === currentCategory.value)?.total_clicks || 0)}</div>
+                    <div class="stat-description">total lifetime</div>
+                  </div>
+                </div>
 
-            <div class="links-toolbar">
-              <button class="add-link-btn" onClick$={openAdd$}>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <path d="M12 5v14M5 12h14" />
-                </svg>
-                Add {label}
-              </button>
-              <div class="search-bar">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <circle cx="11" cy="11" r="8" /><path d="m21 21-4.35-4.35" />
-                </svg>
-                <input
-                  type="text"
-                  placeholder={`Search ${label.toLowerCase()}…`}
-                  value={searchQuery.value}
-                  onInput$={(e) => { searchQuery.value = (e.target as HTMLInputElement).value; }}
-                />
-              </div>
-              <span class="links-count">{filteredLinks.value.length} of {categoryLinks.value.length}</span>
-            </div>
-          </>
-        )}
+                <div class="links-toolbar">
+                  <button class="add-link-btn" onClick$={openAdd$}>
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <path d="M12 5v14M5 12h14" />
+                    </svg>
+                    Add {label}
+                  </button>
+                  <div class="search-bar">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <circle cx="11" cy="11" r="8" /><path d="m21 21-4.35-4.35" />
+                    </svg>
+                    <input
+                      type="text"
+                      placeholder={`Search ${label.toLowerCase()}…`}
+                      value={searchQuery.value}
+                      onInput$={(e) => { searchQuery.value = (e.target as HTMLInputElement).value; }}
+                    />
+                  </div>
+                  <span class="links-count">{filteredLinks.value.length} of {categoryLinks.value.length}</span>
+                </div>
+              </>
+            )}
 
         {/* Visibility Settings OR Links table */}
         <div class="links-section">
@@ -463,7 +508,29 @@ export default component$(() => {
               </div>
             </div>
           ) : loading.value ? (
-            <div class="empty-state"><p>Loading…</p></div>
+            <div style="padding: 1rem; display: flex; flex-direction: column; gap: 0.5rem;">
+              <div style="display: flex; align-items: center; gap: 1rem; padding: 1rem; background: var(--surface-2); border-radius: 0.5rem; animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;">
+                <div style="width: 2rem; height: 1.5rem; background: var(--border); border-radius: 0.25rem;" />
+                <div style="flex: 1; height: 1.5rem; background: var(--border); border-radius: 0.25rem;" />
+                <div style="flex: 2; height: 1.5rem; background: var(--border); border-radius: 0.25rem;" />
+                <div style="width: 4rem; height: 1.5rem; background: var(--border); border-radius: 1rem;" />
+                <div style="width: 3rem; height: 1.5rem; background: var(--border); border-radius: 0.25rem;" />
+              </div>
+              <div style="display: flex; align-items: center; gap: 1rem; padding: 1rem; background: var(--surface-2); border-radius: 0.5rem; animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite; animation-delay: 150ms;">
+                <div style="width: 2rem; height: 1.5rem; background: var(--border); border-radius: 0.25rem;" />
+                <div style="flex: 1; height: 1.5rem; background: var(--border); border-radius: 0.25rem;" />
+                <div style="flex: 2; height: 1.5rem; background: var(--border); border-radius: 0.25rem;" />
+                <div style="width: 4rem; height: 1.5rem; background: var(--border); border-radius: 1rem;" />
+                <div style="width: 3rem; height: 1.5rem; background: var(--border); border-radius: 0.25rem;" />
+              </div>
+              <div style="display: flex; align-items: center; gap: 1rem; padding: 1rem; background: var(--surface-2); border-radius: 0.5rem; animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite; animation-delay: 300ms;">
+                <div style="width: 2rem; height: 1.5rem; background: var(--border); border-radius: 0.25rem;" />
+                <div style="flex: 1; height: 1.5rem; background: var(--border); border-radius: 0.25rem;" />
+                <div style="flex: 2; height: 1.5rem; background: var(--border); border-radius: 0.25rem;" />
+                <div style="width: 4rem; height: 1.5rem; background: var(--border); border-radius: 1rem;" />
+                <div style="width: 3rem; height: 1.5rem; background: var(--border); border-radius: 0.25rem;" />
+              </div>
+            </div>
           ) : loadError.value ? (
             <div class="empty-state"><p style="color:var(--error);">{loadError.value}</p></div>
           ) : filteredLinks.value.length === 0 ? (
@@ -529,6 +596,12 @@ export default component$(() => {
                       </td>
                       <td>
                         <div class="link-actions-cell">
+                          <button type="button" class="icon-btn" onClick$={() => {
+                            selectedAnalyticsLinkId.value = link.id;
+                            selectedAnalyticsLinkTitle.value = link.title;
+                          }}>
+                            <LuBarChart2 style="width:1rem;height:1rem;" />
+                          </button>
                           <button type="button" class="icon-btn" onClick$={() => openEdit$(link)}>
                             <LuPencil style="width:1rem;height:1rem;" />
                           </button>
@@ -547,6 +620,8 @@ export default component$(() => {
             </div>
           )}
         </div>
+          </>
+        )}
       </div>
 
       {/* Modals */}
@@ -577,6 +652,14 @@ export default component$(() => {
           }
         }}
       />
+
+      {selectedAnalyticsLinkId.value && (
+        <SingleLinksAnalytics
+          linkId={selectedAnalyticsLinkId.value}
+          linkTitle={selectedAnalyticsLinkTitle.value}
+          onClose$={$(() => { selectedAnalyticsLinkId.value = null; })}
+        />
+      )}
     </>
   );
 });

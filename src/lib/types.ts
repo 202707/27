@@ -102,18 +102,31 @@ export interface CategoryAnalyticsRow {
   active_links: number;
   total_clicks: number;
   total_views: number;
+  total_visits: number;
   views_7d?: string | null;
   views_30d?: string | null;
   views_12m?: string | null;
+  views_lifetime?: string | null;
+  visits_device_breakdown?: string | null;
+  visits_os_breakdown?: string | null;
+  visits_browser_breakdown?: string | null;
+  visits_country_breakdown?: string | null;
+  visits_city_breakdown?: string | null;
+  visits_referrer_breakdown?: string | null;
+  visits_7d?: string | null;
+  visits_30d?: string | null;
+  visits_12m?: string | null;
+  visits_lifetime?: string | null;
   device_clicks?: string | null;
   os_clicks?: string | null;
   browser_clicks?: string | null;
   country_clicks?: string | null;
   city_clicks?: string | null;
   referrer_clicks?: string | null;
-  analytics_7d?: string | null;
-  analytics_30d?: string | null;
-  analytics_12m?: string | null;
+  clicks_lifetime?: string | null;
+  clicks_7d?: string | null;
+  clicks_30d?: string | null;
+  clicks_12m?: string | null;
   updated_at: string;
 }
 
@@ -127,10 +140,10 @@ export interface LinkAnalyticsRow {
   country_clicks?: string | null;
   city_clicks?: string | null;
   referrer_clicks?: string | null;
-  analytics_lifetime?: string | null;
-  analytics_7d?: string | null;
-  analytics_30d?: string | null;
-  analytics_12m?: string | null;
+  clicks_lifetime?: string | null;
+  clicks_7d?: string | null;
+  clicks_30d?: string | null;
+  clicks_12m?: string | null;
   updated_at: number;
 }
 
@@ -450,6 +463,7 @@ export interface ProfileAnalyticsRow {
   profile_id: string;
   total_views: number;
   unique_views: number;
+  total_clicks: number;
   total_sales: number;
   total_revenue: number;
   email_open: number;
@@ -459,6 +473,15 @@ export interface ProfileAnalyticsRow {
   views_7d?: string;
   views_30d?: string;
   views_12m?: string;
+  clicks_7d?: string;
+  clicks_30d?: string;
+  clicks_12m?: string;
+  device_clicks?: string;
+  os_clicks?: string;
+  browser_clicks?: string;
+  country_clicks?: string;
+  city_clicks?: string;
+  referrer_clicks?: string;
   device_breakdown?: string;
   os_breakdown?: string;
   browser_breakdown?: string;

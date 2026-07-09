@@ -643,7 +643,7 @@ async fn connect_from_keychain(state: &Arc<AppState>, profile_id: &str) -> anyho
             log::warn!("Provision error for profile {}: {}", profile_id, e);
         } else {
             if let Err(e) = db.mark_provisioned(profile_id).await {
-                log::warn!("mark_provisioned failed for profile {}: {}", profile_id, e);
+                log::warn!("Failed to mark provisioned for profile {}: {}", profile_id, e);
             }
         }
     }

@@ -20,7 +20,6 @@ export const TipTapEditor = component$<TipTapEditorProps>(({ value, placeholder 
   const editorInstance = useSignal<any>();
   const showHeadingDropdown = useSignal<boolean>(false);
   const dropdownButtonRef = useSignal<HTMLButtonElement>();
-  const dropdownPosition = useSignal({ top: 0, left: 0 });
   const canUndo = useSignal(false);
   const canRedo = useSignal(false);
   const currentHeading = useSignal<string>('Normal');

@@ -1,6 +1,6 @@
 import { component$, useStylesScoped$ } from "@builder.io/qwik";
 import { Link } from "@builder.io/qwik-city";
-import { designSystem, darkTheme } from "~/lib/design-system";
+import { designSystem } from "~/lib/design-system";
 
 const { spacing, typography, borderRadius, shadows } = designSystem;
 

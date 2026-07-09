@@ -106,6 +106,7 @@ export default component$(() => {
   const catOnSeoSave   = useSignal<QRL<(data: any) => Promise<void>> | null>(null);
   const catOnHiddenSave = useSignal<QRL<(hidden: boolean) => Promise<void>> | null>(null);
   const catSidebarCollapsed = useSignal(false);
+  const catActiveTab   = useSignal<"Links" | "Analytics">("Links");
   useContextProvider(CategoryCtx, {
     categorySlug:  catSlug,
     profileSlug:   catProfSlug,
@@ -117,6 +118,7 @@ export default component$(() => {
     onSeoSave$:    catOnSeoSave,
     onHiddenSave$: catOnHiddenSave,
     sidebarCollapsed: catSidebarCollapsed,
+    activeTab:     catActiveTab,
   } satisfies CategoryContextState);
 
   // Apply saved theme on mount + register fullscreen keyboard shortcut
@@ -331,6 +333,9 @@ export default component$(() => {
 
   const pageTitle = (() => {
     const p = loc.url.pathname;
+    if (p.includes("/dashboard/c/analytics")) {
+      return "Clicks Analytics";
+    }
     if (p.startsWith("/dashboard/c/")) {
       return loc.params?.category
         ? (loc.params.category.charAt(0).toUpperCase() + loc.params.category.slice(1))
@@ -340,7 +345,8 @@ export default component$(() => {
   })();
 
   const isCatPage = loc.url.pathname.startsWith("/dashboard/c/");
-  const catWidth = isCatPage 
+  const isAnalyticsPage = loc.url.pathname.includes("/analytics");
+  const catWidth = isCatPage && !isAnalyticsPage
     ? (catSidebarCollapsed.value ? "var(--sidebar-width)" : "15rem")
     : "0px";
 

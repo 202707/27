@@ -369,7 +369,13 @@ pub const SCHEMA_SQL: &[&str] = &[
         bot_views   = bot_views   + CASE WHEN NEW.is_bot = 1 THEN 1 ELSE 0 END
       WHERE NEW.page_id IS NOT NULL AND page_id = NEW.page_id;
 
-      
+      UPDATE link_analytics_by_category SET
+        total_views = total_views + CASE WHEN NEW.is_bot = 0 THEN 1 ELSE 0 END,
+        bot_views   = bot_views   + CASE WHEN NEW.is_bot = 1 THEN 1 ELSE 0 END,
+        updated_at  = strftime('%Y-%m-%dT%H:%M:%SZ','now')
+      WHERE NEW.link_page_id IS NOT NULL 
+        AND category_id = (SELECT category_id FROM link_pages WHERE id = NEW.link_page_id)
+        AND profile_id = NEW.profile_id;
 
       -- 2. CMS hub analytics
       UPDATE cms_analytics SET
@@ -386,6 +392,57 @@ pub const SCHEMA_SQL: &[&str] = &[
         bot_views   = bot_views   + CASE WHEN NEW.is_bot = 1 THEN 1 ELSE 0 END,
         updated_at  = strftime('%s','now')
       WHERE profile_id = NEW.profile_id;
+    END"#,
+
+    r#"CREATE TRIGGER IF NOT EXISTS trg_visits_analytics_insert
+    AFTER INSERT ON visits_analytics
+    BEGIN
+      -- 1. link_analytics_by_category
+      UPDATE link_analytics_by_category SET
+        total_visits = total_visits + CASE WHEN NEW.is_bot = 0 THEN 1 ELSE 0 END,
+        bot_visits   = bot_visits   + CASE WHEN NEW.is_bot = 1 THEN 1 ELSE 0 END,
+        updated_at   = strftime('%Y-%m-%dT%H:%M:%SZ','now')
+      WHERE NEW.entity_type = 'link_page'
+        AND category_id = (SELECT category_id FROM link_pages WHERE id = NEW.entity_id)
+        AND profile_id = NEW.profile_id;
+
+      -- 2. cms_analytics
+      UPDATE cms_analytics SET
+        total_visits = total_visits + CASE WHEN NEW.is_bot = 0 THEN 1 ELSE 0 END,
+        updated_at   = strftime('%Y-%m-%dT%H:%M:%SZ','now')
+      WHERE NEW.cms_id IS NOT NULL
+        AND cms_id = NEW.cms_id
+        AND profile_id = NEW.profile_id;
+
+      -- 3. profile_analytics
+      UPDATE profile_analytics SET
+        total_visits = total_visits + CASE WHEN NEW.is_bot = 0 THEN 1 ELSE 0 END,
+        updated_at   = strftime('%s','now')
+      WHERE profile_id = NEW.profile_id;
+    END"#,
+
+    r#"CREATE TRIGGER IF NOT EXISTS trg_visits_analytics_delete
+    AFTER DELETE ON visits_analytics
+    BEGIN
+      UPDATE link_analytics_by_category SET
+        total_visits = MAX(0, total_visits - CASE WHEN OLD.is_bot = 0 THEN 1 ELSE 0 END),
+        bot_visits   = MAX(0, bot_visits - CASE WHEN OLD.is_bot = 1 THEN 1 ELSE 0 END),
+        updated_at   = strftime('%Y-%m-%dT%H:%M:%SZ','now')
+      WHERE OLD.entity_type = 'link_page'
+        AND category_id = (SELECT category_id FROM link_pages WHERE id = OLD.entity_id)
+        AND profile_id = OLD.profile_id;
+
+      UPDATE cms_analytics SET
+        total_visits = MAX(0, total_visits - CASE WHEN OLD.is_bot = 0 THEN 1 ELSE 0 END),
+        updated_at   = strftime('%Y-%m-%dT%H:%M:%SZ','now')
+      WHERE OLD.cms_id IS NOT NULL
+        AND cms_id = OLD.cms_id
+        AND profile_id = OLD.profile_id;
+
+      UPDATE profile_analytics SET
+        total_visits = MAX(0, total_visits - CASE WHEN OLD.is_bot = 0 THEN 1 ELSE 0 END),
+        updated_at   = strftime('%s','now')
+      WHERE profile_id = OLD.profile_id;
     END"#,
 
     // ── Seeds ────────────────────────────────────────────────────────────────

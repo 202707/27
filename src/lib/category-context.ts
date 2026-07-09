@@ -38,6 +38,8 @@ export interface CategoryContextState {
   onHiddenSave$: Signal<QRL<(hidden: boolean) => Promise<void>> | null>;
   /** Sidebar collapse state */
   sidebarCollapsed: Signal<boolean>;
+  /** Tab switch state (Links vs Analytics) shared with topbar */
+  activeTab: Signal<"Links" | "Analytics">;
 }
 
 export const CategoryCtx = createContextId<CategoryContextState>("bk.category-ctx");

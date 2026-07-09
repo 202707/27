@@ -55,7 +55,10 @@ pub async fn provision_user_database(db: &UserDb) -> Result<()> {
     let core_migrations = vec![
         crate::db::schema::Migration { id: "settings_language_p220", table: "settings", sql: "ALTER TABLE settings ADD COLUMN language TEXT" },
         crate::db::schema::Migration { id: "user_components_primary_v1", table: "user_components", sql: "ALTER TABLE user_components ADD COLUMN is_primary INTEGER DEFAULT 0" },
-        crate::db::schema::Migration { id: "settings_index_v1", table: "settings", sql: "ALTER TABLE settings ADD COLUMN \"index\" INTEGER DEFAULT 1" }
+        crate::db::schema::Migration { id: "settings_index_v1", table: "settings", sql: "ALTER TABLE settings ADD COLUMN \"index\" INTEGER DEFAULT 1" },
+        crate::db::schema::Migration { id: "purchases_utm_v1", table: "purchases", sql: "ALTER TABLE purchases ADD COLUMN utm_source TEXT DEFAULT 'Unknown'" },
+        crate::db::schema::Migration { id: "purchases_utm_v2", table: "purchases", sql: "ALTER TABLE purchases ADD COLUMN utm_medium TEXT DEFAULT 'Unknown'" },
+        crate::db::schema::Migration { id: "purchases_utm_v3", table: "purchases", sql: "ALTER TABLE purchases ADD COLUMN utm_campaign TEXT DEFAULT 'Unknown'" }
     ];
     let all_migrations = [
         core_migrations.as_slice(),
@@ -76,6 +79,7 @@ pub async fn provision_user_database(db: &UserDb) -> Result<()> {
         crate::db::schema::voice_calls::MIGRATIONS_SQL,
         crate::db::schema::community_triggers::MIGRATIONS_SQL,
         crate::db::schema::product_triggers::MIGRATIONS_SQL,
+        crate::db::schema::links::MIGRATIONS_SQL,
     ].concat();
 
     conn.execute(
@@ -103,7 +107,7 @@ pub async fn provision_user_database(db: &UserDb) -> Result<()> {
     }
 
     if !pending.is_empty() {
-        let is_bootstrap = applied_ids.is_empty() || pending.len() > 20;
+        let is_bootstrap = applied_ids.is_empty();
         
         for m in pending {
             if !is_bootstrap {
@@ -501,6 +505,10 @@ const SCHEMA_SQL: &[&str] = &[
     
     bot_clicks INTEGER NOT NULL DEFAULT 0,
     total_clicks INTEGER NOT NULL DEFAULT 0,
+    clicks_7d TEXT NOT NULL DEFAULT '[]',
+    clicks_30d TEXT NOT NULL DEFAULT '[]',
+    clicks_12m TEXT NOT NULL DEFAULT '[]',
+    clicks_lifetime TEXT NOT NULL DEFAULT '{}',
     device_clicks TEXT NOT NULL DEFAULT '{}',
     os_clicks TEXT NOT NULL DEFAULT '{}',
     browser_clicks TEXT NOT NULL DEFAULT '{}',
@@ -531,12 +539,6 @@ const SCHEMA_SQL: &[&str] = &[
     revenue_30d TEXT NOT NULL DEFAULT '[]',
     revenue_12m TEXT NOT NULL DEFAULT '[]',
     revenue_lifetime TEXT NOT NULL DEFAULT '{}',
-    
-    analytics_24h TEXT NOT NULL DEFAULT '[]',
-    analytics_7d TEXT NOT NULL DEFAULT '[]',
-    analytics_30d TEXT NOT NULL DEFAULT '[]',
-    analytics_12m TEXT NOT NULL DEFAULT '[]',
-    analytics_lifetime TEXT NOT NULL DEFAULT '{}',
     
     total_products INTEGER NOT NULL DEFAULT 0,
     total_links INTEGER NOT NULL DEFAULT 0,
