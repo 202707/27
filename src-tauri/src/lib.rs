@@ -380,7 +380,9 @@ pub fn run() {
             // Phase 6 — Analytics
             commands::analytics::get_profile_analytics,
             commands::analytics::get_link_analytics,
+            commands::analytics::get_single_link_analytics,
             commands::analytics::get_category_analytics,
+            commands::analytics::get_single_category_analytics,
             commands::analytics::get_cms_analytics,
             commands::analytics::get_product_analytics,
             commands::analytics::aggregate_analytics,

@@ -50,8 +50,16 @@ pub struct LinkAnalyticsRow {
     pub link_id: String,
     pub profile_id: String,
     pub total_clicks: i64,
-    pub unique_clicks: i64,
-    pub top_referrers: String,
+    pub device_clicks: Option<String>,
+    pub os_clicks: Option<String>,
+    pub browser_clicks: Option<String>,
+    pub country_clicks: Option<String>,
+    pub city_clicks: Option<String>,
+    pub referrer_clicks: Option<String>,
+    pub analytics_lifetime: Option<String>,
+    pub analytics_7d: Option<String>,
+    pub analytics_30d: Option<String>,
+    pub analytics_12m: Option<String>,
     pub updated_at: i64,
 }
 
@@ -105,6 +113,18 @@ pub struct CategoryAnalyticsRow {
     pub active_links: i64,
     pub total_clicks: i64,
     pub total_views: i64,
+    pub views_7d: Option<String>,
+    pub views_30d: Option<String>,
+    pub views_12m: Option<String>,
+    pub device_clicks: Option<String>,
+    pub os_clicks: Option<String>,
+    pub browser_clicks: Option<String>,
+    pub country_clicks: Option<String>,
+    pub city_clicks: Option<String>,
+    pub referrer_clicks: Option<String>,
+    pub analytics_7d: Option<String>,
+    pub analytics_30d: Option<String>,
+    pub analytics_12m: Option<String>,
     pub updated_at: String,
 }
 
@@ -175,7 +195,7 @@ pub async fn get_profile_analytics(
     }
 }
 
-/// Get link analytics for all links belonging to the active profile.
+/// Get link analytics for all links belonging to the active profile (summary).
 #[tauri::command]
 pub async fn get_link_analytics(
     state: State<'_, Arc<AppState>>,
@@ -186,8 +206,7 @@ pub async fn get_link_analytics(
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn.query(
-        "SELECT link_id, profile_id, total_clicks, unique_clicks,
-                COALESCE(top_referrers,'{}'), updated_at
+        "SELECT link_id, profile_id, total_clicks, updated_at
          FROM link_analytics WHERE profile_id = ?1
          ORDER BY total_clicks DESC",
         libsql::params![profile_id],
@@ -199,12 +218,62 @@ pub async fn get_link_analytics(
             link_id:       row.get(0).map_err(|e| e.to_string())?,
             profile_id:    row.get(1).map_err(|e| e.to_string())?,
             total_clicks:  row.get::<i64>(2).unwrap_or(0),
-            unique_clicks: row.get::<i64>(3).unwrap_or(0),
-            top_referrers: row.get::<String>(4).unwrap_or_else(|_| "{}".into()),
-            updated_at:    row.get::<i64>(5).unwrap_or(0),
+            device_clicks: None,
+            os_clicks: None,
+            browser_clicks: None,
+            country_clicks: None,
+            city_clicks: None,
+            referrer_clicks: None,
+            analytics_lifetime: None,
+            analytics_7d: None,
+            analytics_30d: None,
+            analytics_12m: None,
+            updated_at:    row.get::<i64>(3).unwrap_or(0),
         });
     }
     Ok(items)
+}
+
+/// Get detailed link analytics for a specific link.
+#[tauri::command]
+pub async fn get_single_link_analytics(
+    link_id: String,
+    state: State<'_, Arc<AppState>>,
+) -> Result<Option<LinkAnalyticsRow>, String> {
+    state.require_license().await?;
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let mut rows = conn.query(
+        "SELECT link_id, profile_id, total_clicks,
+                device_clicks, os_clicks, browser_clicks, country_clicks, city_clicks, referrer_clicks,
+                analytics_lifetime, analytics_7d, analytics_30d, analytics_12m, updated_at
+         FROM link_analytics
+         WHERE link_id = ?1 AND profile_id = ?2",
+        libsql::params![link_id, profile_id],
+    ).await.map_err(|e| e.to_string())?;
+
+    if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
+        Ok(Some(LinkAnalyticsRow {
+            link_id:       row.get(0).map_err(|e| e.to_string())?,
+            profile_id:    row.get(1).map_err(|e| e.to_string())?,
+            total_clicks:  row.get::<i64>(2).unwrap_or(0),
+            device_clicks: row.get(3).unwrap_or(None),
+            os_clicks: row.get(4).unwrap_or(None),
+            browser_clicks: row.get(5).unwrap_or(None),
+            country_clicks: row.get(6).unwrap_or(None),
+            city_clicks: row.get(7).unwrap_or(None),
+            referrer_clicks: row.get(8).unwrap_or(None),
+            analytics_lifetime: row.get(9).unwrap_or(None),
+            analytics_7d: row.get(10).unwrap_or(None),
+            analytics_30d: row.get(11).unwrap_or(None),
+            analytics_12m: row.get(12).unwrap_or(None),
+            updated_at:    row.get::<i64>(13).unwrap_or(0),
+        }))
+    } else {
+        Ok(None)
+    }
 }
 
 /// Get category analytics for all categories belonging to the active profile.
@@ -236,11 +305,75 @@ pub async fn get_category_analytics(
             active_links:  row.get::<i64>(3).unwrap_or(0),
             total_clicks:  row.get::<i64>(4).unwrap_or(0),
             total_views:   row.get::<i64>(5).unwrap_or(0),
+            views_7d:      None,
+            views_30d:     None,
+            views_12m:     None,
+            device_clicks: None,
+            os_clicks:     None,
+            browser_clicks:None,
+            country_clicks:None,
+            city_clicks:   None,
+            referrer_clicks:None,
+            analytics_7d:  None,
+            analytics_30d: None,
+            analytics_12m: None,
             updated_at:    row.get::<String>(6).unwrap_or_else(|_| "".into()),
             category_slug: row.get(7).ok(),
         });
     }
     Ok(items)
+}
+
+/// Get detailed category analytics for a specific category slug.
+#[tauri::command]
+pub async fn get_single_category_analytics(
+    slug: String,
+    state: State<'_, Arc<AppState>>,
+) -> Result<Option<CategoryAnalyticsRow>, String> {
+    state.require_license().await?;
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let mut rows = conn.query(
+        "SELECT a.category_id, a.profile_id, a.total_links, a.active_links,
+                a.total_clicks, a.total_views, a.updated_at, c.slug,
+                a.views_7d, a.views_30d, a.views_12m,
+                a.device_clicks, a.os_clicks, a.browser_clicks,
+                a.country_clicks, a.city_clicks, a.referrer_clicks,
+                a.analytics_7d, a.analytics_30d, a.analytics_12m
+         FROM link_analytics_by_category a
+         LEFT JOIN categories c ON c.id = a.category_id
+         WHERE a.profile_id = ?1 AND c.slug = ?2",
+        libsql::params![profile_id, slug],
+    ).await.map_err(|e| e.to_string())?;
+
+    if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
+        Ok(Some(CategoryAnalyticsRow {
+            category_id:   row.get(0).map_err(|e| e.to_string())?,
+            profile_id:    row.get(1).map_err(|e| e.to_string())?,
+            total_links:   row.get::<i64>(2).unwrap_or(0),
+            active_links:  row.get::<i64>(3).unwrap_or(0),
+            total_clicks:  row.get::<i64>(4).unwrap_or(0),
+            total_views:   row.get::<i64>(5).unwrap_or(0),
+            updated_at:    row.get::<String>(6).unwrap_or_else(|_| "".into()),
+            category_slug: row.get(7).ok(),
+            views_7d:      row.get(8).unwrap_or(None),
+            views_30d:     row.get(9).unwrap_or(None),
+            views_12m:     row.get(10).unwrap_or(None),
+            device_clicks: row.get(11).unwrap_or(None),
+            os_clicks:     row.get(12).unwrap_or(None),
+            browser_clicks:row.get(13).unwrap_or(None),
+            country_clicks:row.get(14).unwrap_or(None),
+            city_clicks:   row.get(15).unwrap_or(None),
+            referrer_clicks:row.get(16).unwrap_or(None),
+            analytics_7d:  row.get(17).unwrap_or(None),
+            analytics_30d: row.get(18).unwrap_or(None),
+            analytics_12m: row.get(19).unwrap_or(None),
+        }))
+    } else {
+        Ok(None)
+    }
 }
 
 /// Get cms analytics for a specific item/category (slug).

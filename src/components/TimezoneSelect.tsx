@@ -148,6 +148,7 @@ export const TimezoneSelect = component$<TimezoneSelectProps>(({
         font-size: ${typography.sizes.sm};
         transition: border-color 150ms ease, box-shadow 150ms ease;
         box-sizing: border-box;
+        height: 2.75rem;
       `}
     >
       {TIMEZONE_OPTIONS.map((group) => (

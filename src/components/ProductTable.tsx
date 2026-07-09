@@ -14,6 +14,8 @@ export type ProductItem = {
   button_text?: string | null;
   published?: boolean;
   total_sales?: number;
+  lessons?: string;
+  total_lessons?: number;
 };
 
 type ProductTableProps = {

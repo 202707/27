@@ -1,6 +1,9 @@
 import { component$, useSignal, useStylesScoped$ } from "@builder.io/qwik";
 import { Link, useLocation } from "@builder.io/qwik-city";
-import { LuDownload, LuBarChart3, LuDollarSign, LuChevronDown } from "@qwikest/icons/lucide";
+import { 
+  LuDownload, LuBarChart3, LuDollarSign, LuChevronDown,
+  LuGraduationCap, LuCalendar, LuList, LuUsers, LuWrench, LuHeartHandshake, LuVideo, LuPackage
+} from "@qwikest/icons/lucide";
 
 const TAB_STYLES = `
   .tabs-container {
@@ -90,16 +93,47 @@ export const StoreTabs = component$(() => {
   const path = loc.url.pathname;
   const isDropdownOpen = useSignal(false);
 
+  const productType = path.split("/")[3] || "digital-download";
+
+  const getProductLabel = () => {
+    switch (productType) {
+      case "digital-download": return "Downloads";
+      case "courses": return "Courses";
+      case "event": return "Events";
+      case "listing": return "Listings";
+      case "meeting": return "Meetings";
+      case "service": return "Services";
+      case "sponsorship": return "Sponsorships";
+      case "webinar": return "Webinars";
+      default: return "Products";
+    }
+  };
+
+  const getProductIcon = () => {
+    switch (productType) {
+      case "digital-download": return LuDownload;
+      case "courses": return LuGraduationCap;
+      case "event": return LuCalendar;
+      case "listing": return LuList;
+      case "meeting": return LuUsers;
+      case "service": return LuWrench;
+      case "sponsorship": return LuHeartHandshake;
+      case "webinar": return LuVideo;
+      default: return LuPackage;
+    }
+  };
+
   const tabs = [
-    { label: "Downloads", href: "/dashboard/store/digital-download/", icon: LuDownload },
-    { label: "Analytics", href: "/dashboard/store/digital-download/analytics/", icon: LuBarChart3 },
-    { label: "Sales", href: "/dashboard/store/digital-download/sales/", icon: LuDollarSign },
+    { label: getProductLabel(), href: `/dashboard/store/${productType}/`, icon: getProductIcon() },
+    { label: "Analytics", href: `/dashboard/store/${productType}/analytics/`, icon: LuBarChart3 },
+    { label: "Sales", href: `/dashboard/store/${productType}/sales/`, icon: LuDollarSign },
   ];
 
   const getIsActive = (href: string) => {
-    // If it's the base downloads tab, it should only be active on exactly that path, not sub-paths
-    if (href === "/dashboard/store/digital-download/") {
-      return path === href || path === "/dashboard/store/digital-download";
+    const basePath = `/dashboard/store/${productType}/`;
+    // If it's the base product tab, it should only be active on exactly that path, not sub-paths
+    if (href === basePath) {
+      return path === href || path === `/dashboard/store/${productType}`;
     }
     return path === href || (path.startsWith(href) && href !== '/dashboard/store/');
   };

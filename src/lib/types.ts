@@ -102,7 +102,36 @@ export interface CategoryAnalyticsRow {
   active_links: number;
   total_clicks: number;
   total_views: number;
+  views_7d?: string | null;
+  views_30d?: string | null;
+  views_12m?: string | null;
+  device_clicks?: string | null;
+  os_clicks?: string | null;
+  browser_clicks?: string | null;
+  country_clicks?: string | null;
+  city_clicks?: string | null;
+  referrer_clicks?: string | null;
+  analytics_7d?: string | null;
+  analytics_30d?: string | null;
+  analytics_12m?: string | null;
   updated_at: string;
+}
+
+export interface LinkAnalyticsRow {
+  link_id: string;
+  profile_id: string;
+  total_clicks: number;
+  device_clicks?: string | null;
+  os_clicks?: string | null;
+  browser_clicks?: string | null;
+  country_clicks?: string | null;
+  city_clicks?: string | null;
+  referrer_clicks?: string | null;
+  analytics_lifetime?: string | null;
+  analytics_7d?: string | null;
+  analytics_30d?: string | null;
+  analytics_12m?: string | null;
+  updated_at: number;
 }
 
 // ── Auth callback event ────────────────────────────────────────────────────────
@@ -344,6 +373,8 @@ export interface CreateProductData {
   tags: string | null;
   category_id: string | null;
   order_index: number | null;
+  lessons?: string | null;
+  total_lessons?: number | null;
 }
 
 export interface UpdateProductData {
@@ -361,6 +392,8 @@ export interface UpdateProductData {
   category_id?: string | null;
   is_featured?: boolean | null;
   order_index?: number | null;
+  lessons?: string | null;
+  total_lessons?: number | null;
 }
 
 export interface ProductAnalyticsRow {

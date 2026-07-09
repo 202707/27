@@ -110,6 +110,15 @@ export const getProfileAnalytics = () =>
 export const getCategoryAnalytics = () =>
   invoke<import("./types").CategoryAnalyticsRow[]>("get_category_analytics");
 
+export const getSingleCategoryAnalytics = (slug: string) =>
+  invoke<import("./types").CategoryAnalyticsRow | null>("get_single_category_analytics", { slug });
+
+export const getLinkAnalytics = () =>
+  invoke<import("./types").LinkAnalyticsRow[]>("get_link_analytics");
+
+export const getSingleLinkAnalytics = (linkId: string) =>
+  invoke<import("./types").LinkAnalyticsRow | null>("get_single_link_analytics", { linkId });
+
 export const getCmsCategoryAnalytics = async (slug: string): Promise<import("./types").CmsAnalyticsRow | null> => {
   return await invoke("get_cms_analytics", { slug });
 };

@@ -107,39 +107,42 @@ export const SlideOver = component$<SlideOverProps>(({ open, title, subtitle, wi
               </p>
               )}
             </div>
+            <Slot name="header-tabs" />
           </div>
 
-          <button
-            onClick$={handleClose$}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              width: "2rem",
-              height: "2rem",
-              border: "none",
-              background: "transparent",
-              color: "var(--text-secondary)",
-              cursor: "pointer",
-              borderRadius: "0.375rem",
-              flexShrink: "0",
-              marginLeft: "0.75rem",
-              transition: "background 150ms ease, color 150ms ease",
-            }}
-            onMouseOver$={(e) => {
-              const el = e.currentTarget as HTMLElement;
-              el.style.background = "var(--muted)";
-              el.style.color = "var(--text-primary)";
-            }}
-            onMouseOut$={(e) => {
-              const el = e.currentTarget as HTMLElement;
-              el.style.background = "transparent";
-              el.style.color = "var(--text-secondary)";
-            }}
-            aria-label="Close panel"
-          >
-            <LuX style="width:1rem;height:1rem;" />
-          </button>
+          <div style={{ display: "flex", alignItems: "center", gap: "1rem" }}>
+            <Slot name="header-actions" />
+            <button
+              onClick$={handleClose$}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                width: "2rem",
+                height: "2rem",
+                border: "none",
+                background: "transparent",
+                color: "var(--text-secondary)",
+                cursor: "pointer",
+                borderRadius: "0.375rem",
+                flexShrink: "0",
+                transition: "background 150ms ease, color 150ms ease",
+              }}
+              onMouseOver$={(e) => {
+                const el = e.currentTarget as HTMLElement;
+                el.style.background = "var(--muted)";
+                el.style.color = "var(--text-primary)";
+              }}
+              onMouseOut$={(e) => {
+                const el = e.currentTarget as HTMLElement;
+                el.style.background = "transparent";
+                el.style.color = "var(--text-secondary)";
+              }}
+              aria-label="Close panel"
+            >
+              <LuX style="width:1rem;height:1rem;" />
+            </button>
+          </div>
         </div>
 
         {/* ── Body (scrollable) ───────────────────────────────────────────── */}

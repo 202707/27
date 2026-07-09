@@ -3,6 +3,7 @@ import {
   useSignal,
   type QRL,
   type Signal,
+  $,
 } from "@builder.io/qwik";
 import { 
   LuX, LuTrash2, LuPlus, LuChevronDown, LuChevronUp,
@@ -38,6 +39,20 @@ export type WebinarSlot = {
   totalSlotsLeft?: number;
 };
 
+export type Lesson = {
+  id: string;
+  title: string;
+  content: string;
+  order: number;
+};
+
+export type Module = {
+  id: string;
+  title: string;
+  order: number;
+  lessons: Lesson[];
+};
+
 export interface ProductFormState {
   // ── Shared (all types) ─────────────────────────────────────────────────────
   title: string;
@@ -59,6 +74,9 @@ export interface ProductFormState {
   /** CTA button — shown collapsed for all types */
   ctaButtonText: string;
   ctaButtonUrl: string;
+
+  // ── courses ────────────────────────────────────────────────────────────────
+  modules: Module[];
 
   // ── downloads ──────────────────────────────────────────────────────────────
   fileUrl: string;
@@ -134,6 +152,7 @@ export function defaultProductFormState(type: ProductType): ProductFormState {
     waitlistEnabled: false,
     ctaButtonText: "",
     ctaButtonUrl: "",
+    modules: [],
     fileUrl: "",
     eventStartDateTime: "",
     eventEndDateTime: "",
@@ -181,7 +200,7 @@ export interface ProductFormProps {
 
 const { spacing, typography, borderRadius } = designSystem;
 
-const inp = `padding:0.75rem 1rem;border-radius:${borderRadius.md};border:1px solid var(--border);background:var(--surface-1);color:var(--text-primary);font-size:${typography.sizes.sm};width:100%;box-sizing:border-box;`;
+const inp = `padding:0.75rem 1rem;border-radius:${borderRadius.md};border:1px solid var(--border);background:var(--surface-1);color:var(--text-primary);font-size:${typography.sizes.sm};width:100%;box-sizing:border-box;height:2.75rem;`;
 const inpErr = (err?: string) => inp + (err ? "border-color:var(--error);" : "");
 
 const slugify = (v: string) =>
@@ -228,6 +247,112 @@ export const ProductForm = component$<ProductFormProps>((props) => {
 
   const Icon = getProductIcon();
 
+  const activeTab = useSignal<"Details" | "Curriculum">("Details");
+  const expandedLessons = useSignal<Set<string>>(new Set());
+
+  const addModule = $(() => {
+    formState.value = {
+      ...formState.value,
+      modules: [
+        ...formState.value.modules,
+        {
+          id: `module-${Date.now()}`,
+          title: "",
+          order: formState.value.modules.length,
+          lessons: [],
+        },
+      ],
+    };
+  });
+
+  const deleteModule = $((moduleId: string) => {
+    formState.value = {
+      ...formState.value,
+      modules: formState.value.modules.filter((m) => m.id !== moduleId),
+    };
+  });
+
+  const updateModuleTitle = $((moduleId: string, title: string) => {
+    formState.value = {
+      ...formState.value,
+      modules: formState.value.modules.map((m) => (m.id === moduleId ? { ...m, title } : m)),
+    };
+  });
+
+  const addLesson = $((moduleId: string) => {
+    formState.value = {
+      ...formState.value,
+      modules: formState.value.modules.map((m) => {
+        if (m.id === moduleId) {
+          return {
+            ...m,
+            lessons: [
+              ...m.lessons,
+              {
+                id: `lesson-${Date.now()}`,
+                title: "",
+                content: "",
+                order: m.lessons.length,
+              },
+            ],
+          };
+        }
+        return m;
+      }),
+    };
+  });
+
+  const deleteLesson = $((moduleId: string, lessonId: string) => {
+    formState.value = {
+      ...formState.value,
+      modules: formState.value.modules.map((m) => {
+        if (m.id === moduleId) {
+          return { ...m, lessons: m.lessons.filter((l) => l.id !== lessonId) };
+        }
+        return m;
+      }),
+    };
+  });
+
+  const updateLessonTitle = $((moduleId: string, lessonId: string, title: string) => {
+    formState.value = {
+      ...formState.value,
+      modules: formState.value.modules.map((m) => {
+        if (m.id === moduleId) {
+          return {
+            ...m,
+            lessons: m.lessons.map((l) => (l.id === lessonId ? { ...l, title } : l)),
+          };
+        }
+        return m;
+      }),
+    };
+  });
+
+  const updateLessonContent = $((moduleId: string, lessonId: string, content: string) => {
+    formState.value = {
+      ...formState.value,
+      modules: formState.value.modules.map((m) => {
+        if (m.id === moduleId) {
+          return {
+            ...m,
+            lessons: m.lessons.map((l) => (l.id === lessonId ? { ...l, content } : l)),
+          };
+        }
+        return m;
+      }),
+    };
+  });
+
+  const toggleLesson = $((lessonId: string) => {
+    const next = new Set(expandedLessons.value);
+    if (next.has(lessonId)) next.delete(lessonId);
+    else next.add(lessonId);
+    expandedLessons.value = next;
+  });
+
+  const totalLessons = formState.value.modules.reduce((sum, m) => sum + m.lessons.length, 0);
+
   return (
     <SlideOver
       open={open}
@@ -237,6 +362,24 @@ export const ProductForm = component$<ProductFormProps>((props) => {
       <div q:slot="icon" style="display:flex;align-items:center;justify-content:center;">
         <Icon style="width:1.25rem;height:1.25rem;color:var(--text-primary);" stroke-width="1.5" />
       </div>
+      {productType === "courses" && (
+        <div q:slot="header-tabs" style="display:flex;gap:0.25rem;background:var(--surface-3);padding:2px;border-radius:0.5rem;height:32px;align-items:center;box-sizing:border-box;margin-left:1rem;">
+          <button
+            type="button"
+            onClick$={() => activeTab.value = "Details"}
+            style={`padding:0 0.75rem;border-radius:0.375rem;font-size:0.8125rem;font-weight:500;display:flex;align-items:center;height:100%;box-sizing:border-box;transition:background 0.15s;border:none;cursor:pointer;${activeTab.value === "Details" ? 'background:var(--surface-2);color:var(--text-primary);box-shadow:0 1px 3px rgba(0,0,0,0.1);' : 'background:transparent;color:var(--text-secondary);'}`}
+          >
+            Details
+          </button>
+          <button
+            type="button"
+            onClick$={() => activeTab.value = "Curriculum"}
+            style={`padding:0 0.75rem;border-radius:0.375rem;font-size:0.8125rem;font-weight:500;display:flex;align-items:center;height:100%;box-sizing:border-box;transition:background 0.15s;border:none;cursor:pointer;${activeTab.value === "Curriculum" ? 'background:var(--surface-2);color:var(--text-primary);box-shadow:0 1px 3px rgba(0,0,0,0.1);' : 'background:transparent;color:var(--text-secondary);'}`}
+          >
+            Curriculum
+          </button>
+        </div>
+      )}
       <form
         preventdefault:submit
         onSubmit$={props.onSave$}
@@ -247,10 +390,14 @@ export const ProductForm = component$<ProductFormProps>((props) => {
 
           {/* Error banner */}
           {props.errorMessage && (
-            <div style="padding:0.75rem 1rem;background:rgba(239,68,68,0.1);border:1px solid var(--error);border-radius:0.5rem;color:var(--error);font-size:0.875rem;">
+            <div style="padding:0.75rem 1rem;background:rgba(239,68,68,0.1);border:1px solid var(--error);border-radius:0.5rem;color:var(--error);font-size:0.875rem;order:0;">
               {props.errorMessage}
             </div>
           )}
+
+          {activeTab.value === "Details" ? (
+            <>
+
 
           {/* ── Title + Slug ── */}
           <div style="order:1;display:grid;grid-template-columns:1fr 1fr;gap:0.75rem;">
@@ -1009,6 +1156,120 @@ export const ProductForm = component$<ProductFormProps>((props) => {
               <div style={`position:absolute;top:0.175rem;left:${formState.value.showTotalSales ? "1.675rem" : "0.175rem"};width:1.65rem;height:1.65rem;background:white;border-radius:50%;transition:left 0.3s;box-shadow:0 2px 4px rgba(0,0,0,0.2);pointer-events:none;`} />
             </div>
           </label>
+
+          </>
+          ) : productType === "courses" ? (
+            <div style="order:1;display:flex;flex-direction:column;gap:1.5rem;">
+              <div style="display:flex;align-items:center;justify-content:space-between;">
+                <div>
+                  <h3 style="margin:0;font-size:1rem;font-weight:600;color:var(--text-primary);">Course Curriculum</h3>
+                  <p style="margin:0.25rem 0 0;font-size:0.875rem;color:var(--text-secondary);">Organize your course into modules and lessons.</p>
+                </div>
+                <button
+                  type="button"
+                  onClick$={addModule}
+                  style={`height: 2rem; display: flex; align-items: center; justify-content: center; padding: 0 1rem; border-radius: 0.375rem; border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary); font-size: 0.875rem; font-weight: 500; cursor: pointer; gap: 0.375rem;`}
+                >
+                  <LuPlus style="width:14px;height:14px;" />
+                  Add Module
+                </button>
+              </div>
+
+              {formState.value.modules.map((module, moduleIndex) => (
+                <div key={module.id} style={`border:1px solid var(--border);border-radius:${borderRadius.lg};background:var(--surface-1);overflow:hidden;`}>
+                  <div style="padding:0.75rem 1rem;border-bottom:1px solid var(--border);background:var(--surface-2);display:flex;align-items:center;gap:0.75rem;">
+                    <LuChevronDown style="width:16px;height:16px;color:var(--text-secondary);cursor:move;" />
+                    <input
+                      type="text"
+                      value={module.title}
+                      onInput$={(e) => updateModuleTitle(module.id, (e.target as HTMLInputElement).value)}
+                      placeholder={`Module ${moduleIndex + 1} title`}
+                      style="flex:1;background:transparent;border:none;outline:none;font-size:0.9375rem;font-weight:600;color:var(--text-primary);"
+                    />
+                    <button
+                      type="button"
+                      onClick$={() => deleteModule(module.id)}
+                      style="background:transparent;border:none;color:var(--text-secondary);cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0.25rem;"
+                    >
+                      <LuTrash2 style="width:16px;height:16px;" />
+                    </button>
+                  </div>
+
+                  <div style="display:flex;flex-direction:column;">
+                    {module.lessons.map((lesson, lessonIndex) => {
+                      const isExpanded = expandedLessons.value.has(lesson.id);
+                      return (
+                        <div key={lesson.id} style="border-bottom:1px solid var(--border);last-child{border-bottom:none;}">
+                          <div
+                            onClick$={() => toggleLesson(lesson.id)}
+                            style="padding:0.75rem 1rem;display:flex;align-items:center;gap:0.75rem;cursor:pointer;background:var(--surface-1);"
+                          >
+                            <span style="color:var(--text-secondary);display:flex;align-items:center;">
+                              {isExpanded ? <LuChevronUp style="width:16px;height:16px;" /> : <LuChevronDown style="width:16px;height:16px;" />}
+                            </span>
+                            <input
+                              type="text"
+                              value={lesson.title}
+                              onInput$={(e) => updateLessonTitle(module.id, lesson.id, (e.target as HTMLInputElement).value)}
+                              onClick$={(e) => e.stopPropagation()}
+                              placeholder={`Lesson ${lessonIndex + 1} title`}
+                              style="flex:1;background:transparent;border:none;outline:none;font-size:0.875rem;font-weight:500;color:var(--text-primary);"
+                            />
+                            <button
+                              type="button"
+                              onClick$={(e) => { e.stopPropagation(); deleteLesson(module.id, lesson.id); }}
+                              style="background:transparent;border:none;color:var(--text-secondary);cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0.25rem;"
+                            >
+                              <LuTrash2 style="width:14px;height:14px;" />
+                            </button>
+                          </div>
+                          {isExpanded && (
+                            <div style="padding:1rem;background:var(--surface-2);border-top:1px solid var(--border);">
+                              <div style="margin-bottom:0.5rem;font-size:0.75rem;font-weight:600;color:var(--text-secondary);text-transform:uppercase;letter-spacing:0.05em;">Lesson Content</div>
+                              <TipTapEditor
+                                value={lesson.content}
+                                onChange$={(html: string) => updateLessonContent(module.id, lesson.id, html)}
+                              />
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                    <div style="padding:0.75rem 1rem;">
+                      <button
+                        type="button"
+                        onClick$={() => addLesson(module.id)}
+                        style="background:transparent;border:none;color:var(--accent);font-size:0.8125rem;font-weight:600;cursor:pointer;display:flex;align-items:center;gap:0.375rem;padding:0;"
+                      >
+                        <LuPlus style="width:14px;height:14px;" />
+                        Add Lesson
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+
+              {formState.value.modules.length === 0 && (
+                <div style="padding:2rem;text-align:center;background:var(--surface-2);border:1px dashed var(--border);border-radius:0.5rem;">
+                  <p style="margin:0;color:var(--text-secondary);font-size:0.875rem;">Create your first online course with modules and lessons.</p>
+                  <button
+                    type="button"
+                    onClick$={addModule}
+                    style={`margin-top:1rem;height: 2rem; display: inline-flex; align-items: center; justify-content: center; padding: 0 1rem; border-radius: 0.375rem; border: none; background: var(--button-primary-bg, var(--accent)); color: var(--button-primary-text, #fff); font-size: 0.875rem; font-weight: 500; cursor: pointer;`}
+                  >
+                    Add First Module
+                  </button>
+                </div>
+              )}
+
+              {formState.value.modules.length > 0 && (
+                <div style="display:flex;gap:1rem;font-size:0.875rem;color:var(--text-secondary);margin-top:0.5rem;">
+                  <div>Modules: <strong style="color:var(--text-primary);">{formState.value.modules.length}</strong></div>
+                  <div>Total Lessons: <strong style="color:var(--text-primary);">{totalLessons}</strong></div>
+                </div>
+              )}
+            </div>
+          ) : null}
 
         </div>
         {/* end scrollable body */}

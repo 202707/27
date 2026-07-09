@@ -19,7 +19,7 @@ export default component$<TitleBarProps>(({ title }) => {
         left: 0,
         right: 0,
         height: "2rem",
-        zIndex: 9999,
+        zIndex: 399,
         background: "transparent",
         display: "flex",
         alignItems: "center",

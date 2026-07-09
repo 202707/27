@@ -74,7 +74,7 @@ const PAGE_STYLE = `
 const ROUTE_CONFIG = [
   { route: "/dashboard/store/digital-download/", title: "Digital downloads", description: "Sell eBooks, PDFs, audio packs, templates, or any downloadable asset with secure delivery links." },
   { route: "/dashboard/store/listing/", title: "Listings", description: "Publish listings like job boards, directories, and marketplaces with SEO-friendly pages and lead capture." },
-  { route: "/dashboard/store/course/", title: "Courses", description: "Publish multi-lesson learning paths with progress tracking, video embeds, and gated resources." },
+  { route: "/dashboard/store/courses/", title: "Courses", description: "Publish multi-lesson learning paths with progress tracking, video embeds, and gated resources." },
   { route: "/dashboard/store/meeting/", title: "1:1 meetings", description: "Offer paid consultation calls with calendar integrations for seamless scheduling and reminders." },
   { route: "/dashboard/store/webinar/", title: "Live webinars", description: "Host one-off live events, collect registrations, and deliver access links without manual follow-up." },
   { route: "/dashboard/store/service/", title: "Services", description: "Offer custom services like consulting, design, or development with detailed customer requirements." },
@@ -93,7 +93,7 @@ export default component$(() => {
               <h2>{entry.title}</h2>
               <p>{entry.description}</p>
             </div>
-            <Link 
+            <Link
               href={entry.route}
               style={`
                 width: fit-content;
