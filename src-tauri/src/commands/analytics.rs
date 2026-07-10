@@ -25,6 +25,7 @@ use tauri::State;
 use std::sync::Arc;
 use serde::Serialize;
 use crate::AppState;
+use crate::commands::content::ContentAnalyticsRow;
 
 // ── Data types ────────────────────────────────────────────────────────────────
 
@@ -156,6 +157,9 @@ pub struct CategoryAnalyticsRow {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct CmsAnalyticsRow {
+    pub id: Option<String>,
+    pub cms_id: String,
+    pub slug: Option<String>,
     pub total_posts: i64,
     pub total_published: i64,
     pub total_sales: i64,
@@ -459,35 +463,123 @@ pub async fn get_cms_analytics(
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn.query(
-        "SELECT a.total_posts, a.total_published, a.total_sales, a.total_revenue,
+        "SELECT a.cms_id, a.total_posts, a.total_published, a.total_sales, a.total_revenue,
                 a.views_7d, a.views_30d, a.views_12m,
                 a.sales_7d, a.sales_30d, a.sales_12m,
                 a.revenue_7d, a.revenue_30d, a.revenue_12m
          FROM cms_analytics a
          JOIN cms c ON c.id = a.cms_id
          WHERE c.slug = ?1 AND a.profile_id = ?2 LIMIT 1",
-        libsql::params![slug, profile_id],
+        libsql::params![slug.clone(), profile_id],
     ).await.map_err(|e| e.to_string())?;
 
     if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
         Ok(Some(CmsAnalyticsRow {
-            total_posts:     row.get::<i64>(0).unwrap_or(0),
-            total_published: row.get::<i64>(1).unwrap_or(0),
-            total_sales:     row.get::<i64>(2).unwrap_or(0),
-            total_revenue:   row.get::<i64>(3).unwrap_or(0),
-            views_7d:        row.get(4).ok(),
-            views_30d:       row.get(5).ok(),
-            views_12m:       row.get(6).ok(),
-            sales_7d:        row.get(7).ok(),
-            sales_30d:       row.get(8).ok(),
-            sales_12m:       row.get(9).ok(),
-            revenue_7d:      row.get(10).ok(),
-            revenue_30d:     row.get(11).ok(),
-            revenue_12m:     row.get(12).ok(),
+            id:              None,
+            cms_id:          row.get::<String>(0).unwrap_or_default(),
+            slug:            Some(slug),
+            total_posts:     row.get::<i64>(1).unwrap_or(0),
+            total_published: row.get::<i64>(2).unwrap_or(0),
+            total_sales:     row.get::<i64>(3).unwrap_or(0),
+            total_revenue:   row.get::<i64>(4).unwrap_or(0),
+            views_7d:        row.get(5).ok(),
+            views_30d:       row.get(6).ok(),
+            views_12m:       row.get(7).ok(),
+            sales_7d:        row.get(8).ok(),
+            sales_30d:       row.get(9).ok(),
+            sales_12m:       row.get(10).ok(),
+            revenue_7d:      row.get(11).ok(),
+            revenue_30d:     row.get(12).ok(),
+            revenue_12m:     row.get(13).ok(),
         }))
     } else {
         Ok(None)
     }
+}
+
+#[tauri::command]
+pub async fn get_all_cms_analytics(
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<CmsAnalyticsRow>, String> {
+    state.require_license().await?;
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let mut rows = conn.query(
+        "SELECT a.id, a.cms_id, c.slug, a.total_posts, a.total_published, a.total_sales, a.total_revenue,
+                a.views_7d, a.views_30d, a.views_12m,
+                a.sales_7d, a.sales_30d, a.sales_12m,
+                a.revenue_7d, a.revenue_30d, a.revenue_12m
+         FROM cms_analytics a
+         JOIN cms c ON c.id = a.cms_id
+         WHERE a.profile_id = ?1",
+        libsql::params![profile_id],
+    ).await.map_err(|e| e.to_string())?;
+
+    let mut items = Vec::new();
+    while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
+        items.push(CmsAnalyticsRow {
+            id:              row.get(0).ok(),
+            cms_id:          row.get::<String>(1).unwrap_or_default(),
+            slug:            row.get(2).ok(),
+            total_posts:     row.get::<i64>(3).unwrap_or(0),
+            total_published: row.get::<i64>(4).unwrap_or(0),
+            total_sales:     row.get::<i64>(5).unwrap_or(0),
+            total_revenue:   row.get::<i64>(6).unwrap_or(0),
+            views_7d:        row.get(7).ok(),
+            views_30d:       row.get(8).ok(),
+            views_12m:       row.get(9).ok(),
+            sales_7d:        row.get(10).ok(),
+            sales_30d:       row.get(11).ok(),
+            sales_12m:       row.get(12).ok(),
+            revenue_7d:      row.get(13).ok(),
+            revenue_30d:     row.get(14).ok(),
+            revenue_12m:     row.get(15).ok(),
+        });
+    }
+    Ok(items)
+}
+
+#[tauri::command]
+pub async fn get_all_content_analytics(
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<ContentAnalyticsRow>, String> {
+    state.require_license().await?;
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let mut rows = conn.query(
+        "SELECT id, content_id, profile_id, total_views, total_reactions, total_comments,
+                device_breakdown, os_breakdown, browser_breakdown, country_breakdown, city_breakdown, referrer_breakdown,
+                views_7d, views_30d, views_12m
+         FROM content_analytics WHERE profile_id = ?1",
+        libsql::params![profile_id],
+    ).await.map_err(|e| e.to_string())?;
+
+    let mut items = Vec::new();
+    while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
+        items.push(ContentAnalyticsRow {
+            id:                  row.get(0).map_err(|e| e.to_string())?,
+            content_id:          row.get(1).map_err(|e| e.to_string())?,
+            profile_id:          row.get(2).map_err(|e| e.to_string())?,
+            total_views:         row.get(3).unwrap_or(0),
+            total_reactions:     row.get(4).unwrap_or(0),
+            total_comments:      row.get(5).unwrap_or(0),
+            device_breakdown:    row.get(6).ok(),
+            os_breakdown:        row.get(7).ok(),
+            browser_breakdown:   row.get(8).ok(),
+            country_breakdown:   row.get(9).ok(),
+            city_breakdown:      row.get(10).ok(),
+            referrer_breakdown:  row.get(11).ok(),
+            views_7d:            row.get(12).ok(),
+            views_30d:           row.get(13).ok(),
+            views_12m:           row.get(14).ok(),
+            // Set defaults for the rest as they might not be fetched or exist on the rust struct
+        });
+    }
+    Ok(items)
 }
 
 /// Get product analytics for all products belonging to the active profile.
@@ -1011,6 +1103,124 @@ pub async fn aggregate_analytics(
         "UPDATE profile_analytics SET last_aggregated_at = ?2 WHERE profile_id = ?1",
         libsql::params![profile_id, now]
     ).await.map_err(|e| e.to_string())?;
+
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn aggregate_content_analytics(
+    force_refresh: bool,
+    state: State<'_, Arc<AppState>>,
+) -> Result<(), String> {
+    state.require_license().await?;
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let now = chrono::Utc::now().timestamp();
+
+    if !force_refresh {
+        // Throttle check (60 min)
+        let mut throttle_stmt = conn.prepare("SELECT MAX(last_aggregated_at) FROM content_analytics WHERE profile_id = ?1").await.map_err(|e| e.to_string())?;
+        let mut rows = throttle_stmt.query(libsql::params![profile_id.clone()]).await.map_err(|e| e.to_string())?;
+        if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
+            let last_agg: i64 = row.get(0).unwrap_or(0);
+            if now - last_agg < 3600 {
+                return Ok(());
+            }
+        }
+    }
+
+    // 1. Aggregate views_analytics into content_analytics
+    let content_views_sql = r#"
+        WITH content_views AS (
+            SELECT 
+                content_id,
+                json_group_object(device, c) as device_breakdown,
+                json_group_object(os, c) as os_breakdown,
+                json_group_object(browser, c) as browser_breakdown,
+                json_group_object(country, c) as country_breakdown,
+                json_group_object(city, c) as city_breakdown,
+                json_group_object(referrer, c) as referrer_breakdown
+            FROM (
+                SELECT content_id, COALESCE(device, 'Unknown') as device, COALESCE(os, 'Unknown') as os, COALESCE(browser, 'Unknown') as browser, COALESCE(country, 'Unknown') as country, COALESCE(city, 'Unknown') as city, COALESCE(referrer, 'Unknown') as referrer, count(*) as c 
+                FROM views_analytics 
+                WHERE content_id IS NOT NULL AND profile_id = ?1
+                GROUP BY content_id, device, os, browser, country, city, referrer
+            ) GROUP BY content_id
+        )
+        UPDATE content_analytics 
+        SET 
+            device_breakdown = COALESCE((SELECT device_breakdown FROM content_views cv WHERE cv.content_id = content_analytics.content_id), '{}'),
+            os_breakdown = COALESCE((SELECT os_breakdown FROM content_views cv WHERE cv.content_id = content_analytics.content_id), '{}'),
+            browser_breakdown = COALESCE((SELECT browser_breakdown FROM content_views cv WHERE cv.content_id = content_analytics.content_id), '{}'),
+            country_breakdown = COALESCE((SELECT country_breakdown FROM content_views cv WHERE cv.content_id = content_analytics.content_id), '{}'),
+            city_breakdown = COALESCE((SELECT city_breakdown FROM content_views cv WHERE cv.content_id = content_analytics.content_id), '{}'),
+            referrer_breakdown = COALESCE((SELECT referrer_breakdown FROM content_views cv WHERE cv.content_id = content_analytics.content_id), '{}'),
+            total_views = COALESCE((SELECT COUNT(*) FROM views_analytics va WHERE va.content_id = content_analytics.content_id AND va.is_bot = 0), total_views),
+            bot_views = COALESCE((SELECT COUNT(*) FROM views_analytics va WHERE va.content_id = content_analytics.content_id AND va.is_bot = 1), bot_views),
+            last_aggregated_at = ?2
+        WHERE profile_id = ?1;
+    "#;
+    
+    if let Err(e) = conn.execute(content_views_sql, libsql::params![profile_id.clone(), now.to_string()]).await {
+        log::error!("content_analytics views sql failed: {}", e);
+    }
+
+    // 2. Aggregate content_reaction into content_analytics
+    let content_reactions_sql = r#"
+        UPDATE content_analytics 
+        SET 
+            total_reactions = COALESCE((SELECT COUNT(*) FROM content_reaction cr WHERE cr.content_id = content_analytics.content_id), 0),
+            happy = COALESCE((SELECT COUNT(*) FROM content_reaction cr WHERE cr.content_id = content_analytics.content_id AND cr.reaction_type = 'happy'), 0),
+            neutral = COALESCE((SELECT COUNT(*) FROM content_reaction cr WHERE cr.content_id = content_analytics.content_id AND cr.reaction_type = 'neutral'), 0),
+            sad = COALESCE((SELECT COUNT(*) FROM content_reaction cr WHERE cr.content_id = content_analytics.content_id AND cr.reaction_type = 'sad'), 0)
+        WHERE profile_id = ?1;
+    "#;
+
+    if let Err(e) = conn.execute(content_reactions_sql, libsql::params![profile_id.clone()]).await {
+        log::error!("content_analytics reactions sql failed: {}", e);
+    }
+
+    // 3. Aggregate content_comment into content_analytics
+    let content_comments_sql = r#"
+        UPDATE content_analytics 
+        SET 
+            total_comments = COALESCE((SELECT COUNT(*) FROM content_comment cc WHERE cc.content_id = content_analytics.content_id AND cc.status = 'published'), 0)
+        WHERE profile_id = ?1;
+    "#;
+
+    if let Err(e) = conn.execute(content_comments_sql, libsql::params![profile_id.clone()]).await {
+        log::error!("content_analytics comments sql failed: {}", e);
+    }
+
+    // 4. Roll up to cms_analytics
+    let cms_rollup_sql = r#"
+        WITH cms_totals AS (
+            SELECT 
+                c.cms_id,
+                SUM(ca.total_views) as sum_views,
+                SUM(ca.bot_views) as sum_bot_views,
+                SUM(ca.total_reactions) as sum_reactions,
+                SUM(ca.total_comments) as sum_comments
+            FROM content_analytics ca
+            JOIN content c ON c.id = ca.content_id
+            WHERE ca.profile_id = ?1 AND c.cms_id IS NOT NULL
+            GROUP BY c.cms_id
+        )
+        UPDATE cms_analytics
+        SET 
+            total_views = COALESCE((SELECT sum_views FROM cms_totals ct WHERE ct.cms_id = cms_analytics.cms_id), total_views),
+            bot_views = COALESCE((SELECT sum_bot_views FROM cms_totals ct WHERE ct.cms_id = cms_analytics.cms_id), bot_views),
+            total_reactions = COALESCE((SELECT sum_reactions FROM cms_totals ct WHERE ct.cms_id = cms_analytics.cms_id), total_reactions),
+            total_comments = COALESCE((SELECT sum_comments FROM cms_totals ct WHERE ct.cms_id = cms_analytics.cms_id), total_comments),
+            last_aggregated_at = ?2
+        WHERE profile_id = ?1;
+    "#;
+
+    if let Err(e) = conn.execute(cms_rollup_sql, libsql::params![profile_id.clone(), now.to_string()]).await {
+        log::error!("cms_analytics rollup sql failed: {}", e);
+    }
 
     Ok(())
 }

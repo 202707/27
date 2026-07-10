@@ -390,8 +390,11 @@ pub fn run() {
             commands::analytics::get_category_analytics,
             commands::analytics::get_single_category_analytics,
             commands::analytics::get_cms_analytics,
+            commands::analytics::get_all_cms_analytics,
             commands::analytics::get_product_analytics,
+            commands::analytics::get_all_content_analytics,
             commands::analytics::aggregate_analytics,
+            commands::analytics::aggregate_content_analytics,
             commands::analytics::get_page_analytics,
             // Phase 6 — Affiliate
             commands::affiliate::get_affiliate_program,

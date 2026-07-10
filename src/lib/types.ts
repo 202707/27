@@ -439,7 +439,27 @@ export interface ProductAnalyticsRow {
   views_referrer_breakdown?: string;
 }
 
+export interface ContentAnalyticsRow {
+  content_id: string;
+  profile_id: string;
+  total_views: number;
+  total_reactions: number;
+  total_comments: number;
+  device_breakdown?: string;
+  os_breakdown?: string;
+  browser_breakdown?: string;
+  country_breakdown?: string;
+  city_breakdown?: string;
+  referrer_breakdown?: string;
+  views_7d?: string;
+  views_30d?: string;
+  views_12m?: string;
+}
+
 export interface CmsAnalyticsRow {
+  id?: string;
+  cms_id: string;
+  slug?: string;
   total_posts: number;
   total_published: number;
   total_sales: number;

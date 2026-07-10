@@ -454,6 +454,7 @@ pub const SCHEMA_SQL: &[&str] = &[
     r#"INSERT OR IGNORE INTO collections (id, slug, title, description, icon, sort_order, is_default, category_id) VALUES ('col_docs_6', 'other-guides', 'Other Guides', 'Additional help articles', '📚', 6, 1, 'cat_32')"#,
 
     r#"INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000032', 'Docs', 'Documentation and Support', 'docs', 'cat_32')"#,
+    r#"INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000032', 'Tools', 'Tools and Resources', 'tools', 'cat_2')"#,
     r#"INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000035', 'Blog', 'Read the latest blog', 'blog', 'cat_35')"#,
     r#"INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000037', 'Notes', 'Share Notes with audience', 'notes', 'cat_37')"#,
     r#"INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000036', 'Guides', 'Share guides to your subscribers', 'guides', 'cat_36')"#,

@@ -1,4 +1,4 @@
-import { component$, useSignal, useStore, useTask$, type Signal, $ } from "@builder.io/qwik";
+import { component$, useSignal, useStore, useTask$, type Signal, type PropFunction, $ } from "@builder.io/qwik";
 import { SlideOver } from "./SlideOver";
 import { LuLoader, LuSave } from "@qwikest/icons/lucide";
 
@@ -50,14 +50,14 @@ interface CollectionModalProps {
     category_id?: string;
     parent_id?: string;
   };
-  onClose$: () => void;
-  onSave$: (data: {
+  onClose$: PropFunction<() => void>;
+  onSave$: PropFunction<(data: {
     title: string;
     description: string;
     icon: string;
     category_id: string;
     parent_id: string;
-  }) => Promise<void>;
+  }) => Promise<void>>;
 }
 
 export const CollectionModal = component$<CollectionModalProps>(({ isOpen, hubs, collections, initialData, onClose$, onSave$ }) => {
@@ -228,7 +228,7 @@ export const CollectionModal = component$<CollectionModalProps>(({ isOpen, hubs,
             <option value="">None (Top level)</option>
             {collections.filter(c => c.id !== initialData?.id).map((col) => (
               <option key={col.id} value={col.id}>
-                {col.title} {col.category_id ? `[${col.category_id}]` : ""}
+                {`${col.title} ${col.category_id ? `[${col.category_id}]` : ""}`.trim()}
               </option>
             ))}
           </select>

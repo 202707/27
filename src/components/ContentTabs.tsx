@@ -3,8 +3,6 @@ import { Link, useLocation } from "@builder.io/qwik-city";
 import { 
   LuPenTool, LuFolder, LuBarChart3, LuChevronDown, LuFileText
 } from "@qwikest/icons/lucide";
-import { useContext } from "@builder.io/qwik";
-import { ContentContext } from "~/routes/dashboard/content/layout";
 
 const TAB_STYLES = `
   .tabs-container {
@@ -96,11 +94,9 @@ export const ContentTabs = component$(() => {
 
   const tabs = [
     { label: "Content", href: "/dashboard/content/", icon: LuPenTool },
-    { label: "Collections", href: "/dashboard/content/collections/", icon: LuFolder },
-    { label: "Analytics", href: "/dashboard/content/analytics/", icon: LuBarChart3 },
   ];
 
-  const match = path.match(/^\/dashboard\/content\/([^\/]+)\/?/);
+  const match = path.match(/^\/dashboard\/content\/([^/]+)\/?/);
   const currentSlug = match ? match[1] : null;
   if (currentSlug && !["collections", "analytics", "settings"].includes(currentSlug)) {
     // Format slug to Title Case (e.g., 'blog' -> 'Blog', 'my-notes' -> 'My Notes')
@@ -113,6 +109,33 @@ export const ContentTabs = component$(() => {
       label: formattedLabel,
       href: `/dashboard/content/${currentSlug}/`,
       icon: LuFileText
+    });
+    // Dynamic Collections tab for this specific CMS
+    tabs.push({
+      label: "Collections",
+      href: `/dashboard/content/${currentSlug}/collections/`,
+      icon: LuFolder
+    });
+    
+    // Dynamic Analytics tab for this specific CMS
+    tabs.push({
+      label: "Analytics",
+      href: `/dashboard/content/${currentSlug}/analytics/`,
+      icon: LuBarChart3
+    });
+  } else if (path === "/dashboard/content/" || path === "/dashboard/content" || path === "/dashboard/content/analytics/" || path === "/dashboard/content/analytics" || path === "/dashboard/content/collections/" || path === "/dashboard/content/collections") {
+    // Global Collections tab for root context
+    tabs.push({
+      label: "Collections",
+      href: "/dashboard/content/collections/",
+      icon: LuFolder
+    });
+    
+    // Global Analytics tab ONLY for root content page and the analytics page itself
+    tabs.push({
+      label: "Analytics",
+      href: "/dashboard/content/analytics/",
+      icon: LuBarChart3
     });
   }
 

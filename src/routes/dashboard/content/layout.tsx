@@ -1,11 +1,12 @@
 import { component$, Slot, useContextProvider, createContextId, useStore, useVisibleTask$, $, QRL } from "@builder.io/qwik";
-import { listCms, listContent, listCollections } from "~/lib/ipc";
 import type { CmsRow, ContentRow } from "~/lib/types";
 
 export interface ContentState {
   hubs: CmsRow[];
   contentItems: ContentRow[];
   collections: any[];
+  analyticsData: import("~/lib/types").ContentAnalyticsRow[];
+  cmsAnalyticsData: import("~/lib/types").CmsAnalyticsRow[];
   loading: boolean;
   error: string;
   trace: string;
@@ -19,6 +20,8 @@ export default component$(() => {
     hubs: [],
     contentItems: [],
     collections: [],
+    analyticsData: [],
+    cmsAnalyticsData: [],
     loading: true,
     error: "",
     trace: "INIT",
@@ -30,15 +33,25 @@ export default component$(() => {
     state.trace = "STARTED";
     try {
       state.trace = "AWAITING_IPC";
-      const [hubsRes, contentRes, collectionsRes] = await Promise.all([
+      const { listCms, listContent, listCollections, getContentAnalytics, getAllCmsAnalytics } = await import("~/lib/ipc");
+      const { invoke } = await import("@tauri-apps/api/core");
+
+      // Trigger background aggregation
+      invoke("aggregate_content_analytics", { forceRefresh: false }).catch(e => console.error("Content aggregation failed:", e));
+
+      const [hubsRes, contentRes, collectionsRes, contentAnalytics, cmsAnalytics] = await Promise.all([
         listCms(),
         listContent(),
         listCollections(),
+        getContentAnalytics(),
+        getAllCmsAnalytics(),
       ]);
       state.trace = "IPC_SUCCESS";
       state.hubs = hubsRes || [];
       state.contentItems = contentRes || [];
       state.collections = collectionsRes || [];
+      state.analyticsData = contentAnalytics || [];
+      state.cmsAnalyticsData = cmsAnalytics || [];
     } catch (e: any) {
       console.error("Failed to load content context:", e);
       state.error = String(e);

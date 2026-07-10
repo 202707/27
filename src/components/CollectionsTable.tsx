@@ -1,5 +1,5 @@
 import { type PropFunction, type Signal, $, component$, useSignal, useComputed$, Slot, useTask$ } from "@builder.io/qwik";
-import { LuPencil, LuExternalLink, LuTrash2, LuSearch, LuChevronLeft, LuChevronRight } from "@qwikest/icons/lucide";
+import { LuPencil, LuTrash2, LuSearch, LuChevronLeft, LuChevronRight } from "@qwikest/icons/lucide";
 
 export type CollectionItem = {
   id: string;

@@ -1,5 +1,5 @@
 import { component$, useSignal, $, type QRL, type Signal } from "@builder.io/qwik";
-import { LuX, LuTrash2, LuSparkles } from "@qwikest/icons/lucide";
+import { LuTrash2, LuSparkles } from "@qwikest/icons/lucide";
 import { TipTapEditor } from "~/components/TipTapEditor";
 import { SlideOver } from "~/components/SlideOver";
 

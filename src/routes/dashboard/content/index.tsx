@@ -1,11 +1,9 @@
-import { $, component$, useSignal, useComputed$, useStylesScoped$ } from "@builder.io/qwik";
-import { Link, useLocation } from "@builder.io/qwik-city";
+import { $, component$, useSignal, useComputed$, useStylesScoped$, useContext } from "@builder.io/qwik";
+import { Link } from "@builder.io/qwik-city";
 import { LuPencil } from "@qwikest/icons/lucide";
 import { designSystem } from "~/lib/design-system";
 import { CMSForm } from "~/components/CMSForm";
-import { useContext } from "@builder.io/qwik";
 import { ContentContext } from "./layout";
-import type { CmsRow } from "~/lib/types";
 
 const { spacing, typography, borderRadius, shadows } = designSystem;
 

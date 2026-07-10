@@ -1,9 +1,8 @@
-import { component$, useSignal, useVisibleTask$, $ } from "@builder.io/qwik";
-import { useLocation, useNavigate } from "@builder.io/qwik-city";
+import { component$, useSignal, $, useContext, useComputed$ } from "@builder.io/qwik";
+import { useLocation } from "@builder.io/qwik-city";
 import { designSystem } from "~/lib/design-system";
 import { ProductTable, type ProductItem } from "~/components/ProductTable";
-import { listContent, listCms, publishContent, unpublishContent, deleteContent, createContent, updateContent, createCollection, listCollections } from "~/lib/ipc";
-import { useContext, useComputed$ } from "@builder.io/qwik";
+import { publishContent, unpublishContent, deleteContent, createContent, updateContent, createCollection } from "~/lib/ipc";
 import { ArticleForm } from "~/components/ArticleForm";
 import { useAppContext } from "~/lib/app-context";
 import { ContentContext } from "../layout";

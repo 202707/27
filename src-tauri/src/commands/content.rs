@@ -126,6 +126,15 @@ pub struct ContentAnalyticsRow {
     pub total_views: i64,
     pub total_reactions: i64,
     pub total_comments: i64,
+    pub device_breakdown: Option<String>,
+    pub os_breakdown: Option<String>,
+    pub browser_breakdown: Option<String>,
+    pub country_breakdown: Option<String>,
+    pub city_breakdown: Option<String>,
+    pub referrer_breakdown: Option<String>,
+    pub views_7d: Option<String>,
+    pub views_30d: Option<String>,
+    pub views_12m: Option<String>,
 }
 
 // ── Commands ──────────────────────────────────────────────────────────────────
@@ -439,7 +448,9 @@ pub async fn get_content_analytics(
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn.query(
-        "SELECT id, content_id, profile_id, total_views, total_reactions, total_comments
+        "SELECT id, content_id, profile_id, total_views, total_reactions, total_comments,
+                device_breakdown, os_breakdown, browser_breakdown, country_breakdown, city_breakdown, referrer_breakdown,
+                views_7d, views_30d, views_12m
          FROM content_analytics WHERE content_id = ?1 AND profile_id = ?2 LIMIT 1",
         libsql::params![content_id, profile_id],
     ).await.map_err(|e| e.to_string())?;
@@ -452,6 +463,15 @@ pub async fn get_content_analytics(
             total_views:      row.get::<i64>(3).unwrap_or(0),
             total_reactions:  row.get::<i64>(4).unwrap_or(0),
             total_comments:   row.get::<i64>(5).unwrap_or(0),
+            device_breakdown:    row.get(6).ok(),
+            os_breakdown:        row.get(7).ok(),
+            browser_breakdown:   row.get(8).ok(),
+            country_breakdown:   row.get(9).ok(),
+            city_breakdown:      row.get(10).ok(),
+            referrer_breakdown:  row.get(11).ok(),
+            views_7d:            row.get(12).ok(),
+            views_30d:           row.get(13).ok(),
+            views_12m:           row.get(14).ok(),
         }))
     } else {
         Ok(None)

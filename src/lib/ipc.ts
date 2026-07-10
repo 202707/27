@@ -234,3 +234,10 @@ export const unpublishContent = (contentId: string) =>
 
 export const archiveContent = (contentId: string) =>
   invoke<void>("archive_content", { contentId });
+
+// ── Content Analytics ─────────────────────────────────────────────────────────
+export const getContentAnalytics = () =>
+  invoke<import("./types").ContentAnalyticsRow[]>("get_all_content_analytics");
+
+export const getAllCmsAnalytics = () =>
+  invoke<import("./types").CmsAnalyticsRow[]>("get_all_cms_analytics");
