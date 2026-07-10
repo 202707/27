@@ -100,22 +100,20 @@ export const ContentTabs = component$(() => {
     { label: "Analytics", href: "/dashboard/content/analytics/", icon: LuBarChart3 },
   ];
 
-  try {
-    const state = useContext(ContentContext);
-    const match = path.match(/^\/dashboard\/content\/([^\/]+)\/?/);
-    const currentSlug = match ? match[1] : null;
-    if (currentSlug && !["collections", "analytics"].includes(currentSlug)) {
-      const activeHub = state.hubs.find(h => h.slug === currentSlug);
-      if (activeHub) {
-        tabs.splice(1, 0, {
-          label: activeHub.title,
-          href: `/dashboard/content/${activeHub.slug}/`,
-          icon: LuFileText
-        });
-      }
-    }
-  } catch (e) {
-    // Context might not be available if rendered outside the layout
+  const match = path.match(/^\/dashboard\/content\/([^\/]+)\/?/);
+  const currentSlug = match ? match[1] : null;
+  if (currentSlug && !["collections", "analytics", "settings"].includes(currentSlug)) {
+    // Format slug to Title Case (e.g., 'blog' -> 'Blog', 'my-notes' -> 'My Notes')
+    const formattedLabel = currentSlug
+      .split('-')
+      .map(word => word.charAt(0).toUpperCase() + word.slice(1))
+      .join(' ');
+      
+    tabs.splice(1, 0, {
+      label: formattedLabel,
+      href: `/dashboard/content/${currentSlug}/`,
+      icon: LuFileText
+    });
   }
 
   const getIsActive = (href: string) => {
