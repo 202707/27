@@ -360,10 +360,13 @@ pub fn run() {
             commands::social::list_social_inbox,
             commands::social::mark_inbox_read,
             // Phase 6 — Content / CMS
+            commands::content::list_cms,
+            commands::content::update_cms,
             commands::content::list_content,
             commands::content::get_content,
             commands::content::create_content,
             commands::content::update_content,
+            commands::content::delete_content,
             commands::content::publish_content,
             commands::content::unpublish_content,
             commands::content::archive_content,

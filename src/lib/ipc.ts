@@ -194,3 +194,34 @@ export const getProductAnalytics = () =>
 // ── Sales ─────────────────────────────────────────────────────────────────────
 export const getProductPurchases = (productType?: string) =>
   invoke<import("./types").PurchaseRow[]>("get_product_purchases", { productType });
+
+// ── CMS & Content ─────────────────────────────────────────────────────────────
+export const listCms = () =>
+  invoke<import("./types").CmsRow[]>("list_cms");
+
+export const updateCms = (cmsId: string, data: import("./types").UpdateCmsData) =>
+  invoke<import("./types").CmsRow>("update_cms", { cmsId, data });
+
+export const listContent = (cmsId?: string, limit?: number, offset?: number) =>
+  invoke<import("./types").ContentRow[]>("list_content", { cmsId, limit, offset });
+
+export const getContent = (contentId: string) =>
+  invoke<import("./types").ContentRow>("get_content", { contentId });
+
+export const createContent = (data: import("./types").CreateContentData) =>
+  invoke<import("./types").ContentRow>("create_content", { data });
+
+export const updateContent = (contentId: string, data: import("./types").UpdateContentData) =>
+  invoke<import("./types").ContentRow>("update_content", { contentId, data });
+
+export const deleteContent = (contentId: string) =>
+  invoke<void>("delete_content", { contentId });
+
+export const publishContent = (contentId: string) =>
+  invoke<void>("publish_content", { contentId });
+
+export const unpublishContent = (contentId: string) =>
+  invoke<void>("unpublish_content", { contentId });
+
+export const archiveContent = (contentId: string) =>
+  invoke<void>("archive_content", { contentId });

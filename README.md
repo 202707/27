@@ -60,6 +60,12 @@ UserDB credentials (URL + plaintext token) are stored per-profile in the OS keyc
 - **explain**: All files = on top 5-20 line explain about it what it is, does and flow.
 - **No src/lib/ services**: src/lib/ is UI helpers only (ipc.ts, types.ts, design-system.ts,
   app-context.tsx). Zero DB logic, zero business logic. All of that lives in src-tauri/src/
+- **No src/lib/ services**: src/lib/ is UI helpers only (ipc.ts, types.ts, design-system.ts,
+  app-context.tsx). Zero DB logic, zero business logic. All of that lives in src-tauri/src/
+- **Schema lives in src-tauri/src/db/schema/ only**: Split by domain (core, crm, social,
+  content, community, affiliate, agents, ads, forms, jobs, feedback, gsc, email).
+  Each domain file has one provision() fn. mod.rs run_all() calls them in order.
+  Never add schema anywhere in src/
 
 ## Getting Started
 

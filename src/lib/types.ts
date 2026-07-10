@@ -510,3 +510,90 @@ export interface PurchaseRow {
   product_type: string | null;
   product_slug: string | null;
 }
+
+// ── CMS & Content ─────────────────────────────────────────────────────────────
+
+export interface CmsRow {
+  id: string;
+  profile_id: string;
+  slug: string;
+  title: string;
+  description: string | null;
+  category_id: string | null;
+  nav_active: number;
+  menu_active: number;
+  footer_active: number;
+  subscribe_form: number;
+  settings: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface UpdateCmsData {
+  title?: string;
+  description?: string;
+  nav_active?: number;
+  menu_active?: number;
+  footer_active?: number;
+  subscribe_form?: number;
+}
+
+export interface ContentRow {
+  id: string;
+  cms_id: string | null;
+  category_id: string | null;
+  profile_id: string;
+  user_id: string;
+  slug: string;
+  title: string;
+  content: string | null;
+  excerpt: string | null;
+  hero_image_url: string | null;
+  cta_button_url: string | null;
+  cta_button_text: string | null;
+  additional_details: string;
+  published: number;
+  hidden: number;
+  collection_id: string | null;
+  hide_author: number;
+  image_ads: string | null;
+  ai_summary: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateContentData {
+  cms_id: string;
+  category_id?: string;
+  title: string;
+  slug: string;
+  content?: string;
+  excerpt?: string;
+  hero_image_url?: string;
+  cta_button_url?: string;
+  cta_button_text?: string;
+  additional_details?: string;
+  published?: number;
+  hidden?: number;
+  collection_id?: string;
+  hide_author?: number;
+  image_ads?: string;
+  ai_summary?: string;
+}
+
+export interface UpdateContentData {
+  title?: string;
+  slug?: string;
+  content?: string;
+  excerpt?: string;
+  hero_image_url?: string;
+  cta_button_url?: string;
+  cta_button_text?: string;
+  additional_details?: string;
+  published?: number;
+  hidden?: number;
+  collection_id?: string;
+  hide_author?: number;
+  image_ads?: string;
+  ai_summary?: string;
+}

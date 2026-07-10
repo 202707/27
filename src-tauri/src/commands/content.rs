@@ -3,27 +3,19 @@
 // WHAT:  CMS / blog / content management commands.
 //
 // HOW:   Queries the UserDB `content` and `cms` tables.
-//        Content = blog posts, notes, guides, skill docs (all types share one table
-//        distinguished by `content_type` column).
-//        CMS = page builder sections / custom structured content blocks.
+//        CMS = page builder sections / custom structured content blocks (hubs).
+//        Content = blog posts, notes, guides, etc. belonging to a CMS hub via cms_id.
 //
 // FLOW:
-//   Frontend calls "list_content" with optional content_type + status filters →
+//   Frontend calls "list_content" with optional cms_id filter →
 //     require_license + require_profile →
 //       SELECT * FROM content WHERE profile_id = ? AND ... →
 //         return Vec<ContentRow>
 //
-//   Publishing flow:
-//     create_content (status = "draft") →
-//     update_content (edit body/metadata) →
-//     publish_content (sets published=1, published_at=now)
-//
 // TABLES TOUCHED:
-//   content          — all post types (blog|note|guide|skill|prompt|newsletter|doc)
-//   content_reaction — likes/reactions on content items
-//   content_comment  — comments on content items
-//   content_analytics— per-content view/click/engagement stats
+//   content          — all post types
 //   cms              — custom structured content blocks (page builder)
+//   content_analytics— per-content view/click/engagement stats
 //
 // REFERENCE: src/lib/content.ts + src/lib/content-service.ts
 
@@ -36,58 +28,93 @@ use crate::AppState;
 // ── Data types ────────────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ContentRow {
+pub struct CmsRow {
     pub id: String,
     pub profile_id: String,
-    pub content_type: String,       // blog|note|guide|skill|prompt|newsletter|doc
-    pub title: String,
     pub slug: String,
-    pub body: Option<String>,
-    pub excerpt: Option<String>,
-    pub cover_image: Option<String>,
-    pub status: String,             // draft|published|archived
-    pub published: bool,
-    pub published_at: Option<i64>,
-    pub scheduled_at: Option<i64>,
-    pub tags: String,               // JSON string[]
+    pub title: String,
+    pub description: Option<String>,
     pub category_id: Option<String>,
+    pub nav_active: i64,
+    pub menu_active: i64,
+    pub footer_active: i64,
+    pub subscribe_form: i64,
+    pub settings: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpdateCmsData {
+    pub title: Option<String>,
+    pub description: Option<String>,
+    pub nav_active: Option<i64>,
+    pub menu_active: Option<i64>,
+    pub footer_active: Option<i64>,
+    pub subscribe_form: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ContentRow {
+    pub id: String,
+    pub cms_id: Option<String>,
+    pub category_id: Option<String>,
+    pub profile_id: String,
+    pub user_id: String,
+    pub slug: String,
+    pub title: String,
+    pub content: Option<String>,
+    pub excerpt: Option<String>,
+    pub hero_image_url: Option<String>,
+    pub cta_button_url: Option<String>,
+    pub cta_button_text: Option<String>,
+    pub additional_details: String,
+    pub published: i64,
+    pub hidden: i64,
     pub collection_id: Option<String>,
-    pub seo_title: Option<String>,
-    pub seo_description: Option<String>,
+    pub hide_author: i64,
+    pub image_ads: Option<String>,
     pub ai_summary: Option<String>,
-    pub word_count: Option<i64>,
-    pub reading_time_min: Option<i64>,
-    pub created_at: i64,
-    pub updated_at: i64,
+    pub created_at: String,
+    pub updated_at: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CreateContentData {
-    pub content_type: String,
+    pub cms_id: String,
+    pub category_id: Option<String>,
     pub title: String,
     pub slug: String,
-    pub body: Option<String>,
+    pub content: Option<String>,
     pub excerpt: Option<String>,
-    pub cover_image: Option<String>,
-    pub tags: Option<String>,
-    pub category_id: Option<String>,
+    pub hero_image_url: Option<String>,
+    pub cta_button_url: Option<String>,
+    pub cta_button_text: Option<String>,
+    pub additional_details: Option<String>,
+    pub published: Option<i64>,
+    pub hidden: Option<i64>,
     pub collection_id: Option<String>,
-    pub seo_title: Option<String>,
-    pub seo_description: Option<String>,
-    pub scheduled_at: Option<i64>,
+    pub hide_author: Option<i64>,
+    pub image_ads: Option<String>,
+    pub ai_summary: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UpdateContentData {
     pub title: Option<String>,
-    pub body: Option<String>,
+    pub slug: Option<String>,
+    pub content: Option<String>,
     pub excerpt: Option<String>,
-    pub cover_image: Option<String>,
-    pub tags: Option<String>,
-    pub seo_title: Option<String>,
-    pub seo_description: Option<String>,
+    pub hero_image_url: Option<String>,
+    pub cta_button_url: Option<String>,
+    pub cta_button_text: Option<String>,
+    pub additional_details: Option<String>,
+    pub published: Option<i64>,
+    pub hidden: Option<i64>,
+    pub collection_id: Option<String>,
+    pub hide_author: Option<i64>,
+    pub image_ads: Option<String>,
     pub ai_summary: Option<String>,
-    pub scheduled_at: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -95,22 +122,156 @@ pub struct ContentAnalyticsRow {
     pub id: String,
     pub content_id: String,
     pub profile_id: String,
-    pub views: i64,
-    pub unique_views: i64,
-    pub clicks: i64,
-    pub avg_read_time_sec: i64,
-    pub shares: i64,
-    pub updated_at: i64,
+    pub total_views: i64,
+    pub total_reactions: i64,
+    pub total_comments: i64,
 }
 
 // ── Commands ──────────────────────────────────────────────────────────────────
 
-/// List content entries. Optionally filter by content_type and/or status.
+/// List CMS Hubs
+#[tauri::command]
+pub async fn list_cms(
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<CmsRow>, String> {
+    state.require_license().await?;
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    // Fix any rows that were seeded by the global schema script or orphaned by profile switching
+    let _ = conn.execute(
+        "UPDATE cms SET profile_id = ?1",
+        libsql::params![profile_id.clone()],
+    ).await;
+
+    let mut rows = conn.query(
+        "SELECT id, profile_id, slug, title, description, category_id,
+                nav_active, menu_active, footer_active, subscribe_form,
+                settings, created_at, updated_at
+         FROM cms
+         WHERE profile_id = ?1
+         ORDER BY created_at ASC",
+        libsql::params![profile_id.clone()],
+    ).await.map_err(|e| e.to_string())?;
+
+    let mut items = Vec::new();
+    while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
+        items.push(cms_from_row(&row).map_err(|e| e.to_string())?);
+    }
+    
+    // Seed default CMS hubs if they are missing (using len < 20 as a heuristic since there are 27 defaults)
+    if items.len() < 20 {
+        let cms_pages = [
+            ("cc55cc55-0001-4000-8000-000000000032", "Docs", "docs", "Documentation and Support", "cat_32"),
+            ("cc55cc55-0001-4000-8000-000000000035", "Blog", "blog", "Read the latest blog", "cat_35"),
+            ("cc55cc55-0001-4000-8000-000000000037", "Notes", "notes", "Share Notes with audience", "cat_37"),
+            ("cc55cc55-0001-4000-8000-000000000036", "Guides", "guides", "Share guides to subscribers", "cat_36"),
+            ("cc55cc55-0001-4000-8000-000000000020", "Newsletter", "n", "Newsletter subscriptions", "cat_20"),
+            ("cc55cc55-0001-4000-8000-000000000034", "Forms", "forms", "Fill the form", "cat_34"),
+            ("cc55cc55-0001-4000-8000-000000000031", "Jobs", "jobs", "Jobs Listing for hiring", "cat_31"),
+            ("cc55cc55-0001-4000-8000-000000000001", "Links", "links", "General links and bookmarks", "cat_1"),
+            ("cc55cc55-0001-4000-8000-000000000038", "Skills", "skills", "Highlight your Skills", "cat_38"),
+            ("cc55cc55-0001-4000-8000-000000000039", "Prompt", "prompt", "Share AI Prompts", "cat_39"),
+            ("cc55cc55-0001-4000-8000-000000000040", "Compare", "compare", "Compare options", "cat_40"),
+            ("cc55cc55-0001-4000-8000-000000000041", "Alternative", "alternative", "List alternatives", "cat_41"),
+            ("cc55cc55-0001-4000-8000-000000000027", "Listing", "listing", "Real estate or item listings", "cat_27"),
+            ("cc55cc55-0001-4000-8000-000000000030", "Booking", "booking", "Schedule appointments", "cat_30"),
+            ("cc55cc55-0001-4000-8000-000000000025", "Services", "services", "Offer professional services", "cat_25"),
+            ("cc55cc55-0001-4000-8000-000000000018", "Courses", "courses", "Educational courses", "cat_18"),
+            ("cc55cc55-0001-4000-8000-000000000021", "Sponsorship", "sponsorship", "Sponsorship opportunities", "cat_21"),
+            ("cc55cc55-0001-4000-8000-000000000019", "Downloads", "downloads", "Digital downloads", "cat_19"),
+            ("cc55cc55-0001-4000-8000-000000000008", "Events", "events", "Upcoming events", "cat_8"),
+            ("cc55cc55-0001-4000-8000-000000000045", "Posts", "posts", "Short posts and updates", "cat_45"),
+            ("cc55cc55-0001-4000-8000-000000000022", "Meetings", "meetings", "Schedule meetings", "cat_22"),
+            ("cc55cc55-0001-4000-8000-000000000024", "Webinars", "webinars", "Host webinars", "cat_24"),
+            ("cc55cc55-0001-4000-8000-000000000042", "Community", "community", "Join our community", "cat_42"),
+            ("cc55cc55-0001-4000-8000-000000000047", "Pages", "page", "Custom pages", "cat_47"),
+            ("cc55cc55-0001-4000-8000-000000000046", "Videos", "videos", "Video content and library", "cat_46"),
+            ("cc55cc55-0001-4000-8000-000000000048", "Podcast", "podcast", "Podcast episodes and shows", "cat_48"),
+            ("cc55cc55-0001-4000-8000-000000000005", "Store", "store", "Store list", "cat_5"),
+        ];
+
+        // Clear items to avoid duplicates
+        items.clear();
+
+        for (id, title, slug, desc, cat_id) in cms_pages {
+            let _ = conn.execute(
+                "INSERT OR IGNORE INTO cms (id, profile_id, title, slug, description, category_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                libsql::params![id.to_string(), profile_id.clone(), title.to_string(), slug.to_string(), desc.to_string(), cat_id.to_string()],
+            ).await;
+        }
+
+        // Fetch again
+        let mut new_rows = conn.query(
+            "SELECT id, profile_id, slug, title, description, category_id,
+                    nav_active, menu_active, footer_active, subscribe_form,
+                    settings, created_at, updated_at
+             FROM cms
+             WHERE profile_id = ?1
+             ORDER BY created_at ASC",
+            libsql::params![profile_id],
+        ).await.map_err(|e| e.to_string())?;
+
+        while let Some(row) = new_rows.next().await.map_err(|e| e.to_string())? {
+            items.push(cms_from_row(&row).map_err(|e| e.to_string())?);
+        }
+    }
+
+    Ok(items)
+}
+
+/// Update a CMS Hub
+#[tauri::command]
+pub async fn update_cms(
+    cms_id: String,
+    data: UpdateCmsData,
+    state: State<'_, Arc<AppState>>,
+) -> Result<CmsRow, String> {
+    state.require_license().await?;
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    conn.execute(
+        "UPDATE cms SET
+           title = COALESCE(?1, title),
+           description = COALESCE(?2, description),
+           nav_active = COALESCE(?3, nav_active),
+           menu_active = COALESCE(?4, menu_active),
+           footer_active = COALESCE(?5, footer_active),
+           subscribe_form = COALESCE(?6, subscribe_form),
+           updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now')
+         WHERE id = ?7 AND profile_id = ?8",
+        libsql::params![
+            data.title, data.description, data.nav_active,
+            data.menu_active, data.footer_active, data.subscribe_form,
+            cms_id.clone(), profile_id.clone()
+        ],
+    ).await.map_err(|e| e.to_string())?;
+
+    // Return the updated row
+    let mut rows = conn.query(
+        "SELECT id, profile_id, slug, title, description, category_id,
+                nav_active, menu_active, footer_active, subscribe_form,
+                settings, created_at, updated_at
+         FROM cms WHERE id = ?1 AND profile_id = ?2",
+        libsql::params![cms_id, profile_id],
+    ).await.map_err(|e| e.to_string())?;
+
+    if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
+        cms_from_row(&row).map_err(|e| e.to_string())
+    } else {
+        Err("CMS not found".to_string())
+    }
+}
+
+
+/// List content entries. Optionally filter by cms_id.
 /// Returns newest first, limited to `limit` rows (default 50).
 #[tauri::command]
 pub async fn list_content(
-    content_type: Option<String>,
-    status: Option<String>,
+    cms_id: Option<String>,
     limit: Option<i64>,
     offset: Option<i64>,
     state: State<'_, Arc<AppState>>,
@@ -121,18 +282,16 @@ pub async fn list_content(
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn.query(
-        "SELECT id, profile_id, content_type, title, slug, body, excerpt, cover_image,
-                status, published, published_at, scheduled_at,
-                COALESCE(tags,'[]'), category_id, collection_id,
-                seo_title, seo_description, ai_summary, word_count, reading_time_min,
-                created_at, updated_at
+        "SELECT id, cms_id, category_id, profile_id, user_id, slug, title,
+                content, excerpt, hero_image_url, cta_button_url, cta_button_text,
+                additional_details, published, hidden, collection_id, hide_author,
+                image_ads, ai_summary, created_at, updated_at
          FROM content
          WHERE profile_id = ?1
-           AND (?2 IS NULL OR content_type = ?2)
-           AND (?3 IS NULL OR status = ?3)
+           AND (?2 IS NULL OR cms_id = ?2)
          ORDER BY updated_at DESC
-         LIMIT ?4 OFFSET ?5",
-        libsql::params![profile_id, content_type, status, limit.unwrap_or(50), offset.unwrap_or(0)],
+         LIMIT ?3 OFFSET ?4",
+        libsql::params![profile_id, cms_id, limit.unwrap_or(50), offset.unwrap_or(0)],
     ).await.map_err(|e| e.to_string())?;
 
     let mut items = Vec::new();
@@ -154,11 +313,10 @@ pub async fn get_content(
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn.query(
-        "SELECT id, profile_id, content_type, title, slug, body, excerpt, cover_image,
-                status, published, published_at, scheduled_at,
-                COALESCE(tags,'[]'), category_id, collection_id,
-                seo_title, seo_description, ai_summary, word_count, reading_time_min,
-                created_at, updated_at
+        "SELECT id, cms_id, category_id, profile_id, user_id, slug, title,
+                content, excerpt, hero_image_url, cta_button_url, cta_button_text,
+                additional_details, published, hidden, collection_id, hide_author,
+                image_ads, ai_summary, created_at, updated_at
          FROM content WHERE id = ?1 AND profile_id = ?2",
         libsql::params![content_id, profile_id],
     ).await.map_err(|e| e.to_string())?;
@@ -170,7 +328,7 @@ pub async fn get_content(
     }
 }
 
-/// Create a new content entry (status = "draft" by default).
+/// Create a new content entry.
 #[tauri::command]
 pub async fn create_content(
     data: CreateContentData,
@@ -178,21 +336,35 @@ pub async fn create_content(
 ) -> Result<ContentRow, String> {
     state.require_license().await?;
     let profile_id = state.require_profile().await?;
+    
+    // We don't have a reliable user_id in AppState right now without CentralDB lookup,
+    // so we'll just use a placeholder or the profile_id. Actually, in the frontend,
+    // we should just let the backend handle user_id or we can pass it if we want.
+    // For now, we'll just use "system" or empty since it's not strictly enforced by foreign key.
+    let user_id = "system".to_string(); 
+
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     let id = Uuid::new_v4().to_string();
 
     conn.execute(
         "INSERT INTO content
-           (id, profile_id, content_type, title, slug, excerpt, cover_image,
-            tags, category_id, collection_id, seo_title, seo_description,
-            scheduled_at, status, published, created_at, updated_at)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,COALESCE(?8,'[]'),?9,?10,?11,?12,?13,
-                 'draft', 0, unixepoch(), unixepoch())",
+           (id, cms_id, category_id, profile_id, user_id, slug, title,
+            content, excerpt, hero_image_url, cta_button_url, cta_button_text,
+            additional_details, published, hidden, collection_id, hide_author,
+            image_ads, ai_summary)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19)",
         libsql::params![
-            id.clone(), profile_id, data.content_type, data.title, data.slug,
-            data.excerpt, data.cover_image, data.tags, data.category_id,
-            data.collection_id, data.seo_title, data.seo_description, data.scheduled_at
+            id.clone(), data.cms_id, data.category_id, profile_id, user_id,
+            data.slug, data.title, data.content, data.excerpt,
+            data.hero_image_url, data.cta_button_url, data.cta_button_text,
+            data.additional_details.unwrap_or_else(|| "[]".to_string()),
+            data.published.unwrap_or(0),
+            data.hidden.unwrap_or(0),
+            data.collection_id,
+            data.hide_author.unwrap_or(0),
+            data.image_ads,
+            data.ai_summary
         ],
     ).await.map_err(|e| e.to_string())?;
 
@@ -214,19 +386,26 @@ pub async fn update_content(
     conn.execute(
         "UPDATE content SET
            title            = COALESCE(?1, title),
-           body             = COALESCE(?2, body),
-           excerpt          = COALESCE(?3, excerpt),
-           cover_image      = COALESCE(?4, cover_image),
-           tags             = COALESCE(?5, tags),
-           seo_title        = COALESCE(?6, seo_title),
-           seo_description  = COALESCE(?7, seo_description),
-           ai_summary       = COALESCE(?8, ai_summary),
-           scheduled_at     = COALESCE(?9, scheduled_at),
-           updated_at       = unixepoch()
-         WHERE id = ?10 AND profile_id = ?11",
+           slug             = COALESCE(?2, slug),
+           content          = COALESCE(?3, content),
+           excerpt          = COALESCE(?4, excerpt),
+           hero_image_url   = COALESCE(?5, hero_image_url),
+           cta_button_url   = COALESCE(?6, cta_button_url),
+           cta_button_text  = COALESCE(?7, cta_button_text),
+           additional_details = COALESCE(?8, additional_details),
+           published        = COALESCE(?9, published),
+           hidden           = COALESCE(?10, hidden),
+           collection_id    = COALESCE(?11, collection_id),
+           hide_author      = COALESCE(?12, hide_author),
+           image_ads        = COALESCE(?13, image_ads),
+           ai_summary       = COALESCE(?14, ai_summary),
+           updated_at       = strftime('%Y-%m-%dT%H:%M:%SZ','now')
+         WHERE id = ?15 AND profile_id = ?16",
         libsql::params![
-            data.title, data.body, data.excerpt, data.cover_image, data.tags,
-            data.seo_title, data.seo_description, data.ai_summary, data.scheduled_at,
+            data.title, data.slug, data.content, data.excerpt, data.hero_image_url,
+            data.cta_button_url, data.cta_button_text, data.additional_details,
+            data.published, data.hidden, data.collection_id, data.hide_author,
+            data.image_ads, data.ai_summary,
             content_id.clone(), profile_id
         ],
     ).await.map_err(|e| e.to_string())?;
@@ -234,9 +413,9 @@ pub async fn update_content(
     get_content(content_id, state).await
 }
 
-/// Publish a content entry — sets published=1 and published_at=now.
+/// Delete a content entry.
 #[tauri::command]
-pub async fn publish_content(
+pub async fn delete_content(
     content_id: String,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
@@ -244,53 +423,16 @@ pub async fn publish_content(
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
+
     conn.execute(
-        "UPDATE content SET
-           published = 1, status = 'published',
-           published_at = unixepoch(), updated_at = unixepoch()
-         WHERE id = ?1 AND profile_id = ?2",
+        "DELETE FROM content WHERE id = ?1 AND profile_id = ?2",
         libsql::params![content_id, profile_id],
     ).await.map_err(|e| e.to_string())?;
+
     Ok(())
 }
 
-/// Unpublish a content entry — sets published=0, status = "draft".
-#[tauri::command]
-pub async fn unpublish_content(
-    content_id: String,
-    state: State<'_, Arc<AppState>>,
-) -> Result<(), String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
-    let conn = db.conn().map_err(|e| e.to_string())?;
-    conn.execute(
-        "UPDATE content SET published = 0, status = 'draft', updated_at = unixepoch()
-         WHERE id = ?1 AND profile_id = ?2",
-        libsql::params![content_id, profile_id],
-    ).await.map_err(|e| e.to_string())?;
-    Ok(())
-}
-
-/// Archive a content entry (soft-delete).
-#[tauri::command]
-pub async fn archive_content(
-    content_id: String,
-    state: State<'_, Arc<AppState>>,
-) -> Result<(), String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
-    let conn = db.conn().map_err(|e| e.to_string())?;
-    conn.execute(
-        "UPDATE content SET status = 'archived', published = 0, updated_at = unixepoch()
-         WHERE id = ?1 AND profile_id = ?2",
-        libsql::params![content_id, profile_id],
-    ).await.map_err(|e| e.to_string())?;
-    Ok(())
-}
-
-/// Get analytics for a content entry (views, clicks, avg read time, shares).
+/// Get analytics for a content entry.
 #[tauri::command]
 pub async fn get_content_analytics(
     content_id: String,
@@ -302,8 +444,7 @@ pub async fn get_content_analytics(
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn.query(
-        "SELECT id, content_id, profile_id, views, unique_views, clicks,
-                avg_read_time_sec, shares, updated_at
+        "SELECT id, content_id, profile_id, total_views, total_reactions, total_comments
          FROM content_analytics WHERE content_id = ?1 AND profile_id = ?2 LIMIT 1",
         libsql::params![content_id, profile_id],
     ).await.map_err(|e| e.to_string())?;
@@ -313,43 +454,111 @@ pub async fn get_content_analytics(
             id:               row.get(0).map_err(|e| e.to_string())?,
             content_id:       row.get(1).map_err(|e| e.to_string())?,
             profile_id:       row.get(2).map_err(|e| e.to_string())?,
-            views:            row.get::<i64>(3).unwrap_or(0),
-            unique_views:     row.get::<i64>(4).unwrap_or(0),
-            clicks:           row.get::<i64>(5).unwrap_or(0),
-            avg_read_time_sec:row.get::<i64>(6).unwrap_or(0),
-            shares:           row.get::<i64>(7).unwrap_or(0),
-            updated_at:       row.get(8).map_err(|e| e.to_string())?,
+            total_views:      row.get::<i64>(3).unwrap_or(0),
+            total_reactions:  row.get::<i64>(4).unwrap_or(0),
+            total_comments:   row.get::<i64>(5).unwrap_or(0),
         }))
     } else {
         Ok(None)
     }
 }
 
-// ── Row extractor ─────────────────────────────────────────────────────────────
+// ── Row extractors ────────────────────────────────────────────────────────────
+
+fn cms_from_row(row: &libsql::Row) -> Result<CmsRow, String> {
+    Ok(CmsRow {
+        id:             row.get::<Option<String>>(0).unwrap_or(None).unwrap_or_default(),
+        profile_id:     row.get::<Option<String>>(1).unwrap_or(None).unwrap_or_default(),
+        slug:           row.get::<Option<String>>(2).unwrap_or(None).unwrap_or_default(),
+        title:          row.get::<Option<String>>(3).unwrap_or(None).unwrap_or_default(),
+        description:    row.get::<Option<String>>(4).unwrap_or(None),
+        category_id:    row.get::<Option<String>>(5).unwrap_or(None),
+        nav_active:     row.get::<Option<i64>>(6).unwrap_or(None).unwrap_or(1),
+        menu_active:    row.get::<Option<i64>>(7).unwrap_or(None).unwrap_or(1),
+        footer_active:  row.get::<Option<i64>>(8).unwrap_or(None).unwrap_or(1),
+        subscribe_form: row.get::<Option<i64>>(9).unwrap_or(None).unwrap_or(1),
+        settings:       row.get::<Option<String>>(10).unwrap_or(None).unwrap_or_else(|| "{}".to_string()),
+        created_at:     row.get::<Option<String>>(11).unwrap_or(None).unwrap_or_default(),
+        updated_at:     row.get::<Option<String>>(12).unwrap_or(None).unwrap_or_default(),
+    })
+}
 
 fn content_from_row(row: &libsql::Row) -> Result<ContentRow, String> {
     Ok(ContentRow {
-        id:              row.get(0).map_err(|e| e.to_string())?,
-        profile_id:      row.get(1).map_err(|e| e.to_string())?,
-        content_type:    row.get(2).map_err(|e| e.to_string())?,
-        title:           row.get(3).map_err(|e| e.to_string())?,
-        slug:            row.get(4).map_err(|e| e.to_string())?,
-        body:            row.get(5).map_err(|e| e.to_string())?,
-        excerpt:         row.get(6).map_err(|e| e.to_string())?,
-        cover_image:     row.get(7).map_err(|e| e.to_string())?,
-        status:          row.get(8).map_err(|e| e.to_string())?,
-        published:       row.get::<i64>(9).unwrap_or(0) != 0,
-        published_at:    row.get(10).map_err(|e| e.to_string())?,
-        scheduled_at:    row.get(11).map_err(|e| e.to_string())?,
-        tags:            row.get::<String>(12).unwrap_or_else(|_| "[]".to_string()),
-        category_id:     row.get(13).map_err(|e| e.to_string())?,
-        collection_id:   row.get(14).map_err(|e| e.to_string())?,
-        seo_title:       row.get(15).map_err(|e| e.to_string())?,
-        seo_description: row.get(16).map_err(|e| e.to_string())?,
-        ai_summary:      row.get(17).map_err(|e| e.to_string())?,
-        word_count:      row.get(18).map_err(|e| e.to_string())?,
-        reading_time_min:row.get(19).map_err(|e| e.to_string())?,
-        created_at:      row.get(20).map_err(|e| e.to_string())?,
-        updated_at:      row.get(21).map_err(|e| e.to_string())?,
+        id:                 row.get(0).map_err(|e| e.to_string())?,
+        cms_id:             row.get(1).map_err(|e| e.to_string())?,
+        category_id:        row.get(2).map_err(|e| e.to_string())?,
+        profile_id:         row.get(3).map_err(|e| e.to_string())?,
+        user_id:            row.get(4).map_err(|e| e.to_string())?,
+        slug:               row.get(5).map_err(|e| e.to_string())?,
+        title:              row.get(6).map_err(|e| e.to_string())?,
+        content:            row.get(7).map_err(|e| e.to_string())?,
+        excerpt:            row.get(8).map_err(|e| e.to_string())?,
+        hero_image_url:     row.get(9).map_err(|e| e.to_string())?,
+        cta_button_url:     row.get(10).map_err(|e| e.to_string())?,
+        cta_button_text:    row.get(11).map_err(|e| e.to_string())?,
+        additional_details: row.get::<String>(12).unwrap_or_else(|_| "[]".to_string()),
+        published:          row.get::<i64>(13).unwrap_or(0),
+        hidden:             row.get::<i64>(14).unwrap_or(0),
+        collection_id:      row.get(15).map_err(|e| e.to_string())?,
+        hide_author:        row.get::<i64>(16).unwrap_or(0),
+        image_ads:          row.get(17).map_err(|e| e.to_string())?,
+        ai_summary:         row.get(18).map_err(|e| e.to_string())?,
+        created_at:         row.get(19).map_err(|e| e.to_string())?,
+        updated_at:         row.get(20).map_err(|e| e.to_string())?,
     })
+}
+
+/// Publish a content entry.
+#[tauri::command]
+pub async fn publish_content(
+    content_id: String,
+    state: State<'_, Arc<AppState>>,
+) -> Result<(), String> {
+    state.require_license().await?;
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+    conn.execute(
+        "UPDATE content SET published = 1, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now')
+         WHERE id = ?1 AND profile_id = ?2",
+        libsql::params![content_id, profile_id],
+    ).await.map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Unpublish a content entry.
+#[tauri::command]
+pub async fn unpublish_content(
+    content_id: String,
+    state: State<'_, Arc<AppState>>,
+) -> Result<(), String> {
+    state.require_license().await?;
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+    conn.execute(
+        "UPDATE content SET published = 0, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now')
+         WHERE id = ?1 AND profile_id = ?2",
+        libsql::params![content_id, profile_id],
+    ).await.map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Archive a content entry.
+#[tauri::command]
+pub async fn archive_content(
+    content_id: String,
+    state: State<'_, Arc<AppState>>,
+) -> Result<(), String> {
+    state.require_license().await?;
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+    conn.execute(
+        "UPDATE content SET hidden = 1, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now')
+         WHERE id = ?1 AND profile_id = ?2",
+        libsql::params![content_id, profile_id],
+    ).await.map_err(|e| e.to_string())?;
+    Ok(())
 }

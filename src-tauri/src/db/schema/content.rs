@@ -484,5 +484,14 @@ pub const SCHEMA_SQL: &[&str] = &[
 ];
 
 pub const MIGRATIONS_SQL: &[Migration] = &[
-
+    Migration {
+        id: "cms_add_settings_and_extra_v1",
+        table: "cms",
+        sql: "ALTER TABLE cms ADD COLUMN settings TEXT NOT NULL DEFAULT '{}'",
+    },
+    Migration {
+        id: "cms_add_settings_and_extra_v2",
+        table: "cms",
+        sql: "ALTER TABLE cms ADD COLUMN extra TEXT NOT NULL DEFAULT '{}'",
+    }
 ];
