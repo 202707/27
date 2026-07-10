@@ -1,9 +1,10 @@
-import { $, component$, useSignal, useStylesScoped$, useVisibleTask$ } from "@builder.io/qwik";
-import { Link } from "@builder.io/qwik-city";
+import { $, component$, useSignal, useComputed$, useStylesScoped$ } from "@builder.io/qwik";
+import { Link, useLocation } from "@builder.io/qwik-city";
 import { LuPencil } from "@qwikest/icons/lucide";
 import { designSystem } from "~/lib/design-system";
 import { CMSForm } from "~/components/CMSForm";
-import { listCms } from "~/lib/ipc";
+import { useContext } from "@builder.io/qwik";
+import { ContentContext } from "./layout";
 import type { CmsRow } from "~/lib/types";
 
 const { spacing, typography, borderRadius, shadows } = designSystem;
@@ -21,9 +22,6 @@ const PAGE_STYLE = `
     flex-direction: column;
     gap: ${spacing.lg};
     background-color: var(--surface-1);
-    padding: 2rem;
-    padding-top: calc(3rem + 2rem);
-    margin-left: 3rem;
   }
 
   .store-dashboard__grid {
@@ -74,30 +72,19 @@ const PAGE_STYLE = `
 
 export default component$(() => {
   useStylesScoped$(PAGE_STYLE);
-  const lists = useSignal<CmsRow[]>([]);
-  const loading = useSignal(true);
+  const state = useContext(ContentContext);
   
-  // Track which CMS record is currently being edited
   const editingCmsId = useSignal<string | null>(null);
-
-  // eslint-disable-next-line qwik/no-use-visible-task
-  useVisibleTask$(async () => {
-    loading.value = true;
-    try {
-      const rows = await listCms();
-      lists.value = rows.filter(r => !HIDDEN_SLUGS.has(String(r.slug)));
-    } catch (e) {
-      console.error("Failed to list CMS:", e);
-    } finally {
-      loading.value = false;
-    }
+  
+  const lists = useComputed$(() => {
+    return state.hubs.filter(r => !HIDDEN_SLUGS.has(String(r.slug)));
   });
 
   const editingRecord = lists.value.find((r) => r.id === editingCmsId.value);
 
   return (
-    <div class="store-dashboard__landing fade-in">
-      {loading.value ? (
+    <div class="store-dashboard__landing">
+      {state.loading ? (
         <div style="color:var(--text-secondary);">Loading content hubs...</div>
       ) : lists.value.length === 0 ? (
         <div style="color:var(--text-secondary);">No content hubs found.</div>
@@ -141,9 +128,9 @@ export default component$(() => {
                     justify-content: center;
                     width: 2rem;
                     height: 2rem;
+                    background: transparent;
+                    border: 1px solid var(--border);
                     border-radius: 0.5rem;
-                    background: var(--surface-3);
-                    border: none;
                     color: var(--text-secondary);
                     cursor: pointer;
                   `}

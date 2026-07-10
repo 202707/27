@@ -371,6 +371,9 @@ pub fn run() {
             commands::content::unpublish_content,
             commands::content::archive_content,
             commands::content::get_content_analytics,
+            commands::content::create_collection,
+            commands::content::list_collections,
+            commands::content::list_categories,
             // Phase 6 — Community
             commands::community::list_communities,
             commands::community::create_community,

@@ -356,6 +356,10 @@ export const ProductForm = component$<ProductFormProps>((props) => {
   return (
     <SlideOver
       open={open}
+      onClose$={$(() => {
+        open.value = false;
+        setTimeout(() => props.onCancel$(), 300);
+      })}
       title={isEditing ? `Edit ${productType}` : `New ${productType}`}
       width="740px"
     >

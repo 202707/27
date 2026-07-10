@@ -1,6 +1,7 @@
 import { component$, useSignal, $, type QRL, type Signal } from "@builder.io/qwik";
 import { LuX, LuTrash2, LuSparkles } from "@qwikest/icons/lucide";
 import { TipTapEditor } from "~/components/TipTapEditor";
+import { SlideOver } from "~/components/SlideOver";
 
 const slugify = (v: string) =>
   v.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80);
@@ -62,6 +63,7 @@ export interface ArticleFormProps {
   entityLabel?: string;
   isEditing: boolean;
   isSaving: boolean;
+  isOpen: Signal<boolean>;
 
   /** Show collection selector (default: true) */
   showCollections?: boolean;
@@ -152,30 +154,13 @@ export const ArticleForm = component$<ArticleFormProps>((props) => {
   const showExtraFields = !showDocCollection;
 
   return (
-    <div
-      style="position:fixed;inset:0;background:rgba(0,0,0,0.55);display:flex;align-items:flex-start;justify-content:center;padding:2rem;overflow-y:auto;z-index:1000;"
-      onClick$={(e) => { if ((e.target as HTMLElement).style.position === "fixed") props.onCancel$(); }}
+    <SlideOver
+      open={props.isOpen}
+      title={props.isEditing ? `Edit ${entityLabel}` : `New ${entityLabel}`}
+      width="50%"
+      onClose$={props.onCancel$}
     >
-      <div
-        style="background:var(--surface-2);border-radius:0.75rem;width:100%;max-width:820px;max-height:calc(100vh - 4rem);overflow-y:auto;box-shadow:0 20px 60px rgba(0,0,0,0.4);"
-        onClick$={(e) => e.stopPropagation()}
-      >
-        {/* Header */}
-        <div style="padding:1.25rem 1.5rem;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;">
-          <h2 style="font-size:1.125rem;font-weight:600;color:var(--text-primary);margin:0;">
-            {props.isEditing ? `Edit ${entityLabel}` : `New ${entityLabel}`}
-          </h2>
-          <button
-            type="button"
-            onClick$={props.onCancel$}
-            style="padding:0.375rem;background:transparent;border:none;cursor:pointer;color:var(--text-secondary);border-radius:0.375rem;display:flex;align-items:center;"
-          >
-            <LuX style="width:18px;height:18px;" />
-          </button>
-        </div>
-
-        {/* Body */}
-        <div style="padding:1.5rem;display:flex;flex-direction:column;gap:1.25rem;">
+      <div style="display:flex;flex-direction:column;gap:1.25rem;">
           {props.errorMessage && (
             <div style="padding:0.75rem;background:var(--error-bg, rgba(239, 68, 68, 0.1));border:1px solid var(--error, #ef4444);border-radius:0.375rem;color:var(--error, #ef4444);font-size:0.875rem;">
               {props.errorMessage}
@@ -236,26 +221,26 @@ export const ArticleForm = component$<ArticleFormProps>((props) => {
           {/* Collection selector — non-docs */}
           {showCollections && !showDocCollection && (
             <div>
-              <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.4rem;">
-                <label style="font-size:0.8125rem;font-weight:500;color:var(--text-primary);">Collection</label>
+              <label style="font-size:0.8125rem;font-weight:500;color:var(--text-primary);margin-bottom:0.4rem;display:block;">Collection</label>
+              <div style="display:flex;gap:0.75rem;">
+                <select
+                  value={props.collectionId.value}
+                  onChange$={(e) => { props.collectionId.value = (e.target as HTMLSelectElement).value; }}
+                  style="flex:1;height:2.625rem;padding:0 0.75rem;background:var(--background);border:1px solid var(--border);border-radius:0.375rem;color:var(--text-primary);font-size:0.875rem;box-sizing:border-box;"
+                >
+                  <option value="">None</option>
+                  {props.collections.value.map((c) => (
+                    <option key={String(c.id)} value={String(c.id)}>{`${c.icon ? c.icon + ' ' : ''}${c.title}`}</option>
+                  ))}
+                </select>
                 <button
                   type="button"
                   onClick$={() => { showNewCol.value = !showNewCol.value; }}
-                  style="font-size:0.75rem;color:var(--accent);background:none;border:none;cursor:pointer;padding:0;"
+                  style="height:2.625rem;padding:0 1rem;background:var(--surface-2);border:1px solid var(--border);border-radius:0.375rem;color:var(--text-primary);font-size:0.875rem;cursor:pointer;white-space:nowrap;display:flex;align-items:center;justify-content:center;"
                 >
-                  {showNewCol.value ? "Cancel" : "+ New Collection"}
+                  {showNewCol.value ? "Cancel" : "+ Add Collection"}
                 </button>
               </div>
-              <select
-                value={props.collectionId.value}
-                onChange$={(e) => { props.collectionId.value = (e.target as HTMLSelectElement).value; }}
-                style="width:100%;padding:0.625rem;background:var(--background);border:1px solid var(--border);border-radius:0.375rem;color:var(--text-primary);font-size:0.875rem;box-sizing:border-box;"
-              >
-                <option value="">None</option>
-                {props.collections.value.map((c) => (
-                  <option key={String(c.id)} value={String(c.id)}>{`${c.icon ? c.icon + ' ' : ''}${c.title}`}</option>
-                ))}
-              </select>
               {showNewCol.value && (
                 <div style="margin-top:0.625rem;padding:0.75rem;background:var(--background);border:1px solid var(--border);border-radius:0.375rem;display:flex;flex-direction:column;gap:0.5rem;">
                   <input
@@ -565,31 +550,43 @@ export const ArticleForm = component$<ArticleFormProps>((props) => {
               </div>
             )}
           </div>
-        </div>
+      </div>
 
         {/* Footer — published toggle + actions */}
-        <div style="padding:1.25rem 1.5rem;border-top:1px solid var(--border);display:flex;align-items:center;gap:1rem;">
+        <div
+          style={{
+            position: "sticky",
+            bottom: "-1.5rem",
+            margin: "0 -1.5rem -1.5rem",
+            padding: "1rem 1.5rem",
+            background: "var(--surface-2)",
+            borderTop: "1px solid var(--border)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
+        >
           <PillToggle on={props.published} label="Published" />
 
-          <div style="margin-left:auto;display:flex;gap:0.75rem;">
+          <div style={{ display: "flex", gap: "0.75rem" }}>
             <button
               type="button"
               onClick$={props.onCancel$}
-              style="padding:0.625rem 1.25rem;background:var(--background);border:1px solid var(--border);border-radius:0.5rem;color:var(--text-primary);font-size:0.875rem;cursor:pointer;"
+              style={{ padding: "0", height: "2rem", width: "6rem", background: "var(--surface-1)", border: "1px solid var(--border)", borderRadius: "0.375rem", color: "var(--text-primary)", fontSize: "0.875rem", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: "500" }}
             >
               Cancel
             </button>
             <button
               type="button"
+              class="btn-animated"
               onClick$={props.onSave$}
               disabled={props.isSaving}
-              style="padding:0.625rem 1.25rem;background:var(--accent);border:none;border-radius:0.5rem;color:var(--button-primary-text,#fff);font-size:0.875rem;font-weight:500;cursor:pointer;"
+              style={{ padding: "0 1.25rem", height: "2rem", background: "var(--button-primary-bg)", border: "none", borderRadius: "0.375rem", color: "var(--button-primary-text)", fontSize: "0.875rem", fontWeight: "600", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: "0.5rem" }}
             >
               {props.isSaving ? "Saving..." : (props.isEditing ? "Update" : "Create")}
             </button>
           </div>
         </div>
-      </div>
-    </div>
+    </SlideOver>
   );
 });

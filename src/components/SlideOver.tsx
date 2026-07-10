@@ -22,15 +22,18 @@ interface SlideOverProps {
   title: string;
   subtitle?: string;
   width?: string; // default "480px"
+  onClose$?: import("@builder.io/qwik").PropFunction<() => void>;
 }
 
-export const SlideOver = component$<SlideOverProps>(({ open, title, subtitle, width = "480px" }) => {
+export const SlideOver = component$<SlideOverProps>(({ open, title, subtitle, width = "480px", onClose$ }) => {
   const handleBackdropClick$ = $(() => {
     open.value = false;
+    if (onClose$) onClose$();
   });
 
   const handleClose$ = $(() => {
     open.value = false;
+    if (onClose$) onClose$();
   });
 
   return (

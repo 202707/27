@@ -493,5 +493,25 @@ pub const MIGRATIONS_SQL: &[Migration] = &[
         id: "cms_add_settings_and_extra_v2",
         table: "cms",
         sql: "ALTER TABLE cms ADD COLUMN extra TEXT NOT NULL DEFAULT '{}'",
-    }
+    },
+    Migration {
+        id: "collections_add_category_id_v1",
+        table: "collections",
+        sql: "ALTER TABLE collections ADD COLUMN category_id TEXT",
+    },
+    Migration {
+        id: "collections_add_parent_id_v1",
+        table: "collections",
+        sql: "ALTER TABLE collections ADD COLUMN parent_id TEXT",
+    },
+    Migration {
+        id: "collections_add_is_default_v1",
+        table: "collections",
+        sql: "ALTER TABLE collections ADD COLUMN is_default INTEGER NOT NULL DEFAULT 0",
+    },
+    Migration {
+        id: "collections_add_idx_parent_id_v1",
+        table: "collections",
+        sql: "CREATE INDEX IF NOT EXISTS idx_collections_parent_id ON collections (parent_id)",
+    },
 ];

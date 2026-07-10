@@ -18,9 +18,9 @@ const Toggle = component$<{
     <button
       type="button"
       onClick$={() => onChange$(!checked)}
-      style={`position:relative;width:40px;height:22px;background:${checked ? 'var(--accent)' : 'var(--surface-3)'};border:1px solid ${checked ? 'var(--accent)' : 'var(--border)'};border-radius:11px;cursor:pointer;transition:all 0.2s;padding:0;`}
+      style={`position:relative;width:40px;height:22px;background:${checked ? 'var(--text-primary)' : 'var(--surface-3)'};border:1px solid ${checked ? 'var(--text-primary)' : 'var(--border)'};border-radius:11px;cursor:pointer;transition:all 0.2s;padding:0;`}
     >
-      <div style={`position:absolute;top:50%;left:${checked ? 'calc(100% - 18px)' : '2px'};transform:translateY(-50%);width:16px;height:16px;background:white;border-radius:50%;transition:all 0.2s;`} />
+      <div style={`position:absolute;top:50%;left:${checked ? 'calc(100% - 18px)' : '2px'};transform:translateY(-50%);width:16px;height:16px;background:${checked ? 'var(--surface-1)' : 'var(--text-primary)'};border-radius:50%;transition:all 0.2s;box-shadow:0 1px 2px rgba(0,0,0,0.2);`} />
     </button>
   </div>
 ));

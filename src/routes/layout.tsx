@@ -341,6 +341,11 @@ export default component$(() => {
         ? (loc.params.category.charAt(0).toUpperCase() + loc.params.category.slice(1))
         : "Links";
     }
+    if (p.startsWith("/dashboard/content/")) {
+      return loc.params?.["cms-slug"]
+        ? (loc.params["cms-slug"].charAt(0).toUpperCase() + loc.params["cms-slug"].slice(1))
+        : "Content";
+    }
     return routeLabel(p);
   })();
 

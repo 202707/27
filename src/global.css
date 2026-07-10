@@ -1026,3 +1026,15 @@ body {
   color: var(--warning);
   font-weight: 500;
 }
+
+/* ─── Animated Button ───────────────────────────────────────────────────────── */
+.btn-animated {
+  transition: transform 0.1s ease, opacity 0.1s ease;
+}
+.btn-animated:active:not(:disabled) {
+  transform: scale(0.96);
+}
+.btn-animated:disabled {
+  opacity: 0.7;
+  cursor: not-allowed;
+}

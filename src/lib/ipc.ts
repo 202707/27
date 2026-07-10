@@ -211,6 +211,15 @@ export const getContent = (contentId: string) =>
 export const createContent = (data: import("./types").CreateContentData) =>
   invoke<import("./types").ContentRow>("create_content", { data });
 
+export const createCollection = (data: { title: string; description?: string; icon?: string; category_id?: string; parent_id?: string; }) =>
+  invoke<any>("create_collection", { data });
+
+export const listCollections = () =>
+  invoke<any[]>("list_collections");
+
+export const listCategories = () =>
+  invoke<any[]>("list_categories");
+
 export const updateContent = (contentId: string, data: import("./types").UpdateContentData) =>
   invoke<import("./types").ContentRow>("update_content", { contentId, data });
 

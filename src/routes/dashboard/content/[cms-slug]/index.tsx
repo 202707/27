@@ -1,20 +1,39 @@
 import { component$, useSignal, useVisibleTask$, $ } from "@builder.io/qwik";
-import { useLocation } from "@builder.io/qwik-city";
+import { useLocation, useNavigate } from "@builder.io/qwik-city";
 import { designSystem } from "~/lib/design-system";
 import { ProductTable, type ProductItem } from "~/components/ProductTable";
+import { listContent, listCms, publishContent, unpublishContent, deleteContent, createContent, updateContent, createCollection, listCollections } from "~/lib/ipc";
+import { useContext, useComputed$ } from "@builder.io/qwik";
 import { ArticleForm } from "~/components/ArticleForm";
-import { listContent, listCms, publishContent, unpublishContent, deleteContent } from "~/lib/ipc";
+import { useAppContext } from "~/lib/app-context";
+import { ContentContext } from "../layout";
 import type { ContentRow, CmsRow } from "~/lib/types";
 
-const { typography, spacing } = designSystem;
+const { spacing } = designSystem;
 
 export default component$(() => {
   const loc = useLocation();
   const slug = loc.params["cms-slug"];
   
-  const loading = useSignal(true);
-  const cmsHub = useSignal<CmsRow | null>(null);
-  const contentItems = useSignal<ProductItem[]>([]);
+  const app = useAppContext();
+  const state = useContext(ContentContext);
+  
+  const cmsHub = useComputed$<CmsRow | null>(() => {
+    return state.hubs.find(h => h.slug === slug) || null;
+  });
+  
+  const contentItems = useComputed$<ProductItem[]>(() => {
+    if (!cmsHub.value) return [];
+    return state.contentItems
+      .filter((r) => r.cms_id === cmsHub.value!.id)
+      .map((r: ContentRow) => ({
+        id: r.id,
+        title: r.title,
+        slug: r.slug,
+        excerpt: r.excerpt,
+        published: r.published === 1,
+      }));
+  });
   
   // Track currently edited/created content
   const editingContentId = useSignal<string | null>(null);
@@ -36,42 +55,55 @@ export default component$(() => {
   const formImageAdsText = useSignal("");
   const formImageAdsUrl = useSignal("");
   const formCollectionId = useSignal("");
-  const formCollections = useSignal<any[]>([]);
   const formAdditionalDetails = useSignal<any[]>([]);
-  
-  const loadData = $(async () => {
-    loading.value = true;
-    try {
-      const hubs = await listCms();
-      const hub = hubs.find(h => h.slug === slug);
-      if (hub) {
-        cmsHub.value = hub;
-        const rows = await listContent(hub.id);
-        contentItems.value = rows.map((r: ContentRow) => ({
-          id: r.id,
-          title: r.title,
-          slug: r.slug,
-          excerpt: r.excerpt,
-          published: r.published === 1,
-        }));
-      }
-    } catch {
-      console.error("Failed to load content for hub:");
-    } finally {
-      loading.value = false;
-    }
-  });
-
-  // eslint-disable-next-line qwik/no-use-visible-task
-  useVisibleTask$(async () => {
-    await loadData();
-  });
+  const isFormOpen = useSignal(false);
 
   const handleEdit = $(async (id: string) => {
     editingContentId.value = id;
-    // In a real app we'd fetch the full row details via get_content.
-    // Assuming the user navigates into edit, we would populate signals here.
-    // For brevity, we just open the modal. The user can implement full hydration.
+    
+    // Find the item in our local state to hydrate the form
+    const item = state.contentItems.find(c => c.id === id);
+    if (item) {
+      formTitle.value = item.title || "";
+      formSlug.value = item.slug || "";
+      formContent.value = item.content || "";
+      formExcerpt.value = item.excerpt || "";
+      formHeroImageUrl.value = item.hero_image_url || "";
+      formCtaButtonUrl.value = item.cta_button_url || "";
+      formCtaButtonText.value = item.cta_button_text || "";
+      formPublished.value = item.published === 1;
+      formSecret.value = item.hidden === 1;
+      formCollectionId.value = item.collection_id || "";
+      formHideAuthor.value = item.hide_author === 1;
+      
+      try {
+        if (item.additional_details) {
+          formAdditionalDetails.value = JSON.parse(item.additional_details);
+        } else {
+          formAdditionalDetails.value = [];
+        }
+      } catch {
+        formAdditionalDetails.value = [];
+      }
+      
+      if (item.image_ads) {
+        try {
+          const ads = JSON.parse(item.image_ads);
+          formImageAdsEnabled.value = true;
+          formImageAdsImageUrl.value = ads.imageUrl || "";
+          formImageAdsText.value = ads.text || "";
+          formImageAdsUrl.value = ads.url || "";
+        } catch {
+          formImageAdsEnabled.value = false;
+        }
+      } else {
+        formImageAdsEnabled.value = false;
+        formImageAdsImageUrl.value = "";
+        formImageAdsText.value = "";
+        formImageAdsUrl.value = "";
+      }
+      isFormOpen.value = true;
+    }
   });
 
   const handleDelete = $(async (id: string) => {
@@ -100,55 +132,80 @@ export default component$(() => {
     }
   });
 
-  if (loading.value) {
-    return <div style="padding: 2rem;">Loading...</div>;
+  if (state.error) {
+    return (
+      <div style="padding: 2rem; color: var(--error);">
+        Failed to load content context: {state.error}
+      </div>
+    );
   }
 
+  if (state.loading && state.hubs.length === 0) {
+    return (
+      <div style="padding: 1rem; display: flex; flex-direction: column; gap: 0.5rem; flex: 1;">
+        <div style="display: flex; align-items: center; gap: 1rem; padding: 1rem; background: var(--surface-2); border-radius: 0.5rem; animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;">
+          <div style="width: 2rem; height: 1.5rem; background: var(--border); border-radius: 0.25rem;" />
+          <div style="flex: 1; height: 1.5rem; background: var(--border); border-radius: 0.25rem;" />
+          <div style="flex: 2; height: 1.5rem; background: var(--border); border-radius: 0.25rem;" />
+          <div style="width: 4rem; height: 1.5rem; background: var(--border); border-radius: 1rem;" />
+          <div style="width: 3rem; height: 1.5rem; background: var(--border); border-radius: 0.25rem;" />
+        </div>
+        <div style="display: flex; align-items: center; gap: 1rem; padding: 1rem; background: var(--surface-2); border-radius: 0.5rem; animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite; animation-delay: 150ms;">
+          <div style="width: 2rem; height: 1.5rem; background: var(--border); border-radius: 0.25rem;" />
+          <div style="flex: 1; height: 1.5rem; background: var(--border); border-radius: 0.25rem;" />
+          <div style="flex: 2; height: 1.5rem; background: var(--border); border-radius: 0.25rem;" />
+          <div style="width: 4rem; height: 1.5rem; background: var(--border); border-radius: 1rem;" />
+          <div style="width: 3rem; height: 1.5rem; background: var(--border); border-radius: 0.25rem;" />
+        </div>
+        <div style="display: flex; align-items: center; gap: 1rem; padding: 1rem; background: var(--surface-2); border-radius: 0.5rem; animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite; animation-delay: 300ms;">
+          <div style="width: 2rem; height: 1.5rem; background: var(--border); border-radius: 0.25rem;" />
+          <div style="flex: 1; height: 1.5rem; background: var(--border); border-radius: 0.25rem;" />
+          <div style="flex: 2; height: 1.5rem; background: var(--border); border-radius: 0.25rem;" />
+          <div style="width: 4rem; height: 1.5rem; background: var(--border); border-radius: 1rem;" />
+          <div style="width: 3rem; height: 1.5rem; background: var(--border); border-radius: 0.25rem;" />
+        </div>
+      </div>
+    );
+  }
+
+
   if (!cmsHub.value) {
-    return <div style="padding: 2rem;">CMS Hub not found for {slug}</div>;
+    return (
+      <div style="padding: 2rem;">
+        CMS Hub not found for {slug}
+      </div>
+    );
   }
 
   return (
-    <div style={`display:flex;flex-direction:column;gap:${spacing.lg};padding:2rem;padding-top:5rem;margin-left:3rem;flex:1;background:var(--surface-1);`}>
-      <div style="display:flex;align-items:center;justify-content:space-between;">
-        <div>
-          <h1 style={`margin:0;font-size:${typography.sizes["3xl"]};font-weight:${typography.weights.semibold};color:var(--text-primary);`}>
-            {cmsHub.value.title}
-          </h1>
-          <p style={`margin:0;font-size:${typography.sizes.base};color:var(--text-secondary);`}>
-            {cmsHub.value.description || `Manage your ${cmsHub.value.title.toLowerCase()} here.`}
-          </p>
-        </div>
+    <div style={`display:flex;flex-direction:column;gap:${spacing.lg};flex:1;background:var(--surface-1);`}>
+      <ProductTable
+        products={contentItems}
+        profileSlug={cmsHub.value.profile_id}
+        pathPrefix={`/${slug}/`}
+        showPrice={false}
+        showSales={false}
+        onEdit$={handleEdit}
+        onDelete$={handleDelete}
+        onToggleStatus$={handleToggleStatus}
+      >
         <button
-          onClick$={() => {
-             // Reset form signals for new creation
+          q:slot="headerActions"
+          onClick$={$(() => {
              formTitle.value = "";
              formSlug.value = "";
              formExcerpt.value = "";
              formContent.value = "";
              isCreating.value = true;
-          }}
-          style="background:var(--accent);color:#fff;border:none;border-radius:0.5rem;padding:0.625rem 1.25rem;font-weight:500;cursor:pointer;"
+             isFormOpen.value = true;
+          })}
+          style="background:var(--button-primary-bg);color:var(--button-primary-text);border:none;border-radius:0.5rem;height:2rem;padding:0 1rem;font-weight:500;cursor:pointer;display:flex;align-items:center;white-space:nowrap;"
         >
           + New {cmsHub.value.title}
         </button>
-      </div>
+      </ProductTable>
 
-      <div style="background:var(--surface-2);border:1px solid var(--border);border-radius:1rem;padding:1.5rem;">
-        <ProductTable
-          products={contentItems}
-          profileSlug={cmsHub.value.profile_id}
-          pathPrefix={`/${slug}/`}
-          showPrice={false}
-          showSales={false}
-          onEdit$={handleEdit}
-          onDelete$={handleDelete}
-          onToggleStatus$={handleToggleStatus}
-        />
-      </div>
-
-      {(isCreating.value || editingContentId.value) && (
-        <ArticleForm
+      <ArticleForm
           title={formTitle}
           slug={formSlug}
           excerpt={formExcerpt}
@@ -164,26 +221,71 @@ export default component$(() => {
           imageAdsText={formImageAdsText}
           imageAdsUrl={formImageAdsUrl}
           collectionId={formCollectionId}
-          collections={formCollections}
+          collections={{ value: state.collections } as any}
           additionalDetails={formAdditionalDetails}
           isEditing={!!editingContentId.value}
           isSaving={false}
+          isOpen={isFormOpen}
           entityLabel={cmsHub.value.title}
           contentId={editingContentId.value}
           onSave$={$(async () => {
-             // Basic save logic via IPC
-             // In reality you would call createContent/updateContent here.
-             await loadData();
-             isCreating.value = false;
-             editingContentId.value = null;
+             if (!cmsHub.value) return;
+             const adsPayload = formImageAdsEnabled.value 
+               ? JSON.stringify({ imageUrl: formImageAdsImageUrl.value, text: formImageAdsText.value, url: formImageAdsUrl.value })
+               : undefined;
+               
+             const baseData = {
+               title: formTitle.value,
+               slug: formSlug.value || formTitle.value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)+/g, ''),
+               content: formContent.value,
+               excerpt: formExcerpt.value,
+               hero_image_url: formHeroImageUrl.value,
+               cta_button_url: formCtaButtonUrl.value,
+               cta_button_text: formCtaButtonText.value,
+               additional_details: JSON.stringify(formAdditionalDetails.value),
+               published: formPublished.value ? 1 : 0,
+               hidden: formSecret.value ? 1 : 0,
+               collection_id: formCollectionId.value || undefined,
+               hide_author: formHideAuthor.value ? 1 : 0,
+               image_ads: adsPayload
+             };
+
+             try {
+               const activeProfile = app.profiles.value.find(p => p.id === app.activeProfileId.value);
+               const userId = activeProfile?.user_id || "system";
+               
+               if (editingContentId.value) {
+                 await updateContent(editingContentId.value, baseData);
+               } else {
+                 await createContent({ cms_id: cmsHub.value.id, user_id: userId, category_id: cmsHub.value.category_id || undefined, ...baseData });
+               }
+               await state.refresh();
+               isCreating.value = false;
+               isFormOpen.value = false;
+               editingContentId.value = null;
+             } catch (e) {
+               alert("Failed to save content");
+               console.error(e);
+             }
           })}
           onCancel$={$(() => {
-             isCreating.value = false;
-             editingContentId.value = null;
+             isFormOpen.value = false;
+             setTimeout(() => {
+               editingContentId.value = null;
+               isCreating.value = false;
+             }, 300);
           })}
-          onCreateCollection$={$(async () => null)}
+          onCreateCollection$={$(async (colData) => {
+             try {
+               const res = await createCollection(colData);
+               return res;
+             } catch (e) {
+               console.error("Failed to create collection:", e);
+               alert("Failed to create collection");
+               return null;
+             }
+          })}
         />
-      )}
     </div>
   );
 });

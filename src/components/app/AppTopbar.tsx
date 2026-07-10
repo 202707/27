@@ -17,6 +17,7 @@ import { LuLayoutGrid, LuList, LuEye, LuRefreshCw, LuBarChart2 } from "@qwikest/
 import { useAppContext } from "~/lib/app-context";
 import { useCategoryCtx } from "~/lib/category-context";
 import { StoreTabs } from "~/components/StoreTabs";
+import { ContentTabs } from "~/components/ContentTabs";
 
 interface AppTopbarProps {
   title?: string;
@@ -165,11 +166,14 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
           )}
         </div>
 
-        {/* Center — StoreTabs */}
+        {/* Center — StoreTabs or ContentTabs */}
         <div style="display:flex;justify-content:center;">
-          {loc.url.pathname.startsWith("/dashboard/store/") && loc.url.pathname !== "/dashboard/store/" && loc.url.pathname !== "/dashboard/store" ? (
+          {loc.url.pathname.startsWith("/dashboard/store") && (
             <StoreTabs />
-          ) : null}
+          )}
+          {loc.url.pathname.startsWith("/dashboard/content") && (
+            <ContentTabs />
+          )}
         </div>
 
         {/* Right — route-specific actions */}

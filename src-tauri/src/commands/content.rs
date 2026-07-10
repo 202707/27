@@ -82,6 +82,7 @@ pub struct ContentRow {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CreateContentData {
     pub cms_id: String,
+    pub user_id: String,
     pub category_id: Option<String>,
     pub title: String,
     pub slug: String,
@@ -337,12 +338,6 @@ pub async fn create_content(
     state.require_license().await?;
     let profile_id = state.require_profile().await?;
     
-    // We don't have a reliable user_id in AppState right now without CentralDB lookup,
-    // so we'll just use a placeholder or the profile_id. Actually, in the frontend,
-    // we should just let the backend handle user_id or we can pass it if we want.
-    // For now, we'll just use "system" or empty since it's not strictly enforced by foreign key.
-    let user_id = "system".to_string(); 
-
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     let id = Uuid::new_v4().to_string();
@@ -355,7 +350,7 @@ pub async fn create_content(
             image_ads, ai_summary)
          VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19)",
         libsql::params![
-            id.clone(), data.cms_id, data.category_id, profile_id, user_id,
+            id.clone(), data.cms_id, data.category_id, profile_id, data.user_id,
             data.slug, data.title, data.content, data.excerpt,
             data.hero_image_url, data.cta_button_url, data.cta_button_text,
             data.additional_details.unwrap_or_else(|| "[]".to_string()),
@@ -561,4 +556,118 @@ pub async fn archive_content(
         libsql::params![content_id, profile_id],
     ).await.map_err(|e| e.to_string())?;
     Ok(())
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreateCollectionData {
+    pub title: String,
+    pub description: Option<String>,
+    pub icon: Option<String>,
+    pub category_id: Option<String>,
+    pub parent_id: Option<String>,
+}
+
+#[tauri::command]
+pub async fn create_collection(
+    data: CreateCollectionData,
+    state: State<'_, Arc<AppState>>,
+) -> Result<serde_json::Value, String> {
+    state.require_license().await?;
+    let profile_id = state.require_profile().await?;
+    
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+    
+    let id = format!("col_{}", uuid::Uuid::new_v4().to_string().replace("-", "").chars().take(12).collect::<String>());
+    let slug = data.title.to_lowercase().trim().replace(|c: char| !c.is_alphanumeric(), "-");
+    
+    let clean_category = data.category_id.filter(|s| !s.is_empty());
+    let clean_parent = data.parent_id.filter(|s| !s.is_empty());
+
+    conn.execute(
+        "INSERT INTO collections (id, profile_id, title, slug, description, icon, category_id, parent_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        libsql::params![
+            id.clone(),
+            profile_id,
+            data.title.clone(),
+            slug,
+            data.description.clone(),
+            data.icon.clone(),
+            clean_category,
+            clean_parent
+        ]
+    ).await.map_err(|e| e.to_string())?;
+    
+    Ok(serde_json::json!({
+        "id": id,
+        "title": data.title,
+        "icon": data.icon
+    }))
+}
+
+#[tauri::command]
+pub async fn list_collections(
+    state: State<'_, Arc<AppState>>,
+) -> Result<serde_json::Value, String> {
+    state.require_license().await?;
+    let profile_id = state.require_profile().await?;
+    
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+    
+    let mut stmt = conn.prepare("SELECT id, title, icon, description, parent_id, slug, type, category_id, is_default FROM collections WHERE profile_id = ?1 ORDER BY sort_order ASC, created_at DESC").await.map_err(|e| e.to_string())?;
+    let mut rows = stmt.query(libsql::params![profile_id]).await.map_err(|e| e.to_string())?;
+    
+    let mut collections = Vec::new();
+    while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
+        let id: String = row.get(0).unwrap_or_default();
+        let title: String = row.get(1).unwrap_or_default();
+        let icon: Option<String> = row.get(2).ok();
+        let description: Option<String> = row.get(3).ok();
+        let parent_id: Option<String> = row.get(4).ok();
+        let slug: Option<String> = row.get(5).ok();
+        let category_id: Option<String> = row.get(7).ok();
+        
+        collections.push(serde_json::json!({
+            "id": id,
+            "title": title,
+            "icon": icon,
+            "description": description,
+            "parent_id": parent_id,
+            "slug": slug,
+            "category_id": category_id
+        }));
+    }
+    
+    Ok(serde_json::Value::Array(collections))
+}
+
+#[tauri::command]
+pub async fn list_categories(
+    state: State<'_, Arc<AppState>>,
+) -> Result<serde_json::Value, String> {
+    state.require_license().await?;
+    
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+    
+    let mut stmt = conn.prepare("SELECT id, name, slug, description FROM categories ORDER BY order_index ASC").await.map_err(|e| e.to_string())?;
+    let mut rows = stmt.query(()).await.map_err(|e| e.to_string())?;
+    
+    let mut categories = Vec::new();
+    while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
+        let id: String = row.get(0).unwrap_or_default();
+        let name: String = row.get(1).unwrap_or_default();
+        let slug: String = row.get(2).unwrap_or_default();
+        let description: Option<String> = row.get(3).ok();
+        
+        categories.push(serde_json::json!({
+            "id": id,
+            "name": name,
+            "slug": slug,
+            "description": description
+        }));
+    }
+    
+    Ok(serde_json::Value::Array(categories))
 }

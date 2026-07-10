@@ -564,6 +564,7 @@ export interface ContentRow {
 
 export interface CreateContentData {
   cms_id: string;
+  user_id: string;
   category_id?: string;
   title: string;
   slug: string;
