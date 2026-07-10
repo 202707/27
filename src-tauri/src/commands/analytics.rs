@@ -156,6 +156,42 @@ pub struct CategoryAnalyticsRow {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct JobAnalyticsRow {
+    pub id: String,
+    pub job_id: String,
+    pub profile_id: String,
+    pub bot_views: i64,
+    pub total_views: i64,
+    pub total_visits: i64,
+    pub total_applications: i64,
+    pub device_breakdown: String,
+    pub os_breakdown: String,
+    pub browser_breakdown: String,
+    pub country_breakdown: String,
+    pub city_breakdown: String,
+    pub referrer_breakdown: String,
+    pub utm_source_breakdown: String,
+    pub utm_medium_breakdown: String,
+    pub utm_campaign_breakdown: String,
+    pub views_device_breakdown: String,
+    pub views_os_breakdown: String,
+    pub views_browser_breakdown: String,
+    pub views_country_breakdown: String,
+    pub views_city_breakdown: String,
+    pub views_referrer_breakdown: String,
+    pub views_7d: String,
+    pub views_30d: String,
+    pub views_12m: String,
+    pub views_lifetime: String,
+    pub applications_7d: String,
+    pub applications_30d: String,
+    pub applications_12m: String,
+    pub applications_lifetime: String,
+    pub last_aggregated_at: Option<i64>,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct CmsAnalyticsRow {
     pub id: Option<String>,
     pub cms_id: String,
@@ -582,6 +618,69 @@ pub async fn get_all_content_analytics(
     Ok(items)
 }
 
+#[tauri::command]
+pub async fn get_job_analytics(
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<JobAnalyticsRow>, String> {
+    state.require_license().await?;
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let sql = r#"
+        SELECT id, job_id, profile_id, bot_views, total_views, total_visits, total_applications,
+               device_breakdown, os_breakdown, browser_breakdown, country_breakdown, city_breakdown, referrer_breakdown,
+               utm_source_breakdown, utm_medium_breakdown, utm_campaign_breakdown,
+               views_device_breakdown, views_os_breakdown, views_browser_breakdown, views_country_breakdown, views_city_breakdown, views_referrer_breakdown,
+               views_7d, views_30d, views_12m, views_lifetime,
+               applications_7d, applications_30d, applications_12m, applications_lifetime,
+               last_aggregated_at, updated_at
+        FROM job_analytics
+        WHERE profile_id = ?1
+        ORDER BY updated_at DESC
+    "#;
+
+    let mut rows = conn.query(sql, libsql::params![profile_id]).await.map_err(|e| e.to_string())?;
+
+    let mut items = Vec::new();
+    while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
+        items.push(JobAnalyticsRow {
+            id: row.get(0).unwrap_or_default(),
+            job_id: row.get(1).unwrap_or_default(),
+            profile_id: row.get(2).unwrap_or_default(),
+            bot_views: row.get(3).unwrap_or(0),
+            total_views: row.get(4).unwrap_or(0),
+            total_visits: row.get(5).unwrap_or(0),
+            total_applications: row.get(6).unwrap_or(0),
+            device_breakdown: row.get(7).unwrap_or_else(|_| "{}".into()),
+            os_breakdown: row.get(8).unwrap_or_else(|_| "{}".into()),
+            browser_breakdown: row.get(9).unwrap_or_else(|_| "{}".into()),
+            country_breakdown: row.get(10).unwrap_or_else(|_| "{}".into()),
+            city_breakdown: row.get(11).unwrap_or_else(|_| "{}".into()),
+            referrer_breakdown: row.get(12).unwrap_or_else(|_| "{}".into()),
+            utm_source_breakdown: row.get(13).unwrap_or_else(|_| "{}".into()),
+            utm_medium_breakdown: row.get(14).unwrap_or_else(|_| "{}".into()),
+            utm_campaign_breakdown: row.get(15).unwrap_or_else(|_| "{}".into()),
+            views_device_breakdown: row.get(16).unwrap_or_else(|_| "{}".into()),
+            views_os_breakdown: row.get(17).unwrap_or_else(|_| "{}".into()),
+            views_browser_breakdown: row.get(18).unwrap_or_else(|_| "{}".into()),
+            views_country_breakdown: row.get(19).unwrap_or_else(|_| "{}".into()),
+            views_city_breakdown: row.get(20).unwrap_or_else(|_| "{}".into()),
+            views_referrer_breakdown: row.get(21).unwrap_or_else(|_| "{}".into()),
+            views_7d: row.get(22).unwrap_or_else(|_| "[]".into()),
+            views_30d: row.get(23).unwrap_or_else(|_| "[]".into()),
+            views_12m: row.get(24).unwrap_or_else(|_| "[]".into()),
+            views_lifetime: row.get(25).unwrap_or_else(|_| "{}".into()),
+            applications_7d: row.get(26).unwrap_or_else(|_| "[]".into()),
+            applications_30d: row.get(27).unwrap_or_else(|_| "[]".into()),
+            applications_12m: row.get(28).unwrap_or_else(|_| "[]".into()),
+            applications_lifetime: row.get(29).unwrap_or_else(|_| "{}".into()),
+            last_aggregated_at: row.get(30).unwrap_or_default(),
+            updated_at: row.get(31).unwrap_or_default(),
+        });
+    }
+    Ok(items)
+}
 /// Get product analytics for all products belonging to the active profile.
 #[tauri::command]
 pub async fn get_product_analytics(
@@ -1220,6 +1319,99 @@ pub async fn aggregate_content_analytics(
 
     if let Err(e) = conn.execute(cms_rollup_sql, libsql::params![profile_id.clone(), now.to_string()]).await {
         log::error!("cms_analytics rollup sql failed: {}", e);
+    }
+
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn aggregate_job_analytics(
+    force_refresh: bool,
+    state: State<'_, Arc<AppState>>,
+) -> Result<(), String> {
+    state.require_license().await?;
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let now = chrono::Utc::now().timestamp();
+
+    if !force_refresh {
+        // Throttle check (60 min)
+        let mut throttle_stmt = conn.prepare("SELECT MAX(last_aggregated_at) FROM job_analytics WHERE profile_id = ?1").await.map_err(|e| e.to_string())?;
+        let mut rows = throttle_stmt.query(libsql::params![profile_id.clone()]).await.map_err(|e| e.to_string())?;
+        if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
+            let last_agg: i64 = row.get(0).unwrap_or(0);
+            if now - last_agg < 3600 {
+                return Ok(());
+            }
+        }
+    }
+
+    // 1. Aggregate visits_analytics into job_analytics (unique visits json breakdowns only)
+    let job_visits_sql = r#"
+        WITH job_visits AS (
+            SELECT 
+                entity_id as job_id,
+                json_group_object(device, c) as device_breakdown,
+                json_group_object(os, c) as os_breakdown,
+                json_group_object(browser, c) as browser_breakdown,
+                json_group_object(country, c) as country_breakdown,
+                json_group_object(city, c) as city_breakdown,
+                json_group_object(referrer, c) as referrer_breakdown
+            FROM (
+                SELECT entity_id, COALESCE(device, 'Unknown') as device, COALESCE(os, 'Unknown') as os, COALESCE(browser, 'Unknown') as browser, COALESCE(country, 'Unknown') as country, COALESCE(city, 'Unknown') as city, COALESCE(referrer, 'Unknown') as referrer, count(*) as c 
+                FROM visits_analytics 
+                WHERE entity_type = 'job' AND profile_id = ?1
+                GROUP BY entity_id, device, os, browser, country, city, referrer
+            ) GROUP BY entity_id
+        )
+        UPDATE job_analytics 
+        SET 
+            device_breakdown = COALESCE((SELECT device_breakdown FROM job_visits jv WHERE jv.job_id = job_analytics.job_id), '{}'),
+            os_breakdown = COALESCE((SELECT os_breakdown FROM job_visits jv WHERE jv.job_id = job_analytics.job_id), '{}'),
+            browser_breakdown = COALESCE((SELECT browser_breakdown FROM job_visits jv WHERE jv.job_id = job_analytics.job_id), '{}'),
+            country_breakdown = COALESCE((SELECT country_breakdown FROM job_visits jv WHERE jv.job_id = job_analytics.job_id), '{}'),
+            city_breakdown = COALESCE((SELECT city_breakdown FROM job_visits jv WHERE jv.job_id = job_analytics.job_id), '{}'),
+            referrer_breakdown = COALESCE((SELECT referrer_breakdown FROM job_visits jv WHERE jv.job_id = job_analytics.job_id), '{}')
+        WHERE profile_id = ?1;
+    "#;
+
+    if let Err(e) = conn.execute(job_visits_sql, libsql::params![profile_id.clone()]).await {
+        log::error!("job_analytics visits sql failed: {}", e);
+    }
+
+    // 2. Aggregate views_analytics into job_analytics (raw views json breakdowns only)
+    let job_views_sql = r#"
+        WITH job_views AS (
+            SELECT 
+                job_listing_id,
+                json_group_object(device, c) as device_breakdown,
+                json_group_object(os, c) as os_breakdown,
+                json_group_object(browser, c) as browser_breakdown,
+                json_group_object(country, c) as country_breakdown,
+                json_group_object(city, c) as city_breakdown,
+                json_group_object(referrer, c) as referrer_breakdown
+            FROM (
+                SELECT job_listing_id, COALESCE(device, 'Unknown') as device, COALESCE(os, 'Unknown') as os, COALESCE(browser, 'Unknown') as browser, COALESCE(country, 'Unknown') as country, COALESCE(city, 'Unknown') as city, COALESCE(referrer, 'Unknown') as referrer, count(*) as c 
+                FROM views_analytics 
+                WHERE job_listing_id IS NOT NULL AND profile_id = ?1
+                GROUP BY job_listing_id, device, os, browser, country, city, referrer
+            ) GROUP BY job_listing_id
+        )
+        UPDATE job_analytics 
+        SET 
+            views_device_breakdown = COALESCE((SELECT device_breakdown FROM job_views jv WHERE jv.job_listing_id = job_analytics.job_id), '{}'),
+            views_os_breakdown = COALESCE((SELECT os_breakdown FROM job_views jv WHERE jv.job_listing_id = job_analytics.job_id), '{}'),
+            views_browser_breakdown = COALESCE((SELECT browser_breakdown FROM job_views jv WHERE jv.job_listing_id = job_analytics.job_id), '{}'),
+            views_country_breakdown = COALESCE((SELECT country_breakdown FROM job_views jv WHERE jv.job_listing_id = job_analytics.job_id), '{}'),
+            views_city_breakdown = COALESCE((SELECT city_breakdown FROM job_views jv WHERE jv.job_listing_id = job_analytics.job_id), '{}'),
+            views_referrer_breakdown = COALESCE((SELECT referrer_breakdown FROM job_views jv WHERE jv.job_listing_id = job_analytics.job_id), '{}')
+        WHERE profile_id = ?1;
+    "#;
+
+    if let Err(e) = conn.execute(job_views_sql, libsql::params![profile_id.clone()]).await {
+        log::error!("job_analytics views sql failed: {}", e);
     }
 
     Ok(())

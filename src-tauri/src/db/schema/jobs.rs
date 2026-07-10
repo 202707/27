@@ -23,14 +23,14 @@ pub const SCHEMA_SQL: &[&str] = &[
     published INTEGER NOT NULL DEFAULT 0,
     hidden INTEGER NOT NULL DEFAULT 0,
     image_url TEXT,
-    logo_url TEXT,
     additional_details TEXT,
     total_applicants INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
     updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
     expires_at TEXT,
     collection_id TEXT,
-    form_settings TEXT DEFAULT '{}'
+    form_settings TEXT DEFAULT '{}',
+    logo_url TEXT
   )"#,
     r#"CREATE INDEX IF NOT EXISTS idx_job_listings_profile ON job_listings (profile_id, created_at DESC)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_job_listings_slug ON job_listings (profile_id, slug)"#,

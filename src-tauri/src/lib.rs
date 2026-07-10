@@ -395,6 +395,8 @@ pub fn run() {
             commands::analytics::get_all_content_analytics,
             commands::analytics::aggregate_analytics,
             commands::analytics::aggregate_content_analytics,
+            commands::analytics::get_job_analytics,
+            commands::analytics::aggregate_job_analytics,
             commands::analytics::get_page_analytics,
             // Phase 6 — Affiliate
             commands::affiliate::get_affiliate_program,
@@ -431,12 +433,12 @@ pub fn run() {
             commands::forms::list_submissions,
             commands::forms::get_form_analytics,
             // Phase 6 — Jobs
-            commands::jobs::list_job_listings,
+            commands::jobs::get_job_listings,
             commands::jobs::create_job_listing,
-            commands::jobs::publish_job_listing,
-            commands::jobs::close_job_listing,
-            commands::jobs::list_applications,
-            commands::jobs::update_application_status,
+            commands::jobs::update_job_listing,
+            commands::jobs::delete_job_listing,
+            commands::jobs::get_job_applications,
+            commands::jobs::update_job_application_status,
             // Phase 6 — Feedback
             commands::feedback::list_feedback_boards,
             commands::feedback::create_feedback_board,

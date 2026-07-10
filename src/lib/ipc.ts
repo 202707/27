@@ -241,3 +241,29 @@ export const getContentAnalytics = () =>
 
 export const getAllCmsAnalytics = () =>
   invoke<import("./types").CmsAnalyticsRow[]>("get_all_cms_analytics");
+
+// ── Jobs ─────────────────────────────────────────────────────────────────────
+
+export const getJobListingsIPC = () =>
+  invoke<import("./types").JobListingRow[]>("get_job_listings");
+
+export const createJobListingIPC = (data: import("./types").CreateJobData) =>
+  invoke<import("./types").JobListingRow>("create_job_listing", { data });
+
+export const updateJobListingIPC = (id: string, data: import("./types").UpdateJobData) =>
+  invoke<import("./types").JobListingRow>("update_job_listing", { id, data });
+
+export const deleteJobListingIPC = (id: string) =>
+  invoke<boolean>("delete_job_listing", { id });
+
+export const getJobApplicationsIPC = () =>
+  invoke<import("./types").JobApplicationRow[]>("get_job_applications");
+
+export const updateJobApplicationStatusIPC = (id: string, decision: string | null, stage: string | null) =>
+  invoke<import("./types").JobApplicationRow>("update_job_application_status", { id, decision, stage });
+
+export const getJobAnalyticsIPC = () =>
+  invoke<import("./types").JobAnalyticsRow[]>("get_job_analytics");
+
+export const aggregateJobAnalyticsIPC = (forceRefresh: boolean = false) =>
+  invoke<void>("aggregate_job_analytics", { forceRefresh });

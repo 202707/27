@@ -58,6 +58,7 @@ const ROUTE_LABELS: Record<string, string> = {
   "/dashboard/store/listing":          "Listings",
   "/dashboard/store/meeting":          "Meetings",
   "/dashboard/store/service":          "Services",
+  "/dashboard/jobs":                   "Jobs",
   "/dashboard/store/sponsorship":      "Sponsorships",
   "/dashboard/store/webinar":          "Webinars",
   "/sales":                      "Sales",

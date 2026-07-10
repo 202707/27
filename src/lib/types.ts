@@ -439,6 +439,41 @@ export interface ProductAnalyticsRow {
   views_referrer_breakdown?: string;
 }
 
+export interface JobAnalyticsRow {
+  id: string;
+  job_id: string;
+  profile_id: string;
+  bot_views: number;
+  total_views: number;
+  total_visits: number;
+  total_applications: number;
+  device_breakdown: string;
+  os_breakdown: string;
+  browser_breakdown: string;
+  country_breakdown: string;
+  city_breakdown: string;
+  referrer_breakdown: string;
+  utm_source_breakdown: string;
+  utm_medium_breakdown: string;
+  utm_campaign_breakdown: string;
+  views_device_breakdown: string;
+  views_os_breakdown: string;
+  views_browser_breakdown: string;
+  views_country_breakdown: string;
+  views_city_breakdown: string;
+  views_referrer_breakdown: string;
+  views_7d: string;
+  views_30d: string;
+  views_12m: string;
+  views_lifetime: string;
+  applications_7d: string;
+  applications_30d: string;
+  applications_12m: string;
+  applications_lifetime: string;
+  last_aggregated_at: number | null;
+  updated_at: string;
+}
+
 export interface ContentAnalyticsRow {
   content_id: string;
   profile_id: string;
@@ -617,4 +652,134 @@ export interface UpdateContentData {
   hide_author?: number;
   image_ads?: string;
   ai_summary?: string;
+}
+
+// ── Jobs ───────────────────────────────────────────────────────────────────────
+// Matches: src-tauri/src/commands/jobs.rs
+
+export interface JobListingRow {
+  id: string;
+  profile_id: string;
+  media_id: string | null;
+  user_id: string;
+  ai_summary: string | null;
+  title: string;
+  company: string;
+  location: string;
+  location_type: string;
+  employment_type: string;
+  salary_min: number | null;
+  salary_max: number | null;
+  salary_currency: string;
+  excerpt: string | null;
+  description: string;
+  requirements: string | null;
+  slug: string;
+  published: boolean;
+  hidden: boolean;
+  image_url: string | null;
+  logo_url: string | null;
+  additional_details: string | null;
+  total_applicants: number;
+  created_at: string;
+  updated_at: string;
+  expires_at: string | null;
+  collection_id: string | null;
+  form_settings: string | null;
+}
+
+export interface JobApplicationRow {
+  id: string;
+  job_id: string;
+  profile_id: string;
+  resume_url: string | null;
+  resume_filename: string | null;
+  resume_size_mb: number | null;
+  resume_type: string | null;
+  full_name: string;
+  email: string;
+  phone: string | null;
+  city: string | null;
+  country: string | null;
+  date_of_birth: string | null;
+  country_of_residence: string | null;
+  physical_location: string | null;
+  timezone: string | null;
+  weekly_availability: string | null;
+  linkedin: string | null;
+  leetcode: string | null;
+  github: string | null;
+  codechef: string | null;
+  codeforces: string | null;
+  summary: string | null;
+  education: string | null;
+  work_experience: string | null;
+  projects: string | null;
+  publications: string | null;
+  certifications: string | null;
+  awards: string | null;
+  portfolio: string | null;
+  other_links: string | null;
+  skills: string | null;
+  terms_accepted: number;
+  resume_updated: number;
+  status: string;
+  stage: string;
+  decision: string | null;
+  decided_at: number | null;
+  decision_note: string | null;
+  duration_ms: number | null;
+  cf_country: string | null;
+  cf_city: string | null;
+  os: string | null;
+  device: string | null;
+  browser: string | null;
+  ip_address: string | null;
+  referrer: string | null;
+  utm_source: string | null;
+  utm_medium: string | null;
+  utm_campaign: string | null;
+  utm_term: string | null;
+  utm_content: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateJobData {
+  user_id: string;
+  title: string;
+  company: string;
+  location: string;
+  location_type: string;
+  employment_type: string;
+  salary_min: number | null;
+  salary_max: number | null;
+  salary_currency: string;
+  description: string;
+  requirements: string | null;
+  slug: string;
+  published: boolean;
+  excerpt: string | null;
+  image_url: string | null;
+  additional_details: string | null;
+  expires_at: string | null;
+}
+
+export interface UpdateJobData {
+  title?: string | null;
+  company?: string | null;
+  location?: string | null;
+  location_type?: string | null;
+  employment_type?: string | null;
+  salary_min?: number | null;
+  salary_max?: number | null;
+  salary_currency?: string | null;
+  description?: string | null;
+  requirements?: string | null;
+  slug?: string | null;
+  published?: boolean | null;
+  excerpt?: string | null;
+  image_url?: string | null;
+  additional_details?: string | null;
+  expires_at?: string | null;
 }

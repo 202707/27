@@ -18,6 +18,7 @@ import { useAppContext } from "~/lib/app-context";
 import { useCategoryCtx } from "~/lib/category-context";
 import { StoreTabs } from "~/components/StoreTabs";
 import { ContentTabs } from "~/components/ContentTabs";
+import { JobTabs } from "~/components/JobTabs";
 
 interface AppTopbarProps {
   title?: string;
@@ -173,6 +174,9 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
           )}
           {loc.url.pathname.startsWith("/dashboard/content") && (
             <ContentTabs />
+          )}
+          {loc.url.pathname.startsWith("/dashboard/jobs") && (
+            <JobTabs />
           )}
         </div>
 
