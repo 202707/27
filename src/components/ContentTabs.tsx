@@ -1,8 +1,10 @@
 import { component$, useSignal, useStylesScoped$ } from "@builder.io/qwik";
 import { Link, useLocation } from "@builder.io/qwik-city";
 import { 
-  LuPenTool, LuFolder, LuBarChart3, LuChevronDown,
+  LuPenTool, LuFolder, LuBarChart3, LuChevronDown, LuFileText
 } from "@qwikest/icons/lucide";
+import { useContext } from "@builder.io/qwik";
+import { ContentContext } from "~/routes/dashboard/content/layout";
 
 const TAB_STYLES = `
   .tabs-container {
@@ -97,6 +99,24 @@ export const ContentTabs = component$(() => {
     { label: "Collections", href: "/dashboard/content/collections/", icon: LuFolder },
     { label: "Analytics", href: "/dashboard/content/analytics/", icon: LuBarChart3 },
   ];
+
+  try {
+    const state = useContext(ContentContext);
+    const match = path.match(/^\/dashboard\/content\/([^\/]+)\/?/);
+    const currentSlug = match ? match[1] : null;
+    if (currentSlug && !["collections", "analytics"].includes(currentSlug)) {
+      const activeHub = state.hubs.find(h => h.slug === currentSlug);
+      if (activeHub) {
+        tabs.splice(1, 0, {
+          label: activeHub.title,
+          href: `/dashboard/content/${activeHub.slug}/`,
+          icon: LuFileText
+        });
+      }
+    }
+  } catch (e) {
+    // Context might not be available if rendered outside the layout
+  }
 
   const getIsActive = (href: string) => {
     if (href === "/dashboard/content/") {

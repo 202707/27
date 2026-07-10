@@ -41,7 +41,15 @@ export default component$(() => {
   return (
     <div style={`display:flex;flex-direction:column;gap:${spacing.lg};flex:1;background:var(--surface-1);`}>
       {state.loading && state.collections.length === 0 ? (
-        <div style={{ padding: "2rem", color: "var(--text-2)" }}>Loading collections...</div>
+        <div style="display: flex; flex-direction: column; gap: 1rem; padding: 2rem;">
+          {[1,2,3].map((i) => (
+            <div key={i} style={`display: flex; align-items: center; gap: 1rem; padding: 1rem; background: var(--surface-2); border-radius: 0.5rem; animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite; animation-delay: ${i * 150}ms;`}>
+              <div style="width: 2rem; height: 1.5rem; background: var(--border); border-radius: 0.25rem;" />
+              <div style="flex: 1; height: 1.5rem; background: var(--border); border-radius: 0.25rem;" />
+              <div style="flex: 2; height: 1.5rem; background: var(--border); border-radius: 0.25rem;" />
+            </div>
+          ))}
+        </div>
       ) : (
         <CollectionsTable
           collections={{ value: state.collections } as any}

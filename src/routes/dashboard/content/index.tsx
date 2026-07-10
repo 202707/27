@@ -10,9 +10,9 @@ import type { CmsRow } from "~/lib/types";
 const { spacing, typography, borderRadius, shadows } = designSystem;
 
 const HIDDEN_SLUGS = new Set([
-  "docs", "forms", "jobs", "links",
-  "listing", "booking", "sponsorship", "meetings", "webinars",
-  "community", "page", "services", "courses", "downloads", "events",
+  "listing", "booking", "services", "courses", "sponsorship",
+  "downloads", "events", "meetings", "webinars", "community",
+  "page", "membership", "store", "forms", "jobs", "links"
 ]);
 
 const PAGE_STYLE = `
@@ -85,7 +85,15 @@ export default component$(() => {
   return (
     <div class="store-dashboard__landing">
       {state.loading ? (
-        <div style="color:var(--text-secondary);">Loading content hubs...</div>
+        <section class="store-dashboard__grid">
+          {[1, 2, 3, 4, 5, 6].map((i) => (
+            <div key={i} class="store-dashboard__card" style="height: 140px; justify-content: center;">
+              <div class="skeleton" style="height:24px;width:120px;margin-bottom:8px;border-radius:4px" />
+              <div class="skeleton" style="height:14px;width:180px;margin-bottom:auto;border-radius:4px" />
+              <div class="skeleton" style="height:32px;width:120px;margin-top:16px;border-radius:6px" />
+            </div>
+          ))}
+        </section>
       ) : lists.value.length === 0 ? (
         <div style="color:var(--text-secondary);">No content hubs found.</div>
       ) : (
@@ -101,7 +109,7 @@ export default component$(() => {
                 <Link
                   href={`/dashboard/content/${item.slug}/`}
                   style={`
-                    width: fit-content;
+                    flex: 1;
                     height: 2rem;
                     padding: 0 16px;
                     border-radius: 0.5rem;
