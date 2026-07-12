@@ -107,7 +107,7 @@ export const CustomCheckbox = component$<{ checked: boolean; onClick$: PropFunct
         transition: "all 0.2s ease"
       }}>
         {checked && (
-          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--button-primary-text, #fff)" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--button-primary-text, #fff)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
             <polyline points="20 6 9 17 4 12"></polyline>
           </svg>
         )}

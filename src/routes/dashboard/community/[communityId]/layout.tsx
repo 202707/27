@@ -1,4 +1,4 @@
-import { component$, Slot, useContext, useTask$, useContextProvider, useStore } from "@builder.io/qwik";
+import { component$, Slot, useContext, useTask$, useContextProvider, useStore, useSignal } from "@builder.io/qwik";
 import { useLocation } from "@builder.io/qwik-city";
 import { CommunityCtx } from "~/lib/community-context";
 import { CommunityStateContext } from "../layout";
@@ -8,19 +8,19 @@ export default component$(() => {
   const globalStore = useContext(CommunityStateContext);
   const communityId = loc.params.communityId;
 
-  const commCtx = useStore({
-    communityTitle: ""
+  const commTitleSig = useSignal("");
+  useContextProvider(CommunityCtx, {
+    communityTitle: commTitleSig
   });
-  useContextProvider(CommunityCtx, commCtx);
 
   useTask$(({ track }) => {
     track(() => communityId);
     track(() => globalStore.communities);
     const existing = globalStore.communities.find(c => c.id === communityId);
     if (existing) {
-      commCtx.communityTitle = existing.name;
+      commTitleSig.value = existing.name;
     } else {
-      commCtx.communityTitle = "";
+      commTitleSig.value = "";
     }
   });
 

@@ -1,7 +1,7 @@
 import { createContextId, type Signal } from "@builder.io/qwik";
 
 export interface CommunityContextState {
-  communityTitle: string;
+  communityTitle: Signal<string>;
 }
 
 export const CommunityCtx = createContextId<CommunityContextState>("CommunityCtx");
