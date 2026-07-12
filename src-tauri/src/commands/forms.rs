@@ -1,25 +1,29 @@
 // src-tauri/src/commands/forms.rs
 //
-// WHAT:  Form builder + submission management commands.
+// WHAT:  Form builder + submission management IPC commands.
 //
-// HOW:   Reads/writes forms, questions, submissions, and form_analytics tables.
-//        The CF Worker handles public form submissions (POST) → stores in UserDB.
-//        The desktop app is used to create forms, read submissions, and check stats.
+// HOW:   All reads/writes go through the active UserDB (Turso per-profile).
+//        The CF Worker handles public form submissions (POST) → stored in UserDB.
+//        This desktop app: create forms, build questions, read submissions, check stats.
 //
 // FLOW:
-//   create_form     → INSERT forms (status=draft)
-//   add_question    → INSERT questions belonging to a form
-//   publish_form    → UPDATE forms SET status='published'
-//   list_submissions→ SELECT submissions WHERE form_id = ? ORDER BY created_at DESC
-//   get_form_stats  → SELECT form_analytics WHERE form_id = ?
+//   list_forms             → SELECT forms LEFT JOIN form_analytics (submission_count)
+//   create_form            → INSERT forms; trigger auto-inits form_analytics row
+//   update_form            → UPDATE forms SET title, description, layout, settings, etc.
+//   delete_form            → DELETE questions + forms (trigger cleans form_analytics)
+//   toggle_form_published  → UPDATE forms SET published = 0|1
+//   list_form_questions    → SELECT questions WHERE form_id ORDER BY position ASC
+//   update_form_questions  → DELETE all + re-INSERT (same pattern as web useSaveForm)
+//   list_submissions       → SELECT submissions WHERE form_id ORDER BY created_at DESC
+//   get_form_analytics     → SELECT form_analytics WHERE form_id
 //
-// TABLES TOUCHED:
-//   forms           — form definitions (title, description, settings)
-//   questions       — questions belonging to forms (type, label, options, validation)
-//   submissions     — one row per form submission (answers as JSON)
-//   form_analytics  — aggregate stats (views, starts, completions, conversion rate)
+// SCHEMA (src-tauri/src/db/schema/forms.rs):
+//   forms           — id, profile_id, title, slug, published(INTEGER), layout, description, ...
+//   questions       — id, form_id, type, title, label, position(INTEGER), required(INTEGER), ...
+//   submissions     — id, form_id, answers(JSON), status, device, country, created_at(TEXT), ...
+//   form_analytics  — id, form_id, views, submissions, trends_7d, trends_30d, ...
 //
-// REFERENCE: src/lib/forms.ts + src/lib/forms-service.ts
+// NOTE: timestamps are TEXT (strftime ISO), not INTEGER epoch — use row.get::<String>()
 
 use tauri::State;
 use std::sync::Arc;
@@ -34,51 +38,79 @@ pub struct FormRow {
     pub id: String,
     pub profile_id: String,
     pub title: String,
-    pub description: Option<String>,
     pub slug: String,
-    pub status: String,             // draft | published | archived
-    pub redirect_url: Option<String>,
-    pub success_message: Option<String>,
-    pub requires_email: bool,
-    pub submission_count: i64,
-    pub created_at: i64,
-    pub updated_at: i64,
+    pub description: Option<String>,
+    pub image_url: Option<String>,
+    pub background: Option<String>,
+    pub layout: String,                  // classic | card | conversational | minimal
+    pub published: bool,
+    pub hidden: bool,
+    pub email_notification: bool,
+    pub accepting_responses: bool,
+    pub thank_you_settings: Option<String>, // JSON
+    pub collection_id: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+    pub submission_count: i64,           // derived from form_analytics.submissions
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct QuestionRow {
     pub id: String,
     pub form_id: String,
-    pub label: String,
-    pub question_type: String,      // text|email|number|select|multiselect|textarea|rating|date
+    pub question_type: String,           // short_text | email | number | single_select | …
+    pub title: String,
+    pub label: Option<String>,
+    pub description: Option<String>,
+    pub position: i64,
+    pub options: String,                 // JSON [] for select/ranking types
+    pub required: bool,
     pub placeholder: Option<String>,
-    pub options: String,            // JSON [] for select types
-    pub is_required: bool,
-    pub sort_order: i64,
-    pub created_at: i64,
+    pub button_text: Option<String>,
+    pub image_url: Option<String>,
+    pub embed_url: Option<String>,
+    pub settings: Option<String>,        // JSON extra settings
+    pub ai_follow_up: Option<String>,    // JSON AI follow-up config
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SubmissionRow {
     pub id: String,
     pub form_id: String,
-    pub profile_id: String,
-    pub answers: String,            // JSON { question_id: answer }
-    pub email: Option<String>,
-    pub name: Option<String>,
-    pub ip_country: Option<String>,
-    pub created_at: i64,
+    pub answers: String,                 // JSON { question_id: answer }
+    pub status: String,                  // viewed | partial | submitted
+    pub device: Option<String>,
+    pub os: Option<String>,
+    pub browser: Option<String>,
+    pub referrer: Option<String>,
+    pub city: Option<String>,
+    pub country: Option<String>,
+    pub timezone: Option<String>,
+    pub utm_source: Option<String>,
+    pub utm_medium: Option<String>,
+    pub utm_campaign: Option<String>,
+    pub started_at: Option<String>,
+    pub submitted_at: Option<String>,
+    pub duration_ms: Option<i64>,
+    pub created_at: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FormAnalyticsRow {
+    pub id: String,
     pub form_id: String,
-    pub profile_id: String,
     pub views: i64,
+    pub visits: i64,
     pub starts: i64,
-    pub completions: i64,
-    pub conversion_rate: f64,
-    pub updated_at: i64,
+    pub partials: i64,
+    pub submissions: i64,
+    pub avg_completion_ms: i64,
+    pub trends_7d: String,               // JSON [0,0,0,0,0,0,0]
+    pub trends_30d: String,
+    pub trends_12m: String,
+    pub device: String,                  // JSON breakdown
+    pub country: String,
+    pub updated_at: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -86,38 +118,63 @@ pub struct CreateFormData {
     pub title: String,
     pub slug: String,
     pub description: Option<String>,
-    pub redirect_url: Option<String>,
-    pub success_message: Option<String>,
-    pub requires_email: Option<bool>,
+    pub layout: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct CreateQuestionData {
-    pub form_id: String,
-    pub label: String,
+pub struct UpdateFormData {
+    pub title: Option<String>,
+    pub slug: Option<String>,
+    pub description: Option<String>,
+    pub layout: Option<String>,
+    pub background: Option<String>,
+    pub image_url: Option<String>,
+    pub email_notification: Option<bool>,
+    pub accepting_responses: Option<bool>,
+    pub published: Option<bool>,
+    pub hidden: Option<bool>,
+    pub thank_you_settings: Option<String>,
+    pub collection_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct QuestionData {
+    pub id: Option<String>,              // None / "temp_*" = new question
     pub question_type: String,
+    pub title: String,
+    pub label: Option<String>,
+    pub description: Option<String>,
+    pub position: i64,
+    pub options: Option<String>,         // JSON []
+    pub required: Option<bool>,
     pub placeholder: Option<String>,
-    pub options: Option<String>,
-    pub is_required: Option<bool>,
-    pub sort_order: Option<i64>,
+    pub button_text: Option<String>,
+    pub image_url: Option<String>,
+    pub settings: Option<String>,
+    pub embed_url: Option<String>,
 }
 
 // ── Row extractors ────────────────────────────────────────────────────────────
 
 fn form_from_row(row: &libsql::Row) -> Result<FormRow, String> {
     Ok(FormRow {
-        id:               row.get(0).map_err(|e| e.to_string())?,
-        profile_id:       row.get(1).map_err(|e| e.to_string())?,
-        title:            row.get(2).map_err(|e| e.to_string())?,
-        description:      row.get(3).map_err(|e| e.to_string())?,
-        slug:             row.get(4).map_err(|e| e.to_string())?,
-        status:           row.get(5).map_err(|e| e.to_string())?,
-        redirect_url:     row.get(6).map_err(|e| e.to_string())?,
-        success_message:  row.get(7).map_err(|e| e.to_string())?,
-        requires_email:   row.get::<i64>(8).unwrap_or(0) != 0,
-        submission_count: row.get::<i64>(9).unwrap_or(0),
-        created_at:       row.get::<i64>(10).unwrap_or(0),
-        updated_at:       row.get::<i64>(11).unwrap_or(0),
+        id:                 row.get(0).map_err(|e| e.to_string())?,
+        profile_id:         row.get(1).map_err(|e| e.to_string())?,
+        title:              row.get(2).map_err(|e| e.to_string())?,
+        slug:               row.get(3).map_err(|e| e.to_string())?,
+        description:        row.get(4).map_err(|e| e.to_string())?,
+        image_url:          row.get(5).map_err(|e| e.to_string())?,
+        background:         row.get(6).map_err(|e| e.to_string())?,
+        layout:             row.get::<String>(7).unwrap_or_else(|_| "classic".into()),
+        published:          row.get::<i64>(8).unwrap_or(0) != 0,
+        hidden:             row.get::<i64>(9).unwrap_or(0) != 0,
+        email_notification: row.get::<i64>(10).unwrap_or(0) != 0,
+        accepting_responses:row.get::<i64>(11).unwrap_or(1) != 0,
+        thank_you_settings: row.get(12).map_err(|e| e.to_string())?,
+        collection_id:      row.get(13).map_err(|e| e.to_string())?,
+        created_at:         row.get::<String>(14).unwrap_or_else(|_| "".into()),
+        updated_at:         row.get::<String>(15).unwrap_or_else(|_| "".into()),
+        submission_count:   row.get::<i64>(16).unwrap_or(0),
     })
 }
 
@@ -125,35 +182,50 @@ fn question_from_row(row: &libsql::Row) -> Result<QuestionRow, String> {
     Ok(QuestionRow {
         id:            row.get(0).map_err(|e| e.to_string())?,
         form_id:       row.get(1).map_err(|e| e.to_string())?,
-        label:         row.get(2).map_err(|e| e.to_string())?,
-        question_type: row.get(3).map_err(|e| e.to_string())?,
-        placeholder:   row.get(4).map_err(|e| e.to_string())?,
-        options:       row.get::<String>(5).unwrap_or_else(|_| "[]".into()),
-        is_required:   row.get::<i64>(6).unwrap_or(0) != 0,
-        sort_order:    row.get::<i64>(7).unwrap_or(0),
-        created_at:    row.get::<i64>(8).unwrap_or(0),
+        question_type: row.get::<String>(2).unwrap_or_else(|_| "short_text".into()),
+        title:         row.get::<String>(3).unwrap_or_else(|_| "".into()),
+        label:         row.get(4).map_err(|e| e.to_string())?,
+        description:   row.get(5).map_err(|e| e.to_string())?,
+        position:      row.get::<i64>(6).unwrap_or(0),
+        options:       row.get::<String>(7).unwrap_or_else(|_| "[]".into()),
+        required:      row.get::<i64>(8).unwrap_or(0) != 0,
+        placeholder:   row.get(9).map_err(|e| e.to_string())?,
+        button_text:   row.get(10).map_err(|e| e.to_string())?,
+        image_url:     row.get(11).map_err(|e| e.to_string())?,
+        embed_url:     row.get(12).map_err(|e| e.to_string())?,
+        settings:      row.get(13).map_err(|e| e.to_string())?,
+        ai_follow_up:  row.get(14).map_err(|e| e.to_string())?,
     })
 }
 
 fn submission_from_row(row: &libsql::Row) -> Result<SubmissionRow, String> {
     Ok(SubmissionRow {
-        id:         row.get(0).map_err(|e| e.to_string())?,
-        form_id:    row.get(1).map_err(|e| e.to_string())?,
-        profile_id: row.get(2).map_err(|e| e.to_string())?,
-        answers:    row.get::<String>(3).unwrap_or_else(|_| "{}".into()),
-        email:      row.get(4).map_err(|e| e.to_string())?,
-        name:       row.get(5).map_err(|e| e.to_string())?,
-        ip_country: row.get(6).map_err(|e| e.to_string())?,
-        created_at: row.get::<i64>(7).unwrap_or(0),
+        id:           row.get(0).map_err(|e| e.to_string())?,
+        form_id:      row.get(1).map_err(|e| e.to_string())?,
+        answers:      row.get::<String>(2).unwrap_or_else(|_| "{}".into()),
+        status:       row.get::<String>(3).unwrap_or_else(|_| "viewed".into()),
+        device:       row.get(4).map_err(|e| e.to_string())?,
+        os:           row.get(5).map_err(|e| e.to_string())?,
+        browser:      row.get(6).map_err(|e| e.to_string())?,
+        referrer:     row.get(7).map_err(|e| e.to_string())?,
+        city:         row.get(8).map_err(|e| e.to_string())?,
+        country:      row.get(9).map_err(|e| e.to_string())?,
+        timezone:     row.get(10).map_err(|e| e.to_string())?,
+        utm_source:   row.get(11).map_err(|e| e.to_string())?,
+        utm_medium:   row.get(12).map_err(|e| e.to_string())?,
+        utm_campaign: row.get(13).map_err(|e| e.to_string())?,
+        started_at:   row.get(14).map_err(|e| e.to_string())?,
+        submitted_at: row.get(15).map_err(|e| e.to_string())?,
+        duration_ms:  row.get(16).map_err(|e| e.to_string())?,
+        created_at:   row.get::<String>(17).unwrap_or_else(|_| "".into()),
     })
 }
 
 // ── Commands ──────────────────────────────────────────────────────────────────
 
-/// List all forms for the active profile.
+/// List all forms for the active profile, joined with submission count.
 #[tauri::command]
 pub async fn list_forms(
-    status: Option<String>,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<FormRow>, String> {
     state.require_license().await?;
@@ -162,12 +234,17 @@ pub async fn list_forms(
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn.query(
-        "SELECT id, profile_id, title, description, slug, status,
-                redirect_url, success_message, requires_email,
-                submission_count, created_at, updated_at
-         FROM forms WHERE profile_id=?1 AND (?2 IS NULL OR status=?2)
-         ORDER BY updated_at DESC",
-        libsql::params![profile_id, status],
+        "SELECT f.id, f.profile_id, f.title, f.slug, f.description,
+                f.image_url, f.background, f.layout,
+                f.published, f.hidden, f.email_notification, f.accepting_responses,
+                f.thank_you_settings, f.collection_id,
+                f.created_at, f.updated_at,
+                COALESCE(fa.submissions, 0) AS submission_count
+         FROM forms f
+         LEFT JOIN form_analytics fa ON fa.form_id = f.id
+         WHERE f.profile_id = ?1
+         ORDER BY f.updated_at DESC",
+        libsql::params![profile_id],
     ).await.map_err(|e| e.to_string())?;
 
     let mut items = Vec::new();
@@ -177,7 +254,8 @@ pub async fn list_forms(
     Ok(items)
 }
 
-/// Create a new form (status=draft).
+/// Create a new form (published = 0 / draft).
+/// The trg_form_insert trigger auto-initialises form_analytics.
 #[tauri::command]
 pub async fn create_form(
     data: CreateFormData,
@@ -188,25 +266,27 @@ pub async fn create_form(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     let id = Uuid::new_v4().to_string();
+    let layout = data.layout.unwrap_or_else(|| "classic".into());
 
     conn.execute(
-        "INSERT INTO forms
-           (id, profile_id, title, description, slug, status,
-            redirect_url, success_message, requires_email,
-            submission_count, created_at, updated_at)
-         VALUES (?1,?2,?3,?4,?5,'draft',?6,?7,?8,0, unixepoch(), unixepoch())",
+        "INSERT INTO forms (id, profile_id, title, slug, description, layout, published)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0)",
         libsql::params![
-            id.clone(), profile_id, data.title, data.description, data.slug,
-            data.redirect_url, data.success_message,
-            data.requires_email.unwrap_or(true) as i64
+            id.clone(), profile_id, data.title, data.slug,
+            data.description, layout
         ],
     ).await.map_err(|e| e.to_string())?;
 
     let mut rows = conn.query(
-        "SELECT id, profile_id, title, description, slug, status,
-                redirect_url, success_message, requires_email,
-                submission_count, created_at, updated_at
-         FROM forms WHERE id=?1",
+        "SELECT f.id, f.profile_id, f.title, f.slug, f.description,
+                f.image_url, f.background, f.layout,
+                f.published, f.hidden, f.email_notification, f.accepting_responses,
+                f.thank_you_settings, f.collection_id,
+                f.created_at, f.updated_at,
+                COALESCE(fa.submissions, 0)
+         FROM forms f
+         LEFT JOIN form_analytics fa ON fa.form_id = f.id
+         WHERE f.id = ?1",
         libsql::params![id],
     ).await.map_err(|e| e.to_string())?;
 
@@ -217,9 +297,69 @@ pub async fn create_form(
     }
 }
 
-/// Publish a form (makes it publicly accessible via CF Worker).
+/// Update form metadata (title, description, layout, thank_you_settings, etc.)
 #[tauri::command]
-pub async fn publish_form(
+pub async fn update_form(
+    form_id: String,
+    data: UpdateFormData,
+    state: State<'_, Arc<AppState>>,
+) -> Result<FormRow, String> {
+    state.require_license().await?;
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    conn.execute(
+        "UPDATE forms SET
+            title               = COALESCE(?3, title),
+            slug                = COALESCE(?4, slug),
+            description         = COALESCE(?5, description),
+            layout              = COALESCE(?6, layout),
+            background          = COALESCE(?7, background),
+            image_url           = COALESCE(?8, image_url),
+            email_notification  = COALESCE(?9, email_notification),
+            accepting_responses = COALESCE(?10, accepting_responses),
+            published           = COALESCE(?11, published),
+            hidden              = COALESCE(?12, hidden),
+            thank_you_settings  = COALESCE(?13, thank_you_settings),
+            collection_id       = COALESCE(?14, collection_id),
+            updated_at          = strftime('%Y-%m-%dT%H:%M:%SZ','now')
+         WHERE id = ?1 AND profile_id = ?2",
+        libsql::params![
+            form_id.clone(), profile_id,
+            data.title, data.slug, data.description, data.layout, data.background,
+            data.image_url,
+            data.email_notification.map(|v| v as i64),
+            data.accepting_responses.map(|v| v as i64),
+            data.published.map(|v| v as i64),
+            data.hidden.map(|v| v as i64),
+            data.thank_you_settings, data.collection_id
+        ],
+    ).await.map_err(|e| e.to_string())?;
+
+    let mut rows = conn.query(
+        "SELECT f.id, f.profile_id, f.title, f.slug, f.description,
+                f.image_url, f.background, f.layout,
+                f.published, f.hidden, f.email_notification, f.accepting_responses,
+                f.thank_you_settings, f.collection_id,
+                f.created_at, f.updated_at,
+                COALESCE(fa.submissions, 0)
+         FROM forms f
+         LEFT JOIN form_analytics fa ON fa.form_id = f.id
+         WHERE f.id = ?1",
+        libsql::params![form_id],
+    ).await.map_err(|e| e.to_string())?;
+
+    if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
+        form_from_row(&row)
+    } else {
+        Err("Form not found after update".to_string())
+    }
+}
+
+/// Delete a form and its questions. Triggers clean up form_analytics + cms_analytics.
+#[tauri::command]
+pub async fn delete_form(
     form_id: String,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
@@ -227,53 +367,43 @@ pub async fn publish_form(
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
+
+    // Delete questions first (no FK cascade in SQLite)
     conn.execute(
-        "UPDATE forms SET status='published', updated_at=unixepoch()
-         WHERE id=?1 AND profile_id=?2",
+        "DELETE FROM questions WHERE form_id = ?1",
+        libsql::params![form_id.clone()],
+    ).await.map_err(|e| e.to_string())?;
+
+    // Delete form — triggers handle form_analytics + cms_analytics cleanup
+    conn.execute(
+        "DELETE FROM forms WHERE id = ?1 AND profile_id = ?2",
         libsql::params![form_id, profile_id],
+    ).await.map_err(|e| e.to_string())?;
+
+    Ok(())
+}
+
+/// Toggle published state (0 = draft, 1 = published).
+/// trg_form_update_published trigger keeps cms_analytics in sync.
+#[tauri::command]
+pub async fn toggle_form_published(
+    form_id: String,
+    published: bool,
+    state: State<'_, Arc<AppState>>,
+) -> Result<(), String> {
+    state.require_license().await?;
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+    conn.execute(
+        "UPDATE forms SET published = ?3, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now')
+         WHERE id = ?1 AND profile_id = ?2",
+        libsql::params![form_id, profile_id, published as i64],
     ).await.map_err(|e| e.to_string())?;
     Ok(())
 }
 
-/// Add a question to a form.
-#[tauri::command]
-pub async fn add_form_question(
-    data: CreateQuestionData,
-    state: State<'_, Arc<AppState>>,
-) -> Result<QuestionRow, String> {
-    state.require_license().await?;
-    state.require_profile().await?;
-    let db = state.require_user_db().await?;
-    let conn = db.conn().map_err(|e| e.to_string())?;
-    let id = Uuid::new_v4().to_string();
-
-    conn.execute(
-        "INSERT INTO questions
-           (id, form_id, label, type, placeholder, options, is_required, sort_order, created_at)
-         VALUES (?1,?2,?3,?4,?5,COALESCE(?6,'[]'),?7,?8, unixepoch())",
-        libsql::params![
-            id.clone(), data.form_id, data.label, data.question_type,
-            data.placeholder, data.options,
-            data.is_required.unwrap_or(false) as i64,
-            data.sort_order.unwrap_or(0)
-        ],
-    ).await.map_err(|e| e.to_string())?;
-
-    let mut rows = conn.query(
-        "SELECT id, form_id, label, type, placeholder, COALESCE(options,'[]'),
-                is_required, sort_order, created_at
-         FROM questions WHERE id=?1",
-        libsql::params![id],
-    ).await.map_err(|e| e.to_string())?;
-
-    if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
-        question_from_row(&row)
-    } else {
-        Err("Question insert failed".to_string())
-    }
-}
-
-/// List all questions for a form, ordered by sort_order.
+/// List all questions for a form, ordered by position.
 #[tauri::command]
 pub async fn list_form_questions(
     form_id: String,
@@ -285,9 +415,10 @@ pub async fn list_form_questions(
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn.query(
-        "SELECT id, form_id, label, type, placeholder, COALESCE(options,'[]'),
-                is_required, sort_order, created_at
-         FROM questions WHERE form_id=?1 ORDER BY sort_order ASC",
+        "SELECT id, form_id, type, title, label, description, position,
+                COALESCE(options, '[]'), required, placeholder, button_text,
+                image_url, embed_url, settings, ai_follow_up
+         FROM questions WHERE form_id = ?1 ORDER BY position ASC",
         libsql::params![form_id],
     ).await.map_err(|e| e.to_string())?;
 
@@ -298,6 +429,69 @@ pub async fn list_form_questions(
     Ok(items)
 }
 
+/// Replace all questions for a form (delete-all + re-insert).
+/// Mirrors the web app's useSaveForm pattern exactly.
+#[tauri::command]
+pub async fn update_form_questions(
+    form_id: String,
+    questions: Vec<QuestionData>,
+    state: State<'_, Arc<AppState>>,
+) -> Result<(), String> {
+    state.require_license().await?;
+    state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    // Delete existing questions
+    conn.execute(
+        "DELETE FROM questions WHERE form_id = ?1",
+        libsql::params![form_id.clone()],
+    ).await.map_err(|e| e.to_string())?;
+
+    // Re-insert in order
+    for (i, q) in questions.iter().enumerate() {
+        let is_temp = q.id.as_deref().map(|s| s.starts_with("temp_")).unwrap_or(true);
+        let qid = if is_temp {
+            Uuid::new_v4().to_string()
+        } else {
+            q.id.clone().unwrap_or_else(|| Uuid::new_v4().to_string())
+        };
+
+        let options_str = q.options.clone().unwrap_or_else(|| "[]".into());
+
+        conn.execute(
+            "INSERT INTO questions
+               (id, form_id, type, title, label, description, position,
+                options, required, placeholder, button_text, image_url, embed_url, settings)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
+            libsql::params![
+                qid,
+                form_id.clone(),
+                q.question_type.clone(),
+                q.title.clone(),
+                q.label.clone(),
+                q.description.clone(),
+                i as i64,
+                options_str,
+                q.required.unwrap_or(false) as i64,
+                q.placeholder.clone(),
+                q.button_text.clone(),
+                q.image_url.clone(),
+                q.embed_url.clone(),
+                q.settings.clone()
+            ],
+        ).await.map_err(|e| e.to_string())?;
+    }
+
+    // Bump form updated_at
+    conn.execute(
+        "UPDATE forms SET updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = ?1",
+        libsql::params![form_id],
+    ).await.map_err(|e| e.to_string())?;
+
+    Ok(())
+}
+
 /// List submissions for a form. Newest first.
 #[tauri::command]
 pub async fn list_submissions(
@@ -306,16 +500,18 @@ pub async fn list_submissions(
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<SubmissionRow>, String> {
     state.require_license().await?;
-    let profile_id = state.require_profile().await?;
+    state.require_profile().await?;
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn.query(
-        "SELECT id, form_id, profile_id, COALESCE(answers,'{}'),
-                email, name, ip_country, created_at
-         FROM submissions WHERE form_id=?1 AND profile_id=?2
-         ORDER BY created_at DESC LIMIT ?3",
-        libsql::params![form_id, profile_id, limit.unwrap_or(100)],
+        "SELECT id, form_id, COALESCE(answers,'{}'), COALESCE(status,'viewed'),
+                device, os, browser, referrer, city, country, timezone,
+                utm_source, utm_medium, utm_campaign,
+                started_at, submitted_at, duration_ms, created_at
+         FROM submissions WHERE form_id = ?1
+         ORDER BY created_at DESC LIMIT ?2",
+        libsql::params![form_id, limit.unwrap_or(100)],
     ).await.map_err(|e| e.to_string())?;
 
     let mut items = Vec::new();
@@ -332,26 +528,34 @@ pub async fn get_form_analytics(
     state: State<'_, Arc<AppState>>,
 ) -> Result<Option<FormAnalyticsRow>, String> {
     state.require_license().await?;
-    let profile_id = state.require_profile().await?;
+    state.require_profile().await?;
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn.query(
-        "SELECT form_id, profile_id, views, starts, completions,
-                conversion_rate, updated_at
-         FROM form_analytics WHERE form_id=?1 AND profile_id=?2 LIMIT 1",
-        libsql::params![form_id, profile_id],
+        "SELECT id, form_id, views, visits, starts, partials, submissions,
+                avg_completion_ms, trends_7d, trends_30d, trends_12m,
+                device, country, updated_at
+         FROM form_analytics WHERE form_id = ?1 LIMIT 1",
+        libsql::params![form_id],
     ).await.map_err(|e| e.to_string())?;
 
     if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
         Ok(Some(FormAnalyticsRow {
-            form_id:         row.get(0).map_err(|e| e.to_string())?,
-            profile_id:      row.get(1).map_err(|e| e.to_string())?,
-            views:           row.get::<i64>(2).unwrap_or(0),
-            starts:          row.get::<i64>(3).unwrap_or(0),
-            completions:     row.get::<i64>(4).unwrap_or(0),
-            conversion_rate: row.get::<f64>(5).unwrap_or(0.0),
-            updated_at:      row.get::<i64>(6).unwrap_or(0),
+            id:                row.get(0).map_err(|e| e.to_string())?,
+            form_id:           row.get(1).map_err(|e| e.to_string())?,
+            views:             row.get::<i64>(2).unwrap_or(0),
+            visits:            row.get::<i64>(3).unwrap_or(0),
+            starts:            row.get::<i64>(4).unwrap_or(0),
+            partials:          row.get::<i64>(5).unwrap_or(0),
+            submissions:       row.get::<i64>(6).unwrap_or(0),
+            avg_completion_ms: row.get::<i64>(7).unwrap_or(0),
+            trends_7d:         row.get::<String>(8).unwrap_or_else(|_| "[0,0,0,0,0,0,0]".into()),
+            trends_30d:        row.get::<String>(9).unwrap_or_else(|_| "[]".into()),
+            trends_12m:        row.get::<String>(10).unwrap_or_else(|_| "[0,0,0,0,0,0,0,0,0,0,0,0]".into()),
+            device:            row.get::<String>(11).unwrap_or_else(|_| "{}".into()),
+            country:           row.get::<String>(12).unwrap_or_else(|_| "{}".into()),
+            updated_at:        row.get::<String>(13).unwrap_or_else(|_| "".into()),
         }))
     } else {
         Ok(None)

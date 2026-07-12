@@ -5,7 +5,7 @@ import {
   updateJobListingIPC,
   deleteJobListingIPC,
 } from "~/lib/ipc";
-import { ProductTable, type ProductItem } from "~/components/ProductTable";
+import { ProductTable } from "~/components/ProductTable";
 import { JobsForm } from "~/components/JobsForm";
 import { JobsContext } from "./layout";
 

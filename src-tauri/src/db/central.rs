@@ -279,15 +279,55 @@ impl CentralDb {
     /// Stamps last_provisioned_at = now() after successful provision.
     pub async fn mark_provisioned(&self, profile_id: &str) -> Result<()> {
         let conn = self.conn()?;
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs() as i64;
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
         conn.execute(
             "UPDATE userdb SET last_provisioned_at = ?1 WHERE profile_id = ?2",
             libsql::params![now, profile_id],
         )
         .await?;
+        Ok(())
+    }
+
+    pub async fn update_userdb_creds(&self, profile_id: &str, url: &str, token: &str) -> Result<()> {
+        let conn = self.conn()?;
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
+        conn.execute(
+            "UPDATE userdb SET turso_database_url = ?1, turso_auth_token = ?2, updated_at = ?3 WHERE profile_id = ?4",
+            libsql::params![url, token, now, profile_id],
+        )
+        .await?;
+        Ok(())
+    }
+
+    pub async fn get_userauth_creds(&self, profile_id: &str) -> Result<(String, String, String)> {
+        let conn = self.conn()?;
+        let mut rows = conn
+            .query(
+                "SELECT workos_client_id, workos_api_key, workos_redirect_uri
+                 FROM userauth WHERE profile_id = ?1",
+                libsql::params![profile_id],
+            )
+            .await?;
+        if let Some(row) = rows.next().await? {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        } else {
+            Err(anyhow!("No userauth row for profile: {}", profile_id))
+        }
+    }
+
+    pub async fn upsert_userauth_creds(&self, id: &str, profile_id: &str, client_id: &str, api_key: &str, redirect_uri: &str) -> Result<()> {
+        let conn = self.conn()?;
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
+        conn.execute(
+            "INSERT INTO userauth (id, profile_id, workos_client_id, workos_api_key, workos_redirect_uri, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             ON CONFLICT(profile_id) DO UPDATE SET
+               workos_client_id = excluded.workos_client_id,
+               workos_api_key = excluded.workos_api_key,
+               workos_redirect_uri = excluded.workos_redirect_uri,
+               updated_at = excluded.updated_at",
+            libsql::params![id, profile_id, client_id, api_key, redirect_uri, now, now]
+        ).await?;
         Ok(())
     }
 

@@ -11,14 +11,23 @@
 //        Eye icon uses catCtx.profileSlug if set, falls back to active profile.slug.
 //        No prop drilling. No data fetching.
 
-import { component$, Slot, $, useSignal, useVisibleTask$ } from "@builder.io/qwik";
+import { component$, Slot, $, useSignal, useVisibleTask$, useContext } from "@builder.io/qwik";
 import { useLocation, useNavigate } from "@builder.io/qwik-city";
 import { LuLayoutGrid, LuList, LuEye, LuRefreshCw, LuBarChart2 } from "@qwikest/icons/lucide";
 import { useAppContext } from "~/lib/app-context";
 import { useCategoryCtx } from "~/lib/category-context";
+import { CommunityCtx } from "~/lib/community-context";
 import { StoreTabs } from "~/components/StoreTabs";
 import { ContentTabs } from "~/components/ContentTabs";
 import { JobTabs } from "~/components/JobTabs";
+import { FormTabs } from "~/components/FormTabs";
+import { FormsBuilderActions } from "~/components/app/FormsBuilderActions";
+import { FormsSubmissionsActions } from "./FormsSubmissionsActions";
+import { FormsResultsActions } from "./FormsResultsActions";
+import { useFormsBuilderCtx } from "~/lib/forms-builder-context";
+import { CommunityTabs } from "~/components/community/CommunityTabs";
+import { SocialTabs } from "~/components/social/SocialTabs";
+import { SettingTabs } from "~/components/SettingTabs";
 
 interface AppTopbarProps {
   title?: string;
@@ -40,12 +49,24 @@ function categoryLabel(slug: string): string {
 export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) => {
   const ctx    = useAppContext();
   const catCtx = useCategoryCtx();
+  const commCtx = useContext(CommunityCtx);
   const loc    = useLocation();
   const nav    = useNavigate();
 
-  const isApps    = loc.url.pathname.startsWith("/apps");
-  const isCatPage = loc.url.pathname.startsWith("/dashboard/c/");
-  const isAnalytics = loc.url.pathname.includes("/analytics");
+  const isApps        = loc.url.pathname.startsWith("/apps");
+  const isCatPage     = loc.url.pathname.startsWith("/dashboard/c/");
+  const isAnalytics   = loc.url.pathname.includes("/analytics");
+  const isForms       = loc.url.pathname.startsWith("/dashboard/forms");
+  // Forms detail sub-routes
+  const isFormsDetail      = isForms && /\/dashboard\/forms\/[^/]+\/(edit|submissions|summary|analytics)/.test(loc.url.pathname);
+  const isFormsEdit        = isForms && loc.url.pathname.includes("/edit");
+  const isFormsSubmissions = isForms && loc.url.pathname.includes("/submissions");
+  const isFormsSummary     = isForms && loc.url.pathname.includes("/summary");
+  const isCommunity        = loc.url.pathname.startsWith("/dashboard/community/");
+  const isSocial           = loc.url.pathname.startsWith("/dashboard/social");
+
+  // Safe: root layout always provides this context
+  const rootBuilder = useFormsBuilderCtx();
 
   const lastUpdated = useSignal<string | null>(null);
   const isRefreshing = useSignal(false);
@@ -152,6 +173,11 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
                 Analytics
               </button>
             </div>
+          ) : isFormsDetail ? (
+            /* Form title in left slot — same position as page title */
+            <h1 style="font-size:1rem;font-weight:600;color:var(--text-primary);margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px;">
+              {rootBuilder.formTitle.value || "Untitled Form"}
+            </h1>
           ) : breadcrumb && breadcrumb.length > 1 ? (
             <h1 style="font-size:1rem;font-weight:600;color:var(--text-primary);margin:0;display:flex;align-items:center;gap:0;">
               {breadcrumb.slice(0, -1).map((c, i) => (
@@ -163,12 +189,15 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
               <span style="color:var(--text-primary);font-weight:700;">{breadcrumb[breadcrumb.length - 1]}</span>
             </h1>
           ) : (
-            <h1 style="font-size:1rem;font-weight:600;color:var(--text-primary);margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{title}</h1>
+            <h1 style="font-size:1rem;font-weight:600;color:var(--text-primary);margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+              {isCommunity && commCtx.communityTitle.value ? commCtx.communityTitle.value : isSocial ? "Social" : title}
+            </h1>
           )}
         </div>
 
-        {/* Center — StoreTabs or ContentTabs */}
+        {/* Center — tabs per section */}
         <div style="display:flex;justify-content:center;">
+          <Slot />
           {loc.url.pathname.startsWith("/dashboard/store") && (
             <StoreTabs />
           )}
@@ -177,6 +206,18 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
           )}
           {loc.url.pathname.startsWith("/dashboard/jobs") && (
             <JobTabs />
+          )}
+          {isForms && (
+            <FormTabs />
+          )}
+          {loc.url.pathname.startsWith("/dashboard/community/") && loc.params.communityId && (
+            <CommunityTabs communityId={loc.params.communityId} />
+          )}
+          {loc.url.pathname.startsWith("/dashboard/settings") && (
+            <SettingTabs />
+          )}
+          {isSocial && (
+            <SocialTabs />
           )}
         </div>
 
@@ -290,6 +331,18 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
                 <LuEye style="width:0.875rem;height:0.875rem;" />
               </a>
             </>
+
+          ) : isFormsEdit ? (
+            /* Build tab — full actions: Share | View | Settings | Save | Publish */
+            <FormsBuilderActions />
+
+          ) : isFormsSubmissions ? (
+            /* Submissions tab — export only */
+            <FormsSubmissionsActions />
+
+          ) : isFormsSummary ? (
+            /* Summary tab — share + settings only, no Save/Publish */
+            <FormsResultsActions />
 
           ) : isApps ? (
             /* Grid / list toggle */

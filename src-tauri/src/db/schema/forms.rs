@@ -194,5 +194,21 @@ pub const SCHEMA_SQL: &[&str] = &[
 ];
 
 pub const MIGRATIONS_SQL: &[Migration] = &[
-
+    // forms table — columns added after initial provisioning
+    Migration { id: "forms_description_v1",          table: "forms", sql: "ALTER TABLE forms ADD COLUMN description TEXT" },
+    Migration { id: "forms_image_url_v1",            table: "forms", sql: "ALTER TABLE forms ADD COLUMN image_url TEXT" },
+    Migration { id: "forms_background_v1",           table: "forms", sql: "ALTER TABLE forms ADD COLUMN background TEXT" },
+    Migration { id: "forms_hidden_v1",               table: "forms", sql: "ALTER TABLE forms ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0" },
+    Migration { id: "forms_email_notification_v1",   table: "forms", sql: "ALTER TABLE forms ADD COLUMN email_notification INTEGER NOT NULL DEFAULT 0" },
+    Migration { id: "forms_accepting_responses_v1",  table: "forms", sql: "ALTER TABLE forms ADD COLUMN accepting_responses INTEGER NOT NULL DEFAULT 1" },
+    Migration { id: "forms_thank_you_settings_v1",   table: "forms", sql: "ALTER TABLE forms ADD COLUMN thank_you_settings TEXT" },
+    Migration { id: "forms_collection_id_v1",        table: "forms", sql: "ALTER TABLE forms ADD COLUMN collection_id TEXT" },
+    Migration { id: "forms_media_id_v1",             table: "forms", sql: "ALTER TABLE forms ADD COLUMN media_id TEXT" },
+    // questions table — columns added after initial provisioning
+    Migration { id: "questions_label_v1",            table: "questions", sql: "ALTER TABLE questions ADD COLUMN label TEXT" },
+    Migration { id: "questions_image_url_v1",        table: "questions", sql: "ALTER TABLE questions ADD COLUMN image_url TEXT" },
+    Migration { id: "questions_button_text_v1",      table: "questions", sql: "ALTER TABLE questions ADD COLUMN button_text TEXT" },
+    Migration { id: "questions_placeholder_v1",      table: "questions", sql: "ALTER TABLE questions ADD COLUMN placeholder TEXT" },
+    Migration { id: "questions_ai_follow_up_v1",     table: "questions", sql: "ALTER TABLE questions ADD COLUMN ai_follow_up TEXT" },
+    Migration { id: "questions_embed_url_v1",        table: "questions", sql: "ALTER TABLE questions ADD COLUMN embed_url TEXT" },
 ];

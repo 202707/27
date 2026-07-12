@@ -58,6 +58,7 @@ export const SlideOver = component$<SlideOverProps>(({ open, title, subtitle, wi
         style={{
           position: "fixed",
           top: "0",
+
           right: "0",
           bottom: "0",
           width: width,

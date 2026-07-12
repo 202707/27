@@ -1,101 +1,129 @@
-[plugin vite-plugin-qwik-city-static-generate]
-==============================================
+error[E0428]: the name `__tauri_command_name_list_connections` is defined multiple times
+   --> src/commands/connections.rs:91:1
+    |
+ 91 | #[tauri::command]
+    | ^^^^^^^^^^^^^^^^^ `__tauri_command_name_list_connections` redefined here
+    |
+   ::: src/commands/social.rs:442:1
+    |
+442 | #[tauri::command]
+    | ----------------- previous definition of the macro `__tauri_command_name_list_connections` here
+    |
+    = note: `__tauri_command_name_list_connections` must be defined only once in the macro namespace of this module
+    = note: this error originates in the attribute macro `tauri::command` (in Nightly builds, run with -Z macro-backtrace for more info)
 
-Note: Make sure that you are serving the built files with proper cache headers.
-See <https://qwik.dev/docs/deployments/#cache-headers> for more information
-==============================================
+error[E0428]: the name `__cmd__list_connections` is defined multiple times
+   --> src/commands/connections.rs:91:1
+    |
+ 91 | #[tauri::command]
+    | ^^^^^^^^^^^^^^^^^ `__cmd__list_connections` redefined here
+    |
+   ::: src/commands/social.rs:442:1
+    |
+442 | #[tauri::command]
+    | ----------------- previous definition of the macro `__cmd__list_connections` here
+    |
+    = note: `__cmd__list_connections` must be defined only once in the macro namespace of this module
+    = note: this error originates in the attribute macro `tauri::command` (in Nightly builds, run with -Z macro-backtrace for more info)
 
-/Users/2.o/businesskit/src/components/ProductForm.tsx
-  9:3  error  'LuX' is defined but never used  @typescript-eslint/no-unused-vars
+error[E0428]: the name `__tauri_command_name_create_connection` is defined multiple times
+   --> src/commands/connections.rs:133:1
+    |
+133 | #[tauri::command]
+    | ^^^^^^^^^^^^^^^^^ `__tauri_command_name_create_connection` redefined here
+    |
+   ::: src/commands/social.rs:480:1
+    |
+480 | #[tauri::command]
+    | ----------------- previous definition of the macro `__tauri_command_name_create_connection` here
+    |
+    = note: `__tauri_command_name_create_connection` must be defined only once in the macro namespace of this module
+    = note: this error originates in the attribute macro `tauri::command` (in Nightly builds, run with -Z macro-backtrace for more info)
 
-/Users/2.o/businesskit/src/components/ProductTable.tsx
-   1:88   error  'useTask$' is defined but never used                                   @typescript-eslint/no-unused-vars
-   2:101  error  'LuBarChart2' is defined but never used                                @typescript-eslint/no-unused-vars
-  90:5    error  Expected an assignment or function call and instead saw an expression  @typescript-eslint/no-unused-expressions
+error[E0428]: the name `__cmd__create_connection` is defined multiple times
+   --> src/commands/connections.rs:133:1
+    |
+133 | #[tauri::command]
+    | ^^^^^^^^^^^^^^^^^ `__cmd__create_connection` redefined here
+    |
+   ::: src/commands/social.rs:480:1
+    |
+480 | #[tauri::command]
+    | ----------------- previous definition of the macro `__cmd__create_connection` here
+    |
+    = note: `__cmd__create_connection` must be defined only once in the macro namespace of this module
+    = note: this error originates in the attribute macro `tauri::command` (in Nightly builds, run with -Z macro-backtrace for more info)
 
-/Users/2.o/businesskit/src/components/TipTapEditor.tsx
-  23:9  error  'dropdownPosition' is assigned a value but never used  @typescript-eslint/no-unused-vars
+error[E0432]: unresolved import `crate::app_state`
+ --> src/commands/connections.rs:6:12
+  |
+6 | use crate::app_state::AppState;
+  |            ^^^^^^^^^ could not find `app_state` in the crate root
 
-/Users/2.o/businesskit/src/components/app/AppTopbar.tsx
-  51:3  warning  useVisibleTask$() runs eagerly and blocks the main thread, preventing user interaction until the task is finished. Consider using useTask$(), useOn(), useOnDocument(), or useOnWindow() instead. If you have to use a useVisibleTask$(), you can disable the warning with a '// eslint-disable-next-line qwik/no-use-visible-task' comment  qwik/no-use-visible-task
-  94:9  error    'profileName' is assigned a value but never used                                                                                                                                                                                                                                                                                             @typescript-eslint/no-unused-vars
+        Info File src-tauri/src/lib.rs changed. Rebuilding application...                                                                         
+        Info DevCommand (`cargo  run --no-default-features --color always --`)
+   Compiling businesskit v0.1.0 (/Users/2.o/businesskit/src-tauri)
+error[E0428]: the name `__tauri_command_name_list_connections` is defined multiple times
+   --> src/commands/connections.rs:91:1
+    |
+ 91 | #[tauri::command]
+    | ^^^^^^^^^^^^^^^^^ `__tauri_command_name_list_connections` redefined here
+    |
+   ::: src/commands/social.rs:442:1
+    |
+442 | #[tauri::command]
+    | ----------------- previous definition of the macro `__tauri_command_name_list_connections` here
+    |
+    = note: `__tauri_command_name_list_connections` must be defined only once in the macro namespace of this module
+    = note: this error originates in the attribute macro `tauri::command` (in Nightly builds, run with -Z macro-backtrace for more info)
 
-/Users/2.o/businesskit/src/routes/dashboard/store/courses/analytics/index.tsx
-  2:10  error  'useLocation' is defined but never used  @typescript-eslint/no-unused-vars
+error[E0428]: the name `__cmd__list_connections` is defined multiple times
+   --> src/commands/connections.rs:91:1
+    |
+ 91 | #[tauri::command]
+    | ^^^^^^^^^^^^^^^^^ `__cmd__list_connections` redefined here
+    |
+   ::: src/commands/social.rs:442:1
+    |
+442 | #[tauri::command]
+    | ----------------- previous definition of the macro `__cmd__list_connections` here
+    |
+    = note: `__cmd__list_connections` must be defined only once in the macro namespace of this module
+    = note: this error originates in the attribute macro `tauri::command` (in Nightly builds, run with -Z macro-backtrace for more info)
 
-/Users/2.o/businesskit/src/routes/dashboard/store/courses/index.tsx
-   4:3   error  'useVisibleTask$' is defined but never used          @typescript-eslint/no-unused-vars
-   9:27  error  'LuArrowLeft' is defined but never used              @typescript-eslint/no-unused-vars
-  13:10  error  'getProfile' is defined but never used               @typescript-eslint/no-unused-vars
-  13:52  error  'getCmsCategoryAnalytics' is defined but never used  @typescript-eslint/no-unused-vars
+error[E0428]: the name `__tauri_command_name_create_connection` is defined multiple times
+   --> src/commands/connections.rs:133:1
+    |
+133 | #[tauri::command]
+    | ^^^^^^^^^^^^^^^^^ `__tauri_command_name_create_connection` redefined here
+    |
+   ::: src/commands/social.rs:480:1
+    |
+480 | #[tauri::command]
+    | ----------------- previous definition of the macro `__tauri_command_name_create_connection` here
+    |
+    = note: `__tauri_command_name_create_connection` must be defined only once in the macro namespace of this module
+    = note: this error originates in the attribute macro `tauri::command` (in Nightly builds, run with -Z macro-backtrace for more info)
 
-/Users/2.o/businesskit/src/routes/dashboard/store/digital-download/analytics/index.tsx
-  2:10  error  'useLocation' is defined but never used  @typescript-eslint/no-unused-vars
+error[E0428]: the name `__cmd__create_connection` is defined multiple times
+   --> src/commands/connections.rs:133:1
+    |
+133 | #[tauri::command]
+    | ^^^^^^^^^^^^^^^^^ `__cmd__create_connection` redefined here
+    |
+   ::: src/commands/social.rs:480:1
+    |
+480 | #[tauri::command]
+    | ----------------- previous definition of the macro `__cmd__create_connection` here
+    |
+    = note: `__cmd__create_connection` must be defined only once in the macro namespace of this module
+    = note: this error originates in the attribute macro `tauri::command` (in Nightly builds, run with -Z macro-backtrace for more info)
 
-/Users/2.o/businesskit/src/routes/dashboard/store/digital-download/index.tsx
-   4:3   error  'useVisibleTask$' is defined but never used          @typescript-eslint/no-unused-vars
-   9:22  error  'LuArrowLeft' is defined but never used              @typescript-eslint/no-unused-vars
-  13:10  error  'getProfile' is defined but never used               @typescript-eslint/no-unused-vars
-  13:52  error  'getCmsCategoryAnalytics' is defined but never used  @typescript-eslint/no-unused-vars
+error[E0432]: unresolved import `crate::app_state`
+ --> src/commands/connections.rs:6:12
+  |
+6 | use crate::app_state::AppState;
+  |            ^^^^^^^^^ could not find `app_state` in the crate root
 
-/Users/2.o/businesskit/src/routes/dashboard/store/event/analytics/index.tsx
-  2:10  error  'useLocation' is defined but never used  @typescript-eslint/no-unused-vars
-
-/Users/2.o/businesskit/src/routes/dashboard/store/event/index.tsx
-   4:3   error  'useVisibleTask$' is defined but never used          @typescript-eslint/no-unused-vars
-   9:22  error  'LuArrowLeft' is defined but never used              @typescript-eslint/no-unused-vars
-  13:10  error  'getProfile' is defined but never used               @typescript-eslint/no-unused-vars
-  13:52  error  'getCmsCategoryAnalytics' is defined but never used  @typescript-eslint/no-unused-vars
-
-/Users/2.o/businesskit/src/routes/dashboard/store/index.tsx
-  3:24  error  'darkTheme' is defined but never used  @typescript-eslint/no-unused-vars
-
-/Users/2.o/businesskit/src/routes/dashboard/store/layout.tsx
-  73:3  warning  useVisibleTask$() runs eagerly and blocks the main thread, preventing user interaction until the task is finished. Consider using useTask$(), useOn(), useOnDocument(), or useOnWindow() instead. If you have to use a useVisibleTask$(), you can disable the warning with a '// eslint-disable-next-line qwik/no-use-visible-task' comment  qwik/no-use-visible-task
-
-/Users/2.o/businesskit/src/routes/dashboard/store/listing/analytics/index.tsx
-  2:10  error  'useLocation' is defined but never used  @typescript-eslint/no-unused-vars
-
-/Users/2.o/businesskit/src/routes/dashboard/store/listing/index.tsx
-   4:3   error  'useVisibleTask$' is defined but never used          @typescript-eslint/no-unused-vars
-   9:18  error  'LuArrowLeft' is defined but never used              @typescript-eslint/no-unused-vars
-  13:10  error  'getProfile' is defined but never used               @typescript-eslint/no-unused-vars
-  13:52  error  'getCmsCategoryAnalytics' is defined but never used  @typescript-eslint/no-unused-vars
-
-/Users/2.o/businesskit/src/routes/dashboard/store/meeting/analytics/index.tsx
-  2:10  error  'useLocation' is defined but never used  @typescript-eslint/no-unused-vars
-
-/Users/2.o/businesskit/src/routes/dashboard/store/meeting/index.tsx
-   4:3   error  'useVisibleTask$' is defined but never used          @typescript-eslint/no-unused-vars
-   9:19  error  'LuArrowLeft' is defined but never used              @typescript-eslint/no-unused-vars
-  13:10  error  'getProfile' is defined but never used               @typescript-eslint/no-unused-vars
-  13:52  error  'getCmsCategoryAnalytics' is defined but never used  @typescript-eslint/no-unused-vars
-
-/Users/2.o/businesskit/src/routes/dashboard/store/service/analytics/index.tsx
-  2:10  error  'useLocation' is defined but never used  @typescript-eslint/no-unused-vars
-
-/Users/2.o/businesskit/src/routes/dashboard/store/service/index.tsx
-   4:3   error  'useVisibleTask$' is defined but never used          @typescript-eslint/no-unused-vars
-   9:20  error  'LuArrowLeft' is defined but never used              @typescript-eslint/no-unused-vars
-  13:10  error  'getProfile' is defined but never used               @typescript-eslint/no-unused-vars
-  13:52  error  'getCmsCategoryAnalytics' is defined but never used  @typescript-eslint/no-unused-vars
-
-/Users/2.o/businesskit/src/routes/dashboard/store/sponsorship/analytics/index.tsx
-  2:10  error  'useLocation' is defined but never used  @typescript-eslint/no-unused-vars
-
-/Users/2.o/businesskit/src/routes/dashboard/store/sponsorship/index.tsx
-   4:3   error  'useVisibleTask$' is defined but never used          @typescript-eslint/no-unused-vars
-   9:28  error  'LuArrowLeft' is defined but never used              @typescript-eslint/no-unused-vars
-  13:10  error  'getProfile' is defined but never used               @typescript-eslint/no-unused-vars
-  13:52  error  'getCmsCategoryAnalytics' is defined but never used  @typescript-eslint/no-unused-vars
-
-/Users/2.o/businesskit/src/routes/dashboard/store/webinar/analytics/index.tsx
-  2:10  error  'useLocation' is defined but never used  @typescript-eslint/no-unused-vars
-
-/Users/2.o/businesskit/src/routes/dashboard/store/webinar/index.tsx
-   4:3   error  'useVisibleTask$' is defined but never used          @typescript-eslint/no-unused-vars
-   9:19  error  'LuArrowLeft' is defined but never used              @typescript-eslint/no-unused-vars
-  13:10  error  'getProfile' is defined but never used               @typescript-eslint/no-unused-vars
-  13:52  error  'getCmsCategoryAnalytics' is defined but never used  @typescript-eslint/no-unused-vars
-
-✖ 49 problems (47 errors, 2 warnings)
+Some errors have detailed explanations: E0428, E0432.
+For more information about an error, try `rustc --explain E0428`.

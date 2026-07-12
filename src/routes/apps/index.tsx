@@ -19,6 +19,7 @@ const apps: ReadonlyArray<{
   { category: "Marketing", name: "Website", description: "Publish your website in minutes", iconId: "website", href: "/dashboard/pages", color: "#0EA5E9", status: "live", liveCaption: "Edit your site" },
   { category: "Marketing", name: "Blog", description: "Write posts and grow your audience", iconId: "blog", href: "/dashboard/content/blog", color: "#22C55E", status: "live", liveCaption: "Write a post" },
   { category: "Marketing", name: "Newsletter", description: "Send updates to your subscribers", iconId: "newsletter", href: "/dashboard/newsletter", color: "#F43F5E", status: "live", liveCaption: "Open workspace" },
+  { category: "Marketing", name: "Social", description: "Manage all your social media", iconId: "social", href: "/dashboard/social", color: "#8B5CF6", status: "live", liveCaption: "Open workspace" },
 
   { category: "CRM & Tools", name: "Form", description: "Create beautiful forms and surveys", iconId: "form", href: "/dashboard/forms", color: "#F97316", status: "live", liveCaption: "View submissions" },
   { category: "CRM & Tools", name: "Directory", description: "Build a directory with listings", iconId: "directory", href: "/dashboard/store/listings", color: "#A855F7", status: "live", liveCaption: "Open directory" },
@@ -41,9 +42,10 @@ const apps: ReadonlyArray<{
   { category: "Knowledge Base", name: "Guides", description: "Create step-by-step tutorials", iconId: "guides", href: "/dashboard/content/guides", color: "#10B981", status: "live", liveCaption: "Open workspace" },
   { category: "Knowledge Base", name: "Skills", description: "Track and showcase your skills", iconId: "skills", href: "/dashboard/content/skills", color: "#3B82F6", status: "live", liveCaption: "Open workspace" },
   { category: "Knowledge Base", name: "Docs", description: "Build public documentation", iconId: "docs", href: "/dashboard/docs", color: "#6366F1", status: "live", liveCaption: "Open workspace" },
+  { category: "Community", name: "Community", description: "Build a community around your brand", iconId: "community", href: "/dashboard/community", color: "#EC4899", status: "live", liveCaption: "Open workspace" },
 ];
 
-const CATEGORIES = ["Marketing", "Store & Commerce", "CRM & Tools", "Knowledge Base"];
+const CATEGORIES = ["Marketing", "Community", "Store & Commerce", "CRM & Tools", "Knowledge Base"];
 
 const LIVE_LABELS = ["LIVE NOW", "TRY NOW", "NEW EVENT"] as const;
 

@@ -267,3 +267,92 @@ export const getJobAnalyticsIPC = () =>
 
 export const aggregateJobAnalyticsIPC = (forceRefresh: boolean = false) =>
   invoke<void>("aggregate_job_analytics", { forceRefresh });
+
+// ── Forms ─────────────────────────────────────────────────────────────────────
+// All args must be camelCase — Tauri v2 deserializes that way.
+
+export const listFormsIPC = () =>
+  invoke<import("./types").FormRow[]>("list_forms");
+
+export const createFormIPC = (data: import("./types").CreateFormData) =>
+  invoke<import("./types").FormRow>("create_form", { data });
+
+export const updateFormIPC = (formId: string, data: import("./types").UpdateFormData) =>
+  invoke<import("./types").FormRow>("update_form", { formId, data });
+
+export const deleteFormIPC = (formId: string) =>
+  invoke<void>("delete_form", { formId });
+
+export const toggleFormPublishedIPC = (formId: string, published: boolean) =>
+  invoke<void>("toggle_form_published", { formId, published });
+
+export const listFormQuestionsIPC = (formId: string) =>
+  invoke<import("./types").QuestionRow[]>("list_form_questions", { formId });
+
+export const updateFormQuestionsIPC = (formId: string, questions: import("./types").QuestionData[]) =>
+  invoke<void>("update_form_questions", { formId, questions });
+
+export const listSubmissionsIPC = (formId: string, limit?: number) =>
+  invoke<import("./types").SubmissionRow[]>("list_submissions", { formId, limit });
+
+export const getFormAnalyticsIPC = (formId: string) =>
+  invoke<import("./types").FormAnalyticsRow | null>("get_form_analytics", { formId });
+
+// ── Community ─────────────────────────────────────────────────────────────────
+
+export const listCommunities = () =>
+  invoke<import("./types").CommunityRow[]>("list_communities");
+
+export const getCommunity = (communityId: string) =>
+  invoke<import("./types").CommunityRow>("get_community", { communityId });
+
+export const createCommunity = (data: { name: string; slug: string; description?: string; icon?: string; cover_image?: string; is_private?: boolean; requires_approval?: boolean; }) =>
+  invoke<import("./types").CommunityRow>("create_community", { data });
+
+export const updateCommunity = (communityId: string, data: any) =>
+  invoke<void>("update_community", { communityId, data });
+
+export const deleteCommunity = (communityId: string) =>
+  invoke<void>("delete_community", { communityId });
+
+export const publishCommunity = (communityId: string) =>
+  invoke<void>("publish_community", { communityId });
+
+export const getCommunityMembers = (communityId: string, status?: string, limit?: number) =>
+  invoke<any[]>("get_community_members", { communityId, status, limit });
+
+export const approveMember = (memberId: string) =>
+  invoke<void>("approve_member", { memberId });
+
+export const banMember = (memberId: string) =>
+  invoke<void>("ban_member", { memberId });
+
+export const listCommunityPosts = (communityId: string, postType?: string, pinnedOnly?: boolean, limit?: number) =>
+  invoke<import("./types").CommunityPostRow[]>("list_community_posts", { communityId, postType, pinnedOnly, limit });
+
+export const createCommunityPost = (data: any) =>
+  invoke<string>("create_post", { data });
+
+export const deleteCommunityPost = (postId: string, communityId: string) =>
+  invoke<void>("delete_post", { postId, communityId });
+
+export const pinCommunityPost = (postId: string, communityId: string, pinned: boolean) =>
+  invoke<void>("pin_post", { postId, communityId, pinned });
+
+export const getCommunityLeaderboard = (communityId: string, limit?: number) =>
+  invoke<import("./types").LeaderboardRow[]>("get_community_leaderboard", { communityId, limit });
+
+export const listCommunityEvents = (communityId: string, includePast?: boolean) =>
+  invoke<import("./types").CommunityEventRow[]>("list_community_events", { communityId, includePast });
+
+export const getCommunityAnalytics = (communityId: string) =>
+  invoke<import("./types").CommunityAnalyticsRow>("get_community_analytics", { communityId });
+
+export const aggregateCommunityAnalytics = (communityId: string, force?: boolean) =>
+  invoke<void>("aggregate_community_analytics", { communityId, force });
+
+export const createCommunityCategory = (communityId: string, name: string, slug: string, description?: string, icon?: string, color?: string) =>
+  invoke<string>("create_community_category", { communityId, name, slug, description, icon, color });
+
+export const listCommunityCategories = (communityId: string) =>
+  invoke<import("./types").CommunityCategoryRow[]>("list_community_categories", { communityId });

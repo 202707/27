@@ -1,0 +1,247 @@
+import { component$, useSignal, $, useVisibleTask$ } from "@builder.io/qwik";
+import { type DocumentHead } from "@builder.io/qwik-city";
+import { invoke } from "@tauri-apps/api/core";
+import { ConnectionsModal } from "~/components/ConnectionsModal";
+import { LuPencil, LuTrash2 } from "@qwikest/icons/lucide";
+import AppTopbar from "~/components/app/AppTopbar";
+
+const LOGO_TOKEN = "pk_IDWh7HGRQeK9H368zgbzTw";
+
+const SERVICE_DOMAINS: Record<string, string> = {
+  zernio:      "zernio.com",
+  stripe:      "stripe.com",
+  paddle:      "paddle.com",
+  twilio:      "twilio.com",
+  sendgrid:    "sendgrid.com",
+  mailchimp:   "mailchimp.com",
+  openai:      "openai.com",
+  anthropic:   "anthropic.com",
+  google:      "google.com",
+  slack:       "slack.com",
+  notion:      "notion.so",
+  airtable:    "airtable.com",
+  hubspot:     "hubspot.com",
+  salesforce:  "salesforce.com",
+  zapier:      "zapier.com",
+  shopify:     "shopify.com",
+  github:      "github.com",
+  twitter:     "twitter.com",
+  instagram:   "instagram.com",
+  linkedin:    "linkedin.com",
+  youtube:     "youtube.com",
+  tiktok:      "tiktok.com",
+  pinterest:   "pinterest.com",
+};
+
+function logoUrl(service: string) {
+  const domain = SERVICE_DOMAINS[service.toLowerCase()] ?? `${service.toLowerCase()}.com`;
+  return `https://img.logo.dev/${domain}?token=${LOGO_TOKEN}`;
+}
+
+const COMMON_SERVICES = [
+  "zernio","stripe","paddle","twilio","sendgrid","mailchimp","openai",
+  "anthropic","google","slack","notion","airtable","hubspot","salesforce",
+  "zapier","shopify","github","twitter","instagram","linkedin",
+];
+
+export default component$(() => {
+  const connections = useSignal<any[]>([]);
+  const loading = useSignal(true);
+  const searchQuery = useSignal("");
+  
+  const deleting = useSignal<string | null>(null);
+  const imgErrors = useSignal<Record<string, boolean>>({});
+
+  const modalOpen = useSignal(false);
+  const editingConnection = useSignal<any | null>(null);
+
+  const fetchData = $(async () => {
+    loading.value = true;
+    try {
+      const res = await invoke("list_connections");
+      connections.value = res as any[];
+    } catch (err) {
+      console.error("[settings/connections]", err);
+    } finally {
+      loading.value = false;
+    }
+  });
+
+  useVisibleTask$(async () => {
+    await fetchData();
+  });
+
+  const openCreateModal = $(() => {
+    editingConnection.value = null;
+    modalOpen.value = true;
+  });
+
+  const openEditModal = $((conn: any) => {
+    editingConnection.value = conn;
+    modalOpen.value = true;
+  });
+
+  const deleteConn = $(async (id: string) => {
+    deleting.value = id;
+    try {
+      await invoke("delete_connection", { id });
+      await fetchData();
+    } catch (err) {
+      console.error("Error deleting connection:", err);
+    } finally {
+      deleting.value = null;
+    }
+  });
+
+  const filteredConnections = connections.value.filter(c => 
+    c.name.toLowerCase().includes(searchQuery.value.toLowerCase()) || 
+    (c.service || "").toLowerCase().includes(searchQuery.value.toLowerCase())
+  );
+
+  const totalConns = connections.value.length;
+  const activeConns = connections.value.filter(c => c.is_active).length;
+  const inactiveConns = totalConns - activeConns;
+
+  return (
+    <>
+      {/* Stats Grid */}
+      <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; margin-bottom: 1.5rem;">
+        <div style="padding: 1.25rem; border-radius: 0.75rem; background: linear-gradient(145deg, var(--surface-2), var(--surface-3)); border: 1px solid var(--border);">
+          <div style="display: flex; align-items: center; gap: 0.5rem; color: var(--text-secondary); margin-bottom: 0.5rem; font-size: 0.875rem;">
+            Total Connections
+          </div>
+          <div style="font-size: 2rem; font-weight: 700; color: var(--text-primary);">
+            {totalConns}
+          </div>
+        </div>
+
+        <div style="padding: 1.25rem; border-radius: 0.75rem; background: linear-gradient(145deg, var(--accent), var(--accent-hover)); color: var(--surface-1);">
+          <div style="display: flex; align-items: center; gap: 0.5rem; opacity: 0.9; margin-bottom: 0.5rem; font-size: 0.875rem;">
+            Active Integrations
+          </div>
+          <div style="font-size: 2rem; font-weight: 700; color: var(--surface-1);">
+            {activeConns}
+          </div>
+        </div>
+
+        <div style="padding: 1.25rem; border-radius: 0.75rem; background: linear-gradient(145deg, var(--surface-2), var(--surface-3)); border: 1px solid var(--border);">
+          <div style="display: flex; align-items: center; gap: 0.5rem; color: var(--text-secondary); margin-bottom: 0.5rem; font-size: 0.875rem;">
+            Inactive
+          </div>
+          <div style="font-size: 2rem; font-weight: 700; color: var(--text-primary);">
+            {inactiveConns}
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <div style="margin-bottom:1.5rem;display:flex;align-items:center;justify-content:space-between;gap:1rem;">
+          <input
+            type="text"
+            placeholder="Search connections..."
+            value={searchQuery.value}
+            onInput$={(e) => { searchQuery.value = (e.target as HTMLInputElement).value; }}
+            style="flex: 1; max-width: 300px; padding: 0.5rem 0.75rem; background: var(--field-fill); border: 1px solid var(--border); border-radius: 0.375rem; color: var(--text-primary); font-size: 0.875rem; outline: none; transition: border-color 150ms ease;"
+            onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
+            onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
+          />
+          <button
+            onClick$={openCreateModal}
+            style="background:var(--button-primary-bg);color:var(--button-primary-text);border:none;padding:0.5rem 1rem;border-radius:var(--radius-sm);font-weight:500;cursor:pointer;font-size:0.875rem;display:flex;align-items:center;gap:0.4rem;white-space:nowrap;"
+          >
+            <span>➕</span> Add Connection
+          </button>
+        </div>
+
+        {loading.value ? (
+          <div style="background:var(--surface-2);border-radius:var(--radius-md);border:1px solid var(--border);padding:3rem;text-align:center;color:var(--text-secondary);">
+            Loading...
+          </div>
+        ) : filteredConnections.length === 0 ? (
+          <div style="background:var(--surface-2);border-radius:var(--radius-md);border:1px solid var(--border);padding:3rem;text-align:center;color:var(--text-secondary);margin-bottom:1.5rem;">
+            <div style="font-size:2.5rem;margin-bottom:0.75rem;">🔌</div>
+            <div>No connections found.</div>
+          </div>
+        ) : (
+          <div style="display:flex;flex-direction:column;gap:0.625rem;margin-bottom:1.5rem;">
+            {filteredConnections.map((c: any) => (
+                  <div key={c.id} style="background:var(--surface-2);border-radius:var(--radius-md);border:1px solid var(--border);padding:1.25rem 1.5rem;display:flex;align-items:center;gap:1rem;">
+                    {imgErrors.value[c.service] ? (
+                      <div style="width:2.5rem;height:2.5rem;border-radius:0.5rem;border:1px solid var(--border);background:var(--surface-1);display:flex;align-items:center;justify-content:center;font-size:1rem;flex-shrink:0;">🔑</div>
+                    ) : (
+                      <img
+                        src={logoUrl(c.service)}
+                        alt={c.service}
+                        width={40}
+                        height={40}
+                        style="width:2.5rem;height:2.5rem;border-radius:0.5rem;border:1px solid var(--border);object-fit:cover;background:var(--surface-1);flex-shrink:0;box-sizing:border-box;"
+                        onError$={() => {
+                          imgErrors.value = { ...imgErrors.value, [c.service]: true };
+                        }}
+                      />
+                    )}
+
+                    <div style="flex:1;min-width:0;">
+                      <div style="font-size:0.9rem;font-weight:600;color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{c.name}</div>
+                      <div style="font-size:0.75rem;color:var(--text-secondary);text-transform:capitalize;margin-top:0.1rem;">{c.service}</div>
+                      {c.label && <div style="font-size:0.7rem;color:var(--text-secondary);margin-top:0.15rem;">{c.label}</div>}
+                    </div>
+
+                    <span style={`padding:0.15rem 0.45rem;border-radius:1rem;font-size:0.68rem;font-weight:700;flex-shrink:0;${c.is_active ? "background:var(--success-soft);color:var(--success);" : "background:var(--surface-1);color:var(--text-secondary);"}`}>
+                      {c.is_active ? "Active" : "Inactive"}
+                    </span>
+
+                    <div style="display:flex;gap:0.4rem;flex-shrink:0;">
+                      <button
+                        onClick$={() => openEditModal(c)}
+                        title="Edit Connection"
+                        style="background:transparent;color:var(--text-secondary);border:1px solid var(--border);padding:0.35rem;border-radius:var(--radius-sm);cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all 0.15s;"
+                        onMouseOver$={(e) => { 
+                          (e.currentTarget as HTMLElement).style.color = 'var(--text-primary)'; 
+                          (e.currentTarget as HTMLElement).style.borderColor = 'var(--text-secondary)'; 
+                        }}
+                        onMouseOut$={(e) => { 
+                          (e.currentTarget as HTMLElement).style.color = 'var(--text-secondary)'; 
+                          (e.currentTarget as HTMLElement).style.borderColor = 'var(--border)'; 
+                        }}
+                      >
+                        <LuPencil style="width:1rem;height:1rem;" />
+                      </button>
+                      <button
+                        disabled={deleting.value === c.id}
+                        onClick$={() => deleteConn(c.id)}
+                        title="Revoke Connection"
+                        style="background:transparent;color:var(--error,#EF4444);border:1px solid var(--error-soft);padding:0.35rem;border-radius:var(--radius-sm);cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all 0.15s;"
+                        onMouseOver$={(e) => { 
+                          (e.currentTarget as HTMLElement).style.color = 'white'; 
+                          (e.currentTarget as HTMLElement).style.background = 'var(--error, #EF4444)'; 
+                          (e.currentTarget as HTMLElement).style.borderColor = 'var(--error, #EF4444)'; 
+                        }}
+                        onMouseOut$={(e) => { 
+                          (e.currentTarget as HTMLElement).style.color = 'var(--error, #EF4444)'; 
+                          (e.currentTarget as HTMLElement).style.background = 'transparent'; 
+                          (e.currentTarget as HTMLElement).style.borderColor = 'var(--error-soft)'; 
+                        }}
+                      >
+                        {deleting.value === c.id ? "…" : <LuTrash2 style="width:1rem;height:1rem;" />}
+                      </button>
+                    </div>
+                  </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <ConnectionsModal
+        open={modalOpen}
+        editingConnection={editingConnection}
+        onSaved$={fetchData}
+      />
+    </>
+  );
+});
+
+export const head: DocumentHead = {
+  title: "API Connections — Settings",
+  meta: [{ name: "description", content: "Manage your BYOK API keys and service integrations." }],
+};

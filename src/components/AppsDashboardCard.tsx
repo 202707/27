@@ -24,6 +24,7 @@ import {
   LuCalendar,
   LuDatabase,
   LuBot,
+  LuShare2,
 } from "@qwikest/icons/lucide";
 import { designSystem } from "~/lib/design-system";
 
@@ -51,7 +52,9 @@ export type AppsDashboardCardIconId =
   | "newsletter"
   | "bookings"
   | "crm"
-  | "agents";
+  | "agents"
+  | "community"
+  | "social";
 
 export interface AppsDashboardCardProps {
   href: string;
@@ -121,6 +124,10 @@ function IconForId(props: { id: AppsDashboardCardIconId; style?: string }) {
       return <LuDatabase style={sizeStyle} />;
     case "agents":
       return <LuBot style={sizeStyle} />;
+    case "community":
+      return <LuUsers style={sizeStyle} />;
+    case "social":
+      return <LuShare2 style={sizeStyle} />;
   }
 }
 

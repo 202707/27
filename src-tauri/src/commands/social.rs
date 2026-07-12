@@ -33,6 +33,7 @@ use crate::AppState;
 // ── Data types ────────────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SocialAccountRow {
     pub id: String,
     pub profile_id: String,
@@ -53,6 +54,7 @@ pub struct SocialAccountRow {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SocialPostRow {
     pub id: String,
     pub profile_id: String,
@@ -75,6 +77,7 @@ pub struct SocialPostRow {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CreatePostData {
     pub account_id: Option<String>,
     pub platform: String,
@@ -84,7 +87,9 @@ pub struct CreatePostData {
     pub group_id: Option<String>,
 }
 
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SocialInboxRow {
     pub id: String,
     pub profile_id: String,
@@ -414,3 +419,5 @@ pub async fn mark_inbox_read(
     ).await.map_err(|e| e.to_string())?;
     Ok(())
 }
+
+

@@ -33,8 +33,13 @@ type ProductTableProps = {
   showEdit?: boolean;
   showDelete?: boolean;
   showView?: boolean;
+  showAnalytics?: boolean;
+  salesLabel?: string;
+  statusLabel?: string;
+  renderStatus$?: import("@builder.io/qwik").PropFunction<(item: ProductItem) => any>;
   /** Render extra icon links/buttons per row, inserted before the delete button */
   extraActions$?: PropFunction<(item: ProductItem) => any>;
+  onRowClick$?: PropFunction<(item: ProductItem) => void>;
 };
 
 
@@ -52,7 +57,12 @@ export const ProductTable = component$<ProductTableProps>(({
   showEdit = true,
   showDelete = true,
   showView = true,
+  showAnalytics = true,
+  salesLabel = "Sales",
+  statusLabel = "Status",
+  renderStatus$,
   extraActions$,
+  onRowClick$,
 }) => {
   const handleDelete$ = $(async (id: string) => {
     if (onDelete$) {
@@ -115,8 +125,8 @@ export const ProductTable = component$<ProductTableProps>(({
             <tr style="background: var(--surface-3); border-bottom: 1px solid var(--divider, rgba(255, 255, 255, 0.1));">
               <th style="padding: 0.75rem 0.5rem; text-align: left; font-weight: 600; padding-left: 1rem; color: var(--text-secondary);">Title</th>
               {showPrice && <th style="padding: 0.75rem 0.5rem; text-align: left; font-weight: 600; color: var(--text-secondary);">Price</th>}
-              {showSales && <th style="padding: 0.75rem 0.5rem; text-align: left; font-weight: 600; color: var(--text-secondary);">Sales</th>}
-              {showStatus && <th style="padding: 0.75rem 0.5rem; text-align: left; font-weight: 600; color: var(--text-secondary);">Status</th>}
+              {showSales && <th style="padding: 0.75rem 0.5rem; text-align: left; font-weight: 600; color: var(--text-secondary);">{salesLabel}</th>}
+              {showStatus && <th style="padding: 0.75rem 0.5rem; text-align: left; font-weight: 600; color: var(--text-secondary);">{statusLabel}</th>}
               <th style="padding: 0.75rem 0.5rem; text-align: right; font-weight: 600; padding-right: 1rem; color: var(--text-secondary);">Actions</th>
             </tr>
           </thead>
@@ -129,7 +139,15 @@ export const ProductTable = component$<ProductTableProps>(({
               </tr>
             ) : (
               paginatedProducts.value.map((product) => (
-                <tr key={product.id} class="product-table-row">
+                <tr 
+                  key={product.id} 
+                  class="product-table-row"
+                  onClick$={(e) => {
+                    const target = e.target as HTMLElement;
+                    if (target.closest('button') || target.closest('a')) return;
+                    if (onRowClick$) onRowClick$(product);
+                  }}
+                >
                   <td style="padding: 0.75rem 0.5rem; padding-left: 1rem;">
                     <div style="display: flex; align-items: center; gap: 0.75rem;">
                       {product.hero_image_url ? (
@@ -150,21 +168,25 @@ export const ProductTable = component$<ProductTableProps>(({
                   )}
                   {showStatus && (
                     <td style="padding: 0.75rem 0.5rem;">
-                      <button
-                        type="button"
-                        style={`position: relative; width: 40px; height: 22px; background: ${product.published ? 'var(--accent)' : 'var(--surface-3)'}; border: 1px solid ${product.published ? 'var(--accent)' : 'var(--border)'}; border-radius: 11px; cursor: pointer; transition: all 0.2s ease; padding: 0;`}
-                        onClick$={async () => {
-                          const newStatus = !product.published;
-                          products.value = products.value.map((p) =>
-                            p.id === product.id ? { ...p, published: newStatus } : p
-                          );
-                          if (onToggleStatus$) {
-                            await onToggleStatus$(product.id, newStatus);
-                          }
-                        }}
-                      >
-                        <div style={`position: absolute; top: 50%; left: ${product.published ? 'calc(100% - 18px)' : '2px'}; transform: translateY(-50%); width: 16px; height: 16px; background: var(--surface-2); border-radius: 50%; transition: all 0.2s ease;`} />
-                      </button>
+                      {renderStatus$ ? (
+                        renderStatus$(product)
+                      ) : (
+                        <button
+                          type="button"
+                          style={`position: relative; width: 40px; height: 22px; background: ${product.published ? 'var(--accent)' : 'var(--surface-3)'}; border: 1px solid ${product.published ? 'var(--accent)' : 'var(--border)'}; border-radius: 11px; cursor: pointer; transition: all 0.2s ease; padding: 0;`}
+                          onClick$={async () => {
+                            const newStatus = !product.published;
+                            products.value = products.value.map((p) =>
+                              p.id === product.id ? { ...p, published: newStatus } : p
+                            );
+                            if (onToggleStatus$) {
+                              await onToggleStatus$(product.id, newStatus);
+                            }
+                          }}
+                        >
+                          <div style={`position: absolute; top: 50%; left: ${product.published ? 'calc(100% - 18px)' : '2px'}; transform: translateY(-50%); width: 16px; height: 16px; background: var(--surface-2); border-radius: 50%; transition: all 0.2s ease;`} />
+                        </button>
+                      )}
                     </td>
                   )}
                   <td style="padding: 0.75rem 0.5rem; padding-right: 1rem;">
@@ -174,9 +196,11 @@ export const ProductTable = component$<ProductTableProps>(({
                           <LuPencil style="width: 1rem; height: 1rem;" />
                         </button>
                       )}
-                      <button type="button" onClick$={() => analyticsProductId.value = product.id} title="Analytics" style="padding: 0.375rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 0.5rem; cursor: pointer; display: flex; color: var(--text-secondary);">
-                        <LuTrendingUp style="width: 1rem; height: 1rem;" />
-                      </button>
+                      {showAnalytics && (
+                        <button type="button" onClick$={() => analyticsProductId.value = product.id} title="Analytics" style="padding: 0.375rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 0.5rem; cursor: pointer; display: flex; color: var(--text-secondary);">
+                          <LuTrendingUp style="width: 1rem; height: 1rem;" />
+                        </button>
+                      )}
                       {extraActions$ && extraActions$(product)}
                       {showView && (
                         <a
@@ -254,6 +278,7 @@ export const PRODUCT_TABLE_STYLES = `
   }
   .product-table-row:hover {
     background: var(--surface-3);
+    cursor: pointer;
   }
 `;
 

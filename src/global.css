@@ -267,6 +267,20 @@ body {
   background: var(--surface-1);
 }
 
+/* Full-bleed page: removes app-content padding, fills available height.
+   Apply to the root element of any route that needs edge-to-edge layout. */
+.app-content:has(> .page-full) {
+  padding: 0;
+  overflow: hidden;
+}
+.page-full {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  height: 100%;
+  overflow: hidden;
+}
+
 /* ─── Cards ──────────────────────────────────────────────────────────────────── */
 .card {
   background: var(--surface-2);

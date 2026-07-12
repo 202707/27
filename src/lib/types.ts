@@ -783,3 +783,245 @@ export interface UpdateJobData {
   additional_details?: string | null;
   expires_at?: string | null;
 }
+
+// ── Forms ───────────────────────────────────────────────────────────────────────
+// Matches: src-tauri/src/commands/forms.rs
+
+export interface FormRow {
+  id: string;
+  profile_id: string;
+  title: string;
+  slug: string;
+  description: string | null;
+  image_url: string | null;
+  background: string | null;
+  layout: string;                // classic | card | conversational | minimal
+  published: boolean;
+  hidden: boolean;
+  email_notification: boolean;
+  accepting_responses: boolean;
+  thank_you_settings: string | null;  // JSON string
+  collection_id: string | null;
+  created_at: string;
+  updated_at: string;
+  submission_count: number;
+}
+
+export interface QuestionRow {
+  id: string;
+  form_id: string;
+  question_type: string;         // short_text | email | number | single_select | …
+  title: string;
+  label: string | null;
+  description: string | null;
+  position: number;
+  options: string;               // JSON []
+  required: boolean;
+  placeholder: string | null;
+  button_text: string | null;
+  image_url: string | null;
+  embed_url: string | null;
+  settings: string | null;       // JSON extra settings
+  ai_follow_up: string | null;   // JSON AI follow-up config
+}
+
+export interface SubmissionRow {
+  id: string;
+  form_id: string;
+  answers: string;               // JSON { question_id: answer }
+  status: string;                // viewed | partial | submitted
+  device: string | null;
+  os: string | null;
+  browser: string | null;
+  referrer: string | null;
+  city: string | null;
+  country: string | null;
+  timezone: string | null;
+  utm_source: string | null;
+  utm_medium: string | null;
+  utm_campaign: string | null;
+  started_at: string | null;
+  submitted_at: string | null;
+  duration_ms: number | null;
+  created_at: string;
+}
+
+export interface FormAnalyticsRow {
+  id: string;
+  form_id: string;
+  views: number;
+  visits: number;
+  starts: number;
+  partials: number;
+  submissions: number;
+  avg_completion_ms: number;
+  trends_7d: string;             // JSON [0,0,0,0,0,0,0]
+  trends_30d: string;
+  trends_12m: string;
+  device: string;                // JSON breakdown {}
+  country: string;
+  updated_at: string;
+}
+
+export interface CreateFormData {
+  title: string;
+  slug: string;
+  description?: string | null;
+  layout?: string | null;
+}
+
+export interface UpdateFormData {
+  title?: string | null;
+  slug?: string | null;
+  description?: string | null;
+  layout?: string | null;
+  background?: string | null;
+  image_url?: string | null;
+  email_notification?: boolean | null;
+  accepting_responses?: boolean | null;
+  published?: boolean | null;
+  hidden?: boolean | null;
+  thank_you_settings?: string | null;
+  collection_id?: string | null;
+}
+
+export interface QuestionData {
+  id?: string | null;
+  question_type: string;
+  title: string;
+  label?: string | null;
+  description?: string | null;
+  position: number;
+  options?: string | null;       // JSON []
+  required?: boolean | null;
+  placeholder?: string | null;
+  button_text?: string | null;
+  image_url?: string | null;
+  settings?: string | null;
+  embed_url?: string | null;
+}
+
+// ── Community ─────────────────────────────────────────────────────────────────
+
+export interface CommunityRow {
+  id: string;
+  profile_id: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  icon: string | null;
+  cover_image: string | null;
+  is_private: boolean;
+  requires_approval: boolean;
+  member_count: number;
+  post_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CommunityMemberRow {
+  id: string;
+  community_id: string;
+  profile_id: string;
+  user_id: string | null;
+  email: string | null;
+  display_name: string | null;
+  avatar_url: string | null;
+  role: string;
+  status: string;
+  points: number;
+  post_count: number;
+  joined_at: string;
+}
+
+export interface CommunityPostRow {
+  id: string;
+  community_id: string;
+  profile_id: string;
+  member_id: string | null;
+  category_id: string | null;
+  title: string;
+  body: string | null;
+  media_urls: string;
+  post_type: string;
+  status: string;
+  is_pinned: boolean;
+  reaction_count: number;
+  comment_count: number;
+  view_count: number;
+  published_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface LeaderboardRow {
+  id: string;
+  community_id: string;
+  member_id: string;
+  display_name: string | null;
+  avatar_url: string | null;
+  points: number;
+  rank: number;
+  post_count: number;
+  comment_count: number;
+  updated_at: string;
+}
+
+export interface CommunityEventRow {
+  id: string;
+  community_id: string;
+  profile_id: string;
+  title: string;
+  description: string | null;
+  starts_at: string;
+  ends_at: string | null;
+  location: string | null;
+  is_online: boolean;
+  meeting_url: string | null;
+  rsvp_count: number;
+  created_at: string;
+}
+
+export interface CommunityAnalyticsRow {
+  id: string;
+  community_id: string;
+  profile_id: string;
+  total_members: number;
+  active_members_7d: number;
+  active_members_30d: number;
+  paid_members: number;
+  free_members: number;
+  churned_members: number;
+  pending_members: number;
+  total_posts: number;
+  total_comments: number;
+  total_reactions: number;
+  total_lessons: number;
+  total_lesson_completions: number;
+  total_revenue_cents: number;
+  mrr_cents: number;
+  arr_cents: number;
+  avg_posts_per_member: number;
+  avg_comments_per_post: number;
+  avg_completion_rate_pct: number;
+  bot_views: number;
+  total_views: number;
+  online_count: number;
+  updated_at: number;
+}
+
+export interface CommunityCategoryRow {
+  id: string;
+  community_id: string;
+  profile_id: string;
+  name: string;
+  slug: string;
+  icon: string | null;
+  description: string | null;
+  sort_order: number;
+  is_active: boolean;
+  is_default: boolean;
+  allow_member_posts: boolean;
+  color: string | null;
+  post_count: number;
+}

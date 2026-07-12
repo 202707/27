@@ -66,6 +66,17 @@ pub struct UpdateSettingsData {
     pub analytics_enabled: Option<bool>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CentralCredentialsResponse {
+    pub has_user_db: bool,
+    pub has_workos: bool,
+    pub turso_url: String,
+    pub turso_token_masked: String,
+    pub workos_client_id: String,
+    pub workos_api_key_masked: String,
+    pub workos_redirect_uri: String,
+}
+
 // ── Commands ──────────────────────────────────────────────────────────────────
 
 /// Get profile settings (auto-creates defaults if missing).
@@ -235,4 +246,116 @@ pub async fn get_billing_portal_url(
     // The frontend then opens:  https://businesskit.io/billing?org={org_id}
     // which redirects to the Paddle customer portal.
     Ok(format!("https://businesskit.io/billing?org={}", org_id))
+}
+
+fn mask(value: &str) -> String {
+    if value.is_empty() {
+        return "".into();
+    }
+    if value.len() <= 8 {
+        return "••••••••".into();
+    }
+    format!("••••••••{}", &value[value.len() - 4..])
+}
+
+#[tauri::command]
+pub async fn get_central_credentials(
+    state: State<'_, Arc<AppState>>,
+) -> Result<CentralCredentialsResponse, String> {
+    state.require_license().await?;
+    let profile_id = state.require_profile().await?;
+    let cdb_ref = state.cdb().await.map_err(|e| e.to_string())?;
+
+    let secret = option_env!("ENCRYPTION_SECRET");
+
+    // Fetch userdb
+    let (turso_url, turso_token_masked, has_user_db) = match cdb_ref.get_userdb_creds_full(&profile_id).await {
+        Ok((url, enc_token, _)) => {
+            let masked = if let Some(sec) = secret {
+                match crate::vault::decrypt(&enc_token, sec, &profile_id) {
+                    Ok(raw) => mask(&raw),
+                    Err(_) => "••••(decrypt error)".into(),
+                }
+            } else {
+                "••••••••".into()
+            };
+            (url, masked, true)
+        },
+        Err(_) => ("".into(), "".into(), false),
+    };
+
+    // Fetch userauth
+    let (workos_client_id, workos_api_key_masked, workos_redirect_uri, has_workos) = match cdb_ref.get_userauth_creds(&profile_id).await {
+        Ok((client_id, enc_key, redirect_uri)) => {
+            let masked = if let Some(sec) = secret {
+                match crate::vault::decrypt(&enc_key, sec, &profile_id) {
+                    Ok(raw) => mask(&raw),
+                    Err(_) => "••••(decrypt error)".into(),
+                }
+            } else {
+                "••••••••".into()
+            };
+            (client_id, masked, redirect_uri, true)
+        },
+        Err(_) => ("".into(), "".into(), "".into(), false),
+    };
+
+    Ok(CentralCredentialsResponse {
+        has_user_db,
+        has_workos,
+        turso_url,
+        turso_token_masked,
+        workos_client_id,
+        workos_api_key_masked,
+        workos_redirect_uri,
+    })
+}
+
+#[tauri::command]
+pub async fn update_turso_creds(
+    turso_url: String,
+    turso_token: String,
+    state: State<'_, Arc<AppState>>,
+) -> Result<(), String> {
+    state.require_license().await?;
+    let profile_id = state.require_profile().await?;
+    let cdb_ref = state.cdb().await.map_err(|e| e.to_string())?;
+
+    let secret = option_env!("ENCRYPTION_SECRET").ok_or("ENCRYPTION_SECRET not set")?;
+    
+    // Test the connection
+    let db = libsql::Builder::new_remote(turso_url.clone(), turso_token.clone())
+        .build()
+        .await
+        .map_err(|e| format!("Failed to build connection: {}", e))?;
+    let conn = db.connect().map_err(|e| format!("Connection error: {}", e))?;
+    conn.execute("SELECT 1", ()).await.map_err(|e| format!("Database connection test failed: {}", e))?;
+
+    let encrypted = crate::vault::encrypt(&turso_token, secret, &profile_id)
+        .map_err(|e| format!("Encryption error: {}", e))?;
+
+    cdb_ref.update_userdb_creds(&profile_id, &turso_url, &encrypted).await.map_err(|e| e.to_string())?;
+
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn update_workos_creds(
+    client_id: String,
+    api_key: String,
+    redirect_uri: String,
+    state: State<'_, Arc<AppState>>,
+) -> Result<(), String> {
+    state.require_license().await?;
+    let profile_id = state.require_profile().await?;
+    let cdb_ref = state.cdb().await.map_err(|e| e.to_string())?;
+
+    let secret = option_env!("ENCRYPTION_SECRET").ok_or("ENCRYPTION_SECRET not set")?;
+    let encrypted = crate::vault::encrypt(&api_key, secret, &profile_id)
+        .map_err(|e| format!("Encryption error: {}", e))?;
+
+    let id = uuid::Uuid::new_v4().to_string();
+    cdb_ref.upsert_userauth_creds(&id, &profile_id, &client_id, &encrypted, &redirect_uri).await.map_err(|e| e.to_string())?;
+
+    Ok(())
 }

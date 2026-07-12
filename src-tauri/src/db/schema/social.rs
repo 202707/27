@@ -1118,6 +1118,7 @@ LEFT JOIN social_post_analytics spa ON spa.post_id = sp.id
 WHERE sp.status = 'published'
   AND sp.published_at >= strftime('%s','now') - 2592000
 GROUP BY sp.profile_id;"#,
+    r#"DROP TRIGGER IF EXISTS trg_social_post_published_insert"#,
     r#"CREATE TRIGGER IF NOT EXISTS trg_social_post_published_insert
    AFTER INSERT ON social_posts
    WHEN NEW.status = 'published'
@@ -1129,6 +1130,7 @@ GROUP BY sp.profile_id;"#,
        total_published = total_published + 1,
        updated_at      = strftime('%s','now');
    END"#,
+    r#"DROP TRIGGER IF EXISTS trg_social_post_scheduled_insert"#,
     r#"CREATE TRIGGER IF NOT EXISTS trg_social_post_scheduled_insert
    AFTER INSERT ON social_posts
    WHEN NEW.status = 'scheduled'
@@ -1140,6 +1142,7 @@ GROUP BY sp.profile_id;"#,
        total_scheduled = total_scheduled + 1,
        updated_at      = strftime('%s','now');
    END"#,
+    r#"DROP TRIGGER IF EXISTS trg_social_post_status_published"#,
     r#"CREATE TRIGGER IF NOT EXISTS trg_social_post_status_published
    AFTER UPDATE OF status ON social_posts
    WHEN NEW.status = 'published'
@@ -1153,6 +1156,7 @@ GROUP BY sp.profile_id;"#,
        updated_at       = strftime('%s','now')
      WHERE account_id = NEW.account_id;
    END"#,
+    r#"DROP TRIGGER IF EXISTS trg_social_post_status_failed"#,
     r#"CREATE TRIGGER IF NOT EXISTS trg_social_post_status_failed
    AFTER UPDATE OF status ON social_posts
    WHEN NEW.status = 'failed'
@@ -1166,6 +1170,7 @@ GROUP BY sp.profile_id;"#,
        updated_at      = strftime('%s','now')
      WHERE account_id = NEW.account_id;
    END"#,
+    r#"DROP TRIGGER IF EXISTS trg_social_post_analytics_insert"#,
     r#"CREATE TRIGGER IF NOT EXISTS trg_social_post_analytics_insert
    AFTER INSERT ON social_posts
    BEGIN
@@ -1174,6 +1179,7 @@ GROUP BY sp.profile_id;"#,
      VALUES
        (hex(randomblob(16)), NEW.id, NEW.profile_id, NEW.account_id, NEW.platform);
    END"#,
+    r#"DROP TRIGGER IF EXISTS trg_social_post_group_count"#,
     r#"CREATE TRIGGER IF NOT EXISTS trg_social_post_group_count
    AFTER INSERT ON social_posts
    WHEN NEW.group_id IS NOT NULL

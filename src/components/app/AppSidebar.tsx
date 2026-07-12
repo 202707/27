@@ -37,6 +37,10 @@ import {
   LuCheck,
   LuArrowRight,
   LuFolderOpen,
+  LuLink,
+  LuPalette,
+  LuCable,
+  LuFingerprint,
 } from "@qwikest/icons/lucide";
 import { useAppContext } from "~/lib/app-context";
 import { authStatus, signOut, switchProject, switchOrganization, getUserdbStatus } from "~/lib/ipc";
@@ -97,8 +101,8 @@ const NAV_ITEMS = [
 
 // ── Bottom 3 (before the ··· button) ───────────────────────────────────────────────────
 const BOTTOM_ITEMS = [
-  { id: "profile", Icon: LuUser, href: "/dashboard/settings/profile", label: "Profile" },
-  { id: "status", Icon: LuDatabase, href: "/dashboard/settings/status", label: "Workspace Status" },
+  { id: "profile", Icon: LuPalette, href: "/dashboard/settings/profile", label: "Profile" },
+  { id: "status", Icon: LuDatabase, href: "/dashboard/settings/status", label: "DB Status" },
   { id: "deploy", Icon: LuRocket, href: "/dashboard/deploy", label: "Deploy" },
 ];
 
@@ -499,24 +503,24 @@ export default component$(() => {
                 </div>
               )}
 
-              {/* 2 — Profile */}
-              <Link href="/dashboard/settings/profile" onClick$={() => { menuOpen.value = false; }}
-                style="display:flex;align-items:center;gap:0.5rem;padding:0.75rem 1rem;color:var(--text-primary);font-size:0.875rem;font-weight:500;text-decoration:none;transition:background-color 0.15s;"
-                onMouseOver$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "var(--muted)"; }}
-                onMouseOut$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"; }}
-              >
-                <LuUser style="width:1rem;height:1rem;stroke-width:1.5px;flex-shrink:0;" />
-                <span>Profile</span>
-              </Link>
-
-              {/* 3 — Settings */}
+              {/* 2 — Settings */}
               <Link href="/dashboard/settings" onClick$={() => { menuOpen.value = false; }}
-                style="display:flex;align-items:center;gap:0.5rem;padding:0.75rem 1rem;color:var(--text-primary);font-size:0.875rem;font-weight:500;text-decoration:none;border-top:1px solid var(--border);transition:background-color 0.15s;"
+                style="display:flex;align-items:center;gap:0.5rem;padding:0.75rem 1rem;color:var(--text-primary);font-size:0.875rem;font-weight:500;text-decoration:none;transition:background-color 0.15s;"
                 onMouseOver$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "var(--muted)"; }}
                 onMouseOut$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"; }}
               >
                 <LuSettings style="width:1rem;height:1rem;stroke-width:1.5px;flex-shrink:0;" />
                 <span>Settings</span>
+              </Link>
+
+              {/* 3 — Profile */}
+              <Link href="/dashboard/settings/profile" onClick$={() => { menuOpen.value = false; }}
+                style="display:flex;align-items:center;gap:0.5rem;padding:0.75rem 1rem;color:var(--text-primary);font-size:0.875rem;font-weight:500;text-decoration:none;border-top:1px solid var(--border);transition:background-color 0.15s;"
+                onMouseOver$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "var(--muted)"; }}
+                onMouseOut$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"; }}
+              >
+                <LuPalette style="width:1rem;height:1rem;stroke-width:1.5px;flex-shrink:0;" />
+                <span>Profile</span>
               </Link>
 
               {/* 4 — Workspace Status */}
@@ -527,8 +531,28 @@ export default component$(() => {
                 onMouseOut$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"; }}
               >
                 <LuDatabase style="width:1rem;height:1rem;stroke-width:1.5px;flex-shrink:0;" />
-                <span>Workspace Status</span>
+                <span>DB Status</span>
               </button>
+
+              {/* 4.5 — Connections */}
+              <Link href="/dashboard/settings/connections" onClick$={() => { menuOpen.value = false; }}
+                style="display:flex;align-items:center;gap:0.5rem;padding:0.75rem 1rem;color:var(--text-primary);font-size:0.875rem;font-weight:500;text-decoration:none;border-top:1px solid var(--border);transition:background-color 0.15s;"
+                onMouseOver$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "var(--muted)"; }}
+                onMouseOut$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"; }}
+              >
+                <LuCable style="width:1rem;height:1rem;stroke-width:1.5px;flex-shrink:0;" />
+                <span>Connections</span>
+              </Link>
+
+              {/* 4.6 — Credentials */}
+              <Link href="/dashboard/settings/credentials" onClick$={() => { menuOpen.value = false; }}
+                style="display:flex;align-items:center;gap:0.5rem;padding:0.75rem 1rem;color:var(--text-primary);font-size:0.875rem;font-weight:500;text-decoration:none;border-top:1px solid var(--border);transition:background-color 0.15s;"
+                onMouseOver$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "var(--muted)"; }}
+                onMouseOut$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"; }}
+              >
+                <LuFingerprint style="width:1rem;height:1rem;stroke-width:1.5px;flex-shrink:0;" />
+                <span>Credentials</span>
+              </Link>
 
               {/* 5 — Deploy */}
               <Link href="/dashboard/deploy" onClick$={() => { menuOpen.value = false; }}

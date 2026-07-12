@@ -23,6 +23,7 @@ import {
 import { useNavigate, useLocation } from "@builder.io/qwik-city";
 import { AppContext, type AppContextState } from "~/lib/app-context";
 import { CategoryCtx, type CategoryContextState } from "~/lib/category-context";
+import { CommunityCtx, type CommunityContextState } from "~/lib/community-context";
 import { SeoSettingsModal } from "~/components/SeoSettingsModal";
 import {
   authStatus,
@@ -40,6 +41,7 @@ import AppTopbar from "~/components/app/AppTopbar";
 import TitleBar from "~/components/app/TitleBar";
 import type { LicenseStatus, Organization, Profile } from "~/lib/types";
 import type { SettingsRow } from "~/lib/types";
+import { FormsBuilderCtx } from "~/lib/forms-builder-context";
 
 
 // Routes that don't use the app shell
@@ -59,8 +61,10 @@ const ROUTE_LABELS: Record<string, string> = {
   "/dashboard/store/meeting":          "Meetings",
   "/dashboard/store/service":          "Services",
   "/dashboard/jobs":                   "Jobs",
+  "/dashboard/forms":                  "Forms",
   "/dashboard/store/sponsorship":      "Sponsorships",
   "/dashboard/store/webinar":          "Webinars",
+  "/dashboard/community":              "Community",
   "/sales":                      "Sales",
   "/subscribers":                "Subscribers",
   "/dashboard/analytics":        "Analytics",
@@ -121,6 +125,33 @@ export default component$(() => {
     sidebarCollapsed: catSidebarCollapsed,
     activeTab:     catActiveTab,
   } satisfies CategoryContextState);
+
+  // ── FormsBuilderCtx — shared between forms edit page and AppTopbar ───────────
+  const fbTitle      = useSignal("");
+  const fbDirty      = useSignal(false);
+  const fbSaving     = useSignal(false);
+  const fbPublished  = useSignal(false);
+  const fbPublishing = useSignal(false);
+  const fbDoSave     = useSignal<QRL<() => Promise<void>> | null>(null);
+  const fbTogglePub  = useSignal<QRL<() => Promise<void>> | null>(null);
+  useContextProvider(FormsBuilderCtx, {
+    formTitle:     fbTitle,
+    dirty:         fbDirty,
+    saving:        fbSaving,
+    published:     fbPublished,
+    publishing:    fbPublishing,
+    doSave:        $(async () => { if (fbDoSave.value) await fbDoSave.value(); }),
+    togglePublish: $(async () => { if (fbTogglePub.value) await fbTogglePub.value(); }),
+    // expose the writable signal slots so the edit page can install its QRLs
+    _doSaveSlot:     fbDoSave,
+    _togglePubSlot:  fbTogglePub,
+  });
+
+  // ── CommunityCtx ─────────────────────────────────────────────────────────────
+  const commTitle = useSignal("");
+  useContextProvider(CommunityCtx, {
+    communityTitle: commTitle,
+  } satisfies CommunityContextState);
 
   // Apply saved theme on mount + register fullscreen keyboard shortcut
   // eslint-disable-next-line qwik/no-use-visible-task

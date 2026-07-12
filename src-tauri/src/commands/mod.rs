@@ -22,3 +22,4 @@ pub mod settings;
 pub mod email_tracking;
 pub mod window;
 pub mod sales;
+pub mod connections;

@@ -114,18 +114,18 @@ pub const SCHEMA_SQL: &[&str] = &[
        COALESCE(
          (SELECT first_name || CASE WHEN last_name IS NOT NULL THEN ' ' || last_name ELSE '' END
           FROM users WHERE id = NEW.user_id),
-         NEW.email
+         (SELECT email FROM users WHERE id = NEW.user_id),
+         'Member'
        ),
        (SELECT profile_picture_url FROM users WHERE id = NEW.user_id),
        strftime('%s','now'),
        strftime('%s','now')
      );
      UPDATE communities SET
-       member_count = member_count + 1,
        updated_at   = strftime('%Y-%m-%dT%H:%M:%SZ','now')
      WHERE id = NEW.community_id;
-     INSERT INTO community_analytics (community_id, profile_id, total_members)
-     VALUES (NEW.community_id, NEW.profile_id, 1)
+     INSERT INTO community_analytics (id, community_id, profile_id, total_members)
+     VALUES (hex(randomblob(16)), NEW.community_id, NEW.profile_id, 1)
      ON CONFLICT(community_id) DO UPDATE SET
        total_members = total_members + 1,
        updated_at    = strftime('%s','now');
@@ -136,7 +136,6 @@ pub const SCHEMA_SQL: &[&str] = &[
      AND OLD.status = 'active'
    BEGIN
      UPDATE communities SET
-       member_count = MAX(0, member_count - 1),
        updated_at   = strftime('%Y-%m-%dT%H:%M:%SZ','now')
      WHERE id = NEW.community_id;
      UPDATE community_analytics SET
@@ -150,14 +149,26 @@ pub const SCHEMA_SQL: &[&str] = &[
    BEGIN
      UPDATE community_leaderboard SET
        post_count     = post_count + 1,
-       ${STREAK_CASE},
+       streak_days = CASE
+         WHEN DATE(last_active_at, 'unixepoch') = DATE('now') 
+           THEN streak_days
+         WHEN DATE(last_active_at, 'unixepoch') = DATE('now', '-1 day') 
+           THEN streak_days + 1
+         ELSE 1
+       END,
+       streak_best = CASE
+         WHEN DATE(last_active_at, 'unixepoch') = DATE('now', '-1 day')
+           AND (streak_days + 1) > COALESCE(streak_best, 0)
+           THEN streak_days + 1
+         ELSE COALESCE(streak_best, 0)
+       END,
+       last_active_at = strftime('%s','now'),
        updated_at     = strftime('%s','now')
      WHERE member_id = NEW.member_id;
      UPDATE community_categories SET
        post_count = post_count + 1
      WHERE id = NEW.category_id;
      UPDATE communities SET
-       post_count = post_count + 1,
        updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now')
      WHERE id = NEW.community_id;
      UPDATE community_analytics SET
@@ -177,7 +188,6 @@ pub const SCHEMA_SQL: &[&str] = &[
        post_count = MAX(0, post_count - 1)
      WHERE id = NEW.category_id;
      UPDATE communities SET
-       post_count = MAX(0, post_count - 1),
        updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now')
      WHERE id = NEW.community_id;
      UPDATE community_analytics SET
@@ -191,7 +201,20 @@ pub const SCHEMA_SQL: &[&str] = &[
    BEGIN
      UPDATE community_leaderboard SET
        comment_count  = comment_count + 1,
-       ${STREAK_CASE},
+       streak_days = CASE
+         WHEN DATE(last_active_at, 'unixepoch') = DATE('now') 
+           THEN streak_days
+         WHEN DATE(last_active_at, 'unixepoch') = DATE('now', '-1 day') 
+           THEN streak_days + 1
+         ELSE 1
+       END,
+       streak_best = CASE
+         WHEN DATE(last_active_at, 'unixepoch') = DATE('now', '-1 day')
+           AND (streak_days + 1) > COALESCE(streak_best, 0)
+           THEN streak_days + 1
+         ELSE COALESCE(streak_best, 0)
+       END,
+       last_active_at = strftime('%s','now'),
        updated_at     = strftime('%s','now')
      WHERE member_id = NEW.member_id;
      UPDATE community_posts SET
@@ -203,7 +226,6 @@ pub const SCHEMA_SQL: &[&str] = &[
        updated_at  = strftime('%Y-%m-%dT%H:%M:%SZ','now')
      WHERE id = NEW.parent_id AND NEW.parent_id IS NOT NULL;
      UPDATE communities SET
-       comment_count = comment_count + 1,
        updated_at    = strftime('%Y-%m-%dT%H:%M:%SZ','now')
      WHERE id = NEW.community_id;
      UPDATE community_analytics SET
@@ -228,7 +250,6 @@ pub const SCHEMA_SQL: &[&str] = &[
        updated_at  = strftime('%Y-%m-%dT%H:%M:%SZ','now')
      WHERE id = NEW.parent_id AND NEW.parent_id IS NOT NULL;
      UPDATE communities SET
-       comment_count = MAX(0, comment_count - 1),
        updated_at    = strftime('%Y-%m-%dT%H:%M:%SZ','now')
      WHERE id = NEW.community_id;
      UPDATE community_analytics SET
@@ -241,7 +262,20 @@ pub const SCHEMA_SQL: &[&str] = &[
    BEGIN
      UPDATE community_leaderboard SET
        likes_given    = likes_given + 1,
-       ${STREAK_CASE},
+       streak_days = CASE
+         WHEN DATE(last_active_at, 'unixepoch') = DATE('now') 
+           THEN streak_days
+         WHEN DATE(last_active_at, 'unixepoch') = DATE('now', '-1 day') 
+           THEN streak_days + 1
+         ELSE 1
+       END,
+       streak_best = CASE
+         WHEN DATE(last_active_at, 'unixepoch') = DATE('now', '-1 day')
+           AND (streak_days + 1) > COALESCE(streak_best, 0)
+           THEN streak_days + 1
+         ELSE COALESCE(streak_best, 0)
+       END,
+       last_active_at = strftime('%s','now'),
        updated_at     = strftime('%s','now')
      WHERE member_id = NEW.member_id;
 
@@ -250,7 +284,17 @@ pub const SCHEMA_SQL: &[&str] = &[
        points_total   = points_total + 1,
        points_7d      = points_7d + 1,
        points_30d     = points_30d + 1,
-       level          = ${LEVEL_CASE_UP},
+       level          = CASE
+         WHEN points_total + 1 >= 33015 THEN 9
+         WHEN points_total + 1 >= 8015  THEN 8
+         WHEN points_total + 1 >= 2015  THEN 7
+         WHEN points_total + 1 >= 515   THEN 6
+         WHEN points_total + 1 >= 155   THEN 5
+         WHEN points_total + 1 >= 65    THEN 4
+         WHEN points_total + 1 >= 20    THEN 3
+         WHEN points_total + 1 >= 5     THEN 2
+         ELSE 1
+       END,
        updated_at     = strftime('%s','now')
      WHERE member_id = (
        CASE NEW.target_type
@@ -287,7 +331,17 @@ pub const SCHEMA_SQL: &[&str] = &[
        points_total   = MAX(0, points_total - 1),
        points_7d      = MAX(0, points_7d - 1),
        points_30d     = MAX(0, points_30d - 1),
-       level          = ${LEVEL_CASE_DOWN},
+       level          = CASE
+         WHEN MAX(0, points_total - 1) >= 33015 THEN 9
+         WHEN MAX(0, points_total - 1) >= 8015  THEN 8
+         WHEN MAX(0, points_total - 1) >= 2015  THEN 7
+         WHEN MAX(0, points_total - 1) >= 515   THEN 6
+         WHEN MAX(0, points_total - 1) >= 155   THEN 5
+         WHEN MAX(0, points_total - 1) >= 65    THEN 4
+         WHEN MAX(0, points_total - 1) >= 20    THEN 3
+         WHEN MAX(0, points_total - 1) >= 5     THEN 2
+         ELSE 1
+       END,
        updated_at     = strftime('%s','now')
      WHERE member_id = (
        CASE OLD.target_type
@@ -319,7 +373,20 @@ pub const SCHEMA_SQL: &[&str] = &[
    BEGIN
      UPDATE community_leaderboard SET
        lessons_completed = lessons_completed + 1,
-       ${STREAK_CASE},
+       streak_days = CASE
+         WHEN DATE(last_active_at, 'unixepoch') = DATE('now') 
+           THEN streak_days
+         WHEN DATE(last_active_at, 'unixepoch') = DATE('now', '-1 day') 
+           THEN streak_days + 1
+         ELSE 1
+       END,
+       streak_best = CASE
+         WHEN DATE(last_active_at, 'unixepoch') = DATE('now', '-1 day')
+           AND (streak_days + 1) > COALESCE(streak_best, 0)
+           THEN streak_days + 1
+         ELSE COALESCE(streak_best, 0)
+       END,
+       last_active_at = strftime('%s','now'),
        updated_at        = strftime('%s','now')
      WHERE member_id = NEW.community_member_id;
      UPDATE community_analytics SET

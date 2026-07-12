@@ -1,0 +1,266 @@
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+use tauri::State;
+use uuid::Uuid;
+
+use crate::AppState;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ExternalProfile {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ConnectionRow {
+    pub id: String,
+    pub profile_id: String,
+    pub name: String,
+    pub label: Option<String>,
+    pub service: String,
+    pub client_id: Option<String>,
+    pub client_secret: Option<String>,
+    pub access_token: Option<String>,
+    pub refresh_token: Option<String>,
+    pub token_expires_at: Option<i64>,
+    pub external_profile_id: Option<String>,
+    pub url: Option<String>,
+    pub username: Option<String>,
+    pub password: Option<String>,
+    pub webhook_url: Option<String>,
+    pub mcp_server_url: Option<String>,
+    pub provider: Option<String>,
+    pub scopes: Option<String>,
+    pub email: Option<String>,
+    pub extra: String,
+    pub is_active: bool,
+    pub is_verified: bool,
+    pub last_verified_at: Option<i64>,
+    pub last_error: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+fn connection_from_row(row: &libsql::Row) -> Result<ConnectionRow, String> {
+    Ok(ConnectionRow {
+        id: row.get(0).map_err(|e| e.to_string())?,
+        profile_id: row.get(1).map_err(|e| e.to_string())?,
+        name: row.get(2).map_err(|e| e.to_string())?,
+        label: row.get(3).unwrap_or(None),
+        service: row.get(4).map_err(|e| e.to_string())?,
+        client_id: row.get(5).unwrap_or(None),
+        client_secret: row.get(6).unwrap_or(None),
+        access_token: row.get(7).unwrap_or(None),
+        refresh_token: row.get(8).unwrap_or(None),
+        token_expires_at: row.get(9).unwrap_or(None),
+        external_profile_id: row.get(10).unwrap_or(None),
+        url: row.get(11).unwrap_or(None),
+        username: row.get(12).unwrap_or(None),
+        password: row.get(13).unwrap_or(None),
+        webhook_url: row.get(14).unwrap_or(None),
+        mcp_server_url: row.get(15).unwrap_or(None),
+        provider: row.get(16).unwrap_or(None),
+        scopes: row.get(17).unwrap_or(None),
+        email: row.get(18).unwrap_or(None),
+        extra: row.get(19).unwrap_or("{}".to_string()),
+        is_active: row.get::<i64>(20).unwrap_or(1) != 0,
+        is_verified: row.get::<i64>(21).unwrap_or(0) != 0,
+        last_verified_at: row.get(22).unwrap_or(None),
+        last_error: row.get(23).unwrap_or(None),
+        created_at: row.get(24).map_err(|e| e.to_string())?,
+        updated_at: row.get(25).map_err(|e| e.to_string())?,
+    })
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreateConnectionData {
+    pub name: String,
+    pub label: Option<String>,
+    pub service: String,
+    pub client_id: Option<String>,
+    pub client_secret: Option<String>,
+    pub access_token: Option<String>,
+    pub refresh_token: Option<String>,
+    pub token_expires_at: Option<i64>,
+    pub external_profile_id: Option<String>,
+    pub url: Option<String>,
+    pub username: Option<String>,
+    pub password: Option<String>,
+    pub webhook_url: Option<String>,
+    pub mcp_server_url: Option<String>,
+    pub provider: Option<String>,
+    pub scopes: Option<String>,
+    pub email: Option<String>,
+    pub extra: Option<String>,
+}
+
+#[tauri::command]
+pub async fn list_connections(
+    service: Option<String>,
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<ConnectionRow>, String> {
+    state.require_license().await?;
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let sql = if service.is_some() {
+        "SELECT id, profile_id, name, label, service, client_id, client_secret, access_token, 
+                refresh_token, token_expires_at, external_profile_id, url, username, password, 
+                webhook_url, mcp_server_url, provider, scopes, email, extra, is_active, 
+                is_verified, last_verified_at, last_error, created_at, updated_at
+         FROM connections 
+         WHERE profile_id = ?1 AND service = ?2
+         ORDER BY created_at DESC"
+    } else {
+        "SELECT id, profile_id, name, label, service, client_id, client_secret, access_token, 
+                refresh_token, token_expires_at, external_profile_id, url, username, password, 
+                webhook_url, mcp_server_url, provider, scopes, email, extra, is_active, 
+                is_verified, last_verified_at, last_error, created_at, updated_at
+         FROM connections 
+         WHERE profile_id = ?1
+         ORDER BY created_at DESC"
+    };
+
+    let mut rows = if let Some(s) = service {
+        conn.query(sql, libsql::params![profile_id, s]).await.map_err(|e| e.to_string())?
+    } else {
+        conn.query(sql, libsql::params![profile_id]).await.map_err(|e| e.to_string())?
+    };
+
+    let mut items = Vec::new();
+    while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
+        items.push(connection_from_row(&row)?);
+    }
+    
+    Ok(items)
+}
+
+#[tauri::command]
+pub async fn create_connection(
+    data: CreateConnectionData,
+    state: State<'_, Arc<AppState>>,
+) -> Result<String, String> {
+    state.require_license().await?;
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let id = Uuid::new_v4().to_string();
+
+    conn.execute(
+        "INSERT INTO connections (
+            id, profile_id, name, label, service, client_id, client_secret, access_token, 
+            refresh_token, token_expires_at, external_profile_id, url, username, password, 
+            webhook_url, mcp_server_url, provider, scopes, email, extra, is_active, 
+            is_verified, created_at, updated_at
+        ) VALUES (
+            ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, 1, 0,
+            strftime('%Y-%m-%dT%H:%M:%SZ','now'), strftime('%Y-%m-%dT%H:%M:%SZ','now')
+        )",
+        libsql::params![
+            id.clone(),
+            profile_id,
+            data.name,
+            data.label,
+            data.service,
+            data.client_id,
+            data.client_secret,
+            data.access_token,
+            data.refresh_token,
+            data.token_expires_at,
+            data.external_profile_id,
+            data.url,
+            data.username,
+            data.password,
+            data.webhook_url,
+            data.mcp_server_url,
+            data.provider,
+            data.scopes,
+            data.email,
+            data.extra.unwrap_or("{}".to_string())
+        ],
+    ).await.map_err(|e| e.to_string())?;
+
+    Ok(id)
+}
+
+#[tauri::command]
+pub async fn delete_connection(
+    id: String,
+    state: State<'_, Arc<AppState>>,
+) -> Result<(), String> {
+    state.require_license().await?;
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    conn.execute(
+        "DELETE FROM connections WHERE id = ?1 AND profile_id = ?2",
+        libsql::params![id, profile_id],
+    ).await.map_err(|e| e.to_string())?;
+
+    Ok(())
+}
+
+#[derive(Deserialize)]
+struct ZernioProfile {
+    _id: String,
+    name: String,
+}
+
+#[derive(Deserialize)]
+struct ZernioProfilesResponse {
+    profiles: Option<Vec<ZernioProfile>>,
+    data: Option<Vec<ZernioProfile>>,
+}
+
+#[tauri::command]
+pub async fn fetch_external_profiles(
+    service: String,
+    api_key: String,
+    _state: State<'_, Arc<AppState>>,
+) -> Result<Vec<ExternalProfile>, String> {
+    if service == "zernio" {
+        let client = reqwest::Client::new();
+        let resp = client.get("https://zernio.com/api/v1/profiles")
+            .header("Authorization", format!("Bearer {}", api_key))
+            .send()
+            .await
+            .map_err(|e| format!("Failed to fetch Zernio profiles: {}", e))?;
+
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let err_text = resp.text().await.unwrap_or_default();
+            return Err(format!("Zernio API error ({}): {}", status, err_text));
+        }
+        
+        let json: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+        let mut result = Vec::new();
+
+        // Handle various response structures as done in webapp
+        if let Some(arr) = json.get("profiles").and_then(|v| v.as_array()) {
+            for item in arr {
+                if let (Some(id), Some(name)) = (item.get("_id").and_then(|v| v.as_str()), item.get("name").and_then(|v| v.as_str())) {
+                    result.push(ExternalProfile { id: id.to_string(), name: name.to_string() });
+                }
+            }
+        } else if let Some(arr) = json.get("data").and_then(|v| v.as_array()) {
+            for item in arr {
+                if let (Some(id), Some(name)) = (item.get("_id").and_then(|v| v.as_str()), item.get("name").and_then(|v| v.as_str())) {
+                    result.push(ExternalProfile { id: id.to_string(), name: name.to_string() });
+                }
+            }
+        } else if let Some(arr) = json.as_array() {
+            for item in arr {
+                if let (Some(id), Some(name)) = (item.get("_id").and_then(|v| v.as_str()), item.get("name").and_then(|v| v.as_str())) {
+                    result.push(ExternalProfile { id: id.to_string(), name: name.to_string() });
+                }
+            }
+        }
+        
+        return Ok(result);
+    }
+    
+    Ok(vec![])
+}

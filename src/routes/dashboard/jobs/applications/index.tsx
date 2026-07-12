@@ -1,7 +1,7 @@
-import { component$, useSignal, $, useContext } from "@builder.io/qwik";
+import { component$, useSignal, useContext } from "@builder.io/qwik";
 import type { JobApplicationRow } from "~/lib/types";
 import { ApplicationModal } from "~/components/ApplicationModal";
-import { LuUsers, LuSearch, LuFilter } from "@qwikest/icons/lucide";
+import { LuUsers, LuSearch } from "@qwikest/icons/lucide";
 import { JobsContext } from "../layout";
 
 export default component$(() => {

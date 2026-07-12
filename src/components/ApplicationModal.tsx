@@ -1,4 +1,4 @@
-import { component$, useSignal, $, type Signal } from "@builder.io/qwik";
+import { component$, useSignal, $, type Signal, type QRL } from "@builder.io/qwik";
 import { SlideOver } from "~/components/SlideOver";
 import { updateJobApplicationStatusIPC } from "~/lib/ipc";
 import type { JobApplicationRow } from "~/lib/types";
@@ -6,7 +6,7 @@ import type { JobApplicationRow } from "~/lib/types";
 export interface ApplicationModalProps {
   open: Signal<boolean>;
   application: Signal<JobApplicationRow | null>;
-  onUpdated$: () => void;
+  onUpdated$: QRL<() => void>;
 }
 
 export const ApplicationModal = component$<ApplicationModalProps>(({ open, application, onUpdated$ }) => {

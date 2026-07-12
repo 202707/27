@@ -81,6 +81,7 @@ pub const SCHEMA_SQL: &[&str] = &[
     community_id TEXT NOT NULL,
     profile_id TEXT NOT NULL,
     user_id TEXT,
+    email TEXT,
     transaction_id TEXT,
     role TEXT NOT NULL DEFAULT 'member',
     status TEXT NOT NULL DEFAULT 'active',
@@ -322,6 +323,7 @@ pub const SCHEMA_SQL: &[&str] = &[
     post_count INTEGER NOT NULL DEFAULT 0,
     comment_count INTEGER NOT NULL DEFAULT 0,
     likes_received INTEGER NOT NULL DEFAULT 0,
+    likes_given INTEGER NOT NULL DEFAULT 0,
     lessons_completed INTEGER NOT NULL DEFAULT 0,
     rank_overall INTEGER,
     rank_7d INTEGER,
@@ -579,5 +581,9 @@ GROUP BY community_id"#,
 ];
 
 pub const MIGRATIONS_SQL: &[Migration] = &[
-
+    Migration {
+        id: "add_likes_given_to_community_leaderboard",
+        table: "community_leaderboard",
+        sql: "ALTER TABLE community_leaderboard ADD COLUMN likes_given INTEGER NOT NULL DEFAULT 0;",
+    }
 ];
