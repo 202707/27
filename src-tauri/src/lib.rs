@@ -227,6 +227,7 @@ pub fn run() {
     }
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_log::Builder::new().build())
         .setup(|app| {
             // ── CRITICAL: manage() MUST be called synchronously in setup()
@@ -289,6 +290,13 @@ pub fn run() {
             commands::links::update_link,
             commands::links::delete_link,
             commands::links::reorder_links,
+            // Phase 2 — Pages
+            commands::pages::get_pages_by_profile,
+            commands::pages::get_page_by_id,
+            commands::pages::get_page_by_slug,
+            commands::pages::create_page,
+            commands::pages::update_page,
+            commands::pages::delete_page,
             // Phase 2 — Page Settings
             commands::profile::get_page_settings,
             commands::profile::update_page_settings,
@@ -328,6 +336,8 @@ pub fn run() {
             commands::crm::create_note,
             commands::crm::delete_note,
             // Phase 3 — CRM Groups
+            commands::crm::get_crm_analytics,
+            commands::crm::aggregate_crm_analytics,
             commands::crm::list_crm_groups,
             commands::crm::create_crm_group,
             // Phase 3 — CRM Templates
@@ -360,6 +370,7 @@ pub fn run() {
             commands::social::upsert_social_account,
             commands::social::disconnect_social_account,
             commands::social::list_social_posts,
+            commands::social::sync_social_posts,
             commands::social::create_social_post,
             commands::social::schedule_post,
             commands::social::list_social_inbox,

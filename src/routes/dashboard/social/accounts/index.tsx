@@ -1,9 +1,9 @@
-import { component$, useSignal, $, useStylesScoped$, useContext } from "@builder.io/qwik";
+import { component$, useSignal, $, useStylesScoped$, useContext, useVisibleTask$ } from "@builder.io/qwik";
 import { type DocumentHead, useNavigate } from "@builder.io/qwik-city";
 import { invoke } from "@tauri-apps/api/core";
 import { SocialContext } from "../layout";
-import zernioLogo from "~/assets/zernio.svg?raw";
-import { svg as twitterSvg } from "thesvg/twitter";
+
+import { svg as xFormerlyTwitterSvg } from "thesvg/x-formerly-twitter";
 import { svg as instagramSvg } from "thesvg/instagram";
 import { svg as facebookSvg } from "thesvg/facebook";
 import { svg as linkedinSvg } from "thesvg/linkedin";
@@ -15,88 +15,93 @@ import { svg as redditSvg } from "thesvg/reddit";
 import { svg as blueskySvg } from "thesvg/bluesky";
 import { svg as snapchatSvg } from "thesvg/snapchat";
 
+import zernioLogo from "~/assets/zernio.svg?raw";
+
+const wrapIcon = (svg: string) => svg.replace('<svg ', '<svg style="width:100%;height:100%;display:block;" ');
+
 const STYLES = `
-  .accounts-layout { display:grid; grid-template-columns:1fr 340px; gap:1.5rem; }
-  @media(max-width:1024px){ .accounts-layout { grid-template-columns:1fr; } }
+  .accounts-layout { display:grid; grid-template-columns:1fr 340px; gap:1.5rem; align-items:start; }
+  @media(max-width:900px){ .accounts-layout { grid-template-columns:1fr; } }
+  
+  .connect-panel { background:var(--surface-2); border:1px solid var(--border); border-radius:0.75rem; padding:1.5rem; position:sticky; top:0; margin-top:0; }
+  
   .account-list { display:flex; flex-direction:column; gap:0.75rem; }
   .account-card { background:var(--surface-2); border:1px solid var(--border); border-radius:0.75rem; padding:0.7rem; display:flex; align-items:center; gap:1rem; }
   .account-avatar { width:2.5rem; height:2.5rem; border-radius:0.5rem; border:1px solid var(--border); padding:0.4rem; display:flex; align-items:center; justify-content:center; font-size:1.25rem; font-weight:700; background:var(--surface-1); color:var(--text-primary); flex-shrink:0; }
-  .account-avatar :global(svg) { width:1.5rem !important; height:1.5rem !important; display:block; }
   .account-info { flex:1; min-width:0; }
-  .account-name { font-size:0.95rem; font-weight:700; color:var(--text-primary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .account-name { font-size:0.9rem; font-weight:600; color:var(--text-primary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .account-sub { font-size:0.75rem; color:var(--text-secondary); text-transform:capitalize; margin-top:0.15rem; }
-  .account-badges { display:flex; gap:0.35rem; flex-wrap:wrap; margin-top:0.35rem; }
-  .badge { padding:0.15rem 0.5rem; border-radius:1rem; font-size:0.68rem; font-weight:600; }
-  .badge.connected { background:#dcfce7; color:#166534; }
-  .badge.disconnected { background:#fee2e2; color:#991b1b; }
-  .badge.byok { background:#dbeafe; color:#1d4ed8; }
-  .badge.platform-key { background:#fef9c3; color:#92400e; }
-  .account-actions { display:flex; gap:0.5rem; flex-shrink:0; }
-  .btn-sm { padding:0.35rem 0.75rem; border-radius:0.5rem; font-size:0.775rem; font-weight:500; cursor:pointer; border:1px solid var(--border); background:var(--surface); color:var(--text-primary); transition:opacity 0.15s; }
-  .btn-sm:hover { opacity:0.8; }
-  .btn-danger { background:#fee2e2; color:#991b1b; border-color:#fecaca; }
-  .connect-panel { background:var(--surface-2); border:1px solid var(--border); border-radius:0.75rem; padding:1.25rem; height:fit-content; position:sticky; top:calc(3rem + 2rem + 1rem); }
-  .connect-panel-title { font-size:0.95rem; font-weight:700; color:var(--text-primary); margin-bottom:1rem; }
-  .platform-grid { display:grid; grid-template-columns:repeat(3, 1fr); gap:0.5rem; margin-bottom:1rem; }
-  .platform-btn { padding:0.625rem 0.5rem; border:1px solid var(--border); border-radius:0.5rem; background:var(--surface); color:var(--text-primary); font-size:0.8rem; font-weight:500; cursor:pointer; text-align:center; display:flex; flex-direction:column; align-items:center; gap:0.25rem; transition:border-color 0.15s,background 0.15s; }
-  .platform-btn:hover { border-color:var(--border-hover); background:var(--surface-3); }
-  .platform-btn.selected { border-color:var(--accent); background:color-mix(in srgb,var(--accent) 8%,var(--surface)); color:var(--accent); font-weight:700; }
-  .platform-icon { font-size:1.15rem; display:flex; align-items:center; justify-content:center; }
-  .platform-icon :global(svg) { width:1.5rem !important; height:1.5rem !important; }
-  .btn-oauth { width:100%; padding:0.7rem; border-radius:0.5rem; background:var(--button-primary-bg); color:var(--button-primary-text); font-size:0.9rem; font-weight:700; border:none; cursor:pointer; margin-bottom:1rem; display:flex; align-items:center; justify-content:center; gap:0.5rem; transition:opacity 0.15s,transform 0.1s; }
-  .btn-oauth:hover { opacity:0.88; transform:translateY(-1px); }
-  .btn-oauth:disabled { opacity:0.4; cursor:not-allowed; transform:none; }
-  .divider { height:1px; background:var(--border); margin:1rem 0; }
-  .btn-full { width:100%; padding:0.625rem; border-radius:0.5rem; background:var(--button-primary-bg); color:var(--button-primary-text); font-size:0.875rem; font-weight:600; border:none; cursor:pointer; margin-top:0.75rem; transition:opacity 0.15s; }
-  .btn-full:hover { opacity:0.88; }
-  .btn-full:disabled { opacity:0.5; cursor:not-allowed; }
+  
+  .connect-panel-title { font-size:1rem; font-weight:600; color:var(--text-primary); margin-bottom:1rem; }
+  .platform-grid { display:grid; grid-template-columns:repeat(3, 1fr); gap:0.5rem; }
+  .platform-btn { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius-sm); padding:0.75rem 0.5rem; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:0.5rem; cursor:pointer; font-size:0.7rem; font-weight:600; color:var(--text-secondary); transition:all 0.15s; }
+  .platform-btn:hover { border-color:var(--text-primary); color:var(--text-primary); }
+  .platform-btn.selected { background:var(--surface-3); border-color:var(--text-primary); color:var(--text-primary); }
+  .platform-icon { width:1.5rem; height:1.5rem; display:flex; align-items:center; justify-content:center; opacity:0.9; }
+  
+  .btn-oauth { width:100%; padding:0.6rem; border-radius:var(--radius-sm); background:var(--surface-3); border:1px solid var(--border); color:var(--text-primary); font-size:0.8rem; font-weight:600; cursor:pointer; display:flex; align-items:center; justify-content:center; margin-bottom:0.5rem; transition:all 0.15s; }
+  .btn-oauth:hover { border-color:var(--text-primary); }
+  
+  .btn-full { width:100%; padding:0.6rem; border-radius:var(--radius-sm); background:var(--button-primary-bg); color:var(--button-primary-text); font-size:0.8rem; font-weight:600; cursor:pointer; display:flex; align-items:center; justify-content:center; transition:all 0.15s; margin-top:1rem; border:none; }
+  .btn-full:hover { opacity:0.9; }
+
+  .empty-state { text-align:center; padding:3rem; color:var(--text-secondary); font-size:0.875rem; background:var(--surface-2); border:1px solid var(--border); border-radius:var(--radius-lg); }
+
   .skeleton { background:var(--surface-3); border-radius:0.25rem; animation:pulse 1.5s infinite; }
-  @keyframes pulse { 0% { opacity:0.6; } 50% { opacity:1; } 100% { opacity:0.6; } }
-  @keyframes spin { 100% { transform:rotate(360deg); } }
+  @keyframes pulse { 0% { opacity: 0.6; } 50% { opacity: 1; } 100% { opacity: 0.6; } }
 `;
 
-const wrapIcon = (svg: string) => svg.replace('<svg ', '<svg style="width:100%;height:100%;display:block;" ');
 const PLATFORM_ICONS: Record<string, string> = {
-  twitter: wrapIcon(twitterSvg), instagram: wrapIcon(instagramSvg), facebook: wrapIcon(facebookSvg),
+  twitter: wrapIcon(xFormerlyTwitterSvg), x: wrapIcon(xFormerlyTwitterSvg), instagram: wrapIcon(instagramSvg), facebook: wrapIcon(facebookSvg),
   linkedin: wrapIcon(linkedinSvg), tiktok: wrapIcon(tiktokSvg), youtube: wrapIcon(youtubeSvg),
   pinterest: wrapIcon(pinterestSvg), threads: wrapIcon(threadsSvg), reddit: wrapIcon(redditSvg),
   bluesky: wrapIcon(blueskySvg), snapchat: wrapIcon(snapchatSvg),
 };
-const PLATFORMS = Object.keys(PLATFORM_ICONS);
+const PLATFORMS = ["twitter", "instagram", "facebook", "linkedin", "tiktok", "youtube", "pinterest", "threads", "reddit", "bluesky", "snapchat"];
 const ZERNIO_LOGO_WRAPPED = wrapIcon(zernioLogo);
 
 export default component$(() => {
   useStylesScoped$(STYLES);
-  const store = useContext(SocialContext);
-  const syncingConn = useSignal<string | null>(null);
-  const syncError = useSignal("");
-  const disconnecting = useSignal<string | null>(null);
-  const selPlatform = useSignal("");
   const nav = useNavigate();
+  const store = useContext(SocialContext);
+  
+  const selPlatform = useSignal<string>("");
+  const disconnecting = useSignal<string | null>(null);
+  
+  const syncingConn = useSignal<string | null>(null);
+  const syncError = useSignal<string>("");
 
-  const connectPlatform = $(async (connectionId?: string) => {
-    if (!selPlatform.value) return;
+  const connectPlatform = $(async (connId: string) => {
     try {
-      const conn = store.connections.find((c: any) => c.id === connectionId);
-      if (!conn) return;
-      const apiKey = conn.client_id || conn.clientId;
-      if (!apiKey) { alert("Missing API key."); return; }
+      const conn = store.connections.find(c => c.id === connId);
+      if (!conn) return alert("Connection not found");
       
-      let externalProfileId = conn.external_profile_id || conn.externalProfileId;
+      const apiKey = conn.access_token || conn.accessToken || conn.client_id || conn.clientId;
+      if (!apiKey) return alert("Connection missing API Key");
+
+      // For Zernio
+      const isZernio = conn.service?.toLowerCase().includes("zernio");
       const ZERNIO_BASE = "https://zernio.com/api/v1";
       
+      if (!isZernio) {
+        alert("Native OAuth connecting not yet implemented. Please connect via Zernio.");
+        return;
+      }
+      
+      let externalProfileId = conn.external_profile_id || conn.externalProfileId;
       if (!externalProfileId) {
-        try {
-          const createResp = await fetch(`${ZERNIO_BASE}/profiles`, {
-            method: "POST",
-            headers: { "Authorization": `Bearer ${apiKey}`, "Content-Type": "application/json" },
-            body: JSON.stringify({ name: "Desktop App User", description: "Created via Desktop App" }),
-          });
-          if (createResp.ok) {
-            const body = await createResp.json();
-            externalProfileId = body.profile?._id || body._id;
-          }
-        } catch (err) { console.warn(err); }
+        const createRes = await fetch(`${ZERNIO_BASE}/profiles`, {
+          method: 'POST',
+          headers: { 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json', 'Accept': 'application/json' },
+          body: JSON.stringify({ name: "BusinessKit Desktop App" })
+        });
+        if (createRes.ok) {
+          const profileData = await createRes.json();
+          externalProfileId = profileData.id || profileData.profileId;
+          try {
+            await invoke("update_connection_profile_id", { id: connId, profileId: externalProfileId });
+          } catch(e) { console.error("Could not update local db", e); }
+        }
       }
       
       if (!externalProfileId) { alert("Could not create Zernio Profile."); return; }
@@ -138,7 +143,7 @@ export default component$(() => {
       if (!conn) { syncError.value = "Connection not found locally."; return; }
       if (!conn.service?.toLowerCase().includes("zernio")) return;
       
-      const apiKey = conn.client_id || conn.clientId;
+      const apiKey = conn.access_token || conn.accessToken || conn.client_id || conn.clientId;
       if (!apiKey) { syncError.value = "Missing API key in connection row."; return; }
       
       const profileId = conn.external_profile_id || conn.externalProfileId;
@@ -152,19 +157,42 @@ export default component$(() => {
       
       if (res.ok) {
         const body = await res.json();
-        const accounts = body.accounts || body.data || [];
+        const accounts = body.accounts || body.data || body.social_accounts || body.socialAccounts || body || [];
         if (accounts.length === 0) {
           syncError.value = "Zernio returned 0 accounts! (No connected accounts on profile)";
         } else {
-          let errs = [];
+          const errs = [];
           for (const acc of accounts) {
+            const accId = acc.id || acc.accountId;
+            
+            // Zernio often returns stats inside `metadata` or `raw` or top-level. 
+            // Handle different shapes:
+            const profileData = acc.profile || acc.metadata?.profile || acc.raw || acc;
+            const extraData = acc.metadata || {};
+            
+            const followerCount = profileData.followerCount ?? profileData.followers_count ?? extraData.followerCount ?? 0;
+            const followingCount = profileData.followingCount ?? profileData.following_count ?? extraData.followingCount ?? 0;
+            const postCount = extraData.mediaCount ?? extraData.tweetCount ?? extraData.videoCount ?? 0;
+            const bio = profileData.bio || acc.metadata?.userProfile?.bio || null;
+            const verified = (extraData.isPremium || extraData.verifiedType) ? 1 : 0;
+            const platformData = JSON.stringify(extraData);
+
             try {
               await invoke("upsert_social_account", {
                 platform: (acc.platform || "unknown").toLowerCase(),
-                platformUserId: acc._id || acc.id || "",
+                platformUserId: acc.platformUserId || acc.platform_user_id || acc.id || "",
                 username: acc.username || acc.handle || null,
                 displayName: acc.displayName || acc.display_name || null,
-                avatarUrl: acc.avatarUrl || acc.avatar_url || acc.avatar || null,
+                avatarUrl: acc.profilePicture || acc.profile_picture || acc.avatarUrl || acc.avatar_url || null,
+                platformBio: bio,
+                platformVerified: verified,
+                platformData: platformData,
+                followerCount: followerCount,
+                followingCount: followingCount,
+                postCount: postCount,
+                connectionId: connId,
+                zernioAccountId: accId || null,
+                zernioProfileId: profileId || null,
               });
             } catch (err: any) {
               errs.push(String(err));
@@ -177,6 +205,7 @@ export default component$(() => {
         syncError.value = `Zernio API Error ${res.status}: ${text}`;
       }
       await store.refresh();
+      alert("Sync completed!");
     } catch (err: any) {
       syncError.value = `Network or unexpected error: ${err.message || err}`;
     } finally { syncingConn.value = null; }
@@ -274,6 +303,7 @@ export default component$(() => {
               </>
             )}
           </div>
+
           <div class="connect-panel">
             <div class="connect-panel-title">🔗 Connect Account</div>
             <div class="platform-grid">

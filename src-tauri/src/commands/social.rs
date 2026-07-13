@@ -42,11 +42,15 @@ pub struct SocialAccountRow {
     pub username: Option<String>,
     pub display_name: Option<String>,
     pub avatar_url: Option<String>,
+    pub platform_bio: Option<String>,
+    pub platform_verified: i64,
+    pub platform_data: Option<String>,
     pub token_expires_at: Option<i64>,
     pub is_connected: bool,
     pub follower_count: Option<i64>,
     pub following_count: Option<i64>,
     pub post_count: Option<i64>,
+    pub connection_id: Option<String>,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -62,9 +66,10 @@ pub struct SocialPostRow {
     pub content: String,
     pub media_urls: String,
     pub status: String,
-    pub scheduled_at: Option<i64>,
+    pub scheduled_for: Option<i64>,
     pub published_at: Option<i64>,
     pub platform_post_id: Option<String>,
+    pub platform_post_url: Option<String>,
     pub error_message: Option<String>,
     pub likes: Option<i64>,
     pub comments: Option<i64>,
@@ -81,8 +86,9 @@ pub struct CreatePostData {
     pub platform: String,
     pub content: String,
     pub media_urls: Option<String>,
-    pub scheduled_at: Option<i64>,
+    pub scheduled_for: Option<i64>,
     pub group_id: Option<String>,
+    pub mode: Option<String>,
 }
 
 
@@ -114,13 +120,17 @@ fn account_from_row(row: &libsql::Row) -> Result<SocialAccountRow, String> {
         username:         row.get(4).map_err(|e| e.to_string())?,
         display_name:     row.get(5).map_err(|e| e.to_string())?,
         avatar_url:       row.get(6).map_err(|e| e.to_string())?,
-        token_expires_at: row.get(7).map_err(|e| e.to_string())?,
-        is_connected:     row.get::<i64>(8).unwrap_or(0) != 0,
-        follower_count:   row.get(9).map_err(|e| e.to_string())?,
-        following_count:  row.get(10).map_err(|e| e.to_string())?,
-        post_count:       row.get(11).map_err(|e| e.to_string())?,
-        created_at:       row.get(12).map_err(|e| e.to_string())?,
-        updated_at:       row.get(13).map_err(|e| e.to_string())?,
+        platform_bio:     row.get(7).map_err(|e| e.to_string())?,
+        platform_verified:row.get(8).unwrap_or(0),
+        platform_data:    row.get(9).map_err(|e| e.to_string())?,
+        token_expires_at: row.get(10).map_err(|e| e.to_string())?,
+        is_connected:     row.get::<i64>(11).unwrap_or(0) != 0,
+        follower_count:   row.get(12).map_err(|e| e.to_string())?,
+        following_count:  row.get(13).map_err(|e| e.to_string())?,
+        post_count:       row.get(14).map_err(|e| e.to_string())?,
+        connection_id:    row.get(15).map_err(|e| e.to_string())?,
+        created_at:       row.get(16).map_err(|e| e.to_string())?,
+        updated_at:       row.get(17).map_err(|e| e.to_string())?,
     })
 }
 
@@ -134,16 +144,17 @@ fn post_from_row(row: &libsql::Row) -> Result<SocialPostRow, String> {
         content:           row.get(5).map_err(|e| e.to_string())?,
         media_urls:        row.get::<String>(6).unwrap_or_else(|_| "[]".to_string()),
         status:            row.get(7).map_err(|e| e.to_string())?,
-        scheduled_at:      row.get(8).map_err(|e| e.to_string())?,
+        scheduled_for:      row.get(8).map_err(|e| e.to_string())?,
         published_at:      row.get(9).map_err(|e| e.to_string())?,
         platform_post_id:  row.get(10).map_err(|e| e.to_string())?,
-        error_message:     row.get(11).map_err(|e| e.to_string())?,
-        likes:             row.get(12).map_err(|e| e.to_string())?,
-        comments:          row.get(13).map_err(|e| e.to_string())?,
-        shares:            row.get(14).map_err(|e| e.to_string())?,
-        impressions:       row.get(15).map_err(|e| e.to_string())?,
-        created_at:        row.get(16).map_err(|e| e.to_string())?,
-        updated_at:        row.get(17).map_err(|e| e.to_string())?,
+        platform_post_url: row.get(11).map_err(|e| e.to_string())?,
+        error_message:     row.get(12).map_err(|e| e.to_string())?,
+        likes:             row.get(13).map_err(|e| e.to_string())?,
+        comments:          row.get(14).map_err(|e| e.to_string())?,
+        shares:            row.get(15).map_err(|e| e.to_string())?,
+        impressions:       row.get(16).map_err(|e| e.to_string())?,
+        created_at:        row.get(17).map_err(|e| e.to_string())?,
+        updated_at:        row.get(18).map_err(|e| e.to_string())?,
     })
 }
 
@@ -178,9 +189,9 @@ pub async fn list_social_accounts(
 
     let mut rows = conn.query(
         "SELECT id, profile_id, platform, platform_user_id, platform_username, platform_display_name,
-                platform_avatar_url, token_expires_at,
+                platform_avatar_url, platform_bio, platform_verified, platform_data, token_expires_at,
                 is_connected, follower_count, following_count, platform_post_count as post_count,
-                created_at, updated_at
+                connection_id, created_at, updated_at
          FROM social_accounts WHERE profile_id = ?1 ORDER BY platform ASC",
         libsql::params![profile_id],
     ).await.map_err(|e| e.to_string())?;
@@ -201,6 +212,15 @@ pub async fn upsert_social_account(
     username: Option<String>,
     display_name: Option<String>,
     avatar_url: Option<String>,
+    platform_bio: Option<String>,
+    platform_verified: Option<i64>,
+    platform_data: Option<String>,
+    follower_count: Option<i64>,
+    following_count: Option<i64>,
+    post_count: Option<i64>,
+    connection_id: Option<String>,
+    zernio_account_id: Option<String>,
+    zernio_profile_id: Option<String>,
     _access_token: Option<String>,
     _refresh_token: Option<String>,
     token_expires_at: Option<i64>,
@@ -212,42 +232,66 @@ pub async fn upsert_social_account(
     let conn = db.conn().map_err(|e| e.to_string())?;
     let id = Uuid::new_v4().to_string();
 
+    let z_id = zernio_account_id.clone().unwrap_or_default();
     let mut check_rows = conn.query(
-        "SELECT id FROM social_accounts WHERE profile_id = ?1 AND platform = ?2 AND platform_user_id = ?3 LIMIT 1",
-        libsql::params![profile_id.clone(), platform.clone(), platform_user_id.clone()],
+        "SELECT id FROM social_accounts WHERE profile_id = ?1 AND (
+            (zernio_account_id IS NOT NULL AND zernio_account_id != '' AND zernio_account_id = ?2) OR 
+            (platform = ?3 AND platform_user_id = ?4)
+        ) LIMIT 1",
+        libsql::params![profile_id.clone(), z_id, platform.clone(), platform_user_id.clone()],
     ).await.map_err(|e| e.to_string())?;
 
     if let Some(row) = check_rows.next().await.map_err(|e| e.to_string())? {
         let existing_id: String = row.get(0).map_err(|e| e.to_string())?;
         conn.execute(
             "UPDATE social_accounts SET
-               platform_username = COALESCE(?1, platform_username),
-               platform_display_name = COALESCE(?2, platform_display_name),
-               platform_avatar_url = COALESCE(?3, platform_avatar_url),
-               token_expires_at = COALESCE(?5, token_expires_at),
+               platform_user_id = ?1,
+               platform_username = COALESCE(?2, platform_username),
+               platform_display_name = COALESCE(?3, platform_display_name),
+               platform_avatar_url = COALESCE(?4, platform_avatar_url),
+               platform_bio = COALESCE(?5, platform_bio),
+               platform_verified = COALESCE(?6, platform_verified),
+               platform_data = COALESCE(?7, platform_data),
+               follower_count = COALESCE(?8, follower_count),
+               following_count = COALESCE(?9, following_count),
+               platform_post_count = COALESCE(?10, platform_post_count),
+               token_expires_at = COALESCE(?12, token_expires_at),
+               connection_id = COALESCE(?13, connection_id),
+               zernio_account_id = COALESCE(?14, zernio_account_id),
+               zernio_profile_id = COALESCE(?15, zernio_profile_id),
                is_connected = 1,
                updated_at = unixepoch()
-             WHERE id = ?4",
-            libsql::params![username.clone(), display_name.clone(), avatar_url.clone(), existing_id, token_expires_at],
+             WHERE id = ?11",
+            libsql::params![
+                platform_user_id.clone(), username.clone(), display_name.clone(), avatar_url.clone(), 
+                platform_bio.clone(), platform_verified.unwrap_or(0), platform_data.clone(),
+                follower_count, following_count, post_count,
+                existing_id, token_expires_at, connection_id.clone(), zernio_account_id.clone(),
+                zernio_profile_id.clone()
+            ],
         ).await.map_err(|e| e.to_string())?;
     } else {
         conn.execute(
             "INSERT INTO social_accounts
                (id, profile_id, platform, platform_user_id, platform_username, platform_display_name,
-                platform_avatar_url, token_expires_at,
-                connection_id, connection_mode, is_connected, created_at, updated_at)
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,'zernio_platform',1, unixepoch(), unixepoch())",
+                platform_avatar_url, platform_bio, platform_verified, platform_data,
+                follower_count, following_count, platform_post_count,
+                token_expires_at, connection_id, zernio_account_id, zernio_profile_id, connection_mode, is_connected, created_at, updated_at)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,'zernio',1, unixepoch(), unixepoch())",
             libsql::params![
                 id, profile_id.clone(), platform.clone(), platform_user_id.clone(),
                 username.clone(), display_name.clone(), avatar_url.clone(),
-                token_expires_at, "system"
+                platform_bio.clone(), platform_verified.unwrap_or(0), platform_data.unwrap_or_else(|| "{}".to_string()),
+                follower_count.unwrap_or(0), following_count.unwrap_or(0), post_count.unwrap_or(0),
+                token_expires_at, connection_id.unwrap_or_else(|| "system".to_string()), 
+                zernio_account_id, zernio_profile_id
             ],
         ).await.map_err(|e| e.to_string())?;
     }
 
     let mut rows = conn.query(
         "SELECT id, profile_id, platform, platform_user_id, platform_username, platform_display_name,
-                platform_avatar_url, token_expires_at,
+                platform_avatar_url, platform_bio, platform_verified, platform_data, token_expires_at,
                 is_connected, follower_count, following_count, platform_post_count as post_count,
                 created_at, updated_at
          FROM social_accounts WHERE profile_id = ?1 AND platform = ?2 AND platform_user_id = ?3 LIMIT 1",
@@ -296,14 +340,14 @@ pub async fn list_social_posts(
 
     let mut rows = conn.query(
         "SELECT id, profile_id, group_id, account_id, platform, content,
-                COALESCE(media_urls,'[]'), status, scheduled_at, published_at,
-                platform_post_id, error_message,
-                likes, comments, shares, impressions, created_at, updated_at
+                COALESCE(media_items,'[]'), status, scheduled_for, published_at,
+                platform_post_id, platform_post_url, error,
+                0 as likes, 0 as comments, 0 as shares, 0 as impressions, created_at, updated_at
          FROM social_posts
          WHERE profile_id = ?1
            AND (?2 IS NULL OR status = ?2)
            AND (?3 IS NULL OR platform = ?3)
-         ORDER BY COALESCE(scheduled_at, created_at) DESC
+         ORDER BY COALESCE(scheduled_for, created_at) DESC
          LIMIT ?4",
         libsql::params![profile_id, status, platform, limit.unwrap_or(100)],
     ).await.map_err(|e| e.to_string())?;
@@ -316,6 +360,70 @@ pub async fn list_social_posts(
 }
 
 /// Create a new post draft (status=draft) or scheduled post (status=scheduled).
+#[derive(Serialize)]
+struct PresignedUrlReq {
+    filename: String,
+    #[serde(rename = "contentType")]
+    content_type: String,
+}
+
+
+
+#[derive(Serialize)]
+struct ZernioPostPlatform {
+    platform: String,
+    #[serde(rename = "accountId")]
+    account_id: String,
+}
+
+#[derive(Serialize)]
+struct ZernioPostMedia {
+    #[serde(rename = "type")]
+    media_type: String,
+    url: String,
+}
+
+#[derive(Serialize)]
+struct ZernioPostReq {
+    content: String,
+    platforms: Vec<ZernioPostPlatform>,
+    #[serde(rename = "mediaItems", skip_serializing_if = "Vec::is_empty")]
+    media_items: Vec<ZernioPostMedia>,
+    #[serde(rename = "publishNow")]
+    publish_now: bool,
+    #[serde(rename = "useQueue")]
+    use_queue: bool,
+    #[serde(rename = "scheduledFor", skip_serializing_if = "Option::is_none")]
+    scheduled_for: Option<String>,
+}
+
+#[derive(Deserialize, Debug)]
+struct ZernioResPlatform {
+    #[serde(rename = "platformPostId")]
+    platform_post_id: Option<String>,
+    #[serde(rename = "platformPostUrl")]
+    platform_post_url: Option<String>,
+    platform: Option<String>,
+}
+
+#[derive(Deserialize, Debug)]
+struct ZernioPostInner {
+    #[serde(rename = "_id")]
+    id: String,
+    status: String,
+    #[serde(rename = "platformPostId")]
+    platform_post_id: Option<String>,
+    #[serde(rename = "platformPostUrl")]
+    platform_post_url: Option<String>,
+    #[serde(default)]
+    platforms: Vec<ZernioResPlatform>,
+}
+
+#[derive(Deserialize, Debug)]
+struct ZernioPostRes {
+    post: ZernioPostInner,
+}
+
 #[tauri::command]
 pub async fn create_social_post(
     data: CreatePostData,
@@ -327,23 +435,196 @@ pub async fn create_social_post(
     let conn = db.conn().map_err(|e| e.to_string())?;
     let id = Uuid::new_v4().to_string();
 
-    let status = if data.scheduled_at.is_some() { "scheduled" } else { "draft" };
+    let mode = data.mode.clone().unwrap_or_else(|| "draft".to_string());
+    
+    let mut zernio_post_id = None;
+    let mut final_status = "draft".to_string();
+    let mut zernio_account_id: Option<String> = None;
+    let mut final_media = data.media_urls.clone(); // by default, just the local path
+    let mut platform_post_id: Option<String> = None;
+    let mut platform_post_url: Option<String> = None;
+    let mut error_message: Option<String> = None;
+
+    if mode != "draft" {
+        // Fetch Zernio account ID and connection_id
+        let acc_id = data.account_id.clone().ok_or_else(|| "No accountId provided".to_string())?;
+        let mut acc_rows = conn.query("SELECT zernio_account_id, connection_id FROM social_accounts WHERE id = ?1", libsql::params![acc_id.clone()]).await.map_err(|e| e.to_string())?;
+        
+        let mut connection_id: Option<String> = None;
+        if let Some(row) = acc_rows.next().await.map_err(|e| e.to_string())? {
+            zernio_account_id = row.get::<String>(0).ok();
+            connection_id = row.get::<String>(1).ok();
+        }
+        let _z_acc_id = zernio_account_id.clone().ok_or_else(|| format!("Account {} is not synced with Zernio", acc_id))?;
+
+        // Fetch API key using connection_id
+        let mut api_key = None;
+        if let Some(c_id) = connection_id {
+            let mut api_key_rows = conn.query("SELECT COALESCE(access_token, client_id) FROM connections WHERE id = ?1", libsql::params![c_id]).await.map_err(|e| e.to_string())?;
+            if let Some(row) = api_key_rows.next().await.map_err(|e| e.to_string())? {
+                api_key = row.get::<String>(0).ok();
+            }
+        }
+        if api_key.is_none() {
+            api_key = std::env::var("ZERNIO_API_KEY").ok();
+        }
+        let api_key = api_key.ok_or_else(|| "No Zernio API key configured. Please connect Zernio in Settings.".to_string())?;
+        let z_acc_id = zernio_account_id.clone().ok_or_else(|| format!("Account {} is not synced with Zernio", acc_id))?;
+
+        let client = reqwest::Client::new();
+        let mut media_items = Vec::new();
+
+        // Handle Media Upload if local path is provided
+        if let Some(ref local_path) = data.media_urls {
+            // Read file
+            let file_bytes = std::fs::read(local_path).map_err(|e| format!("Failed to read media file: {}", e))?;
+            let mime = mime_guess::from_path(local_path).first_or_octet_stream().to_string();
+
+            // 1. Get Presigned URL
+            let filename = std::path::Path::new(local_path).file_name().and_then(|s| s.to_str()).unwrap_or("upload").to_string();
+            let presigned_res = client.post("https://api.zernio.com/v1/media/presign")
+                .header("Authorization", format!("Bearer {}", api_key))
+                .json(&PresignedUrlReq { filename, content_type: mime.clone() })
+                .send().await.map_err(|e| e.to_string())?;
+            
+            if !presigned_res.status().is_success() {
+                let err = presigned_res.text().await.unwrap_or_default();
+                return Err(format!("Failed to get presigned URL: {}", err));
+            }
+            let raw_text = presigned_res.text().await.unwrap_or_default();
+            println!("Presigned URL Raw Response: {}", raw_text);
+            let presigned_json: serde_json::Value = serde_json::from_str(&raw_text).map_err(|e| format!("Presigned decode error: {}", e))?;
+
+            // Try to extract from either root or "media" wrapper
+            let root_or_media = presigned_json.get("media").unwrap_or(&presigned_json);
+            
+            let upload_url = root_or_media.get("uploadUrl")
+                .or_else(|| root_or_media.get("upload_url"))
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string();
+                
+            let public_url = root_or_media.get("publicUrl")
+                .or_else(|| root_or_media.get("public_url"))
+                .or_else(|| root_or_media.get("url"))
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string();
+
+            if upload_url.is_empty() || public_url.is_empty() {
+                return Err(format!("Failed to parse uploadUrl or publicUrl from presign response: {}", raw_text));
+            }
+
+            // 2. PUT to presigned URL
+            let put_res = client.put(&upload_url)
+                .header("Content-Type", mime)
+                .body(file_bytes)
+                .send().await.map_err(|e| e.to_string())?;
+
+            if !put_res.status().is_success() {
+                let err = put_res.text().await.unwrap_or_default();
+                return Err(format!("Failed to upload media: {}", err));
+            }
+
+            media_items.push(ZernioPostMedia {
+                media_type: "image".to_string(), // Defaulting to image for now
+                url: public_url,
+            });
+            // Store the zernio media ID in local DB instead of the local path
+            final_media = Some(serde_json::to_string(&media_items).unwrap_or_default());
+        }
+
+        // Prepare Post Payload
+        let scheduled_for = data.scheduled_for.map(|ts| {
+            chrono::DateTime::from_timestamp(ts, 0)
+                .unwrap_or_default()
+                .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+        });
+
+        let req = ZernioPostReq {
+            content: data.content.clone(),
+            platforms: vec![ZernioPostPlatform {
+                platform: data.platform.clone(),
+                account_id: z_acc_id,
+            }],
+            media_items,
+            publish_now: mode == "publish",
+            use_queue: mode == "queue",
+            scheduled_for,
+        };
+
+        // 3. Create Post on Zernio
+        let post_res = client.post("https://api.zernio.com/v1/posts")
+            .header("Authorization", format!("Bearer {}", api_key))
+            .json(&req)
+            .send().await.map_err(|e| e.to_string())?;
+
+        if !post_res.status().is_success() {
+            let err = post_res.text().await.unwrap_or_default();
+            return Err(format!("Zernio create post failed: {}", err));
+        }
+
+        let raw_post_text = post_res.text().await.unwrap_or_default();
+        println!("Post Create Raw Response: {}", raw_post_text);
+        let parsed_json: serde_json::Value = serde_json::from_str(&raw_post_text).unwrap_or(serde_json::json!({}));
+        
+        let post_json: ZernioPostRes = serde_json::from_str(&raw_post_text).map_err(|e| format!("Post decode error: {}", e))?;
+        println!("Parsed ZernioPostRes: {:?}", post_json);
+
+        zernio_post_id = Some(post_json.post.id.clone());
+        final_status = post_json.post.status.clone();
+
+        let mut manual_id = None;
+        let mut manual_url = None;
+        if let Some(platforms) = parsed_json.get("post").and_then(|p| p.get("platforms")).and_then(|p| p.as_array()) {
+            for p in platforms {
+                if p.get("platform").and_then(|v| v.as_str()) == Some(data.platform.as_str()) {
+                    manual_id = p.get("platformPostId").and_then(|v| v.as_str().map(String::from));
+                    manual_url = p.get("platformPostUrl").and_then(|v| v.as_str().map(String::from));
+                    if let Some(s) = p.get("status").and_then(|v| v.as_str()) {
+                        final_status = s.to_string();
+                    }
+                    if let Some(e) = p.get("errorMessage").and_then(|v| v.as_str()) {
+                        error_message = Some(e.to_string());
+                    }
+                }
+            }
+        }
+
+        platform_post_id = post_json.post.platform_post_id
+            .or_else(|| post_json.post.platforms.iter().find(|p| p.platform.as_deref() == Some(data.platform.as_str())).and_then(|p| p.platform_post_id.clone()))
+            .or(manual_id);
+        
+        platform_post_url = post_json.post.platform_post_url
+            .or_else(|| post_json.post.platforms.iter().find(|p| p.platform.as_deref() == Some(data.platform.as_str())).and_then(|p| p.platform_post_url.clone()))
+            .or(manual_url);
+        
+        println!("Final extracted ID: {:?}, URL: {:?}", platform_post_id, platform_post_url);
+    }
+
+    let is_publish_now = if mode == "publish" { 1 } else { 0 };
+    let is_use_queue = if mode == "queue" { 1 } else { 0 };
+
+    // Insert into local database
     conn.execute(
         "INSERT INTO social_posts
-           (id, profile_id, group_id, account_id, platform, content, media_urls,
-            status, scheduled_at, created_at, updated_at)
-         VALUES (?1,?2,?3,?4,?5,?6,COALESCE(?7,'[]'),?8,?9, unixepoch(), unixepoch())",
+           (id, profile_id, group_id, account_id, platform, content, media_items,
+            status, scheduled_for, created_at, updated_at, zernio_post_id, zernio_account_id,
+            publish_now, use_queue, platform_post_id, platform_post_url, error)
+         VALUES (?1,?2,?3,?4,?5,?6,COALESCE(?7,'[]'),?8,?9, unixepoch(), unixepoch(), ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
         libsql::params![
             id.clone(), profile_id, data.group_id, data.account_id,
-            data.platform, data.content, data.media_urls, status, data.scheduled_at
+            data.platform, data.content, final_media, final_status, data.scheduled_for,
+            zernio_post_id, zernio_account_id, is_publish_now, is_use_queue,
+            platform_post_id, platform_post_url, error_message
         ],
     ).await.map_err(|e| e.to_string())?;
 
     let mut rows = conn.query(
         "SELECT id, profile_id, group_id, account_id, platform, content,
-                COALESCE(media_urls,'[]'), status, scheduled_at, published_at,
-                platform_post_id, error_message,
-                likes, comments, shares, impressions, created_at, updated_at
+                COALESCE(media_items,'[]'), status, scheduled_for, published_at,
+                platform_post_id, platform_post_url, error,
+                0 as likes, 0 as comments, 0 as shares, 0 as impressions, created_at, updated_at
          FROM social_posts WHERE id = ?1",
         libsql::params![id],
     ).await.map_err(|e| e.to_string())?;
@@ -355,11 +636,11 @@ pub async fn create_social_post(
     }
 }
 
-/// Schedule an existing draft post (sets status=scheduled + scheduled_at).
+/// Schedule an existing draft post (sets status=scheduled + scheduled_for).
 #[tauri::command]
 pub async fn schedule_post(
     post_id: String,
-    scheduled_at: i64,
+    scheduled_for: i64,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
     state.require_license().await?;
@@ -367,10 +648,9 @@ pub async fn schedule_post(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     conn.execute(
-        "UPDATE social_posts SET status = 'scheduled', scheduled_at = ?1,
-         updated_at = unixepoch()
-         WHERE id = ?2 AND profile_id = ?3",
-        libsql::params![scheduled_at, post_id, profile_id],
+        "UPDATE social_posts SET status = 'scheduled', scheduled_for = ?1,
+         updated_at = unixepoch() WHERE id = ?2 AND profile_id = ?3",
+        libsql::params![scheduled_for, post_id, profile_id],
     ).await.map_err(|e| e.to_string())?;
     Ok(())
 }
@@ -427,3 +707,85 @@ pub async fn mark_inbox_read(
 }
 
 
+#[tauri::command]
+pub async fn sync_social_posts(
+    state: tauri::State<'_, std::sync::Arc<crate::AppState>>,
+) -> Result<i32, String> {
+    state.require_license().await?;
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let mut rows = conn.query(
+        "SELECT sp.id, sp.zernio_post_id, sp.platform, COALESCE(c.access_token, c.client_id)
+         FROM social_posts sp
+         JOIN social_accounts sa ON sp.account_id = sa.id
+         JOIN connections c ON sa.connection_id = c.id
+         WHERE sp.profile_id = ?1 AND (sp.status IN ('publishing', 'scheduled') OR (sp.status = 'published' AND sp.platform_post_url IS NULL)) AND sp.zernio_post_id IS NOT NULL",
+        libsql::params![profile_id],
+    ).await.map_err(|e| e.to_string())?;
+
+    let client = reqwest::Client::new();
+    let mut updated_count = 0;
+
+    while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
+        let post_id: String = row.get(0).map_err(|e| e.to_string())?;
+        let zernio_post_id: String = row.get(1).map_err(|e| e.to_string())?;
+        let platform: String = row.get(2).unwrap_or_default();
+        let api_key = row.get::<String>(3).ok().or_else(|| std::env::var("ZERNIO_API_KEY").ok());
+
+        if let Some(key) = api_key {
+            let res = client.get(&format!("https://api.zernio.com/v1/posts/{}", zernio_post_id))
+                .bearer_auth(key)
+                .send().await;
+
+            if let Ok(response) = res {
+                if response.status().is_success() {
+                    let text = response.text().await.unwrap_or_default();
+                    let parsed: serde_json::Value = serde_json::from_str(&text).unwrap_or(serde_json::json!({}));
+                    
+                    if let Some(post) = parsed.get("post") {
+                        // Extract top-level status
+                        let status = post.get("status").and_then(|v| v.as_str()).unwrap_or("publishing");
+
+                        // Extract platform specifics
+                        let mut platform_id = None;
+                        let mut platform_url = None;
+                        let mut error_msg = None;
+                        let mut p_status = status.to_string();
+
+                        if let Some(platforms) = post.get("platforms").and_then(|p| p.as_array()) {
+                            for p in platforms {
+                                if p.get("platform").and_then(|v| v.as_str()) == Some(platform.as_str()) {
+                                    platform_id = p.get("platformPostId").and_then(|v| v.as_str().map(String::from));
+                                    platform_url = p.get("platformPostUrl").and_then(|v| v.as_str().map(String::from));
+                                    error_msg = p.get("errorMessage").and_then(|v| v.as_str().map(String::from));
+                                    if let Some(s) = p.get("status").and_then(|v| v.as_str()) {
+                                        p_status = s.to_string();
+                                    }
+                                }
+                            }
+                        }
+
+                        // Also look up publishedAt if available
+                        let published_at = post.get("publishedAt").and_then(|v| v.as_str())
+                            .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+                            .map(|dt| dt.timestamp());
+
+                        conn.execute(
+                            "UPDATE social_posts 
+                             SET status = ?1, platform_post_id = COALESCE(?2, platform_post_id), 
+                                 platform_post_url = COALESCE(?3, platform_post_url), error = ?4,
+                                 published_at = COALESCE(?5, published_at), updated_at = unixepoch()
+                             WHERE id = ?6",
+                            libsql::params![p_status, platform_id, platform_url, error_msg, published_at, post_id]
+                        ).await.map_err(|e| e.to_string())?;
+                        updated_count += 1;
+                    }
+                }
+            }
+        }
+    }
+    
+    Ok(updated_count)
+}

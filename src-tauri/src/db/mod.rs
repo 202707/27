@@ -6,3 +6,4 @@ pub mod provision;
 pub mod crm;
 pub mod subscribers;
 pub mod schema;
+pub mod pages;

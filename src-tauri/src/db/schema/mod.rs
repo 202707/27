@@ -18,6 +18,7 @@ pub mod voice_calls;
 pub mod community_triggers;
 pub mod product_triggers;
 pub mod links;
+pub mod pages;
 
 #[derive(Clone, Copy)]
 pub struct Migration {

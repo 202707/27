@@ -1128,3 +1128,35 @@ fn task_from_row(row: &libsql::Row) -> Result<TaskRow> {
         updated_at: row.get(11)?,
     })
 }
+
+// ── Analytics ─────────────────────────────────────────────────────────────────
+
+impl<'a> CrmDb<'a> {
+    pub async fn get_crm_analytics(&self, profile_id: &str) -> Result<serde_json::Value> {
+        let conn = self.conn()?;
+        let mut stmt = conn.prepare("SELECT * FROM crm_analytics WHERE profile_id = ? LIMIT 1").await?;
+        let mut rows = stmt.query([profile_id]).await?;
+        
+        if let Some(row) = rows.next().await? {
+            let mut map = serde_json::Map::new();
+            for i in 0..row.column_count() {
+                let name = row.column_name(i).unwrap_or("").to_string();
+                let val: serde_json::Value = match row.column_type(i) {
+                    Ok(libsql::ValueType::Integer) => row.get::<i64>(i).unwrap_or(0).into(),
+                    Ok(libsql::ValueType::Real) => row.get::<f64>(i).unwrap_or(0.0).into(),
+                    Ok(libsql::ValueType::Text) => row.get::<String>(i).unwrap_or_default().into(),
+                    _ => serde_json::Value::Null,
+                };
+                map.insert(name, val);
+            }
+            Ok(serde_json::Value::Object(map))
+        } else {
+            Ok(serde_json::Value::Null)
+        }
+    }
+
+    pub async fn aggregate_crm_analytics(&self, _profile_id: &str, _force_refresh: bool) -> Result<()> {
+        // Implement logic or just return Ok(()) if done on frontend
+        Ok(())
+    }
+}

@@ -1,7 +1,8 @@
 import { component$, useSignal, $, useStylesScoped$, useContext, useVisibleTask$ } from "@builder.io/qwik";
 import { type DocumentHead } from "@builder.io/qwik-city";
-import { LuImage, LuFileEdit, LuCalendar, LuTimer, LuSend } from "@qwikest/icons/lucide";
+import { LuImage, LuFileEdit, LuCalendar, LuTimer, LuSend, LuX, LuRefreshCw, LuLayoutGrid, LuColumns, LuList, LuExternalLink, LuTrash2, LuPencil } from "@qwikest/icons/lucide";
 import { invoke } from "@tauri-apps/api/core";
+import { open } from "@tauri-apps/plugin-dialog";
 import { SocialContext } from "../layout";
 
 import { svg as xFormerlyTwitterSvg } from "thesvg/x-formerly-twitter";
@@ -16,7 +17,10 @@ import { svg as redditSvg } from "thesvg/reddit";
 import { svg as blueskySvg } from "thesvg/bluesky";
 import { svg as snapchatSvg } from "thesvg/snapchat";
 
+import zernioLogo from "~/assets/zernio.svg?raw";
+
 const wrapIcon = (svg: string) => svg.replace('<svg ', '<svg style="width:100%;height:100%;display:block;" ');
+const ZERNIO_LOGO_WRAPPED = wrapIcon(zernioLogo);
 const PLATFORM_ICONS: Record<string, string> = {
   twitter: wrapIcon(xFormerlyTwitterSvg), x: wrapIcon(xFormerlyTwitterSvg), instagram: wrapIcon(instagramSvg), facebook: wrapIcon(facebookSvg),
   linkedin: wrapIcon(linkedinSvg), tiktok: wrapIcon(tiktokSvg), youtube: wrapIcon(youtubeSvg),
@@ -26,29 +30,38 @@ const PLATFORM_ICONS: Record<string, string> = {
 };
 
 const STYLES = `
-  .posts-layout { display:grid; grid-template-columns:1fr 360px; gap:1.5rem; }
+  .posts-layout { display:grid; grid-template-columns:1fr 360px; gap:0.75rem; align-items:flex-start; }
   @media(max-width:1024px){ .posts-layout { grid-template-columns:1fr; } }
+  
+  .filter-group-box { display:flex; gap:0.25rem; background:var(--surface-2); border:1px solid var(--border); border-radius:0.5rem; padding:0.25rem; }
+  .filter-btn-icon { width:32px; height:32px; padding:0.375rem; border-radius:0.375rem; display:flex; align-items:center; justify-content:center; background:transparent; border:none; cursor:pointer; color:var(--text-secondary); transition:all 0.15s; }
+  .filter-btn-icon:hover { background:var(--surface-3); color:var(--text-primary); }
+  .filter-btn-icon.active { background:var(--surface-3); color:var(--text-primary); }
 
   .post-list { display:flex; flex-direction:column; gap:0.75rem; }
-  .post-card { background:var(--surface-2); border:1px solid var(--border); border-radius:0.75rem; padding:1.125rem; cursor:pointer; transition:border-color 0.15s; }
-  .post-card:hover { border-color:var(--accent); }
-  .post-card-header { display:flex; align-items:center; gap:0.5rem; margin-bottom:0.625rem; }
-  .post-status-pill { padding:0.2rem 0.5rem; border-radius:1rem; font-size:0.7rem; font-weight:600; text-transform:capitalize; }
-  .post-content { font-size:0.875rem; color:var(--text-primary); line-height:1.5; margin-bottom:0.625rem; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
-  .post-meta { font-size:0.75rem; color:var(--text-secondary); display:flex; gap:1rem; flex-wrap:wrap; }
-  .post-platforms { display:flex; gap:0.25rem; flex-wrap:wrap; }
-  .platform-chip { padding:0.15rem 0.5rem; border-radius:1rem; background:var(--surface); border:1px solid var(--border); font-size:0.7rem; color:var(--text-secondary); text-transform:capitalize; }
+  
+  .grid-3 { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:0.5rem; }
+  .grid-2 { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:0.5rem; }
+  .media-preview-container { width:100%; height:160px; border-radius:0.5rem; overflow:hidden; background:var(--surface-3); margin-bottom:0.375rem; display:flex; align-items:center; justify-content:center; position:relative; }
+  .media-preview-img { width:100%; height:100%; object-fit:cover; }
+  .media-preview-count { position:absolute; bottom:0.5rem; right:0.5rem; background:rgba(0,0,0,0.6); color:white; font-size:0.7rem; padding:0.2rem 0.4rem; border-radius:0.25rem; font-weight:600; }
 
-  .compose-panel { background:var(--surface-2); border:1px solid var(--border); border-radius:0.75rem; padding:1.25rem; height:fit-content; position:sticky; top:1rem; }
+  .post-card { background:var(--surface-2); border:1px solid var(--border); border-radius:0.75rem; padding:0.6rem; cursor:pointer; transition:border-color 0.15s; display:flex; flex-direction:column; }
+  .post-card:hover { border-color:var(--accent); }
+  .post-card-header { display:flex; align-items:center; gap:0.5rem; margin-bottom:0.375rem; }
+  .post-status-pill { padding:0.15rem 0.5rem; border-radius:1rem; border:1px solid var(--border); font-size:0.65rem; font-weight:600; text-transform:capitalize; background:var(--surface-3); color:var(--text-secondary); }
+  .post-content { font-size:0.875rem; color:var(--text-primary); line-height:1.5; margin-bottom:0.375rem; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; flex:1; word-break:break-word; }
+  .post-meta { font-size:0.75rem; color:var(--text-secondary); display:flex; gap:0.5rem; flex-wrap:wrap; margin-top:auto; }
+  .platform-chip { padding:0.25rem 0.5rem; border-radius:0.5rem; background:var(--surface); border:1px solid var(--border); font-size:0.7rem; color:var(--text-secondary); text-transform:capitalize; display:flex; align-items:center; gap:0.25rem; transition:background 0.15s; }
+  a.platform-chip:hover { background:var(--surface-3); }
+
+  .compose-panel { background:var(--surface-2); border:1px solid var(--border); border-radius:0.75rem; padding:1.25rem; height:fit-content; position:sticky; top:0; margin-top:0; }
   .compose-title { font-size:1rem; font-weight:600; color:var(--text-primary); margin-bottom:1rem; }
   .compose-textarea { width:100%; min-height:120px; background:var(--surface); border:1px solid var(--border); border-radius:0.5rem; color:var(--text-primary); font-size:0.875rem; padding:0.75rem; resize:vertical; font-family:inherit; line-height:1.5; box-sizing:border-box; }
   .compose-textarea:focus { outline:none; border-color:var(--accent); }
   .compose-tools { display:flex; align-items:center; justify-content:space-between; margin-top:0.5rem; }
   .tool-btn { background:transparent; border:none; color:var(--text-secondary); cursor:pointer; padding:0.25rem; border-radius:0.25rem; display:flex; align-items:center; justify-content:center; transition:color 0.15s; }
   .tool-btn:hover { color:var(--text-primary); background:var(--surface); }
-  .compose-row { display:flex; gap:0.5rem; flex-wrap:wrap; margin-top:0.75rem; }
-  .compose-select { flex:1; min-width:120px; padding:0.5rem 0.75rem; background:var(--surface); border:1px solid var(--border); border-radius:0.5rem; color:var(--text-primary); font-size:0.8rem; }
-  .compose-input { flex:1; padding:0.5rem 0.75rem; background:var(--surface); border:1px solid var(--border); border-radius:0.5rem; color:var(--text-primary); font-size:0.8rem; }
   .compose-mode-tabs { display:flex; gap:0.25rem; margin-top:0.75rem; background:var(--surface); border:1px solid var(--border); border-radius:0.5rem; padding:0.25rem; }
   .compose-mode-tab { flex:1; display:flex; align-items:center; justify-content:center; gap:0.4rem; padding:0.375rem 0.25rem; border-radius:0.375rem; font-size:0.75rem; font-weight:500; cursor:pointer; border:none; background:transparent; color:var(--text-secondary); transition:all 0.15s; }
   .compose-mode-tab.active { background:var(--button-primary-bg); color:var(--button-primary-text); }
@@ -56,22 +69,28 @@ const STYLES = `
   .btn-full:hover { opacity:0.88; }
   .btn-full:disabled { opacity:0.5; cursor:not-allowed; }
 
-  .filters-bar { display:flex; gap:0.75rem; margin-bottom:1.25rem; flex-wrap:wrap; }
-  .filter-select { padding:0.4rem 0.75rem; background:var(--surface-2); border:1px solid var(--border); border-radius:0.5rem; color:var(--text-primary); font-size:0.8rem; }
-  .empty { text-align:center; padding:3rem; color:var(--text-secondary); font-size:0.875rem; }
+  .filters-bar { display:flex; gap:0.75rem; margin-bottom:1.25rem; align-items:center; justify-content:space-between; flex-wrap:wrap; }
+  .filter-select { padding:0.4rem 1.5rem 0.4rem 0.75rem; height:36px; background:var(--surface-2); border:1px solid var(--border); border-radius:0.5rem; color:var(--text-primary); font-size:0.8rem; outline:none; appearance:none; }
+  .empty { text-align:center; padding:3rem; color:var(--text-secondary); font-size:0.875rem; grid-column: 1 / -1; }
   .char-count { font-size:0.7rem; color:var(--text-secondary); text-align:right; margin-top:0.25rem; }
   .account-checkbox-list { display:flex; flex-direction:column; gap:0.4rem; max-height:140px; overflow-y:auto; margin-top:0.5rem; }
   .account-check-item { display:flex; align-items:center; gap:0.5rem; font-size:0.8rem; color:var(--text-primary); cursor:pointer; }
   .section-label { font-size:0.75rem; font-weight:600; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.04em; margin-top:0.75rem; margin-bottom:0.35rem; }
+  @keyframes spin { 100% { transform:rotate(360deg); } }
+  .spin { animation:spin 1s linear infinite; }
 `;
 
-const STATUS_COLORS: Record<string, string> = {
-  draft:      "background:#f1f5f9;color:#475569;",
-  scheduled:  "background:#dbeafe;color:#1d4ed8;",
-  publishing: "background:#fef9c3;color:#92400e;",
-  published:  "background:#dcfce7;color:#166534;",
-  failed:     "background:#fee2e2;color:#991b1b;",
-  cancelled:  "background:#f1f5f9;color:#475569;",
+const STATUS_COLORS: Record<string, string> = {};
+
+const formatDate = (timestampMs: number) => {
+  const date = new Date(timestampMs);
+  const now = new Date();
+  const isCurrentYear = date.getFullYear() === now.getFullYear();
+  return date.toLocaleDateString("en", {
+    month: "short",
+    day: "numeric",
+    year: isCurrentYear ? undefined : "numeric"
+  });
 };
 
 export default component$(() => {
@@ -79,15 +98,21 @@ export default component$(() => {
   
   const socialStore = useContext(SocialContext);
   const accounts = socialStore.accounts.filter((a) => a.isConnected);
+  const connectedPlatforms = Array.from(new Set(accounts.map((a: any) => a.platform))) as string[];
 
   const posts = useSignal<any[]>([]);
   const loadingPosts = useSignal(true);
+  const syncing = useSignal(false);
   
   const content        = useSignal("");
   const mode           = useSignal<"draft"|"schedule"|"queue"|"publish">("schedule");
   const scheduledFor   = useSignal("");
   const selectedAccIds = useSignal<string[]>([]);
+  const selectedImage  = useSignal<string | null>(null);
+  
   const statusFilter   = useSignal("");
+  const platformFilter = useSignal("");
+  const viewMode       = useSignal<"table"|"grid2"|"grid3">("grid3");
   const submitting     = useSignal(false);
 
   const fetchPosts = $(async () => {
@@ -102,27 +127,59 @@ export default component$(() => {
     }
   });
 
+  const syncPosts = $(async () => {
+    syncing.value = true;
+    try {
+      const updatedCount = await invoke("sync_social_posts");
+      if (updatedCount && (updatedCount as number) > 0) {
+        await fetchPosts();
+      }
+    } catch (e) {
+      console.error("Failed to sync posts", e);
+    } finally {
+      syncing.value = false;
+    }
+  });
+
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(() => {
     fetchPosts();
+    syncPosts();
   });
 
-  const filteredPosts = statusFilter.value
-    ? posts.value.filter((p: any) => p.status === statusFilter.value)
-    : posts.value;
+  const filteredPosts = posts.value.filter((p: any) => {
+    if (statusFilter.value && p.status !== statusFilter.value) return false;
+    if (platformFilter.value && p.platform !== platformFilter.value) return false;
+    return true;
+  });
 
   const toggleAccount = $((id: string) => {
     const cur = selectedAccIds.value;
     selectedAccIds.value = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
   });
 
+  const handleImageUpload = $(async () => {
+    try {
+      const file = await open({
+        multiple: false,
+        directory: false,
+        filters: [{ name: 'Image', extensions: ['png', 'jpeg', 'jpg', 'gif', 'webp'] }]
+      });
+      if (file) {
+        selectedImage.value = Array.isArray(file) ? file[0] : file;
+      }
+    } catch (e) {
+      console.error("Failed to open dialog", e);
+    }
+  });
+
   const handleSubmit = $(async () => {
     if (!content.value.trim() || (mode.value !== "draft" && selectedAccIds.value.length === 0)) return;
     submitting.value = true;
     try {
-      let scheduled_at = null;
+      let scheduled_for = null;
       if (mode.value === "schedule" && scheduledFor.value) {
-         scheduled_at = Math.floor(new Date(scheduledFor.value).getTime() / 1000);
+         scheduled_for = Math.floor(new Date(scheduledFor.value).getTime() / 1000);
       }
 
       for (const accountId of selectedAccIds.value) {
@@ -131,73 +188,262 @@ export default component$(() => {
 
         await invoke("create_social_post", {
           data: {
-            account_id: account.id,
+            accountId: account.id,
             platform: account.platform,
             content: content.value,
-            media_urls: null, // Placeholder for future media support
-            scheduled_at: scheduled_at,
-            group_id: null,
+            mediaUrls: selectedImage.value || null,
+            scheduledFor: scheduled_for,
+            groupId: null,
+            mode: mode.value,
           }
         });
       }
       
       content.value = "";
       selectedAccIds.value = [];
+      selectedImage.value = null;
+      mode.value = "draft";
       await fetchPosts();
+      alert("Post submitted successfully!");
     } catch (e) {
       console.error("Failed to create post", e);
+      alert("Failed to create post: " + String(e));
     } finally {
       submitting.value = false;
     }
   });
 
+  const getMediaPreview = (post: any) => {
+    if (!post.mediaUrls) return null;
+    try {
+      const items = JSON.parse(post.mediaUrls);
+      if (Array.isArray(items) && items.length > 0) {
+        return {
+          url: items[0].url || items[0],
+          count: items.length
+        };
+      }
+    } catch(e) {
+      // ignore
+    }
+    
+    // Check content for standard URLs as fallback
+    const urlRegex = /(https?:\/\/[^\s]+)/g;
+    const match = post.content.match(urlRegex);
+    if (match && match.length > 0) {
+       // Only embed if it looks like a media link
+       if (match[0].match(/\.(jpeg|jpg|gif|png|webp|mp4|webm)$/i)) {
+          return { url: match[0], count: 1 };
+       }
+    }
+    return null;
+  };
+
   return (
     <>
       <div class="posts-layout">
-        {/* Post List */}
+        
+        {/* Center Post List */}
         <div>
           <div class="filters-bar">
-            <select class="filter-select" value={statusFilter.value} onChange$={(e) => statusFilter.value = (e.target as HTMLSelectElement).value}>
-              <option value="">All Statuses</option>
-              <option value="draft">Draft</option>
-              <option value="scheduled">Scheduled</option>
-              <option value="published">Published</option>
-              <option value="failed">Failed</option>
-            </select>
-            <span style="font-size:0.8rem;color:var(--text-secondary);align-self:center;">{filteredPosts.length} posts</span>
+            {/* Left: Platform Icons */}
+            <div style="display: flex; align-items: center; gap: 0.75rem;">
+              <div class="filter-group-box">
+                <button 
+                  class={`filter-btn-icon ${!platformFilter.value ? 'active' : ''}`} 
+                  onClick$={() => platformFilter.value = ""}
+                  title="All Platforms"
+                >
+                  <div style="font-weight:700;font-size:0.75rem;">ALL</div>
+                </button>
+                {connectedPlatforms.length > 0 && <div style="width:1px; background:var(--border); margin:0.25rem 0;" />}
+                {connectedPlatforms.map((plat) => (
+                   <button 
+                     key={plat}
+                     class={`filter-btn-icon ${platformFilter.value === plat ? 'active' : ''}`}
+                     onClick$={() => platformFilter.value = plat}
+                     title={plat}
+                   >
+                     <div dangerouslySetInnerHTML={PLATFORM_ICONS[plat] || PLATFORM_ICONS.default} style="width:1rem;height:1rem;" />
+                   </button>
+                ))}
+              </div>
+              <span style="font-size:0.8rem;color:var(--text-secondary);">{filteredPosts.length} posts</span>
+            </div>
+            
+            {/* Right: Status Dropdown & View/Sync */}
+            <div style="display: flex; align-items: center; gap: 0.5rem;">
+              <div style="position: relative; height: 36px;">
+                <select class="filter-select" value={statusFilter.value} onChange$={(e) => statusFilter.value = (e.target as HTMLSelectElement).value}>
+                  <option value="">All Statuses</option>
+                  <option value="draft">Draft</option>
+                  <option value="scheduled">Scheduled</option>
+                  <option value="published">Published</option>
+                  <option value="failed">Failed</option>
+                </select>
+                <div style="position: absolute; right: 0.5rem; top: 50%; transform: translateY(-50%); pointer-events: none; color: var(--text-secondary); font-size: 0.6rem;">▼</div>
+              </div>
+              
+              <div class="filter-group-box">
+                <button class={`filter-btn-icon ${viewMode.value === 'table' ? 'active' : ''}`} onClick$={() => viewMode.value = 'table'} title="Table View">
+                  <LuList style="width:1rem;height:1rem;" />
+                </button>
+                <button class={`filter-btn-icon ${viewMode.value === 'grid2' ? 'active' : ''}`} onClick$={() => viewMode.value = 'grid2'} title="2 Column Grid">
+                  <LuColumns style="width:1rem;height:1rem;" />
+                </button>
+                <button class={`filter-btn-icon ${viewMode.value === 'grid3' ? 'active' : ''}`} onClick$={() => viewMode.value = 'grid3'} title="3 Column Grid">
+                  <LuLayoutGrid style="width:1rem;height:1rem;" />
+                </button>
+                <div style="width:1px; background:var(--border); margin:0.25rem 0;" />
+                <button 
+                  class="filter-btn-icon"
+                  onClick$={() => { fetchPosts(); syncPosts(); }} 
+                  title="Sync with Zernio"
+                >
+                  <LuRefreshCw class={syncing.value ? "spin" : ""} style="width:1rem;height:1rem;" />
+                </button>
+              </div>
+            </div>
           </div>
 
-          <div class="post-list">
-            {loadingPosts.value ? (
-              <div class="empty">Loading posts...</div>
-            ) : filteredPosts.length === 0 ? (
-              <div class="empty">No posts yet. Write your first one →</div>
-            ) : (
-              filteredPosts.map((post: any) => (
-                <div class="post-card" key={post.id}>
-                  <div class="post-card-header">
-                    <span class="post-status-pill" style={STATUS_COLORS[post.status] || STATUS_COLORS.draft}>
-                      {post.status}
-                    </span>
-                    {post.scheduledAt && (
-                      <span style="font-size:0.75rem;color:var(--text-secondary);margin-left:auto;">
-                        📅 {new Date(post.scheduledAt * 1000).toLocaleDateString("en", { month:"short", day:"numeric", hour:"2-digit", minute:"2-digit" })}
-                      </span>
+          {loadingPosts.value ? (
+            <div class="empty">Loading posts...</div>
+          ) : filteredPosts.length === 0 ? (
+            <div class="empty">No posts yet. Write your first one →</div>
+          ) : viewMode.value === "table" ? (
+            <div style="overflow-x: auto; background: var(--surface-2); border-radius: 0.75rem;">
+              <table style="width: 100%; border-collapse: collapse; font-size: 0.875rem;">
+                <thead>
+                  <tr style="background: var(--surface-3); border-bottom: 1px solid var(--divider, rgba(255, 255, 255, 0.1));">
+                    <th style="padding: 0.75rem 1rem; text-align: left; font-weight: 600; color: var(--text-secondary);">Content</th>
+                    <th style="padding: 0.75rem 0.5rem; text-align: left; font-weight: 600; color: var(--text-secondary);">Platform</th>
+                    <th style="padding: 0.75rem 0.5rem; text-align: left; font-weight: 600; color: var(--text-secondary);">Status</th>
+                    <th style="padding: 0.75rem 0.5rem; text-align: left; font-weight: 600; color: var(--text-secondary);">Date</th>
+                    <th style="padding: 0.75rem 1rem; text-align: right; font-weight: 600; color: var(--text-secondary);">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredPosts.map((post: any) => {
+                    const media = getMediaPreview(post);
+                    return (
+                      <tr key={post.id} style="border-bottom: 1px solid var(--border);">
+                        <td style="padding: 0.75rem 1rem;">
+                          <div style="display: flex; align-items: center; gap: 0.75rem;">
+                            {media ? (
+                               media.url.match(/\.(mp4|webm)$/i) ? (
+                                 <video src={media.url} width={40} height={40} style="border-radius: 0.25rem; object-fit: cover;" muted />
+                               ) : (
+                                 <img src={media.url} alt="" width={40} height={40} style="border-radius: 0.25rem; object-fit: cover;" />
+                               )
+                            ) : (
+                              <div style="width: 40px; height: 40px; border-radius: 0.25rem; background: var(--surface-3); display: flex; align-items: center; justify-content: center; color: var(--text-secondary); flex-shrink: 0;">
+                                <LuFileEdit style="width:1rem;height:1rem;" />
+                              </div>
+                            )}
+                            <div style="max-width:300px; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;" title={post.content}>
+                              {post.content}
+                            </div>
+                          </div>
+                        </td>
+                        <td style="padding: 0.75rem 0.5rem;">
+                          {post.platformPostUrl ? (
+                            <a href={post.platformPostUrl} target="_blank" rel="noopener noreferrer" class="platform-chip" style="text-decoration:none; color:inherit; width:fit-content;">
+                              <div dangerouslySetInnerHTML={PLATFORM_ICONS[post.platform] || PLATFORM_ICONS.default} style="width:0.8rem;height:0.8rem;" />
+                              View
+                            </a>
+                          ) : (
+                            <div class="platform-chip" style="width:fit-content;">
+                              <div dangerouslySetInnerHTML={PLATFORM_ICONS[post.platform] || PLATFORM_ICONS.default} style="width:0.8rem;height:0.8rem;" />
+                            </div>
+                          )}
+                        </td>
+                        <td style="padding: 0.75rem 0.5rem;">
+                          <span class="post-status-pill">
+                            {post.status}
+                          </span>
+                          {post.errorMessage && (
+                            <div style="color: var(--danger); font-size:0.65rem; max-width: 150px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top:0.25rem;" title={post.errorMessage}>
+                              {post.errorMessage}
+                            </div>
+                          )}
+                        </td>
+                        <td style="padding: 0.75rem 0.5rem; color:var(--text-secondary);">
+                          {formatDate((post.scheduledFor || post.createdAt as number) * 1000)}
+                        </td>
+                        <td style="padding: 0.75rem 1rem;">
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div class={viewMode.value === "grid2" ? "grid-2" : "grid-3"}>
+              {filteredPosts.map((post: any) => {
+                const media = getMediaPreview(post);
+                return (
+                  <div class="post-card" key={post.id}>
+                    {(!media || post.scheduledFor) && (
+                      <div class="post-card-header" style={!post.scheduledFor && media ? "display:none;" : ""}>
+                        {!media && (
+                          <span class="post-status-pill">
+                            {post.status}
+                          </span>
+                        )}
+                        {post.scheduledFor && (
+                          <span style="font-size:0.7rem;color:var(--text-secondary);margin-left:auto;">
+                            📅 {formatDate(post.scheduledFor * 1000)}
+                          </span>
+                        )}
+                      </div>
                     )}
+                    
+                    {media && (
+                      <div class="media-preview-container">
+                        <span class="post-status-pill" style="position:absolute; top:0.5rem; left:0.5rem; z-index:10; background:rgba(0,0,0,0.6); color:white; border:none;">
+                          {post.status}
+                        </span>
+                        {media.url.match(/\.(mp4|webm)$/i) ? (
+                           <video src={media.url} class="media-preview-img" muted autoplay loop playsInline />
+                        ) : (
+                           <img src={media.url} class="media-preview-img" alt="Post media" />
+                        )}
+                        {media.count > 1 && (
+                          <div class="media-preview-count">+{media.count - 1}</div>
+                        )}
+                      </div>
+                    )}
+                    
+                    <div class="post-content">{post.content}</div>
+                    
+                    <div class="post-meta" style="display: flex; align-items: center; gap: 0.5rem; font-size: 0.75rem; color: var(--text-secondary);">
+                      {post.platformPostUrl ? (
+                        <a href={post.platformPostUrl} target="_blank" rel="noopener noreferrer" class="platform-chip" style="text-decoration:none; color:inherit;">
+                          <div dangerouslySetInnerHTML={PLATFORM_ICONS[post.platform] || PLATFORM_ICONS.default} style="width:0.8rem;height:0.8rem;" />
+                          View
+                        </a>
+                      ) : (
+                        <div class="platform-chip">
+                          <div dangerouslySetInnerHTML={PLATFORM_ICONS[post.platform] || PLATFORM_ICONS.default} style="width:0.8rem;height:0.8rem;" />
+                        </div>
+                      )}
+                      
+                      {post.errorMessage && (
+                        <span style="color: var(--danger); max-width: 100px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title={post.errorMessage}>
+                          Error
+                        </span>
+                      )}
+                      <span style="margin-left: auto;">{formatDate((post.createdAt as number) * 1000)}</span>
+                    </div>
                   </div>
-                  <div class="post-content">{post.content}</div>
-                  <div class="post-meta">
-                    <span class="platform-chip">{post.platform || "unknown"}</span>
-                    <span>via {post.scheduledVia || "businesskit"}</span>
-                    <span>{new Date((post.createdAt as number) * 1000).toLocaleDateString()}</span>
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
+                );
+              })}
+            </div>
+          )}
         </div>
 
-        {/* Compose Panel */}
+        {/* Right Compose Panel */}
         <div class="compose-panel">
           <div class="compose-title">✏️ Compose Post</div>
 
@@ -208,11 +454,18 @@ export default component$(() => {
             onInput$={(e) => content.value = (e.target as HTMLTextAreaElement).value}
           />
           <div class="compose-tools">
-            <button class="tool-btn" title="Add Image">
+            <button type="button" class="tool-btn" title="Add Image" onClick$={handleImageUpload}>
               <LuImage style="width:1.2rem;height:1.2rem;" />
             </button>
             <div class="char-count">{content.value.length} / 2200</div>
           </div>
+          
+          {selectedImage.value && (
+            <div style="margin-top:0.5rem;font-size:0.75rem;color:var(--text-secondary);display:flex;align-items:center;gap:0.5rem;background:var(--surface);padding:0.25rem 0.5rem;border-radius:0.25rem;border:1px solid var(--border);">
+              <span>📎 {selectedImage.value.split(/[/\\]/).pop()}</span>
+              <button onClick$={() => selectedImage.value = null} style="background:transparent;border:none;cursor:pointer;display:flex;padding:0;color:var(--text-secondary);"><LuX style="width:0.8rem;height:0.8rem;" /></button>
+            </div>
+          )}
 
           {/* Mode tabs */}
           <div class="compose-mode-tabs">
@@ -246,33 +499,74 @@ export default component$(() => {
             <>
               <div class="section-label">Publish to</div>
               <div class="account-checkbox-list">
-                {accounts.map((a: any) => (
-                  <label key={a.id} class="account-check-item">
-                    <input
-                      type="checkbox"
-                      checked={selectedAccIds.value.includes(a.id)}
-                      onChange$={() => toggleAccount(a.id)}
-                    />
-                    <div style="width:0.8rem;height:0.8rem;display:flex;align-items:center;justify-content:center;opacity:0.8;" dangerouslySetInnerHTML={PLATFORM_ICONS[a.platform] || PLATFORM_ICONS.default} />
-                    {a.platformDisplayName || a.platform}
-                    {a.platformUsername && (
-                      <span style="color:var(--text-secondary);font-size:0.7rem;margin-left:auto;">
-                        {a.platformUsername.startsWith('@') ? a.platformUsername : `@${a.platformUsername}`}
-                      </span>
-                    )}
-                  </label>
-                ))}
+                {accounts.map((a: any) => {
+                  const connId = a.connectionId || a.connection_id;
+                  const conn = socialStore.connections.find((c: any) => c.id === connId);
+                  const isZernio = conn?.service?.toLowerCase().includes("zernio");
+                  const connIcon = isZernio ? ZERNIO_LOGO_WRAPPED : (PLATFORM_ICONS[conn?.service?.toLowerCase()] || ZERNIO_LOGO_WRAPPED);
+
+                  return (
+                    <label key={a.id} class="account-check-item">
+                      <input
+                        type="checkbox"
+                        checked={selectedAccIds.value.includes(a.id)}
+                        onChange$={() => toggleAccount(a.id)}
+                      />
+                      <div style="width:0.8rem;height:0.8rem;display:flex;align-items:center;justify-content:center;opacity:0.8;" dangerouslySetInnerHTML={PLATFORM_ICONS[a.platform] || PLATFORM_ICONS.default} />
+                      {a.displayName || a.platform}
+                      {a.username && (
+                        <span style="color:var(--text-secondary);font-size:0.7rem;margin-left:auto;">
+                          {a.username.startsWith('@') ? a.username : `@${a.username}`}
+                        </span>
+                      )}
+                    </label>
+                  );
+                })}
               </div>
             </>
           )}
 
-          <button
-            class="btn-full"
-            disabled={!content.value.trim() || (mode.value !== "draft" && selectedAccIds.value.length === 0) || submitting.value}
-            onClick$={handleSubmit}
-          >
-            {submitting.value ? "Posting…" : mode.value === "draft" ? "Save Draft" : mode.value === "schedule" ? "Schedule" : mode.value === "queue" ? "Add to Queue" : "Publish Now"}
-          </button>
+          {/* Submit Button */}
+          {(() => {
+            const isSubmitting = submitting.value;
+            const isDisabled = !content.value.trim() || (mode.value !== "draft" && selectedAccIds.value.length === 0) || isSubmitting;
+            const btnText = isSubmitting ? "Posting…" : mode.value === "draft" ? "Save Draft" : mode.value === "schedule" ? "Schedule" : mode.value === "queue" ? "Add to Queue" : "Publish Now";
+            
+            // Gather unique connection icons for the selected accounts
+            const uniqueConns: any[] = [];
+            for (const id of selectedAccIds.value) {
+               const acc = accounts.find((a: any) => String(a.id) === String(id));
+               const connId = acc?.connectionId || acc?.connection_id;
+               if (connId && !uniqueConns.some(c => String(c.id) === String(connId))) {
+                  const conn = socialStore.connections.find((c: any) => String(c.id) === String(connId));
+                  if (conn) uniqueConns.push(conn);
+               }
+            }
+
+            return (
+              <button
+                class="btn-full"
+                style="display:flex; align-items:center; justify-content:center; gap:0.4rem; flex-wrap:wrap;"
+                disabled={isDisabled}
+                onClick$={handleSubmit}
+              >
+                {!isDisabled && mode.value !== "draft" && uniqueConns.map((conn: any) => {
+                  const isZernio = conn?.service?.toLowerCase().includes("zernio");
+                  const icon = isZernio ? ZERNIO_LOGO_WRAPPED : (PLATFORM_ICONS[conn?.service?.toLowerCase()] || ZERNIO_LOGO_WRAPPED);
+                  return <div key={"i"+conn.id} style="width:1.1rem; height:1.1rem; display:flex; align-items:center;" dangerouslySetInnerHTML={icon} />;
+                })}
+                
+                <span>{btnText}</span>
+                
+                {!isDisabled && mode.value !== "draft" && uniqueConns.map((conn: any) => {
+                  const isZernio = conn?.service?.toLowerCase().includes("zernio");
+                  const providerName = isZernio ? "Zernio" : (conn.service?.charAt(0).toUpperCase() + conn.service?.slice(1));
+                  const name = conn.name || conn.label || providerName;
+                  return <span key={"c"+conn.id} style="font-size:0.65rem; font-weight:700; background:var(--surface-3); padding:0.2rem 0.4rem; border-radius:0.25rem; color:var(--text-primary);">{name}</span>;
+                })}
+              </button>
+            );
+          })()}
         </div>
       </div>
     </>

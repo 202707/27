@@ -111,6 +111,7 @@ use super::Migration;
 // ─────────────────────────────────────────────────────────────────────────────
 
 pub const SCHEMA_SQL: &[&str] = &[
+    // ── connections (integration tokens, e.g. Zernio API keys) ──
     r#"CREATE TABLE IF NOT EXISTS connections (
     id TEXT PRIMARY KEY,
     profile_id TEXT NOT NULL,
@@ -166,6 +167,7 @@ pub const SCHEMA_SQL: &[&str] = &[
     r#"CREATE INDEX IF NOT EXISTS idx_connections_profile     ON connections (profile_id)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_connections_service     ON connections (profile_id, service)"#,
     r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_connections_name ON connections (profile_id, name)"#,
+    // ── social_accounts (linked profiles via Zernio or native) ──
     r#"CREATE TABLE IF NOT EXISTS social_accounts (
     id TEXT PRIMARY KEY,
     profile_id TEXT NOT NULL,
@@ -251,6 +253,7 @@ pub const SCHEMA_SQL: &[&str] = &[
     -- 'valid' | 'expired' | 'revoked' | 'error'
     token_expires_at INTEGER,
     last_health_check_at INTEGER,
+    platform_data TEXT NOT NULL DEFAULT '{}',
     health_error TEXT,
 
     -- Secondary selection (Facebook page, LinkedIn org, Pinterest board, GMB location)
@@ -284,6 +287,7 @@ pub const SCHEMA_SQL: &[&str] = &[
     r#"CREATE INDEX IF NOT EXISTS idx_social_accounts_active     ON social_accounts (profile_id, is_active)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_social_accounts_connection ON social_accounts (connection_id)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_social_accounts_mode       ON social_accounts (profile_id, connection_mode)"#,
+    // ── social_post_groups (logical groupings of cross-platform posts) ──
     r#"CREATE TABLE IF NOT EXISTS social_post_groups (
     id TEXT PRIMARY KEY,
     profile_id TEXT NOT NULL,
@@ -297,6 +301,7 @@ pub const SCHEMA_SQL: &[&str] = &[
     created_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
   )"#,
     r#"CREATE INDEX IF NOT EXISTS idx_social_post_groups_profile ON social_post_groups (profile_id, created_at DESC)"#,
+    // ── social_posts (individual posts on platforms) ──
     r#"CREATE TABLE IF NOT EXISTS social_posts (
     id TEXT PRIMARY KEY,
     profile_id TEXT NOT NULL,
@@ -340,7 +345,7 @@ pub const SCHEMA_SQL: &[&str] = &[
     status TEXT NOT NULL DEFAULT 'draft',
     -- 'draft' | 'scheduled' | 'queued' | 'publishing' | 'published'
     -- | 'partial' | 'failed' | 'cancelled'
-    scheduled_for TEXT,          -- ISO 8601 e.g. '2026-04-01T09:00:00'
+    scheduled_for INTEGER,        -- Unix timestamp e.g. 178392182
     timezone TEXT NOT NULL DEFAULT 'UTC',
     publish_now INTEGER NOT NULL DEFAULT 0,
     use_queue INTEGER NOT NULL DEFAULT 0,
@@ -411,6 +416,7 @@ pub const SCHEMA_SQL: &[&str] = &[
     r#"CREATE INDEX IF NOT EXISTS idx_sp_ai_labeled       ON social_posts (profile_id, ai_labeled)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_social_posts_scheduled ON social_posts (profile_id, status, scheduled_for) WHERE status = 'scheduled'"#,
     r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_social_posts_idem ON social_posts (idempotency_key) WHERE idempotency_key IS NOT NULL"#,
+    // ── social_post_analytics (engagement metrics per post) ──
     r#"CREATE TABLE IF NOT EXISTS social_post_analytics (
     id TEXT PRIMARY KEY,
     post_id TEXT NOT NULL UNIQUE,   -- FK → social_posts.id
@@ -460,6 +466,7 @@ pub const SCHEMA_SQL: &[&str] = &[
     r#"CREATE INDEX IF NOT EXISTS idx_spa_sync                ON social_post_analytics (profile_id, analytics_synced_at ASC)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_spa_engagement          ON social_post_analytics (profile_id, engagement_rate DESC)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_spa_impressions         ON social_post_analytics (profile_id, impressions DESC)"#,
+    // ── social_analytics (aggregated daily profile performance) ──
     r#"CREATE TABLE IF NOT EXISTS social_analytics (
     id TEXT PRIMARY KEY,
     profile_id TEXT NOT NULL,
@@ -517,6 +524,7 @@ pub const SCHEMA_SQL: &[&str] = &[
     r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_social_analytics_account ON social_analytics (account_id)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_social_analytics_profile        ON social_analytics (profile_id)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_social_analytics_sync           ON social_analytics (last_synced_at ASC)"#,
+    // ── social_media_kit (media assets for social posts) ──
     r#"CREATE TABLE IF NOT EXISTS social_media_kit (
     id TEXT PRIMARY KEY,
     profile_id TEXT NOT NULL UNIQUE,
@@ -548,6 +556,7 @@ pub const SCHEMA_SQL: &[&str] = &[
     updated_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
   )"#,
     r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_social_media_kit_profile ON social_media_kit (profile_id)"#,
+    // ── social_queue (queue slots for direct publishing) ──
     r#"CREATE TABLE IF NOT EXISTS social_queue (
     id TEXT PRIMARY KEY,
     profile_id TEXT NOT NULL,
@@ -559,7 +568,7 @@ pub const SCHEMA_SQL: &[&str] = &[
     timezone TEXT NOT NULL DEFAULT 'UTC',
     is_active INTEGER NOT NULL DEFAULT 1,
     last_used_at INTEGER,
-    next_scheduled_at INTEGER,   -- computed Unix timestamp of next slot occurrence
+    next_scheduled_for INTEGER,   -- computed Unix timestamp of next slot occurrence
     -- P0-1: agent retries use INSERT OR IGNORE on this key to prevent duplicate queue slots
     idempotency_key TEXT,
     created_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
@@ -567,9 +576,10 @@ pub const SCHEMA_SQL: &[&str] = &[
   )"#,
     r#"CREATE INDEX IF NOT EXISTS idx_social_queue_profile  ON social_queue (profile_id)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_social_queue_account  ON social_queue (account_id)"#,
-    r#"CREATE INDEX IF NOT EXISTS idx_social_queue_next     ON social_queue (is_active, next_scheduled_at ASC)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_social_queue_next     ON social_queue (is_active, next_scheduled_for ASC)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_social_queue_schedule ON social_queue (account_id, day_of_week, time_of_day)"#,
     r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_social_queue_idem ON social_queue (idempotency_key) WHERE idempotency_key IS NOT NULL"#,
+    // ── social_inbox (messages, comments, and mentions) ──
     r#"CREATE TABLE IF NOT EXISTS social_inbox (
     id TEXT PRIMARY KEY,
     profile_id TEXT NOT NULL,
@@ -685,6 +695,7 @@ pub const SCHEMA_SQL: &[&str] = &[
     r#"CREATE INDEX IF NOT EXISTS idx_social_inbox_conversation  ON social_inbox (conversation_id, received_at ASC)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_social_inbox_assigned      ON social_inbox (profile_id, assigned_to)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_social_inbox_snoozed       ON social_inbox (profile_id, snoozed_until) WHERE snoozed_until IS NOT NULL"#,
+    // ── social_labels (custom tagging system for posts/inbox) ──
     r#"CREATE TABLE IF NOT EXISTS social_labels (
     id TEXT PRIMARY KEY,
     profile_id TEXT NOT NULL,
@@ -696,6 +707,7 @@ pub const SCHEMA_SQL: &[&str] = &[
   )"#,
     r#"CREATE INDEX IF NOT EXISTS idx_social_labels_profile    ON social_labels (profile_id)"#,
     r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_social_labels_name ON social_labels (profile_id, name)"#,
+    // ── social_automations (rules for auto-reply, labeling, etc.) ──
     r#"CREATE TABLE IF NOT EXISTS social_automations (
     id TEXT PRIMARY KEY,
     profile_id TEXT NOT NULL,
@@ -750,6 +762,7 @@ pub const SCHEMA_SQL: &[&str] = &[
     r#"CREATE INDEX IF NOT EXISTS idx_social_automations_family   ON social_automations (profile_id, automation_family)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_social_automations_zernio   ON social_automations (zernio_automation_id)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_social_automations_account  ON social_automations (account_id)"#,
+    // ── social_automation_logs (audit log of automation executions) ──
     r#"CREATE TABLE IF NOT EXISTS social_automation_logs (
     id TEXT PRIMARY KEY,
     profile_id TEXT NOT NULL,
@@ -779,6 +792,7 @@ pub const SCHEMA_SQL: &[&str] = &[
     r#"CREATE INDEX IF NOT EXISTS idx_sal_commenter   ON social_automation_logs (commenter_platform_id)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_sal_crm         ON social_automation_logs (crm_contact_id)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_sal_status      ON social_automation_logs (automation_id, status)"#,
+    // ── social_sequences (drip campaigns for social interactions) ──
     r#"CREATE TABLE IF NOT EXISTS social_sequences (
     id TEXT PRIMARY KEY,
     profile_id TEXT NOT NULL,
@@ -803,6 +817,7 @@ pub const SCHEMA_SQL: &[&str] = &[
     r#"CREATE INDEX IF NOT EXISTS idx_social_sequences_account  ON social_sequences (account_id)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_social_sequences_active   ON social_sequences (profile_id, is_active)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_social_sequences_zernio   ON social_sequences (zernio_sequence_id)"#,
+    // ── social_sequence_steps (individual steps in a sequence) ──
     r#"CREATE TABLE IF NOT EXISTS social_sequence_steps (
     id TEXT PRIMARY KEY,
     sequence_id TEXT NOT NULL,
@@ -832,6 +847,7 @@ pub const SCHEMA_SQL: &[&str] = &[
     created_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
   )"#,
     r#"CREATE INDEX IF NOT EXISTS idx_sss_sequence ON social_sequence_steps (sequence_id, step_order ASC)"#,
+    // ── social_sequence_enrollments (users enrolled in sequences) ──
     r#"CREATE TABLE IF NOT EXISTS social_sequence_enrollments (
     id TEXT PRIMARY KEY,
     sequence_id TEXT NOT NULL,
@@ -870,6 +886,7 @@ pub const SCHEMA_SQL: &[&str] = &[
     r#"CREATE INDEX IF NOT EXISTS idx_sse_crm          ON social_sequence_enrollments (crm_contact_id)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_sse_contact      ON social_sequence_enrollments (contact_platform_id)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_sse_next_message ON social_sequence_enrollments (status, next_message_at ASC)"#,
+    // ── social_broadcasts (mass DMs or announcements) ──
     r#"CREATE TABLE IF NOT EXISTS social_broadcasts (
     id TEXT PRIMARY KEY,
     profile_id TEXT NOT NULL,
@@ -881,7 +898,7 @@ pub const SCHEMA_SQL: &[&str] = &[
     media_urls TEXT NOT NULL DEFAULT '[]',
     status TEXT NOT NULL DEFAULT 'draft',
     -- 'draft' | 'scheduled' | 'sending' | 'sent' | 'cancelled' | 'failed'
-    scheduled_at INTEGER,
+    scheduled_for INTEGER,
     sent_at INTEGER,
     recipient_count INTEGER NOT NULL DEFAULT 0,
     delivered_count INTEGER NOT NULL DEFAULT 0,
@@ -901,6 +918,7 @@ pub const SCHEMA_SQL: &[&str] = &[
     r#"CREATE INDEX IF NOT EXISTS idx_social_broadcasts_profile ON social_broadcasts (profile_id)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_social_broadcasts_status  ON social_broadcasts (profile_id, status)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_social_broadcasts_zernio  ON social_broadcasts (zernio_broadcast_id)"#,
+    // ── social_competitors (tracked competitor profiles) ──
     r#"CREATE TABLE IF NOT EXISTS social_competitors (
     id TEXT PRIMARY KEY,
     profile_id TEXT NOT NULL,
@@ -949,6 +967,7 @@ pub const SCHEMA_SQL: &[&str] = &[
     r#"CREATE INDEX IF NOT EXISTS idx_competitors_active     ON social_competitors (profile_id, is_active)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_competitors_rel        ON social_competitors (profile_id, relationship)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_competitors_sync       ON social_competitors (profile_id, metrics_synced_at ASC)"#,
+    // ── social_competitor_posts (scraped competitor posts) ──
     r#"CREATE TABLE IF NOT EXISTS social_competitor_posts (
     id TEXT PRIMARY KEY,
     profile_id TEXT NOT NULL,
@@ -993,6 +1012,7 @@ pub const SCHEMA_SQL: &[&str] = &[
     r#"CREATE INDEX IF NOT EXISTS idx_comp_posts_bookmarked  ON social_competitor_posts (profile_id, is_bookmarked)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_comp_posts_analyzed    ON social_competitor_posts (profile_id, ai_analyzed)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_comp_posts_sync        ON social_competitor_posts (competitor_id, metrics_synced_at ASC)"#,
+    // ── social_sequence_step_analytics (metrics per sequence step) ──
     r#"CREATE TABLE IF NOT EXISTS social_sequence_step_analytics (
     id TEXT PRIMARY KEY,
     step_id TEXT NOT NULL UNIQUE,    -- FK → social_sequence_steps.id
@@ -1192,5 +1212,9 @@ GROUP BY sp.profile_id;"#,
 
 
 pub const MIGRATIONS_SQL: &[Migration] = &[
-
+    Migration {
+        id: "social_accounts_add_platform_data",
+        table: "social_accounts",
+        sql: "ALTER TABLE social_accounts ADD COLUMN platform_data TEXT NOT NULL DEFAULT '{}';",
+    }
 ];

@@ -212,7 +212,7 @@ pub async fn fetch_external_profiles(
 ) -> Result<Vec<ExternalProfile>, String> {
     if service == "zernio" {
         let client = reqwest::Client::new();
-        let resp = client.get("https://zernio.com/api/v1/profiles")
+        let resp = client.get("https://api.zernio.com/v1/profiles")
             .header("Authorization", format!("Bearer {}", api_key))
             .send()
             .await

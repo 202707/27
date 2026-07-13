@@ -208,7 +208,7 @@ export default component$(() => {
                     <div class="account-card" key={account.id}>
                       <div class="account-card-header">
                         {account.avatarUrl ? (
-                          <img src={account.avatarUrl} alt="" class="account-avatar" width={44} height={44} style="padding:0;" />
+                          <img src={account.avatarUrl} alt="" class="account-avatar" width={44} height={44} style="padding:0;" referrerPolicy="no-referrer" />
                         ) : (
                           <div class="account-avatar">
                             <div style="width:1.5rem;height:1.5rem;" dangerouslySetInnerHTML={PLATFORM_ICONS[account.platform] || PLATFORM_ICONS.default} />
@@ -218,9 +218,12 @@ export default component$(() => {
                           <div class="account-name">
                             {account.displayName || account.username || account.platform}
                           </div>
-                          <div class="account-platform">{account.platform}</div>
+                          <div class="account-platform" style="display:flex;align-items:center;gap:0.375rem;">
+                            <div class={`status-dot ${account.isConnected ? "connected" : "disconnected"}`} />
+                            {account.username ? `@${account.username}` : account.platform}
+                          </div>
                         </div>
-                        <div class={`status-dot ${account.isConnected ? "connected" : "disconnected"}`} />
+                        <div style="width:1.25rem;height:1.25rem;margin-bottom:auto;margin-top:0.25rem;" dangerouslySetInnerHTML={PLATFORM_ICONS[account.platform] || PLATFORM_ICONS.default} />
                       </div>
 
                       <div class="account-stats">

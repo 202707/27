@@ -376,3 +376,26 @@ pub async fn increment_template_use_count(
     let crm = CrmDb::new(&db);
     crm.increment_template_use_count(&template_id).await.map_err(|e| e.to_string())
 }
+
+#[tauri::command]
+pub async fn get_crm_analytics(
+    state: State<'_, Arc<AppState>>,
+) -> Result<serde_json::Value, String> {
+    state.require_license().await?;
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let crm = CrmDb::new(&db);
+    crm.get_crm_analytics(&profile_id).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn aggregate_crm_analytics(
+    force_refresh: bool,
+    state: State<'_, Arc<AppState>>,
+) -> Result<(), String> {
+    state.require_license().await?;
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let crm = CrmDb::new(&db);
+    crm.aggregate_crm_analytics(&profile_id, force_refresh).await.map_err(|e| e.to_string())
+}

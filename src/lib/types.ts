@@ -190,6 +190,66 @@ export interface ProfileRow {
   info_visibility: string | null;
 }
 
+// ── PageRecord ─────────────────────────────────────────────────────────────────
+// Matches: src-tauri/src/db/pages.rs -> PageRecord, CreatePageData, UpdatePageData
+export interface PageRecord {
+  id: string;
+  profile_id: string;
+  media_id: string | null;
+  user_id: string;
+  slug: string;
+  title: string;
+  excerpt: string | null;
+  nav_active: boolean;
+  menu_active: boolean;
+  footer_active: boolean;
+  published: boolean;
+  sections: string;
+  faq: string | null;
+  ai_summary: string | null;
+  seo_title: string | null;
+  seo_description: string | null;
+  seo_og_image: string | null;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface CreatePageData {
+  id?: string | null;
+  profile_id: string;
+  media_id?: string | null;
+  user_id: string;
+  title: string;
+  slug: string;
+  excerpt?: string | null;
+  sections?: string | null;
+  faq?: string | null;
+  published?: boolean | null;
+  nav_active?: boolean | null;
+  menu_active?: boolean | null;
+  footer_active?: boolean | null;
+  seo_title?: string | null;
+  seo_description?: string | null;
+  seo_og_image?: string | null;
+}
+
+export interface UpdatePageData {
+  title?: string | null;
+  slug?: string | null;
+  media_id?: string | null;
+  excerpt?: string | null;
+  sections?: string | null;
+  faq?: string | null;
+  published?: boolean | null;
+  nav_active?: boolean | null;
+  menu_active?: boolean | null;
+  footer_active?: boolean | null;
+  ai_summary?: string | null;
+  seo_title?: string | null;
+  seo_description?: string | null;
+  seo_og_image?: string | null;
+}
+
 // ── LinkRow ────────────────────────────────────────────────────────────────────
 export interface LinkRow {
   id: string;
@@ -1025,3 +1085,241 @@ export interface CommunityCategoryRow {
   color: string | null;
   post_count: number;
 }
+
+// ── CRM (Phase 3) ─────────────────────────────────────────────────────────────
+
+export interface ContactRow {
+  id: string;
+  profile_id: string;
+  user_id: string | null;
+  first_name: string;
+  last_name: string | null;
+  email: string | null;
+  phone: string | null;
+  avatar_url: string | null;
+  company: string | null;
+  job_title: string | null;
+  website: string | null;
+  contact_type: string | null;
+  city: string | null;
+  country: string | null;
+  timezone: string | null;
+  platform: string | null;
+  platform_username: string | null;
+  platform_url: string | null;
+  social_links: string;
+  bio: string | null;
+  pain_point: string | null;
+  lead_score: number;
+  icp_match: string;
+  urgency: string;
+  buying_intent: string;
+  outreach_status: string;
+  outreach_attempts: number;
+  next_follow_up_at: number | null;
+  next_action: string | null;
+  status: string;
+  source: string | null;
+  tags: string;
+  custom_fields: string;
+  notes: string | null;
+  groups: string;
+  total_spent_cents: number;
+  total_purchases: number;
+  agent_status: string;
+  archived: boolean;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface CreateContactData {
+  first_name: string;
+  last_name?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  avatar_url?: string | null;
+  company?: string | null;
+  job_title?: string | null;
+  website?: string | null;
+  contact_type?: string | null;
+  city?: string | null;
+  country?: string | null;
+  platform?: string | null;
+  platform_username?: string | null;
+  platform_url?: string | null;
+  social_links?: string | null;
+  bio?: string | null;
+  source?: string | null;
+  tags?: string | null;
+  notes?: string | null;
+  message?: string | null;
+}
+
+export interface UpdateContactData {
+  first_name?: string | null;
+  last_name?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  company?: string | null;
+  job_title?: string | null;
+  website?: string | null;
+  avatar_url?: string | null;
+  city?: string | null;
+  country?: string | null;
+  status?: string | null;
+  outreach_status?: string | null;
+  next_follow_up_at?: number | null;
+  next_action?: string | null;
+  tags?: string | null;
+  notes?: string | null;
+  lead_score?: number | null;
+  icp_match?: string | null;
+  urgency?: string | null;
+  pain_point?: string | null;
+  agent_status?: string | null;
+}
+
+export interface ListContactsOpts {
+  status?: string | null;
+  outreach_status?: string | null;
+  agent_status?: string | null;
+  search?: string | null;
+  limit?: number | null;
+  offset?: number | null;
+}
+
+export interface DealRow {
+  id: string;
+  profile_id: string;
+  contact_id: string;
+  title: string;
+  value_cents: number;
+  currency: string;
+  stage: string;
+  probability: number;
+  expected_close_at: number | null;
+  closed_at: number | null;
+  lost_reason: string | null;
+  notes: string | null;
+  product_id: string | null;
+  line_items: string;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface CreateDealData {
+  contact_id: string;
+  title: string;
+  value_cents?: number | null;
+  currency?: string | null;
+  stage?: string | null;
+  probability?: number | null;
+  expected_close_at?: number | null;
+  product_id?: string | null;
+  notes?: string | null;
+}
+
+export interface ActivityRow {
+  id: string;
+  profile_id: string;
+  contact_id: string;
+  deal_id: string | null;
+  activity_type: string;
+  direction: string;
+  sender: string;
+  subject: string | null;
+  body: string | null;
+  outcome: string | null;
+  metadata: string;
+  approval_status: string | null;
+  read_at: number | null;
+  occurred_at: number;
+  created_at: number;
+  idempotency_key: string | null;
+}
+
+export interface LogActivityData {
+  contact_id: string;
+  deal_id?: string | null;
+  activity_type: string;
+  direction?: string | null;
+  sender?: string | null;
+  subject?: string | null;
+  body?: string | null;
+  outcome?: string | null;
+  metadata?: string | null;
+  approval_status?: string | null;
+  occurred_at?: number | null;
+  idempotency_key?: string | null;
+}
+
+export interface TaskRow {
+  id: string;
+  profile_id: string;
+  contact_id: string | null;
+  deal_id: string | null;
+  title: string;
+  description: string | null;
+  due_at: number | null;
+  priority: string;
+  status: string;
+  completed_at: number | null;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface CreateTaskData {
+  contact_id?: string | null;
+  deal_id?: string | null;
+  title: string;
+  description?: string | null;
+  due_at?: number | null;
+  priority?: string | null;
+  idempotency_key?: string | null;
+}
+
+export interface NoteRow {
+  id: string;
+  profile_id: string;
+  contact_id: string;
+  deal_id: string | null;
+  body: string;
+  pinned: boolean;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface GroupRow {
+  id: string;
+  profile_id: string;
+  name: string;
+  icon: string | null;
+  color: string | null;
+  contact_count: number;
+  created_at: number;
+}
+
+export interface TemplateRow {
+  id: string;
+  profile_id: string;
+  name: string;
+  template_type: string;
+  subject: string | null;
+  body: string;
+  platform: string | null;
+  tags: string;
+  use_count: number;
+  reply_rate_pct: number;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface CreateTemplateData {
+  name: string;
+  template_type: string;
+  subject?: string | null;
+  body: string;
+  platform?: string | null;
+  tags?: string | null;
+}
+
