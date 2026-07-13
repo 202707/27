@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-unused-vars, no-empty */
 // src/routes/settings/profile/index.tsx
-import { component$, useSignal, useVisibleTask$, useStylesScoped$, useStore, useComputed$, $ } from "@builder.io/qwik";
+import { component$, useSignal, useTask$, useStylesScoped$, useStore, useComputed$, $, useContext } from "@builder.io/qwik";
 import type { DocumentHead } from "@builder.io/qwik-city";
 import {
   LuFacebook, LuGithub, LuInstagram, LuLink, LuLinkedin,
@@ -22,6 +22,7 @@ import {
 } from "~/lib/profile-theme";
 
 import styles from "./profile.css?inline";
+import { SettingsContext } from "../layout";
 
 const SOCIAL_LINK_DEFINITIONS = [
   { key: "website", label: "Website", icon: LuLink, placeholder: "https://yourwebsite.com", type: "url" },
@@ -42,7 +43,6 @@ export default component$(() => {
   useStylesScoped$(styles);
 
   const profileState = useSignal<ProfileRow | null>(null);
-  const loading = useSignal(true);
   
   const activeTab = useSignal<"profile" | "social" | "theme">("profile");
 
@@ -59,27 +59,20 @@ export default component$(() => {
   const themeForm = useStore<ProfileThemeSettings>({ ...PROFILE_THEME_DEFAULT });
 
   const isRunning = useSignal({ basics: false, social: false, theme: false });
-  const loadError = useSignal<string | null>(null);
   const basicsMessage = useSignal<{ type: "success" | "error"; text: string } | null>(null);
   const socialMessage = useSignal<{ type: "success" | "error"; text: string } | null>(null);
   const themeMessage = useSignal<{ type: "success" | "error"; text: string } | null>(null);
 
   const ctx = useAppContext();
 
-  // Track activeProfileId — only fetch once the layout boot sets it.
-  // This fixes the race condition where getProfile() runs before
-  // switchProject() is called in the layout boot sequence.
-  // eslint-disable-next-line qwik/no-use-visible-task
-  useVisibleTask$(async ({ track }) => {
-    const profileId = track(() => ctx.activeProfileId.value);
-    if (!profileId) return; // not ready yet — wait for layout to set it
+  const settingsCtx = useContext(SettingsContext);
+  const loading = settingsCtx.loading;
+  const loadError = useSignal<string | null>(null);
 
-    // Reset error/data state on profile switch
-    loadError.value = null;
-    loading.value = true;
-
-    const doFetch = async () => {
-      const p = await getProfile();
+  useTask$(({ track }) => {
+    track(() => settingsCtx.profile);
+    const p = settingsCtx.profile;
+    if (p) {
       profileState.value = p;
       slug.value = p.slug || "";
       title.value = p.title || "";
@@ -105,33 +98,8 @@ export default component$(() => {
           Object.assign(themeForm, normalizeProfileTheme(th));
         } catch(e) {}
       }
-    };
-
-    try {
-      await doFetch();
-    } catch(e: any) {
-      const msg = String(e);
-      // If Rust state is missing (active_profile_id or user_db), force-sync and retry once
-      const needsSync = msg.includes("No active project") || msg.includes("Not connected to project database");
-      if (needsSync && profileId) {
-        console.warn("[profile] Rust state missing — force-switching:", profileId, "| error:", msg);
-        try {
-          const { switchProject } = await import("~/lib/ipc");
-          await switchProject(profileId);
-          // Give UserDB reconnect time to complete (Turso round-trip)
-          await new Promise(r => setTimeout(r, 1500));
-          await doFetch(); // retry after sync
-          return;
-        } catch (retryErr) {
-          loadError.value = String(retryErr);
-          console.error("[profile] retry failed:", retryErr);
-        }
-      } else {
-        console.error("[profile] getProfile error:", msg);
-        loadError.value = msg;
-      }
-    } finally {
-      loading.value = false;
+    } else if (settingsCtx.error) {
+      loadError.value = settingsCtx.error;
     }
   });
 
@@ -175,7 +143,7 @@ export default component$(() => {
 
   return (
     <>
-      {loading.value ? (
+      {loading ? (
           <div style="display:flex;align-items:center;justify-content:center;height:12rem;color:var(--text-secondary);">Loading...</div>
         ) : loadError.value ? (
           <div style="padding:2rem;color:#f87171;font-size:0.875rem;word-break:break-word;">Error: {loadError.value}</div>
@@ -201,6 +169,7 @@ export default component$(() => {
                           avatar_url: avatarUrl.value || null,
                           about: about.value || null,
                         });
+                        await settingsCtx.refresh();
                         basicsMessage.value = { type: "success", text: "Profile details saved" };
                         setTimeout(() => { basicsMessage.value = null; }, 3500);
                       } catch (e: any) {
@@ -259,6 +228,7 @@ export default component$(() => {
                           .filter(([, v]) => v.trim())
                           .map(([platform, url]) => ({ platform: platform.charAt(0).toUpperCase() + platform.slice(1), url: url.trim() }));
                         await updateProfile({ social_links: JSON.stringify(arr) });
+                        await settingsCtx.refresh();
                         socialMessage.value = { type: "success", text: "Social links saved" };
                         setTimeout(() => { socialMessage.value = null; }, 3500);
                       } catch (e: any) {

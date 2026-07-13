@@ -1,4 +1,4 @@
-import { component$, Slot, useContext, useTask$, useContextProvider, useStore, useSignal } from "@builder.io/qwik";
+import { component$, Slot, useContext, useTask$, useContextProvider, useSignal } from "@builder.io/qwik";
 import { useLocation } from "@builder.io/qwik-city";
 import { CommunityCtx } from "~/lib/community-context";
 import { CommunityStateContext } from "../layout";

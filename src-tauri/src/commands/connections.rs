@@ -203,17 +203,6 @@ pub async fn delete_connection(
     Ok(())
 }
 
-#[derive(Deserialize)]
-struct ZernioProfile {
-    _id: String,
-    name: String,
-}
-
-#[derive(Deserialize)]
-struct ZernioProfilesResponse {
-    profiles: Option<Vec<ZernioProfile>>,
-    data: Option<Vec<ZernioProfile>>,
-}
 
 #[tauri::command]
 pub async fn fetch_external_profiles(

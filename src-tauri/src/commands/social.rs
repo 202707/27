@@ -42,8 +42,6 @@ pub struct SocialAccountRow {
     pub username: Option<String>,
     pub display_name: Option<String>,
     pub avatar_url: Option<String>,
-    pub access_token: Option<String>,
-    pub refresh_token: Option<String>,
     pub token_expires_at: Option<i64>,
     pub is_connected: bool,
     pub follower_count: Option<i64>,
@@ -116,15 +114,13 @@ fn account_from_row(row: &libsql::Row) -> Result<SocialAccountRow, String> {
         username:         row.get(4).map_err(|e| e.to_string())?,
         display_name:     row.get(5).map_err(|e| e.to_string())?,
         avatar_url:       row.get(6).map_err(|e| e.to_string())?,
-        access_token:     row.get(7).map_err(|e| e.to_string())?,
-        refresh_token:    row.get(8).map_err(|e| e.to_string())?,
-        token_expires_at: row.get(9).map_err(|e| e.to_string())?,
-        is_connected:     row.get::<i64>(10).unwrap_or(0) != 0,
-        follower_count:   row.get(11).map_err(|e| e.to_string())?,
-        following_count:  row.get(12).map_err(|e| e.to_string())?,
-        post_count:       row.get(13).map_err(|e| e.to_string())?,
-        created_at:       row.get(14).map_err(|e| e.to_string())?,
-        updated_at:       row.get(15).map_err(|e| e.to_string())?,
+        token_expires_at: row.get(7).map_err(|e| e.to_string())?,
+        is_connected:     row.get::<i64>(8).unwrap_or(0) != 0,
+        follower_count:   row.get(9).map_err(|e| e.to_string())?,
+        following_count:  row.get(10).map_err(|e| e.to_string())?,
+        post_count:       row.get(11).map_err(|e| e.to_string())?,
+        created_at:       row.get(12).map_err(|e| e.to_string())?,
+        updated_at:       row.get(13).map_err(|e| e.to_string())?,
     })
 }
 
@@ -181,9 +177,9 @@ pub async fn list_social_accounts(
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn.query(
-        "SELECT id, profile_id, platform, platform_user_id, username, display_name,
-                avatar_url, access_token, refresh_token, token_expires_at,
-                is_connected, follower_count, following_count, post_count,
+        "SELECT id, profile_id, platform, platform_user_id, platform_username, platform_display_name,
+                platform_avatar_url, token_expires_at,
+                is_connected, follower_count, following_count, platform_post_count as post_count,
                 created_at, updated_at
          FROM social_accounts WHERE profile_id = ?1 ORDER BY platform ASC",
         libsql::params![profile_id],
@@ -205,8 +201,8 @@ pub async fn upsert_social_account(
     username: Option<String>,
     display_name: Option<String>,
     avatar_url: Option<String>,
-    access_token: Option<String>,
-    refresh_token: Option<String>,
+    _access_token: Option<String>,
+    _refresh_token: Option<String>,
     token_expires_at: Option<i64>,
     state: State<'_, Arc<AppState>>,
 ) -> Result<SocialAccountRow, String> {
@@ -216,36 +212,46 @@ pub async fn upsert_social_account(
     let conn = db.conn().map_err(|e| e.to_string())?;
     let id = Uuid::new_v4().to_string();
 
-    conn.execute(
-        "INSERT INTO social_accounts
-           (id, profile_id, platform, platform_user_id, username, display_name,
-            avatar_url, access_token, refresh_token, token_expires_at,
-            is_connected, created_at, updated_at)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,1, unixepoch(), unixepoch())
-         ON CONFLICT(profile_id, platform) DO UPDATE SET
-           platform_user_id = COALESCE(?4,  platform_user_id),
-           username         = COALESCE(?5,  username),
-           display_name     = COALESCE(?6,  display_name),
-           avatar_url       = COALESCE(?7,  avatar_url),
-           access_token     = COALESCE(?8,  access_token),
-           refresh_token    = COALESCE(?9,  refresh_token),
-           token_expires_at = COALESCE(?10, token_expires_at),
-           is_connected     = 1,
-           updated_at       = unixepoch()",
-        libsql::params![
-            id, profile_id.clone(), platform.clone(), platform_user_id,
-            username, display_name, avatar_url, access_token,
-            refresh_token, token_expires_at
-        ],
+    let mut check_rows = conn.query(
+        "SELECT id FROM social_accounts WHERE profile_id = ?1 AND platform = ?2 AND platform_user_id = ?3 LIMIT 1",
+        libsql::params![profile_id.clone(), platform.clone(), platform_user_id.clone()],
     ).await.map_err(|e| e.to_string())?;
 
+    if let Some(row) = check_rows.next().await.map_err(|e| e.to_string())? {
+        let existing_id: String = row.get(0).map_err(|e| e.to_string())?;
+        conn.execute(
+            "UPDATE social_accounts SET
+               platform_username = COALESCE(?1, platform_username),
+               platform_display_name = COALESCE(?2, platform_display_name),
+               platform_avatar_url = COALESCE(?3, platform_avatar_url),
+               token_expires_at = COALESCE(?5, token_expires_at),
+               is_connected = 1,
+               updated_at = unixepoch()
+             WHERE id = ?4",
+            libsql::params![username.clone(), display_name.clone(), avatar_url.clone(), existing_id, token_expires_at],
+        ).await.map_err(|e| e.to_string())?;
+    } else {
+        conn.execute(
+            "INSERT INTO social_accounts
+               (id, profile_id, platform, platform_user_id, platform_username, platform_display_name,
+                platform_avatar_url, token_expires_at,
+                connection_id, connection_mode, is_connected, created_at, updated_at)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,'zernio_platform',1, unixepoch(), unixepoch())",
+            libsql::params![
+                id, profile_id.clone(), platform.clone(), platform_user_id.clone(),
+                username.clone(), display_name.clone(), avatar_url.clone(),
+                token_expires_at, "system"
+            ],
+        ).await.map_err(|e| e.to_string())?;
+    }
+
     let mut rows = conn.query(
-        "SELECT id, profile_id, platform, platform_user_id, username, display_name,
-                avatar_url, access_token, refresh_token, token_expires_at,
-                is_connected, follower_count, following_count, post_count,
+        "SELECT id, profile_id, platform, platform_user_id, platform_username, platform_display_name,
+                platform_avatar_url, token_expires_at,
+                is_connected, follower_count, following_count, platform_post_count as post_count,
                 created_at, updated_at
-         FROM social_accounts WHERE profile_id = ?1 AND platform = ?2 LIMIT 1",
-        libsql::params![profile_id, platform],
+         FROM social_accounts WHERE profile_id = ?1 AND platform = ?2 AND platform_user_id = ?3 LIMIT 1",
+        libsql::params![profile_id, platform, platform_user_id],
     ).await.map_err(|e| e.to_string())?;
 
     if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
@@ -267,7 +273,7 @@ pub async fn disconnect_social_account(
     let conn = db.conn().map_err(|e| e.to_string())?;
     conn.execute(
         "UPDATE social_accounts SET
-           is_connected = 0, access_token = NULL, refresh_token = NULL,
+           is_connected = 0,
            updated_at = unixepoch()
          WHERE id = ?1 AND profile_id = ?2",
         libsql::params![account_id, profile_id],

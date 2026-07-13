@@ -1,14 +1,27 @@
-import { component$, useSignal, $, useStylesScoped$, useVisibleTask$ } from "@builder.io/qwik";
-import { type DocumentHead, Link } from "@builder.io/qwik-city";
+import { component$, useSignal, $, useStylesScoped$, useContext } from "@builder.io/qwik";
+import { type DocumentHead, useNavigate } from "@builder.io/qwik-city";
 import { invoke } from "@tauri-apps/api/core";
+import { SocialContext } from "../layout";
+import zernioLogo from "~/assets/zernio.svg?raw";
+import { svg as twitterSvg } from "thesvg/twitter";
+import { svg as instagramSvg } from "thesvg/instagram";
+import { svg as facebookSvg } from "thesvg/facebook";
+import { svg as linkedinSvg } from "thesvg/linkedin";
+import { svg as tiktokSvg } from "thesvg/tiktok";
+import { svg as youtubeSvg } from "thesvg/youtube";
+import { svg as pinterestSvg } from "thesvg/pinterest";
+import { svg as threadsSvg } from "thesvg/threads";
+import { svg as redditSvg } from "thesvg/reddit";
+import { svg as blueskySvg } from "thesvg/bluesky";
+import { svg as snapchatSvg } from "thesvg/snapchat";
 
 const STYLES = `
   .accounts-layout { display:grid; grid-template-columns:1fr 340px; gap:1.5rem; }
   @media(max-width:1024px){ .accounts-layout { grid-template-columns:1fr; } }
-
   .account-list { display:flex; flex-direction:column; gap:0.75rem; }
-  .account-card { background:var(--surface-2); border:1px solid var(--border); border-radius:0.75rem; padding:1.25rem; display:flex; align-items:center; gap:1rem; }
-  .account-avatar { width:3rem; height:3rem; border-radius:50%; border:1px solid var(--border); display:flex; align-items:center; justify-content:center; font-size:1.25rem; font-weight:700; background:var(--surface); color:var(--text-primary); flex-shrink:0; }
+  .account-card { background:var(--surface-2); border:1px solid var(--border); border-radius:0.75rem; padding:0.7rem; display:flex; align-items:center; gap:1rem; }
+  .account-avatar { width:2.5rem; height:2.5rem; border-radius:0.5rem; border:1px solid var(--border); padding:0.4rem; display:flex; align-items:center; justify-content:center; font-size:1.25rem; font-weight:700; background:var(--surface-1); color:var(--text-primary); flex-shrink:0; }
+  .account-avatar :global(svg) { width:1.5rem !important; height:1.5rem !important; display:block; }
   .account-info { flex:1; min-width:0; }
   .account-name { font-size:0.95rem; font-weight:700; color:var(--text-primary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .account-sub { font-size:0.75rem; color:var(--text-secondary); text-transform:capitalize; margin-top:0.15rem; }
@@ -22,155 +35,178 @@ const STYLES = `
   .btn-sm { padding:0.35rem 0.75rem; border-radius:0.5rem; font-size:0.775rem; font-weight:500; cursor:pointer; border:1px solid var(--border); background:var(--surface); color:var(--text-primary); transition:opacity 0.15s; }
   .btn-sm:hover { opacity:0.8; }
   .btn-danger { background:#fee2e2; color:#991b1b; border-color:#fecaca; }
-
   .connect-panel { background:var(--surface-2); border:1px solid var(--border); border-radius:0.75rem; padding:1.25rem; height:fit-content; position:sticky; top:calc(3rem + 2rem + 1rem); }
   .connect-panel-title { font-size:0.95rem; font-weight:700; color:var(--text-primary); margin-bottom:1rem; }
-  .platform-grid { display:grid; grid-template-columns:1fr 1fr; gap:0.5rem; margin-bottom:1rem; }
+  .platform-grid { display:grid; grid-template-columns:repeat(3, 1fr); gap:0.5rem; margin-bottom:1rem; }
   .platform-btn { padding:0.625rem 0.5rem; border:1px solid var(--border); border-radius:0.5rem; background:var(--surface); color:var(--text-primary); font-size:0.8rem; font-weight:500; cursor:pointer; text-align:center; display:flex; flex-direction:column; align-items:center; gap:0.25rem; transition:border-color 0.15s,background 0.15s; }
-  .platform-btn:hover { border-color:var(--accent); background:color-mix(in srgb,var(--accent) 5%,var(--surface)); }
-  .platform-btn.selected { border-color:var(--accent); background:color-mix(in srgb,var(--accent) 10%,var(--surface-2)); box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 20%,transparent); }
-  .platform-icon { font-size:1.4rem; }
-
+  .platform-btn:hover { border-color:var(--border-hover); background:var(--surface-3); }
+  .platform-btn.selected { border-color:var(--accent); background:color-mix(in srgb,var(--accent) 8%,var(--surface)); color:var(--accent); font-weight:700; }
+  .platform-icon { font-size:1.15rem; display:flex; align-items:center; justify-content:center; }
+  .platform-icon :global(svg) { width:1.5rem !important; height:1.5rem !important; }
   .btn-oauth { width:100%; padding:0.7rem; border-radius:0.5rem; background:var(--button-primary-bg); color:var(--button-primary-text); font-size:0.9rem; font-weight:700; border:none; cursor:pointer; margin-bottom:1rem; display:flex; align-items:center; justify-content:center; gap:0.5rem; transition:opacity 0.15s,transform 0.1s; }
   .btn-oauth:hover { opacity:0.88; transform:translateY(-1px); }
   .btn-oauth:disabled { opacity:0.4; cursor:not-allowed; transform:none; }
-
   .divider { height:1px; background:var(--border); margin:1rem 0; }
-  .byok-title { font-size:0.8rem; font-weight:700; color:var(--text-primary); margin-bottom:0.5rem; }
-  .form-label { font-size:0.72rem; font-weight:600; text-transform:uppercase; letter-spacing:0.04em; color:var(--text-secondary); display:block; margin-bottom:0.3rem; margin-top:0.6rem; }
-  .form-input { width:100%; padding:0.5rem 0.75rem; background:var(--surface); border:1px solid var(--border); border-radius:0.5rem; color:var(--text-primary); font-size:0.875rem; box-sizing:border-box; }
-  .form-input:focus { outline:none; border-color:var(--accent); }
   .btn-full { width:100%; padding:0.625rem; border-radius:0.5rem; background:var(--button-primary-bg); color:var(--button-primary-text); font-size:0.875rem; font-weight:600; border:none; cursor:pointer; margin-top:0.75rem; transition:opacity 0.15s; }
   .btn-full:hover { opacity:0.88; }
   .btn-full:disabled { opacity:0.5; cursor:not-allowed; }
-
-  .conn-list { display:flex; flex-direction:column; gap:0.5rem; margin-top:1rem; }
-  .conn-item { display:flex; align-items:center; gap:0.5rem; padding:0.5rem 0.625rem; border:1px solid var(--border); border-radius:0.5rem; font-size:0.8rem; }
-  .conn-name { flex:1; color:var(--text-primary); font-weight:500; }
-  .conn-svc { color:var(--text-secondary); font-size:0.72rem; text-transform:capitalize; }
-  .empty-state { text-align:center; padding:3rem; color:var(--text-secondary); }
-
-  .success-banner { background:#dcfce7; color:#166534; border:1px solid #bbf7d0; border-radius:0.5rem; padding:0.625rem 1rem; font-size:0.825rem; font-weight:600; margin-bottom:1.25rem; display:flex; align-items:center; gap:0.5rem; }
-  .error-banner  { background:#fee2e2; color:#991b1b; border:1px solid #fecaca; border-radius:0.5rem; padding:0.625rem 1rem; font-size:0.825rem; font-weight:600; margin-bottom:1.25rem; display:flex; align-items:center; gap:0.5rem; }
-  .key-hint { background:color-mix(in srgb,var(--accent) 8%,var(--surface)); border:1px solid color-mix(in srgb,var(--accent) 30%,var(--border)); border-radius:0.5rem; padding:0.75rem; font-size:0.78rem; color:var(--text-secondary); line-height:1.5; margin-bottom:1rem; }
-  .key-hint a { color:var(--accent); font-weight:600; text-decoration:none; }
-  .key-hint a:hover { text-decoration:underline; }
+  .skeleton { background:var(--surface-3); border-radius:0.25rem; animation:pulse 1.5s infinite; }
+  @keyframes pulse { 0% { opacity:0.6; } 50% { opacity:1; } 100% { opacity:0.6; } }
+  @keyframes spin { 100% { transform:rotate(360deg); } }
 `;
 
+const wrapIcon = (svg: string) => svg.replace('<svg ', '<svg style="width:100%;height:100%;display:block;" ');
 const PLATFORM_ICONS: Record<string, string> = {
-  twitter:"𝕏", instagram:"📸", facebook:"📘", linkedin:"💼",
-  tiktok:"🎵", youtube:"▶️", pinterest:"📌", threads:"🧵",
-  reddit:"🤖", bluesky:"🦋", snapchat:"👻",
+  twitter: wrapIcon(twitterSvg), instagram: wrapIcon(instagramSvg), facebook: wrapIcon(facebookSvg),
+  linkedin: wrapIcon(linkedinSvg), tiktok: wrapIcon(tiktokSvg), youtube: wrapIcon(youtubeSvg),
+  pinterest: wrapIcon(pinterestSvg), threads: wrapIcon(threadsSvg), reddit: wrapIcon(redditSvg),
+  bluesky: wrapIcon(blueskySvg), snapchat: wrapIcon(snapchatSvg),
 };
 const PLATFORMS = Object.keys(PLATFORM_ICONS);
+const ZERNIO_LOGO_WRAPPED = wrapIcon(zernioLogo);
 
 export default component$(() => {
   useStylesScoped$(STYLES);
-
-  const accounts = useSignal<any[]>([]);
-  const connections = useSignal<any[]>([]);
-  const loading = useSignal(true);
-
-  const selPlatform   = useSignal("");
-  const byokName      = useSignal("My Zernio Key");
-  const byokKey       = useSignal("");
-  const savingByok    = useSignal(false);
+  const store = useContext(SocialContext);
+  const syncingConn = useSignal<string | null>(null);
+  const syncError = useSignal("");
   const disconnecting = useSignal<string | null>(null);
+  const selPlatform = useSignal("");
+  const nav = useNavigate();
 
-  const fetchData = $(async () => {
-    loading.value = true;
-    try {
-      const [accs, conns] = await Promise.all([
-        invoke("list_social_accounts"),
-        invoke("list_connections", { service: "zernio" })
-      ]);
-      accounts.value = accs as any[];
-      connections.value = conns as any[];
-    } catch (err) {
-      console.error("[dashboard/social/accounts] fetch error:", err);
-    } finally {
-      loading.value = false;
-    }
-  });
-
-  useVisibleTask$(async () => {
-    await fetchData();
-  });
-
-  const connectPlatform = $(async () => {
+  const connectPlatform = $(async (connectionId?: string) => {
     if (!selPlatform.value) return;
     try {
-      const { open } = await import("@tauri-apps/plugin-shell");
-      await open(`https://zernio.com/api/social/connect/initiate?platform=${selPlatform.value}`);
-    } catch (err) {
-      console.error("Failed to open OAuth:", err);
-    }
-  });
-
-  const saveByok = $(async () => {
-    if (!byokKey.value.trim()) return;
-    savingByok.value = true;
-    try {
-      await invoke("create_connection", {
-        data: {
-          name: byokName.value || "Zernio API Key",
-          service: "zernio",
-          client_id: byokKey.value
-        }
+      const conn = store.connections.find((c: any) => c.id === connectionId);
+      if (!conn) return;
+      const apiKey = conn.client_id || conn.clientId;
+      if (!apiKey) { alert("Missing API key."); return; }
+      
+      let externalProfileId = conn.external_profile_id || conn.externalProfileId;
+      const ZERNIO_BASE = "https://zernio.com/api/v1";
+      
+      if (!externalProfileId) {
+        try {
+          const createResp = await fetch(`${ZERNIO_BASE}/profiles`, {
+            method: "POST",
+            headers: { "Authorization": `Bearer ${apiKey}`, "Content-Type": "application/json" },
+            body: JSON.stringify({ name: "Desktop App User", description: "Created via Desktop App" }),
+          });
+          if (createResp.ok) {
+            const body = await createResp.json();
+            externalProfileId = body.profile?._id || body._id;
+          }
+        } catch (err) { console.warn(err); }
+      }
+      
+      if (!externalProfileId) { alert("Could not create Zernio Profile."); return; }
+      
+      const connectParams = new URLSearchParams();
+      connectParams.set("profileId", externalProfileId);
+      connectParams.set("state", btoa(JSON.stringify({ platform: selPlatform.value, ts: Date.now(), mode: "desktop" })));
+      
+      // Attempting to use a deep link for the desktop app so it doesn't redirect to the webapp's /signin
+      connectParams.set("redirectUri", "businesskit://oauth-callback");
+      
+      const res = await fetch(`${ZERNIO_BASE}/connect/${selPlatform.value}?${connectParams.toString()}`, {
+        headers: { "Authorization": `Bearer ${apiKey}` }
       });
-      byokKey.value = "";
-      await fetchData();
-    } catch (err) {
-      console.error("Failed to save BYOK:", err);
-    } finally {
-      savingByok.value = false;
-    }
+      
+      if (res.ok) {
+        const data = await res.json();
+        if (data.authUrl) {
+          const { open } = await import("@tauri-apps/plugin-shell");
+          await open(data.authUrl);
+        }
+      }
+    } catch (err) { console.error(err); }
   });
 
   const disconnect = $(async (id: string) => {
     disconnecting.value = id;
     try {
       await invoke("disconnect_social_account", { id });
-      await fetchData();
-    } catch (err) {
-      console.error("Failed to disconnect:", err);
-    } finally {
-      disconnecting.value = null;
-    }
+      await store.refresh();
+    } finally { disconnecting.value = null; }
+  });
+
+  const syncConnection = $(async (connId: string) => {
+    syncingConn.value = connId;
+    syncError.value = "";
+    try {
+      const conn = store.connections.find(c => c.id === connId);
+      if (!conn) { syncError.value = "Connection not found locally."; return; }
+      if (!conn.service?.toLowerCase().includes("zernio")) return;
+      
+      const apiKey = conn.client_id || conn.clientId;
+      if (!apiKey) { syncError.value = "Missing API key in connection row."; return; }
+      
+      const profileId = conn.external_profile_id || conn.externalProfileId;
+      const url = profileId 
+        ? `https://zernio.com/api/v1/accounts?profileId=${profileId}`
+        : "https://zernio.com/api/v1/accounts";
+        
+      const res = await fetch(url, {
+        headers: { "Authorization": `Bearer ${apiKey}`, "Accept": "application/json" }
+      });
+      
+      if (res.ok) {
+        const body = await res.json();
+        const accounts = body.accounts || body.data || [];
+        if (accounts.length === 0) {
+          syncError.value = "Zernio returned 0 accounts! (No connected accounts on profile)";
+        } else {
+          let errs = [];
+          for (const acc of accounts) {
+            try {
+              await invoke("upsert_social_account", {
+                platform: (acc.platform || "unknown").toLowerCase(),
+                platformUserId: acc._id || acc.id || "",
+                username: acc.username || acc.handle || null,
+                displayName: acc.displayName || acc.display_name || null,
+                avatarUrl: acc.avatarUrl || acc.avatar_url || acc.avatar || null,
+              });
+            } catch (err: any) {
+              errs.push(String(err));
+            }
+          }
+          if (errs.length > 0) syncError.value = "DB Save Errors: " + errs.join(", ");
+        }
+      } else {
+        const text = await res.text();
+        syncError.value = `Zernio API Error ${res.status}: ${text}`;
+      }
+      await store.refresh();
+    } catch (err: any) {
+      syncError.value = `Network or unexpected error: ${err.message || err}`;
+    } finally { syncingConn.value = null; }
   });
 
   return (
     <>
-      {loading.value ? (
-        <div class="empty-state">Loading accounts...</div>
+      {store.loading ? (
+        <div class="account-list">
+          {[1, 2, 3].map((i) => <div key={i} class="account-card"><div class="skeleton" style="width:3rem;height:3rem;border-radius:50%" /><div class="skeleton" style="height:1rem;width:40%" /></div>)}
+        </div>
       ) : (
         <div class="accounts-layout">
-          {/* Accounts list */}
           <div>
-            <div style="font-size:0.875rem;font-weight:700;color:var(--text-primary);margin-bottom:0.75rem;">
-              Connected Accounts ({accounts.value.length})
-            </div>
-            {accounts.value.length === 0 ? (
-              <div class="empty-state">No accounts connected yet. Use the panel to connect one.</div>
+            {store.accounts.length === 0 ? (
+              <div class="empty-state">No accounts connected yet.</div>
             ) : (
               <div class="account-list">
-                {accounts.value.map((a: any) => (
+                {store.accounts.map((a: any) => (
                   <div class="account-card" key={a.id}>
-                    <div class="account-avatar">{PLATFORM_ICONS[a.platform] || "🌐"}</div>
+                    <div class="account-avatar"><div style="width:1.5rem;height:1.5rem;" dangerouslySetInnerHTML={PLATFORM_ICONS[a.platform] || PLATFORM_ICONS.twitter} /></div>
                     <div class="account-info">
                       <div class="account-name">{a.displayName || a.username || a.platform}</div>
-                      <div class="account-sub">{a.platform} · {a.connectionMode || "zernio"}</div>
-                      <div class="account-badges">
-                        <span class={`badge ${a.isConnected ? "connected" : "disconnected"}`}>
-                          {a.isConnected ? "Connected" : "Disconnected"}
-                        </span>
-                        {a.connectionMode === "byok" && <span class="badge byok">BYOK</span>}
-                        {a.connectionMode === "platform" && <span class="badge platform-key">Platform</span>}
-                        {a.connectionMode === "zernio" && <span class="badge byok">Zernio</span>}
-                      </div>
+                      <div class="account-sub">{a.platform}</div>
                     </div>
-                    <div class="account-actions">
-                      <button class="btn-sm btn-danger" disabled={disconnecting.value === a.id} onClick$={() => disconnect(a.id)}>
+                    <span style={`padding:0.15rem 0.45rem;border-radius:1rem;font-size:0.68rem;font-weight:700;flex-shrink:0;margin-left:0.5rem;${a.isConnected ? "background:var(--success-soft);color:var(--success);" : "background:var(--surface-1);color:var(--text-secondary);"}`}>
+                      {a.isConnected ? "Connected" : "Disconnected"}
+                    </span>
+                    <div class="account-actions" style="margin-left:0.5rem;">
+                      <button type="button" preventdefault:click class="btn-sm btn-danger" disabled={disconnecting.value === a.id} onClick$={() => disconnect(a.id)}>
                         {disconnecting.value === a.id ? "…" : "Disconnect"}
                       </button>
                     </div>
@@ -179,71 +215,108 @@ export default component$(() => {
               </div>
             )}
 
-            {connections.value.length > 0 && (
+            {store.connections.length > 0 && (
               <>
                 <div style="font-size:0.875rem;font-weight:700;color:var(--text-primary);margin:1.5rem 0 0.75rem;">
-                  Zernio API Keys ({connections.value.length})
+                  API Keys ({store.connections.length})
                 </div>
-                <div class="conn-list">
-                  {connections.value.map((c: any) => (
-                    <div class="conn-item" key={c.id}>
-                      <div class="conn-name">{c.name || c.label}</div>
-                      <div class="conn-svc">{c.service}</div>
-                      <span style="font-size:0.7rem;background:#dcfce7;color:#166534;padding:0.15rem 0.4rem;border-radius:1rem;font-weight:600;">Active</span>
+                {syncError.value && (
+                  <div style="background:var(--error-soft);border:1px solid var(--error);color:var(--error);padding:0.75rem 1rem;border-radius:var(--radius-md);font-size:0.8rem;margin-bottom:1rem;font-weight:600;white-space:pre-wrap;">
+                    {syncError.value}
+                  </div>
+                )}
+                <div style="display:flex;flex-direction:column;gap:0.625rem;margin-bottom:1.5rem;">
+                  {store.connections.map((c: any) => (
+                    <div key={c.id} style="background:var(--surface-3);border-radius:var(--radius-md);border:1px solid var(--border);padding:0.7rem;display:flex;align-items:center;gap:1rem;">
+                      <div style="width:2.5rem;height:2.5rem;border-radius:0.5rem;border:1px solid var(--border);background:var(--surface-1);display:flex;align-items:center;justify-content:center;flex-shrink:0;padding:0.4rem;">
+                        <div style="width:1.5rem;height:1.5rem;" dangerouslySetInnerHTML={c.service?.toLowerCase().includes("zernio") ? ZERNIO_LOGO_WRAPPED : (PLATFORM_ICONS[c.service?.toLowerCase()] || ZERNIO_LOGO_WRAPPED)} />
+                      </div>
+                      
+                      <div style="flex:1;min-width:0;">
+                        <div style="font-size:0.9rem;font-weight:600;color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{c.name || c.label || "API Key"}</div>
+                        <div style="font-size:0.75rem;color:var(--text-secondary);text-transform:capitalize;margin-top:0.1rem;">{c.service}</div>
+                        {c.label && <div style="font-size:0.7rem;color:var(--text-secondary);margin-top:0.15rem;">{c.label}</div>}
+                      </div>
+
+                      <span style={`padding:0.15rem 0.45rem;border-radius:1rem;font-size:0.68rem;font-weight:700;flex-shrink:0;margin-left:0.5rem;${c.is_active !== false ? "background:var(--success-soft);color:var(--success);" : "background:var(--surface-1);color:var(--text-secondary);"}`}>
+                        {c.is_active !== false ? "Active" : "Inactive"}
+                      </span>
+                      
+                      <div style="display:flex;gap:0.4rem;flex-shrink:0;margin-left:0.5rem;">
+                        {c.service?.toLowerCase().includes("zernio") && (
+                          <button
+                            type="button" preventdefault:click
+                            onClick$={() => syncConnection(c.id)}
+                            disabled={syncingConn.value === c.id}
+                            title="Sync connected accounts from Zernio"
+                            style="background:var(--surface);color:var(--text-primary);border:1px solid var(--border);padding:0.35rem 0.7rem;border-radius:var(--radius-sm);cursor:pointer;font-size:0.75rem;font-weight:600;transition:all 0.15s;display:flex;align-items:center;gap:0.35rem;"
+                          >
+                            {syncingConn.value === c.id ? (
+                              <svg style="animation:spin 1s linear infinite;" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+                            ) : (
+                              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+                            )}
+                            Sync
+                          </button>
+                        )}
+                        <button
+                          type="button" preventdefault:click
+                          onClick$={() => nav("/dashboard/settings/connections")}
+                          title="Manage Connection"
+                          style="background:transparent;color:var(--text-secondary);border:1px solid var(--border);padding:0.35rem 0.7rem;border-radius:var(--radius-sm);cursor:pointer;font-size:0.75rem;font-weight:600;transition:all 0.15s;"
+                        >
+                          Manage
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>
               </>
             )}
           </div>
-
-          {/* Connect panel */}
           <div class="connect-panel">
             <div class="connect-panel-title">🔗 Connect Account</div>
-
-            <div class="key-hint">
-              💡 Works with <strong>your own Zernio key</strong> (BYOK, no limits) or our <strong>platform key</strong> (free tier, rate-limited). Add BYOK below for full control.
-            </div>
-
-            <div style="font-size:0.72rem;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--text-secondary);margin-bottom:0.5rem;">
-              1. Pick a Platform
-            </div>
             <div class="platform-grid">
               {PLATFORMS.map((p) => (
-                <button
-                  key={p}
-                  class={`platform-btn${selPlatform.value === p ? " selected" : ""}`}
-                  onClick$={() => selPlatform.value = selPlatform.value === p ? "" : p}
-                >
-                  <span class="platform-icon">{PLATFORM_ICONS[p]}</span>
+                <button type="button" preventdefault:click key={p} class={`platform-btn${selPlatform.value === p ? " selected" : ""}`} onClick$={() => selPlatform.value = selPlatform.value === p ? "" : p}>
+                  <span class="platform-icon" dangerouslySetInnerHTML={PLATFORM_ICONS[p]} />
                   <span style="text-transform:capitalize;">{p}</span>
                 </button>
               ))}
             </div>
-
             {selPlatform.value && (
-              <button class="btn-oauth" onClick$={connectPlatform}>
-                🔐 Connect {selPlatform.value.charAt(0).toUpperCase() + selPlatform.value.slice(1)} via Zernio
-              </button>
+              <div style="margin-top:1rem;margin-bottom:1rem;">
+                <div style="font-size:0.72rem;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--text-secondary);margin-bottom:0.5rem;">
+                  2. Select Connection
+                </div>
+                {(() => {
+                  const validConns = store.connections.filter((c: any) => {
+                    const svc = c.service?.toLowerCase() || "";
+                    return svc.includes("zernio") || svc === selPlatform.value.toLowerCase();
+                  });
+                  return validConns.length > 0 ? validConns.map((c: any) => {
+                    const isZernio = c.service?.toLowerCase().includes("zernio");
+                    const icon = isZernio ? ZERNIO_LOGO_WRAPPED : (PLATFORM_ICONS[c.service?.toLowerCase()] || ZERNIO_LOGO_WRAPPED);
+                    const providerName = isZernio ? "Zernio" : (c.service?.charAt(0).toUpperCase() + c.service?.slice(1));
+                    return (
+                      <button type="button" preventdefault:click key={c.id} class="btn-oauth" onClick$={() => connectPlatform(c.id)}>
+                        <span style="display:flex;align-items:center;justify-content:center;width:1.2rem;height:1.2rem;margin-right:0.3rem;" dangerouslySetInnerHTML={icon} /> 
+                        Connect {selPlatform.value.charAt(0).toUpperCase() + selPlatform.value.slice(1)} via {c.name || c.label || providerName}
+                      </button>
+                    );
+                  }) : (
+                    <div style="font-size:0.8rem;color:var(--text-secondary);margin-bottom:1rem;text-align:center;">
+                      No connections found. Add one below.
+                    </div>
+                  );
+                })()}
+              </div>
             )}
-
+            
             <div class="divider" />
-
-            <div class="byok-title">2. Add Zernio API Key (BYOK)</div>
-            <div style="font-size:0.78rem;color:var(--text-secondary);line-height:1.5;margin-bottom:0.75rem;">
-              Get from <a href="https://zernio.com" target="_blank" rel="noopener" style="color:var(--accent);font-weight:600;">zernio.com</a> → Settings → API Keys. Format: <code>sk_...</code>
-            </div>
-
-            <label class="form-label">Label</label>
-            <input class="form-input" type="text" placeholder="My Zernio Key" value={byokName.value}
-              onInput$={(e) => byokName.value = (e.target as HTMLInputElement).value} />
-
-            <label class="form-label">API Key</label>
-            <input class="form-input" type="password" placeholder="sk_..." value={byokKey.value}
-              onInput$={(e) => byokKey.value = (e.target as HTMLInputElement).value} />
-
-            <button class="btn-full" disabled={!byokKey.value.trim() || savingByok.value} onClick$={saveByok}>
-              {savingByok.value ? "Saving…" : "Save API Key"}
+            
+            <button class="btn-full" style="background:var(--surface);color:var(--text-primary);border:1px solid var(--border);margin-top:0;" onClick$={() => nav("/dashboard/settings/connections")}>
+              ➕ Add Connection
             </button>
           </div>
         </div>

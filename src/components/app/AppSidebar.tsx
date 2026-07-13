@@ -276,8 +276,10 @@ export default component$(() => {
           title={activeProfile?.title ?? "Switch profile"}
           style={`${BTN} overflow:hidden; border-radius:1rem;`}
         >
-          <div style={`width:2rem;height:2rem;border-radius:1rem;background:${p.iconActive};color:${p.surface};display:flex;align-items:center;justify-content:center;font-size:0.6rem;font-weight:700;`}>
-            {profileInitials}
+          <div style={`width:2rem;height:2rem;border-radius:1rem;background:${p.iconActive};color:${p.surface};display:flex;align-items:center;justify-content:center;font-size:0.6rem;font-weight:700;overflow:hidden;`}>
+            {activeProfile?.avatar_url 
+              ? <img src={activeProfile.avatar_url} width="32" height="32" style="width:100%;height:100%;object-fit:cover;" /> 
+              : profileInitials}
           </div>
         </button>
 

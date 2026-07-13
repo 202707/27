@@ -120,3 +120,5 @@ webapp = DashboardBar.tsx = Tauri app /Users/2.o/businesskit/src/components/app/
 
 use Global css - do not add padding/margin on pages
 never touch code in businesskit-app (copy not move)
+
+use [design-system.ts](file;file:///Users/2.o/businesskit/src/lib/design-system.ts)

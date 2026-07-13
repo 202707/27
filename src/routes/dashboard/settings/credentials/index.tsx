@@ -1,8 +1,12 @@
-import { component$, useStylesScoped$, useSignal, $, useVisibleTask$ } from "@builder.io/qwik";
+import { component$, useStylesScoped$, useSignal, $, useContext, useTask$ } from "@builder.io/qwik";
 import { type DocumentHead } from "@builder.io/qwik-city";
 import { invoke } from "@tauri-apps/api/core";
+import { SettingsContext } from "../layout";
+import { LuLink, LuKey, LuUser, LuArrowRight, LuPencil } from "@qwikest/icons/lucide";
 import tursoLogo from "~/assets/turso.svg";
 import workosLogo from "~/assets/workos.svg";
+
+const iconStyle = "width:1rem;height:1rem;flex-shrink:0;color:var(--text-secondary);";
 
 const STYLES = `
   /* No-DB banner */
@@ -10,22 +14,22 @@ const STYLES = `
   .notice-banner p { color:var(--text-secondary); font-size:0.9rem; margin:0; }
   
   /* Grid Layout */
-  .cred-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 1.25rem; align-items: start; }
+  .cred-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 1.25rem; align-items: stretch; }
   @media(max-width:768px){ .cred-grid { grid-template-columns: 1fr; } }
   
   /* Section card */
-  .cred-section { background:var(--surface-2); border:1px solid var(--border); border-radius:0.875rem; padding:1.5rem; margin-bottom:1.25rem; }
+  .cred-section { background:var(--surface-2); border:1px solid var(--border); border-radius:0.875rem; padding:1.5rem; margin-bottom:1.25rem; display: flex; flex-direction: column; }
   .section-header { display:flex; align-items:center; gap:0.75rem; margin-bottom:1rem; }
   .section-icon { font-size:1.25rem; flex-shrink:0; }
   .section-title { font-size:1rem; font-weight:700; color:var(--text-primary); }
   .section-badge { font-size:0.65rem; font-weight:700; text-transform:uppercase; letter-spacing:0.06em; padding:0.15rem 0.5rem; border-radius:0.35rem; background:color-mix(in srgb,#10b981 12%,var(--surface)); color:#059669; border:1px solid color-mix(in srgb,#10b981 25%,var(--border)); }
   .section-badge.warn { background:color-mix(in srgb,#f59e0b 12%,var(--surface)); color:#b45309; border-color:color-mix(in srgb,#f59e0b 25%,var(--border)); }
 
-  /* Meta rows */
-  .meta-row { display:flex; align-items:center; gap:0.5rem; font-size:0.825rem; color:var(--text-primary); margin-bottom:0.35rem; flex-wrap:wrap; }
-  .meta-label { font-weight:600; color:var(--text-secondary); min-width:90px; flex-shrink:0; font-size:0.78rem; text-transform:uppercase; letter-spacing:0.04em; }
-  .meta-value { font-family:monospace; font-size:0.8rem; background:var(--surface); border:1px solid var(--border); border-radius:0.375rem; padding:0.15rem 0.5rem; color:var(--text-primary); overflow:hidden; text-overflow:ellipsis; max-width:440px; white-space:nowrap; }
-  .status-dot { width:8px; height:8px; border-radius:50%; background:#10b981; flex-shrink:0; }
+  /* Meta rows - Matching status/index.tsx */
+  .meta-row { display:flex; align-items:center; gap:0.6rem; padding:0.4rem 0; width:100%; border-top:1px solid var(--border); }
+  .meta-row:first-of-type { border-top:none; }
+  .meta-label { color:var(--text-secondary); font-size:0.875rem; min-width:7rem; flex-shrink:0; font-weight:normal; text-transform:none; letter-spacing:normal; }
+  .meta-value { font-size:0.78rem; background:var(--surface-1); padding:0.15rem 0.4rem; border-radius:4px; word-break:break-all; font-family:monospace; color:var(--text-primary); flex:1; overflow:hidden; text-overflow:ellipsis; max-width:100%; white-space:nowrap; }
 
   /* Divider */
   .section-divider { height:1px; background:var(--border); margin:1.25rem 0; }
@@ -56,21 +60,12 @@ const STYLES = `
   .btn-save:disabled { opacity:0.4; cursor:not-allowed; }
 `;
 
-interface CentralCredentials {
-  has_user_db: boolean;
-  has_workos: boolean;
-  turso_url: string;
-  turso_token_masked: string;
-  workos_client_id: string;
-  workos_api_key_masked: string;
-  workos_redirect_uri: string;
-}
-
 export default component$(() => {
   useStylesScoped$(STYLES);
 
-  const creds = useSignal<CentralCredentials | null>(null);
-  const loading = useSignal(true);
+  const settingsCtx = useContext(SettingsContext);
+  const creds = settingsCtx.centralCredentials;
+  const loading = settingsCtx.loading;
   const error = useSignal<string | null>(null);
 
   // Turso form
@@ -88,23 +83,13 @@ export default component$(() => {
   const workosSuccess = useSignal(false);
   const workosError = useSignal<string | null>(null);
 
-  const fetchCreds = $(async () => {
-    try {
-      loading.value = true;
-      const data = await invoke<CentralCredentials>("get_central_credentials");
-      creds.value = data;
-      tursoUrlInput.value = data.turso_url;
-      workosClientIdInput.value = data.workos_client_id;
-      workosRedirectUriInput.value = data.workos_redirect_uri;
-    } catch (e) {
-      error.value = String(e);
-    } finally {
-      loading.value = false;
+  useTask$(({ track }) => {
+    track(() => settingsCtx.centralCredentials);
+    if (settingsCtx.centralCredentials) {
+      tursoUrlInput.value = settingsCtx.centralCredentials.turso_url;
+      workosClientIdInput.value = settingsCtx.centralCredentials.workos_client_id;
+      workosRedirectUriInput.value = settingsCtx.centralCredentials.workos_redirect_uri;
     }
-  });
-
-  useVisibleTask$(() => {
-    fetchCreds();
   });
 
   const handleTursoUpdate = $(async () => {
@@ -123,7 +108,7 @@ export default component$(() => {
       });
       tursoSuccess.value = true;
       tursoTokenInput.value = "";
-      await fetchCreds();
+      await settingsCtx.refresh();
     } catch (e) {
       tursoError.value = String(e);
     } finally {
@@ -148,7 +133,7 @@ export default component$(() => {
       });
       workosSuccess.value = true;
       workosApiKeyInput.value = "";
-      await fetchCreds();
+      await settingsCtx.refresh();
     } catch (e) {
       workosError.value = String(e);
     } finally {
@@ -159,19 +144,19 @@ export default component$(() => {
   return (
     <>
       <div>
-        {loading.value && <div style="color:var(--text-secondary);">Loading...</div>}
+        {loading && <div style="color:var(--text-secondary);">Loading...</div>}
         {error.value && <div class="msg-error">{error.value}</div>}
 
-        {!loading.value && creds.value && (
+        {loading ? null : creds && (
           <>
-            {!creds.value.has_user_db && (
+            {!creds.has_user_db && (
               <div class="notice-banner">
                 <div style="font-size:2rem;">🗄️</div>
                 <p>No database connected yet. Contact admin to set up Turso.</p>
               </div>
             )}
 
-            {creds.value.has_user_db && (
+            {creds.has_user_db && (
               <div class="cred-grid">
                 {/* ── Turso Database ── */}
                 <div class="cred-section" style="margin-bottom: 0;">
@@ -184,18 +169,20 @@ export default component$(() => {
                   </div>
 
                   <div class="meta-row">
-                    <span class="status-dot" />
-                    <span class="meta-value" style="max-width:100%;">{creds.value.turso_url}</span>
+                    <LuLink style={iconStyle} />
+                    <span class="meta-label">URL</span>
+                    <span class="meta-value">{creds.turso_url}</span>
                   </div>
                   <div class="meta-row">
+                    <LuKey style={iconStyle} />
                     <span class="meta-label">Token</span>
-                    <span class="meta-value">{creds.value.turso_token_masked}</span>
+                    <span class="meta-value">{creds.turso_token_masked}</span>
                   </div>
 
-                  <div class="section-divider" />
+                  <div style="flex: 1; min-height: 1rem;" />
 
                   <details class="update-details">
-                    <summary>✏️ Update Connection</summary>
+                    <summary><LuPencil style={iconStyle} /> Update Connection</summary>
                     <div class="update-form-body">
                       <div class="field">
                         <label>Database URL</label>
@@ -221,29 +208,31 @@ export default component$(() => {
                       <img src={workosLogo} alt="WorkOS" width={24} height={24} />
                     </span>
                     <span class="section-title">WorkOS Authentication</span>
-                    {creds.value.has_workos
+                    {creds.has_workos
                       ? <span class="section-badge">Connected</span>
                       : <span class="section-badge warn">Not configured</span>
                     }
                   </div>
 
-                  {creds.value.has_workos ? (
+                  {creds.has_workos ? (
                     <>
                       <div class="meta-row">
+                        <LuUser style={iconStyle} />
                         <span class="meta-label">Client ID</span>
-                        <span class="meta-value">{creds.value.workos_client_id}</span>
+                        <span class="meta-value">{creds.workos_client_id}</span>
                       </div>
                       <div class="meta-row">
+                        <LuKey style={iconStyle} />
                         <span class="meta-label">API Key</span>
-                        <span class="meta-value">{creds.value.workos_api_key_masked}</span>
+                        <span class="meta-value">{creds.workos_api_key_masked}</span>
                       </div>
-                      {creds.value.workos_redirect_uri && (
+                      {creds.workos_redirect_uri && (
                         <div class="meta-row">
+                          <LuArrowRight style={iconStyle} />
                           <span class="meta-label">Redirect URI</span>
-                          <span class="meta-value">{creds.value.workos_redirect_uri}</span>
+                          <span class="meta-value">{creds.workos_redirect_uri}</span>
                         </div>
                       )}
-                      <div class="section-divider" />
                     </>
                   ) : (
                     <p style="font-size:0.85rem;color:var(--text-secondary);margin:0 0 1rem;">
@@ -255,8 +244,10 @@ export default component$(() => {
                     </p>
                   )}
 
+                  <div style="flex: 1; min-height: 1rem;" />
+
                   <details class="update-details">
-                    <summary>{creds.value.has_workos ? "✏️ Update Credentials" : "➕ Add WorkOS Credentials"}</summary>
+                    <summary><LuPencil style={iconStyle} /> {creds.has_workos ? "Update Credentials" : "Add WorkOS Credentials"}</summary>
                     <div class="update-form-body">
                       <div class="field">
                         <label>Client ID</label>

@@ -11,6 +11,8 @@ import {
 import {
   LuSave,
   LuLoader,
+  LuChevronDown,
+  LuSearch,
 } from "@qwikest/icons/lucide";
 import { SlideOver } from "~/components/SlideOver";
 import { invoke } from "@tauri-apps/api/core";
@@ -167,6 +169,8 @@ export const ConnectionsModal = component$<ConnectionsModalProps>(({ open, editi
   const form = useStore<FormState>({ ...EMPTY_FORM });
   const saving = useSignal(false);
   const error = useSignal<string | null>(null);
+  const isProfileDropdownOpen = useSignal(false);
+  const profileSearch = useSignal("");
   const isEditMode = useSignal(false);
   const fields = useComputed$(() => getFieldConfig(form.service));
   
@@ -527,25 +531,67 @@ export const ConnectionsModal = component$<ConnectionsModalProps>(({ open, editi
             {availableProfiles.value && availableProfiles.value.length > 0 ? (
               <div style={{ marginTop: "0.5rem", padding: "1rem", background: "rgba(16, 185, 129, 0.05)", border: "1px solid rgba(16, 185, 129, 0.2)", borderRadius: "0.5rem" }}>
                 <label style={{...labelStyle, color: "var(--success, #10b981)"}}>Select Profile / Workspace</label>
-                <select
-                  value={form.external_profile_id}
-                  onChange$={(e) => { form.external_profile_id = (e.target as HTMLSelectElement).value; }}
-                  style={{
-                    ...inputStyle,
-                    cursor: "pointer",
-                    appearance: "none",
-                    backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23808080' stroke-width='2'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E")`,
-                    backgroundRepeat: "no-repeat",
-                    backgroundPosition: "right 0.75rem center",
-                    paddingRight: "2.25rem",
-                    borderColor: "rgba(16, 185, 129, 0.4)",
-                  }}
-                >
-                  <option value="">-- Select one --</option>
-                  {availableProfiles.value.map(p => (
-                    <option key={p.id} value={p.id}>{`${p.name} (${p.id})`}</option>
-                  ))}
-                </select>
+                <div style={{ position: "relative" }}>
+                  <button
+                    type="button"
+                    onClick$={() => isProfileDropdownOpen.value = !isProfileDropdownOpen.value}
+                    style={{
+                      ...inputStyle,
+                      cursor: "pointer",
+                      textAlign: "left",
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      borderColor: "rgba(16, 185, 129, 0.4)",
+                    }}
+                  >
+                    <span>
+                      {form.external_profile_id 
+                        ? availableProfiles.value?.find(p => p.id === form.external_profile_id)?.name || form.external_profile_id 
+                        : "-- Select one --"}
+                    </span>
+                    <LuChevronDown style={{ width: "1.125rem", height: "1.125rem", color: "var(--text-secondary)", flexShrink: 0 }} />
+                  </button>
+
+                  {isProfileDropdownOpen.value && (
+                    <div style={{ position: "absolute", top: "100%", left: 0, right: 0, marginTop: "0.25rem", background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.5rem", zIndex: 50, maxHeight: "15rem", display: "flex", flexDirection: "column", boxShadow: "var(--shadow-md)" }}>
+                      <div style={{ padding: "0.5rem", borderBottom: "1px solid var(--border)", display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                        <LuSearch style={{ color: "var(--text-secondary)", width: "1rem", height: "1rem", flexShrink: 0 }} />
+                        <input
+                          type="text"
+                          placeholder="Search profile..."
+                          value={profileSearch.value}
+                          onInput$={(e) => profileSearch.value = (e.target as HTMLInputElement).value}
+                          style={{ border: "none", background: "transparent", outline: "none", width: "100%", fontSize: "0.875rem", color: "var(--text-primary)" }}
+                        />
+                      </div>
+                      <div style={{ overflowY: "auto", padding: "0.25rem 0" }}>
+                        {availableProfiles.value
+                          .filter(p => p.name.toLowerCase().includes(profileSearch.value.toLowerCase()) || p.id.toLowerCase().includes(profileSearch.value.toLowerCase()))
+                          .map(p => (
+                            <div
+                              key={p.id}
+                              onClick$={() => { form.external_profile_id = p.id; isProfileDropdownOpen.value = false; }}
+                              style={{ padding: "0.5rem 1rem", cursor: "pointer", display: "flex", alignItems: "center", gap: "0.75rem", transition: "background-color 0.15s" }}
+                              onMouseOver$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "var(--muted)"; }}
+                              onMouseOut$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"; }}
+                            >
+                              <div style={{ width: "1.75rem", height: "1.75rem", borderRadius: "0.375rem", background: "var(--accent)", color: "var(--surface-1)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "0.75rem", fontWeight: "bold", flexShrink: 0 }}>
+                                {p.name.slice(0, 2).toUpperCase()}
+                              </div>
+                              <div style={{ minWidth: 0 }}>
+                                <div style={{ fontSize: "0.875rem", fontWeight: "500", color: "var(--text-primary)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{p.name}</div>
+                                <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{p.id}</div>
+                              </div>
+                            </div>
+                          ))}
+                        {availableProfiles.value.filter(p => p.name.toLowerCase().includes(profileSearch.value.toLowerCase()) || p.id.toLowerCase().includes(profileSearch.value.toLowerCase())).length === 0 && (
+                          <div style={{ padding: "1rem", textAlign: "center", color: "var(--text-secondary)", fontSize: "0.875rem" }}>No results found</div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
             ) : form.external_profile_id ? (
               <div>

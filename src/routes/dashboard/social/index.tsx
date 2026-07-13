@@ -1,6 +1,17 @@
-import { component$, useStylesScoped$, useSignal, useVisibleTask$ } from "@builder.io/qwik";
+import { component$, useStylesScoped$, useContext } from "@builder.io/qwik";
 import { type DocumentHead, Link } from "@builder.io/qwik-city";
-import { invoke } from "@tauri-apps/api/core";
+import { SocialContext } from "./layout";
+import { svg as xFormerlyTwitterSvg } from "thesvg/x-formerly-twitter";
+import { svg as instagramSvg } from "thesvg/instagram";
+import { svg as facebookSvg } from "thesvg/facebook";
+import { svg as linkedinSvg } from "thesvg/linkedin";
+import { svg as tiktokSvg } from "thesvg/tiktok";
+import { svg as youtubeSvg } from "thesvg/youtube";
+import { svg as pinterestSvg } from "thesvg/pinterest";
+import { svg as threadsSvg } from "thesvg/threads";
+import { svg as redditSvg } from "thesvg/reddit";
+import { svg as blueskySvg } from "thesvg/bluesky";
+import { svg as snapchatSvg } from "thesvg/snapchat";
 
 const STYLES = `
   .account-grid {
@@ -25,13 +36,15 @@ const STYLES = `
   }
   .account-avatar {
     width: 2.75rem; height: 2.75rem;
-    border-radius: 50%;
+    border-radius: 0.5rem;
     object-fit: cover;
-    background: var(--surface);
+    background: var(--surface-1);
     border: 1px solid var(--border);
     display: flex; align-items: center; justify-content: center;
     font-weight: 700; font-size: 1.1rem; color: var(--text-primary);
+    padding: 0.4rem;
   }
+  .account-avatar :global(svg) { width:1.5rem !important; height:1.5rem !important; display:block; }
   .account-meta { flex: 1; min-width: 0; }
   .account-name { font-size: 0.9rem; font-weight: 600; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .account-platform { font-size: 0.75rem; color: var(--text-secondary); text-transform: capitalize; }
@@ -44,15 +57,34 @@ const STYLES = `
   .account-stat { flex: 1; }
   .account-stat-value { font-size: 1rem; font-weight: 600; color: var(--text-primary); }
   .account-stat-label { font-size: 0.7rem; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.05em; }
-  .account-actions { display: flex; gap: 0.5rem; }
+  .account-actions { display: flex; gap: 0.5rem; margin-top: auto; }
   .btn-sm {
-    padding: 0.375rem 0.75rem; border-radius: 0.5rem;
-    font-size: 0.8rem; font-weight: 500; border: none; cursor: pointer;
-    transition: opacity 0.15s;
+    padding: 0 1rem;
+    height: 2.625rem;
+    border-radius: 0.375rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: background 150ms ease, opacity 150ms ease;
+    text-decoration: none;
+    flex: 1;
+    box-sizing: border-box;
   }
-  .btn-sm:hover { opacity: 0.85; }
-  .btn-primary { background: var(--accent); color: #fff; }
-  .btn-ghost { background: var(--surface); color: var(--text-primary); border: 1px solid var(--border); }
+  .btn-primary { 
+    background: var(--button-primary-bg); 
+    color: var(--button-primary-text); 
+    border: none; 
+  }
+  .btn-primary:hover { opacity: 0.88; }
+  .btn-ghost { 
+    background: transparent; 
+    color: var(--text-primary); 
+    border: 1px solid var(--border); 
+  }
+  .btn-ghost:hover { background: var(--surface-3); }
   .btn-danger { background: #fee2e2; color: #991b1b; }
   .empty-state {
     text-align: center;
@@ -89,37 +121,51 @@ const STYLES = `
   .connect-prompt-text { flex: 1; }
   .connect-prompt h3 { font-size: 1rem; font-weight: 600; margin-bottom: 0.25rem; }
   .connect-prompt p { font-size: 0.85rem; opacity: 0.9; }
+  .skeleton { background:var(--surface-3); border-radius:0.25rem; animation:pulse 1.5s infinite; }
+  @keyframes pulse { 0% { opacity:0.6; } 50% { opacity:1; } 100% { opacity:0.6; } }
 `;
 
+const wrapIcon = (svg: string) => svg.replace('<svg ', '<svg style="width:100%;height:100%;display:block;" ');
 const PLATFORM_ICONS: Record<string, string> = {
-  twitter: "𝕏", x: "𝕏", instagram: "📸", facebook: "📘", linkedin: "💼",
-  tiktok: "🎵", youtube: "▶️", pinterest: "📌", threads: "🧵", default: "🌐",
+  twitter: wrapIcon(xFormerlyTwitterSvg), x: wrapIcon(xFormerlyTwitterSvg), instagram: wrapIcon(instagramSvg), facebook: wrapIcon(facebookSvg),
+  linkedin: wrapIcon(linkedinSvg), tiktok: wrapIcon(tiktokSvg), youtube: wrapIcon(youtubeSvg),
+  pinterest: wrapIcon(pinterestSvg), threads: wrapIcon(threadsSvg), reddit: wrapIcon(redditSvg),
+  bluesky: wrapIcon(blueskySvg), snapchat: wrapIcon(snapchatSvg),
+  default: `<svg style="width:100%;height:100%;display:block;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>`,
 };
 
 export default component$(() => {
   useStylesScoped$(STYLES);
   
-  const accounts = useSignal<any[]>([]);
-  const loading = useSignal(true);
+  const store = useContext(SocialContext);
 
-  useVisibleTask$(async () => {
-    try {
-      const res = await invoke("list_social_accounts");
-      accounts.value = res as any[];
-    } catch (err) {
-      console.error("[dashboard/social] list_social_accounts error:", err);
-    } finally {
-      loading.value = false;
-    }
-  });
-
-  const connected = accounts.value.filter((a) => a.isConnected);
-  const total     = accounts.value.length;
+  const connected = store.accounts.filter((a) => a.isConnected);
+  const total     = store.accounts.length;
 
   return (
     <>
-      {loading.value ? (
-          <div class="empty-state">Loading...</div>
+      {store.loading ? (
+          <div class="account-grid">
+            {[1, 2, 3].map((i) => (
+              <div key={i} class="account-card">
+                <div class="account-card-header">
+                  <div class="skeleton" style="width:2.75rem;height:2.75rem;border-radius:0.5rem;" />
+                  <div style="flex:1;">
+                    <div class="skeleton" style="height:1rem;width:60%;margin-bottom:0.4rem;" />
+                    <div class="skeleton" style="height:0.8rem;width:40%;" />
+                  </div>
+                </div>
+                <div class="account-stats">
+                  <div class="skeleton" style="height:2rem;width:100%;" />
+                  <div class="skeleton" style="height:2rem;width:100%;" />
+                </div>
+                <div class="account-actions">
+                  <div class="skeleton" style="height:2.2rem;width:100%;border-radius:0.5rem;" />
+                  <div class="skeleton" style="height:2.2rem;width:100%;border-radius:0.5rem;" />
+                </div>
+              </div>
+            ))}
+          </div>
         ) : (
           <>
             {/* Connect prompt if no accounts */}
@@ -158,14 +204,14 @@ export default component$(() => {
 
                 <div class="section-title">Connected Accounts</div>
                 <div class="account-grid">
-                  {accounts.value.map((account: any) => (
+                  {store.accounts.map((account: any) => (
                     <div class="account-card" key={account.id}>
                       <div class="account-card-header">
                         {account.avatarUrl ? (
-                          <img src={account.avatarUrl} alt="" class="account-avatar" width={44} height={44} />
+                          <img src={account.avatarUrl} alt="" class="account-avatar" width={44} height={44} style="padding:0;" />
                         ) : (
                           <div class="account-avatar">
-                            {PLATFORM_ICONS[account.platform] || PLATFORM_ICONS.default}
+                            <div style="width:1.5rem;height:1.5rem;" dangerouslySetInnerHTML={PLATFORM_ICONS[account.platform] || PLATFORM_ICONS.default} />
                           </div>
                         )}
                         <div class="account-meta">
@@ -189,10 +235,48 @@ export default component$(() => {
                       </div>
 
                       <div class="account-actions">
-                        <Link href="/dashboard/social/posts" class="btn-sm btn-primary" style="text-decoration:none;flex:1;text-align:center;">
+                        <Link 
+                          href="/dashboard/social/posts" 
+                          style={{
+                            flex: 1,
+                            height: "2rem",
+                            background: "var(--surface-3)",
+                            color: "var(--text-primary)",
+                            border: "none",
+                            borderRadius: "0.375rem",
+                            fontSize: "0.8rem",
+                            fontWeight: "600",
+                            cursor: "pointer",
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            gap: "0.5rem",
+                            transition: "background 150ms ease, opacity 150ms ease",
+                            textDecoration: "none",
+                          }}
+                        >
                           Post
                         </Link>
-                        <Link href="/dashboard/social/analytics" class="btn-sm btn-ghost" style="text-decoration:none;flex:1;text-align:center;">
+                        <Link 
+                          href="/dashboard/social/analytics" 
+                          style={{
+                            flex: 1,
+                            height: "2rem",
+                            background: "transparent",
+                            color: "var(--text-primary)",
+                            border: "1px solid var(--border)",
+                            borderRadius: "0.375rem",
+                            fontSize: "0.8rem",
+                            fontWeight: "600",
+                            cursor: "pointer",
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            gap: "0.5rem",
+                            transition: "background 150ms ease, opacity 150ms ease",
+                            textDecoration: "none",
+                          }}
+                        >
                           Analytics
                         </Link>
                       </div>

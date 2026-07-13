@@ -1,9 +1,9 @@
-import { component$, useSignal, $, useVisibleTask$ } from "@builder.io/qwik";
+import { component$, useSignal, $, useContext } from "@builder.io/qwik";
 import { type DocumentHead } from "@builder.io/qwik-city";
 import { invoke } from "@tauri-apps/api/core";
 import { ConnectionsModal } from "~/components/ConnectionsModal";
 import { LuPencil, LuTrash2 } from "@qwikest/icons/lucide";
-import AppTopbar from "~/components/app/AppTopbar";
+import { SettingsContext } from "../layout";
 
 const LOGO_TOKEN = "pk_IDWh7HGRQeK9H368zgbzTw";
 
@@ -38,38 +38,16 @@ function logoUrl(service: string) {
   return `https://img.logo.dev/${domain}?token=${LOGO_TOKEN}`;
 }
 
-const COMMON_SERVICES = [
-  "zernio","stripe","paddle","twilio","sendgrid","mailchimp","openai",
-  "anthropic","google","slack","notion","airtable","hubspot","salesforce",
-  "zapier","shopify","github","twitter","instagram","linkedin",
-];
-
 export default component$(() => {
-  const connections = useSignal<any[]>([]);
-  const loading = useSignal(true);
-  const searchQuery = useSignal("");
+  const settingsCtx = useContext(SettingsContext);
+  const loading = settingsCtx.loading;
+  const connections = settingsCtx.connections || [];
   
+  const modalOpen = useSignal(false);
+  const editingConnection = useSignal<any>(null);
+  const searchQuery = useSignal("");
   const deleting = useSignal<string | null>(null);
   const imgErrors = useSignal<Record<string, boolean>>({});
-
-  const modalOpen = useSignal(false);
-  const editingConnection = useSignal<any | null>(null);
-
-  const fetchData = $(async () => {
-    loading.value = true;
-    try {
-      const res = await invoke("list_connections");
-      connections.value = res as any[];
-    } catch (err) {
-      console.error("[settings/connections]", err);
-    } finally {
-      loading.value = false;
-    }
-  });
-
-  useVisibleTask$(async () => {
-    await fetchData();
-  });
 
   const openCreateModal = $(() => {
     editingConnection.value = null;
@@ -85,7 +63,7 @@ export default component$(() => {
     deleting.value = id;
     try {
       await invoke("delete_connection", { id });
-      await fetchData();
+      await settingsCtx.refresh();
     } catch (err) {
       console.error("Error deleting connection:", err);
     } finally {
@@ -93,13 +71,13 @@ export default component$(() => {
     }
   });
 
-  const filteredConnections = connections.value.filter(c => 
+  const filteredConnections = connections.filter((c: any) => 
     c.name.toLowerCase().includes(searchQuery.value.toLowerCase()) || 
     (c.service || "").toLowerCase().includes(searchQuery.value.toLowerCase())
   );
 
-  const totalConns = connections.value.length;
-  const activeConns = connections.value.filter(c => c.is_active).length;
+  const totalConns = connections.length;
+  const activeConns = connections.filter((c: any) => c.is_active).length;
   const inactiveConns = totalConns - activeConns;
 
   return (
@@ -153,7 +131,7 @@ export default component$(() => {
           </button>
         </div>
 
-        {loading.value ? (
+        {loading ? (
           <div style="background:var(--surface-2);border-radius:var(--radius-md);border:1px solid var(--border);padding:3rem;text-align:center;color:var(--text-secondary);">
             Loading...
           </div>
@@ -235,7 +213,7 @@ export default component$(() => {
       <ConnectionsModal
         open={modalOpen}
         editingConnection={editingConnection}
-        onSaved$={fetchData}
+        onSaved$={settingsCtx.refresh}
       />
     </>
   );

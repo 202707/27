@@ -329,7 +329,15 @@ pub async fn update_turso_creds(
         .await
         .map_err(|e| format!("Failed to build connection: {}", e))?;
     let conn = db.connect().map_err(|e| format!("Connection error: {}", e))?;
-    conn.execute("SELECT 1", ()).await.map_err(|e| format!("Database connection test failed: {}", e))?;
+    
+    // Verify write permissions explicitly since read-only tokens cause errors later
+    conn.execute("CREATE TABLE IF NOT EXISTS _bk_write_test (id INTEGER)", ())
+        .await
+        .map_err(|e| format!("Database connection test failed (write permission required): {}", e))?;
+    
+    conn.execute("DROP TABLE IF EXISTS _bk_write_test", ())
+        .await
+        .ok(); // Ignore drop errors
 
     let encrypted = crate::vault::encrypt(&turso_token, secret, &profile_id)
         .map_err(|e| format!("Encryption error: {}", e))?;
