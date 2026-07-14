@@ -617,15 +617,15 @@ pub const SCHEMA_SQL: &[&str] = &[
        total_prospects = total_prospects + CASE WHEN NEW.status = 'prospect' THEN 1 ELSE 0 END,
        updated_at      = strftime('%s','now');
    END"#,
-    r#"CREATE TRIGGER IF NOT EXISTS trg_after_contact_converted
+    r#"CREATE TRIGGER IF NOT EXISTS trg_after_contact_status_update
    AFTER UPDATE OF status ON crm_contacts
-   WHEN NEW.status = 'customer' AND OLD.status != 'customer'
+   WHEN NEW.status != OLD.status
    BEGIN
      UPDATE crm_analytics SET
-       total_customers = total_customers + 1,
-       total_converted = total_converted + 1,
-       total_leads     = MAX(0, total_leads     - CASE WHEN OLD.status = 'lead'     THEN 1 ELSE 0 END),
-       total_prospects = MAX(0, total_prospects - CASE WHEN OLD.status = 'prospect' THEN 1 ELSE 0 END),
+       total_leads     = MAX(0, total_leads     - CASE WHEN OLD.status = 'lead' THEN 1 ELSE 0 END + CASE WHEN NEW.status = 'lead' THEN 1 ELSE 0 END),
+       total_prospects = MAX(0, total_prospects - CASE WHEN OLD.status = 'prospect' THEN 1 ELSE 0 END + CASE WHEN NEW.status = 'prospect' THEN 1 ELSE 0 END),
+       total_customers = MAX(0, total_customers - CASE WHEN OLD.status = 'customer' THEN 1 ELSE 0 END + CASE WHEN NEW.status = 'customer' THEN 1 ELSE 0 END),
+       total_converted = total_converted + CASE WHEN NEW.status = 'customer' AND OLD.status != 'customer' THEN 1 ELSE 0 END - CASE WHEN OLD.status = 'customer' AND NEW.status != 'customer' THEN 1 ELSE 0 END,
        updated_at      = strftime('%s','now')
      WHERE profile_id = NEW.profile_id;
    END"#,
@@ -716,36 +716,23 @@ pub const SCHEMA_SQL: &[&str] = &[
    BEGIN
      UPDATE crm_analytics SET
        total_deals            = total_deals + 1,
-       open_deals             = open_deals + 1,
+       open_deals             = open_deals + CASE WHEN NEW.stage NOT IN ('won','lost') THEN 1 ELSE 0 END,
+       won_deals              = won_deals + CASE WHEN NEW.stage = 'won' THEN 1 ELSE 0 END,
+       lost_deals             = lost_deals + CASE WHEN NEW.stage = 'lost' THEN 1 ELSE 0 END,
        total_deal_value_cents = total_deal_value_cents + NEW.value_cents,
+       won_deal_value_cents   = won_deal_value_cents + CASE WHEN NEW.stage = 'won' THEN NEW.value_cents ELSE 0 END,
        updated_at             = strftime('%s','now')
      WHERE profile_id = NEW.profile_id;
    END"#,
-    r#"CREATE TRIGGER IF NOT EXISTS trg_after_deal_won
-   AFTER UPDATE OF stage ON crm_deals
-   WHEN NEW.stage = 'won' AND OLD.stage != 'won'
+    r#"CREATE TRIGGER IF NOT EXISTS trg_after_deal_update
+   AFTER UPDATE OF stage, value_cents, probability, expected_close_at ON crm_deals
    BEGIN
      UPDATE crm_analytics SET
-       won_deals            = won_deals + 1,
-       open_deals           = MAX(0, open_deals - 1),
-       won_deal_value_cents = won_deal_value_cents + NEW.value_cents,
-       updated_at           = strftime('%s','now')
-     WHERE profile_id = NEW.profile_id;
-   END"#,
-    r#"CREATE TRIGGER IF NOT EXISTS trg_after_deal_lost
-   AFTER UPDATE OF stage ON crm_deals
-   WHEN NEW.stage = 'lost' AND OLD.stage != 'lost'
-   BEGIN
-     UPDATE crm_analytics SET
-       lost_deals = lost_deals + 1,
-       open_deals = MAX(0, open_deals - 1),
-       updated_at = strftime('%s','now')
-     WHERE profile_id = NEW.profile_id;
-   END"#,
-    r#"CREATE TRIGGER IF NOT EXISTS trg_after_deal_forecast
-   AFTER UPDATE OF value_cents, probability, expected_close_at ON crm_deals
-   BEGIN
-     UPDATE crm_analytics SET
+       won_deals = MAX(0, won_deals - CASE WHEN OLD.stage = 'won' THEN 1 ELSE 0 END + CASE WHEN NEW.stage = 'won' THEN 1 ELSE 0 END),
+       lost_deals = MAX(0, lost_deals - CASE WHEN OLD.stage = 'lost' THEN 1 ELSE 0 END + CASE WHEN NEW.stage = 'lost' THEN 1 ELSE 0 END),
+       open_deals = MAX(0, open_deals - CASE WHEN OLD.stage NOT IN ('won','lost') THEN 1 ELSE 0 END + CASE WHEN NEW.stage NOT IN ('won','lost') THEN 1 ELSE 0 END),
+       total_deal_value_cents = MAX(0, total_deal_value_cents - OLD.value_cents + NEW.value_cents),
+       won_deal_value_cents = MAX(0, won_deal_value_cents - CASE WHEN OLD.stage = 'won' THEN OLD.value_cents ELSE 0 END + CASE WHEN NEW.stage = 'won' THEN NEW.value_cents ELSE 0 END),
        forecast_this_month_cents = (
          SELECT COALESCE(SUM(value_cents * probability / 100), 0)
          FROM crm_deals

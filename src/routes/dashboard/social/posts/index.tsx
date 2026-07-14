@@ -1,8 +1,7 @@
 import { component$, useSignal, $, useStylesScoped$, useContext, useVisibleTask$ } from "@builder.io/qwik";
 import { type DocumentHead } from "@builder.io/qwik-city";
-import { LuImage, LuFileEdit, LuCalendar, LuTimer, LuSend, LuX, LuRefreshCw, LuLayoutGrid, LuColumns, LuList, LuExternalLink, LuTrash2, LuPencil } from "@qwikest/icons/lucide";
+import { LuMaximize, LuSquare, LuGrip, LuRefreshCw, LuLayoutGrid, LuColumns, LuList, LuFileEdit } from "@qwikest/icons/lucide";
 import { invoke } from "@tauri-apps/api/core";
-import { open } from "@tauri-apps/plugin-dialog";
 import { SocialContext } from "../layout";
 
 import { svg as xFormerlyTwitterSvg } from "thesvg/x-formerly-twitter";
@@ -18,6 +17,8 @@ import { svg as blueskySvg } from "thesvg/bluesky";
 import { svg as snapchatSvg } from "thesvg/snapchat";
 
 import zernioLogo from "~/assets/zernio.svg?raw";
+import { SocialPostsCard, formatDate, getMediaPreview } from "~/components/social/SocialPostsCard";
+import { ComposeSocialPosts } from "~/components/social/ComposeSocialPosts";
 
 const wrapIcon = (svg: string) => svg.replace('<svg ', '<svg style="width:100%;height:100%;display:block;" ');
 const ZERNIO_LOGO_WRAPPED = wrapIcon(zernioLogo);
@@ -31,7 +32,9 @@ const PLATFORM_ICONS: Record<string, string> = {
 
 const STYLES = `
   .posts-layout { display:grid; grid-template-columns:1fr 360px; gap:0.75rem; align-items:flex-start; }
-  @media(max-width:1024px){ .posts-layout { grid-template-columns:1fr; } }
+  .posts-layout.half { grid-template-columns:1fr 1fr; }
+  .posts-layout.expanded { grid-template-columns:1fr; }
+  @media(max-width:1024px){ .posts-layout { grid-template-columns:1fr !important; } }
   
   .filter-group-box { display:flex; gap:0.25rem; background:var(--surface-2); border:1px solid var(--border); border-radius:0.5rem; padding:0.25rem; }
   .filter-btn-icon { width:32px; height:32px; padding:0.375rem; border-radius:0.375rem; display:flex; align-items:center; justify-content:center; background:transparent; border:none; cursor:pointer; color:var(--text-secondary); transition:all 0.15s; }
@@ -40,20 +43,10 @@ const STYLES = `
 
   .post-list { display:flex; flex-direction:column; gap:0.75rem; }
   
-  .grid-3 { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:0.5rem; }
-  .grid-2 { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:0.5rem; }
-  .media-preview-container { width:100%; height:160px; border-radius:0.5rem; overflow:hidden; background:var(--surface-3); margin-bottom:0.375rem; display:flex; align-items:center; justify-content:center; position:relative; }
-  .media-preview-img { width:100%; height:100%; object-fit:cover; }
-  .media-preview-count { position:absolute; bottom:0.5rem; right:0.5rem; background:rgba(0,0,0,0.6); color:white; font-size:0.7rem; padding:0.2rem 0.4rem; border-radius:0.25rem; font-weight:600; }
-
-  .post-card { background:var(--surface-2); border:1px solid var(--border); border-radius:0.75rem; padding:0.6rem; cursor:pointer; transition:border-color 0.15s; display:flex; flex-direction:column; }
-  .post-card:hover { border-color:var(--accent); }
-  .post-card-header { display:flex; align-items:center; gap:0.5rem; margin-bottom:0.375rem; }
-  .post-status-pill { padding:0.15rem 0.5rem; border-radius:1rem; border:1px solid var(--border); font-size:0.65rem; font-weight:600; text-transform:capitalize; background:var(--surface-3); color:var(--text-secondary); }
-  .post-content { font-size:0.875rem; color:var(--text-primary); line-height:1.5; margin-bottom:0.375rem; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; flex:1; word-break:break-word; }
-  .post-meta { font-size:0.75rem; color:var(--text-secondary); display:flex; gap:0.5rem; flex-wrap:wrap; margin-top:auto; }
-  .platform-chip { padding:0.25rem 0.5rem; border-radius:0.5rem; background:var(--surface); border:1px solid var(--border); font-size:0.7rem; color:var(--text-secondary); text-transform:capitalize; display:flex; align-items:center; gap:0.25rem; transition:background 0.15s; }
-  a.platform-chip:hover { background:var(--surface-3); }
+  .grid-4 { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:0.75rem; }
+  .grid-3 { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:0.75rem; }
+  .grid-2 { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:0.75rem; }
+  .grid-1 { display:flex; flex-direction:column; gap:0.75rem; width:100%; }
 
   .compose-panel { background:var(--surface-2); border:1px solid var(--border); border-radius:0.75rem; padding:1.25rem; height:fit-content; position:sticky; top:0; margin-top:0; }
   .compose-title { font-size:1rem; font-weight:600; color:var(--text-primary); margin-bottom:1rem; }
@@ -80,19 +73,6 @@ const STYLES = `
   .spin { animation:spin 1s linear infinite; }
 `;
 
-const STATUS_COLORS: Record<string, string> = {};
-
-const formatDate = (timestampMs: number) => {
-  const date = new Date(timestampMs);
-  const now = new Date();
-  const isCurrentYear = date.getFullYear() === now.getFullYear();
-  return date.toLocaleDateString("en", {
-    month: "short",
-    day: "numeric",
-    year: isCurrentYear ? undefined : "numeric"
-  });
-};
-
 export default component$(() => {
   useStylesScoped$(STYLES);
   
@@ -104,16 +84,11 @@ export default component$(() => {
   const loadingPosts = useSignal(true);
   const syncing = useSignal(false);
   
-  const content        = useSignal("");
-  const mode           = useSignal<"draft"|"schedule"|"queue"|"publish">("schedule");
-  const scheduledFor   = useSignal("");
-  const selectedAccIds = useSignal<string[]>([]);
-  const selectedImage  = useSignal<string | null>(null);
-  
   const statusFilter   = useSignal("");
   const platformFilter = useSignal("");
-  const viewMode       = useSignal<"table"|"grid2"|"grid3">("grid3");
-  const submitting     = useSignal(false);
+  const viewMode       = useSignal<"table"|"grid1"|"grid2"|"grid3"|"grid4">("grid4");
+  const isComposeOpen  = useSignal(true);
+  const editingPost    = useSignal<any | null>(null);
 
   const fetchPosts = $(async () => {
     loadingPosts.value = true;
@@ -125,6 +100,22 @@ export default component$(() => {
     } finally {
       loadingPosts.value = false;
     }
+  });
+
+  const handleDelete = $(async (post: any) => {
+    if (!confirm(`Are you sure you want to delete this post?`)) return;
+    try {
+      await invoke("delete_social_post", { id: post.id });
+      await fetchPosts();
+    } catch(e) {
+      console.error(e);
+      alert("Failed to delete post: " + e);
+    }
+  });
+
+  const handleEdit = $(async (post: any) => {
+    editingPost.value = post;
+    isComposeOpen.value = true;
   });
 
   const syncPosts = $(async () => {
@@ -153,95 +144,9 @@ export default component$(() => {
     return true;
   });
 
-  const toggleAccount = $((id: string) => {
-    const cur = selectedAccIds.value;
-    selectedAccIds.value = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
-  });
-
-  const handleImageUpload = $(async () => {
-    try {
-      const file = await open({
-        multiple: false,
-        directory: false,
-        filters: [{ name: 'Image', extensions: ['png', 'jpeg', 'jpg', 'gif', 'webp'] }]
-      });
-      if (file) {
-        selectedImage.value = Array.isArray(file) ? file[0] : file;
-      }
-    } catch (e) {
-      console.error("Failed to open dialog", e);
-    }
-  });
-
-  const handleSubmit = $(async () => {
-    if (!content.value.trim() || (mode.value !== "draft" && selectedAccIds.value.length === 0)) return;
-    submitting.value = true;
-    try {
-      let scheduled_for = null;
-      if (mode.value === "schedule" && scheduledFor.value) {
-         scheduled_for = Math.floor(new Date(scheduledFor.value).getTime() / 1000);
-      }
-
-      for (const accountId of selectedAccIds.value) {
-        const account = accounts.find((a: any) => a.id === accountId);
-        if (!account) continue;
-
-        await invoke("create_social_post", {
-          data: {
-            accountId: account.id,
-            platform: account.platform,
-            content: content.value,
-            mediaUrls: selectedImage.value || null,
-            scheduledFor: scheduled_for,
-            groupId: null,
-            mode: mode.value,
-          }
-        });
-      }
-      
-      content.value = "";
-      selectedAccIds.value = [];
-      selectedImage.value = null;
-      mode.value = "draft";
-      await fetchPosts();
-      alert("Post submitted successfully!");
-    } catch (e) {
-      console.error("Failed to create post", e);
-      alert("Failed to create post: " + String(e));
-    } finally {
-      submitting.value = false;
-    }
-  });
-
-  const getMediaPreview = (post: any) => {
-    if (!post.mediaUrls) return null;
-    try {
-      const items = JSON.parse(post.mediaUrls);
-      if (Array.isArray(items) && items.length > 0) {
-        return {
-          url: items[0].url || items[0],
-          count: items.length
-        };
-      }
-    } catch(e) {
-      // ignore
-    }
-    
-    // Check content for standard URLs as fallback
-    const urlRegex = /(https?:\/\/[^\s]+)/g;
-    const match = post.content.match(urlRegex);
-    if (match && match.length > 0) {
-       // Only embed if it looks like a media link
-       if (match[0].match(/\.(jpeg|jpg|gif|png|webp|mp4|webm)$/i)) {
-          return { url: match[0], count: 1 };
-       }
-    }
-    return null;
-  };
-
   return (
     <>
-      <div class="posts-layout">
+      <div class={['posts-layout', !isComposeOpen.value ? 'expanded' : '', viewMode.value === 'grid1' && isComposeOpen.value ? 'half' : ''].filter(Boolean).join(' ')}>
         
         {/* Center Post List */}
         <div>
@@ -288,13 +193,22 @@ export default component$(() => {
                 <button class={`filter-btn-icon ${viewMode.value === 'table' ? 'active' : ''}`} onClick$={() => viewMode.value = 'table'} title="Table View">
                   <LuList style="width:1rem;height:1rem;" />
                 </button>
+                <button class={`filter-btn-icon ${viewMode.value === 'grid1' ? 'active' : ''}`} onClick$={() => viewMode.value = 'grid1'} title="1 Column Grid">
+                  <LuSquare style="width:1rem;height:1rem;" />
+                </button>
                 <button class={`filter-btn-icon ${viewMode.value === 'grid2' ? 'active' : ''}`} onClick$={() => viewMode.value = 'grid2'} title="2 Column Grid">
                   <LuColumns style="width:1rem;height:1rem;" />
                 </button>
                 <button class={`filter-btn-icon ${viewMode.value === 'grid3' ? 'active' : ''}`} onClick$={() => viewMode.value = 'grid3'} title="3 Column Grid">
                   <LuLayoutGrid style="width:1rem;height:1rem;" />
                 </button>
+                <button class={`filter-btn-icon ${viewMode.value === 'grid4' ? 'active' : ''}`} onClick$={() => viewMode.value = 'grid4'} title="4 Column Grid">
+                  <LuGrip style="width:1rem;height:1rem;" />
+                </button>
                 <div style="width:1px; background:var(--border); margin:0.25rem 0;" />
+                <button class={`filter-btn-icon ${!isComposeOpen.value ? 'active' : ''}`} onClick$={() => isComposeOpen.value = !isComposeOpen.value} title="Toggle Compose Panel">
+                  <LuMaximize style="width:1rem;height:1rem;" />
+                </button>
                 <button 
                   class="filter-btn-icon"
                   onClick$={() => { fetchPosts(); syncPosts(); }} 
@@ -379,195 +293,30 @@ export default component$(() => {
               </table>
             </div>
           ) : (
-            <div class={viewMode.value === "grid2" ? "grid-2" : "grid-3"}>
-              {filteredPosts.map((post: any) => {
-                const media = getMediaPreview(post);
-                return (
-                  <div class="post-card" key={post.id}>
-                    {(!media || post.scheduledFor) && (
-                      <div class="post-card-header" style={!post.scheduledFor && media ? "display:none;" : ""}>
-                        {!media && (
-                          <span class="post-status-pill">
-                            {post.status}
-                          </span>
-                        )}
-                        {post.scheduledFor && (
-                          <span style="font-size:0.7rem;color:var(--text-secondary);margin-left:auto;">
-                            📅 {formatDate(post.scheduledFor * 1000)}
-                          </span>
-                        )}
-                      </div>
-                    )}
-                    
-                    {media && (
-                      <div class="media-preview-container">
-                        <span class="post-status-pill" style="position:absolute; top:0.5rem; left:0.5rem; z-index:10; background:rgba(0,0,0,0.6); color:white; border:none;">
-                          {post.status}
-                        </span>
-                        {media.url.match(/\.(mp4|webm)$/i) ? (
-                           <video src={media.url} class="media-preview-img" muted autoplay loop playsInline />
-                        ) : (
-                           <img src={media.url} class="media-preview-img" alt="Post media" />
-                        )}
-                        {media.count > 1 && (
-                          <div class="media-preview-count">+{media.count - 1}</div>
-                        )}
-                      </div>
-                    )}
-                    
-                    <div class="post-content">{post.content}</div>
-                    
-                    <div class="post-meta" style="display: flex; align-items: center; gap: 0.5rem; font-size: 0.75rem; color: var(--text-secondary);">
-                      {post.platformPostUrl ? (
-                        <a href={post.platformPostUrl} target="_blank" rel="noopener noreferrer" class="platform-chip" style="text-decoration:none; color:inherit;">
-                          <div dangerouslySetInnerHTML={PLATFORM_ICONS[post.platform] || PLATFORM_ICONS.default} style="width:0.8rem;height:0.8rem;" />
-                          View
-                        </a>
-                      ) : (
-                        <div class="platform-chip">
-                          <div dangerouslySetInnerHTML={PLATFORM_ICONS[post.platform] || PLATFORM_ICONS.default} style="width:0.8rem;height:0.8rem;" />
-                        </div>
-                      )}
-                      
-                      {post.errorMessage && (
-                        <span style="color: var(--danger); max-width: 100px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title={post.errorMessage}>
-                          Error
-                        </span>
-                      )}
-                      <span style="margin-left: auto;">{formatDate((post.createdAt as number) * 1000)}</span>
-                    </div>
-                  </div>
-                );
-              })}
+            <div class={viewMode.value === "grid4" ? "grid-4" : viewMode.value === "grid3" ? "grid-3" : viewMode.value === "grid2" ? "grid-2" : "grid-1"}>
+              {filteredPosts.map((post: any) => (
+                <SocialPostsCard
+                  key={post.id}
+                  post={post}
+                  PLATFORM_ICONS={PLATFORM_ICONS}
+                  ZERNIO_LOGO_WRAPPED={ZERNIO_LOGO_WRAPPED}
+                  onEdit$={handleEdit}
+                  onDelete$={handleDelete}
+                />
+              ))}
             </div>
           )}
         </div>
 
         {/* Right Compose Panel */}
-        <div class="compose-panel">
-          <div class="compose-title">✏️ Compose Post</div>
-
-          <textarea
-            class="compose-textarea"
-            placeholder="What do you want to share?"
-            value={content.value}
-            onInput$={(e) => content.value = (e.target as HTMLTextAreaElement).value}
+        {isComposeOpen.value && (
+          <ComposeSocialPosts
+            editingPost={editingPost}
+            onPostCreated$={fetchPosts}
+            PLATFORM_ICONS={PLATFORM_ICONS}
+            ZERNIO_LOGO_WRAPPED={ZERNIO_LOGO_WRAPPED}
           />
-          <div class="compose-tools">
-            <button type="button" class="tool-btn" title="Add Image" onClick$={handleImageUpload}>
-              <LuImage style="width:1.2rem;height:1.2rem;" />
-            </button>
-            <div class="char-count">{content.value.length} / 2200</div>
-          </div>
-          
-          {selectedImage.value && (
-            <div style="margin-top:0.5rem;font-size:0.75rem;color:var(--text-secondary);display:flex;align-items:center;gap:0.5rem;background:var(--surface);padding:0.25rem 0.5rem;border-radius:0.25rem;border:1px solid var(--border);">
-              <span>📎 {selectedImage.value.split(/[/\\]/).pop()}</span>
-              <button onClick$={() => selectedImage.value = null} style="background:transparent;border:none;cursor:pointer;display:flex;padding:0;color:var(--text-secondary);"><LuX style="width:0.8rem;height:0.8rem;" /></button>
-            </div>
-          )}
-
-          {/* Mode tabs */}
-          <div class="compose-mode-tabs">
-            {(["draft","schedule","queue","publish"] as const).map((m) => (
-              <button key={m} class={`compose-mode-tab${mode.value === m ? " active" : ""}`} onClick$={() => mode.value = m}>
-                {m === "draft" && <LuFileEdit style="width:0.875rem;height:0.875rem;" />}
-                {m === "schedule" && <LuCalendar style="width:0.875rem;height:0.875rem;" />}
-                {m === "queue" && <LuTimer style="width:0.875rem;height:0.875rem;" />}
-                {m === "publish" && <LuSend style="width:0.875rem;height:0.875rem;" />}
-                {m === "draft" ? "Draft" : m === "schedule" ? "Schedule" : m === "queue" ? "Queue" : "Now"}
-              </button>
-            ))}
-          </div>
-
-          {/* Scheduled for datetime */}
-          {mode.value === "schedule" && (
-            <>
-              <div class="section-label">Scheduled for</div>
-              <input
-                type="datetime-local"
-                class="compose-input"
-                style="width:100%;box-sizing:border-box;"
-                value={scheduledFor.value}
-                onChange$={(e) => scheduledFor.value = (e.target as HTMLInputElement).value}
-              />
-            </>
-          )}
-
-          {/* Account selection */}
-          {mode.value !== "draft" && accounts.length > 0 && (
-            <>
-              <div class="section-label">Publish to</div>
-              <div class="account-checkbox-list">
-                {accounts.map((a: any) => {
-                  const connId = a.connectionId || a.connection_id;
-                  const conn = socialStore.connections.find((c: any) => c.id === connId);
-                  const isZernio = conn?.service?.toLowerCase().includes("zernio");
-                  const connIcon = isZernio ? ZERNIO_LOGO_WRAPPED : (PLATFORM_ICONS[conn?.service?.toLowerCase()] || ZERNIO_LOGO_WRAPPED);
-
-                  return (
-                    <label key={a.id} class="account-check-item">
-                      <input
-                        type="checkbox"
-                        checked={selectedAccIds.value.includes(a.id)}
-                        onChange$={() => toggleAccount(a.id)}
-                      />
-                      <div style="width:0.8rem;height:0.8rem;display:flex;align-items:center;justify-content:center;opacity:0.8;" dangerouslySetInnerHTML={PLATFORM_ICONS[a.platform] || PLATFORM_ICONS.default} />
-                      {a.displayName || a.platform}
-                      {a.username && (
-                        <span style="color:var(--text-secondary);font-size:0.7rem;margin-left:auto;">
-                          {a.username.startsWith('@') ? a.username : `@${a.username}`}
-                        </span>
-                      )}
-                    </label>
-                  );
-                })}
-              </div>
-            </>
-          )}
-
-          {/* Submit Button */}
-          {(() => {
-            const isSubmitting = submitting.value;
-            const isDisabled = !content.value.trim() || (mode.value !== "draft" && selectedAccIds.value.length === 0) || isSubmitting;
-            const btnText = isSubmitting ? "Posting…" : mode.value === "draft" ? "Save Draft" : mode.value === "schedule" ? "Schedule" : mode.value === "queue" ? "Add to Queue" : "Publish Now";
-            
-            // Gather unique connection icons for the selected accounts
-            const uniqueConns: any[] = [];
-            for (const id of selectedAccIds.value) {
-               const acc = accounts.find((a: any) => String(a.id) === String(id));
-               const connId = acc?.connectionId || acc?.connection_id;
-               if (connId && !uniqueConns.some(c => String(c.id) === String(connId))) {
-                  const conn = socialStore.connections.find((c: any) => String(c.id) === String(connId));
-                  if (conn) uniqueConns.push(conn);
-               }
-            }
-
-            return (
-              <button
-                class="btn-full"
-                style="display:flex; align-items:center; justify-content:center; gap:0.4rem; flex-wrap:wrap;"
-                disabled={isDisabled}
-                onClick$={handleSubmit}
-              >
-                {!isDisabled && mode.value !== "draft" && uniqueConns.map((conn: any) => {
-                  const isZernio = conn?.service?.toLowerCase().includes("zernio");
-                  const icon = isZernio ? ZERNIO_LOGO_WRAPPED : (PLATFORM_ICONS[conn?.service?.toLowerCase()] || ZERNIO_LOGO_WRAPPED);
-                  return <div key={"i"+conn.id} style="width:1.1rem; height:1.1rem; display:flex; align-items:center;" dangerouslySetInnerHTML={icon} />;
-                })}
-                
-                <span>{btnText}</span>
-                
-                {!isDisabled && mode.value !== "draft" && uniqueConns.map((conn: any) => {
-                  const isZernio = conn?.service?.toLowerCase().includes("zernio");
-                  const providerName = isZernio ? "Zernio" : (conn.service?.charAt(0).toUpperCase() + conn.service?.slice(1));
-                  const name = conn.name || conn.label || providerName;
-                  return <span key={"c"+conn.id} style="font-size:0.65rem; font-weight:700; background:var(--surface-3); padding:0.2rem 0.4rem; border-radius:0.25rem; color:var(--text-primary);">{name}</span>;
-                })}
-              </button>
-            );
-          })()}
-        </div>
+        )}
       </div>
     </>
   );

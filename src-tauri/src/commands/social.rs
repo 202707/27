@@ -64,7 +64,7 @@ pub struct SocialPostRow {
     pub account_id: Option<String>,
     pub platform: String,
     pub content: String,
-    pub media_urls: String,
+    pub media_items: String,
     pub status: String,
     pub scheduled_for: Option<i64>,
     pub published_at: Option<i64>,
@@ -75,6 +75,7 @@ pub struct SocialPostRow {
     pub comments: Option<i64>,
     pub shares: Option<i64>,
     pub impressions: Option<i64>,
+    pub scheduled_via: String,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -82,10 +83,11 @@ pub struct SocialPostRow {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CreatePostData {
+    pub id: Option<String>,
     pub account_id: Option<String>,
     pub platform: String,
     pub content: String,
-    pub media_urls: Option<String>,
+    pub media_items: Option<String>,
     pub scheduled_for: Option<i64>,
     pub group_id: Option<String>,
     pub mode: Option<String>,
@@ -136,25 +138,26 @@ fn account_from_row(row: &libsql::Row) -> Result<SocialAccountRow, String> {
 
 fn post_from_row(row: &libsql::Row) -> Result<SocialPostRow, String> {
     Ok(SocialPostRow {
-        id:                row.get(0).map_err(|e| e.to_string())?,
-        profile_id:        row.get(1).map_err(|e| e.to_string())?,
-        group_id:          row.get(2).map_err(|e| e.to_string())?,
-        account_id:        row.get(3).map_err(|e| e.to_string())?,
-        platform:          row.get(4).map_err(|e| e.to_string())?,
-        content:           row.get(5).map_err(|e| e.to_string())?,
-        media_urls:        row.get::<String>(6).unwrap_or_else(|_| "[]".to_string()),
-        status:            row.get(7).map_err(|e| e.to_string())?,
-        scheduled_for:      row.get(8).map_err(|e| e.to_string())?,
-        published_at:      row.get(9).map_err(|e| e.to_string())?,
-        platform_post_id:  row.get(10).map_err(|e| e.to_string())?,
-        platform_post_url: row.get(11).map_err(|e| e.to_string())?,
-        error_message:     row.get(12).map_err(|e| e.to_string())?,
-        likes:             row.get(13).map_err(|e| e.to_string())?,
-        comments:          row.get(14).map_err(|e| e.to_string())?,
-        shares:            row.get(15).map_err(|e| e.to_string())?,
-        impressions:       row.get(16).map_err(|e| e.to_string())?,
-        created_at:        row.get(17).map_err(|e| e.to_string())?,
-        updated_at:        row.get(18).map_err(|e| e.to_string())?,
+        id:                row.get::<String>(0).map_err(|e| e.to_string())?,
+        profile_id:        row.get::<String>(1).map_err(|e| e.to_string())?,
+        group_id:          row.get::<String>(2).ok(),
+        account_id:        row.get::<String>(3).ok(),
+        platform:          row.get::<String>(4).map_err(|e| e.to_string())?,
+        content:           row.get::<String>(5).map_err(|e| e.to_string())?,
+        media_items:       row.get::<String>(6).unwrap_or_else(|_| "[]".to_string()),
+        status:            row.get::<String>(7).map_err(|e| e.to_string())?,
+        scheduled_for:     row.get::<String>(8).ok().and_then(|s| s.parse().ok()),
+        published_at:      row.get::<String>(9).ok().and_then(|s| s.parse().ok()),
+        platform_post_id:  row.get::<String>(10).ok(),
+        platform_post_url: row.get::<String>(11).ok(),
+        error_message:     row.get::<String>(12).ok(),
+        likes:             row.get::<String>(13).ok().and_then(|s| s.parse().ok()),
+        comments:          row.get::<String>(14).ok().and_then(|s| s.parse().ok()),
+        shares:            row.get::<String>(15).ok().and_then(|s| s.parse().ok()),
+        impressions:       row.get::<String>(16).ok().and_then(|s| s.parse().ok()),
+        scheduled_via:     row.get::<String>(17).unwrap_or_else(|_| "byok".to_string()),
+        created_at:        row.get::<String>(18).ok().and_then(|s| s.parse().ok()).unwrap_or_default(),
+        updated_at:        row.get::<String>(19).ok().and_then(|s| s.parse().ok()).unwrap_or_default(),
     })
 }
 
@@ -339,10 +342,10 @@ pub async fn list_social_posts(
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn.query(
-        "SELECT id, profile_id, group_id, account_id, platform, content,
-                COALESCE(media_items,'[]'), status, scheduled_for, published_at,
-                platform_post_id, platform_post_url, error,
-                0 as likes, 0 as comments, 0 as shares, 0 as impressions, created_at, updated_at
+        "SELECT CAST(id AS TEXT), CAST(profile_id AS TEXT), CAST(group_id AS TEXT), CAST(account_id AS TEXT), CAST(platform AS TEXT), CAST(content AS TEXT),
+                CAST(COALESCE(media_items,'[]') AS TEXT), CAST(status AS TEXT), CAST(scheduled_for AS TEXT), CAST(published_at AS TEXT),
+                CAST(platform_post_id AS TEXT), CAST(platform_post_url AS TEXT), CAST(error AS TEXT),
+                CAST(0 AS TEXT) as likes, CAST(0 AS TEXT) as comments, CAST(0 AS TEXT) as shares, CAST(0 AS TEXT) as impressions, CAST(scheduled_via AS TEXT), CAST(created_at AS TEXT), CAST(updated_at AS TEXT)
          FROM social_posts
          WHERE profile_id = ?1
            AND (?2 IS NULL OR status = ?2)
@@ -350,11 +353,23 @@ pub async fn list_social_posts(
          ORDER BY COALESCE(scheduled_for, created_at) DESC
          LIMIT ?4",
         libsql::params![profile_id, status, platform, limit.unwrap_or(100)],
-    ).await.map_err(|e| e.to_string())?;
+    ).await.map_err(|e| {
+        let err_str = format!("SQL ERROR in list_social_posts: {}", e);
+        std::fs::write("/tmp/sql_error.txt", &err_str).ok();
+        err_str
+    })?;
 
     let mut posts = Vec::new();
-    while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
-        posts.push(post_from_row(&row)?);
+    while let Some(row) = rows.next().await.map_err(|e| {
+        let err_str = format!("ROW ERROR in list_social_posts: {}", e);
+        std::fs::write("/tmp/sql_error.txt", &err_str).ok();
+        err_str
+    })? {
+        posts.push(post_from_row(&row).map_err(|e| {
+            let err_str = format!("PARSE ERROR in list_social_posts: {}", e);
+            std::fs::write("/tmp/sql_error.txt", &err_str).ok();
+            err_str
+        })?);
     }
     Ok(posts)
 }
@@ -440,10 +455,11 @@ pub async fn create_social_post(
     let mut zernio_post_id = None;
     let mut final_status = "draft".to_string();
     let mut zernio_account_id: Option<String> = None;
-    let mut final_media = data.media_urls.clone(); // by default, just the local path
+    let mut final_media = data.media_items.clone(); // by default, just the local path
     let mut platform_post_id: Option<String> = None;
     let mut platform_post_url: Option<String> = None;
     let mut error_message: Option<String> = None;
+    let mut scheduled_via = "byok".to_string();
 
     if mode != "draft" {
         // Fetch Zernio account ID and connection_id
@@ -455,6 +471,17 @@ pub async fn create_social_post(
             zernio_account_id = row.get::<String>(0).ok();
             connection_id = row.get::<String>(1).ok();
         }
+        
+        if let Some(c_id) = connection_id.clone() {
+            if let Ok(mut c_rows) = conn.query("SELECT service FROM connections WHERE id = ?1", libsql::params![c_id]).await {
+                if let Ok(Some(c_row)) = c_rows.next().await {
+                    if let Ok(svc) = c_row.get::<String>(0) {
+                        scheduled_via = svc;
+                    }
+                }
+            }
+        }
+        
         let _z_acc_id = zernio_account_id.clone().ok_or_else(|| format!("Account {} is not synced with Zernio", acc_id))?;
 
         // Fetch API key using connection_id
@@ -475,7 +502,7 @@ pub async fn create_social_post(
         let mut media_items = Vec::new();
 
         // Handle Media Upload if local path is provided
-        if let Some(ref local_path) = data.media_urls {
+        if let Some(ref local_path) = data.media_items {
             // Read file
             let file_bytes = std::fs::read(local_path).map_err(|e| format!("Failed to read media file: {}", e))?;
             let mime = mime_guess::from_path(local_path).first_or_octet_stream().to_string();
@@ -610,13 +637,13 @@ pub async fn create_social_post(
         "INSERT INTO social_posts
            (id, profile_id, group_id, account_id, platform, content, media_items,
             status, scheduled_for, created_at, updated_at, zernio_post_id, zernio_account_id,
-            publish_now, use_queue, platform_post_id, platform_post_url, error)
-         VALUES (?1,?2,?3,?4,?5,?6,COALESCE(?7,'[]'),?8,?9, unixepoch(), unixepoch(), ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+            publish_now, use_queue, platform_post_id, platform_post_url, error, scheduled_via)
+         VALUES (?1,?2,?3,?4,?5,?6,COALESCE(?7,'[]'),?8,?9, unixepoch(), unixepoch(), ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
         libsql::params![
             id.clone(), profile_id, data.group_id, data.account_id,
             data.platform, data.content, final_media, final_status, data.scheduled_for,
             zernio_post_id, zernio_account_id, is_publish_now, is_use_queue,
-            platform_post_id, platform_post_url, error_message
+            platform_post_id, platform_post_url, error_message, scheduled_via
         ],
     ).await.map_err(|e| e.to_string())?;
 
@@ -717,7 +744,7 @@ pub async fn sync_social_posts(
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn.query(
-        "SELECT sp.id, sp.zernio_post_id, sp.platform, COALESCE(c.access_token, c.client_id)
+        "SELECT CAST(sp.id AS TEXT), CAST(sp.zernio_post_id AS TEXT), CAST(sp.platform AS TEXT), CAST(COALESCE(c.access_token, c.client_id) AS TEXT)
          FROM social_posts sp
          JOIN social_accounts sa ON sp.account_id = sa.id
          JOIN connections c ON sa.connection_id = c.id
@@ -725,14 +752,20 @@ pub async fn sync_social_posts(
         libsql::params![profile_id],
     ).await.map_err(|e| e.to_string())?;
 
-    let client = reqwest::Client::new();
-    let mut updated_count = 0;
-
+    let mut pending_syncs = Vec::new();
     while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
         let post_id: String = row.get(0).map_err(|e| e.to_string())?;
         let zernio_post_id: String = row.get(1).map_err(|e| e.to_string())?;
         let platform: String = row.get(2).unwrap_or_default();
         let api_key = row.get::<String>(3).ok().or_else(|| std::env::var("ZERNIO_API_KEY").ok());
+        pending_syncs.push((post_id, zernio_post_id, platform, api_key));
+    }
+    drop(rows); // release the read lock!
+
+    let client = reqwest::Client::new();
+    let mut updated_count = 0;
+
+    for (post_id, zernio_post_id, platform, api_key) in pending_syncs {
 
         if let Some(key) = api_key {
             let res = client.get(&format!("https://api.zernio.com/v1/posts/{}", zernio_post_id))
@@ -788,4 +821,29 @@ pub async fn sync_social_posts(
     }
     
     Ok(updated_count)
+}
+
+#[tauri::command]
+pub async fn delete_social_post(id: String, state: tauri::State<'_, std::sync::Arc<crate::AppState>>) -> Result<(), String> {
+    state.require_license().await?;
+    let _profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let mut rows = conn.query("SELECT zernio_post_id FROM social_posts WHERE id = ?1", libsql::params![id.clone()]).await.map_err(|e| e.to_string())?;
+    
+    if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
+        let zernio_post_id: Option<String> = row.get(0).ok().unwrap_or(None);
+        if let Some(z_id) = zernio_post_id {
+            if let Ok(api_key) = std::env::var("ZERNIO_API_KEY") {
+                let client = reqwest::Client::new();
+                let _ = client.delete(&format!("https://api.zernio.com/v1/posts/{}", z_id))
+                    .bearer_auth(api_key)
+                    .send().await;
+            }
+        }
+    }
+
+    conn.execute("DELETE FROM social_posts WHERE id = ?1", libsql::params![id]).await.map_err(|e| e.to_string())?;
+    Ok(())
 }

@@ -23,6 +23,10 @@ pub const SCHEMA_SQL: &[&str] = &[
     updated_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
   )"#,
     r#"CREATE INDEX IF NOT EXISTS idx_pages_profile_id ON pages (profile_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_pages_slug ON pages (slug)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_pages_published ON pages (published)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_pages_user_id ON pages (user_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_pages_profile_published ON pages (profile_id, published)"#,
     // ── user_components ───────────────────────────────────────────────────────
     r#"CREATE TABLE IF NOT EXISTS user_components (
     id TEXT PRIMARY KEY,

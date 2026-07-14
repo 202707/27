@@ -39,6 +39,7 @@ export const AddContact = component$((props: {
     .field-group { margin-bottom: 1.25rem; display: flex; flex-direction: column; }
     .field-label { display: block; font-size: 0.875rem; color: var(--text-secondary); margin-bottom: 0.35rem; font-weight: 500; }
     .field-input { width: 100%; box-sizing: border-box; border: 1px solid var(--border); padding: 0.5rem 0.75rem; border-radius: 0.5rem; background: var(--surface-1); color: var(--text-primary); }
+    select.field-input { height: 36px; }
     .col-half { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; margin-bottom: 1.25rem; }
     .col-half .field-group { margin-bottom: 0; }
     .btn-save { background: var(--text-primary); color: var(--surface-1); padding: 0.75rem 1.5rem; border: none; border-radius: 0.5rem; font-weight: 600; cursor: pointer; width: 100%; margin-top: 0.5rem; }

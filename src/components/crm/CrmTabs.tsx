@@ -12,7 +12,7 @@ const TAB_STYLES = `
     background: var(--surface-3);
     padding: 0.25rem;
     border-radius: 0.5rem;
-    height: 1.8rem;
+    height: 2.5rem;
     align-items: center;
   }
   @media (max-width: 768px) {

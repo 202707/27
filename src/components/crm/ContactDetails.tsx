@@ -1,7 +1,8 @@
-import { component$, $, useSignal, useStore, useStylesScoped$ } from "@builder.io/qwik";
+import { component$, $, useSignal, useStore, useStylesScoped$, useTask$ } from "@builder.io/qwik";
 import { invoke } from "@tauri-apps/api/core";
-import { useNavigate } from "@builder.io/qwik-city";
+import { useLocation, useNavigate } from "@builder.io/qwik-city";
 import type { ContactRow, GroupRow } from "~/lib/types";
+import { SlideOver } from "~/components/SlideOver";
 
 type SocialLink = { platform: string; url: string; username: string; followers: string };
 
@@ -12,31 +13,12 @@ export const ContactDetails = component$((props: {
   groups?: GroupRow[];
 }) => {
   useStylesScoped$(`
-    .modal-overlay {
-      position: fixed; top: 0; left: 0; right: 0; bottom: 0;
-      background: rgba(0,0,0,0.55); z-index: 50;
-      opacity: 0; pointer-events: none; transition: opacity 0.25s;
-      display: flex; align-items: center; justify-content: center;
-    }
-    .modal-overlay.open { opacity: 1; pointer-events: auto; }
-    .modal-panel {
-      position: relative; width: 90%; max-width: 640px; max-height: 90vh;
-      background: var(--surface-2); border: 1px solid var(--border);
-      border-radius: 1rem; box-shadow: 0 20px 60px rgba(0,0,0,0.3);
-      display: flex; flex-direction: column; overflow-y: auto;
-      transform: scale(0.95); opacity: 0; transition: transform 0.2s ease, opacity 0.2s ease;
-      pointer-events: none;
-    }
-    .modal-overlay.open .modal-panel { transform: scale(1); opacity: 1; pointer-events: auto; }
-    .modal-head {
-      display: flex; justify-content: space-between; align-items: center;
-      padding: 0 1.5rem; height: 3.5rem; border-bottom: 1px solid var(--border); flex-shrink: 0;
-    }
     .modal-body { padding: 1.5rem; flex: 1; box-sizing: border-box; }
     .modal-close { background: none; border: none; font-size: 1.25rem; cursor: pointer; color: var(--text-secondary); }
     .fg { margin-bottom: 1.1rem; display: flex; flex-direction: column; }
     .lbl { font-size: 0.8125rem; color: var(--text-secondary); margin-bottom: 0.3rem; font-weight: 500; }
     .fi { width: 100%; box-sizing: border-box; border: 1px solid var(--border); padding: 0.5rem 0.75rem; border-radius: 0.5rem; background: var(--surface-1); color: var(--text-primary); font-size: 0.875rem; }
+    select.fi { height: 36px; }
     .fi:focus { outline: none; border-color: var(--accent); }
     .col2 { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-bottom: 1.1rem; }
     .col3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 1rem; margin-bottom: 1.1rem; }
@@ -63,6 +45,14 @@ export const ContactDetails = component$((props: {
   const nav = useNavigate();
   const isSaving = useSignal(false);
   const errorMessage = useSignal("");
+
+  const openSignal = useSignal(props.isOpen);
+  useTask$(({ track }) => {
+    track(() => props.isOpen);
+    openSignal.value = props.isOpen;
+  });
+
+  const loc = useLocation();
 
   if (!props.isOpen && !props.contact) return null;
   const c = props.contact || ({} as any);
@@ -144,14 +134,13 @@ export const ContactDetails = component$((props: {
   });
 
   return (
-    <div class={["modal-overlay", props.isOpen ? "open" : ""]} onClick$={props.onClose$}>
-      <div class="modal-panel" onClick$={(e) => e.stopPropagation()}>
-        <div class="modal-head">
-          <h2 style="margin:0;font-size:1.125rem;font-weight:600;">Edit Contact</h2>
-          <button type="button" class="modal-close" onClick$={props.onClose$}>&times;</button>
-        </div>
-        <div class="modal-body">
-          <form preventdefault:submit onSubmit$={handleSubmit$}>
+    <SlideOver
+      open={openSignal}
+      title="Edit Contact"
+      width="50%"
+      onClose$={props.onClose$}
+    >
+      <form preventdefault:submit onSubmit$={handleSubmit$}>
             {/* ── Name / Contact ── */}
             <div class="col2">
               <div class="fg"><label class="lbl">First Name *</label><input type="text" name="first_name" class="fi" value={c.first_name} required /></div>
@@ -292,13 +281,13 @@ export const ContactDetails = component$((props: {
             {errorMessage.value && (
               <div style="color:var(--error);font-size:0.875rem;margin-top:0.5rem;text-align:center;">{errorMessage.value}</div>
             )}
-          </form>
+      </form>
 
-          <a href={`/dashboard/crm/${c.id}`} class="view-link">
-            View Full Profile (Timeline &amp; Deals) →
-          </a>
-        </div>
-      </div>
-    </div>
+      {!loc.url.pathname.includes(`/dashboard/crm/${c.id}`) && (
+        <a href={`/dashboard/crm/${c.id}`} class="view-link" style="display: block; margin-top: 1rem;">
+          View Full Profile (Timeline & Deals) →
+        </a>
+      )}
+    </SlideOver>
   );
 });

@@ -1,8 +1,8 @@
 import { component$, useSignal, useStylesScoped$, useVisibleTask$, $ } from "@builder.io/qwik";
 import { type DocumentHead } from "@builder.io/qwik-city";
 import { invoke } from "@tauri-apps/api/core";
-import { CrmTabs } from "~/components/crm/CrmTabs";
-import { LuUsers, LuTarget, LuKanban, LuPercent, LuDollarSign, LuRefreshCw } from "@qwikest/icons/lucide";
+
+import { LuUsers, LuTarget, LuKanban, LuPercent, LuDollarSign } from "@qwikest/icons/lucide";
 
 const ANALYTICS_STYLES = `
   .analytics-page {
@@ -14,15 +14,13 @@ const ANALYTICS_STYLES = `
   }
   .analytics-main {
     flex: 1;
-    padding: 2rem;
-    max-width: 1400px;
-    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
     width: 100%;
     box-sizing: border-box;
   }
   @media (max-width: 768px) {
     .analytics-main {
-      padding: 1rem;
     }
   }
   .header-actions {
@@ -51,8 +49,6 @@ const ANALYTICS_STYLES = `
   .stat-card {
     padding: 1.25rem;
     border-radius: 0.75rem;
-    background: var(--surface-2);
-    border: 1px solid var(--border);
   }
   @media (max-width: 768px) {
     .stat-card {
@@ -149,7 +145,7 @@ export const BreakdownCard = component$(({ title, data, color }: { title: string
   const sorted = Object.entries(data).sort((a, b) => b[1] - a[1]).slice(0, 5);
   const total = sorted.reduce((sum, [, val]) => sum + val, 0) || 1;
   return (
-    <div class="breakdown-card">
+    <div style="background: var(--surface-2); border-radius: 0.75rem; border: 1px solid var(--border); padding: 1.5rem;" class="breakdown-card">
       <h3 style="font-size: 1rem; font-weight: 600; color: var(--text-primary); margin: 0 0 1rem;">{title}</h3>
       {sorted.length === 0 ? (
         <div style="font-size: 0.875rem; color: var(--text-secondary); text-align: center; padding: 1.5rem 0;">No data</div>
@@ -177,7 +173,6 @@ export default component$(() => {
   useStylesScoped$(ANALYTICS_STYLES);
   
   const loading = useSignal(true);
-  const refreshing = useSignal(false);
   const timeRange = useSignal('30d');
   
   const analyticsData = useSignal<any>(null);
@@ -203,11 +198,7 @@ export default component$(() => {
     loading.value = false;
   });
 
-  const handleRefresh$ = $(async () => {
-    refreshing.value = true;
-    await fetchAnalytics(true);
-    refreshing.value = false;
-  });
+
 
   const formatCurrency = (cents: number, currency: string = 'USD') => {
     return new Intl.NumberFormat('en-US', { style: 'currency', currency, minimumFractionDigits: 0 }).format((cents || 0) / 100);
@@ -224,10 +215,7 @@ export default component$(() => {
   if (loading.value) {
     return (
       <div class="analytics-page">
-        <div style="padding:1rem;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:center;">
-          <CrmTabs />
-        </div>
-        <div style="display:flex;align-items:center;justify-content:center;flex:1;">
+      <div style="display:flex;align-items:center;justify-content:center;flex:1;">
           Loading...
         </div>
       </div>
@@ -328,29 +316,11 @@ export default component$(() => {
 
   return (
     <div class="analytics-page">
-      <div style="padding:1rem;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:center;">
-        <CrmTabs />
-      </div>
-
       <div class="analytics-main">
-        <div class="header-actions">
-          <h2 style="margin:0;font-size:1.5rem;font-weight:600;">Analytics</h2>
-          <button
-            type="button"
-            onClick$={handleRefresh$}
-            disabled={refreshing.value}
-            title="Force re-aggregate analytics (bypasses 24h throttle)"
-            style="display:flex;align-items:center;gap:0.375rem;padding:0.375rem 0.75rem;border:1px solid var(--border);border-radius:0.5rem;background:var(--surface-2);color:var(--text-secondary);font-size:0.8125rem;cursor:pointer;"
-          >
-            <LuRefreshCw style={`width:0.875rem;height:0.875rem;${refreshing.value ? ' animation: spin 1s linear infinite;' : ''}`} />
-            {refreshing.value ? 'Refreshing...' : 'Refresh'}
-          </button>
-        </div>
-
         <div class="analytics-content">
           <div class="stat-grid">
             {statCards.map((stat, idx) => (
-              <div key={idx} class="stat-card">
+              <div key={idx} class="stat-card" style="background: linear-gradient(145deg, var(--surface-2), var(--surface-3)); border: 1px solid var(--border);">
                 <div style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem;">
                   <stat.icon style={`width: 1rem; height: 1rem; color: ${stat.iconColor};`} />
                   <span style="font-size: 0.8125rem; font-weight: 500; color: var(--text-secondary);">{stat.label}</span>
@@ -363,7 +333,7 @@ export default component$(() => {
           <h3 style="font-size: 1.125rem; font-weight: 600; color: var(--text-primary); margin: 0 0 1rem;">AI Agent Operations</h3>
           <div class="stat-grid">
             {aiStatCards.map((stat, idx) => (
-              <div key={idx} class="stat-card">
+              <div key={idx} class="stat-card" style="background: linear-gradient(145deg, var(--surface-2), var(--surface-3)); border: 1px solid var(--border);">
                 <div style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem;">
                   <stat.icon style={`width: 1rem; height: 1rem; color: ${stat.iconColor};`} />
                   <span style="font-size: 0.8125rem; font-weight: 500; color: var(--text-secondary);">{stat.label}</span>

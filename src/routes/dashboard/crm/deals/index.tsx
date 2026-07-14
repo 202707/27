@@ -1,25 +1,21 @@
-import { component$, $, useSignal, useStylesScoped$, useVisibleTask$ } from "@builder.io/qwik";
+import { component$, useVisibleTask$, useSignal, useStylesScoped$,  $ } from "@builder.io/qwik";
 import { type DocumentHead } from "@builder.io/qwik-city";
 import { invoke } from "@tauri-apps/api/core";
-import { CrmTabs } from "~/components/crm/CrmTabs";
+
 import { AddDeals } from "~/components/crm/AddDeals";
 import type { DealRow, ContactRow } from "~/lib/types";
 
 const DEALS_STYLES = `
   .deals-main {
     flex: 1;
-    padding: 2rem;
-    max-width: 1400px;
-    width: 100%;
-    margin: 0 auto;
     display: flex;
     flex-direction: column;
-    height: 100vh;
+    width: 100%;
     box-sizing: border-box;
+    overflow-x: auto;
   }
   @media (max-width: 768px) {
     .deals-main {
-      padding: 1rem;
     }
   }
   .header-actions {
@@ -164,6 +160,15 @@ export default component$(() => {
     draggedDealId.value = dealId;
   });
 
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(() => {
+    const handleOpenAddDeal = () => {
+      isAddOpen.value = true;
+    };
+    window.addEventListener('open-add-deal', handleOpenAddDeal);
+    return () => window.removeEventListener('open-add-deal', handleOpenAddDeal);
+  });
+
   const handleDragOver$ = $(() => {
     // allow drop
   });
@@ -193,12 +198,7 @@ export default component$(() => {
   return (
     <div style="display: flex; min-height: 100vh; background: var(--background);">
       <div class="deals-main">
-        <div class="header-actions">
-          <CrmTabs />
-          <button class="btn-primary" onClick$={() => isAddOpen.value = true}>
-            + Add Deal
-          </button>
-        </div>
+
 
         {loading.value ? (
           <div style="text-align:center;padding:3rem;color:var(--text-secondary);">Loading...</div>

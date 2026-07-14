@@ -1,0 +1,35 @@
+--- src-tauri/src/commands/social.rs
++++ src-tauri/src/commands/social.rs
+@@ -48,6 +48,7 @@
+ #[derive(Debug, Clone, Serialize, Deserialize)]
+ #[serde(rename_all = "camelCase")]
+ pub struct CreatePostData {
++    pub id: Option<String>,
+     pub account_id: Option<String>,
+     pub platform: String,
+     pub content: String,
+@@ -211,6 +212,24 @@
+         media_items = format!("[{{\"type\":\"image\",\"url\":\"{}\"}}]", urls);
+     }
+ 
++    if let Some(post_id) = &data.id {
++        sqlx::query!(
++            r#"
++            UPDATE social_posts 
++            SET content = ?, media_items = ?, scheduled_for = ?, status = ?
++            WHERE id = ? AND profile_id = ?
++            "#,
++            data.content,
++            media_items,
++            data.scheduled_for,
++            status,
++            post_id,
++            profile_id
++        ).execute(&*state.db).await.map_err(|e| e.to_string())?;
++        
++        return Ok(());
++    }
++
+     let id = generate_id("post");
+     
+     sqlx::query!(

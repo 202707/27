@@ -99,16 +99,16 @@ export const SlideOver = component$<SlideOverProps>(({ open, title, subtitle, wi
               >
                 {title}
               </h2>
-            {subtitle && (
-              <p
-                style={{
-                  margin: "0 0 0 0.5rem",
-                  fontSize: "0.8125rem",
-                  color: "var(--text-secondary)",
-                }}
-              >
-                {subtitle}
-              </p>
+              {subtitle && (
+                <p
+                  style={{
+                    margin: "0 0 0 0.5rem",
+                    fontSize: "0.8125rem",
+                    color: "var(--text-secondary)",
+                  }}
+                >
+                  {subtitle}
+                </p>
               )}
             </div>
             <Slot name="header-tabs" />
@@ -152,6 +152,8 @@ export const SlideOver = component$<SlideOverProps>(({ open, title, subtitle, wi
         {/* ── Body (scrollable) ───────────────────────────────────────────── */}
         <div
           style={{
+            display: "flex",
+            flexDirection: "column",
             flex: "1",
             overflowY: "auto",
             padding: "1.5rem",

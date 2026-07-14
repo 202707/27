@@ -3,15 +3,9 @@
 import { $, component$, useSignal, useStylesScoped$, useVisibleTask$ } from "@builder.io/qwik";
 import { type DocumentHead, useLocation } from "@builder.io/qwik-city";
 import { invoke } from "@tauri-apps/api/core";
-import AppSidebar from "~/components/app/AppSidebar";
-import AppTopbar from "~/components/app/AppTopbar";
 import { useAppContext } from "~/lib/app-context";
 import { designSystem } from "~/lib/design-system";
-// import { PageSections } from "~/components/public/PageSections";
-// import type { SectionBlock } from "~/routes/[username]/profile-data";
-// import { SectionPickerModal } from "~/components/SectionPickerModal";
-// import { ComponentDefaultData } from "~/components/SectionSchemas";
-// import type { CustomComponentData } from "~/routes/[username]/profile-data";
+import { PageComponents } from "~/components/PageComponents";
 
 const { spacing, borderRadius, typography } = designSystem;
 
@@ -123,7 +117,8 @@ export default component$(() => {
     background: checked ? "var(--button-primary-bg)" : "var(--border)"
   });
   const getSwitchThumbStyle = (checked: boolean) => ({
-    transform: checked ? "translateX(14px)" : "translateX(0)"
+    transform: checked ? "translateX(14px)" : "translateX(0)",
+    backgroundColor: checked ? "var(--surface-1)" : "var(--text-primary)"
   });
 
   const appState = useAppContext();
@@ -139,9 +134,32 @@ export default component$(() => {
   const menuActive = useSignal(false);
   const footerActive = useSignal(false);
 
-  const isPickerOpen = useSignal(false);
   const saveStatus = useSignal<"idle" | "saving" | "saved">("idle");
   const errorMsg = useSignal("");
+
+  // Notify Topbar of initial state and updates
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(({ track }) => {
+    track(() => saveStatus.value);
+    track(() => pagePublished.value);
+    track(() => titleValue.value);
+    
+    const notify = () => {
+      if (typeof document !== "undefined") {
+        document.dispatchEvent(new CustomEvent('page-status', { 
+          detail: { 
+            saveStatus: saveStatus.value, 
+            pagePublished: !!pagePublished.value,
+            pageTitle: titleValue.value || "Untitled Page"
+          } 
+        }));
+      }
+    };
+    
+    notify();
+    setTimeout(notify, 100);
+    setTimeout(notify, 500);
+  });
 
   const visualPageContent = useSignal<SectionBlock[]>([]);
 
@@ -208,65 +226,44 @@ export default component$(() => {
     }
   });
 
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(() => {
+    const handler = (e: any) => {
+      onSave(e.detail as "draft" | "publish");
+    };
+    document.addEventListener('do-page-save', handler);
+    return () => document.removeEventListener('do-page-save', handler);
+  });
+
   const customComponents = useSignal<Record<string, CustomComponentData>>({});
   const availableCustomComponents = useSignal<{ id: string; name: string; thumbnailUrl: string | null; collection: string | null }[]>([]);
 
   return (
-    <div class="dashboard" style={{ background: "var(--surface-1)", minHeight: "100vh" }}>
-      <AppSidebar />
-      <div
-        class="dashboard-container"
-        style={{
-          display: "flex",
-          flexDirection: "column",
-          gap: spacing.lg,
-        }}
-      >
-        <AppTopbar
-          title="Visual Editor"
-          breadcrumb={["Pages", titleValue.value || "Untitled Page"]}
-          previewUrl={`https://${appState.activeProfile?.slug}.businesskit.io/p/${slugValue.value}`}
-        />
-        
+    <>
         {loading.value ? (
           <div style={{ padding: spacing.lg, textAlign: "center", color: "var(--text-secondary)" }}>
             Loading page editor...
           </div>
         ) : (
-          <div class="pages-container">
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: spacing.lg, flexWrap: "wrap", gap: spacing.md }}>
-              <div>
-                <h1 style={{ fontSize: typography.sizes.xl, fontWeight: typography.weights.bold, margin: `0 0 ${spacing.xs} 0`, color: "var(--text-primary)" }}>
-                  Edit Page
-                </h1>
-                <p style={{ color: "var(--text-secondary)", fontSize: typography.sizes.sm, margin: 0 }}>
-                  Customize settings and build your content blocks visually.
+          <>
+            {errorMsg.value && (
+              <div style={{ marginBottom: spacing.lg }}>
+                <p style={{ color: "var(--error)", fontSize: typography.sizes.sm, margin: 0 }}>
+                  {errorMsg.value}
                 </p>
-                {errorMsg.value && (
-                  <p style={{ color: "var(--error)", fontSize: typography.sizes.sm, marginTop: spacing.xs }}>
-                    {errorMsg.value}
-                  </p>
-                )}
               </div>
-              <div class="header-actions-row">
-                <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                  <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
-                    {saveStatus.value === "saving" ? "Saving..." : saveStatus.value === "saved" ? "Saved!" : pagePublished.value ? "Published" : "Draft"}
-                  </span>
-                </div>
-                <div class="header-divider" />
-                <div style={{ display: "flex", gap: "0.5rem" }}>
-                  <button type="button" class="btn-save" onClick$={() => onSave("draft")} disabled={saveStatus.value === "saving"}>
-                    Save Draft
-                  </button>
-                  <button type="button" class="btn-publish" onClick$={() => onSave("publish")} disabled={saveStatus.value === "saving"}>
-                    Publish Page
-                  </button>
-                </div>
-              </div>
-            </div>
+            )}
 
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: spacing.lg, marginBottom: spacing.xl }}>
+            <div style={{ 
+              background: "var(--surface-2)", 
+              padding: spacing.xl, 
+              borderRadius: borderRadius.lg, 
+              border: "1px solid var(--border)",
+              display: "grid", 
+              gridTemplateColumns: "1fr 1fr", 
+              gap: spacing.lg, 
+              marginBottom: spacing.xl 
+            }}>
               <div>
                 <div class="form-group">
                   <label>Page Title</label>
@@ -282,21 +279,21 @@ export default component$(() => {
                   <label>Excerpt / SEO Description</label>
                   <textarea bind:value={excerptValue} rows={3} placeholder="Brief description..." />
                 </div>
-                <div style={{ display: "flex", flexDirection: "column", gap: spacing.sm, marginTop: spacing.sm }}>
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                    <span style={{ fontSize: typography.sizes.sm, color: "var(--text-primary)" }}>Show Top Navigation</span>
+                <div style={{ display: "flex", flexDirection: "row", flexWrap: "wrap", gap: spacing.lg, marginTop: spacing.md }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: spacing.sm }}>
+                    <span style={{ fontSize: typography.sizes.sm, color: "var(--text-primary)" }}>Nav</span>
                     <button type="button" class="switch-track" style={getSwitchTrackStyle(navActive.value)} onClick$={() => navActive.value = !navActive.value}>
                       <div class="switch-thumb" style={getSwitchThumbStyle(navActive.value)} />
                     </button>
                   </div>
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                    <span style={{ fontSize: typography.sizes.sm, color: "var(--text-primary)" }}>Show Profile Menu</span>
+                  <div style={{ display: "flex", alignItems: "center", gap: spacing.sm }}>
+                    <span style={{ fontSize: typography.sizes.sm, color: "var(--text-primary)" }}>Menu</span>
                     <button type="button" class="switch-track" style={getSwitchTrackStyle(menuActive.value)} onClick$={() => menuActive.value = !menuActive.value}>
                       <div class="switch-thumb" style={getSwitchThumbStyle(menuActive.value)} />
                     </button>
                   </div>
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                    <span style={{ fontSize: typography.sizes.sm, color: "var(--text-primary)" }}>Show Footer</span>
+                  <div style={{ display: "flex", alignItems: "center", gap: spacing.sm }}>
+                    <span style={{ fontSize: typography.sizes.sm, color: "var(--text-primary)" }}>Footer</span>
                     <button type="button" class="switch-track" style={getSwitchTrackStyle(footerActive.value)} onClick$={() => footerActive.value = !footerActive.value}>
                       <div class="switch-thumb" style={getSwitchThumbStyle(footerActive.value)} />
                     </button>
@@ -305,82 +302,14 @@ export default component$(() => {
               </div>
             </div>
 
-            <div style={{ borderTop: "1px solid var(--border)", paddingTop: spacing.xl }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: spacing.md }}>
-                <h2 style={{ fontSize: typography.sizes.md, fontWeight: typography.weights.bold, color: "var(--text-primary)", margin: 0 }}>
-                  Visual Builder
-                </h2>
-                <button
-                  type="button"
-                  onClick$={() => (isPickerOpen.value = true)}
-                  style={{
-                    padding: "0.5rem 1rem",
-                    background: "var(--button-primary-bg)",
-                    color: "var(--button-primary-text)",
-                    border: "none",
-                    borderRadius: borderRadius.md,
-                    fontSize: typography.sizes.sm,
-                    cursor: "pointer",
-                  }}
-                >
-                  + Add Section
-                </button>
-              </div>
-
-              {visualPageContent.value.length === 0 ? (
-                <div style={{ padding: "3rem", textAlign: "center", border: "1px dashed var(--border)", borderRadius: borderRadius.lg }}>
-                  <p style={{ color: "var(--text-secondary)", margin: 0 }}>No sections added yet.</p>
-                  <button
-                    type="button"
-                    onClick$={() => (isPickerOpen.value = true)}
-                    style={{
-                      marginTop: "1rem",
-                      padding: "0.5rem 1rem",
-                      background: "transparent",
-                      color: "var(--button-primary-bg)",
-                      border: "1px solid var(--button-primary-bg)",
-                      borderRadius: borderRadius.md,
-                      cursor: "pointer",
-                    }}
-                  >
-                    Add your first section
-                  </button>
-                </div>
-              ) : (
-                <PageSections
-                  sections={visualPageContent.value}
-                  customComponents={customComponents.value}
-                  onUpdate$={(newSections) => {
-                    visualPageContent.value = [...newSections];
-                  }}
-                  isEditing={true}
-                />
-              )}
-            </div>
-
-            {isPickerOpen.value && (
-              <SectionPickerModal
-                availableCustomComponents={availableCustomComponents.value}
-                onClose$={() => (isPickerOpen.value = false)}
-                onSelect$={(type, componentId) => {
-                  const defaultData = ComponentDefaultData[type as keyof typeof ComponentDefaultData] || {};
-                  visualPageContent.value = [
-                    ...visualPageContent.value,
-                    {
-                      id: crypto.randomUUID(),
-                      type,
-                      component_id: componentId,
-                      data: structuredClone(defaultData),
-                    },
-                  ];
-                  isPickerOpen.value = false;
-                }}
-              />
-            )}
-          </div>
+            <PageComponents 
+              visualPageContent={visualPageContent}
+              customComponents={customComponents}
+              availableCustomComponents={availableCustomComponents}
+            />
+          </>
         )}
-      </div>
-    </div>
+    </>
   );
 });
 

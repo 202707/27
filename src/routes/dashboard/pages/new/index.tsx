@@ -118,10 +118,11 @@ export default component$(() => {
 
     submitting.value = true;
     try {
+      const activeProfile = appState.profiles.value.find(p => p.id === appState.activeProfileId.value);
       const page: any = await invoke("create_page", {
         data: {
-          profile_id: appState.activeProfileId,
-          user_id: appState.user?.id ?? "",
+          profile_id: appState.activeProfileId.value,
+          user_id: activeProfile?.user_id ?? "",
           title: t,
           slug: s,
           excerpt: excerpt.value.trim() || null,

@@ -12,7 +12,7 @@
 //        No prop drilling. No data fetching.
 
 import { component$, Slot, $, useSignal, useVisibleTask$, useContext } from "@builder.io/qwik";
-import { useLocation, useNavigate } from "@builder.io/qwik-city";
+import { useLocation, useNavigate, Link } from "@builder.io/qwik-city";
 import { LuLayoutGrid, LuList, LuEye, LuRefreshCw, LuBarChart2 } from "@qwikest/icons/lucide";
 import { useAppContext } from "~/lib/app-context";
 import { useCategoryCtx } from "~/lib/category-context";
@@ -28,6 +28,8 @@ import { useFormsBuilderCtx } from "~/lib/forms-builder-context";
 import { CommunityTabs } from "~/components/community/CommunityTabs";
 import { SocialTabs } from "~/components/social/SocialTabs";
 import { SettingTabs } from "~/components/SettingTabs";
+import { CrmTabs } from "~/components/crm/CrmTabs";
+import { PagesEditActions } from "~/components/app/PagesEditActions";
 
 interface AppTopbarProps {
   title?: string;
@@ -64,12 +66,27 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
   const isFormsSummary     = isForms && loc.url.pathname.includes("/summary");
   const isCommunity        = loc.url.pathname.startsWith("/dashboard/community/");
   const isSocial           = loc.url.pathname.startsWith("/dashboard/social");
+  const isCrm              = loc.url.pathname.startsWith("/dashboard/crm");
+  const isCrmDeals         = loc.url.pathname === "/dashboard/crm/deals" || loc.url.pathname === "/dashboard/crm/deals/";
+  const isPagesEdit        = loc.url.pathname.includes("/dashboard/pages/") && loc.url.pathname.includes("/edit");
 
   // Safe: root layout always provides this context
   const rootBuilder = useFormsBuilderCtx();
 
   const lastUpdated = useSignal<string | null>(null);
   const isRefreshing = useSignal(false);
+  const dynamicBreadcrumb = useSignal<string[] | null>(null);
+
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(() => {
+    const handler = (e: any) => {
+      if (e.detail && e.detail.pageTitle) {
+        dynamicBreadcrumb.value = ["Pages", e.detail.pageTitle];
+      }
+    };
+    document.addEventListener('page-status', handler);
+    return () => document.removeEventListener('page-status', handler);
+  });
 
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async ({ track }) => {
@@ -178,19 +195,25 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
             <h1 style="font-size:1rem;font-weight:600;color:var(--text-primary);margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px;">
               {rootBuilder.formTitle.value || "Untitled Form"}
             </h1>
-          ) : breadcrumb && breadcrumb.length > 1 ? (
+          ) : (breadcrumb || dynamicBreadcrumb.value) && (breadcrumb || dynamicBreadcrumb.value)!.length > 1 ? (
             <h1 style="font-size:1rem;font-weight:600;color:var(--text-primary);margin:0;display:flex;align-items:center;gap:0;">
-              {breadcrumb.slice(0, -1).map((c, i) => (
-                <span key={i}>
-                  <span style="color:var(--text-secondary);font-weight:500;">{c}</span>
+              {(breadcrumb || dynamicBreadcrumb.value)!.slice(0, -1).map((c, i) => (
+                <span key={i} style="display:flex;align-items:center;">
+                  {c === "Pages" ? (
+                    <Link href="/dashboard/pages" style="color:var(--text-secondary);font-weight:500;text-decoration:none;transition:color 0.15s;" onMouseEnter$={(e: any) => e.target.style.color = "var(--text-primary)"} onMouseLeave$={(e: any) => e.target.style.color = "var(--text-secondary)"}>
+                      {c}
+                    </Link>
+                  ) : (
+                    <span style="color:var(--text-secondary);font-weight:500;">{c}</span>
+                  )}
                   <span style="color:var(--text-secondary);opacity:0.5;margin:0 0.25rem;">/</span>
                 </span>
               ))}
-              <span style="color:var(--text-primary);font-weight:700;">{breadcrumb[breadcrumb.length - 1]}</span>
+              <span style="color:var(--text-primary);font-weight:700;">{(breadcrumb || dynamicBreadcrumb.value)![(breadcrumb || dynamicBreadcrumb.value)!.length - 1]}</span>
             </h1>
           ) : (
             <h1 style="font-size:1rem;font-weight:600;color:var(--text-primary);margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-              {isCommunity && commCtx.communityTitle.value ? commCtx.communityTitle.value : isSocial ? "Social" : title}
+              {isCommunity && commCtx.communityTitle.value ? commCtx.communityTitle.value : isSocial ? "Social" : isCrm ? "CRM" : title}
             </h1>
           )}
         </div>
@@ -218,6 +241,9 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
           )}
           {isSocial && (
             <SocialTabs />
+          )}
+          {isCrm && (
+            <CrmTabs />
           )}
         </div>
 
@@ -363,6 +389,15 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
               </button>
             </div>
 
+          ) : isPagesEdit ? (
+            <PagesEditActions />
+          ) : isCrmDeals ? (
+            <button 
+              onClick$={() => window.dispatchEvent(new CustomEvent('open-add-deal'))}
+              style="background: var(--text-primary); color: var(--surface-1); height: 2rem; padding: 0 1rem; border-radius: 0.5rem; font-size: 0.875rem; font-weight: 500; border: none; cursor: pointer; display: flex; justify-content: center; align-items: center; box-sizing: border-box;" 
+            >
+              + Add Deal
+            </button>
           ) : (
             <Slot name="actions" />
           )}

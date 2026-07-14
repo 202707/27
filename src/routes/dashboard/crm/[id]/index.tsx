@@ -1,13 +1,14 @@
 import { component$, $, useSignal, useStylesScoped$, useVisibleTask$ } from "@builder.io/qwik";
 import { type DocumentHead, useLocation, useNavigate } from "@builder.io/qwik-city";
 import { invoke } from "@tauri-apps/api/core";
-import { CrmTabs } from "~/components/crm/CrmTabs";
+
 import { AddDeals } from "~/components/crm/AddDeals";
 import { AddTask } from "~/components/crm/AddTask";
 import { AddNote } from "~/components/crm/AddNote";
 import { AddActivity } from "~/components/crm/AddActivity";
+import { ContactDetails } from "~/components/crm/ContactDetails";
 import { LuClock, LuKanban, LuFileText, LuCheckSquare, LuPlus } from "@qwikest/icons/lucide";
-import type { ContactRow, ActivityRow, DealRow, TaskRow, NoteRow } from "~/lib/types";
+import type { ContactRow, ActivityRow, DealRow, TaskRow, NoteRow, GroupRow } from "~/lib/types";
 
 const TYPE_META: Record<string, { label: string; color: string; bg: string }> = {
   note: { label: "Note", color: "#6366f1", bg: "rgba(99,102,241,0.12)" },
@@ -24,10 +25,7 @@ const TYPE_META: Record<string, { label: string; color: string; bg: string }> = 
 const CONTACT_DETAIL_STYLES = `
   .detail-main {
     flex: 1;
-    padding: 2rem;
-    max-width: 1400px;
     width: 100%;
-    margin: 0 auto;
     box-sizing: border-box;
     display: flex;
     gap: 2rem;
@@ -41,7 +39,6 @@ const CONTACT_DETAIL_STYLES = `
   }
   @media (max-width: 768px) {
     .detail-main {
-      padding: 1rem;
     }
   }
   .left-panel {
@@ -55,7 +52,7 @@ const CONTACT_DETAIL_STYLES = `
     background: var(--surface-2);
     border: 1px solid var(--border);
     border-radius: 0.75rem;
-    padding: 1.5rem;
+    padding: 1rem;
   }
   .contact-header {
     display: flex;
@@ -324,6 +321,7 @@ export default component$(() => {
   const deals = useSignal<DealRow[]>([]);
   const tasks = useSignal<TaskRow[]>([]);
   const notes = useSignal<NoteRow[]>([]);
+  const groups = useSignal<GroupRow[]>([]);
   const loading = useSignal(true);
 
   const activeTab = useSignal("timeline");
@@ -333,18 +331,13 @@ export default component$(() => {
   const addTaskOpen = useSignal(false);
   const addNoteOpen = useSignal(false);
   const addActOpen = useSignal(false);
+  const editOpen = useSignal(false);
 
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async () => {
     loading.value = true;
     try {
-      // We list all contacts and filter by id to get the single contact,
-      // since the rust command is just `list_contacts`.
-      // Or we can invoke list_contacts with no limit. We need a way to get a single contact.
-      // Wait, let's use list_contacts with no id param and find it? Or let's see if we have get_contact in crm.rs.
-      // We don't have get_contact in crm.rs from the grep output. But we can just use list_contacts and find it.
-      const contactsRes = await invoke<ContactRow[]>('list_contacts');
-      const c = contactsRes?.find(c => c.id === contactId);
+      const c = await invoke<ContactRow>('get_contact', { contactId });
       
       if (!c) {
         nav('/dashboard/crm');
@@ -352,17 +345,19 @@ export default component$(() => {
       }
       contact.value = c;
 
-      const [actRes, dealRes, taskRes, noteRes] = await Promise.all([
+      const [actRes, dealRes, taskRes, noteRes, groupRes] = await Promise.all([
         invoke<ActivityRow[]>('list_activities', { contactId, limit: 50 }),
         invoke<DealRow[]>('list_deals', { contactId }),
         invoke<TaskRow[]>('list_tasks', { contactId }),
-        invoke<NoteRow[]>('list_notes', { contactId })
+        invoke<NoteRow[]>('list_notes', { contactId }),
+        invoke<GroupRow[]>('list_crm_groups')
       ]);
 
       activities.value = actRes || [];
       deals.value = dealRes || [];
       tasks.value = taskRes || [];
       notes.value = noteRes || [];
+      groups.value = groupRes || [];
 
     } catch (err) {
       console.error("Failed to load contact details:", err);
@@ -385,12 +380,7 @@ export default component$(() => {
     <div style="display: flex; min-height: 100vh; background: var(--background);">
 
       <div class="detail-main">
-        <div style="width:100%;margin-bottom:1rem;display:flex;align-items:center;justify-content:space-between;">
-          <CrmTabs />
-          <button class="btn-add-tab" onClick$={() => alert("Edit form coming soon!")}>
-            Edit Contact
-          </button>
-        </div>
+
 
         <div style="display:flex;gap:2rem;width:100%;">
           {/* LEFT PANEL */}
@@ -405,6 +395,11 @@ export default component$(() => {
                 <h2 class="name">{c.first_name} {c.last_name || ''}</h2>
                 <div class="title-company">
                   {c.job_title ? c.job_title + (c.company ? ` at ${c.company}` : '') : (c.company || 'Unknown Company')}
+                </div>
+                <div style="margin-top: 0.75rem; display: flex; justify-content: center;">
+                  <button class="btn-add-tab" style="padding: 0.25rem 0.75rem; font-size: 0.75rem;" onClick$={() => editOpen.value = true}>
+                    Edit Contact
+                  </button>
                 </div>
               </div>
 
@@ -635,6 +630,12 @@ export default component$(() => {
         isOpen={addTaskOpen.value}
         onClose$={$(() => addTaskOpen.value = false)}
         contacts={[c]}
+      />
+      <ContactDetails
+        isOpen={editOpen.value}
+        onClose$={$(() => editOpen.value = false)}
+        contact={c}
+        groups={groups.value}
       />
     </div>
   );

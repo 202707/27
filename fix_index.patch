@@ -1,0 +1,50 @@
+--- src/routes/dashboard/social/posts/index.tsx
++++ src/routes/dashboard/social/posts/index.tsx
+@@ -18,7 +18,7 @@
+ import { svg as snapchatSvg } from "thesvg/snapchat";
+ 
+ import zernioLogo from "~/assets/zernio.svg?raw";
+-import { SocialPostsCard, formatDate, getMediaPreview } from "./SocialPostsCard";
++import { SocialPostsCard, formatDate, getMediaPreview } from "~/components/social/SocialPostsCard";
+ 
+ const wrapIcon = (svg: string) => svg.replace('<svg ', '<svg style="width:100%;height:100%;display:block;" ');
+ const ZERNIO_LOGO_WRAPPED = wrapIcon(zernioLogo);
+@@ -82,7 +82,7 @@
+   const loadingPosts = useSignal(true);
+   const syncing = useSignal(false);
+   
+-  const viewMode       = useSignal<"table"|"grid2"|"grid3">("grid3");
++  const viewMode       = useSignal<"table"|"grid1"|"grid2"|"grid3"|"grid4">("grid4");
+   const statusFilter   = useSignal("all");
+   const platformFilter = useSignal("all");
+   
+@@ -113,6 +113,29 @@
+     }
+   });
+ 
++  const handleDelete = $(async (post: any) => {
++    if (!confirm(`Are you sure you want to delete this post?`)) return;
++    try {
++      await invoke("delete_social_post", { id: post.id });
++      await fetchPosts();
++    } catch(e) {
++      console.error(e);
++      alert("Failed to delete post: " + e);
++    }
++  });
++
++  const handleEdit = $(async (post: any) => {
++    content.value = post.content || "";
++    mode.value = post.status === "scheduled" ? "schedule" : "draft";
++    if (post.status === "scheduled") scheduled_for.value = new Date((post.scheduledFor || 0) * 1000).toISOString().slice(0,16);
++    try {
++      const items = JSON.parse(post.mediaItems || "[]");
++      if (items.length > 0) selectedImage.value = items[0].url || items[0];
++      else selectedImage.value = null;
++    } catch(e) { selectedImage.value = null; }
++    alert("Post populated into compose box.");
++  });
++
+   const syncPosts = $(async () => {
+     syncing.value = true;
+     try {

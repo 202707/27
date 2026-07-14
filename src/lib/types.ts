@@ -1323,3 +1323,44 @@ export interface CreateTemplateData {
   tags?: string | null;
 }
 
+// ── Visual Builder Types ────────────────────────────────────────────────────────
+export interface SectionBlock {
+  id: string;
+  type: string;
+  enabled: boolean;
+  order?: number;
+  component_id?: string;
+  data: any;
+}
+
+export interface CustomComponentData {
+  html: string;
+  css: string;
+  schema: string;
+}
+
+export interface HomeCategorySection {
+  category: any;
+  heading?: string;
+  description?: string;
+  links?: any[];
+}
+
+export type PageSettingsLinkItem = any;
+
+
+export interface PageContentBlock {
+  sectionOrder: string[];
+  textField: string | null;
+  heroSlider: any[];
+  introSection: any | null;
+  featuredSection: any | null;
+  heroSection: any | null;
+  curriculum: any | null;
+  peopleSection: any | null;
+  aboutSection: any | null;
+  ctaSection: any | null;
+  testimonials: any | null;
+  pricing: any | null;
+  faq: any | null;
+}

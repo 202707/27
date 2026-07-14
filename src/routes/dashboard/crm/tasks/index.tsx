@@ -1,22 +1,20 @@
 import { component$, $, useSignal, useStylesScoped$, useVisibleTask$ } from "@builder.io/qwik";
 import { type DocumentHead } from "@builder.io/qwik-city";
 import { invoke } from "@tauri-apps/api/core";
-import { CrmTabs } from "~/components/crm/CrmTabs";
+
 import { AddTask } from "~/components/crm/AddTask";
 import type { TaskRow, ContactRow } from "~/lib/types";
 
 const TASKS_STYLES = `
   .tasks-main {
     flex: 1;
-    padding: 2rem;
-    max-width: 1400px;
+    display: flex;
+    flex-direction: column;
     width: 100%;
-    margin: 0 auto;
     box-sizing: border-box;
   }
   @media (max-width: 768px) {
     .tasks-main {
-      padding: 1rem;
     }
   }
   .header-actions {
@@ -30,12 +28,18 @@ const TASKS_STYLES = `
   .btn-primary {
     background: var(--button-primary-bg);
     color: var(--button-primary-text);
-    padding: 0.5rem 1rem;
+    padding: 0 1rem;
+    height: 2rem;
     border-radius: 0.5rem;
     font-size: 0.875rem;
     font-weight: 500;
     border: none;
     cursor: pointer;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
   }
   .filters-bar {
     display: flex;
@@ -43,13 +47,19 @@ const TASKS_STYLES = `
     margin-bottom: 1.5rem;
   }
   .filter-select {
-    padding: 0.5rem 2rem 0.5rem 0.75rem;
+    padding: 0 2rem 0 0.75rem;
+    height: 2rem;
     background: var(--surface-2);
     border: 1px solid var(--border);
     border-radius: 0.5rem;
     color: var(--text-primary);
+    box-sizing: border-box;
     font-size: 0.875rem;
-    min-width: 160px;
+    appearance: none;
+    background-image: url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239ca3af' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3e%3cpolyline points='6 9 12 15 18 9'%3e%3c/polyline%3e%3c/svg%3e");
+    background-repeat: no-repeat;
+    background-position: right 0.75rem center;
+    background-size: 1rem;
   }
   .task-list {
     background: var(--surface-2);
@@ -182,25 +192,23 @@ export default component$(() => {
   return (
     <div style="display: flex; min-height: 100vh; background: var(--background);">
       <div class="tasks-main">
-        <div class="header-actions">
-          <CrmTabs />
-          <button class="btn-primary" onClick$={() => isAddOpen.value = true}>
+        <div class="header-actions" style="display: flex; gap: 1rem; align-items: center; justify-content: space-between; flex-wrap: wrap; width: 100%;">
+          <div style="display: flex; gap: 0.5rem; flex: 1;">
+            <select class="filter-select" value={statusFilter.value} onChange$={(e) => statusFilter.value = (e.target as HTMLSelectElement).value}>
+              <option value="">All Statuses</option>
+              <option value="open">Open</option>
+              <option value="done">Done</option>
+            </select>
+            <select class="filter-select" value={priorityFilter.value} onChange$={(e) => priorityFilter.value = (e.target as HTMLSelectElement).value}>
+              <option value="">All Priorities</option>
+              <option value="high">High</option>
+              <option value="medium">Medium</option>
+              <option value="low">Low</option>
+            </select>
+          </div>
+          <button class="btn-primary" style="white-space: nowrap;" onClick$={() => isAddOpen.value = true}>
             + Add Task
           </button>
-        </div>
-
-        <div class="filters-bar">
-          <select class="filter-select" value={statusFilter.value} onChange$={(e) => statusFilter.value = (e.target as HTMLSelectElement).value}>
-            <option value="">All Statuses</option>
-            <option value="open">Open</option>
-            <option value="done">Done</option>
-          </select>
-          <select class="filter-select" value={priorityFilter.value} onChange$={(e) => priorityFilter.value = (e.target as HTMLSelectElement).value}>
-            <option value="">All Priorities</option>
-            <option value="high">High</option>
-            <option value="medium">Medium</option>
-            <option value="low">Low</option>
-          </select>
         </div>
 
         {loading.value ? (

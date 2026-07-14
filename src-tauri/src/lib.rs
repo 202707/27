@@ -372,6 +372,7 @@ pub fn run() {
             commands::social::list_social_posts,
             commands::social::sync_social_posts,
             commands::social::create_social_post,
+            commands::social::delete_social_post,
             commands::social::schedule_post,
             commands::social::list_social_inbox,
             commands::social::mark_inbox_read,

@@ -1,7 +1,7 @@
 import { component$, $, useSignal, useStylesScoped$, useVisibleTask$ } from "@builder.io/qwik";
 import { type DocumentHead } from "@builder.io/qwik-city";
 import { invoke } from "@tauri-apps/api/core";
-import { CrmTabs } from "~/components/crm/CrmTabs";
+
 import { InboxSidebar } from "~/components/crm/InboxSidebar";
 import { InboxThread } from "~/components/crm/InboxThread";
 import { InboxContactDetails } from "~/components/crm/InboxContactDetails";
@@ -14,7 +14,7 @@ export default component$(() => {
   const showDetails = useSignal(false);
 
   useStylesScoped$(`
-    .inbox-layout { display:flex;flex:1;height:calc(100dvh - 3.5rem);overflow:hidden;gap:0.5rem;padding:0.5rem;box-sizing:border-box; position:relative; }
+    .inbox-layout { display:flex;flex:1;height:calc(100dvh - 3.5rem);overflow:hidden;gap:0.5rem;padding:0;box-sizing:border-box; position:relative; }
     
     .panel-left { width: 280px; flex-shrink: 0; display:flex; flex-direction:column; }
     .panel-center { flex:1; display:flex; flex-direction:column; min-width:0; border:1px solid var(--border); border-radius:0.75rem; background:var(--surface-2); position:relative; }
@@ -61,10 +61,6 @@ export default component$(() => {
 
   return (
     <div style="display:flex;flex-direction:column;min-height:100vh;background:var(--background);width:100%;">
-      <div style="padding:1rem;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:center;">
-        <CrmTabs />
-      </div>
-
       {loading.value ? (
         <div style="display:flex;align-items:center;justify-content:center;flex:1;">
           Loading...
