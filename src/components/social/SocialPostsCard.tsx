@@ -9,6 +9,10 @@ export const STYLES = `
 
   .post-card { background:var(--surface-2); border:1px solid var(--border); border-radius:0.75rem; cursor:pointer; transition:border-color 0.15s; display:flex; flex-direction:column; overflow:hidden; position:relative; }
   .post-card:hover { border-color:var(--accent); }
+  .post-card.editing {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent);
+  }
   .post-card-body { padding:0.75rem; display:flex; flex-direction:column; flex:1; gap:0.5rem; }
   .post-card-header { display:flex; align-items:center; justify-content:space-between; margin-bottom:0.25rem; }
   .post-status-pill { padding:0.15rem 0.5rem; border-radius:1rem; border:1px solid var(--border); font-size:0.65rem; font-weight:600; text-transform:capitalize; background:var(--surface-3); color:var(--text-secondary); width:fit-content; }
@@ -89,13 +93,16 @@ export const getViaBadge = (post: any, socialStore: any, ZERNIO_LOGO_WRAPPED: st
   );
 };
 
-export const SocialPostsCard = component$((props: {
+export interface SocialPostsCardProps {
   post: any;
-  PLATFORM_ICONS: any;
+  PLATFORM_ICONS: Record<string, string>;
   ZERNIO_LOGO_WRAPPED: string;
-  onEdit$: PropFunction<(post: any) => void>;
-  onDelete$: PropFunction<(post: any) => void>;
-}) => {
+  isEditing?: boolean;
+  onEdit$?: PropFunction<(post: any) => void>;
+  onDelete$?: PropFunction<(post: any) => void>;
+}
+
+export const SocialPostsCard = component$((props: SocialPostsCardProps) => {
   useStylesScoped$(STYLES);
   const socialStore = useContext(SocialContext);
   const menuOpen = useSignal(false);
@@ -106,7 +113,7 @@ export const SocialPostsCard = component$((props: {
   const isScheduled = post.status?.toLowerCase() === "scheduled";
 
   return (
-    <div class="post-card" onClick$={() => menuOpen.value = false}>
+    <div class={`post-card ${props.isEditing ? 'editing' : ''}`} onClick$={() => menuOpen.value = false}>
       <div class="post-card-menu-wrap" onClick$={(e) => { e.stopPropagation(); menuOpen.value = !menuOpen.value; }}>
         <button class={`post-card-menu-btn ${!media ? 'no-media' : ''}`}>
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/></svg>
@@ -119,11 +126,11 @@ export const SocialPostsCard = component$((props: {
                </a>
             ) : null}
             
-            <button class="post-card-menu-item" onClick$={() => { menuOpen.value = false; props.onEdit$(post); }} disabled={isPublished}>
+            <button class="post-card-menu-item" onClick$={() => { menuOpen.value = false; props.onEdit$?.(post); }} disabled={isPublished}>
               <LuPencil /> Edit
             </button>
             
-            <button class="post-card-menu-item danger" onClick$={() => { menuOpen.value = false; props.onDelete$(post); }}>
+            <button class="post-card-menu-item danger" onClick$={() => { menuOpen.value = false; props.onDelete$?.(post); }}>
               <LuTrash2 /> {isPublished ? 'Delete from Zernio' : isScheduled ? 'Cancel Schedule' : 'Delete'}
             </button>
           </div>

@@ -27,11 +27,22 @@ export const ComposeSocialPosts = component$<ComposeSocialPostsProps>((props) =>
     if (post) {
       content.value = post.content || "";
       const st = (post.status || "").toLowerCase();
-      mode.value = (st === "scheduled" || st === "schedule" || post.mode === "schedule") ? "schedule" : "draft";
+      let initMode: "draft" | "schedule" | "queue" | "publish" = "draft";
+      if (st === "published") initMode = "publish";
+      else if (st === "queued" || st === "queue" || post.mode === "queue") initMode = "queue";
+      else if (st === "scheduled" || st === "schedule" || post.mode === "schedule" || (post.scheduledFor && Number(post.scheduledFor) > 0)) initMode = "schedule";
+      
+      mode.value = initMode;
+      
       if (mode.value === "schedule" && post.scheduledFor) {
-        const d = new Date(post.scheduledFor * 1000);
-        const pad = (n: number) => n.toString().padStart(2, '0');
-        scheduledFor.value = `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+        const ts = Number(post.scheduledFor);
+        const d = new Date(ts > 9999999999 ? ts : ts * 1000);
+        if (!isNaN(d.getTime())) {
+          const pad = (n: number) => n.toString().padStart(2, '0');
+          scheduledFor.value = `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+        } else {
+          scheduledFor.value = "";
+        }
       } else {
         scheduledFor.value = "";
       }
@@ -239,7 +250,7 @@ export const ComposeSocialPosts = component$<ComposeSocialPostsProps>((props) =>
         const btnText = isSubmitting 
             ? "Saving…" 
             : props.editingPost.value 
-                ? "Update Post" 
+                ? mode.value === "draft" ? "Draft this post" : mode.value === "schedule" ? "Update Schedule" : mode.value === "queue" ? "Add this Post to Queue" : "Post this now"
                 : mode.value === "draft" 
                     ? "Save Draft" 
                     : mode.value === "schedule" 

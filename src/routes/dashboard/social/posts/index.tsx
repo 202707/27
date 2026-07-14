@@ -300,6 +300,7 @@ export default component$(() => {
                   post={post}
                   PLATFORM_ICONS={PLATFORM_ICONS}
                   ZERNIO_LOGO_WRAPPED={ZERNIO_LOGO_WRAPPED}
+                  isEditing={editingPost.value?.id === post.id}
                   onEdit$={handleEdit}
                   onDelete$={handleDelete}
                 />
