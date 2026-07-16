@@ -579,38 +579,85 @@ pub const SCHEMA_SQL: &[&str] = &[
     r#"CREATE INDEX IF NOT EXISTS idx_social_queue_next     ON social_queue (is_active, next_scheduled_for ASC)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_social_queue_schedule ON social_queue (account_id, day_of_week, time_of_day)"#,
     r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_social_queue_idem ON social_queue (idempotency_key) WHERE idempotency_key IS NOT NULL"#,
-    // ── social_inbox (messages, comments, and mentions) ──
-    r#"CREATE TABLE IF NOT EXISTS social_inbox (
+    // ── social_conversations (threads for DMs, emails, etc.) ──
+    r#"CREATE TABLE IF NOT EXISTS social_conversations (
     id TEXT PRIMARY KEY,
     profile_id TEXT NOT NULL,
     account_id TEXT NOT NULL,
     inbox_source TEXT NOT NULL DEFAULT 'zernio',
-    -- 'zernio' | 'direct' | 'n8n' | 'manual'
-
-    -- Zernio identifiers (NULL for direct/n8n)
-    zernio_thread_id TEXT,
-    zernio_message_id TEXT,
-
-    -- Classification
-    type TEXT NOT NULL,
-    -- 'dm' | 'comment' | 'review'
+    -- 'zernio' | 'direct' | 'n8n' | 'manual' | 'composio' | 'official'
     platform TEXT NOT NULL,
+    zernio_conversation_id TEXT,
+    platform_conversation_id TEXT, -- native platform conversation ID
+    
+    -- CRM linkage
+    crm_contact_id TEXT,
 
-    -- Sender identity
+    -- Participant identity (the person we are talking to)
+    participant_platform_id TEXT,
+    participant_username TEXT,
+    participant_name TEXT,
+    participant_picture TEXT,
+    participant_profile_url TEXT,
+    participant_follower_count INTEGER,
+
+    -- State
+    status TEXT NOT NULL DEFAULT 'open',
+    -- 'open' | 'archived' | 'spam' | 'snoozed'
+    unread_count INTEGER NOT NULL DEFAULT 0,
+    is_pinned INTEGER NOT NULL DEFAULT 0,
+    last_message_preview TEXT,
+    last_message_at INTEGER,
+    last_message_id TEXT, -- FK to social_messages.id
+    
+    -- Assignment and labels
+    assigned_to TEXT,
+    assigned_at INTEGER,
+    snoozed_until INTEGER,
+    labels TEXT NOT NULL DEFAULT '[]',
+
+    created_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+    updated_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+  )"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_social_conv_profile       ON social_conversations (profile_id, last_message_at DESC)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_social_conv_unread        ON social_conversations (profile_id, unread_count)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_social_conv_account       ON social_conversations (account_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_social_conv_status        ON social_conversations (profile_id, status)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_social_conv_crm           ON social_conversations (crm_contact_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_social_conv_assigned      ON social_conversations (profile_id, assigned_to)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_social_conv_pinned        ON social_conversations (profile_id, is_pinned)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_social_conv_snoozed       ON social_conversations (profile_id, snoozed_until) WHERE snoozed_until IS NOT NULL"#,
+
+    // ── social_messages (individual messages within a conversation) ──
+    r#"CREATE TABLE IF NOT EXISTS social_messages (
+    id TEXT PRIMARY KEY,
+    profile_id TEXT NOT NULL,
+    conversation_id TEXT NOT NULL,
+    -- FK → social_conversations.id
+    account_id TEXT NOT NULL,
+    
+    inbox_source TEXT NOT NULL DEFAULT 'zernio',
+    -- 'zernio' | 'direct' | 'n8n' | 'manual' | 'composio' | 'official'
+    zernio_message_id TEXT,
+    platform_message_id TEXT,
+
+    type TEXT NOT NULL,
+    -- 'dm' | 'comment' | 'review' | 'email'
+    platform TEXT NOT NULL,
+    
+    -- Sender identity (for group chats or distinguishing sides)
     sender_platform_id TEXT,
     sender_username TEXT,
     sender_display_name TEXT,
     sender_avatar_url TEXT,
     sender_profile_url TEXT,
-    sender_follower_count INTEGER,
-
-    -- ★ CRM bridge — cross-platform sync point
-    crm_contact_id TEXT,
-    -- FK → crm_contacts.id (NULL if not yet linked)
-
+    is_own INTEGER NOT NULL DEFAULT 0, -- 1 if sent by us, 0 if received
+    
+    in_reply_to_message_id TEXT, -- for nested replies
+    
     -- Linked post context (for comments)
     post_id TEXT,                -- FK → social_posts.id (if comment on our post)
-    platform_post_id TEXT,       -- platform-native post ID (indexed for inbox linking)
+    platform_post_id TEXT,       -- platform-native post ID
 
     -- Content
     content TEXT,
@@ -622,79 +669,51 @@ pub const SCHEMA_SQL: &[&str] = &[
 
     -- State
     status TEXT NOT NULL DEFAULT 'unread',
-    -- 'unread' | 'read' | 'replied' | 'archived' | 'spam'
+    -- 'unread' | 'read' | 'replied' | 'delivered' | 'failed'
     is_starred INTEGER NOT NULL DEFAULT 0,
     is_pinned INTEGER NOT NULL DEFAULT 0,
     sentiment TEXT,
-    -- 'positive' | 'neutral' | 'negative' (AI-derived, set by agent)
-
-    -- User labels
-    labels TEXT NOT NULL DEFAULT '[]',
+    read_at INTEGER,
 
     -- Reply tracking
     reply_content TEXT,
     replied_at INTEGER,
     replied_by TEXT,             -- 'agent' | 'user'
 
-    -- DM thread history
-    thread_messages TEXT NOT NULL DEFAULT '[]',
-
     -- Agent processing state
     agent_draft TEXT,
     agent_sentiment TEXT,
     agent_suggested_action TEXT,
-    -- 'reply' | 'archive' | 'escalate' | 'add_to_crm' | 'ignore'
     agent_processed INTEGER NOT NULL DEFAULT 0,
     approval_status TEXT NOT NULL DEFAULT 'auto_sent',
     -- 'pending' | 'approved' | 'rejected' | 'auto_sent'
 
-    -- ── Auto-reply tracking ───────────────────────────────────────────────────
-    -- Was this item auto-replied by an automation (dm_keyword_reply / comment_keyword_dm)?
+    -- Auto-reply tracking
     auto_reply_sent INTEGER NOT NULL DEFAULT 0,
-    auto_reply_automation_id TEXT,        -- FK → social_automations.id
+    auto_reply_automation_id TEXT,
     auto_reply_sent_at INTEGER,
 
-    -- ── Conversation threading ────────────────────────────────────────────────
-    -- Stable ID for the ongoing relationship with this sender on this platform.
-    -- All messages with same sender+platform share one conversation_id.
-    -- Links to crm_contacts — one conversation per contact per platform.
-    -- Required for rendering a proper chat thread view.
-    conversation_id TEXT,
-
-    -- ── Assignment / snooze ───────────────────────────────────────────────────
-    assigned_to TEXT,      -- 'agent' | 'user' | team_member_id
-    assigned_at INTEGER,
-    snoozed_until INTEGER, -- snooze thread, reappear at this Unix timestamp
-
-    -- ── Read receipt ─────────────────────────────────────────────────────────
-    read_at INTEGER,       -- when this item was opened/read
-
-    -- ── Email columns ─────────────────────────────────────────────────────────
-    -- Used when type = 'email' (Gmail thread via connections table)
-    email_message_id TEXT, -- Gmail message ID
-    email_thread_id TEXT,  -- Gmail thread ID
-    email_subject TEXT,    -- email subject line
-    email_from TEXT,       -- sender email address
-    email_to TEXT,         -- recipient email address
+    -- Email columns
+    email_message_id TEXT,
+    email_thread_id TEXT,
+    email_subject TEXT,
+    email_from TEXT,
+    email_to TEXT,
 
     received_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
     created_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
     updated_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
   )"#,
-    r#"CREATE INDEX IF NOT EXISTS idx_social_inbox_profile       ON social_inbox (profile_id, received_at DESC)"#,
-    r#"CREATE INDEX IF NOT EXISTS idx_social_inbox_account       ON social_inbox (account_id)"#,
-    r#"CREATE INDEX IF NOT EXISTS idx_social_inbox_status        ON social_inbox (profile_id, status)"#,
-    r#"CREATE INDEX IF NOT EXISTS idx_social_inbox_type          ON social_inbox (profile_id, type)"#,
-    r#"CREATE INDEX IF NOT EXISTS idx_social_inbox_platform      ON social_inbox (profile_id, platform)"#,
-    r#"CREATE INDEX IF NOT EXISTS idx_social_inbox_crm           ON social_inbox (crm_contact_id)"#,
-    r#"CREATE INDEX IF NOT EXISTS idx_social_inbox_thread        ON social_inbox (zernio_thread_id)"#,
-    r#"CREATE INDEX IF NOT EXISTS idx_social_inbox_sender        ON social_inbox (profile_id, sender_platform_id)"#,
-    r#"CREATE INDEX IF NOT EXISTS idx_social_inbox_platform_post ON social_inbox (platform_post_id)"#,
-    r#"CREATE INDEX IF NOT EXISTS idx_social_inbox_unread        ON social_inbox (profile_id, status, received_at DESC)"#,
-    r#"CREATE INDEX IF NOT EXISTS idx_social_inbox_approval      ON social_inbox (profile_id, approval_status)"#,
-    r#"CREATE INDEX IF NOT EXISTS idx_social_inbox_conversation  ON social_inbox (conversation_id, received_at ASC)"#,
-    r#"CREATE INDEX IF NOT EXISTS idx_social_inbox_assigned      ON social_inbox (profile_id, assigned_to)"#,
-    r#"CREATE INDEX IF NOT EXISTS idx_social_inbox_snoozed       ON social_inbox (profile_id, snoozed_until) WHERE snoozed_until IS NOT NULL"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_social_msg_profile       ON social_messages (profile_id, received_at DESC)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_social_msg_conv          ON social_messages (conversation_id, received_at ASC)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_social_msg_conv_own      ON social_messages (conversation_id, is_own, received_at)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_social_msg_type          ON social_messages (profile_id, type)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_social_msg_unread        ON social_messages (profile_id, status, received_at DESC)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_social_msg_approval      ON social_messages (profile_id, approval_status)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_social_msg_post          ON social_messages (platform_post_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_social_msg_starred       ON social_messages (profile_id, is_starred) WHERE is_starred = 1"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_social_msg_sender        ON social_messages (profile_id, sender_platform_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_social_msg_reply         ON social_messages (conversation_id, in_reply_to_message_id)"#,
     // ── social_labels (custom tagging system for posts/inbox) ──
     r#"CREATE TABLE IF NOT EXISTS social_labels (
     id TEXT PRIMARY KEY,
@@ -706,7 +725,20 @@ pub const SCHEMA_SQL: &[&str] = &[
     created_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
   )"#,
     r#"CREATE INDEX IF NOT EXISTS idx_social_labels_profile    ON social_labels (profile_id)"#,
-    r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_social_labels_name ON social_labels (profile_id, name)"#,
+    r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_social_labels_unique ON social_labels (profile_id, name)"#,
+
+    // ── social_conversation_labels (junction table) ──
+    r#"CREATE TABLE IF NOT EXISTS social_conversation_labels (
+    conversation_id TEXT NOT NULL,
+    label_id TEXT NOT NULL,
+    created_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+    
+    PRIMARY KEY (conversation_id, label_id),
+    FOREIGN KEY (conversation_id) REFERENCES social_conversations(id) ON DELETE CASCADE,
+    FOREIGN KEY (label_id) REFERENCES social_labels(id) ON DELETE CASCADE
+  )"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_conv_labels_conv         ON social_conversation_labels (conversation_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_conv_labels_label        ON social_conversation_labels (label_id)"#,
     // ── social_automations (rules for auto-reply, labeling, etc.) ──
     r#"CREATE TABLE IF NOT EXISTS social_automations (
     id TEXT PRIMARY KEY,

@@ -91,7 +91,7 @@ pub async fn create_social_post_impl(
     if mode != "draft" {
         // Fetch API key
         let mut api_key = None;
-        let mut api_key_rows = conn.query("SELECT api_key FROM connections WHERE service = 'zernio' AND profile_id = ?1", libsql::params![profile_id.clone()]).await.map_err(|e| e.to_string())?;
+        let mut api_key_rows = conn.query("SELECT COALESCE(access_token, client_id) FROM connections WHERE service = 'zernio' AND profile_id = ?1", libsql::params![profile_id.clone()]).await.map_err(|e| e.to_string())?;
         if let Some(row) = api_key_rows.next().await.map_err(|e| e.to_string())? {
             api_key = row.get::<String>(0).ok();
         }

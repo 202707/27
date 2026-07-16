@@ -27,19 +27,25 @@ const PLATFORM_ICONS: Record<string, string> = {
 };
 
 const STYLES = `
-  .calendar-container { padding: 0rem; width:100%; box-sizing:border-box; }
-  .calendar-header { display:flex; align-items:center; gap:1rem; margin-bottom:1.5rem; flex-wrap:wrap; }
-  .cal-nav-btn { padding:0.375rem 0.75rem; background:var(--surface-2); border:1px solid var(--border); border-radius:0.5rem; color:var(--text-primary); font-size:0.875rem; cursor:pointer; }
-  .cal-nav-btn:hover { background:var(--surface); }
-  .cal-month-label { font-size:1.1rem; font-weight:700; color:var(--text-primary); }
+  .calendar-container { padding: 0rem; margin-bottom: 2rem; width:100%; box-sizing:border-box; display: flex; flex-direction: column; background: var(--surface-2); border-radius: 0.85rem; border: 1px solid var(--border); overflow: hidden; }
+  .cal-header-bar { display:grid; grid-template-columns: 1fr auto 1fr; align-items:center; padding: 1rem 1.5rem; border-bottom: 1px solid var(--border); gap:1rem; }
+  .cal-header-bar > :last-child { justify-self: end; }
+  .cal-btn { padding:0.4rem 1rem; background:var(--surface-2); border:1px solid var(--border); border-radius:999px; color:var(--text-primary); font-size:0.85rem; font-weight:500; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; transition:all 0.2s; justify-self: start; }
+  .cal-btn:hover { background:var(--surface-3); }
+  .cal-nav-group { display:flex; align-items:center; gap:1.5rem; }
+  .cal-nav-arrow { cursor:pointer; padding:0.2rem; display:flex; align-items:center; justify-content:center; border-radius:0.25rem; color:var(--text-secondary); }
+  .cal-nav-arrow:hover { background:var(--surface-2); color:var(--text-primary); }
+  .cal-month-info { text-align:center; display:flex; flex-direction:column; }
+  .cal-month-title { font-size:1rem; font-weight:700; color:var(--text-primary); }
+  .cal-month-sub { font-size:0.75rem; color:var(--text-secondary); }
 
-  .calendar-grid { display:grid; grid-template-columns:repeat(7,1fr); gap:1px; background:var(--border); border:1px solid var(--border); border-radius:0.75rem; overflow:hidden; }
-  .cal-dow { background:var(--surface-2); padding:0.5rem; font-size:0.7rem; font-weight:700; text-transform:uppercase; letter-spacing:0.04em; color:var(--text-secondary); text-align:center; }
+  .calendar-grid { display:grid; grid-template-columns:repeat(7,1fr); gap:1px; background:var(--border); }
+  .cal-dow { background:var(--surface-2); padding:1rem 0.5rem; font-size:0.8rem; font-weight:700; text-transform:uppercase; letter-spacing:0.04em; color:var(--text-secondary); text-align:center; }
   .cal-cell { background:var(--surface-2); min-height:120px; padding:0.5rem; display:flex; flex-direction:column; gap:0.25rem; }
   .cal-cell.other-month { background:var(--surface); opacity:0.5; }
   .cal-cell.today { background:color-mix(in srgb, var(--accent) 8%, var(--surface-2)); }
   .cal-day-num { font-size:0.8rem; font-weight:600; color:var(--text-secondary); margin-bottom:0.25rem; }
-  .cal-day-num.today { background:var(--accent); color:#fff; border-radius:50%; width:1.4rem; height:1.4rem; display:flex; align-items:center; justify-content:center; }
+  .cal-day-num.today { background:var(--button-primary-bg); color:var(--button-primary-text); border-radius:50%; width:1.4rem; height:1.4rem; display:flex; align-items:center; justify-content:center; }
 
   .cal-post-chip { background:var(--accent); color:#fff; border-radius:0.35rem; padding:0.15rem 0.4rem; font-size:0.65rem; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:pointer; transition:opacity 0.1s; }
   .cal-post-chip:hover { opacity:0.85; }
@@ -140,6 +146,11 @@ const getMediaPreview = (post: any) => {
   return null;
 };
 
+const getLocalYYYYMMDD = (d: Date) => {
+  const offset = d.getTimezoneOffset();
+  return new Date(d.getTime() - offset * 60 * 1000).toISOString().slice(0, 10);
+};
+
 function buildCalendar(year: number, month: number, posts: any[]) {
   const firstDay  = new Date(year, month, 1).getDay();
   const daysInMon = new Date(year, month + 1, 0).getDate();
@@ -153,12 +164,12 @@ function buildCalendar(year: number, month: number, posts: any[]) {
   // Current month
   for (let d = 1; d <= daysInMon; d++) {
     const date  = new Date(year, month, d);
-    const dayStr = date.toISOString().slice(0, 10);
+    const dayStr = getLocalYYYYMMDD(date);
     const dayPosts = posts.filter((p: any) => {
       const sf = p.scheduledFor
-        ? new Date(p.scheduledFor * 1000).toISOString().slice(0, 10)
+        ? getLocalYYYYMMDD(new Date(p.scheduledFor * 1000))
         : p.status === "published" && p.publishedAt
-          ? new Date(p.publishedAt * 1000).toISOString().slice(0, 10)
+          ? getLocalYYYYMMDD(new Date(p.publishedAt * 1000))
           : null;
       return sf === dayStr;
     });
@@ -210,24 +221,37 @@ export default component$(() => {
     else viewMonth.value++;
   });
 
-  const todayKey = now.toISOString().slice(0, 10);
+  const todayKey = getLocalYYYYMMDD(now);
 
   return (
     <div class="calendar-container">
       {/* Calendar nav */}
-      <div class="calendar-header">
-        <button class="cal-nav-btn" onClick$={prevMonth}>‹</button>
-        <span class="cal-month-label">{monthLabel}</span>
-        <button class="cal-nav-btn" onClick$={nextMonth}>›</button>
-        <button class="cal-nav-btn" onClick$={$(() => { viewYear.value = now.getFullYear(); viewMonth.value = now.getMonth(); })}>Today</button>
-        {loading.value && <span style="font-size:0.8rem;color:var(--text-secondary);margin-left:1rem;">Loading...</span>}
+      <div class="cal-header-bar">
+        <button class="cal-btn" onClick$={$(() => { viewYear.value = now.getFullYear(); viewMonth.value = now.getMonth(); })}>Today</button>
+
+        <div class="cal-nav-group">
+          <div class="cal-nav-arrow" onClick$={prevMonth}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
+          </div>
+          <div class="cal-month-info">
+            <span class="cal-month-title">{monthLabel}</span>
+            <span class="cal-month-sub">{new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZoneName: 'short' })}</span>
+          </div>
+          <div class="cal-nav-arrow" onClick$={nextMonth}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+          </div>
+        </div>
+
+        <div>
+          {loading.value && <span style="font-size:0.8rem;color:var(--text-secondary);">Loading...</span>}
+        </div>
       </div>
 
       {/* Calendar grid */}
       <div class="calendar-grid">
         {DOW.map((d) => <div class="cal-dow" key={d}>{d}</div>)}
         {cells.map((cell, i) => {
-          const cellKey  = cell.date.toISOString().slice(0, 10);
+          const cellKey  = getLocalYYYYMMDD(cell.date);
           const isToday  = cellKey === todayKey;
           const visible  = cell.posts.slice(0, 3);
           const overflow = cell.posts.length - visible.length;

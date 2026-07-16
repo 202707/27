@@ -194,6 +194,11 @@ const STYLES = `
   }
 `;
 
+const getLocalYYYYMMDD = (d: Date) => {
+  const offset = d.getTimezoneOffset();
+  return new Date(d.getTime() - offset * 60 * 1000).toISOString().slice(0, 10);
+};
+
 function buildCalendar(year: number, month: number, events: any[]) {
   const firstDay  = new Date(year, month, 1).getDay();
   const daysInMon = new Date(year, month + 1, 0).getDate();
@@ -211,9 +216,9 @@ function buildCalendar(year: number, month: number, events: any[]) {
   // Current month
   for (let d = 1; d <= daysInMon; d++) {
     const date  = new Date(year, month, d);
-    const dayStr = date.toISOString().slice(0, 10);
+    const dayStr = getLocalYYYYMMDD(date);
     const dayEvents = events.filter((e: any) => {
-      const startsAt = new Date(e.startsAt * 1000).toISOString().slice(0, 10);
+      const startsAt = getLocalYYYYMMDD(new Date(e.startsAt * 1000));
       return startsAt === dayStr;
     });
     cells.push({ date, isCurrentMonth: true, events: dayEvents });
@@ -258,7 +263,7 @@ export const CommunityCalendar = component$<CommunityCalendarProps>(({ events, o
     viewMonth.value = now.getMonth();
   });
 
-  const todayKey = now.toISOString().slice(0, 10);
+  const todayKey = getLocalYYYYMMDD(now);
 
   return (
     <div class="cal-container">
@@ -312,7 +317,7 @@ export const CommunityCalendar = component$<CommunityCalendarProps>(({ events, o
         <div class="calendar-grid">
           {DOW_MON.map((d) => <div class="cal-dow" key={d}>{d}</div>)}
           {cells.map((cell, i) => {
-            const cellKey  = cell.date.toISOString().slice(0, 10);
+            const cellKey  = getLocalYYYYMMDD(cell.date);
             const isToday  = cellKey === todayKey;
             const visible  = cell.events.slice(0, 3);
             const overflow = cell.events.length - visible.length;

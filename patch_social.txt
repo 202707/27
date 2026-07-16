@@ -1,0 +1,29 @@
+pub async fn list_inbox_conversations(
+    profile_id: String,
+    state: tauri::State<'_, std::sync::Arc<crate::AppState>>,
+) -> Result<Vec<SocialConversationRow>, String> {
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let mut rows = conn.query("SELECT id, profile_id, platform, account_id, participant_platform_id, participant_name, participant_picture, last_message_preview, last_message_at, status, unread_count, inbox_source FROM social_conversations WHERE profile_id = ?1 ORDER BY last_message_at DESC LIMIT 50", libsql::params![profile_id.clone()]).await.map_err(|e| e.to_string())?;
+
+    let mut convs = Vec::new();
+    while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
+        convs.push(SocialConversationRow {
+            id: row.get(0).unwrap_or_default(),
+            profile_id: row.get(1).unwrap_or_default(),
+            platform: row.get(2).unwrap_or_default(),
+            account_id: row.get(3).unwrap_or_default(),
+            participant_platform_id: row.get(4).unwrap_or_default(),
+            participant_username: "".to_string(), // we don't fetch it here but it's optional
+            participant_name: row.get(5).unwrap_or_default(),
+            participant_picture: row.get::<String>(6).ok(),
+            last_message_preview: row.get::<String>(7).ok(),
+            last_message_at: row.get::<i64>(8).ok(),
+            status: row.get(9).unwrap_or_default(),
+            unread_count: row.get(10).unwrap_or_default(),
+            inbox_source: row.get::<String>(11).ok(),
+        });
+    }
+    Ok(convs)
+}
