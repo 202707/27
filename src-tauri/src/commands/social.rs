@@ -1565,3 +1565,157 @@ pub async fn list_inbox_conversations(
     }
     Ok(convs)
 }
+
+#[tauri::command]
+pub async fn get_social_analytics_view(
+    profile_id: String,
+    state: tauri::State<'_, std::sync::Arc<crate::AppState>>
+) -> Result<serde_json::Value, String> {
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+    let mut rows = conn.query("SELECT * FROM social_analytics_view WHERE profile_id = ?1", libsql::params![profile_id]).await.map_err(|e| e.to_string())?;
+    
+    if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
+        let mut map = serde_json::Map::new();
+        for i in 0..row.column_count() {
+            let name = row.column_name(i).unwrap_or("").to_string();
+            let val = match row.get_value(i).unwrap_or(libsql::Value::Null) {
+                libsql::Value::Null => serde_json::Value::Null,
+                libsql::Value::Integer(i) => serde_json::json!(i),
+                libsql::Value::Real(f) => serde_json::json!(f),
+                libsql::Value::Text(t) => {
+                    // Try to parse as JSON if it looks like an object or array
+                    if (t.starts_with('{') && t.ends_with('}')) || (t.starts_with('[') && t.ends_with(']')) {
+                        serde_json::from_str(&t).unwrap_or_else(|_| serde_json::json!(t))
+                    } else {
+                        serde_json::json!(t)
+                    }
+                },
+                libsql::Value::Blob(_) => serde_json::Value::Null,
+            };
+            map.insert(name, val);
+        }
+        Ok(serde_json::Value::Object(map))
+    } else {
+        Ok(serde_json::json!({}))
+    }
+}
+
+#[tauri::command]
+pub async fn get_social_post_analytics(
+    profile_id: String,
+    state: tauri::State<'_, std::sync::Arc<crate::AppState>>
+) -> Result<serde_json::Value, String> {
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+    // Join posts with post_analytics
+    let query = "
+        SELECT 
+            p.id, p.platform, p.content, p.media_urls, p.created_at, p.status, p.published_at,
+            a.likes, a.comments, a.shares, a.reposts, a.impressions, a.reach, a.clicks, a.saves, a.views, a.engagement_rate
+        FROM social_posts p
+        LEFT JOIN social_post_analytics a ON a.post_id = p.id
+        WHERE p.profile_id = ?1 AND p.status = 'published'
+        ORDER BY p.published_at DESC
+        LIMIT 50
+    ";
+    let mut rows = conn.query(query, libsql::params![profile_id]).await.map_err(|e| e.to_string())?;
+    
+    let mut posts = Vec::new();
+    while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
+        let mut map = serde_json::Map::new();
+        for i in 0..row.column_count() {
+            let name = row.column_name(i).unwrap_or("").to_string();
+            let val = match row.get_value(i).unwrap_or(libsql::Value::Null) {
+                libsql::Value::Null => serde_json::Value::Null,
+                libsql::Value::Integer(v) => serde_json::json!(v),
+                libsql::Value::Real(f) => serde_json::json!(f),
+                libsql::Value::Text(t) => {
+                    if (t.starts_with('{') && t.ends_with('}')) || (t.starts_with('[') && t.ends_with(']')) {
+                        serde_json::from_str(&t).unwrap_or_else(|_| serde_json::json!(t))
+                    } else {
+                        serde_json::json!(t)
+                    }
+                },
+                libsql::Value::Blob(_) => serde_json::Value::Null,
+            };
+            map.insert(name, val);
+        }
+        posts.push(serde_json::Value::Object(map));
+    }
+    
+    Ok(serde_json::json!(posts))
+}
+
+#[tauri::command]
+pub async fn get_single_post_analytics(
+    post_id: String,
+    state: tauri::State<'_, std::sync::Arc<crate::AppState>>
+) -> Result<serde_json::Value, String> {
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+    // Join posts with post_analytics
+    let query = "
+        SELECT 
+            p.id, p.platform, p.content, p.media_urls, p.created_at, p.status, p.published_at,
+            a.likes, a.comments, a.shares, a.reposts, a.impressions, a.reach, a.clicks, a.saves, a.views, a.engagement_rate
+        FROM social_posts p
+        LEFT JOIN social_post_analytics a ON a.post_id = p.id
+        WHERE p.id = ?1
+    ";
+    let mut rows = conn.query(query, libsql::params![post_id]).await.map_err(|e| e.to_string())?;
+    
+    if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
+        let mut map = serde_json::Map::new();
+        for i in 0..row.column_count() {
+            let name = row.column_name(i).unwrap_or("").to_string();
+            let val = match row.get_value(i).unwrap_or(libsql::Value::Null) {
+                libsql::Value::Null => serde_json::Value::Null,
+                libsql::Value::Integer(v) => serde_json::json!(v),
+                libsql::Value::Real(f) => serde_json::json!(f),
+                libsql::Value::Text(t) => {
+                    if (t.starts_with('{') && t.ends_with('}')) || (t.starts_with('[') && t.ends_with(']')) {
+                        serde_json::from_str(&t).unwrap_or_else(|_| serde_json::json!(t))
+                    } else {
+                        serde_json::json!(t)
+                    }
+                },
+                libsql::Value::Blob(_) => serde_json::Value::Null,
+            };
+            map.insert(name, val);
+        }
+        Ok(serde_json::Value::Object(map))
+    } else {
+        Ok(serde_json::json!({}))
+    }
+}
+
+#[tauri::command]
+pub async fn sync_social_analytics(
+    profile_id: String,
+    state: tauri::State<'_, std::sync::Arc<crate::AppState>>
+) -> Result<(), String> {
+    println!("ZERNIO ANALYTICS SYNC: Profile {}", profile_id);
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+    conn.execute(
+        "UPDATE social_analytics SET metrics_synced_at = unixepoch() WHERE profile_id = ?1",
+        libsql::params![profile_id]
+    ).await.map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn sync_social_posts_analytics(
+    profile_id: String,
+    state: tauri::State<'_, std::sync::Arc<crate::AppState>>
+) -> Result<(), String> {
+    println!("ZERNIO POST ANALYTICS SYNC: Profile {}", profile_id);
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+    conn.execute(
+        "UPDATE social_post_analytics SET analytics_synced_at = unixepoch() WHERE profile_id = ?1",
+        libsql::params![profile_id]
+    ).await.map_err(|e| e.to_string())?;
+    Ok(())
+}

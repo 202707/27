@@ -264,14 +264,22 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
                   isRefreshing.value = true;
                   const { invoke } = await import("@tauri-apps/api/core");
                   try {
-                    await invoke("aggregate_analytics", { forceRefresh: true, force_refresh: true });
-                    // Re-trigger the get_profile_analytics to fetch the newly updated date instantly
-                    const profileData: any = await invoke("get_profile_analytics");
-                    if (profileData && profileData.last_aggregated_at && profileData.last_aggregated_at > 0) {
-                      const date = new Date(profileData.last_aggregated_at * 1000);
-                      const formattedDate = date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
-                      const formattedTime = date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true });
-                      lastUpdated.value = `${formattedDate}, ${formattedTime}`;
+                    if (isSocial) {
+                      const profileId = localStorage.getItem('bk-active-profile');
+                      if (profileId) {
+                        await invoke("sync_social_analytics", { profileId });
+                        await invoke("sync_social_posts_analytics", { profileId });
+                      }
+                    } else {
+                      await invoke("aggregate_analytics", { forceRefresh: true, force_refresh: true });
+                      // Re-trigger the get_profile_analytics to fetch the newly updated date instantly
+                      const profileData: any = await invoke("get_profile_analytics");
+                      if (profileData && profileData.last_aggregated_at && profileData.last_aggregated_at > 0) {
+                        const date = new Date(profileData.last_aggregated_at * 1000);
+                        const formattedDate = date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+                        const formattedTime = date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true });
+                        lastUpdated.value = `${formattedDate}, ${formattedTime}`;
+                      }
                     }
                     // Refresh the route data natively via Qwik instead of a hard window reload
                     await nav(loc.url.pathname, { forceReload: true });

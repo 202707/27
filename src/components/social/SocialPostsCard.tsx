@@ -1,6 +1,9 @@
-import { component$, useStylesScoped$, useSignal, useContext, type PropFunction } from "@builder.io/qwik";
-import { LuExternalLink, LuPencil, LuTrash2 } from "@qwikest/icons/lucide";
+import { component$, useStylesScoped$, useSignal, useContext, type PropFunction, $, useTask$ } from "@builder.io/qwik";
+import { LuExternalLink, LuPencil, LuTrash2, LuBarChart2 } from "@qwikest/icons/lucide";
 import { SocialContext } from "~/routes/dashboard/social/layout";
+import { SlideOver } from "~/components/SlideOver";
+import { SocialPostAnalytics } from "~/components/social/analytics/SocialPostAnalytics";
+import { invoke } from "@tauri-apps/api/core";
 
 export const STYLES = `
   .media-preview-container { width:100%; height:160px; border-radius:0.75rem 0.75rem 0 0; overflow:hidden; background:var(--surface-3); display:flex; align-items:center; justify-content:center; position:relative; }
@@ -106,13 +109,33 @@ export const SocialPostsCard = component$((props: SocialPostsCardProps) => {
   useStylesScoped$(STYLES);
   const socialStore = useContext(SocialContext);
   const menuOpen = useSignal(false);
+  const showAnalytics = useSignal(false);
+  const analyticsData = useSignal<any[]>([]);
   
   const { post, PLATFORM_ICONS, ZERNIO_LOGO_WRAPPED } = props;
   const media = getMediaPreview(post);
   const isPublished = post.status?.toLowerCase() === "published";
   const isScheduled = post.status?.toLowerCase() === "scheduled";
 
+  useTask$(async ({ track }) => {
+    const isOpen = track(() => showAnalytics.value);
+    if (isOpen) {
+      try {
+        const data = await invoke("get_single_post_analytics", { postId: String(post.id) });
+        if (data && Object.keys(data).length > 0) {
+           analyticsData.value = [data];
+        } else {
+           analyticsData.value = [post]; // Fallback to just the post data without metrics
+        }
+      } catch(e) {
+        console.error("Failed to fetch post analytics", e);
+        analyticsData.value = [post];
+      }
+    }
+  });
+
   return (
+    <>
     <div class={`post-card ${props.isEditing ? 'editing' : ''}`} onClick$={() => menuOpen.value = false}>
       <div class="post-card-menu-wrap" onClick$={(e) => { e.stopPropagation(); menuOpen.value = !menuOpen.value; }}>
         <button class={`post-card-menu-btn ${!media ? 'no-media' : ''}`}>
@@ -161,17 +184,26 @@ export const SocialPostsCard = component$((props: SocialPostsCardProps) => {
         )}
         <div class="post-content">{post.content}</div>
         <div class="post-meta">
-          {post.platformPostUrl ? (
-            <a href={post.platformPostUrl} target="_blank" rel="noopener noreferrer" class="platform-chip" style="text-decoration:none;" onClick$={(e) => e.stopPropagation()}>
-              <div dangerouslySetInnerHTML={PLATFORM_ICONS[post.platform] || PLATFORM_ICONS.default} style="width:0.8rem;height:0.8rem;" />
-              View
-            </a>
-          ) : (
-            <div class="platform-chip">
-              <div dangerouslySetInnerHTML={PLATFORM_ICONS[post.platform] || PLATFORM_ICONS.default} style="width:0.8rem;height:0.8rem;" />
-              {post.platform}
-            </div>
-          )}
+          <div style="display: flex; gap: 0.5rem; align-items: center;">
+            {post.platformPostUrl ? (
+              <a href={post.platformPostUrl} target="_blank" rel="noopener noreferrer" class="platform-chip" style="text-decoration:none;" onClick$={(e) => e.stopPropagation()}>
+                <div dangerouslySetInnerHTML={PLATFORM_ICONS[post.platform] || PLATFORM_ICONS.default} style="width:0.8rem;height:0.8rem;" />
+                View
+              </a>
+            ) : (
+              <div class="platform-chip">
+                <div dangerouslySetInnerHTML={PLATFORM_ICONS[post.platform] || PLATFORM_ICONS.default} style="width:0.8rem;height:0.8rem;" />
+                {post.platform}
+              </div>
+            )}
+            
+            {isPublished && (
+              <button class="platform-chip" onClick$={(e) => { e.stopPropagation(); showAnalytics.value = true; }} style="cursor: pointer;">
+                <LuBarChart2 style="width:0.8rem;height:0.8rem;" />
+                Analytics
+              </button>
+            )}
+          </div>
           {post.errorMessage && (
             <span style="color: var(--danger); max-width: 100px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title={post.errorMessage}>
               Error
@@ -184,5 +216,10 @@ export const SocialPostsCard = component$((props: SocialPostsCardProps) => {
         </div>
       </div>
     </div>
+    
+    <SlideOver open={showAnalytics} title="Post Analytics" width="50%">
+      <SocialPostAnalytics data={analyticsData.value} />
+    </SlideOver>
+    </>
   );
 });

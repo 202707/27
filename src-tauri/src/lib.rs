@@ -379,6 +379,11 @@ pub fn run() {
             commands::social::zernio_sync_inbox_messages,
             commands::social::list_inbox_conversations,
             commands::social::zernio_send_inbox_message,
+            commands::social::get_social_analytics_view,
+            commands::social::get_social_post_analytics,
+            commands::social::get_single_post_analytics,
+            commands::social::sync_social_analytics,
+            commands::social::sync_social_posts_analytics,
             // Phase 6 — Content / CMS
             commands::content::list_cms,
             commands::content::update_cms,

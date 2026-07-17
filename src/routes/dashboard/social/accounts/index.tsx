@@ -243,7 +243,7 @@ export default component$(() => {
                             const proxyBody = await proxyRes.json();
                             let parsed = proxyBody?.data || {};
                             if (typeof parsed === 'string') {
-                                try { parsed = JSON.parse(parsed); } catch(e) {}
+                                try { parsed = JSON.parse(parsed); } catch { /* ignore */ }
                             }
                             if (parsed?.id) igUserId = parsed.id;
                             if (parsed?.username) igUsername = parsed.username;

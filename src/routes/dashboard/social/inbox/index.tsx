@@ -4,7 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { LuRefreshCw } from "@qwikest/icons/lucide";
 
 import { SocialContext } from "../layout";
-import { SocialInboxSidebar, type SocialConversation } from "~/components/social/InboxSidebar";
+import { SocialInboxSidebar } from "~/components/social/InboxSidebar";
 import { SocialInboxThread, type SocialMessage } from "~/components/social/InboxThread";
 import { SocialInboxContactDetails } from "~/components/social/InboxContactDetails";
 
@@ -100,7 +100,7 @@ export default component$(() => {
       const data: any[] = await invoke("list_inbox_conversations", { profileId });
       socialStore.inboxConversations = data.map(d => {
         let accUsername = d.accountId || "";
-        let connName = d.inboxSource || "";
+        const connName = d.inboxSource || "";
         let connIcon: string | undefined = undefined;
         
         const acc = socialStore.accounts.find((a: any) => String(a.id) === String(d.accountId) || String(a.externalAccountId) === String(d.accountId));
