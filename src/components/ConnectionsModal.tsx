@@ -16,9 +16,10 @@ import {
 } from "@qwikest/icons/lucide";
 import { SlideOver } from "~/components/SlideOver";
 import { invoke } from "@tauri-apps/api/core";
+import composioLogoUrl from "~/assets/composio.svg?url";
 
 const COMMON_SERVICES = [
-  "zernio", "stripe", "paddle", "twilio", "sendgrid", "mailchimp", "openai",
+  "zernio", "composio", "stripe", "paddle", "twilio", "sendgrid", "mailchimp", "openai",
   "anthropic", "google", "slack", "notion", "airtable", "hubspot", "salesforce",
   "zapier", "shopify", "github", "twitter", "instagram", "linkedin", "mcp"
 ];
@@ -26,6 +27,7 @@ const COMMON_SERVICES = [
 const LOGO_TOKEN = "pk_IDWh7HGRQeK9H368zgbzTw";
 const SERVICE_DOMAINS: Record<string, string> = {
   zernio:      "zernio.com",
+  composio:    "composio.dev",
   stripe:      "stripe.com",
   paddle:      "paddle.com",
   twilio:      "twilio.com",
@@ -52,6 +54,7 @@ const SERVICE_DOMAINS: Record<string, string> = {
 
 function logoUrl(service: string) {
   if (service === "other") return "";
+  if (service === "composio") return composioLogoUrl;
   const domain = SERVICE_DOMAINS[service.toLowerCase()] ?? `${service.toLowerCase()}.com`;
   return `https://img.logo.dev/${domain}?token=${LOGO_TOKEN}`;
 }

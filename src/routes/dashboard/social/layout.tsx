@@ -7,6 +7,13 @@ export interface SocialState {
   loading: boolean;
   error: string;
   refresh: QRL<() => Promise<void>>;
+
+  // Inbox state
+  inboxConversations: any[];
+  inboxMessages: Record<string, any[]>;
+  inboxLoading: boolean;
+  inboxSyncing: boolean;
+  inboxFetched: boolean;
 }
 
 export const SocialContext = createContextId<SocialState>("social_context");
@@ -18,6 +25,11 @@ export default component$(() => {
     loading: true,
     error: "",
     refresh: $(async () => {}),
+    inboxConversations: [],
+    inboxMessages: {},
+    inboxLoading: false,
+    inboxSyncing: false,
+    inboxFetched: false,
   });
 
   const PLATFORMS = ["twitter", "facebook", "instagram", "tiktok", "youtube", "linkedin", "pinterest", "twitch"];
@@ -32,7 +44,7 @@ export default component$(() => {
       state.accounts = accs as any[];
       state.connections = (conns as any[]).filter((c: any) => {
         const svc = c.service?.toLowerCase() || "";
-        return svc.includes("zernio") || PLATFORMS.includes(svc);
+        return svc.includes("zernio") || svc.includes("composio") || PLATFORMS.includes(svc);
       });
     } catch (err: any) {
       console.error("Social data fetch error:", err);

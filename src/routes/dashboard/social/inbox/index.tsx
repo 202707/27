@@ -63,16 +63,14 @@ export default component$(() => {
   const socialStore = useContext(SocialContext);
   const accounts = socialStore.accounts.filter((a) => a.isConnected);
   
-  const conversations = useSignal<SocialConversation[]>([]);
   const activeMessages = useSignal<SocialMessage[]>([]);
   const selectedId = useSignal<string | null>(null);
   const selectedAccountId = useSignal<string>(""); // "" means all accounts
   const showDetails = useSignal(false);
-  const isLoading = useSignal(true);
   const isLoadingMessages = useSignal(false);
-  const syncing = useSignal(false);
+  const syncingMessages = useSignal(false);
 
-  const filteredConversations = conversations.value.filter(c => {
+  const filteredConversations = socialStore.inboxConversations.filter(c => {
     if (selectedAccountId.value) {
       const selectedAcc = accounts.find((a: any) => a.id === selectedAccountId.value);
       if (selectedAcc) {
@@ -100,22 +98,24 @@ export default component$(() => {
       if (!profileId) return;
       
       const data: any[] = await invoke("list_inbox_conversations", { profileId });
-      conversations.value = data.map(d => {
+      socialStore.inboxConversations = data.map(d => {
         let accUsername = d.accountId || "";
         let connName = d.inboxSource || "";
         let connIcon: string | undefined = undefined;
         
-        const acc = socialStore.accounts.find((a: any) => String(a.id) === String(d.accountId) || String(a.zernioAccountId) === String(d.accountId));
+        const acc = socialStore.accounts.find((a: any) => String(a.id) === String(d.accountId) || String(a.externalAccountId) === String(d.accountId));
         if (acc) {
             if (acc.username) accUsername = acc.username;
-            const connId = acc.connectionId || acc.connection_id;
-            if (connId) {
-                const conn = socialStore.connections.find((c: any) => String(c.id) === String(connId));
+        }
+
+        if (connName) {
+            const isZernio = connName.toLowerCase().includes("zernio");
+            if (isZernio) {
+                connIcon = ZERNIO_LOGO_WRAPPED;
+            } else {
+                const conn = socialStore.connections.find((c: any) => c.name === connName || c.label === connName);
                 if (conn) {
-                    const isZernio = conn.service?.toLowerCase().includes("zernio") || false;
-                    const providerName = isZernio ? "Zernio" : (conn.service?.charAt(0).toUpperCase() + conn.service?.slice(1));
-                    connName = conn.name || conn.label || providerName;
-                    connIcon = isZernio ? ZERNIO_LOGO_WRAPPED : (PLATFORM_ICONS[conn.service?.toLowerCase()] || undefined);
+                    connIcon = PLATFORM_ICONS[conn.service?.toLowerCase()] || undefined;
                 }
             }
         }
@@ -133,7 +133,8 @@ export default component$(() => {
           status: d.status || "open",
           unreadCount: d.unreadCount || 0,
           connectionName: connName,
-          connectionIcon: connIcon
+          connectionIcon: connIcon,
+          crmContactId: d.crmContactId || undefined
         };
       });
     } catch (e: any) {
@@ -155,27 +156,42 @@ export default component$(() => {
 
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(() => {
-    fetchConversations();
-    handleSync();
+    if (!socialStore.inboxFetched) {
+      socialStore.inboxLoading = true;
+      fetchConversations().then(() => {
+        socialStore.inboxFetched = true;
+        socialStore.inboxLoading = false;
+        handleSync();
+      });
+    } else {
+      // Always do a silent background sync when revisiting the tab
+      handleSync();
+    }
   });
 
   const handleSync = $(async () => {
-    syncing.value = true;
+    socialStore.inboxSyncing = true;
     try {
       await syncConversations();
     } finally {
-      syncing.value = false;
-      isLoading.value = false;
+      socialStore.inboxSyncing = false;
     }
   });
 
   const handleSelectConversation = $((id: string) => {
     selectedId.value = id;
     showDetails.value = false;
-    isLoadingMessages.value = true;
-    activeMessages.value = [];
+    
+    // Optimistically load from cache
+    if (socialStore.inboxMessages[id]) {
+      activeMessages.value = socialStore.inboxMessages[id];
+      isLoadingMessages.value = false;
+    } else {
+      activeMessages.value = [];
+      isLoadingMessages.value = true;
+    }
 
-    const contact = conversations.value.find(c => c.id === id);
+    const contact = socialStore.inboxConversations.find(c => c.id === id);
     if (!contact) return;
 
     const profileId = localStorage.getItem('bk-active-profile') || "";
@@ -185,7 +201,7 @@ export default component$(() => {
       conversationId: id
     }).then((res: any) => {
       if (res && Array.isArray(res)) {
-        activeMessages.value = res.map(m => ({
+        const msgs = res.map(m => ({
           id: m.id,
           conversationId: m.conversationId,
           senderId: m.senderPlatformId || "unknown",
@@ -194,34 +210,58 @@ export default component$(() => {
           timestamp: m.receivedAt ? new Date(m.receivedAt * 1000).toISOString() : new Date().toISOString(),
           isOwn: m.isOwn
         }));
+        if (selectedId.value === id) {
+          activeMessages.value = msgs;
+        }
+        socialStore.inboxMessages = { ...socialStore.inboxMessages, [id]: msgs };
       }
     }).catch(e => {
       console.error("Failed to load messages:", e);
     }).finally(() => {
-      isLoadingMessages.value = false;
+      if (selectedId.value === id) {
+        isLoadingMessages.value = false;
+      }
       
       // Background sync to fetch any new messages silently
-      invoke("zernio_sync_inbox_messages", {
+      handleRefreshThread();
+    });
+  });
+
+  const handleRefreshThread = $(async () => {
+    const id = selectedId.value;
+    if (!id) return;
+    const contact = socialStore.inboxConversations.find(c => c.id === id);
+    if (!contact) return;
+    
+    syncingMessages.value = true;
+    try {
+      const profileId = localStorage.getItem('bk-active-profile') || "";
+      const syncedRes: any = await invoke("zernio_sync_inbox_messages", {
         profileId: profileId,
         conversationId: id,
         apiKey: "",
         accountId: contact.accountId
-      }).then((syncedRes: any) => {
-        if (syncedRes && Array.isArray(syncedRes)) {
-          activeMessages.value = syncedRes.map(m => ({
-            id: m.id,
-            conversationId: m.conversationId,
-            senderId: m.senderPlatformId || "unknown",
-            senderName: m.senderUsername || m.senderDisplayName || "Unknown",
-            text: m.content || "",
-            timestamp: m.receivedAt ? new Date(m.receivedAt * 1000).toISOString() : new Date().toISOString(),
-            isOwn: m.isOwn
-          }));
-        }
-      }).catch(e => {
-        console.error("Failed to sync messages:", e);
       });
-    });
+      if (syncedRes && Array.isArray(syncedRes)) {
+        const msgs = syncedRes.map(m => ({
+          id: m.id,
+          conversationId: m.conversationId,
+          senderId: m.senderPlatformId || "unknown",
+          senderName: m.senderUsername || m.senderDisplayName || "Unknown",
+          text: m.content || "",
+          timestamp: m.receivedAt ? new Date(m.receivedAt * 1000).toISOString() : new Date().toISOString(),
+          isOwn: m.isOwn
+        }));
+        if (selectedId.value === id) {
+          activeMessages.value = msgs;
+        }
+        socialStore.inboxMessages = { ...socialStore.inboxMessages, [id]: msgs };
+      }
+    } catch (e) {
+      console.error("Failed to sync messages:", e);
+    } finally {
+      syncingMessages.value = false;
+    }
   });
 
   const handleSendMessage = $(async (text: string) => {
@@ -258,7 +298,7 @@ export default component$(() => {
 
   return (
     <div class="page-full" style="padding:1rem 1rem 3rem 1rem;box-sizing:border-box;background:var(--background);display:flex;flex-direction:column;gap:0.75rem;">
-      {socialStore.loading ? (
+      {(socialStore.loading || socialStore.inboxLoading) ? (
         <div style="display:flex;flex-direction:column;gap:0.75rem;height:100%;">
           <div class="skeleton" style="height:48px; border-radius:0.75rem; width:100%;" />
           <div class="inbox-layout" style="opacity: 0.7; pointer-events: none; padding: 1rem; gap: 1rem; border:1px solid var(--border);border-radius:0.75rem;">
@@ -282,36 +322,37 @@ export default component$(() => {
         </div>
       ) : (
         <>
-          <div style="display:flex;gap:0.5rem;background:var(--surface-2);border:1px solid var(--border);border-radius:0.75rem;padding:0.5rem;align-items:center;overflow-x:auto;">
+          <div style="display:flex;gap:0.35rem;background:var(--surface-2);border:1px solid var(--border);border-radius:0.5rem;padding:0.35rem;align-items:center;overflow-x:auto;">
             <button
               class="filter-btn-icon"
-              style={!selectedAccountId.value ? 'background:var(--surface-3);color:var(--text-primary);' : ''}
+              style={`padding:0.25rem 0.5rem; border-radius:0.35rem; min-width:auto; height:1.75rem; ${!selectedAccountId.value ? 'background:var(--surface-3);color:var(--text-primary);' : ''}`}
               onClick$={() => selectedAccountId.value = ""}
               title="All Accounts"
             >
-              <div style="font-weight:700;font-size:0.75rem;">ALL</div>
+              <div style="font-weight:700;font-size:0.65rem;">ALL</div>
             </button>
-            {accounts.length > 0 && <div style="width:1px; background:var(--border); margin:0.25rem 0.5rem; align-self:stretch;" />}
+            {accounts.length > 0 && <div style="width:1px; background:var(--border); margin:0.15rem 0.35rem; align-self:stretch;" />}
             {accounts.map((acc: any) => (
               <button
                 key={acc.id}
                 class="filter-btn-icon"
-                style={`display:flex;align-items:center;gap:0.5rem;padding-left:0.5rem;padding-right:0.75rem;width:auto;border-radius:0.5rem; ${selectedAccountId.value === acc.id ? 'background:var(--surface-3);color:var(--text-primary);' : ''}`}
+                style={`display:flex;align-items:center;gap:0.35rem;padding-left:0.35rem;padding-right:0.5rem;width:auto;height:1.75rem;border-radius:0.35rem; ${selectedAccountId.value === acc.id ? 'background:var(--surface-3);color:var(--text-primary);' : ''}`}
                 onClick$={() => selectedAccountId.value = acc.id}
               >
-                <div dangerouslySetInnerHTML={PLATFORM_ICONS[acc.platform] || PLATFORM_ICONS.default} style="width:1.25rem;height:1.25rem;" />
-                <span style="font-size:0.875rem;font-weight:500;white-space:nowrap;">{acc.username}</span>
+                <div dangerouslySetInnerHTML={PLATFORM_ICONS[acc.platform] || PLATFORM_ICONS.default} style="width:1rem;height:1rem;" />
+                <span style="font-size:0.75rem;font-weight:600;white-space:nowrap;">{acc.username}</span>
               </button>
             ))}
             
-            <div style="margin-left:auto; display:flex; gap:0.5rem;">
+            <div style="margin-left:auto; display:flex; gap:0.35rem;">
               <button 
                 class="filter-btn-icon"
+                style="height:2rem; width:2rem; border-radius:0.35rem; display:flex; align-items:center; justify-content:center;"
                 onClick$={handleSync}
-                disabled={syncing.value}
+                disabled={socialStore.inboxSyncing}
                 title="Sync with Zernio"
               >
-                <LuRefreshCw class={syncing.value ? "spin" : ""} style="width:1.25rem;height:1.25rem;" />
+                <LuRefreshCw class={socialStore.inboxSyncing ? "spin" : ""} style="width:1.25rem;height:1.25rem;" />
               </button>
             </div>
           </div>
@@ -336,6 +377,8 @@ export default component$(() => {
                     onToggleDetails$={$(() => { showDetails.value = !showDetails.value; })}
                     onBack$={$(() => { selectedId.value = null; })}
                     onSendMessage$={handleSendMessage}
+                    onRefresh$={handleRefreshThread}
+                    isRefreshing={syncingMessages.value}
                   />
                 </div>
 

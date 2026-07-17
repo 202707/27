@@ -4,11 +4,13 @@ import { invoke } from "@tauri-apps/api/core";
 import { ConnectionsModal } from "~/components/ConnectionsModal";
 import { LuPencil, LuTrash2 } from "@qwikest/icons/lucide";
 import { SettingsContext } from "../layout";
+import composioLogoUrl from "~/assets/composio.svg?url";
 
 const LOGO_TOKEN = "pk_IDWh7HGRQeK9H368zgbzTw";
 
 const SERVICE_DOMAINS: Record<string, string> = {
   zernio:      "zernio.com",
+  composio:    "composio.dev",
   stripe:      "stripe.com",
   paddle:      "paddle.com",
   twilio:      "twilio.com",
@@ -34,6 +36,7 @@ const SERVICE_DOMAINS: Record<string, string> = {
 };
 
 function logoUrl(service: string) {
+  if (service === "composio") return composioLogoUrl;
   const domain = SERVICE_DOMAINS[service.toLowerCase()] ?? `${service.toLowerCase()}.com`;
   return `https://img.logo.dev/${domain}?token=${LOGO_TOKEN}`;
 }

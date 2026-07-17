@@ -81,9 +81,9 @@ pub async fn create_social_post_impl(
 
     let mode = data.mode.clone().unwrap_or_else(|| "draft".to_string());
     
-    let mut zernio_post_id = None;
+    let mut external_post_id = None;
     let mut final_status = "draft".to_string();
-    let mut zernio_account_id = None;
+    let mut external_account_id = None;
     let mut final_media = data.media_urls.clone(); // by default, just the local path
     let mut platform_post_id: Option<String> = None;
     let mut platform_post_url: Option<String> = None;
@@ -102,11 +102,11 @@ pub async fn create_social_post_impl(
 
         // Fetch Zernio account ID
         let acc_id = data.account_id.clone().ok_or_else(|| "No accountId provided".to_string())?;
-        let mut acc_rows = conn.query("SELECT zernio_account_id FROM social_accounts WHERE id = ?1", libsql::params![acc_id.clone()]).await.map_err(|e| e.to_string())?;
+        let mut acc_rows = conn.query("SELECT external_account_id FROM social_accounts WHERE id = ?1", libsql::params![acc_id.clone()]).await.map_err(|e| e.to_string())?;
         if let Some(row) = acc_rows.next().await.map_err(|e| e.to_string())? {
-            zernio_account_id = row.get::<String>(0).ok();
+            external_account_id = row.get::<String>(0).ok();
         }
-        let z_acc_id = zernio_account_id.clone().ok_or_else(|| format!("Account {} is not synced with Zernio", acc_id))?;
+        let z_acc_id = external_account_id.clone().ok_or_else(|| format!("Account {} is not synced with Zernio", acc_id))?;
 
         let client = reqwest::Client::new();
         let mut media_items = Vec::new();
@@ -209,7 +209,7 @@ pub async fn create_social_post_impl(
         let post_json: ZernioPostRes = serde_json::from_str(&raw_post_text).map_err(|e| format!("Post decode error: {}", e))?;
         println!("Parsed ZernioPostRes: {:?}", post_json);
 
-        zernio_post_id = Some(post_json.post.id);
+        external_post_id = Some(post_json.post.id);
         final_status = if post_json.post.status == "publishing" {
             "published".to_string()
         } else {
@@ -246,13 +246,13 @@ pub async fn create_social_post_impl(
     conn.execute(
         "INSERT INTO social_posts
            (id, profile_id, group_id, account_id, platform, content, media_items,
-            status, scheduled_for, created_at, updated_at, zernio_post_id, zernio_account_id,
+            status, scheduled_for, created_at, updated_at, external_post_id, external_account_id,
             publish_now, use_queue, platform_post_id, platform_post_url)
          VALUES (?1,?2,?3,?4,?5,?6,COALESCE(?7,'[]'),?8,?9, unixepoch(), unixepoch(), ?10, ?11, ?12, ?13, ?14, ?15)",
         libsql::params![
             id.clone(), profile_id, data.group_id, data.account_id,
             data.platform, data.content, final_media, final_status, data.scheduled_for,
-            zernio_post_id, zernio_account_id, is_publish_now, is_use_queue,
+            external_post_id, external_account_id, is_publish_now, is_use_queue,
             platform_post_id, platform_post_url
         ],
     ).await.map_err(|e| e.to_string())?;

@@ -1,5 +1,5 @@
 import { component$, PropFunction, useStylesScoped$ } from "@builder.io/qwik";
-import { LuSend, LuInfo, LuArrowLeft } from "@qwikest/icons/lucide";
+import { LuSend, LuInfo, LuArrowLeft, LuRefreshCw } from "@qwikest/icons/lucide";
 import type { SocialConversation } from "./InboxSidebar";
 
 export interface SocialMessage {
@@ -18,9 +18,11 @@ interface Props {
   onToggleDetails$: PropFunction<() => void>;
   onBack$: PropFunction<() => void>;
   onSendMessage$: PropFunction<(text: string) => void>;
+  onRefresh$?: PropFunction<() => void>;
+  isRefreshing?: boolean;
 }
 
-export const SocialInboxThread = component$<Props>(({ conversation, messages, onToggleDetails$, onBack$, onSendMessage$ }) => {
+export const SocialInboxThread = component$<Props>(({ conversation, messages, onToggleDetails$, onBack$, onSendMessage$, onRefresh$, isRefreshing }) => {
   useStylesScoped$(`
     .thread { display:flex; flex-direction:column; height:100%; border:1px solid var(--border); border-radius:0.75rem; background:var(--surface-1); overflow:hidden; position:relative; }
     
@@ -28,7 +30,7 @@ export const SocialInboxThread = component$<Props>(({ conversation, messages, on
     .header-left { display:flex; align-items:center; gap:0.75rem; }
     .back-btn { display:none; background:transparent; border:none; color:var(--text-secondary); cursor:pointer; padding:0.25rem; }
     @media (max-width:768px) { .back-btn { display:flex; } }
-    .header-avatar { width:2.25rem; height:2.25rem; border-radius:50%; background:var(--surface); object-fit:cover; display:flex; align-items:center; justify-content:center; color:var(--text-secondary); font-weight:600; }
+    .header-avatar { width:2.25rem; height:2.25rem; border-radius:50%; background:var(--surface); object-fit:cover; display:flex; align-items:center; justify-content:center; color:var(--text-secondary); font-weight:600; box-shadow: 0 0 0 2px var(--border); }
     .header-info { display:flex; flex-direction:column; }
     .header-name { font-size:1rem; font-weight:700; color:var(--text-primary); }
     .header-platform { font-size:0.75rem; color:var(--text-secondary); text-transform:capitalize; }
@@ -53,6 +55,8 @@ export const SocialInboxThread = component$<Props>(({ conversation, messages, on
     .compose-input:focus { border-color:var(--accent); }
     .send-btn { width:2.5rem; height:2.5rem; border-radius:50%; border:none; background:var(--button-primary-bg); color:var(--button-primary-text); display:flex; align-items:center; justify-content:center; cursor:pointer; transition:opacity 0.15s; }
     .send-btn:hover { opacity:0.9; }
+    @keyframes spin { 100% { transform:rotate(360deg); } }
+    .spin { animation:spin 1s linear infinite; }
   `);
 
   const formatTime = (ts: string) => {
@@ -86,6 +90,11 @@ export const SocialInboxThread = component$<Props>(({ conversation, messages, on
           </div>
         </div>
         <div class="header-actions">
+          {onRefresh$ && (
+            <button class="icon-btn" onClick$={onRefresh$} title="Refresh Messages" disabled={isRefreshing}>
+              <LuRefreshCw class={isRefreshing ? "spin" : ""} />
+            </button>
+          )}
           <button class="icon-btn" onClick$={onToggleDetails$} title="Details">
             <LuInfo />
           </button>

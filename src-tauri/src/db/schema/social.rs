@@ -171,15 +171,7 @@ pub const SCHEMA_SQL: &[&str] = &[
     r#"CREATE TABLE IF NOT EXISTS social_accounts (
     id TEXT PRIMARY KEY,
     profile_id TEXT NOT NULL,
-    connection_id TEXT NOT NULL,
-    connection_mode TEXT NOT NULL DEFAULT 'zernio_platform',
-    -- 'zernio_platform' | 'zernio_byok' | 'direct' | 'n8n'
-
-    -- Zernio identifiers (NULL for direct/n8n modes)
-    zernio_account_id TEXT UNIQUE,
-    zernio_profile_id TEXT,
-
-    -- Platform
+    -- 'twitter' | 'instagram' | 'facebook' | 'linkedin' | 'tiktok'
     platform TEXT NOT NULL,
     -- 'twitter' | 'instagram' | 'facebook' | 'linkedin' | 'tiktok'
     -- | 'youtube' | 'pinterest' | 'reddit' | 'bluesky' | 'threads'
@@ -283,10 +275,26 @@ pub const SCHEMA_SQL: &[&str] = &[
   )"#,
     r#"CREATE INDEX IF NOT EXISTS idx_social_accounts_profile    ON social_accounts (profile_id)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_social_accounts_platform   ON social_accounts (profile_id, platform)"#,
-    r#"CREATE INDEX IF NOT EXISTS idx_social_accounts_zernio     ON social_accounts (zernio_account_id)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_social_accounts_active     ON social_accounts (profile_id, is_active)"#,
-    r#"CREATE INDEX IF NOT EXISTS idx_social_accounts_connection ON social_accounts (connection_id)"#,
-    r#"CREATE INDEX IF NOT EXISTS idx_social_accounts_mode       ON social_accounts (profile_id, connection_mode)"#,
+    
+    // ── social_account_connections (bridge table for integrations) ──
+    r#"CREATE TABLE IF NOT EXISTS social_account_connections (
+    social_account_id TEXT NOT NULL,
+    connection_id TEXT NOT NULL,
+    external_profile_id TEXT,
+    external_account_id TEXT,
+    external_user_id TEXT,
+    is_primary INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+    
+    PRIMARY KEY (social_account_id, connection_id),
+    FOREIGN KEY (social_account_id) REFERENCES social_accounts(id) ON DELETE CASCADE,
+    FOREIGN KEY (connection_id) REFERENCES connections(id) ON DELETE CASCADE
+  )"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_sac_account ON social_account_connections (social_account_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_sac_connection ON social_account_connections (connection_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_sac_int_profile ON social_account_connections (external_profile_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_sac_int_account ON social_account_connections (external_account_id)"#,
     // ── social_post_groups (logical groupings of cross-platform posts) ──
     r#"CREATE TABLE IF NOT EXISTS social_post_groups (
     id TEXT PRIMARY KEY,
@@ -322,10 +330,10 @@ pub const SCHEMA_SQL: &[&str] = &[
     platform_post_url TEXT,
     -- Direct URL to the live post on the platform
 
-    -- Zernio identifiers (NULL for direct/n8n modes)
-    -- One zernio_post_id per post-per-platform (Zernio gives separate IDs per platform)
-    zernio_post_id TEXT UNIQUE,
-    zernio_account_id TEXT,      -- mirrors social_accounts.zernio_account_id (fast webhook lookup)
+    -- Integration identifiers (NULL for direct/n8n modes)
+    -- One external_post_id per post-per-platform (Integrations give separate IDs per platform)
+    external_post_id TEXT UNIQUE,
+    external_account_id TEXT,      -- mirrors social_account_connections.external_account_id (fast webhook lookup)
 
     -- Content
     -- Platform-specific content (can differ per row even in same group)
@@ -406,8 +414,8 @@ pub const SCHEMA_SQL: &[&str] = &[
     r#"CREATE INDEX IF NOT EXISTS idx_sp_queued           ON social_posts (account_id, use_queue, status)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_sp_platform_post_id ON social_posts (platform_post_id)"#,
     r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_sp_platform_unique ON social_posts (platform, platform_post_id) WHERE platform_post_id IS NOT NULL"#,
-    r#"CREATE INDEX IF NOT EXISTS idx_sp_zernio_post      ON social_posts (zernio_post_id)"#,
-    r#"CREATE INDEX IF NOT EXISTS idx_sp_zernio_account   ON social_posts (zernio_account_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_sp_external_post      ON social_posts (external_post_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_sp_external_account   ON social_posts (external_account_id)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_sp_group            ON social_posts (group_id)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_sp_source           ON social_posts (source_id)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_sp_approval         ON social_posts (profile_id, approval_status)"#,
@@ -584,10 +592,10 @@ pub const SCHEMA_SQL: &[&str] = &[
     id TEXT PRIMARY KEY,
     profile_id TEXT NOT NULL,
     account_id TEXT NOT NULL,
-    inbox_source TEXT NOT NULL DEFAULT 'zernio',
-    -- 'zernio' | 'direct' | 'n8n' | 'manual' | 'composio' | 'official'
+    inbox_source TEXT NOT NULL DEFAULT 'integration',
+    -- 'integration' | 'direct' | 'n8n' | 'manual' | 'composio' | 'official'
     platform TEXT NOT NULL,
-    zernio_conversation_id TEXT,
+    external_conversation_id TEXT,
     platform_conversation_id TEXT, -- native platform conversation ID
     
     -- CRM linkage
@@ -636,9 +644,9 @@ pub const SCHEMA_SQL: &[&str] = &[
     -- FK → social_conversations.id
     account_id TEXT NOT NULL,
     
-    inbox_source TEXT NOT NULL DEFAULT 'zernio',
-    -- 'zernio' | 'direct' | 'n8n' | 'manual' | 'composio' | 'official'
-    zernio_message_id TEXT,
+    inbox_source TEXT NOT NULL DEFAULT 'integration',
+    -- 'integration' | 'direct' | 'n8n' | 'manual' | 'composio' | 'official'
+    external_message_id TEXT,
     platform_message_id TEXT,
 
     type TEXT NOT NULL,
@@ -764,8 +772,8 @@ pub const SCHEMA_SQL: &[&str] = &[
     --     }
     trigger_config TEXT NOT NULL DEFAULT '{}',
 
-    -- Zernio automation ID (engagement type only — set after POST /v1/automations)
-    zernio_automation_id TEXT UNIQUE,
+    -- Integration automation ID (engagement type only — set after POST /v1/automations)
+    external_automation_id TEXT UNIQUE,
 
     -- Content automation: target accounts + action
     target_account_ids TEXT NOT NULL DEFAULT '[]',
@@ -792,7 +800,7 @@ pub const SCHEMA_SQL: &[&str] = &[
     r#"CREATE INDEX IF NOT EXISTS idx_social_automations_active   ON social_automations (profile_id, is_active)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_social_automations_trigger  ON social_automations (profile_id, trigger_type)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_social_automations_family   ON social_automations (profile_id, automation_family)"#,
-    r#"CREATE INDEX IF NOT EXISTS idx_social_automations_zernio   ON social_automations (zernio_automation_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_social_automations_integration ON social_automations (external_automation_id)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_social_automations_account  ON social_automations (account_id)"#,
     // ── social_automation_logs (audit log of automation executions) ──
     r#"CREATE TABLE IF NOT EXISTS social_automation_logs (

@@ -1,5 +1,6 @@
 import { component$, useSignal, $, useStylesScoped$, useContext } from "@builder.io/qwik";
 import { type DocumentHead, useNavigate } from "@builder.io/qwik-city";
+import { LuTrash } from "@qwikest/icons/lucide";
 import { invoke } from "@tauri-apps/api/core";
 import { SocialContext } from "../layout";
 
@@ -16,6 +17,7 @@ import { svg as blueskySvg } from "thesvg/bluesky";
 import { svg as snapchatSvg } from "thesvg/snapchat";
 
 import zernioLogo from "~/assets/zernio.svg?raw";
+import composioLogo from "~/assets/composio.svg?raw";
 
 const wrapIcon = (svg: string) => svg.replace('<svg ', '<svg style="width:100%;height:100%;display:block;" ');
 
@@ -55,7 +57,7 @@ const PLATFORM_ICONS: Record<string, string> = {
   twitter: wrapIcon(xFormerlyTwitterSvg), x: wrapIcon(xFormerlyTwitterSvg), instagram: wrapIcon(instagramSvg), facebook: wrapIcon(facebookSvg),
   linkedin: wrapIcon(linkedinSvg), tiktok: wrapIcon(tiktokSvg), youtube: wrapIcon(youtubeSvg),
   pinterest: wrapIcon(pinterestSvg), threads: wrapIcon(threadsSvg), reddit: wrapIcon(redditSvg),
-  bluesky: wrapIcon(blueskySvg), snapchat: wrapIcon(snapchatSvg),
+  bluesky: wrapIcon(blueskySvg), snapchat: wrapIcon(snapchatSvg), composio: wrapIcon(composioLogo),
 };
 const PLATFORMS = ["twitter", "instagram", "facebook", "linkedin", "tiktok", "youtube", "pinterest", "threads", "reddit", "bluesky", "snapchat"];
 const ZERNIO_LOGO_WRAPPED = wrapIcon(zernioLogo);
@@ -79,12 +81,37 @@ export default component$(() => {
       const apiKey = conn.access_token || conn.accessToken || conn.client_id || conn.clientId;
       if (!apiKey) return alert("Connection missing API Key");
 
-      // For Zernio
       const isZernio = conn.service?.toLowerCase().includes("zernio");
+      const isComposio = conn.service?.toLowerCase().includes("composio");
       const ZERNIO_BASE = "https://zernio.com/api/v1";
       
-      if (!isZernio) {
-        alert("Native OAuth connecting not yet implemented. Please connect via Zernio.");
+      if (!isZernio && !isComposio) {
+        alert("Native OAuth connecting not yet implemented. Please connect via Zernio or Composio.");
+        return;
+      }
+      
+      if (isComposio) {
+        // Composio OAuth Flow
+        const res = await fetch("https://backend.composio.dev/api/v3.1/connected_accounts/link", {
+          method: "POST",
+          headers: { "x-api-key": apiKey, "Content-Type": "application/json" },
+          body: JSON.stringify({
+             app: selPlatform.value,
+             redirect_url: "businesskit://oauth-callback"
+          })
+        });
+        
+        if (res.ok) {
+          const data = await res.json();
+          if (data.redirect_url || data.url) {
+            const { open } = await import("@tauri-apps/plugin-shell");
+            await open(data.redirect_url || data.url);
+          } else {
+             alert("Could not extract redirect URL from Composio.");
+          }
+        } else {
+          alert("Failed to initiate Composio connection: " + await res.text());
+        }
         return;
       }
       
@@ -141,49 +168,119 @@ export default component$(() => {
     try {
       const conn = store.connections.find(c => c.id === connId);
       if (!conn) { syncError.value = "Connection not found locally."; return; }
-      if (!conn.service?.toLowerCase().includes("zernio")) return;
+      
+      const isZernio = conn.service?.toLowerCase().includes("zernio");
+      const isComposio = conn.service?.toLowerCase().includes("composio");
+      if (!isZernio && !isComposio) return;
       
       const apiKey = conn.access_token || conn.accessToken || conn.client_id || conn.clientId;
       if (!apiKey) { syncError.value = "Missing API key in connection row."; return; }
       
-      const profileId = conn.external_profile_id || conn.externalProfileId;
-      const url = profileId 
-        ? `https://zernio.com/api/v1/accounts?profileId=${profileId}`
-        : "https://zernio.com/api/v1/accounts";
+      let url = "";
+      let headers: any = {};
+      
+      if (isComposio) {
+          url = "https://backend.composio.dev/api/v3.1/connected_accounts";
+          headers = { "x-api-key": apiKey, "Accept": "application/json" };
+      } else {
+          const profileId = conn.external_profile_id || conn.externalProfileId;
+          url = profileId 
+            ? `https://zernio.com/api/v1/accounts?profileId=${profileId}`
+            : "https://zernio.com/api/v1/accounts";
+          headers = { "Authorization": `Bearer ${apiKey}`, "Accept": "application/json" };
+      }
         
-      const res = await fetch(url, {
-        headers: { "Authorization": `Bearer ${apiKey}`, "Accept": "application/json" }
-      });
+      const res = await fetch(url, { headers });
       
       if (res.ok) {
         const body = await res.json();
-        const accounts = body.accounts || body.data || body.social_accounts || body.socialAccounts || body || [];
+        let accounts = [];
+        if (isComposio) {
+            accounts = body.items || body.data || body.connectedAccounts || body || [];
+        } else {
+            accounts = body.accounts || body.data || body.social_accounts || body.socialAccounts || body || [];
+        }
+
         if (accounts.length === 0) {
-          syncError.value = "Zernio returned 0 accounts! (No connected accounts on profile)";
+          syncError.value = "Provider returned 0 accounts! (No connected accounts on profile)";
         } else {
           const errs = [];
           for (const acc of accounts) {
-            const accId = acc.id || acc.accountId;
-            
-            // Zernio often returns stats inside `metadata` or `raw` or top-level. 
-            // Handle different shapes:
-            const profileData = acc.profile || acc.metadata?.profile || acc.raw || acc;
-            const extraData = acc.metadata || {};
-            
-            const followerCount = profileData.followerCount ?? profileData.followers_count ?? extraData.followerCount ?? 0;
-            const followingCount = profileData.followingCount ?? profileData.following_count ?? extraData.followingCount ?? 0;
-            const postCount = extraData.mediaCount ?? extraData.tweetCount ?? extraData.videoCount ?? 0;
-            const bio = profileData.bio || acc.metadata?.userProfile?.bio || null;
-            const verified = (extraData.isPremium || extraData.verifiedType) ? 1 : 0;
-            const platformData = JSON.stringify(extraData);
+            let platform = "unknown";
+            let platformUserId = "";
+            let username = null;
+            let displayName = null;
+            let avatarUrl = null;
+            let bio = null;
+            let verified = 0;
+            let platformData = "";
+            let followerCount = 0;
+            let followingCount = 0;
+            let postCount = 0;
+            let accId = "";
+            let profileId = null;
+
+            if (isComposio) {
+                if (acc.status && acc.status !== "ACTIVE") continue; // Skip non-active
+                platform = (acc.toolkit?.slug || "composio_unknown").toLowerCase();
+                accId = acc.id || acc.nanoid || "";
+                
+                let igUserId = acc.state?.val?.account_id || acc.user_id || accId;
+                let igUsername = acc.alias || acc.state?.val?.username || acc.user_id || null;
+                
+                if (platform === "instagram") {
+                    try {
+                        const proxyRes = await fetch("https://backend.composio.dev/api/v3.1/tools/execute/proxy", {
+                            method: "POST",
+                            headers: { "x-api-key": apiKey, "Content-Type": "application/json" },
+                            body: JSON.stringify({
+                                connected_account_id: accId,
+                                endpoint: "https://graph.instagram.com/v21.0/me?fields=id,username",
+                                method: "GET"
+                            })
+                        });
+                        if (proxyRes.ok) {
+                            const proxyBody = await proxyRes.json();
+                            let parsed = proxyBody?.data || {};
+                            if (typeof parsed === 'string') {
+                                try { parsed = JSON.parse(parsed); } catch(e) {}
+                            }
+                            if (parsed?.id) igUserId = parsed.id;
+                            if (parsed?.username) igUsername = parsed.username;
+                        }
+                    } catch (e) { console.error("Composio proxy error", e); }
+                }
+
+                platformUserId = igUserId;
+                username = igUsername;
+                displayName = acc.alias || null;
+                platformData = JSON.stringify(acc);
+            } else {
+                accId = acc._id || acc.id || acc.accountId;
+                profileId = conn.external_profile_id || conn.externalProfileId || null;
+                const profileData = acc.profile || acc.metadata?.profile || acc.raw || acc;
+                const extraData = acc.metadata || {};
+                
+                platform = (acc.platform || "unknown").toLowerCase();
+                platformUserId = acc.platformUserId || acc.platform_user_id || acc.metadata?.platformUserId || acc.metadata?.id || profileData.id || profileData.profileId || accId;
+                followerCount = profileData.followerCount ?? profileData.followers_count ?? extraData.followerCount ?? 0;
+                followingCount = profileData.followingCount ?? profileData.following_count ?? extraData.followingCount ?? 0;
+                postCount = extraData.mediaCount ?? extraData.tweetCount ?? extraData.videoCount ?? 0;
+                bio = profileData.bio || acc.metadata?.userProfile?.bio || null;
+                verified = (extraData.isPremium || extraData.verifiedType) ? 1 : 0;
+                platformData = JSON.stringify(extraData);
+                username = acc.username || acc.handle || null;
+                displayName = acc.displayName || acc.display_name || null;
+                avatarUrl = acc.profilePicture || acc.profile_picture || acc.avatarUrl || acc.avatar_url || null;
+            }
 
             try {
               await invoke("upsert_social_account", {
-                platform: (acc.platform || "unknown").toLowerCase(),
-                platformUserId: acc.platformUserId || acc.platform_user_id || acc.id || "",
-                username: acc.username || acc.handle || null,
-                displayName: acc.displayName || acc.display_name || null,
-                avatarUrl: acc.profilePicture || acc.profile_picture || acc.avatarUrl || acc.avatar_url || null,
+                platform: platform,
+                platformUserId: platformUserId || "",
+                username: username,
+                displayName: displayName,
+                avatarUrl: avatarUrl,
                 platformBio: bio,
                 platformVerified: verified,
                 platformData: platformData,
@@ -191,8 +288,9 @@ export default component$(() => {
                 followingCount: followingCount,
                 postCount: postCount,
                 connectionId: connId,
-                zernioAccountId: accId || null,
-                zernioProfileId: profileId || null,
+                externalAccountId: accId || null,
+                externalProfileId: profileId || null,
+                tokenExpiresAt: 0,
               });
             } catch (err: any) {
               errs.push(String(err));
@@ -202,7 +300,7 @@ export default component$(() => {
         }
       } else {
         const text = await res.text();
-        syncError.value = `Zernio API Error ${res.status}: ${text}`;
+        syncError.value = `Provider API Error ${res.status}: ${text}`;
       }
       await store.refresh();
       alert("Sync completed!");
@@ -224,23 +322,41 @@ export default component$(() => {
               <div class="empty-state">No accounts connected yet.</div>
             ) : (
               <div class="account-list">
-                {store.accounts.map((a: any) => (
-                  <div class="account-card" key={a.id}>
-                    <div class="account-avatar"><div style="width:1.5rem;height:1.5rem;" dangerouslySetInnerHTML={PLATFORM_ICONS[a.platform] || PLATFORM_ICONS.twitter} /></div>
-                    <div class="account-info">
-                      <div class="account-name">{a.displayName || a.username || a.platform}</div>
-                      <div class="account-sub">{a.platform}</div>
-                    </div>
-                    <span style={`padding:0.15rem 0.45rem;border-radius:1rem;font-size:0.68rem;font-weight:700;flex-shrink:0;margin-left:0.5rem;${a.isConnected ? "background:var(--success-soft);color:var(--success);" : "background:var(--surface-1);color:var(--text-secondary);"}`}>
-                      {a.isConnected ? "Connected" : "Disconnected"}
-                    </span>
-                    <div class="account-actions" style="margin-left:0.5rem;">
-                      <button type="button" preventdefault:click class="btn-sm btn-danger" disabled={disconnecting.value === a.id} onClick$={() => disconnect(a.id)}>
-                        {disconnecting.value === a.id ? "…" : "Disconnect"}
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                {(() => {
+                  const uniqueAccounts = store.accounts.filter((a: any, idx: number, arr: any[]) => arr.findIndex(x => x.id === a.id) === idx);
+                  return uniqueAccounts.map((a: any) => {
+                    const matchingAccounts = store.accounts.filter((acc: any) => acc.id === a.id);
+                    const connIds = matchingAccounts.map((acc: any) => acc.connectionId || acc.connection_id).filter(Boolean);
+                    const conns = connIds.map(cId => store.connections.find((c: any) => c.id === cId)).filter(Boolean);
+                    
+                    return (
+                      <div class="account-card" key={a.id}>
+                        <div class="account-avatar"><div style="width:1.5rem;height:1.5rem;" dangerouslySetInnerHTML={PLATFORM_ICONS[a.platform] || PLATFORM_ICONS.twitter} /></div>
+                        <div class="account-info" style="flex:1;">
+                          <div class="account-name">{a.displayName || a.username || a.platform}</div>
+                          <div class="account-sub">{a.platform}</div>
+                        </div>
+                        {conns.length > 0 && (
+                            <div style="display:flex;align-items:center;gap:0.3rem;margin-left:auto;margin-right:0.5rem;" title="Connections">
+                               {conns.map((c: any, i: number) => {
+                                   const isZernio = c.service?.toLowerCase().includes("zernio");
+                                   const icon = isZernio ? ZERNIO_LOGO_WRAPPED : (PLATFORM_ICONS[c.service?.toLowerCase()] || ZERNIO_LOGO_WRAPPED);
+                                   return <div key={c.id || i} style="width:1rem;height:1rem;display:flex;opacity:0.8;" dangerouslySetInnerHTML={icon} title={`Connected via ${c.name || c.service}`} />;
+                               })}
+                            </div>
+                        )}
+                        <span style={`padding:0.15rem 0.45rem;border-radius:1rem;font-size:0.68rem;font-weight:700;flex-shrink:0;${conns.length === 0 ? 'margin-left:auto;' : ''}${a.isConnected ? "background:var(--success-soft);color:var(--success);" : "background:var(--surface-1);color:var(--text-secondary);"}`}>
+                          {a.isConnected ? "Connected" : "Disconnected"}
+                        </span>
+                        <div class="account-actions" style="margin-left:0.5rem;">
+                          <button type="button" preventdefault:click class="btn-sm btn-danger" disabled={disconnecting.value === a.id} onClick$={() => disconnect(a.id)} style="padding:0.4rem;display:flex;align-items:center;justify-content:center;" title="Disconnect">
+                            {disconnecting.value === a.id ? "…" : <LuTrash style="width:1rem;height:1rem;" />}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  });
+                })()}
               </div>
             )}
 
@@ -272,12 +388,12 @@ export default component$(() => {
                       </span>
                       
                       <div style="display:flex;gap:0.4rem;flex-shrink:0;margin-left:0.5rem;">
-                        {c.service?.toLowerCase().includes("zernio") && (
+                        {(c.service?.toLowerCase().includes("zernio") || c.service?.toLowerCase().includes("composio")) && (
                           <button
                             type="button" preventdefault:click
                             onClick$={() => syncConnection(c.id)}
                             disabled={syncingConn.value === c.id}
-                            title="Sync connected accounts from Zernio"
+                            title="Sync connected accounts"
                             style="background:var(--surface);color:var(--text-primary);border:1px solid var(--border);padding:0.35rem 0.7rem;border-radius:var(--radius-sm);cursor:pointer;font-size:0.75rem;font-weight:600;transition:all 0.15s;display:flex;align-items:center;gap:0.35rem;"
                           >
                             {syncingConn.value === c.id ? (
@@ -322,12 +438,13 @@ export default component$(() => {
                 {(() => {
                   const validConns = store.connections.filter((c: any) => {
                     const svc = c.service?.toLowerCase() || "";
-                    return svc.includes("zernio") || svc === selPlatform.value.toLowerCase();
+                    return svc.includes("zernio") || svc.includes("composio") || svc === selPlatform.value.toLowerCase();
                   });
                   return validConns.length > 0 ? validConns.map((c: any) => {
                     const isZernio = c.service?.toLowerCase().includes("zernio");
+                    const isComposio = c.service?.toLowerCase().includes("composio");
                     const icon = isZernio ? ZERNIO_LOGO_WRAPPED : (PLATFORM_ICONS[c.service?.toLowerCase()] || ZERNIO_LOGO_WRAPPED);
-                    const providerName = isZernio ? "Zernio" : (c.service?.charAt(0).toUpperCase() + c.service?.slice(1));
+                    const providerName = isZernio ? "Zernio" : (isComposio ? "Composio" : (c.service?.charAt(0).toUpperCase() + c.service?.slice(1)));
                     return (
                       <button type="button" preventdefault:click key={c.id} class="btn-oauth" onClick$={() => connectPlatform(c.id)}>
                         <span style="display:flex;align-items:center;justify-content:center;width:1.2rem;height:1.2rem;margin-right:0.3rem;" dangerouslySetInnerHTML={icon} /> 

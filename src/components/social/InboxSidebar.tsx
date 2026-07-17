@@ -1,5 +1,28 @@
 import { component$, PropFunction, useStylesScoped$ } from "@builder.io/qwik";
 import { LuSearch } from "@qwikest/icons/lucide";
+import { svg as xFormerlyTwitterSvg } from "thesvg/x-formerly-twitter";
+import { svg as instagramSvg } from "thesvg/instagram";
+import { svg as facebookSvg } from "thesvg/facebook";
+import { svg as linkedinSvg } from "thesvg/linkedin";
+import { svg as tiktokSvg } from "thesvg/tiktok";
+import { svg as youtubeSvg } from "thesvg/youtube";
+import { svg as pinterestSvg } from "thesvg/pinterest";
+import { svg as redditSvg } from "thesvg/reddit";
+
+const wrapIcon = (svg: string) => svg.replace('<svg ', '<svg style="width:100%;height:100%;display:block;" ');
+const PLATFORM_ICONS: Record<string, string> = {
+  twitter: wrapIcon(xFormerlyTwitterSvg),
+  x: wrapIcon(xFormerlyTwitterSvg),
+  instagram: wrapIcon(instagramSvg),
+  facebook: wrapIcon(facebookSvg),
+  googlebusiness: `<svg style="width:100%;height:100%;display:block;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path><polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline><line x1="12" y1="22.08" x2="12" y2="12"></line></svg>`,
+  linkedin: wrapIcon(linkedinSvg),
+  tiktok: wrapIcon(tiktokSvg),
+  youtube: wrapIcon(youtubeSvg),
+  pinterest: wrapIcon(pinterestSvg),
+  reddit: wrapIcon(redditSvg),
+  default: `<svg style="width:100%;height:100%;display:block;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>`
+};
 
 export interface SocialConversation {
   id: string;
@@ -15,6 +38,7 @@ export interface SocialConversation {
   unreadCount: number | null;
   connectionName?: string;
   connectionIcon?: string;
+  crmContactId?: string;
 }
 
 interface Props {
@@ -38,8 +62,9 @@ export const SocialInboxSidebar = component$<Props>(({ conversations, selectedId
     .item.active { background:color-mix(in srgb, var(--accent) 10%, var(--surface-2)); border-color:color-mix(in srgb, var(--accent) 20%, transparent); }
     
     .avatar-wrap { position:relative; width:2.5rem; height:2.5rem; flex-shrink:0; }
-    .avatar { width:100%; height:100%; border-radius:50%; background:var(--surface); object-fit:cover; display:flex; align-items:center; justify-content:center; color:var(--text-secondary); font-weight:600; }
-    .platform-badge { position:absolute; bottom:-2px; right:-2px; width:1.25rem; height:1.25rem; border-radius:50%; background:var(--surface-2); display:flex; align-items:center; justify-content:center; border:2px solid var(--surface-2); font-size:0.65rem; }
+    .avatar { width:100%; height:100%; border-radius:50%; background:var(--surface); object-fit:cover; display:flex; align-items:center; justify-content:center; color:var(--text-secondary); font-weight:600; box-shadow: 0 0 0 2px var(--border); }
+    .platform-badge { position:absolute; bottom:-2px; right:-2px; width:1.15rem; height:1.15rem; border-radius:50%; background:var(--surface-2); display:flex; align-items:center; justify-content:center; box-shadow: 0 0 0 2px var(--surface-2); border:1px solid var(--border); font-size:0.65rem; overflow:hidden; }
+    .platform-badge > div { width: 65%; height: 65%; display: flex; align-items: center; justify-content: center; }
     
     .content { flex:1; min-width:0; display:flex; flex-direction:column; gap:0.25rem; }
     .top-row { display:flex; justify-content:space-between; align-items:baseline; }
@@ -59,14 +84,7 @@ export const SocialInboxSidebar = component$<Props>(({ conversations, selectedId
   };
 
   const getPlatformIcon = (platform: string) => {
-    switch (platform.toLowerCase()) {
-      case 'facebook': return '📘';
-      case 'instagram': return '📷';
-      case 'twitter': return '🐦';
-      case 'reddit': return '👽';
-      case 'googlebusiness': return '🏪';
-      default: return '💬';
-    }
+    return PLATFORM_ICONS[platform.toLowerCase()] || PLATFORM_ICONS.default;
   };
 
   return (
@@ -94,7 +112,9 @@ export const SocialInboxSidebar = component$<Props>(({ conversations, selectedId
                 ) : (
                   <div class="avatar">{conv.participantName.charAt(0).toUpperCase()}</div>
                 )}
-                <div class="platform-badge" title={conv.platform}>{getPlatformIcon(conv.platform)}</div>
+                <div class="platform-badge" title={conv.platform}>
+                  <div dangerouslySetInnerHTML={getPlatformIcon(conv.platform)} />
+                </div>
               </div>
               <div class="content">
                 <div class="top-row">

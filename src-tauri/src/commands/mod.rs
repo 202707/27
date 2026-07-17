@@ -24,3 +24,4 @@ pub mod window;
 pub mod sales;
 pub mod connections;
 pub mod pages;
+pub mod composio_integration;

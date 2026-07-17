@@ -17,6 +17,7 @@ import { svg as blueskySvg } from "thesvg/bluesky";
 import { svg as snapchatSvg } from "thesvg/snapchat";
 
 import zernioLogo from "~/assets/zernio.svg?raw";
+import composioLogo from "~/assets/composio.svg?raw";
 import { SocialPostsCard, formatDate, getMediaPreview } from "~/components/social/SocialPostsCard";
 import { ComposeSocialPosts } from "~/components/social/ComposeSocialPosts";
 
@@ -27,6 +28,7 @@ const PLATFORM_ICONS: Record<string, string> = {
   linkedin: wrapIcon(linkedinSvg), tiktok: wrapIcon(tiktokSvg), youtube: wrapIcon(youtubeSvg),
   pinterest: wrapIcon(pinterestSvg), threads: wrapIcon(threadsSvg), reddit: wrapIcon(redditSvg),
   bluesky: wrapIcon(blueskySvg), snapchat: wrapIcon(snapchatSvg),
+  composio: wrapIcon(composioLogo),
   default: `<svg style="width:100%;height:100%;display:block;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>`,
 };
 
@@ -86,7 +88,7 @@ export default component$(() => {
   
   const statusFilter   = useSignal("");
   const platformFilter = useSignal("");
-  const viewMode       = useSignal<"table"|"grid1"|"grid2"|"grid3"|"grid4">("grid4");
+  const viewMode       = useSignal<"table"|"grid1"|"grid2"|"grid3"|"grid4">("grid3");
   const isComposeOpen  = useSignal(true);
   const editingPost    = useSignal<any | null>(null);
 
@@ -261,13 +263,14 @@ export default component$(() => {
                         </td>
                         <td style="padding: 0.75rem 0.5rem;">
                           {post.platformPostUrl ? (
-                            <a href={post.platformPostUrl} target="_blank" rel="noopener noreferrer" class="platform-chip" style="text-decoration:none; color:inherit; width:fit-content;">
+                            <a href={post.platformPostUrl} target="_blank" rel="noopener noreferrer" style="display:flex; align-items:center; gap:0.3rem; text-decoration:none; color:var(--text-secondary); background:var(--surface); padding:0.2rem 0.5rem; border-radius:0.5rem; border:1px solid var(--border); width:fit-content; font-size:0.75rem; font-weight:500;">
                               <div dangerouslySetInnerHTML={PLATFORM_ICONS[post.platform] || PLATFORM_ICONS.default} style="width:0.8rem;height:0.8rem;" />
                               View
                             </a>
                           ) : (
-                            <div class="platform-chip" style="width:fit-content;">
+                            <div style="display:flex; align-items:center; gap:0.3rem; background:var(--surface); color:var(--text-secondary); padding:0.2rem 0.5rem; border-radius:0.5rem; border:1px solid var(--border); width:fit-content; font-size:0.75rem; font-weight:500; text-transform:capitalize;">
                               <div dangerouslySetInnerHTML={PLATFORM_ICONS[post.platform] || PLATFORM_ICONS.default} style="width:0.8rem;height:0.8rem;" />
+                              {post.platform}
                             </div>
                           )}
                         </td>

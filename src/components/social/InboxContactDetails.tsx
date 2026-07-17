@@ -11,7 +11,8 @@ export const SocialInboxContactDetails = component$<Props>(({ conversation, onCl
   useStylesScoped$(`
     .details-panel { display:flex; flex-direction:column; height:100%; border:1px solid var(--border); border-radius:0.75rem; background:var(--surface-1); overflow:hidden; }
     
-    .header { display:flex; align-items:center; justify-content:space-between; padding:1rem; border-bottom:1px solid var(--border); background:var(--surface-2); }
+    .header { display:none; align-items:center; justify-content:space-between; padding:1rem; border-bottom:1px solid var(--border); background:var(--surface-2); }
+    @media (max-width:1024px) { .header { display:flex; } }
     .title { font-size:1rem; font-weight:700; color:var(--text-primary); }
     .close-btn { background:transparent; border:none; color:var(--text-secondary); cursor:pointer; padding:0.25rem; display:flex; align-items:center; justify-content:center; border-radius:0.25rem; transition:background 0.15s; }
     .close-btn:hover { background:var(--surface-3); color:var(--text-primary); }
@@ -23,6 +24,9 @@ export const SocialInboxContactDetails = component$<Props>(({ conversation, onCl
     .info-block { display:flex; flex-direction:column; align-items:center; gap:0.25rem; text-align:center; }
     .name-lg { font-size:1.25rem; font-weight:700; color:var(--text-primary); }
     .handle { font-size:0.875rem; color:var(--text-secondary); }
+    
+    .platform-chip { padding:0.25rem 0.5rem; border-radius:0.5rem; background:var(--surface); border:1px solid var(--border); font-size:0.7rem; color:var(--text-secondary); text-transform:capitalize; display:flex; align-items:center; justify-content:center; gap:0.25rem; transition:background 0.15s; cursor:pointer; }
+    a.platform-chip:hover { background:var(--surface-3); }
     
     .meta-list { width:100%; display:flex; flex-direction:column; gap:0.75rem; border-top:1px solid var(--border); padding-top:1.5rem; }
     .meta-item { display:flex; align-items:center; gap:0.75rem; font-size:0.875rem; color:var(--text-secondary); }
@@ -37,8 +41,7 @@ export const SocialInboxContactDetails = component$<Props>(({ conversation, onCl
 
   return (
     <div class="details-panel">
-      <div class="header">
-        <span class="title">Details</span>
+      <div class="header" style="justify-content: flex-end;">
         <button class="close-btn" onClick$={onClose$}>
           <LuX />
         </button>
@@ -56,6 +59,13 @@ export const SocialInboxContactDetails = component$<Props>(({ conversation, onCl
             <span class="name-lg">{conversation.participantName}</span>
             <span class="handle">@{conversation.participantName.toLowerCase().replace(/ /g, '')}</span>
           </div>
+          
+          {conversation.crmContactId && (
+            <a href={`/dashboard/crm/${conversation.crmContactId}`} target="_blank" rel="noopener noreferrer" class="platform-chip" style="text-decoration:none; margin-top:0.75rem;">
+              <LuUser style="width:0.8rem;height:0.8rem;" />
+              View in CRM
+            </a>
+          )}
         </div>
         
         <div class="meta-list">
@@ -71,11 +81,6 @@ export const SocialInboxContactDetails = component$<Props>(({ conversation, onCl
             <LuMapPin class="meta-icon" />
             <span>Location unavailable</span>
           </div>
-        </div>
-        
-        <div class="actions">
-          <button class="action-btn">View full profile</button>
-          <button class="action-btn danger">Block User</button>
         </div>
       </div>
     </div>

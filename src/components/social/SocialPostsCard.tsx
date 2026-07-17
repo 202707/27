@@ -161,10 +161,17 @@ export const SocialPostsCard = component$((props: SocialPostsCardProps) => {
         )}
         <div class="post-content">{post.content}</div>
         <div class="post-meta">
-          <div class="platform-chip">
-            <div dangerouslySetInnerHTML={PLATFORM_ICONS[post.platform] || PLATFORM_ICONS.default} style="width:0.8rem;height:0.8rem;" />
-            {post.platform}
-          </div>
+          {post.platformPostUrl ? (
+            <a href={post.platformPostUrl} target="_blank" rel="noopener noreferrer" class="platform-chip" style="text-decoration:none;" onClick$={(e) => e.stopPropagation()}>
+              <div dangerouslySetInnerHTML={PLATFORM_ICONS[post.platform] || PLATFORM_ICONS.default} style="width:0.8rem;height:0.8rem;" />
+              View
+            </a>
+          ) : (
+            <div class="platform-chip">
+              <div dangerouslySetInnerHTML={PLATFORM_ICONS[post.platform] || PLATFORM_ICONS.default} style="width:0.8rem;height:0.8rem;" />
+              {post.platform}
+            </div>
+          )}
           {post.errorMessage && (
             <span style="color: var(--danger); max-width: 100px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title={post.errorMessage}>
               Error
