@@ -1,0 +1,36 @@
+[
+  {
+    "id": "8e611ac5-8222-431f-9acf-89f776310c89",
+    "organization_id": "org_greyscover",
+    "profile_id": "69084818-5ef9-45ae-9d9b-9f727e36b80c",
+    "deployment_id": "af16f749-d963-45e1-8033-7d05212d5c81",
+    "deploy_mode": "isolated",
+    "custom_domain": "iman.downloadbusinesscourses.com",
+    "cf_deployment_url": "https://businesskit-alexhormozi.workers.dev",
+    "cf_worker_name": "businesskit-alexhormozi",
+    "encryption_secret": "5ebffb3e-45e6-4215-8afa-8baf3fe8bf7d",
+    "current_version": "release",
+    "latest_version": null,
+    "status": "active",
+    "deployed_at": 1784471554,
+    "created_at": 1784471565,
+    "updated_at": 1784473418
+  },
+  {
+    "id": "af16f749-d963-45e1-8033-7d05212d5c81",
+    "organization_id": "org_greyscover",
+    "profile_id": "8f364b4c-c692-43e0-852b-368afc71535e",
+    "deployment_id": null,
+    "deploy_mode": "isolated",
+    "custom_domain": "alex.downloadbusinesscourses.com",
+    "cf_deployment_url": "https://businesskit-alexhormozi.greyscover.workers.dev",
+    "cf_worker_name": "businesskit-alexhormozi",
+    "encryption_secret": "5ebffb3e-45e6-4215-8afa-8baf3fe8bf7d",
+    "current_version": "release",
+    "latest_version": null,
+    "status": "active",
+    "deployed_at": 1784483682,
+    "created_at": 1784459248,
+    "updated_at": 1784483682
+  }
+]

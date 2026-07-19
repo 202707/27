@@ -125,13 +125,23 @@ export default component$(() => {
   const customDomainStatus = useSignal("");
   const isEditingDomain = useSignal(false);
 
-  useVisibleTask$(async () => {
+  useVisibleTask$(async ({ track }) => {
+    track(() => appState.activeProfileId);
+    
     if (!appState.activeProfileId) return;
 
     try {
       const status: DeploymentStatus = await invoke("get_deployment_status");
       if (status.status !== "not_deployed") {
         deployment.value = status;
+        if (status.deployment_id) {
+          selectedDeploymentId.value = status.deployment_id;
+        } else {
+          selectedDeploymentId.value = "new";
+        }
+      } else {
+        deployment.value = null; // Clear if not deployed on this profile
+        selectedDeploymentId.value = "new";
       }
 
       // Load CF Credentials based on attachment status
@@ -448,9 +458,9 @@ export default component$(() => {
 
                 <div style="display:flex; gap:0.5rem; margin-top:1rem;">
                   <button onClick$={handleDeploy} class="btn-save" disabled={isDeploying.value}>
-                    {isDeploying.value ? "Working..." : (deployment.value.deployment_id ? "Sync Deployment" : "Redeploy")}
+                    {isDeploying.value ? "Working..." : (selectedDeploymentId.value !== "new" ? "Sync Attachment" : (deployment.value ? "Redeploy" : "Deploy"))}
                   </button>
-                  {deployment.value.deployment_id && (
+                  {selectedDeploymentId.value !== "new" && (
                     <span style="font-size:0.75rem; color:var(--text-secondary); margin-left:0.5rem; display:flex; align-items:center;">
                       (Worker is managed by the parent profile)
                     </span>

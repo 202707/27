@@ -286,14 +286,16 @@ pub async fn deploy_frontend(
         let parent_db = crate::db::user::UserDb::connect(&parent_url, &parent_token).await.map_err(|e| format!("Failed to connect to parent DB: {}", e))?;
         let conn = parent_db.conn().map_err(|e| e.to_string())?;
         
-        let central_conn = state.cdb().await?.conn().map_err(|e| e.to_string())?;
-        let mut rows = central_conn.query("SELECT id, created_at FROM userdb WHERE profile_id = ?1", libsql::params![profile_id.clone()]).await.map_err(|e| e.to_string())?;
-        let (userdb_id, created_at) = if let Some(row) = rows.next().await.unwrap_or(None) {
-            let id: String = row.get(0).unwrap_or_else(|_| uuid::Uuid::new_v4().to_string());
-            let ca: i64 = row.get(1).unwrap_or(chrono::Utc::now().timestamp());
-            (id, ca)
-        } else {
-            (uuid::Uuid::new_v4().to_string(), chrono::Utc::now().timestamp())
+        let (userdb_id, created_at) = {
+            let central_conn = state.cdb().await?.conn().map_err(|e| e.to_string())?;
+            let mut rows = central_conn.query("SELECT id, created_at FROM userdb WHERE profile_id = ?1", libsql::params![profile_id.clone()]).await.map_err(|e| e.to_string())?;
+            if let Some(row) = rows.next().await.unwrap_or(None) {
+                let id: String = row.get(0).unwrap_or_else(|_| uuid::Uuid::new_v4().to_string());
+                let ca: i64 = row.get(1).unwrap_or(chrono::Utc::now().timestamp());
+                (id, ca)
+            } else {
+                (uuid::Uuid::new_v4().to_string(), chrono::Utc::now().timestamp())
+            }
         };
 
         let now = chrono::Utc::now().timestamp();
@@ -307,7 +309,26 @@ pub async fn deploy_frontend(
             conn.execute("INSERT OR REPLACE INTO userauth (id, profile_id, workos_client_id, workos_api_key, workos_redirect_uri, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)", libsql::params![uuid::Uuid::new_v4().to_string(), profile_id.clone(), client_id, reencrypted_api_key, redirect_uri, now, now]).await.map_err(|e| e.to_string())?;
         }
 
+        // 6. Insert profile into parent DB
+        let profile = state
+            .cdb().await?.get_profile_by_id(&profile_id).await.map_err(|e| e.to_string())?;
+            
+        conn.execute(
+            "INSERT OR REPLACE INTO profiles (id, user_id, slug, title, bio, avatar_url) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            libsql::params![
+                profile.id.clone(),
+                profile.user_id.clone(),
+                profile.slug.clone(),
+                profile.title.clone(),
+                profile.bio.clone(),
+                profile.avatar_url.clone()
+            ]
+        ).await.map_err(|e| e.to_string())?;
+
         state.cdb().await?.register_deployment(&dep).await.map_err(|e| e.to_string())?;
+        
+        // Artificial delay so the UI progress bar is visible to the user
+        tokio::time::sleep(std::time::Duration::from_millis(600)).await;
             
         emit_progress(&app, "done", 100, "Attached successfully!");
         let _ = app.emit("deploy:done", serde_json::json!({ "url": target.cf_deployment_url, "version": target.current_version }));
