@@ -3,7 +3,7 @@ import type { DocumentHead } from "@builder.io/qwik-city";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useAppContext } from "../../../lib/app-context";
-import { LuCheckCircle2, LuLink, LuPencil, LuRocket, LuUser, LuActivity, LuGlobe } from "@qwikest/icons/lucide";
+import { LuCheckCircle2, LuLink, LuPencil, LuRocket, LuUser, LuActivity, LuGlobe, LuTrash, LuExternalLink, LuInfo } from "@qwikest/icons/lucide";
 import cfLogo from "~/assets/cloudflare.svg?url";
 import workersLogo from "~/assets/workers.svg?url";
 
@@ -121,9 +121,11 @@ export default component$(() => {
   // Custom Domain State
   const customDomain = useSignal("");
   const selectedZoneId = useSignal("");
-  const domainLoading = useSignal(false);
   const customDomainStatus = useSignal("");
+  const domainLoading = useSignal(false);
   const isEditingDomain = useSignal(false);
+  const customDomainMode = useSignal<"internal" | "external">("internal");
+  const saasVerification = useSignal<{ cname_target: string, txt_name: string, txt_value: string } | null>(null);
 
   useVisibleTask$(async ({ track }) => {
     track(() => appState.activeProfileId);
@@ -550,78 +552,207 @@ export default component$(() => {
             <div style="background:var(--surface-1); padding:1rem; border-radius:0.5rem; border:1px solid var(--border); margin-bottom: 1rem;">
               <p style="font-size:0.875rem; font-weight:600; margin:0 0 0.5rem 0;">Connected Domain</p>
               <div style="display:flex; justify-content:space-between; align-items:center;">
-                <a href={`https://${deployment.value.custom_domain}`} target="_blank" style="color:var(--accent); font-weight:500; text-decoration: none;">
-                  {deployment.value.custom_domain}
-                </a>
-                <button onClick$={() => isEditingDomain.value = true} class="btn-ghost" style="padding:0.4rem 0.8rem; font-size:0.8rem;">
-                  Edit
-                </button>
+                <div style="display:flex; align-items:center; gap: 0.5rem;">
+                  <a href={`https://${deployment.value.custom_domain}`} target="_blank" style="color:var(--accent); font-weight:500; text-decoration: none; display:flex; align-items:center; gap: 0.25rem;">
+                    {deployment.value.custom_domain} <LuExternalLink style="width:0.9rem;height:0.9rem;" />
+                  </a>
+                </div>
+                <div style="display:flex; gap:0.5rem;">
+                  <button onClick$={() => { isEditingDomain.value = true; saasVerification.value = null; }} class="btn-ghost" style="padding:0.4rem 0.8rem; font-size:0.8rem;">
+                    Edit
+                  </button>
+                  <button 
+                    onClick$={async () => {
+                      if (confirm("Remove this custom domain?")) {
+                        try {
+                          domainLoading.value = true;
+                          await invoke("delete_custom_domain", {
+                            profileId: appState.activeProfileId.value!,
+                            domain: deployment.value!.custom_domain,
+                            cfAccountId: cfAccountId.value,
+                            cfApiToken: cfApiToken.value
+                          });
+                          deployment.value!.custom_domain = null;
+                          customDomain.value = "";
+                          isEditingDomain.value = true;
+                          saasVerification.value = null;
+                        } catch (e: any) {
+                          alert(`Error deleting domain: ${e.toString()}`);
+                        } finally {
+                          domainLoading.value = false;
+                        }
+                      }
+                    }} 
+                    class="btn-ghost" 
+                    style="padding:0.4rem; color:var(--error); font-size:1.1rem; display:flex; align-items:center;"
+                    disabled={domainLoading.value}
+                  >
+                    <LuTrash />
+                  </button>
+                </div>
               </div>
             </div>
           ) : (
             <>
-              <div class="field" style="margin-bottom: 1rem;">
-                <label>1. Choose your domain/zone</label>
-                <select
-                  value={selectedZoneId.value}
-                  onChange$={(e: any) => selectedZoneId.value = e.target.value}
-                  style="width:100%; max-width: 400px; padding:0.6rem; border-radius:0.5rem; border:1px solid var(--border); background:var(--surface); color:var(--text-primary); font-size:0.875rem;"
+              <div style="display:flex; gap: 1rem; margin-bottom: 1rem; border-bottom: 1px solid var(--border);">
+                <button 
+                  onClick$={() => customDomainMode.value = "internal"}
+                  style={`padding: 0.5rem 1rem; background:transparent; border:none; cursor:pointer; color: ${customDomainMode.value === "internal" ? "var(--text-primary)" : "var(--text-secondary)"}; border-bottom: 2px solid ${customDomainMode.value === "internal" ? "var(--accent)" : "transparent"}; font-weight: 500; font-size: 0.875rem;`}
                 >
-                  <option value="" disabled selected>-- Select a Zone --</option>
-                  {accountInfo.value?.zones.map((z) => (
-                    <option key={z.id} value={z.id}>{z.name}</option>
-                  ))}
-                </select>
+                  Internal CF Domain
+                </button>
+                <button 
+                  onClick$={() => customDomainMode.value = "external"}
+                  style={`padding: 0.5rem 1rem; background:transparent; border:none; cursor:pointer; color: ${customDomainMode.value === "external" ? "var(--text-primary)" : "var(--text-secondary)"}; border-bottom: 2px solid ${customDomainMode.value === "external" ? "var(--accent)" : "transparent"}; font-weight: 500; font-size: 0.875rem;`}
+                >
+                  External Domain (SaaS)
+                </button>
               </div>
 
-              <div class="field" style="max-width: 400px; margin-bottom: 0;">
-                <label>2. Set Custom Domain</label>
-                <div style="display:flex; gap:0.5rem; align-items:center;">
-                  <input
-                    type="text"
-                    placeholder="shop.yourdomain.com"
-                    value={customDomain.value}
-                    onInput$={(e: any) => customDomain.value = e.target.value}
-                    style="flex: 1;"
-                  />
-                </div>
-
-                {selectedZoneId.value && (
-                  <p style="font-size:0.8rem; color:var(--text-secondary); margin-top:0.75rem;">
-                    Make sure to enable <strong>Cloudflare for SaaS</strong> (it's free up to 100 domains).{" "}
-                    <a
-                      href={`https://dash.cloudflare.com/${cfAccountId.value}/${accountInfo.value?.zones.find(z => z.id === selectedZoneId.value)?.name}/ssl-tls/custom-hostnames`}
-                      target="_blank"
-                      style="color:var(--accent);font-weight:500;text-decoration:none;"
-                    >
-                      Enable here ↗
-                    </a>
+              {saasVerification.value ? (
+                <div style="background:var(--surface-1); padding:1rem; border-radius:0.5rem; border:1px solid var(--accent); margin-bottom: 1rem;">
+                  <h4 style="margin:0 0 0.5rem 0; display:flex; align-items:center; gap:0.5rem; color:var(--accent);">
+                    <LuCheckCircle2 /> Domain Added! Action Required
+                  </h4>
+                  <p style="font-size:0.85rem; color:var(--text-secondary); margin-bottom: 1rem;">
+                    Please add the following DNS records to your domain provider (e.g., GoDaddy, Namecheap) to verify ownership and route traffic.
                   </p>
-                )}
+                  
+                  <div style="margin-bottom:1rem;">
+                    <div style="font-size:0.8rem; font-weight:600; margin-bottom:0.25rem;">CNAME Record (Routing)</div>
+                    <div style="background:var(--surface); padding:0.5rem; border-radius:0.25rem; font-family:monospace; font-size:0.8rem; border:1px solid var(--border);">
+                      Name: @ (or {customDomain.value})<br/>
+                      Target: {saasVerification.value.cname_target}
+                    </div>
+                  </div>
 
-                <div style="display:flex; gap: 0.5rem; align-items:center; margin-top: 1rem;">
-                  <button
-                    onClick$={handleAddDomain}
-                    class="btn-save"
-                    disabled={domainLoading.value}
+                  <div>
+                    <div style="font-size:0.8rem; font-weight:600; margin-bottom:0.25rem;">TXT Record (Verification & SSL)</div>
+                    <div style="background:var(--surface); padding:0.5rem; border-radius:0.25rem; font-family:monospace; font-size:0.8rem; border:1px solid var(--border);">
+                      Name: {saasVerification.value.txt_name}<br/>
+                      Content: {saasVerification.value.txt_value}
+                    </div>
+                  </div>
+                  
+                  <button 
+                    onClick$={() => {
+                      deployment.value = { ...deployment.value!, custom_domain: customDomain.value };
+                      isEditingDomain.value = false;
+                      saasVerification.value = null;
+                    }}
+                    class="btn-save" style="margin-top: 1rem; width: 100%;"
                   >
-                    {domainLoading.value ? "Adding..." : (deployment.value?.custom_domain ? "Update Custom Domain" : "Add Custom Domain")}
+                    I have updated my DNS
                   </button>
-                  {deployment.value?.custom_domain && (
-                    <button
-                      onClick$={() => isEditingDomain.value = false}
-                      class="btn-ghost"
-                    >
-                      Cancel
-                    </button>
-                  )}
                 </div>
-                {customDomainStatus.value && (
-                  <p style={`font-size:0.875rem; margin-top:0.75rem; ${customDomainStatus.value.includes('Error') || customDomainStatus.value.includes('Please') ? 'color:var(--error);' : 'color:var(--success);'}`}>
-                    {customDomainStatus.value}
-                  </p>
-                )}
-              </div>
+              ) : (
+                <>
+                  <div class="field" style="margin-bottom: 1rem;">
+                    <label>
+                      {customDomainMode.value === "external" ? "1. Choose SaaS Fallback Zone" : "1. Choose your domain/zone"}
+                    </label>
+                    <select
+                      value={selectedZoneId.value}
+                      onChange$={(e: any) => selectedZoneId.value = e.target.value}
+                      style="width:100%; max-width: 400px; padding:0.6rem; border-radius:0.5rem; border:1px solid var(--border); background:var(--surface); color:var(--text-primary); font-size:0.875rem;"
+                    >
+                      <option value="" disabled selected>-- Select a Zone --</option>
+                      {accountInfo.value?.zones.map((z) => (
+                        <option key={z.id} value={z.id}>{z.name}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div class="field" style="max-width: 400px; margin-bottom: 0;">
+                    <label>
+                      {customDomainMode.value === "external" ? "2. Set External Domain (e.g. client.com)" : "2. Set Custom Domain"}
+                    </label>
+                    <div style="display:flex; gap:0.5rem; align-items:center;">
+                      <input
+                        type="text"
+                        placeholder="shop.yourdomain.com"
+                        value={customDomain.value}
+                        onInput$={(e: any) => customDomain.value = e.target.value}
+                        style="flex: 1;"
+                      />
+                    </div>
+
+                    {selectedZoneId.value && customDomainMode.value === "external" && (
+                      <div style="background:var(--surface-3); padding:0.75rem; border-radius:0.5rem; margin-top:0.75rem; font-size:0.8rem; color:var(--text-secondary); display:flex; align-items:flex-start; gap:0.5rem; border:1px solid var(--border);">
+                        <LuInfo style="width:1rem;height:1rem;color:var(--accent);flex-shrink:0;margin-top:0.1rem;" />
+                        <div>
+                          Make sure to enable <strong>Cloudflare for SaaS</strong> and configure a Fallback Origin in your Cloudflare dashboard first.{" "}
+                          <a
+                            href={`https://dash.cloudflare.com/${cfAccountId.value}/${accountInfo.value?.zones.find(z => z.id === selectedZoneId.value)?.name}/ssl-tls/custom-hostnames`}
+                            target="_blank"
+                            style="color:var(--accent);font-weight:500;text-decoration:none;"
+                          >
+                            Enable here ↗
+                          </a>
+                        </div>
+                      </div>
+                    )}
+
+                    <div style="display:flex; gap: 0.5rem; align-items:center; margin-top: 1rem;">
+                      <button
+                        onClick$={async () => {
+                          if (!selectedZoneId.value || !customDomain.value) {
+                            customDomainStatus.value = "Please enter domain and select a zone.";
+                            return;
+                          }
+                          domainLoading.value = true;
+                          customDomainStatus.value = "";
+                          try {
+                            if (customDomainMode.value === "external") {
+                              const verifyData: any = await invoke("add_external_custom_domain", {
+                                profileId: appState.activeProfileId.value!,
+                                domain: customDomain.value,
+                                zoneId: selectedZoneId.value,
+                                cfAccountId: cfAccountId.value,
+                                cfApiToken: cfApiToken.value,
+                              });
+                              saasVerification.value = verifyData;
+                              customDomainStatus.value = "";
+                            } else {
+                              await invoke("add_custom_domain", {
+                                profileId: appState.activeProfileId.value!,
+                                domain: customDomain.value,
+                                zoneId: selectedZoneId.value,
+                                cfAccountId: cfAccountId.value,
+                                cfApiToken: cfApiToken.value,
+                              });
+                              deployment.value = { ...deployment.value!, custom_domain: customDomain.value };
+                              isEditingDomain.value = false;
+                              customDomainStatus.value = "Domain added successfully!";
+                            }
+                          } catch (e: any) {
+                            customDomainStatus.value = `Error: ${e.toString()}`;
+                          } finally {
+                            domainLoading.value = false;
+                          }
+                        }}
+                        class="btn-save"
+                        disabled={domainLoading.value}
+                      >
+                        {domainLoading.value ? "Adding..." : (deployment.value?.custom_domain ? "Update Custom Domain" : "Add Custom Domain")}
+                      </button>
+                      {deployment.value?.custom_domain && (
+                        <button
+                          onClick$={() => isEditingDomain.value = false}
+                          class="btn-ghost"
+                        >
+                          Cancel
+                        </button>
+                      )}
+                    </div>
+                    {customDomainStatus.value && (
+                      <p style={`font-size:0.875rem; margin-top:0.75rem; ${customDomainStatus.value.includes('Error') || customDomainStatus.value.includes('Please') ? 'color:var(--error);' : 'color:var(--success);'}`}>
+                        {customDomainStatus.value}
+                      </p>
+                    )}
+                  </div>
+                </>
+              )}
             </>
           )}
         </div>
@@ -659,6 +790,45 @@ export default component$(() => {
           </div>
         </div>
       </div>
+
+      {deployment.value && (
+        <div class="deploy-section" style="margin-top: 2rem; border-top: 1px solid var(--border); padding-top: 2rem;">
+          <div class="section-header" style="margin-bottom: 1rem;">
+            <span class="section-title" style="color: var(--error);">Danger Zone</span>
+          </div>
+          <p class="desc" style="margin-bottom: 1rem;">
+            {deployment.value.deployment_id 
+              ? "This will detach the profile from the parent worker and delete all copied credentials. You can always re-attach later." 
+              : "This will attempt to delete the Cloudflare worker and permanently remove the deployment records for this profile."}
+          </p>
+          <button 
+            onClick$={async () => {
+              if (confirm("Are you sure you want to delete this deployment? This action cannot be undone.")) {
+                try {
+                  isDeploying.value = true;
+                  deployProgress.message = "Deleting deployment...";
+                  await invoke("delete_deployment", { profileId: appState.activeProfileId.value! });
+                  deployment.value = null;
+                  selectedDeploymentId.value = "new";
+                  // Refresh deployments list
+                  const orgDeps: any[] = await invoke("get_org_deployments");
+                  orgDeployments.value = orgDeps.filter((d: any) => !d.deployment_id && d.cf_worker_name);
+                  alert("Deployment deleted successfully.");
+                } catch (e: any) {
+                  alert(`Error deleting deployment: ${e.toString()}`);
+                } finally {
+                  isDeploying.value = false;
+                }
+              }
+            }}
+            class="btn-save btn-danger" 
+            style="background: transparent; color: var(--error); border: 1px solid var(--error); align-self: flex-start;"
+            disabled={isDeploying.value}
+          >
+            {deployment.value.deployment_id ? "Detach Deployment" : "Delete Deployment"}
+          </button>
+        </div>
+      )}
 
     </div>
   );

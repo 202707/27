@@ -709,6 +709,122 @@ pub async fn add_custom_domain(
 }
 
 #[tauri::command]
+pub async fn delete_custom_domain(
+    profile_id: String,
+    domain: String,
+    cf_account_id: String,
+    cf_api_token: String,
+    state: State<'_, Arc<AppState>>,
+) -> Result<(), String> {
+    state.require_license().await?;
+    let _ = state.require_profile().await?;
+
+    let cf = crate::deploy::cloudflare::CloudflareClient::new(cf_account_id, cf_api_token);
+    let _ = cf.delete_worker_domain(&domain).await; // Best effort deletion
+
+    // Remove from central DB
+    let central_conn = state.cdb().await?.conn().map_err(|e| e.to_string())?;
+    let _ = central_conn.execute("DELETE FROM custom_domains WHERE profile_id = ?1 AND domain = ?2", libsql::params![profile_id.clone(), domain.clone()]).await;
+    
+    // Remove from UserDB
+    if let Ok((url, encrypted_token, _)) = state.cdb().await?.get_userdb_creds_full(&profile_id).await {
+        let binary_secret = option_env!("ENCRYPTION_SECRET").unwrap_or("missing_secret");
+        if let Ok(token) = crate::vault::decrypt(&encrypted_token, binary_secret, &profile_id) {
+            if let Ok(user_db) = crate::db::user::UserDb::connect(&url, &token).await {
+                if let Ok(conn) = user_db.conn() {
+                    let _ = conn.execute("DELETE FROM custom_domains WHERE profile_id = ?1 AND domain = ?2", libsql::params![profile_id, domain]).await;
+                }
+            }
+        }
+    }
+
+    Ok(())
+}
+#[tauri::command]
+pub async fn add_external_custom_domain(
+    profile_id: String,
+    domain: String,
+    zone_id: String,
+    cf_account_id: String,
+    cf_api_token: String,
+    state: State<'_, Arc<AppState>>,
+) -> Result<crate::deploy::cloudflare::CfSaaSVerification, String> {
+    state.require_license().await?;
+    let _ = state.require_profile().await?;
+
+    let cf = crate::deploy::cloudflare::CloudflareClient::new(cf_account_id, cf_api_token);
+    let verify = cf.add_saas_domain(&zone_id, &domain).await.map_err(|e| e.to_string())?;
+
+    let id = uuid::Uuid::new_v4().to_string();
+
+    // Insert into Central DB first to get deployment info
+    let central_conn = state.cdb().await?.conn().map_err(|e| e.to_string())?;
+    
+    // Check if it's an attached deployment
+    let mut is_attached = false;
+    let mut parent_profile_id = String::new();
+    
+    if let Ok(mut rows) = central_conn.query("SELECT deployment_id FROM deployments WHERE profile_id = ?1", libsql::params![profile_id.clone()]).await {
+        if let Ok(Some(row)) = rows.next().await {
+            if let Ok(Some(parent_dep_id)) = row.get::<Option<String>>(0) {
+                if let Ok(mut parent_rows) = central_conn.query("SELECT profile_id FROM deployments WHERE id = ?1", libsql::params![parent_dep_id]).await {
+                    if let Ok(Some(parent_row)) = parent_rows.next().await {
+                        if let Ok(pid) = parent_row.get::<String>(0) {
+                            is_attached = true;
+                            parent_profile_id = pid;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let _ = central_conn.execute(
+        "INSERT INTO custom_domains (id, profile_id, domain, is_verified, ssl_status) VALUES (?1, ?2, ?3, 0, 'pending')",
+        libsql::params![id.clone(), profile_id.clone(), domain.clone()]
+    ).await;
+    let _ = central_conn.execute(
+        "UPDATE deployments SET custom_domain = ?1 WHERE profile_id = ?2",
+        libsql::params![domain.clone(), profile_id.clone()]
+    ).await;
+
+    // Insert into Child UserDB
+    if let Ok((url, encrypted_token, _)) = state.cdb().await?.get_userdb_creds_full(&profile_id).await {
+        let binary_secret = option_env!("ENCRYPTION_SECRET").unwrap_or("missing_secret");
+        if let Ok(token) = crate::vault::decrypt(&encrypted_token, binary_secret, &profile_id) {
+            if let Ok(user_db) = crate::db::user::UserDb::connect(&url, &token).await {
+                if let Ok(conn) = user_db.conn() {
+                    let _ = conn.execute(
+                        "INSERT INTO custom_domains (id, profile_id, domain, is_verified, ssl_status) VALUES (?1, ?2, ?3, 0, 'pending')",
+                        libsql::params![id.clone(), profile_id.clone(), domain.clone()]
+                    ).await;
+                }
+            }
+        }
+    }
+    
+    // Insert into Parent UserDB if attached
+    if is_attached {
+        if let Ok((url, encrypted_token, _)) = state.cdb().await?.get_userdb_creds_full(&parent_profile_id).await {
+            let binary_secret = option_env!("ENCRYPTION_SECRET").unwrap_or("missing_secret");
+            if let Ok(token) = crate::vault::decrypt(&encrypted_token, binary_secret, &parent_profile_id) {
+                if let Ok(user_db) = crate::db::user::UserDb::connect(&url, &token).await {
+                    if let Ok(conn) = user_db.conn() {
+                        let _ = conn.execute(
+                            "INSERT INTO custom_domains (id, profile_id, domain, is_verified, ssl_status) VALUES (?1, ?2, ?3, 0, 'pending')",
+                            libsql::params![id.clone(), profile_id.clone(), domain.clone()]
+                        ).await;
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(verify)
+}
+
+
+#[tauri::command]
 pub async fn verify_custom_domain(
     _profile_id: String,
     _domain_id: String,
@@ -774,4 +890,67 @@ pub async fn get_parent_cf_connection(
     } else {
         Err("Parent profile does not have an active Cloudflare connection".to_string())
     }
+}
+
+#[tauri::command]
+pub async fn delete_deployment(
+    profile_id: String,
+    state: State<'_, Arc<AppState>>,
+) -> Result<(), String> {
+    state.require_license().await?;
+    let _ = state.require_profile().await?;
+    let org_id = state.organization.read().await.as_ref().map(|o| o.id.clone()).unwrap_or_default();
+
+    let deployments = state.cdb().await?.get_deployments(&org_id).await.map_err(|e| e.to_string())?;
+    let dep = deployments.iter().find(|d| d.profile_id == profile_id)
+        .ok_or_else(|| "Deployment not found".to_string())?;
+
+    if let Some(parent_id) = &dep.deployment_id {
+        // Child attached deployment
+        if let Some(parent) = deployments.iter().find(|d| d.id == *parent_id) {
+            if let Ok((parent_url, parent_encrypted_token, _)) = state.cdb().await?.get_userdb_creds_full(&parent.profile_id).await {
+                let binary_secret = option_env!("ENCRYPTION_SECRET").unwrap_or("missing_secret");
+                if let Ok(parent_token) = crate::vault::decrypt(&parent_encrypted_token, binary_secret, &parent.profile_id) {
+                    if let Ok(parent_db) = crate::db::user::UserDb::connect(&parent_url, &parent_token).await {
+                        if let Ok(conn) = parent_db.conn() {
+                            let _ = conn.execute("DELETE FROM profiles WHERE id = ?1", libsql::params![profile_id.clone()]).await;
+                            let _ = conn.execute("DELETE FROM userdb WHERE profile_id = ?1", libsql::params![profile_id.clone()]).await;
+                            let _ = conn.execute("DELETE FROM userauth WHERE profile_id = ?1", libsql::params![profile_id.clone()]).await;
+                            let _ = conn.execute("DELETE FROM custom_domains WHERE profile_id = ?1", libsql::params![profile_id.clone()]).await;
+                        }
+                    }
+                }
+            }
+        }
+    } else {
+        // Standalone project deployment
+        // Let's attempt to delete the cloudflare worker if we can find creds in THIS user's DB
+        if let Ok((url, encrypted_token, _)) = state.cdb().await?.get_userdb_creds_full(&profile_id).await {
+            let binary_secret = option_env!("ENCRYPTION_SECRET").unwrap_or("missing_secret");
+            if let Ok(token) = crate::vault::decrypt(&encrypted_token, binary_secret, &profile_id) {
+                if let Ok(user_db) = crate::db::user::UserDb::connect(&url, &token).await {
+                    if let Ok(conn) = user_db.conn() {
+                        if let Ok(mut rows) = conn.query("SELECT extra, access_token FROM connections WHERE service = 'cloudflare' AND is_active = 1 LIMIT 1", libsql::params![]).await {
+                            if let Ok(Some(row)) = rows.next().await {
+                                let account_id: String = row.get(0).unwrap_or_default();
+                                let api_token: String = row.get(1).unwrap_or_default();
+                                
+                                if let Some(worker_name) = &dep.cf_worker_name {
+                                    let cf = crate::deploy::cloudflare::CloudflareClient::new(account_id, api_token);
+                                    let _ = cf.delete_worker(worker_name).await; // Best effort deletion
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Finally delete from central
+    let central_conn = state.cdb().await?.conn().map_err(|e| e.to_string())?;
+    let _ = central_conn.execute("DELETE FROM custom_domains WHERE profile_id = ?1", libsql::params![profile_id.clone()]).await;
+    central_conn.execute("DELETE FROM deployments WHERE profile_id = ?1", libsql::params![profile_id]).await.map_err(|e| e.to_string())?;
+
+    Ok(())
 }

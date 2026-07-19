@@ -89,6 +89,13 @@ struct ZonesResponse {
     result: Vec<CfZone>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CfSaaSVerification {
+    pub cname_target: String,
+    pub txt_name: String,
+    pub txt_value: String,
+}
+
 #[derive(Debug, Deserialize)]
 struct GithubRelease {
     tag_name: String,
@@ -200,6 +207,89 @@ impl CloudflareClient {
         let body: ZonesResponse = resp.json().await.context("CF zones parse failed")?;
         Ok(body.result)
     }
+    pub async fn get_fallback_origin(&self, zone_id: &str) -> Result<String> {
+        let url = format!("https://api.cloudflare.com/client/v4/zones/{}/custom_hostnames/fallback_origin", zone_id);
+        let resp = self
+            .client
+            .get(&url)
+            .header("Authorization", self.auth_header())
+            .send()
+            .await?;
+            
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().await.unwrap_or_default();
+            return Err(anyhow::anyhow!("CF API Error {}: {}", status, text));
+        }
+
+        let body: serde_json::Value = resp.json().await?;
+        if let Some(origin) = body.get("result").and_then(|r| r.get("origin")).and_then(|o| o.as_str()) {
+            Ok(origin.to_string())
+        } else {
+            Err(anyhow::anyhow!("Fallback origin not configured for this zone. Please configure it in the Cloudflare dashboard first."))
+        }
+    }
+
+    pub async fn add_saas_domain(&self, zone_id: &str, hostname: &str) -> Result<CfSaaSVerification> {
+        let fallback_origin = self.get_fallback_origin(zone_id).await?;
+        
+        let url = format!("https://api.cloudflare.com/client/v4/zones/{}/custom_hostnames", zone_id);
+        let payload = serde_json::json!({
+            "hostname": hostname,
+            "ssl": {
+                "method": "txt",
+                "type": "dv"
+            }
+        });
+        
+        let resp = self
+            .client
+            .post(&url)
+            .header("Authorization", self.auth_header())
+            .json(&payload)
+            .send()
+            .await?;
+
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().await.unwrap_or_default();
+            return Err(anyhow::anyhow!("CF API Error {}: {}", status, text));
+        }
+
+        let body: serde_json::Value = resp.json().await?;
+        let result = body.get("result").ok_or_else(|| anyhow::anyhow!("Invalid response from CF"))?;
+        
+        let ownership_name = result
+            .get("ownership_verification")
+            .and_then(|o| o.get("name"))
+            .and_then(|n| n.as_str())
+            .unwrap_or_default();
+            
+        let ownership_value = result
+            .get("ownership_verification")
+            .and_then(|o| o.get("value"))
+            .and_then(|v| v.as_str())
+            .unwrap_or_default();
+            
+        // If CF returned SSL TXT records instead, we'll use those
+        let txt_name = result
+            .get("ssl")
+            .and_then(|s| s.get("txt_name"))
+            .and_then(|n| n.as_str())
+            .unwrap_or(ownership_name);
+            
+        let txt_value = result
+            .get("ssl")
+            .and_then(|s| s.get("txt_value"))
+            .and_then(|v| v.as_str())
+            .unwrap_or(ownership_value);
+
+        Ok(CfSaaSVerification {
+            cname_target: fallback_origin,
+            txt_name: txt_name.to_string(),
+            txt_value: txt_value.to_string(),
+        })
+    }
 
     /// Map a domain to a worker using Workers Custom Domains.
     pub async fn add_worker_domain(
@@ -233,6 +323,48 @@ impl CloudflareClient {
             let status = resp.status();
             let text = resp.text().await.unwrap_or_default();
             return Err(anyhow::anyhow!("CF API Error {}: {}", status, text));
+        }
+
+        Ok(())
+    }
+
+    pub async fn delete_worker_domain(&self, hostname: &str) -> Result<()> {
+        let list_url = format!(
+            "https://api.cloudflare.com/client/v4/accounts/{}/workers/domains?hostname={}",
+            self.account_id, hostname
+        );
+        let list_resp = self
+            .client
+            .get(&list_url)
+            .header("Authorization", self.auth_header())
+            .send()
+            .await?;
+            
+        if !list_resp.status().is_success() {
+            return Err(anyhow::anyhow!("Failed to list CF worker domains for {}", hostname));
+        }
+        
+        let list_data: serde_json::Value = list_resp.json().await?;
+        if let Some(results) = list_data.get("result").and_then(|r| r.as_array()) {
+            if let Some(domain) = results.first() {
+                if let Some(domain_id) = domain.get("id").and_then(|id| id.as_str()) {
+                    let delete_url = format!(
+                        "https://api.cloudflare.com/client/v4/accounts/{}/workers/domains/{}",
+                        self.account_id, domain_id
+                    );
+                    let del_resp = self
+                        .client
+                        .delete(&delete_url)
+                        .header("Authorization", self.auth_header())
+                        .send()
+                        .await?;
+                        
+                    if !del_resp.status().is_success() {
+                        let text = del_resp.text().await.unwrap_or_default();
+                        return Err(anyhow::anyhow!("Failed to delete CF worker domain: {}", text));
+                    }
+                }
+            }
         }
 
         Ok(())
@@ -299,6 +431,28 @@ impl CloudflareClient {
             "https://{}.{}.workers.dev",
             worker_name, self.account_id
         ))
+    }
+
+    pub async fn delete_worker(&self, worker_name: &str) -> Result<()> {
+        let url = format!("{}/workers/scripts/{}", self.base_url(), worker_name);
+        let resp = self
+            .client
+            .delete(&url)
+            .header("Authorization", self.auth_header())
+            .send()
+            .await
+            .map_err(|e| anyhow!("Failed to send delete worker request: {}", e))?;
+
+        if !resp.status().is_success() {
+            if resp.status().as_u16() == 404 {
+                // If it doesn't exist, we consider it successfully deleted
+                return Ok(());
+            }
+            let err_text = resp.text().await.unwrap_or_default();
+            return Err(anyhow!("Cloudflare API error deleting worker: {}", err_text));
+        }
+
+        Ok(())
     }
 
     /// Get the current deployment state of a named Worker.

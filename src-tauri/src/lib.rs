@@ -370,9 +370,12 @@ pub fn run() {
             commands::deploy::deploy_frontend,
             commands::deploy::add_profile_to_deployment,
             commands::deploy::add_custom_domain,
+            commands::deploy::add_external_custom_domain,
             commands::deploy::verify_custom_domain,
+            commands::deploy::delete_custom_domain,
             commands::deploy::get_connected_profiles,
             commands::deploy::get_parent_cf_connection,
+            commands::deploy::delete_deployment,
             // Phase 6 — Social media
             commands::social::list_social_accounts,
             commands::social::upsert_social_account,
