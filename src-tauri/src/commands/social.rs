@@ -641,7 +641,7 @@ pub async fn create_social_post(
     
     let mut external_post_id = None;
     let mut final_status = "draft".to_string();
-    let mut external_account_id: Option<String> = None;
+    let external_account_id: Option<String> = None;
     let mut final_media = data.media_items.clone(); // by default, just the local path
     let mut platform_post_id: Option<String> = None;
     let mut platform_post_url: Option<String> = None;

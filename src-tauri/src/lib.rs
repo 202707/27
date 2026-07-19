@@ -105,10 +105,12 @@ pub struct Deployment {
     pub id: String,
     pub organization_id: String,
     pub profile_id: String,
-    pub slug: String,
+    pub deployment_id: Option<String>,
     pub deploy_mode: String,          // project | workspace
+    pub custom_domain: Option<String>,
     pub cf_deployment_url: Option<String>,
     pub cf_worker_name: Option<String>,
+    pub encryption_secret: String,
     pub current_version: Option<String>,
     pub latest_version: Option<String>,
     pub status: String,               // pending | active | failed
@@ -361,10 +363,16 @@ pub fn run() {
             commands::subscribers::get_credentials,
             commands::subscribers::save_credentials,
             // Phase 5 — Deploy pipeline
-            commands::deploy::connect_cloudflare,
+            commands::deploy::validate_cloudflare_connection,
             commands::deploy::check_for_updates,
+            commands::deploy::get_org_deployments,
             commands::deploy::get_deployment_status,
             commands::deploy::deploy_frontend,
+            commands::deploy::add_profile_to_deployment,
+            commands::deploy::add_custom_domain,
+            commands::deploy::verify_custom_domain,
+            commands::deploy::get_connected_profiles,
+            commands::deploy::get_parent_cf_connection,
             // Phase 6 — Social media
             commands::social::list_social_accounts,
             commands::social::upsert_social_account,

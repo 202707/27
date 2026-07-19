@@ -3,8 +3,10 @@ import { type DocumentHead } from "@builder.io/qwik-city";
 import { invoke } from "@tauri-apps/api/core";
 import { SettingsContext } from "../layout";
 import { LuLink, LuKey, LuUser, LuArrowRight, LuPencil } from "@qwikest/icons/lucide";
-import tursoLogo from "~/assets/turso.svg";
-import workosLogo from "~/assets/workos.svg";
+import tursoLogo from "~/assets/turso.svg?url";
+import workosLogo from "~/assets/workos.svg?url";
+import cloudflareLogo from "~/assets/cloudflare.svg?url";
+import r2Logo from "~/assets/r2.svg?url";
 
 const iconStyle = "width:1rem;height:1rem;flex-shrink:0;color:var(--text-secondary);";
 
@@ -83,12 +85,54 @@ export default component$(() => {
   const workosSuccess = useSignal(false);
   const workosError = useSignal<string | null>(null);
 
-  useTask$(({ track }) => {
+  // CF API form
+  const cfConnection = useSignal<any>(null);
+  const cfAccountIdInput = useSignal("");
+  const cfApiTokenInput = useSignal("");
+  const cfLoading = useSignal(false);
+  const cfSuccess = useSignal(false);
+  const cfError = useSignal<string | null>(null);
+
+  // R2 form
+  const r2Connection = useSignal<any>(null);
+  const r2AccountIdInput = useSignal("");
+  const r2AccessKeyInput = useSignal("");
+  const r2SecretKeyInput = useSignal("");
+  const r2Loading = useSignal(false);
+  const r2Success = useSignal(false);
+  const r2Error = useSignal<string | null>(null);
+
+  useTask$(async ({ track }) => {
     track(() => settingsCtx.centralCredentials);
     if (settingsCtx.centralCredentials) {
       tursoUrlInput.value = settingsCtx.centralCredentials.turso_url;
       workosClientIdInput.value = settingsCtx.centralCredentials.workos_client_id;
       workosRedirectUriInput.value = settingsCtx.centralCredentials.workos_redirect_uri;
+      
+      if (settingsCtx.centralCredentials.has_user_db) {
+        try {
+          const cfConns: any[] = await invoke("list_connections", { service: "cloudflare" });
+          if (cfConns && cfConns.length > 0) {
+            cfConnection.value = cfConns[0];
+            cfAccountIdInput.value = cfConns[0].extra;
+            // Access token masked for security, so empty it or let user re-enter?
+            // Usually we leave it blank so they enter a new one to update.
+          }
+        } catch(e) {
+          console.error("Failed to load CF connection:", e);
+        }
+
+        try {
+          const conns: any[] = await invoke("list_connections", { service: "cloudflare_r2" });
+          if (conns && conns.length > 0) {
+            r2Connection.value = conns[0];
+            r2AccountIdInput.value = conns[0].extra;
+            r2AccessKeyInput.value = conns[0].access_token;
+          }
+        } catch(e) {
+          console.error("Failed to load R2 connection:", e);
+        }
+      }
     }
   });
 
@@ -138,6 +182,88 @@ export default component$(() => {
       workosError.value = String(e);
     } finally {
       workosLoading.value = false;
+    }
+  });
+
+  const handleCFUpdate = $(async () => {
+    if (!cfAccountIdInput.value.trim() || !cfApiTokenInput.value.trim()) {
+      cfError.value = "Account ID and API Token are required";
+      return;
+    }
+    cfLoading.value = true;
+    cfError.value = null;
+    cfSuccess.value = false;
+
+    try {
+      // Validate with Cloudflare first (like in deploy page)
+      await invoke("validate_cloudflare_connection", {
+        cfAccountId: cfAccountIdInput.value.trim(),
+        cfApiToken: cfApiTokenInput.value.trim()
+      });
+
+      if (cfConnection.value) {
+        await invoke("delete_connection", { id: cfConnection.value.id });
+      }
+      
+      await invoke("create_connection", {
+        data: {
+          name: "Cloudflare",
+          service: "cloudflare",
+          access_token: cfApiTokenInput.value.trim(),
+          extra: cfAccountIdInput.value.trim(),
+          provider: "cloudflare"
+        }
+      });
+      
+      cfSuccess.value = true;
+      cfApiTokenInput.value = "";
+      
+      // refresh
+      const cfConns: any[] = await invoke("list_connections", { service: "cloudflare" });
+      if (cfConns && cfConns.length > 0) cfConnection.value = cfConns[0];
+    } catch (e) {
+      cfError.value = String(e);
+    } finally {
+      cfLoading.value = false;
+    }
+  });
+
+  const handleR2Update = $(async () => {
+    if (!r2AccountIdInput.value.trim() || !r2AccessKeyInput.value.trim() || !r2SecretKeyInput.value.trim()) {
+      r2Error.value = "Account ID, Access Key ID, and Secret Access Key are required";
+      return;
+    }
+    r2Loading.value = true;
+    r2Error.value = null;
+    r2Success.value = false;
+
+    try {
+      if (r2Connection.value) {
+        await invoke("delete_connection", { id: r2Connection.value.id });
+      }
+      
+      await invoke("create_connection", {
+        data: {
+          name: "Cloudflare R2",
+          service: "cloudflare_r2",
+          access_token: r2AccessKeyInput.value.trim(),
+          refresh_token: r2SecretKeyInput.value.trim(),
+          extra: r2AccountIdInput.value.trim(),
+        }
+      });
+      
+      r2Success.value = true;
+      r2SecretKeyInput.value = "";
+      
+      // refresh
+      const conns: any[] = await invoke("list_connections", { service: "cloudflare_r2" });
+      if (conns && conns.length > 0) {
+        r2Connection.value = conns[0];
+      }
+    } catch (e) {
+      r2Error.value = String(e);
+    } finally {
+      r2Loading.value = false;
     }
   });
 
@@ -268,6 +394,123 @@ export default component$(() => {
                       {workosSuccess.value && <div class="msg-success">✓ WorkOS credentials saved</div>}
                       <button onClick$={handleWorkosUpdate} class="btn-save" disabled={workosLoading.value}>
                         {workosLoading.value ? "Saving…" : "Save"}
+                      </button>
+                    </div>
+                  </details>
+                </div>
+
+                {/* ── Cloudflare R2 ── */}
+                <div class="cred-section" style="margin-bottom: 0;">
+                  <div class="section-header">
+                    <span class="section-icon">
+                      <img src={r2Logo} alt="Cloudflare R2" width={24} height={24} />
+                    </span>
+                    <span class="section-title">Cloudflare R2</span>
+                    {r2Connection.value
+                      ? <span class="section-badge">Connected</span>
+                      : <span class="section-badge warn">Not configured</span>
+                    }
+                  </div>
+
+                  {r2Connection.value ? (
+                    <>
+                      <div class="meta-row">
+                        <LuUser style={iconStyle} />
+                        <span class="meta-label">Account ID</span>
+                        <span class="meta-value">{r2Connection.value.extra}</span>
+                      </div>
+                      <div class="meta-row">
+                        <LuKey style={iconStyle} />
+                        <span class="meta-label">Access Key ID</span>
+                        <span class="meta-value">{r2Connection.value.access_token}</span>
+                      </div>
+                      <div class="meta-row">
+                        <LuLink style={iconStyle} />
+                        <span class="meta-label">S3 Endpoint</span>
+                        <span class="meta-value">https://{r2Connection.value.extra}.r2.cloudflarestorage.com</span>
+                      </div>
+                    </>
+                  ) : (
+                    <p style="font-size:0.85rem;color:var(--text-secondary);margin:0 0 1rem;">
+                      Required for file, image, and video uploads. Create an API token with R2 permissions in your Cloudflare dashboard.
+                    </p>
+                  )}
+
+                  <div style="flex: 1; min-height: 1rem;" />
+
+                  <details class="update-details">
+                    <summary><LuPencil style={iconStyle} /> {r2Connection.value ? "Update Credentials" : "Add R2 Credentials"}</summary>
+                    <div class="update-form-body">
+                      <div class="field">
+                        <label>Account ID</label>
+                        <input type="text" value={r2AccountIdInput.value} onInput$={(e) => r2AccountIdInput.value = (e.target as HTMLInputElement).value} placeholder="cf_account_id..." required />
+                      </div>
+                      <div class="field">
+                        <label>Access Key ID</label>
+                        <input type="text" value={r2AccessKeyInput.value} onInput$={(e) => r2AccessKeyInput.value = (e.target as HTMLInputElement).value} placeholder="Access Key ID..." required />
+                      </div>
+                      <div class="field">
+                        <label>Secret Access Key</label>
+                        <input type="password" value={r2SecretKeyInput.value} onInput$={(e) => r2SecretKeyInput.value = (e.target as HTMLInputElement).value} placeholder="Secret Access Key..." required />
+                      </div>
+                      {r2Error.value && <div class="msg-error">{r2Error.value}</div>}
+                      {r2Success.value && <div class="msg-success">✓ Cloudflare R2 credentials saved</div>}
+                      <button onClick$={handleR2Update} class="btn-save" disabled={r2Loading.value}>
+                        {r2Loading.value ? "Saving…" : "Save"}
+                      </button>
+                    </div>
+                  </details>
+                </div>
+
+                {/* ── Cloudflare API ── */}
+                <div class="cred-section" style="margin-bottom: 0;">
+                  <div class="section-header">
+                    <span class="section-icon">
+                      <img src={cloudflareLogo} alt="Cloudflare API" width={24} height={24} />
+                    </span>
+                    <span class="section-title">Cloudflare API</span>
+                    {cfConnection.value
+                      ? <span class="section-badge">Connected</span>
+                      : <span class="section-badge warn">Not configured</span>
+                    }
+                  </div>
+
+                  {cfConnection.value ? (
+                    <>
+                      <div class="meta-row">
+                        <LuUser style={iconStyle} />
+                        <span class="meta-label">Account ID</span>
+                        <span class="meta-value">{cfConnection.value.extra}</span>
+                      </div>
+                      <div class="meta-row">
+                        <LuKey style={iconStyle} />
+                        <span class="meta-label">API Token</span>
+                        <span class="meta-value">••••••••••••••••••••••••••••••••</span>
+                      </div>
+                    </>
+                  ) : (
+                    <p style="font-size:0.85rem;color:var(--text-secondary);margin:0 0 1rem;">
+                      Required to deploy your frontend and manage custom domains automatically.
+                    </p>
+                  )}
+
+                  <div style="flex: 1; min-height: 1rem;" />
+
+                  <details class="update-details">
+                    <summary><LuPencil style={iconStyle} /> {cfConnection.value ? "Update Credentials" : "Add CF Credentials"}</summary>
+                    <div class="update-form-body">
+                      <div class="field">
+                        <label>Account ID</label>
+                        <input type="text" value={cfAccountIdInput.value} onInput$={(e) => cfAccountIdInput.value = (e.target as HTMLInputElement).value} placeholder="cf_account_id..." required />
+                      </div>
+                      <div class="field">
+                        <label>API Token (Edit/Deploy access)</label>
+                        <input type="password" value={cfApiTokenInput.value} onInput$={(e) => cfApiTokenInput.value = (e.target as HTMLInputElement).value} placeholder="CF API Token..." required />
+                      </div>
+                      {cfError.value && <div class="msg-error">{cfError.value}</div>}
+                      {cfSuccess.value && <div class="msg-success">✓ Cloudflare API credentials saved</div>}
+                      <button onClick$={handleCFUpdate} class="btn-save" disabled={cfLoading.value}>
+                        {cfLoading.value ? "Testing & saving…" : "Test & Save"}
                       </button>
                     </div>
                   </details>

@@ -43,8 +43,10 @@ pub struct DeploymentStatus {
     pub latest_version: Option<String>,
     pub status: String,           // "pending" | "active" | "failed" | "not_deployed"
     pub deploy_url: Option<String>,
+    pub custom_domain: Option<String>,
     pub deployed_at: Option<i64>,
     pub update_available: bool,
+    pub deployment_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -71,10 +73,20 @@ struct CfApiError {
 }
 
 #[derive(Debug, Deserialize)]
-#[allow(dead_code)]
-struct CfTokenVerifyResult {
-    id: Option<String>,
-    status: Option<String>,
+pub struct CfTokenVerifyResult {
+    pub id: String,
+    pub status: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CfZone {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct ZonesResponse {
+    result: Vec<CfZone>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -84,9 +96,11 @@ struct GithubRelease {
     assets: Vec<GithubAsset>,
 }
 
+#[allow(dead_code)]
 #[derive(Debug, Deserialize)]
 struct GithubAsset {
     name: String,
+    url: String,
     browser_download_url: String,
 }
 
@@ -126,16 +140,30 @@ impl CloudflareClient {
     /// Validate the CF API token against the CF API.
     /// Called by connect_cloudflare before storing credentials.
     pub async fn verify_token(&self) -> Result<bool> {
-        let resp = self
+        // First try the account-scoped verification endpoint
+        let mut resp = self
             .client
-            .get("https://api.cloudflare.com/client/v4/user/tokens/verify")
+            .get(format!("{}/tokens/verify", self.base_url()))
             .header("Authorization", self.auth_header())
             .send()
             .await
             .context("CF token verify request failed")?;
 
+        // If it's a User token, the above might fail with 4xx. Try the User endpoint.
         if !resp.status().is_success() {
-            return Ok(false);
+            resp = self
+                .client
+                .get("https://api.cloudflare.com/client/v4/user/tokens/verify")
+                .header("Authorization", self.auth_header())
+                .send()
+                .await
+                .context("CF token verify user request failed")?;
+        }
+
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().await.unwrap_or_default();
+            return Err(anyhow::anyhow!("CF API Error {}: {}", status, text));
         }
 
         let body: CfApiResponse<CfTokenVerifyResult> = resp
@@ -149,6 +177,65 @@ impl CloudflareClient {
                 .and_then(|r| r.status)
                 .map(|s| s == "active")
                 .unwrap_or(false))
+    }
+
+    // ── Zone and Domain Management ────────────────────────────────────────────
+
+    /// List all domains (zones) in the user's CF account.
+    pub async fn list_zones(&self) -> Result<Vec<CfZone>> {
+        let resp = self
+            .client
+            .get("https://api.cloudflare.com/client/v4/zones")
+            .header("Authorization", format!("Bearer {}", self.api_token))
+            .send()
+            .await
+            .context("CF Zones request failed")?;
+
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().await.unwrap_or_default();
+            return Err(anyhow::anyhow!("CF API Error {}: {}", status, text));
+        }
+
+        let body: ZonesResponse = resp.json().await.context("CF zones parse failed")?;
+        Ok(body.result)
+    }
+
+    /// Map a domain to a worker using Workers Custom Domains.
+    pub async fn add_worker_domain(
+        &self,
+        zone_id: &str,
+        hostname: &str,
+        worker_name: &str,
+    ) -> Result<()> {
+        let payload = serde_json::json!({
+            "environment": "production",
+            "hostname": hostname,
+            "service": worker_name,
+            "zone_id": zone_id
+        });
+
+        let url = format!(
+            "https://api.cloudflare.com/client/v4/accounts/{}/workers/domains",
+            self.account_id
+        );
+
+        let resp = self
+            .client
+            .put(&url) // Workers domains uses PUT for creation/update
+            .header("Authorization", format!("Bearer {}", self.api_token))
+            .json(&payload)
+            .send()
+            .await
+            .context("CF Workers Domain request failed")?;
+
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().await.unwrap_or_default();
+            return Err(anyhow::anyhow!("CF API Error {}: {}", status, text));
+        }
+
+        Ok(())
     }
 
     // ── Worker deployment ─────────────────────────────────────────────────────
@@ -174,6 +261,7 @@ impl CloudflareClient {
                 { "type": "plain_text", "name": "TURSO_TOKEN",  "text": env_vars.turso_token },
                 { "type": "plain_text", "name": "PROFILE_ID",   "text": env_vars.profile_id },
                 { "type": "plain_text", "name": "DEPLOY_MODE",  "text": env_vars.deploy_mode },
+                { "type": "plain_text", "name": "ENCRYPTION_SECRET", "text": env_vars.encryption_secret },
             ],
             "compatibility_date": "2024-01-01"
         });
@@ -233,36 +321,26 @@ impl CloudflareClient {
         Err(anyhow!("CF Worker status check failed: {}", resp.status()))
     }
 
-    // ── Custom hostname (zone-level) ──────────────────────────────────────────
-
-    /// Register a custom hostname on a CF zone (for custom domain deployments).
-    /// zone_id is the CF zone ID for the user's domain.
-    pub async fn add_custom_hostname(&self, zone_id: &str, hostname: &str) -> Result<String> {
-        let url = format!(
-            "https://api.cloudflare.com/client/v4/zones/{}/custom_hostnames",
-            zone_id
-        );
-        let body = serde_json::json!({ "hostname": hostname, "ssl": { "method": "http" } });
+    /// Get the account's unique workers subdomain (e.g. "greyscover").
+    pub async fn get_worker_subdomain(&self) -> Result<String> {
+        let url = format!("{}/workers/subdomain", self.base_url());
         let resp = self
             .client
-            .post(&url)
+            .get(&url)
             .header("Authorization", self.auth_header())
-            .json(&body)
             .send()
             .await
-            .context("CF custom hostname request failed")?;
+            .context("CF Worker subdomain request failed")?;
 
         if !resp.status().is_success() {
+            let status = resp.status();
             let text = resp.text().await.unwrap_or_default();
-            return Err(anyhow!("CF custom hostname failed: {}", text));
+            return Err(anyhow::anyhow!("CF API Error fetching subdomain {}: {}", status, text));
         }
 
-        // Return hostname id from response
-        let val: serde_json::Value = resp.json().await?;
-        val["result"]["id"]
-            .as_str()
-            .map(|s| s.to_string())
-            .ok_or_else(|| anyhow!("CF custom hostname response missing id"))
+        let body: serde_json::Value = resp.json().await.context("Failed to parse CF JSON response")?;
+        let subdomain = body["result"]["subdomain"].as_str().unwrap_or_default().to_string();
+        Ok(subdomain)
     }
 }
 
@@ -274,6 +352,7 @@ pub struct WorkerEnvVars {
     pub turso_token: String,
     pub profile_id: String,
     pub deploy_mode: String,       // "project" | "workspace"
+    pub encryption_secret: String,
 }
 
 // ── GitHub releases helper ────────────────────────────────────────────────────
@@ -281,10 +360,16 @@ pub struct WorkerEnvVars {
 /// Check the latest published release from the BusinessKit frontend repo.
 /// Returns (tag, download_url, release_notes).
 pub async fn get_latest_release(client: &reqwest::Client) -> Result<(String, String, Option<String>)> {
-    let resp = client
-        .get("https://api.github.com/repos/businesskitai/businesskit-frontend/releases/latest")
+    let mut req = client
+        .get("https://api.github.com/repos/KumarOfficial/web/releases/latest")
         .header("User-Agent", "BusinessKit-Desktop/1.0")
-        .header("Accept", "application/vnd.github+json")
+        .header("Accept", "application/vnd.github+json");
+
+    if let Ok(token) = std::env::var("GITHUB_TOKEN").or_else(|_| option_env!("GITHUB_TOKEN").map(String::from).ok_or(std::env::VarError::NotPresent)) {
+        req = req.header("Authorization", format!("Bearer {}", token));
+    }
+
+    let resp = req
         .send()
         .await
         .context("GitHub releases request failed")?;
@@ -305,14 +390,21 @@ pub async fn get_latest_release(client: &reqwest::Client) -> Result<(String, Str
         .find(|a| a.name.ends_with(".js") || a.name.ends_with(".zip") || a.name.contains("worker"))
         .ok_or_else(|| anyhow!("No deployable asset found in latest release"))?;
 
-    Ok((release.tag_name, asset.browser_download_url, release.body))
+    Ok((release.tag_name, asset.url, release.body))
 }
 
 /// Download a release asset as raw bytes.
 pub async fn download_asset(client: &reqwest::Client, url: &str) -> Result<Vec<u8>> {
-    let resp = client
+    let mut req = client
         .get(url)
         .header("User-Agent", "BusinessKit-Desktop/1.0")
+        .header("Accept", "application/octet-stream");
+
+    if let Ok(token) = std::env::var("GITHUB_TOKEN").or_else(|_| option_env!("GITHUB_TOKEN").map(String::from).ok_or(std::env::VarError::NotPresent)) {
+        req = req.header("Authorization", format!("Bearer {}", token));
+    }
+
+    let resp = req
         .send()
         .await
         .context("Asset download request failed")?;

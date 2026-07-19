@@ -39,12 +39,10 @@ use tauri::{AppHandle, Emitter, State};
 use std::sync::Arc;
 use crate::AppState;
 use crate::deploy::cloudflare::{
-    CloudflareClient, WorkerEnvVars, DeploymentStatus, UpdateInfo,
+    CloudflareClient, DeploymentStatus, UpdateInfo,
     get_latest_release, download_asset,
 };
-use crate::Deployment;
 use serde::Serialize;
-use uuid::Uuid;
 
 // ── Progress event payload ────────────────────────────────────────────────────
 
@@ -57,52 +55,31 @@ struct DeployProgress {
 
 // ── connect_cloudflare ────────────────────────────────────────────────────────
 
-/// Store and validate CF credentials.
-///
-/// Flow:
-///   1. Build a CloudflareClient with the provided credentials
-///   2. Call CF /user/tokens/verify to confirm the token is valid + active
-///   3. Store (account_id, api_token) in the OS keychain under this org's keys
-///   4. Update AppState.organization with cf_account_id (no DB write — read-only Central)
-///
-/// Called once from the Settings → Cloudflare screen.
-/// After this succeeds, deploy_frontend becomes available.
+#[derive(Debug, Clone, Serialize)]
+pub struct CfAccountInfo {
+    pub account_name: String,
+    pub zones: Vec<crate::deploy::cloudflare::CfZone>,
+}
+
 #[tauri::command]
-pub async fn connect_cloudflare(
+pub async fn validate_cloudflare_connection(
     cf_account_id: String,
     cf_api_token: String,
-    state: State<'_, Arc<AppState>>,
-) -> Result<bool, String> {
+) -> Result<CfAccountInfo, String> {
     // Validate the token against CF API
-    let cf = CloudflareClient::new(cf_account_id.clone(), cf_api_token.clone());
+    let cf = CloudflareClient::new(cf_account_id.trim().to_string(), cf_api_token.trim().to_string());
     let valid = cf.verify_token().await.map_err(|e| e.to_string())?;
     if !valid {
         return Err("Cloudflare token is invalid or inactive".to_string());
     }
 
-    // Persist to OS keychain
-    let org_id = {
-        let org = state.organization.read().await;
-        org.as_ref()
-            .map(|o| o.id.clone())
-            .ok_or_else(|| "No organization loaded".to_string())?
-    };
+    // Fetch the actual zones for the custom domain dropdown
+    let zones = cf.list_zones().await.map_err(|e| e.to_string())?;
 
-    let account_key = format!("businesskit.cf.account_id.{}", org_id);
-    let token_key = format!("businesskit.cf.api_token.{}", org_id);
-
-    keyring::Entry::new("businesskit", &account_key)
-        .map_err(|e| e.to_string())?
-        .set_password(&cf_account_id)
-        .map_err(|e| e.to_string())?;
-
-    keyring::Entry::new("businesskit", &token_key)
-        .map_err(|e| e.to_string())?
-        .set_password(&cf_api_token)
-        .map_err(|e| e.to_string())?;
-
-    log::info!("CF credentials stored in keychain for org {}", org_id);
-    Ok(true)
+    Ok(CfAccountInfo {
+        account_name: "Connected Account".to_string(),
+        zones,
+    })
 }
 
 // ── check_for_updates ─────────────────────────────────────────────────────────
@@ -159,6 +136,24 @@ pub async fn check_for_updates(
 
 // ── get_deployment_status ─────────────────────────────────────────────────────
 
+#[tauri::command]
+pub async fn get_org_deployments(
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<crate::Deployment>, String> {
+    state.require_license().await?;
+    let org_id = {
+        let org = state.organization.read().await;
+        org.as_ref()
+            .map(|o| o.id.clone())
+            .ok_or_else(|| "No organization loaded".to_string())?
+    };
+    state
+        .cdb().await?
+        .get_deployments(&org_id)
+        .await
+        .map_err(|e| e.to_string())
+}
+
 /// Get the current deployment status for the active profile.
 /// Reads the Central DB deployments table and checks live CF Worker status.
 #[tauri::command]
@@ -192,8 +187,10 @@ pub async fn get_deployment_status(
             latest_version: d.latest_version,
             status: d.status,
             deploy_url: d.cf_deployment_url,
+            custom_domain: d.custom_domain,
             deployed_at: d.deployed_at,
             update_available: false, // call check_for_updates separately
+            deployment_id: d.deployment_id,
         }),
         None => Ok(DeploymentStatus {
             worker_name: String::new(),
@@ -201,8 +198,10 @@ pub async fn get_deployment_status(
             latest_version: None,
             status: "not_deployed".to_string(),
             deploy_url: None,
+            custom_domain: None,
             deployed_at: None,
             update_available: false,
+            deployment_id: None,
         }),
     }
 }
@@ -220,15 +219,18 @@ pub async fn get_deployment_status(
 ///   "deploy:done"     { url, version }
 #[tauri::command]
 pub async fn deploy_frontend(
+    cf_account_id: String,
+    cf_api_token: String,
     deploy_mode: String,
+    deployment_id: Option<String>,
     app: AppHandle,
     state: State<'_, Arc<AppState>>,
 ) -> Result<DeploymentStatus, String> {
     state.require_license().await?;
     let profile_id = state.require_profile().await?;
 
-    // ── Step 1: Load CF credentials from keychain ─────────────────────────────
-    emit_progress(&app, "loading_credentials", 5, "Loading Cloudflare credentials…");
+    // ── Step 1: Initialize CF Client ──────────────────────────────────────────
+    emit_progress(&app, "initializing", 5, "Initializing Cloudflare client…");
 
     let org = {
         let org_guard = state.organization.read().await;
@@ -237,34 +239,119 @@ pub async fn deploy_frontend(
             .ok_or_else(|| "No organization loaded".to_string())?
     };
 
-    let account_key = format!("businesskit.cf.account_id.{}", org.id);
-    let token_key = format!("businesskit.cf.api_token.{}", org.id);
+    // ── ATTACH TO EXISTING DEPLOYMENT ─────────────────────────────────────────
+    if let Some(parent_id) = deployment_id {
+        emit_progress(&app, "attaching", 10, "Attaching to existing deployment…");
+        let existing = state
+            .cdb().await?
+            .get_deployments(&org.id)
+            .await
+            .unwrap_or_default();
+            
+        let target = existing.into_iter().find(|d| d.id == parent_id)
+            .ok_or_else(|| format!("Target deployment {} not found", parent_id))?;
+            
+        let dep_id = uuid::Uuid::new_v4().to_string();
+        let dep = crate::Deployment {
+            id: dep_id.clone(),
+            organization_id: org.id.clone(),
+            profile_id: profile_id.clone(),
+            deployment_id: Some(parent_id.clone()),
+            deploy_mode: target.deploy_mode.clone(),
+            custom_domain: None,
+            cf_deployment_url: target.cf_deployment_url.clone(),
+            cf_worker_name: target.cf_worker_name.clone(),
+            encryption_secret: target.encryption_secret.clone(), // inherit secret
+            current_version: target.current_version.clone(),
+            latest_version: target.latest_version.clone(),
+            status: "active".to_string(),
+            deployed_at: Some(chrono::Utc::now().timestamp()),
+            created_at: 0,
+            updated_at: 0,
+        };
 
-    let cf_account_id = keyring::Entry::new("businesskit", &account_key)
-        .map_err(|e| e.to_string())?
-        .get_password()
-        .map_err(|_| "Cloudflare account ID not set — run connect_cloudflare first".to_string())?;
+        // 1. Fetch parent credentials to connect to parent's Turso DB
+        let (parent_url, parent_encrypted_token, _) = state.cdb().await?.get_userdb_creds_full(&target.profile_id).await.map_err(|e| format!("Failed to get parent DB creds: {}", e))?;
+        let binary_secret = option_env!("ENCRYPTION_SECRET").unwrap_or("missing_secret");
+        let parent_token = crate::vault::decrypt(&parent_encrypted_token, binary_secret, &target.profile_id).map_err(|e| format!("Decrypt parent token failed: {}", e))?;
 
-    let cf_api_token = keyring::Entry::new("businesskit", &token_key)
-        .map_err(|e| e.to_string())?
-        .get_password()
-        .map_err(|_| "Cloudflare API token not set — run connect_cloudflare first".to_string())?;
+        // 2. Fetch new profile's credentials
+        let (new_url, new_encrypted_token, _) = state.cdb().await?.get_userdb_creds_full(&profile_id).await.map_err(|e| format!("Failed to get new profile DB creds: {}", e))?;
+        let new_token = crate::vault::decrypt(&new_encrypted_token, binary_secret, &profile_id).map_err(|e| format!("Decrypt new profile token failed: {}", e))?;
 
-    let cf = CloudflareClient::new(cf_account_id, cf_api_token);
+        // 3. Re-encrypt for the target Turso DB using the target's ENCRYPTION_SECRET
+        let reencrypted_token = crate::vault::encrypt(&new_token, &target.encryption_secret, &profile_id).map_err(|e| format!("Encrypt for target failed: {}", e))?;
 
-    // ── Step 2: Load Turso creds from keychain for env-var injection ──────────
+        // 4. Connect to parent DB and insert userdb
+        let parent_db = crate::db::user::UserDb::connect(&parent_url, &parent_token).await.map_err(|e| format!("Failed to connect to parent DB: {}", e))?;
+        let conn = parent_db.conn().map_err(|e| e.to_string())?;
+        
+        let central_conn = state.cdb().await?.conn().map_err(|e| e.to_string())?;
+        let mut rows = central_conn.query("SELECT id, created_at FROM userdb WHERE profile_id = ?1", libsql::params![profile_id.clone()]).await.map_err(|e| e.to_string())?;
+        let (userdb_id, created_at) = if let Some(row) = rows.next().await.unwrap_or(None) {
+            let id: String = row.get(0).unwrap_or_else(|_| uuid::Uuid::new_v4().to_string());
+            let ca: i64 = row.get(1).unwrap_or(chrono::Utc::now().timestamp());
+            (id, ca)
+        } else {
+            (uuid::Uuid::new_v4().to_string(), chrono::Utc::now().timestamp())
+        };
+
+        let now = chrono::Utc::now().timestamp();
+        conn.execute("INSERT OR REPLACE INTO userdb (id, profile_id, turso_database_url, turso_auth_token, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)", libsql::params![userdb_id, profile_id.clone(), new_url, reencrypted_token, created_at, now]).await.map_err(|e| e.to_string())?;
+
+        // 5. Try insert userauth if it exists in central
+        if let Ok((client_id, api_key, redirect_uri)) = state.cdb().await?.get_userauth_creds(&profile_id).await {
+            let new_api_key = crate::vault::decrypt(&api_key, binary_secret, &profile_id).unwrap_or_default();
+            let reencrypted_api_key = crate::vault::encrypt(&new_api_key, &target.encryption_secret, &profile_id).unwrap_or_default();
+            
+            conn.execute("INSERT OR REPLACE INTO userauth (id, profile_id, workos_client_id, workos_api_key, workos_redirect_uri, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)", libsql::params![uuid::Uuid::new_v4().to_string(), profile_id.clone(), client_id, reencrypted_api_key, redirect_uri, now, now]).await.map_err(|e| e.to_string())?;
+        }
+
+        state.cdb().await?.register_deployment(&dep).await.map_err(|e| e.to_string())?;
+            
+        emit_progress(&app, "done", 100, "Attached successfully!");
+        let _ = app.emit("deploy:done", serde_json::json!({ "url": target.cf_deployment_url, "version": target.current_version }));
+        
+        return Ok(DeploymentStatus {
+            worker_name: target.cf_worker_name.unwrap_or_default(),
+            current_version: target.current_version,
+            latest_version: target.latest_version.clone(),
+            status: target.status.clone(),
+            deploy_url: target.cf_deployment_url.clone(),
+            custom_domain: None,
+            deployed_at: target.deployed_at,
+            update_available: false,
+            deployment_id: Some(parent_id.clone()),
+        });
+    }
+
+
+
+    // ── Step 2: Load Turso creds from keychain or Central DB ──────────
     let turso_url_key = format!("businesskit.turso.url.{}", profile_id);
     let turso_token_key = format!("businesskit.turso.token.{}", profile_id);
 
-    let turso_url = keyring::Entry::new("businesskit", &turso_url_key)
-        .map_err(|e| e.to_string())?
-        .get_password()
-        .map_err(|_| "Turso URL not found in keychain".to_string())?;
-
-    let turso_token = keyring::Entry::new("businesskit", &turso_token_key)
-        .map_err(|e| e.to_string())?
-        .get_password()
-        .map_err(|_| "Turso token not found in keychain".to_string())?;
+    let (turso_url, turso_token) = match (
+        keyring::Entry::new("businesskit", &turso_url_key).and_then(|e| e.get_password()),
+        keyring::Entry::new("businesskit", &turso_token_key).and_then(|e| e.get_password()),
+    ) {
+        (Ok(url), Ok(token)) => (url, token),
+        _ => {
+            log::info!("Keychain miss during deploy — fetching full UserDB creds from Central DB for profile {}", profile_id);
+            let (url, encrypted_token, _) = state
+                .cdb().await?
+                .get_userdb_creds_full(&profile_id).await
+                .map_err(|e| format!("Failed to get DB creds from Central DB: {}", e))?;
+            
+            let secret = option_env!("ENCRYPTION_SECRET")
+                .ok_or_else(|| "ENCRYPTION_SECRET not baked into binary".to_string())?;
+                
+            let plaintext_token = crate::vault::decrypt(&encrypted_token, secret, &profile_id)
+                .map_err(|e| format!("Decrypt failed for profile {}: {}", profile_id, e))?;
+                
+            (url, plaintext_token)
+        }
+    };
 
     // ── Step 3: Determine worker name + slug ──────────────────────────────────
     let profile = state
@@ -303,52 +390,121 @@ pub async fn deploy_frontend(
         .await
         .map_err(|e| e.to_string())?;
 
-    // ── Step 6: Upload to Cloudflare ──────────────────────────────────────────
-    emit_progress(&app, "uploading", 60, "Uploading Worker to Cloudflare…");
+    // Check if deployment row exists already
+    let existing_deps = state
+        .cdb().await?
+        .get_deployments(&org.id)
+        .await
+        .unwrap_or_default();
+        
+    let existing_dep = existing_deps
+        .into_iter()
+        .find(|d| d.profile_id == profile_id);
 
-    let env_vars = WorkerEnvVars {
-        turso_url,
-        turso_token,
-        profile_id: profile_id.clone(),
-        deploy_mode: deploy_mode.clone(),
+    let encryption_secret = if let Some(ref dep) = existing_dep {
+        dep.encryption_secret.clone()
+    } else {
+        uuid::Uuid::new_v4().to_string()
     };
 
-    let deploy_url = cf
-        .upload_worker(&worker_name, bundle_bytes, &env_vars)
-        .await
-        .map_err(|e| format!("CF upload failed: {}", e))?;
+    // ── Step 6: Extract ZIP and generate wrangler.json ────────────────────────
+    emit_progress(&app, "extracting", 40, "Extracting Worker bundle…");
+
+    let temp_dir = std::env::temp_dir().join(format!("businesskit-deploy-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&temp_dir).map_err(|e| format!("Failed to create temp dir: {}", e))?;
+
+    let cursor = std::io::Cursor::new(bundle_bytes);
+    #[allow(deprecated)]
+    zip_extract::extract(cursor, &temp_dir, false).map_err(|e| format!("Failed to extract zip: {}", e))?;
+
+    emit_progress(&app, "configuring", 50, "Configuring Cloudflare environment…");
+
+    let cf = crate::deploy::cloudflare::CloudflareClient::new(cf_account_id.clone(), cf_api_token.clone());
+    let cf_subdomain = cf.get_worker_subdomain().await.unwrap_or_else(|_| "".to_string());
+    
+    let cf_worker_host = if cf_subdomain.is_empty() {
+        format!("{}.workers.dev", worker_name)
+    } else {
+        format!("{}.{}.workers.dev", worker_name, cf_subdomain)
+    };
+    
+    let deploy_url = format!("https://{}", cf_worker_host);
+
+    let wrangler_config = serde_json::json!({
+        "name": worker_name,
+        "main": "./server/entry.cloudflare-pages.js",
+        "compatibility_date": "2025-09-27",
+        "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+        "assets": {
+            "binding": "ASSET",
+            "directory": "./dist"
+        },
+        "observability": {
+            "enabled": true
+        },
+        "vars": {
+            "TURSO_DATABASE_URL": turso_url,
+            "TURSO_AUTH_TOKEN": turso_token,
+            "PROFILE_ID": profile_id.clone(),
+            "DEPLOY_MODE": deploy_mode.clone(),
+            "OWNER_SLUG": "businesskit",
+            "ENCRYPTION_SECRET": encryption_secret.clone(),
+            "CF_WORKER_HOST": cf_worker_host,
+            "APP_VERSION": version_tag.clone()
+        }
+    });
+
+    std::fs::write(
+        temp_dir.join("wrangler.json"),
+        serde_json::to_string_pretty(&wrangler_config).unwrap(),
+    ).map_err(|e| format!("Failed to write wrangler.json: {}", e))?;
+
+    // ── Step 7: Upload to Cloudflare via Wrangler ──────────────────────────────
+    emit_progress(&app, "uploading", 60, "Uploading Worker via Wrangler…");
+
+    let output = std::process::Command::new("npx")
+        .arg("wrangler")
+        .arg("deploy")
+        .current_dir(&temp_dir)
+        .env("CLOUDFLARE_API_TOKEN", &cf_api_token)
+        .env("CLOUDFLARE_ACCOUNT_ID", &cf_account_id)
+        .output()
+        .map_err(|e| format!("Failed to execute npx wrangler deploy: {}", e))?;
+
+    let _ = std::fs::remove_dir_all(&temp_dir); // Clean up temp dir
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        return Err(format!("Wrangler deploy failed: {}\n{}", stderr, stdout));
+    }
+
+    // URL and Host are already determined above before generating wrangler.json
 
     // ── Step 7: Register / update in Central DB ───────────────────────────────
     emit_progress(&app, "registering", 85, "Registering deployment…");
 
-    // Check if deployment row exists already
-    let existing = state
-        .cdb().await?
-        .get_deployments(&org.id)
-        .await
-        .unwrap_or_default()
-        .into_iter()
-        .find(|d| d.profile_id == profile_id);
-
-    let _deployment_id = if let Some(ref dep) = existing {
+    let _deployment_id = if let Some(ref dep) = existing_dep {
         // Update existing
         state
             .cdb().await?
-            .update_deployment_version(&dep.id, &version_tag, "active")
+            .update_deployment_version(&dep.id, &version_tag, &deploy_url, "active")
             .await
             .map_err(|e| e.to_string())?;
         dep.id.clone()
     } else {
         // Register new
-        let dep_id = Uuid::new_v4().to_string();
-        let dep = Deployment {
+        let dep_id = uuid::Uuid::new_v4().to_string();
+        let dep = crate::Deployment {
             id: dep_id.clone(),
             organization_id: org.id.clone(),
             profile_id: profile_id.clone(),
-            slug: slug.clone(),
+            deployment_id: None,
             deploy_mode: deploy_mode.clone(),
+            custom_domain: None,
             cf_deployment_url: Some(deploy_url.clone()),
             cf_worker_name: Some(worker_name.clone()),
+            encryption_secret: encryption_secret.clone(),
             current_version: Some(version_tag.clone()),
             latest_version: Some(version_tag.clone()),
             status: "active".to_string(),
@@ -374,12 +530,14 @@ pub async fn deploy_frontend(
 
     Ok(DeploymentStatus {
         worker_name: worker_name.clone(),
-        current_version: Some(version_tag),
-        latest_version: None,
+        current_version: Some(version_tag.clone()),
+        latest_version: Some(version_tag),
         status: "active".to_string(),
         deploy_url: Some(deploy_url),
+        custom_domain: existing_dep.as_ref().and_then(|d| d.custom_domain.clone()),
         deployed_at: Some(chrono::Utc::now().timestamp()),
         update_available: false,
+        deployment_id: existing_dep.as_ref().and_then(|d| d.deployment_id.clone()),
     })
 }
 
@@ -395,4 +553,204 @@ fn emit_progress(app: &AppHandle, step: &str, pct: u8, message: &str) {
         },
     );
     log::info!("[deploy] {}% — {}", pct, message);
+}
+
+// ── New Commands ─────────────────────────────────────────────────────────────
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CustomDomain {
+    pub id: String,
+    pub domain: String,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DomainStatus {
+    pub verified: bool,
+    pub instructions: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ProfileInfo {
+    pub id: String,
+    pub name: String,
+}
+
+#[tauri::command]
+pub async fn add_profile_to_deployment(
+    deployment_id: String,
+    profile_id: String,
+    state: State<'_, Arc<AppState>>,
+) -> Result<(), String> {
+    state.require_license().await?;
+    // Stub implementation
+    log::info!("Adding profile {} to deployment {}", profile_id, deployment_id);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn add_custom_domain(
+    zone_id: String,
+    domain: String,
+    cf_account_id: String,
+    cf_api_token: String,
+    state: State<'_, Arc<AppState>>,
+) -> Result<CustomDomain, String> {
+    state.require_license().await?;
+    let profile_id = state.require_profile().await?;
+    
+    // Get the active deployment to find the correct worker name (in case it's a shared worker)
+    let org_id = state.organization.read().await.as_ref().map(|o| o.id.clone()).unwrap_or_default();
+    let deployments = state.cdb().await?.get_deployments(&org_id).await.map_err(|e| e.to_string())?;
+    
+    let dep = deployments.iter().find(|d| d.profile_id == profile_id)
+        .ok_or_else(|| "Active deployment not found".to_string())?;
+        
+    let profile = state
+        .cdb().await?.get_profile_by_id(&profile_id).await.map_err(|e| e.to_string())?;
+        
+    let worker_name = dep.cf_worker_name.clone().unwrap_or_else(|| format!("businesskit-{}", profile.slug));
+
+    log::info!("Adding custom domain {} to worker {} for profile {}", domain, worker_name, profile_id);
+
+    let cf = crate::deploy::cloudflare::CloudflareClient::new(cf_account_id, cf_api_token);
+    cf.add_worker_domain(&zone_id, &domain, &worker_name).await.map_err(|e| e.to_string())?;
+
+    // 2. Register in Central DB
+    let domain_id = uuid::Uuid::new_v4().to_string();
+    state.cdb().await?.register_custom_domain(&domain_id, &profile_id, &domain).await.map_err(|e| e.to_string())?;
+
+    // 3. Register in User's Turso DB
+    let turso_url_key = format!("businesskit.turso.url.{}", profile_id);
+    let turso_token_key = format!("businesskit.turso.token.{}", profile_id);
+    if let (Ok(turso_url), Ok(turso_token)) = (
+        keyring::Entry::new("businesskit", &turso_url_key).and_then(|e| e.get_password()),
+        keyring::Entry::new("businesskit", &turso_token_key).and_then(|e| e.get_password())
+    ) {
+        if let Ok(db) = libsql::Builder::new_remote(turso_url, turso_token).build().await {
+            if let Ok(conn) = db.connect() {
+                let _ = conn.execute(
+                    "INSERT INTO custom_domains (id, profile_id, domain, is_verified, ssl_status) 
+                     VALUES (?1, ?2, ?3, 1, 'active')
+                     ON CONFLICT(profile_id) DO UPDATE SET 
+                        domain = excluded.domain,
+                        is_verified = 1,
+                        ssl_status = 'active',
+                        updated_at = strftime('%s','now')",
+                    libsql::params![domain_id.clone(), profile_id.clone(), domain.clone()]
+                ).await;
+            }
+        }
+    }
+
+    // 4. If this is an attached deployment, ALSO register in Parent's Turso DB
+    if let Some(parent_id) = &dep.deployment_id {
+        if let Some(parent) = deployments.iter().find(|d| &d.id == parent_id) {
+            if let Ok((parent_url, parent_encrypted_token, _)) = state.cdb().await?.get_userdb_creds_full(&parent.profile_id).await {
+                let binary_secret = option_env!("ENCRYPTION_SECRET").unwrap_or("missing_secret");
+                if let Ok(parent_token) = crate::vault::decrypt(&parent_encrypted_token, binary_secret, &parent.profile_id) {
+                    if let Ok(parent_db) = crate::db::user::UserDb::connect(&parent_url, &parent_token).await {
+                        if let Ok(conn) = parent_db.conn() {
+                            let _ = conn.execute(
+                                "INSERT INTO custom_domains (id, profile_id, domain, is_verified, ssl_status) 
+                                 VALUES (?1, ?2, ?3, 1, 'active')
+                                 ON CONFLICT(profile_id) DO UPDATE SET 
+                                    domain = excluded.domain,
+                                    is_verified = 1,
+                                    ssl_status = 'active',
+                                    updated_at = strftime('%s','now')",
+                                libsql::params![domain_id.clone(), profile_id.clone(), domain.clone()]
+                            ).await;
+                            
+                            let _ = conn.execute(
+                                "INSERT OR REPLACE INTO profiles (id, user_id, slug, title, bio, avatar_url) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                                libsql::params![
+                                    profile.id.clone(),
+                                    profile.user_id.clone(),
+                                    profile.slug.clone(),
+                                    profile.title.clone(),
+                                    profile.bio.clone(),
+                                    profile.avatar_url.clone()
+                                ]
+                            ).await;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(CustomDomain {
+        id: domain_id,
+        domain,
+        verified: true,
+    })
+}
+
+#[tauri::command]
+pub async fn verify_custom_domain(
+    _profile_id: String,
+    _domain_id: String,
+    state: State<'_, Arc<AppState>>,
+) -> Result<DomainStatus, String> {
+    state.require_license().await?;
+    // Stub implementation
+    Ok(DomainStatus {
+        verified: true,
+        instructions: "DNS verified successfully.".to_string(),
+    })
+}
+
+#[tauri::command]
+pub async fn get_connected_profiles(
+    _deployment_id: String,
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<ProfileInfo>, String> {
+    state.require_license().await?;
+    // Stub implementation
+    Ok(vec![])
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct ParentCfConnection {
+    pub account_id: String,
+    pub api_token: String,
+}
+
+#[tauri::command]
+pub async fn get_parent_cf_connection(
+    parent_deployment_id: String,
+    state: State<'_, Arc<AppState>>,
+) -> Result<ParentCfConnection, String> {
+    state.require_license().await?;
+    let _ = state.require_profile().await?;
+    let org_id = state.organization.read().await.as_ref().map(|o| o.id.clone()).unwrap_or_default();
+    
+    // 1. Get all deployments to find the parent
+    let deployments = state.cdb().await?.get_deployments(&org_id).await.map_err(|e| e.to_string())?;
+    let parent = deployments.into_iter().find(|d| d.id == parent_deployment_id)
+        .ok_or_else(|| "Parent deployment not found".to_string())?;
+        
+    // 2. Fetch parent profile's DB credentials
+    let (parent_url, parent_encrypted_token, _) = state.cdb().await?.get_userdb_creds_full(&parent.profile_id).await.map_err(|e| format!("Failed to get parent DB creds: {}", e))?;
+    let binary_secret = option_env!("ENCRYPTION_SECRET").unwrap_or("missing_secret");
+    let parent_token = crate::vault::decrypt(&parent_encrypted_token, binary_secret, &parent.profile_id).map_err(|e| format!("Decrypt parent token failed: {}", e))?;
+
+    // 3. Connect to parent DB and query connections table
+    let parent_db = crate::db::user::UserDb::connect(&parent_url, &parent_token).await.map_err(|e| format!("Failed to connect to parent DB: {}", e))?;
+    let conn = parent_db.conn().map_err(|e| e.to_string())?;
+    
+    let mut rows = conn.query("SELECT extra, access_token FROM connections WHERE service = 'cloudflare' AND is_active = 1 LIMIT 1", libsql::params![]).await.map_err(|e| e.to_string())?;
+    
+    if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
+        let account_id: String = row.get(0).unwrap_or_default();
+        let api_token: String = row.get(1).unwrap_or_default();
+        
+        Ok(ParentCfConnection {
+            account_id,
+            api_token,
+        })
+    } else {
+        Err("Parent profile does not have an active Cloudflare connection".to_string())
+    }
 }

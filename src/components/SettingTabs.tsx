@@ -1,6 +1,6 @@
 import { component$, useSignal, useStylesScoped$ } from "@builder.io/qwik";
 import { Link, useLocation } from "@builder.io/qwik-city";
-import { LuSettings, LuPalette, LuCable, LuFingerprint, LuChevronDown } from "@qwikest/icons/lucide";
+import { LuSettings, LuPalette, LuCable, LuFingerprint, LuChevronDown, LuRocket } from "@qwikest/icons/lucide";
 
 const TAB_STYLES = `
   .tabs-container {
@@ -95,11 +95,15 @@ export const SettingTabs = component$(() => {
     { label: "Profile", href: "/dashboard/settings/profile/", icon: LuPalette },
     { label: "Connections", href: "/dashboard/settings/connections/", icon: LuCable },
     { label: "Credentials", href: "/dashboard/settings/credentials/", icon: LuFingerprint },
+    { label: "Deploy", href: "/dashboard/deploy/", icon: LuRocket },
   ];
 
   const getIsActive = (href: string) => {
     if (href === "/dashboard/settings/") {
       return path === href || path === "/dashboard/settings";
+    }
+    if (href === "/dashboard/deploy/") {
+      return path === href || path === "/dashboard/deploy";
     }
     return path === href || (path.startsWith(href) && href !== '/dashboard/settings/');
   };

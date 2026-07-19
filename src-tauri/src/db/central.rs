@@ -40,7 +40,7 @@ impl CentralDb {
         Ok(Self { db })
     }
 
-    fn conn(&self) -> Result<Connection> {
+    pub fn conn(&self) -> Result<Connection> {
         self.db.connect().map_err(|e| anyhow!("Central DB connection error: {}", e))
     }
 
@@ -199,8 +199,8 @@ impl CentralDb {
         let conn = self.conn()?;
         let mut rows = conn
             .query(
-                "SELECT id, organization_id, profile_id, slug, deploy_mode,
-                        cf_deployment_url, cf_worker_name, current_version,
+                "SELECT id, organization_id, profile_id, deployment_id, deploy_mode,
+                        cf_deployment_url, cf_worker_name, encryption_secret, custom_domain, current_version,
                         latest_version, status, deployed_at, created_at, updated_at
                  FROM deployments WHERE organization_id = ?1
                  ORDER BY created_at DESC",
@@ -219,13 +219,14 @@ impl CentralDb {
         let conn = self.conn()?;
         conn.execute(
             "INSERT INTO deployments
-               (id, organization_id, profile_id, slug, deploy_mode,
-                cf_deployment_url, cf_worker_name, status, created_at, updated_at)
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8, unixepoch(), unixepoch())",
+               (id, organization_id, profile_id, deployment_id, deploy_mode, custom_domain,
+                cf_deployment_url, cf_worker_name, encryption_secret, status, current_version, latest_version, deployed_at, created_at, updated_at)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13, unixepoch(), unixepoch())",
             libsql::params![
                 d.id.clone(), d.organization_id.clone(), d.profile_id.clone(),
-                d.slug.clone(), d.deploy_mode.clone(),
-                d.cf_deployment_url.clone(), d.cf_worker_name.clone(), d.status.clone()
+                d.deployment_id.clone(), d.deploy_mode.clone(), d.custom_domain.clone(),
+                d.cf_deployment_url.clone(), d.cf_worker_name.clone(), d.encryption_secret.clone(), d.status.clone(),
+                d.current_version.clone(), d.latest_version.clone(), d.deployed_at.unwrap_or_else(|| chrono::Utc::now().timestamp())
             ],
         )
         .await?;
@@ -236,17 +237,46 @@ impl CentralDb {
         &self,
         deployment_id: &str,
         version: &str,
+        cf_deployment_url: &str,
         status: &str,
     ) -> Result<()> {
         let conn = self.conn()?;
         conn.execute(
             "UPDATE deployments
-             SET current_version = ?1, status = ?2,
+             SET current_version = ?1, status = ?2, cf_deployment_url = ?3,
                  deployed_at = unixepoch(), updated_at = unixepoch()
-             WHERE id = ?3",
-            libsql::params![version, status, deployment_id],
+             WHERE id = ?4",
+            libsql::params![version, status, cf_deployment_url, deployment_id],
         )
         .await?;
+        Ok(())
+    }
+
+    pub async fn register_custom_domain(
+        &self,
+        domain_id: &str,
+        profile_id: &str,
+        domain: &str,
+    ) -> Result<()> {
+        let conn = self.conn()?;
+        // Upsert custom domain for the profile
+        conn.execute(
+            "INSERT INTO custom_domains (id, profile_id, domain, is_verified, ssl_status)
+             VALUES (?1, ?2, ?3, 1, 'active')
+             ON CONFLICT(profile_id) DO UPDATE SET
+                domain = excluded.domain,
+                is_verified = 1,
+                ssl_status = 'active',
+                updated_at = strftime('%s','now')",
+            libsql::params![domain_id, profile_id, domain],
+        ).await?;
+
+        // Also update the deployments table
+        conn.execute(
+            "UPDATE deployments SET custom_domain = ?1, updated_at = strftime('%s','now') WHERE profile_id = ?2",
+            libsql::params![domain, profile_id],
+        ).await?;
+
         Ok(())
     }
 
@@ -548,16 +578,18 @@ fn row_to_deployment(row: &libsql::Row) -> Result<Deployment> {
         id: row.get(0)?,
         organization_id: row.get(1)?,
         profile_id: row.get(2)?,
-        slug: row.get(3)?,
+        deployment_id: row.get(3).ok().flatten(),
         deploy_mode: row.get(4)?,
         cf_deployment_url: row.get(5)?,
         cf_worker_name: row.get(6)?,
-        current_version: row.get(7)?,
-        latest_version: row.get(8)?,
-        status: row.get(9)?,
-        deployed_at: row.get(10)?,
-        created_at: row.get(11)?,
-        updated_at: row.get(12)?,
+        encryption_secret: row.get(7)?,
+        custom_domain: row.get(8)?,
+        current_version: row.get(9)?,
+        latest_version: row.get(10)?,
+        status: row.get(11)?,
+        deployed_at: row.get(12)?,
+        created_at: row.get(13)?,
+        updated_at: row.get(14)?,
     })
 }
 

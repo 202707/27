@@ -152,6 +152,19 @@ const SCHEMA_SQL: &[&str] = &[
     // Insert a row whenever provision succeeds — ON CONFLICT IGNORE means re-runs
     // don't duplicate entries. Use provision.ts's own migration key format:
     // 'provision_v{N}' where N increments per schema change batch.
+
+    // ── userauth ─────────────────────────────────────────────────────────────────
+    r#"CREATE TABLE IF NOT EXISTS userauth (
+    id TEXT PRIMARY KEY NOT NULL,
+    profile_id TEXT NOT NULL,
+    workos_client_id TEXT NOT NULL,
+    workos_api_key TEXT NOT NULL,
+    workos_redirect_uri TEXT NOT NULL,
+    created_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+    updated_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+  )"#,
+    r#"CREATE UNIQUE INDEX IF NOT EXISTS userauth_profile_id_unique ON userauth (profile_id)"#,
+
     // ── users ────────────────────────────────────────────────────────────────────
     r#"CREATE TABLE IF NOT EXISTS users (
     id TEXT PRIMARY KEY,

@@ -1,20 +1,659 @@
-import { component$ } from "@builder.io/qwik";
+import { component$, useStylesScoped$, useSignal, useVisibleTask$, $, useStore } from "@builder.io/qwik";
 import type { DocumentHead } from "@builder.io/qwik-city";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { useAppContext } from "../../../lib/app-context";
+import { LuCheckCircle2, LuLink, LuPencil, LuRocket, LuUser, LuActivity, LuGlobe } from "@qwikest/icons/lucide";
+import cfLogo from "~/assets/cloudflare.svg?url";
+import workersLogo from "~/assets/workers.svg?url";
 
-// Deploy route — stub placeholder (full UI in later phases)
-export default component$(() => (
-  <div>
-    <div class="page-header">
-      <div>
-        <h1 class="page-title">Deploy</h1>
-        <p class="page-subtitle">This section is being built phase by phase.</p>
+const iconStyle = "width:1rem;height:1rem;flex-shrink:0;color:var(--text-secondary);";
+const sectionIconStyle = "width:1.5rem;height:1.5rem;flex-shrink:0;color:var(--text-primary);";
+
+const STYLES = `
+  /* Grid Layout */
+  .deploy-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 1.25rem; align-items: stretch; margin-bottom: 1.25rem; }
+  @media(max-width:768px){ .deploy-grid { grid-template-columns: 1fr; } }
+  
+  /* Section card */
+  .deploy-section { background:var(--surface-2); border:1px solid var(--border); border-radius:0.875rem; padding:1.5rem; margin-bottom:1.25rem; display: flex; flex-direction: column; }
+  .section-header { display:flex; align-items:center; gap:0.75rem; margin-bottom:1rem; }
+  .section-title { font-size:1rem; font-weight:700; color:var(--text-primary); }
+  .section-badge { font-size:0.65rem; font-weight:700; text-transform:uppercase; letter-spacing:0.06em; padding:0.15rem 0.5rem; border-radius:0.35rem; background:color-mix(in srgb,#10b981 12%,var(--surface)); color:#059669; border:1px solid color-mix(in srgb,#10b981 25%,var(--border)); }
+  .section-badge.warn { background:color-mix(in srgb,#f59e0b 12%,var(--surface)); color:#b45309; border-color:color-mix(in srgb,#f59e0b 25%,var(--border)); }
+
+  /* Meta rows */
+  .meta-row { display:flex; align-items:center; gap:0.6rem; padding:0.4rem 0; width:100%; border-top:1px solid var(--border); }
+  .meta-row:first-of-type { border-top:none; }
+  .meta-label { color:var(--text-secondary); font-size:0.875rem; min-width:7rem; flex-shrink:0; font-weight:normal; text-transform:none; letter-spacing:normal; }
+  .meta-value { font-size:0.78rem; background:var(--surface-1); padding:0.15rem 0.4rem; border-radius:4px; word-break:break-all; font-family:monospace; color:var(--text-primary); flex:1; overflow:hidden; text-overflow:ellipsis; max-width:100%; white-space:nowrap; }
+
+  /* Collapsible update form */
+  .update-details { border:1px solid var(--border); border-radius:0.625rem; overflow:hidden; }
+  .update-details summary { padding:0.65rem 1rem; cursor:pointer; font-size:0.825rem; font-weight:600; color:var(--text-primary); background:var(--surface); user-select:none; list-style:none; display:flex; align-items:center; gap:0.4rem; }
+  .update-details summary::-webkit-details-marker { display:none; }
+  .update-details summary:hover { background:color-mix(in srgb,var(--accent) 5%,var(--surface)); }
+  .update-details[open] summary { border-bottom:1px solid var(--border); color:var(--accent); }
+  .update-form-body { padding:1rem; background:var(--surface-2); }
+
+  /* Fields */
+  .field { margin-bottom:0.875rem; }
+  .field label { display:block; font-size:0.72rem; font-weight:700; text-transform:uppercase; letter-spacing:0.04em; color:var(--text-secondary); margin-bottom:0.3rem; }
+  .field input { display:block; width:100%; box-sizing:border-box; padding:0.55rem 0.75rem; border:1px solid var(--border); border-radius:0.5rem; font-size:0.875rem; background:var(--surface); color:var(--text-primary); outline:none; transition:border-color 0.15s; }
+  .field input:focus { border-color:var(--accent); }
+
+  /* Messages */
+  .msg-error   { background:#fee2e2; color:#991b1b; border:1px solid #fecaca; padding:0.5rem 0.75rem; border-radius:0.5rem; font-size:0.8rem; margin-bottom:0.75rem; }
+  .msg-success { background:#dcfce7; color:#166534; border:1px solid #bbf7d0; padding:0.5rem 0.75rem; border-radius:0.5rem; font-size:0.8rem; margin-bottom:0.75rem; }
+
+  /* Save button */
+  .btn-save { padding:0.55rem 1.25rem; background:var(--accent); color:var(--button-primary-text); border:none; border-radius:0.5rem; font-size:0.825rem; font-weight:700; cursor:pointer; transition:opacity 0.15s; text-transform:capitalize; }
+  .btn-save:hover:not(:disabled) { opacity:0.88; }
+  .btn-save:disabled { opacity:0.4; cursor:not-allowed; }
+  
+  .btn-danger { background:var(--error); color:white; }
+
+  /* Modes grid */
+  .mode-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 1rem; margin-top: 1rem; }
+  .mode-card { border:1px solid var(--border); padding:1.25rem; border-radius:0.75rem; cursor:pointer; background:var(--surface); transition:all 0.2s; display:flex; flex-direction:column; gap:0.5rem; }
+  .mode-card:hover { border-color:var(--text-secondary); }
+  .mode-card.selected { border-color:var(--accent); background:color-mix(in srgb,var(--accent) 5%,var(--surface)); box-shadow: 0 0 0 1px var(--accent); }
+  .mode-card h3 { font-size:0.95rem; font-weight:700; margin:0; display:flex; align-items:center; gap:0.5rem; }
+  .mode-card .mode-meta { font-size:0.8rem; color:var(--text-secondary); margin:0; }
+  .mode-card .mode-desc { font-size:0.85rem; color:var(--text-primary); margin:0; flex-grow:1; }
+  
+  /* Progress Bar */
+  .progress-bg { width: 100%; height: 8px; background: var(--surface-1); border-radius: 4px; overflow: hidden; margin-top: 0.75rem; }
+  .progress-fill { height: 100%; background: var(--accent); transition: width 0.3s ease; }
+`;
+
+type CfZone = {
+  id: string;
+  name: string;
+};
+
+type CfAccountInfo = {
+  account_name: string;
+  zones: CfZone[];
+};
+
+type ConnectionRow = {
+  id: string;
+  provider: string;
+  access_token: string;
+  extra: string;
+};
+
+type DeploymentStatus = {
+  worker_name: string;
+  current_version: string | null;
+  latest_version: string | null;
+  status: string;
+  deploy_url: string | null;
+  deployed_at: number | null;
+  update_available: boolean;
+  deployment_id?: string;
+  custom_domain?: string | null;
+};
+
+export default component$(() => {
+  useStylesScoped$(STYLES);
+
+  const appState = useAppContext();
+
+  // Connection State
+  const cfAccountId = useSignal("");
+  const cfApiToken = useSignal("");
+  const connection = useSignal<ConnectionRow | null>(null);
+  const accountInfo = useSignal<CfAccountInfo | null>(null);
+  const connectLoading = useSignal(false);
+  const connectError = useSignal("");
+
+  // Deploy State
+  const orgDeployments = useSignal<any[]>([]);
+  const selectedDeploymentId = useSignal("new");
+  const deployment = useSignal<DeploymentStatus | null>(null);
+  const isDeploying = useSignal(false);
+  const deployProgress = useStore({ step: "", pct: 0, message: "" });
+  const deployError = useSignal("");
+  const isInitialLoad = useSignal(true);
+
+  // Custom Domain State
+  const customDomain = useSignal("");
+  const selectedZoneId = useSignal("");
+  const domainLoading = useSignal(false);
+  const customDomainStatus = useSignal("");
+  const isEditingDomain = useSignal(false);
+
+  useVisibleTask$(async () => {
+    if (!appState.activeProfileId) return;
+
+    try {
+      const status: DeploymentStatus = await invoke("get_deployment_status");
+      if (status.status !== "not_deployed") {
+        deployment.value = status;
+      }
+
+      // Load CF Credentials based on attachment status
+      if (status.deployment_id) {
+        try {
+          const parentCreds: any = await invoke("get_parent_cf_connection", { parentDeploymentId: status.deployment_id });
+          cfAccountId.value = parentCreds.account_id;
+          cfApiToken.value = parentCreds.api_token;
+
+          const info: CfAccountInfo = await invoke("validate_cloudflare_connection", {
+            cfAccountId: parentCreds.account_id,
+            cfApiToken: parentCreds.api_token
+          });
+          accountInfo.value = info;
+        } catch (e: any) {
+          console.warn("Could not fetch parent CF connection:", e);
+        }
+      } else {
+        const connections: ConnectionRow[] = await invoke("list_connections", {
+          service: "cloudflare"
+        });
+
+        if (connections.length > 0) {
+          connection.value = connections[0];
+          cfAccountId.value = connection.value.extra;
+          cfApiToken.value = connection.value.access_token;
+
+          try {
+            const info: CfAccountInfo = await invoke("validate_cloudflare_connection", {
+              cfAccountId: connection.value.extra,
+              cfApiToken: connection.value.access_token
+            });
+            accountInfo.value = info;
+          } catch (e: any) {
+            connectError.value = e.toString();
+          }
+        }
+      }
+
+      const orgDeps: any[] = await invoke("get_org_deployments");
+      orgDeployments.value = orgDeps.filter(d => !d.deployment_id && d.cf_worker_name);
+
+      await listen("deploy:progress", (event: any) => {
+        const { step, pct, message } = event.payload;
+        deployProgress.step = step;
+        deployProgress.pct = pct;
+        deployProgress.message = message;
+      });
+
+      await listen("deploy:done", (event: any) => {
+        isDeploying.value = false;
+        if (event.payload.url) {
+          deployment.value = {
+            worker_name: "",
+            current_version: event.payload.version,
+            latest_version: event.payload.version,
+            status: "active",
+            deploy_url: event.payload.url,
+            deployed_at: Date.now() / 1000,
+            update_available: false,
+          };
+        }
+      });
+
+    } catch (e) {
+      console.error(e);
+    } finally {
+      isInitialLoad.value = false;
+    }
+  });
+
+  const handleConnect = $(async () => {
+    connectError.value = "";
+    connectLoading.value = true;
+    try {
+      const info: CfAccountInfo = await invoke("validate_cloudflare_connection", {
+        cfAccountId: cfAccountId.value,
+        cfApiToken: cfApiToken.value
+      });
+
+      await invoke("create_connection", {
+        data: {
+          name: "Cloudflare",
+          service: "cloudflare",
+          access_token: cfApiToken.value,
+          extra: cfAccountId.value,
+          provider: "cloudflare"
+        }
+      });
+
+      accountInfo.value = info;
+
+      const connections: ConnectionRow[] = await invoke("list_connections", {
+        service: "cloudflare"
+      });
+      if (connections.length > 0) connection.value = connections[0];
+
+    } catch (e: any) {
+      connectError.value = e.toString();
+    } finally {
+      connectLoading.value = false;
+    }
+  });
+
+  const handleDisconnect = $(async () => {
+    if (!connection.value) return;
+    try {
+      await invoke("delete_connection", { id: connection.value.id });
+      connection.value = null;
+      accountInfo.value = null;
+      cfAccountId.value = "";
+      cfApiToken.value = "";
+    } catch (e: any) {
+      console.error(e);
+    }
+  });
+
+  const handleDeploy = $(async () => {
+    const isAttaching = selectedDeploymentId.value !== "new";
+
+    if (!isAttaching && !connection.value) {
+      deployError.value = "Please connect your Cloudflare account first.";
+      return;
+    }
+
+    isDeploying.value = true;
+    deployError.value = "";
+    deployProgress.pct = 0;
+    deployProgress.message = isAttaching ? "Attaching to deployment..." : "Starting deployment...";
+
+    try {
+      const result: DeploymentStatus = await invoke("deploy_frontend", {
+        cfAccountId: isAttaching ? "" : connection.value!.extra,
+        cfApiToken: isAttaching ? "" : connection.value!.access_token,
+        deployMode: isAttaching ? "shared_worker" : "isolated",
+        deploymentId: isAttaching ? selectedDeploymentId.value : null
+      });
+
+      deployment.value = result;
+    } catch (e: any) {
+      deployError.value = e.toString();
+      isDeploying.value = false;
+    }
+  });
+
+  const handleAddDomain = $(async () => {
+    if (!selectedZoneId.value) {
+      customDomainStatus.value = "Please select a zone first";
+      return;
+    }
+    const zone = accountInfo.value?.zones.find(z => z.id === selectedZoneId.value);
+    if (!zone) return;
+
+    const cleanDomain = customDomain.value
+      .toLowerCase()
+      .trim()
+      .replace(/^https?:\/\//, "")
+      .replace(/^www\./, "")
+      .replace(/\/.*$/, "");
+
+    if (!cleanDomain) {
+      customDomainStatus.value = "Please enter a valid domain";
+      return;
+    }
+
+    // Update the input field with the cleaned domain
+    customDomain.value = cleanDomain;
+
+    domainLoading.value = true;
+    customDomainStatus.value = "";
+    try {
+      await invoke("add_custom_domain", {
+        zoneId: zone.id,
+        domain: cleanDomain,
+        cfAccountId: cfAccountId.value,
+        cfApiToken: cfApiToken.value
+      });
+      customDomainStatus.value = "✓ Domain added. Verify DNS.";
+      isEditingDomain.value = false;
+      if (deployment.value) deployment.value.custom_domain = cleanDomain;
+    } catch (e: any) {
+      console.error(e);
+      customDomainStatus.value = `Error adding domain: ${e}`;
+    } finally {
+      domainLoading.value = false;
+    }
+  });
+
+  if (isInitialLoad.value) {
+    return (
+      <div style="max-width: 900px;">
+        <div class="deploy-grid">
+          {[1, 2].map((i) => (
+            <div key={i} class="deploy-section" style="margin-bottom: 0;">
+              <div class="section-header" style="margin-bottom: 1.5rem;">
+                <div class="skeleton" style="height:24px;width:24px;border-radius:4px" />
+                <div class="skeleton" style="height:18px;width:140px;border-radius:4px" />
+              </div>
+              <div class="skeleton" style="height:32px;width:100%;border-radius:4px;margin-bottom:1rem" />
+              <div class="skeleton" style="height:32px;width:100%;border-radius:4px;margin-bottom:1rem" />
+              <div class="skeleton" style="height:32px;width:100%;border-radius:4px;margin-bottom:1rem" />
+            </div>
+          ))}
+        </div>
       </div>
-    </div>
-    <div class="empty-state">
-      <div class="empty-state-title">Coming soon</div>
-      <p class="empty-state-desc">Full Deploy UI will be available in an upcoming phase.</p>
-    </div>
-  </div>
-));
+    );
+  }
 
-export const head: DocumentHead = { title: "Deploy — BusinessKit" };
+  const showCfConfig = (!deployment.value && selectedDeploymentId.value === "new") || (deployment.value && !deployment.value.deployment_id);
+
+  return (
+    <div style="max-width: 900px;">
+      <div class="deploy-grid">
+        {showCfConfig && (
+          <div class="deploy-section" style="margin-bottom: 0;">
+            <div class="section-header">
+              <span class="section-icon">
+                <img src={cfLogo} alt="Cloudflare" width={24} height={24} />
+              </span>
+              <span class="section-title">Cloudflare Account</span>
+              {accountInfo.value
+                ? <span class="section-badge">Connected</span>
+                : <span class="section-badge warn">Not configured</span>
+              }
+            </div>
+
+            {accountInfo.value ? (
+              <>
+                <div class="meta-row">
+                  <LuUser style={iconStyle} />
+                  <span class="meta-label">Account</span>
+                  <span class="meta-value">{accountInfo.value.account_name}</span>
+                </div>
+                <div class="meta-row">
+                  <LuActivity style={iconStyle} />
+                  <span class="meta-label">Zones Access</span>
+                  <span class="meta-value">{accountInfo.value.zones.length} zones</span>
+                </div>
+              </>
+            ) : (
+              <p style="font-size:0.85rem;color:var(--text-secondary);margin:0 0 1rem;">
+                Required for hosting your frontend on Cloudflare Pages or Workers.{" "}
+                <a href="https://dash.cloudflare.com" target="_blank" rel="noopener noreferrer"
+                  style="color:var(--accent);text-decoration:none;font-weight:600;">
+                  Get API Token ↗
+                </a>
+              </p>
+            )}
+
+            <div style="flex: 1; min-height: 1rem;" />
+
+            <details class="update-details" open={!accountInfo.value}>
+              <summary><LuPencil style={iconStyle} /> {accountInfo.value ? "Update Connection" : "Add Credentials"}</summary>
+              <div class="update-form-body">
+                <div class="field">
+                  <label>Account ID</label>
+                  <input type="text" value={cfAccountId.value} onInput$={(e: any) => cfAccountId.value = e.target.value} placeholder="023e105f4ecef8ad9ca31a8372d0c353" required />
+                </div>
+                <div class="field">
+                  <label>API Token</label>
+                  <input type="password" value={cfApiToken.value} onInput$={(e: any) => cfApiToken.value = e.target.value} placeholder="••••••••••••••••••••••••" required />
+                </div>
+                {connectError.value && <div class="msg-error">{connectError.value}</div>}
+
+                <div style="display:flex; gap:0.5rem; margin-top:1rem;">
+                  <button onClick$={handleConnect} class="btn-save" disabled={connectLoading.value}>
+                    {connectLoading.value ? "Connecting…" : "Connect"}
+                  </button>
+                  {accountInfo.value && (
+                    <button onClick$={handleDisconnect} class="btn-save btn-danger" style="background:transparent; color:var(--error); border:1px solid var(--error);">
+                      Disconnect
+                    </button>
+                  )}
+                </div>
+              </div>
+            </details>
+          </div>
+        )}
+
+        {(accountInfo.value || deployment.value) && (
+          <div class="deploy-section" style="margin-bottom: 0;">
+            <div class="section-header">
+              <span class="section-icon">
+                <img src={workersLogo} alt="Workers" width={24} height={24} />
+              </span>
+              <span class="section-title">Deployment Status</span>
+              {deployment.value
+                ? <span class="section-badge" style="background:var(--success); color:white; display:inline-flex; align-items:center; gap:0.25rem;">
+                  <LuCheckCircle2 style="width:0.9rem;height:0.9rem;" />
+                  {deployment.value.deployment_id ? `Attached to [${orgDeployments.value.find((d: any) => d.id === deployment.value!.deployment_id)?.cf_worker_name || 'Shared Worker'}]` : "Deployed"}
+                </span>
+                : <span class="section-badge warn">Not Deployed</span>
+              }
+            </div>
+
+            {deployment.value ? (
+              <>
+                <div class="meta-row">
+                  <LuLink style={iconStyle} />
+                  <span class="meta-label">URL</span>
+                  <span class="meta-value">
+                    <a href={deployment.value.deploy_url || "#"} target="_blank" style="color:inherit;text-decoration:none;">
+                      {deployment.value.deploy_url}
+                    </a>
+                  </span>
+                </div>
+                <div class="meta-row">
+                  <LuRocket style={iconStyle} />
+                  <span class="meta-label">Version</span>
+                  <span class="meta-value">{deployment.value.current_version}</span>
+                </div>
+
+                <div style="flex: 1; min-height: 1rem;" />
+
+                <div style="display:flex; gap:0.5rem; margin-top:1rem;">
+                  <button onClick$={handleDeploy} class="btn-save" disabled={isDeploying.value}>
+                    {isDeploying.value ? "Working..." : (deployment.value.deployment_id ? "Sync Deployment" : "Redeploy")}
+                  </button>
+                  {deployment.value.deployment_id && (
+                    <span style="font-size:0.75rem; color:var(--text-secondary); margin-left:0.5rem; display:flex; align-items:center;">
+                      (Worker is managed by the parent profile)
+                    </span>
+                  )}
+                  {isDeploying.value && (
+                    <div style="flex:1; display:flex; flex-direction:column; justify-content:center; margin-left:1rem;">
+                      <div class="progress-bg" style="margin-top:0;">
+                        <div class="progress-fill" style={{ width: `${deployProgress.pct}%` }}></div>
+                      </div>
+                      <span style="font-size:0.75rem; color:var(--text-secondary); margin-top:0.25rem;">{deployProgress.message}</span>
+                    </div>
+                  )}
+                </div>
+              </>
+            ) : (
+              <>
+                <p style="font-size:0.85rem;color:var(--text-secondary);margin:0 0 1rem;">
+                  Your project is ready to be deployed to Cloudflare. Select a mode below to begin.
+                </p>
+                <div style="flex: 1; min-height: 1rem;" />
+              </>
+            )}
+          </div>
+        )}
+      </div>
+
+      {!deployment.value && (
+        <div class="deploy-section">
+          <div class="section-header">
+            <span class="section-icon"><LuCheckCircle2 style={sectionIconStyle} /></span>
+            <span class="section-title">Deploy Configuration</span>
+          </div>
+
+          <div style="margin-bottom: 1.5rem;">
+            <label style="font-size:0.875rem; font-weight:600; color:var(--text-primary);">Deploy To</label>
+            <p style="font-size:0.8rem; color:var(--text-secondary); margin:0.25rem 0 0.75rem;">
+              Choose whether to deploy this profile as a standalone new project, or attach it to an existing deployment to share resources.
+            </p>
+
+            <select
+              value={selectedDeploymentId.value}
+              onChange$={(e: any) => selectedDeploymentId.value = e.target.value}
+              style="width:100%; padding:0.6rem; border-radius:0.5rem; border:1px solid var(--border); background:var(--surface); color:var(--text-primary); font-size:0.875rem;"
+            >
+              <option value="new">Deploy as New Project</option>
+              {orgDeployments.value.map((d: any) => (
+                <option key={d.id} value={d.id}>
+                  {`Attach to: ${d.cf_worker_name || "Existing Deployment"} (${d.cf_deployment_url})`}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {deployError.value && <div class="msg-error">{deployError.value}</div>}
+
+          {isDeploying.value ? (
+            <div style="background:var(--surface-1); padding:1rem; border-radius:0.5rem; border:1px solid var(--border);">
+              <p style="font-size:0.875rem; font-weight:600; margin:0 0 0.25rem 0;">Deploying to Cloudflare...</p>
+              <p style="font-size:0.8rem; color:var(--text-secondary); margin:0;">{deployProgress.message}</p>
+              <div class="progress-bg">
+                <div class="progress-fill" style={{ width: `${deployProgress.pct}%` }}></div>
+              </div>
+            </div>
+          ) : (
+            <button onClick$={handleDeploy} class="btn-save" style="align-self:flex-start;">
+              Deploy Now
+            </button>
+          )}
+        </div>
+      )}
+
+      {deployment.value && (
+        <div class="deploy-section">
+          <div class="section-header">
+            <span class="section-icon"><LuGlobe style={sectionIconStyle} /></span>
+            <span class="section-title">Custom Domain</span>
+          </div>
+
+          {deployment.value.deployment_id && (
+            <div style="background:var(--surface-3); padding:0.75rem; border-radius:0.5rem; margin-bottom:1rem; font-size:0.85rem; color:var(--text-secondary); display:flex; align-items:center; gap:0.5rem; border:1px solid var(--border);">
+              <LuGlobe style="width:1rem;height:1rem;color:var(--accent);" />
+              Inheriting Cloudflare configuration from parent deployment. Domains will be managed in the shared Cloudflare account.
+            </div>
+          )}
+
+          {deployment.value.custom_domain && !isEditingDomain.value ? (
+            <div style="background:var(--surface-1); padding:1rem; border-radius:0.5rem; border:1px solid var(--border); margin-bottom: 1rem;">
+              <p style="font-size:0.875rem; font-weight:600; margin:0 0 0.5rem 0;">Connected Domain</p>
+              <div style="display:flex; justify-content:space-between; align-items:center;">
+                <a href={`https://${deployment.value.custom_domain}`} target="_blank" style="color:var(--accent); font-weight:500; text-decoration: none;">
+                  {deployment.value.custom_domain}
+                </a>
+                <button onClick$={() => isEditingDomain.value = true} class="btn-ghost" style="padding:0.4rem 0.8rem; font-size:0.8rem;">
+                  Edit
+                </button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <div class="field" style="margin-bottom: 1rem;">
+                <label>1. Choose your domain/zone</label>
+                <select
+                  value={selectedZoneId.value}
+                  onChange$={(e: any) => selectedZoneId.value = e.target.value}
+                  style="width:100%; max-width: 400px; padding:0.6rem; border-radius:0.5rem; border:1px solid var(--border); background:var(--surface); color:var(--text-primary); font-size:0.875rem;"
+                >
+                  <option value="" disabled selected>-- Select a Zone --</option>
+                  {accountInfo.value?.zones.map((z) => (
+                    <option key={z.id} value={z.id}>{z.name}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div class="field" style="max-width: 400px; margin-bottom: 0;">
+                <label>2. Set Custom Domain</label>
+                <div style="display:flex; gap:0.5rem; align-items:center;">
+                  <input
+                    type="text"
+                    placeholder="shop.yourdomain.com"
+                    value={customDomain.value}
+                    onInput$={(e: any) => customDomain.value = e.target.value}
+                    style="flex: 1;"
+                  />
+                </div>
+
+                {selectedZoneId.value && (
+                  <p style="font-size:0.8rem; color:var(--text-secondary); margin-top:0.75rem;">
+                    Make sure to enable <strong>Cloudflare for SaaS</strong> (it's free up to 100 domains).{" "}
+                    <a
+                      href={`https://dash.cloudflare.com/${cfAccountId.value}/${accountInfo.value?.zones.find(z => z.id === selectedZoneId.value)?.name}/ssl-tls/custom-hostnames`}
+                      target="_blank"
+                      style="color:var(--accent);font-weight:500;text-decoration:none;"
+                    >
+                      Enable here ↗
+                    </a>
+                  </p>
+                )}
+
+                <div style="display:flex; gap: 0.5rem; align-items:center; margin-top: 1rem;">
+                  <button
+                    onClick$={handleAddDomain}
+                    class="btn-save"
+                    disabled={domainLoading.value}
+                  >
+                    {domainLoading.value ? "Adding..." : (deployment.value?.custom_domain ? "Update Custom Domain" : "Add Custom Domain")}
+                  </button>
+                  {deployment.value?.custom_domain && (
+                    <button
+                      onClick$={() => isEditingDomain.value = false}
+                      class="btn-ghost"
+                    >
+                      Cancel
+                    </button>
+                  )}
+                </div>
+                {customDomainStatus.value && (
+                  <p style={`font-size:0.875rem; margin-top:0.75rem; ${customDomainStatus.value.includes('Error') || customDomainStatus.value.includes('Please') ? 'color:var(--error);' : 'color:var(--success);'}`}>
+                    {customDomainStatus.value}
+                  </p>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {/* ── Mode Legend ── */}
+      <div class="deploy-section" style="margin-top: 2rem;">
+        <div class="section-header">
+          <span class="section-icon"><LuGlobe style={sectionIconStyle} /></span>
+          <span class="section-title">Deployment Architecture Reference</span>
+        </div>
+        <p style="font-size:0.85rem; color:var(--text-secondary); margin-bottom:1rem;">
+          BusinessKit supports four conceptual deployment architectures. By attaching multiple profiles to a single deployment above, you utilize <strong>Shared Worker / Shared DB</strong> modes.
+        </p>
+        <div class="mode-grid" style="pointer-events: none; opacity: 0.8;">
+          <div class="mode-card">
+            <h3>🔒 Isolated</h3>
+            <p class="mode-meta">Dedicated Worker · Dedicated DB</p>
+            <p class="mode-desc">Max isolation, but uses up CF Worker limits fast.</p>
+          </div>
+          <div class="mode-card">
+            <h3>📦 Shared DB</h3>
+            <p class="mode-meta">Dedicated Worker · Shared DB</p>
+            <p class="mode-desc">Isolated compute, but shared data storage.</p>
+          </div>
+          <div class="mode-card">
+            <h3>🌐 Shared Worker</h3>
+            <p class="mode-meta">Shared Worker · Dedicated DB</p>
+            <p class="mode-desc">Shared compute router, but isolated data storage.</p>
+          </div>
+          <div class="mode-card">
+            <h3>⚡ Shared All</h3>
+            <p class="mode-meta">Shared Worker · Shared DB</p>
+            <p class="mode-desc">Max consolidation, lowest CF cost.</p>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  );
+});
+
+export const head: DocumentHead = {
+  title: "Deploy | Dashboard",
+};

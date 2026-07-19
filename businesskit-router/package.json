@@ -1,0 +1,18 @@
+{
+  "name": "businesskit-router",
+  "version": "1.0.0",
+  "description": "Wildcard subdomain router for BusinessKit",
+  "main": "src/index.ts",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "dependencies": {
+    "@libsql/client": "^0.6.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20240512.0",
+    "typescript": "^5.0.0",
+    "wrangler": "^3.0.0"
+  }
+}
