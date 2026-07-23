@@ -50,8 +50,8 @@ pub async fn toggle_fullscreen(window: WebviewWindow) -> Result<(), String> {
 /// simple fullscreen so traffic lights stay visible. Call once in setup.
 #[cfg(target_os = "macos")]
 pub fn intercept_native_fullscreen(window: &WebviewWindow) {
-    use std::sync::Arc;
     use std::sync::atomic::Ordering;
+    use std::sync::Arc;
 
     // Track "were we in native fullscreen on the last Resized event"
     let was_native_fs = Arc::new(AtomicBool::new(false));

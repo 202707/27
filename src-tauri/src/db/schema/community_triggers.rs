@@ -402,9 +402,7 @@ pub const SCHEMA_SQL: &[&str] = &[
      UPDATE community_badges SET
        award_count = award_count + 1
      WHERE id = NEW.badge_id;
-   END"#
+   END"#,
 ];
 
-pub const MIGRATIONS_SQL: &[Migration] = &[
-
-];
+pub const MIGRATIONS_SQL: &[Migration] = &[];

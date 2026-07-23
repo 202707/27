@@ -27,10 +27,10 @@
 //
 // REFERENCE: src/lib/settings-service.ts
 
-use tauri::State;
-use std::sync::Arc;
-use serde::{Deserialize, Serialize};
 use crate::AppState;
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+use tauri::State;
 
 // ── Data types ────────────────────────────────────────────────────────────────
 
@@ -39,7 +39,7 @@ pub struct ProfileSettings {
     pub profile_id: String,
     pub timezone: String,
     pub locale: String,
-    pub theme: String,              // light | dark | system
+    pub theme: String, // light | dark | system
     pub seo_title_suffix: Option<String>,
     pub seo_default_image: Option<String>,
     pub email_from_name: Option<String>,
@@ -81,9 +81,7 @@ pub struct CentralCredentialsResponse {
 
 /// Get profile settings (auto-creates defaults if missing).
 #[tauri::command]
-pub async fn get_settings(
-    state: State<'_, Arc<AppState>>,
-) -> Result<ProfileSettings, String> {
+pub async fn get_settings(state: State<'_, Arc<AppState>>) -> Result<ProfileSettings, String> {
     state.require_license().await?;
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
@@ -96,32 +94,37 @@ pub async fn get_settings(
             social_icons_enabled, analytics_enabled, updated_at)
          VALUES (?1,'UTC','en','system',1,1, unixepoch())",
         libsql::params![profile_id.clone()],
-    ).await.map_err(|e| e.to_string())?;
+    )
+    .await
+    .map_err(|e| e.to_string())?;
 
-    let mut rows = conn.query(
-        "SELECT profile_id, timezone, locale, theme,
+    let mut rows = conn
+        .query(
+            "SELECT profile_id, timezone, locale, theme,
                 seo_title_suffix, seo_default_image,
                 email_from_name, email_from_address, reply_to_address,
                 notification_email, social_icons_enabled, analytics_enabled, updated_at
          FROM profile_settings WHERE profile_id=?1 LIMIT 1",
-        libsql::params![profile_id],
-    ).await.map_err(|e| e.to_string())?;
+            libsql::params![profile_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
     if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
         Ok(ProfileSettings {
-            profile_id:            row.get(0).map_err(|e| e.to_string())?,
-            timezone:              row.get::<String>(1).unwrap_or_else(|_| "UTC".into()),
-            locale:                row.get::<String>(2).unwrap_or_else(|_| "en".into()),
-            theme:                 row.get::<String>(3).unwrap_or_else(|_| "system".into()),
-            seo_title_suffix:      row.get(4).map_err(|e| e.to_string())?,
-            seo_default_image:     row.get(5).map_err(|e| e.to_string())?,
-            email_from_name:       row.get(6).map_err(|e| e.to_string())?,
-            email_from_address:    row.get(7).map_err(|e| e.to_string())?,
-            reply_to_address:      row.get(8).map_err(|e| e.to_string())?,
-            notification_email:    row.get(9).map_err(|e| e.to_string())?,
-            social_icons_enabled:  row.get::<i64>(10).unwrap_or(1) != 0,
-            analytics_enabled:     row.get::<i64>(11).unwrap_or(1) != 0,
-            updated_at:            row.get::<i64>(12).unwrap_or(0),
+            profile_id: row.get(0).map_err(|e| e.to_string())?,
+            timezone: row.get::<String>(1).unwrap_or_else(|_| "UTC".into()),
+            locale: row.get::<String>(2).unwrap_or_else(|_| "en".into()),
+            theme: row.get::<String>(3).unwrap_or_else(|_| "system".into()),
+            seo_title_suffix: row.get(4).map_err(|e| e.to_string())?,
+            seo_default_image: row.get(5).map_err(|e| e.to_string())?,
+            email_from_name: row.get(6).map_err(|e| e.to_string())?,
+            email_from_address: row.get(7).map_err(|e| e.to_string())?,
+            reply_to_address: row.get(8).map_err(|e| e.to_string())?,
+            notification_email: row.get(9).map_err(|e| e.to_string())?,
+            social_icons_enabled: row.get::<i64>(10).unwrap_or(1) != 0,
+            analytics_enabled: row.get::<i64>(11).unwrap_or(1) != 0,
+            updated_at: row.get::<i64>(12).unwrap_or(0),
         })
     } else {
         Err("Settings not found after insert".to_string())
@@ -155,15 +158,22 @@ pub async fn update_settings(
            updated_at           = unixepoch()
          WHERE profile_id=?12",
         libsql::params![
-            data.timezone, data.locale, data.theme,
-            data.seo_title_suffix, data.seo_default_image,
-            data.email_from_name, data.email_from_address,
-            data.reply_to_address, data.notification_email,
+            data.timezone,
+            data.locale,
+            data.theme,
+            data.seo_title_suffix,
+            data.seo_default_image,
+            data.email_from_name,
+            data.email_from_address,
+            data.reply_to_address,
+            data.notification_email,
             data.social_icons_enabled.map(|v| v as i64),
             data.analytics_enabled.map(|v| v as i64),
             profile_id.clone()
         ],
-    ).await.map_err(|e| e.to_string())?;
+    )
+    .await
+    .map_err(|e| e.to_string())?;
 
     get_settings(state).await
 }
@@ -231,9 +241,7 @@ pub async fn delete_api_key(
 /// Returns a short-lived URL — frontend opens it in the system browser.
 /// Actual portal is hosted on businesskit.io / Paddle — we just retrieve the URL.
 #[tauri::command]
-pub async fn get_billing_portal_url(
-    state: State<'_, Arc<AppState>>,
-) -> Result<String, String> {
+pub async fn get_billing_portal_url(state: State<'_, Arc<AppState>>) -> Result<String, String> {
     state.require_license().await?;
     let org_id = {
         let org = state.organization.read().await;
@@ -269,36 +277,38 @@ pub async fn get_central_credentials(
     let secret = option_env!("ENCRYPTION_SECRET");
 
     // Fetch userdb
-    let (turso_url, turso_token_masked, has_user_db) = match cdb_ref.get_userdb_creds_full(&profile_id).await {
-        Ok((url, enc_token, _)) => {
-            let masked = if let Some(sec) = secret {
-                match crate::vault::decrypt(&enc_token, sec, &profile_id) {
-                    Ok(raw) => mask(&raw),
-                    Err(_) => "••••(decrypt error)".into(),
-                }
-            } else {
-                "••••••••".into()
-            };
-            (url, masked, true)
-        },
-        Err(_) => ("".into(), "".into(), false),
-    };
+    let (turso_url, turso_token_masked, has_user_db) =
+        match cdb_ref.get_userdb_creds_full(&profile_id).await {
+            Ok((url, enc_token, _, _)) => {
+                let masked = if let Some(sec) = secret {
+                    match crate::vault::decrypt(&enc_token, sec, &profile_id) {
+                        Ok(raw) => mask(&raw),
+                        Err(_) => "••••(decrypt error)".into(),
+                    }
+                } else {
+                    "••••••••".into()
+                };
+                (url, masked, true)
+            }
+            Err(_) => ("".into(), "".into(), false),
+        };
 
     // Fetch userauth
-    let (workos_client_id, workos_api_key_masked, workos_redirect_uri, has_workos) = match cdb_ref.get_userauth_creds(&profile_id).await {
-        Ok((client_id, enc_key, redirect_uri)) => {
-            let masked = if let Some(sec) = secret {
-                match crate::vault::decrypt(&enc_key, sec, &profile_id) {
-                    Ok(raw) => mask(&raw),
-                    Err(_) => "••••(decrypt error)".into(),
-                }
-            } else {
-                "••••••••".into()
-            };
-            (client_id, masked, redirect_uri, true)
-        },
-        Err(_) => ("".into(), "".into(), "".into(), false),
-    };
+    let (workos_client_id, workos_api_key_masked, workos_redirect_uri, has_workos) =
+        match cdb_ref.get_userauth_creds(&profile_id).await {
+            Ok((client_id, enc_key, redirect_uri)) => {
+                let masked = if let Some(sec) = secret {
+                    match crate::vault::decrypt(&enc_key, sec, &profile_id) {
+                        Ok(raw) => mask(&raw),
+                        Err(_) => "••••(decrypt error)".into(),
+                    }
+                } else {
+                    "••••••••".into()
+                };
+                (client_id, masked, redirect_uri, true)
+            }
+            Err(_) => ("".into(), "".into(), "".into(), false),
+        };
 
     Ok(CentralCredentialsResponse {
         has_user_db,
@@ -322,19 +332,26 @@ pub async fn update_turso_creds(
     let cdb_ref = state.cdb().await.map_err(|e| e.to_string())?;
 
     let secret = option_env!("ENCRYPTION_SECRET").ok_or("ENCRYPTION_SECRET not set")?;
-    
+
     // Test the connection
     let db = libsql::Builder::new_remote(turso_url.clone(), turso_token.clone())
         .build()
         .await
         .map_err(|e| format!("Failed to build connection: {}", e))?;
-    let conn = db.connect().map_err(|e| format!("Connection error: {}", e))?;
-    
+    let conn = db
+        .connect()
+        .map_err(|e| format!("Connection error: {}", e))?;
+
     // Verify write permissions explicitly since read-only tokens cause errors later
     conn.execute("CREATE TABLE IF NOT EXISTS _bk_write_test (id INTEGER)", ())
         .await
-        .map_err(|e| format!("Database connection test failed (write permission required): {}", e))?;
-    
+        .map_err(|e| {
+            format!(
+                "Database connection test failed (write permission required): {}",
+                e
+            )
+        })?;
+
     conn.execute("DROP TABLE IF EXISTS _bk_write_test", ())
         .await
         .ok(); // Ignore drop errors
@@ -342,7 +359,10 @@ pub async fn update_turso_creds(
     let encrypted = crate::vault::encrypt(&turso_token, secret, &profile_id)
         .map_err(|e| format!("Encryption error: {}", e))?;
 
-    cdb_ref.update_userdb_creds(&profile_id, &turso_url, &encrypted).await.map_err(|e| e.to_string())?;
+    cdb_ref
+        .update_userdb_creds(&profile_id, &turso_url, &encrypted)
+        .await
+        .map_err(|e| e.to_string())?;
 
     Ok(())
 }
@@ -363,7 +383,10 @@ pub async fn update_workos_creds(
         .map_err(|e| format!("Encryption error: {}", e))?;
 
     let id = uuid::Uuid::new_v4().to_string();
-    cdb_ref.upsert_userauth_creds(&id, &profile_id, &client_id, &encrypted, &redirect_uri).await.map_err(|e| e.to_string())?;
+    cdb_ref
+        .upsert_userauth_creds(&id, &profile_id, &client_id, &encrypted, &redirect_uri)
+        .await
+        .map_err(|e| e.to_string())?;
 
     Ok(())
 }

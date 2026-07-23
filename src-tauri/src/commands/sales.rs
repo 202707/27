@@ -1,7 +1,7 @@
+use crate::AppState;
+use serde::Serialize;
 use std::sync::Arc;
 use tauri::State;
-use serde::Serialize;
-use crate::AppState;
 
 #[derive(Serialize)]
 pub struct PurchaseRow {
@@ -71,11 +71,15 @@ pub async fn get_product_purchases(
     };
 
     let mut stmt = conn.prepare(sql).await.map_err(|e| e.to_string())?;
-    
+
     let mut rows = if let Some(ref pt) = product_type {
-        stmt.query(libsql::params![profile_id, pt.clone()]).await.map_err(|e| e.to_string())?
+        stmt.query(libsql::params![profile_id, pt.clone()])
+            .await
+            .map_err(|e| e.to_string())?
     } else {
-        stmt.query(libsql::params![profile_id]).await.map_err(|e| e.to_string())?
+        stmt.query(libsql::params![profile_id])
+            .await
+            .map_err(|e| e.to_string())?
     };
 
     let mut purchases = Vec::new();

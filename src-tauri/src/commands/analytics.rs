@@ -21,11 +21,11 @@
 //   product_analytics  — per-product views, sales, revenue, email stats
 //   page_analytics     — per-page views, unique views, bot views
 
-use tauri::State;
-use std::sync::Arc;
-use serde::Serialize;
-use crate::AppState;
 use crate::commands::content::ContentAnalyticsRow;
+use crate::AppState;
+use serde::Serialize;
+use std::sync::Arc;
+use tauri::State;
 
 // ── Data types ────────────────────────────────────────────────────────────────
 
@@ -36,12 +36,12 @@ pub struct ProfileAnalyticsRow {
     pub unique_visits: i64,
     pub total_link_clicks: i64,
     pub total_product_views: i64,
-    pub total_revenue: i64,         // cents
-    pub top_countries: String,      // JSON {}
-    pub top_referrers: String,      // JSON {}
-    pub device_breakdown: String,   // JSON {}
-    pub visits_7d: String,          // JSON []
-    pub visits_30d: String,         // JSON []
+    pub total_revenue: i64,       // cents
+    pub top_countries: String,    // JSON {}
+    pub top_referrers: String,    // JSON {}
+    pub device_breakdown: String, // JSON {}
+    pub visits_7d: String,        // JSON []
+    pub visits_30d: String,       // JSON []
     pub visits_12m: Option<String>,
     pub views_7d: Option<String>,
     pub views_30d: Option<String>,
@@ -227,7 +227,9 @@ pub async fn get_profile_analytics(
     conn.execute(
         "INSERT OR IGNORE INTO profile_analytics (id, profile_id) VALUES (hex(randomblob(16)), ?1)",
         libsql::params![profile_id.clone()],
-    ).await.map_err(|e| e.to_string())?;
+    )
+    .await
+    .map_err(|e| e.to_string())?;
 
     let mut rows = conn.query(
         "SELECT profile_id, total_visits, 0 as unique_visits, total_clicks as total_link_clicks,
@@ -245,32 +247,32 @@ pub async fn get_profile_analytics(
 
     if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
         Ok(Some(ProfileAnalyticsRow {
-            profile_id:          row.get(0).map_err(|e| e.to_string())?,
-            total_visits:        row.get::<i64>(1).unwrap_or(0),
-            unique_visits:       row.get::<i64>(2).unwrap_or(0),
-            total_link_clicks:   row.get::<i64>(3).unwrap_or(0),
+            profile_id: row.get(0).map_err(|e| e.to_string())?,
+            total_visits: row.get::<i64>(1).unwrap_or(0),
+            unique_visits: row.get::<i64>(2).unwrap_or(0),
+            total_link_clicks: row.get::<i64>(3).unwrap_or(0),
             total_product_views: row.get::<i64>(4).unwrap_or(0),
-            total_revenue:       row.get::<i64>(5).unwrap_or(0),
-            top_countries:       row.get::<String>(6).unwrap_or_else(|_| "{}".into()),
-            top_referrers:       row.get::<String>(7).unwrap_or_else(|_| "{}".into()),
-            device_breakdown:    row.get::<String>(8).unwrap_or_else(|_| "{}".into()),
-            visits_7d:           row.get::<String>(9).unwrap_or_else(|_| "[]".into()),
-            visits_30d:          row.get::<String>(10).unwrap_or_else(|_| "[]".into()),
-            visits_12m:          row.get(11).unwrap_or(None),
-            views_7d:            row.get(12).unwrap_or(None),
-            views_30d:           row.get(13).unwrap_or(None),
-            views_12m:           row.get(14).unwrap_or(None),
-            clicks_7d:           row.get(15).unwrap_or(None),
-            clicks_30d:          row.get(16).unwrap_or(None),
-            clicks_12m:          row.get(17).unwrap_or(None),
-            device_clicks:       row.get(18).unwrap_or(None),
-            os_clicks:           row.get(19).unwrap_or(None),
-            browser_clicks:      row.get(20).unwrap_or(None),
-            country_clicks:      row.get(21).unwrap_or(None),
-            city_clicks:         row.get(22).unwrap_or(None),
-            referrer_clicks:     row.get(23).unwrap_or(None),
-            updated_at:          row.get::<i64>(24).unwrap_or(0),
-            last_aggregated_at:  row.get::<i64>(25).unwrap_or(0),
+            total_revenue: row.get::<i64>(5).unwrap_or(0),
+            top_countries: row.get::<String>(6).unwrap_or_else(|_| "{}".into()),
+            top_referrers: row.get::<String>(7).unwrap_or_else(|_| "{}".into()),
+            device_breakdown: row.get::<String>(8).unwrap_or_else(|_| "{}".into()),
+            visits_7d: row.get::<String>(9).unwrap_or_else(|_| "[]".into()),
+            visits_30d: row.get::<String>(10).unwrap_or_else(|_| "[]".into()),
+            visits_12m: row.get(11).unwrap_or(None),
+            views_7d: row.get(12).unwrap_or(None),
+            views_30d: row.get(13).unwrap_or(None),
+            views_12m: row.get(14).unwrap_or(None),
+            clicks_7d: row.get(15).unwrap_or(None),
+            clicks_30d: row.get(16).unwrap_or(None),
+            clicks_12m: row.get(17).unwrap_or(None),
+            device_clicks: row.get(18).unwrap_or(None),
+            os_clicks: row.get(19).unwrap_or(None),
+            browser_clicks: row.get(20).unwrap_or(None),
+            country_clicks: row.get(21).unwrap_or(None),
+            city_clicks: row.get(22).unwrap_or(None),
+            referrer_clicks: row.get(23).unwrap_or(None),
+            updated_at: row.get::<i64>(24).unwrap_or(0),
+            last_aggregated_at: row.get::<i64>(25).unwrap_or(0),
         }))
     } else {
         Ok(None)
@@ -287,19 +289,22 @@ pub async fn get_link_analytics(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let mut rows = conn.query(
-        "SELECT link_id, profile_id, total_clicks, updated_at
+    let mut rows = conn
+        .query(
+            "SELECT link_id, profile_id, total_clicks, updated_at
          FROM link_analytics WHERE profile_id = ?1
          ORDER BY total_clicks DESC",
-        libsql::params![profile_id],
-    ).await.map_err(|e| e.to_string())?;
+            libsql::params![profile_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
     let mut items = Vec::new();
     while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
         items.push(LinkAnalyticsRow {
-            link_id:       row.get(0).map_err(|e| e.to_string())?,
-            profile_id:    row.get(1).map_err(|e| e.to_string())?,
-            total_clicks:  row.get::<i64>(2).unwrap_or(0),
+            link_id: row.get(0).map_err(|e| e.to_string())?,
+            profile_id: row.get(1).map_err(|e| e.to_string())?,
+            total_clicks: row.get::<i64>(2).unwrap_or(0),
             device_clicks: None,
             os_clicks: None,
             browser_clicks: None,
@@ -310,7 +315,7 @@ pub async fn get_link_analytics(
             clicks_7d: None,
             clicks_30d: None,
             clicks_12m: None,
-            updated_at:    row.get::<i64>(3).unwrap_or(0),
+            updated_at: row.get::<i64>(3).unwrap_or(0),
         });
     }
     Ok(items)
@@ -338,9 +343,9 @@ pub async fn get_single_link_analytics(
 
     if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
         Ok(Some(LinkAnalyticsRow {
-            link_id:       row.get(0).map_err(|e| e.to_string())?,
-            profile_id:    row.get(1).map_err(|e| e.to_string())?,
-            total_clicks:  row.get::<i64>(2).unwrap_or(0),
+            link_id: row.get(0).map_err(|e| e.to_string())?,
+            profile_id: row.get(1).map_err(|e| e.to_string())?,
+            total_clicks: row.get::<i64>(2).unwrap_or(0),
             device_clicks: row.get(3).unwrap_or(None),
             os_clicks: row.get(4).unwrap_or(None),
             browser_clicks: row.get(5).unwrap_or(None),
@@ -351,7 +356,7 @@ pub async fn get_single_link_analytics(
             clicks_7d: row.get(10).unwrap_or(None),
             clicks_30d: row.get(11).unwrap_or(None),
             clicks_12m: row.get(12).unwrap_or(None),
-            updated_at:    row.get::<i64>(13).unwrap_or(0),
+            updated_at: row.get::<i64>(13).unwrap_or(0),
         }))
     } else {
         Ok(None)
@@ -368,51 +373,54 @@ pub async fn get_category_analytics(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let mut rows = conn.query(
-        "SELECT a.category_id, a.profile_id, a.total_links, a.active_links,
+    let mut rows = conn
+        .query(
+            "SELECT a.category_id, a.profile_id, a.total_links, a.active_links,
                 a.total_clicks, a.total_views, a.updated_at, c.slug, a.total_visits
          FROM link_analytics_by_category a
          LEFT JOIN categories c ON c.id = a.category_id
          WHERE a.profile_id = ?1
          ORDER BY a.total_clicks DESC",
-        libsql::params![profile_id],
-    ).await.map_err(|e| e.to_string())?;
+            libsql::params![profile_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
     let mut items = Vec::new();
     while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
         items.push(CategoryAnalyticsRow {
-            category_id:   row.get(0).map_err(|e| e.to_string())?,
-            profile_id:    row.get(1).map_err(|e| e.to_string())?,
-            total_links:   row.get::<i64>(2).unwrap_or(0),
-            active_links:  row.get::<i64>(3).unwrap_or(0),
-            total_clicks:  row.get::<i64>(4).unwrap_or(0),
-            total_views:   row.get::<i64>(5).unwrap_or(0),
-            total_visits:  row.get::<i64>(8).unwrap_or(0),
-            views_7d:      None,
-            views_30d:     None,
-            views_12m:     None,
-            views_lifetime:None,
+            category_id: row.get(0).map_err(|e| e.to_string())?,
+            profile_id: row.get(1).map_err(|e| e.to_string())?,
+            total_links: row.get::<i64>(2).unwrap_or(0),
+            active_links: row.get::<i64>(3).unwrap_or(0),
+            total_clicks: row.get::<i64>(4).unwrap_or(0),
+            total_views: row.get::<i64>(5).unwrap_or(0),
+            total_visits: row.get::<i64>(8).unwrap_or(0),
+            views_7d: None,
+            views_30d: None,
+            views_12m: None,
+            views_lifetime: None,
             visits_device_breakdown: None,
             visits_os_breakdown: None,
             visits_browser_breakdown: None,
             visits_country_breakdown: None,
             visits_city_breakdown: None,
             visits_referrer_breakdown: None,
-            visits_7d:     None,
-            visits_30d:    None,
-            visits_12m:    None,
-            visits_lifetime:None,
+            visits_7d: None,
+            visits_30d: None,
+            visits_12m: None,
+            visits_lifetime: None,
             device_clicks: None,
-            os_clicks:     None,
-            browser_clicks:None,
-            country_clicks:None,
-            city_clicks:   None,
-            referrer_clicks:None,
-            clicks_lifetime:None,
-            clicks_7d:     None,
-            clicks_30d:    None,
-            clicks_12m:    None,
-            updated_at:    row.get::<String>(6).unwrap_or_else(|_| "".into()),
+            os_clicks: None,
+            browser_clicks: None,
+            country_clicks: None,
+            city_clicks: None,
+            referrer_clicks: None,
+            clicks_lifetime: None,
+            clicks_7d: None,
+            clicks_30d: None,
+            clicks_12m: None,
+            updated_at: row.get::<String>(6).unwrap_or_else(|_| "".into()),
             category_slug: row.get(7).ok(),
         });
     }
@@ -430,8 +438,9 @@ pub async fn get_single_category_analytics(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let mut rows = conn.query(
-        "SELECT a.category_id, a.profile_id, a.total_links, a.active_links,
+    let mut rows = conn
+        .query(
+            "SELECT a.category_id, a.profile_id, a.total_links, a.active_links,
                 a.total_clicks, a.total_views, a.updated_at, c.slug,
                 a.views_7d, a.views_30d, a.views_12m, a.views_lifetime,
                 a.visits_device_breakdown, a.visits_os_breakdown, a.visits_browser_breakdown,
@@ -443,44 +452,46 @@ pub async fn get_single_category_analytics(
          FROM link_analytics_by_category a
          LEFT JOIN categories c ON c.id = a.category_id
          WHERE a.profile_id = ?1 AND c.slug = ?2",
-        libsql::params![profile_id, slug],
-    ).await.map_err(|e| e.to_string())?;
+            libsql::params![profile_id, slug],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
     if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
         Ok(Some(CategoryAnalyticsRow {
-            category_id:   row.get(0).map_err(|e| e.to_string())?,
-            profile_id:    row.get(1).map_err(|e| e.to_string())?,
-            total_links:   row.get::<i64>(2).unwrap_or(0),
-            active_links:  row.get::<i64>(3).unwrap_or(0),
-            total_clicks:  row.get::<i64>(4).unwrap_or(0),
-            total_views:   row.get::<i64>(5).unwrap_or(0),
-            total_visits:  row.get::<i64>(32).unwrap_or(0),
-            updated_at:    row.get::<String>(6).unwrap_or_else(|_| "".into()),
+            category_id: row.get(0).map_err(|e| e.to_string())?,
+            profile_id: row.get(1).map_err(|e| e.to_string())?,
+            total_links: row.get::<i64>(2).unwrap_or(0),
+            active_links: row.get::<i64>(3).unwrap_or(0),
+            total_clicks: row.get::<i64>(4).unwrap_or(0),
+            total_views: row.get::<i64>(5).unwrap_or(0),
+            total_visits: row.get::<i64>(32).unwrap_or(0),
+            updated_at: row.get::<String>(6).unwrap_or_else(|_| "".into()),
             category_slug: row.get(7).ok(),
-            views_7d:      row.get(8).unwrap_or(None),
-            views_30d:     row.get(9).unwrap_or(None),
-            views_12m:     row.get(10).unwrap_or(None),
-            views_lifetime:row.get(11).unwrap_or(None),
+            views_7d: row.get(8).unwrap_or(None),
+            views_30d: row.get(9).unwrap_or(None),
+            views_12m: row.get(10).unwrap_or(None),
+            views_lifetime: row.get(11).unwrap_or(None),
             visits_device_breakdown: row.get(12).unwrap_or(None),
             visits_os_breakdown: row.get(13).unwrap_or(None),
             visits_browser_breakdown: row.get(14).unwrap_or(None),
             visits_country_breakdown: row.get(15).unwrap_or(None),
             visits_city_breakdown: row.get(16).unwrap_or(None),
             visits_referrer_breakdown: row.get(17).unwrap_or(None),
-            visits_7d:     row.get(18).unwrap_or(None),
-            visits_30d:    row.get(19).unwrap_or(None),
-            visits_12m:    row.get(20).unwrap_or(None),
-            visits_lifetime:row.get(21).unwrap_or(None),
+            visits_7d: row.get(18).unwrap_or(None),
+            visits_30d: row.get(19).unwrap_or(None),
+            visits_12m: row.get(20).unwrap_or(None),
+            visits_lifetime: row.get(21).unwrap_or(None),
             device_clicks: row.get(22).unwrap_or(None),
-            os_clicks:     row.get(23).unwrap_or(None),
-            browser_clicks:row.get(24).unwrap_or(None),
-            country_clicks:row.get(25).unwrap_or(None),
-            city_clicks:   row.get(26).unwrap_or(None),
-            referrer_clicks:row.get(27).unwrap_or(None),
-            clicks_lifetime:row.get(28).unwrap_or(None),
-            clicks_7d:     row.get(29).unwrap_or(None),
-            clicks_30d:    row.get(30).unwrap_or(None),
-            clicks_12m:    row.get(31).unwrap_or(None),
+            os_clicks: row.get(23).unwrap_or(None),
+            browser_clicks: row.get(24).unwrap_or(None),
+            country_clicks: row.get(25).unwrap_or(None),
+            city_clicks: row.get(26).unwrap_or(None),
+            referrer_clicks: row.get(27).unwrap_or(None),
+            clicks_lifetime: row.get(28).unwrap_or(None),
+            clicks_7d: row.get(29).unwrap_or(None),
+            clicks_30d: row.get(30).unwrap_or(None),
+            clicks_12m: row.get(31).unwrap_or(None),
         }))
     } else {
         Ok(None)
@@ -498,35 +509,38 @@ pub async fn get_cms_analytics(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let mut rows = conn.query(
-        "SELECT a.cms_id, a.total_posts, a.total_published, a.total_sales, a.total_revenue,
+    let mut rows = conn
+        .query(
+            "SELECT a.cms_id, a.total_posts, a.total_published, a.total_sales, a.total_revenue,
                 a.views_7d, a.views_30d, a.views_12m,
                 a.sales_7d, a.sales_30d, a.sales_12m,
                 a.revenue_7d, a.revenue_30d, a.revenue_12m
          FROM cms_analytics a
          JOIN cms c ON c.id = a.cms_id
          WHERE c.slug = ?1 AND a.profile_id = ?2 LIMIT 1",
-        libsql::params![slug.clone(), profile_id],
-    ).await.map_err(|e| e.to_string())?;
+            libsql::params![slug.clone(), profile_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
     if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
         Ok(Some(CmsAnalyticsRow {
-            id:              None,
-            cms_id:          row.get::<String>(0).unwrap_or_default(),
-            slug:            Some(slug),
-            total_posts:     row.get::<i64>(1).unwrap_or(0),
+            id: None,
+            cms_id: row.get::<String>(0).unwrap_or_default(),
+            slug: Some(slug),
+            total_posts: row.get::<i64>(1).unwrap_or(0),
             total_published: row.get::<i64>(2).unwrap_or(0),
-            total_sales:     row.get::<i64>(3).unwrap_or(0),
-            total_revenue:   row.get::<i64>(4).unwrap_or(0),
-            views_7d:        row.get(5).ok(),
-            views_30d:       row.get(6).ok(),
-            views_12m:       row.get(7).ok(),
-            sales_7d:        row.get(8).ok(),
-            sales_30d:       row.get(9).ok(),
-            sales_12m:       row.get(10).ok(),
-            revenue_7d:      row.get(11).ok(),
-            revenue_30d:     row.get(12).ok(),
-            revenue_12m:     row.get(13).ok(),
+            total_sales: row.get::<i64>(3).unwrap_or(0),
+            total_revenue: row.get::<i64>(4).unwrap_or(0),
+            views_7d: row.get(5).ok(),
+            views_30d: row.get(6).ok(),
+            views_12m: row.get(7).ok(),
+            sales_7d: row.get(8).ok(),
+            sales_30d: row.get(9).ok(),
+            sales_12m: row.get(10).ok(),
+            revenue_7d: row.get(11).ok(),
+            revenue_30d: row.get(12).ok(),
+            revenue_12m: row.get(13).ok(),
         }))
     } else {
         Ok(None)
@@ -556,22 +570,22 @@ pub async fn get_all_cms_analytics(
     let mut items = Vec::new();
     while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
         items.push(CmsAnalyticsRow {
-            id:              row.get(0).ok(),
-            cms_id:          row.get::<String>(1).unwrap_or_default(),
-            slug:            row.get(2).ok(),
-            total_posts:     row.get::<i64>(3).unwrap_or(0),
+            id: row.get(0).ok(),
+            cms_id: row.get::<String>(1).unwrap_or_default(),
+            slug: row.get(2).ok(),
+            total_posts: row.get::<i64>(3).unwrap_or(0),
             total_published: row.get::<i64>(4).unwrap_or(0),
-            total_sales:     row.get::<i64>(5).unwrap_or(0),
-            total_revenue:   row.get::<i64>(6).unwrap_or(0),
-            views_7d:        row.get(7).ok(),
-            views_30d:       row.get(8).ok(),
-            views_12m:       row.get(9).ok(),
-            sales_7d:        row.get(10).ok(),
-            sales_30d:       row.get(11).ok(),
-            sales_12m:       row.get(12).ok(),
-            revenue_7d:      row.get(13).ok(),
-            revenue_30d:     row.get(14).ok(),
-            revenue_12m:     row.get(15).ok(),
+            total_sales: row.get::<i64>(5).unwrap_or(0),
+            total_revenue: row.get::<i64>(6).unwrap_or(0),
+            views_7d: row.get(7).ok(),
+            views_30d: row.get(8).ok(),
+            views_12m: row.get(9).ok(),
+            sales_7d: row.get(10).ok(),
+            sales_30d: row.get(11).ok(),
+            sales_12m: row.get(12).ok(),
+            revenue_7d: row.get(13).ok(),
+            revenue_30d: row.get(14).ok(),
+            revenue_12m: row.get(15).ok(),
         });
     }
     Ok(items)
@@ -597,21 +611,21 @@ pub async fn get_all_content_analytics(
     let mut items = Vec::new();
     while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
         items.push(ContentAnalyticsRow {
-            id:                  row.get(0).map_err(|e| e.to_string())?,
-            content_id:          row.get(1).map_err(|e| e.to_string())?,
-            profile_id:          row.get(2).map_err(|e| e.to_string())?,
-            total_views:         row.get(3).unwrap_or(0),
-            total_reactions:     row.get(4).unwrap_or(0),
-            total_comments:      row.get(5).unwrap_or(0),
-            device_breakdown:    row.get(6).ok(),
-            os_breakdown:        row.get(7).ok(),
-            browser_breakdown:   row.get(8).ok(),
-            country_breakdown:   row.get(9).ok(),
-            city_breakdown:      row.get(10).ok(),
-            referrer_breakdown:  row.get(11).ok(),
-            views_7d:            row.get(12).ok(),
-            views_30d:           row.get(13).ok(),
-            views_12m:           row.get(14).ok(),
+            id: row.get(0).map_err(|e| e.to_string())?,
+            content_id: row.get(1).map_err(|e| e.to_string())?,
+            profile_id: row.get(2).map_err(|e| e.to_string())?,
+            total_views: row.get(3).unwrap_or(0),
+            total_reactions: row.get(4).unwrap_or(0),
+            total_comments: row.get(5).unwrap_or(0),
+            device_breakdown: row.get(6).ok(),
+            os_breakdown: row.get(7).ok(),
+            browser_breakdown: row.get(8).ok(),
+            country_breakdown: row.get(9).ok(),
+            city_breakdown: row.get(10).ok(),
+            referrer_breakdown: row.get(11).ok(),
+            views_7d: row.get(12).ok(),
+            views_30d: row.get(13).ok(),
+            views_12m: row.get(14).ok(),
             // Set defaults for the rest as they might not be fetched or exist on the rust struct
         });
     }
@@ -640,7 +654,10 @@ pub async fn get_job_analytics(
         ORDER BY updated_at DESC
     "#;
 
-    let mut rows = conn.query(sql, libsql::params![profile_id]).await.map_err(|e| e.to_string())?;
+    let mut rows = conn
+        .query(sql, libsql::params![profile_id])
+        .await
+        .map_err(|e| e.to_string())?;
 
     let mut items = Vec::new();
     while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
@@ -707,20 +724,20 @@ pub async fn get_product_analytics(
     let mut items = Vec::new();
     while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
         items.push(ProductAnalyticsRow {
-            product_id:    row.get(0).map_err(|e| e.to_string())?,
-            profile_id:    row.get(1).map_err(|e| e.to_string())?,
-            total_views:   row.get::<i64>(2).unwrap_or(0),
-            unique_views:  0,
-            total_sales:   row.get::<i64>(4).unwrap_or(0),
+            product_id: row.get(0).map_err(|e| e.to_string())?,
+            profile_id: row.get(1).map_err(|e| e.to_string())?,
+            total_views: row.get::<i64>(2).unwrap_or(0),
+            unique_views: 0,
+            total_sales: row.get::<i64>(4).unwrap_or(0),
             total_revenue: row.get::<i64>(5).unwrap_or(0),
-            email_open:    0,
-            email_clicks:  0,
-            updated_at:    row.get::<i64>(8).unwrap_or(0),
-            views_7d:      row.get(9).ok(),
-            views_30d:     row.get(10).ok(),
-            views_12m:     row.get(11).ok(),
+            email_open: 0,
+            email_clicks: 0,
+            updated_at: row.get::<i64>(8).unwrap_or(0),
+            views_7d: row.get(9).ok(),
+            views_30d: row.get(10).ok(),
+            views_12m: row.get(11).ok(),
             device_breakdown: row.get(12).ok(),
-            os_breakdown:  row.get(13).ok(),
+            os_breakdown: row.get(13).ok(),
             browser_breakdown: row.get(14).ok(),
             views_country_breakdown: row.get(15).ok(),
             views_city_breakdown: row.get(16).ok(),
@@ -749,22 +766,25 @@ pub async fn get_page_analytics(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let mut rows = conn.query(
-        "SELECT page_id, profile_id, views, unique_views, bot_views, updated_at
+    let mut rows = conn
+        .query(
+            "SELECT page_id, profile_id, views, unique_views, bot_views, updated_at
          FROM page_analytics WHERE profile_id = ?1
          ORDER BY views DESC",
-        libsql::params![profile_id],
-    ).await.map_err(|e| e.to_string())?;
+            libsql::params![profile_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
     let mut items = Vec::new();
     while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
         items.push(PageAnalyticsRow {
-            page_id:      row.get(0).map_err(|e| e.to_string())?,
-            profile_id:   row.get(1).map_err(|e| e.to_string())?,
-            views:        row.get::<i64>(2).unwrap_or(0),
+            page_id: row.get(0).map_err(|e| e.to_string())?,
+            profile_id: row.get(1).map_err(|e| e.to_string())?,
+            views: row.get::<i64>(2).unwrap_or(0),
             unique_views: row.get::<i64>(3).unwrap_or(0),
-            bot_views:    row.get::<i64>(4).unwrap_or(0),
-            updated_at:   row.get::<i64>(5).unwrap_or(0),
+            bot_views: row.get::<i64>(4).unwrap_or(0),
+            updated_at: row.get::<i64>(5).unwrap_or(0),
         });
     }
     Ok(items)
@@ -785,8 +805,14 @@ pub async fn aggregate_analytics(
 
     if !force_refresh {
         // Throttle check (60 min = 3600s)
-        let mut throttle_stmt = conn.prepare("SELECT MAX(last_aggregated_at) FROM profile_analytics WHERE profile_id = ?1").await.map_err(|e| e.to_string())?;
-        let mut rows = throttle_stmt.query(libsql::params![profile_id.clone()]).await.map_err(|e| e.to_string())?;
+        let mut throttle_stmt = conn
+            .prepare("SELECT MAX(last_aggregated_at) FROM profile_analytics WHERE profile_id = ?1")
+            .await
+            .map_err(|e| e.to_string())?;
+        let mut rows = throttle_stmt
+            .query(libsql::params![profile_id.clone()])
+            .await
+            .map_err(|e| e.to_string())?;
         if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
             let last_agg: i64 = row.get(0).unwrap_or(0);
             if now - last_agg < 3600 {
@@ -808,7 +834,9 @@ pub async fn aggregate_analytics(
             total_revenue_cents = EXCLUDED.total_revenue_cents,
             updated_at = strftime('%s','now');
     "#;
-    conn.execute(heal_sales_sql, libsql::params![profile_id.clone()]).await.map_err(|e| e.to_string())?;
+    conn.execute(heal_sales_sql, libsql::params![profile_id.clone()])
+        .await
+        .map_err(|e| e.to_string())?;
 
     // 2. We use SQLite's json_group_object to natively aggregate the breakdowns across product visits
     let sql = r#"
@@ -835,8 +863,11 @@ pub async fn aggregate_analytics(
             last_aggregated_at = ?2
         WHERE profile_id = ?1;
     "#;
-    
-    if let Err(e) = conn.execute(sql, libsql::params![profile_id.clone(), now]).await {
+
+    if let Err(e) = conn
+        .execute(sql, libsql::params![profile_id.clone(), now])
+        .await
+    {
         log::error!("product_analytics sql failed: {}", e);
     }
 
@@ -877,8 +908,11 @@ pub async fn aggregate_analytics(
             last_aggregated_at = ?2
         WHERE profile_id = ?1;
     "#;
-    
-    if let Err(e) = conn.execute(link_sql, libsql::params![profile_id.clone(), now]).await {
+
+    if let Err(e) = conn
+        .execute(link_sql, libsql::params![profile_id.clone(), now])
+        .await
+    {
         log::error!("link_analytics sql failed: {}", e);
     }
 
@@ -921,7 +955,13 @@ pub async fn aggregate_analytics(
             last_aggregated_at = ?2
         WHERE profile_id = ?1;
     "#;
-    if let Err(e) = conn.execute(link_cat_clicks_sql, libsql::params![profile_id.clone(), now]).await {
+    if let Err(e) = conn
+        .execute(
+            link_cat_clicks_sql,
+            libsql::params![profile_id.clone(), now],
+        )
+        .await
+    {
         log::error!("link_cat_clicks_sql failed: {}", e);
     }
 
@@ -963,7 +1003,10 @@ pub async fn aggregate_analytics(
             views_referrer_breakdown = COALESCE((SELECT referrer_breakdown FROM cat_views cv WHERE cv.category_id = link_analytics_by_category.category_id), '{}')
         WHERE profile_id = ?1;
     "#;
-    if let Err(e) = conn.execute(link_cat_views_sql, libsql::params![profile_id.clone()]).await {
+    if let Err(e) = conn
+        .execute(link_cat_views_sql, libsql::params![profile_id.clone()])
+        .await
+    {
         log::error!("link_cat_views_sql failed: {}", e);
     }
 
@@ -1005,7 +1048,10 @@ pub async fn aggregate_analytics(
             visits_referrer_breakdown = COALESCE((SELECT referrer_breakdown FROM cat_visits cv WHERE cv.category_id = link_analytics_by_category.category_id), '{}')
         WHERE profile_id = ?1;
     "#;
-    if let Err(e) = conn.execute(link_cat_visits_sql, libsql::params![profile_id.clone()]).await {
+    if let Err(e) = conn
+        .execute(link_cat_visits_sql, libsql::params![profile_id.clone()])
+        .await
+    {
         log::error!("link_cat_visits_sql failed: {}", e);
     }
 
@@ -1046,8 +1092,11 @@ pub async fn aggregate_analytics(
             last_aggregated_at = ?2
         WHERE profile_id = ?1;
     "#;
-    
-    if let Err(e) = conn.execute(cms_sql, libsql::params![profile_id.clone(), now]).await {
+
+    if let Err(e) = conn
+        .execute(cms_sql, libsql::params![profile_id.clone(), now])
+        .await
+    {
         log::error!("cms_sql failed: {}", e);
     }
 
@@ -1087,8 +1136,11 @@ pub async fn aggregate_analytics(
             visits_referrer_breakdown = COALESCE((SELECT referrer_breakdown FROM cms_visits cv WHERE cv.cms_id = cms_analytics.cms_id), '{}')
         WHERE profile_id = ?1;
     "#;
-    
-    if let Err(e) = conn.execute(cms_visits_sql, libsql::params![profile_id.clone()]).await {
+
+    if let Err(e) = conn
+        .execute(cms_visits_sql, libsql::params![profile_id.clone()])
+        .await
+    {
         log::error!("cms_visits_sql failed: {}", e);
     }
 
@@ -1145,8 +1197,11 @@ pub async fn aggregate_analytics(
             total_revenue = COALESCE((SELECT total_revenue FROM cms_sales cs WHERE cs.cms_id = cms_analytics.cms_id), 0)
         WHERE profile_id = ?1;
     "#;
-    
-    if let Err(e) = conn.execute(cms_sales_sql, libsql::params![profile_id.clone()]).await {
+
+    if let Err(e) = conn
+        .execute(cms_sales_sql, libsql::params![profile_id.clone()])
+        .await
+    {
         log::error!("cms_sales_sql failed: {}", e);
     }
 
@@ -1187,7 +1242,10 @@ pub async fn aggregate_analytics(
             referrer_clicks = COALESCE((SELECT referrer_clicks FROM global_clicks gc WHERE gc.profile_id = profile_analytics.profile_id), '{}')
         WHERE profile_id = ?1;
     "#;
-    if let Err(e) = conn.execute(profile_clicks_sql, libsql::params![profile_id.clone()]).await {
+    if let Err(e) = conn
+        .execute(profile_clicks_sql, libsql::params![profile_id.clone()])
+        .await
+    {
         log::error!("profile_clicks_sql failed: {}", e);
     }
 
@@ -1196,12 +1254,16 @@ pub async fn aggregate_analytics(
     conn.execute(
         "INSERT OR IGNORE INTO profile_analytics (id, profile_id) VALUES (hex(randomblob(16)), ?1)",
         libsql::params![profile_id.clone()],
-    ).await.map_err(|e| e.to_string())?;
+    )
+    .await
+    .map_err(|e| e.to_string())?;
 
     conn.execute(
         "UPDATE profile_analytics SET last_aggregated_at = ?2 WHERE profile_id = ?1",
-        libsql::params![profile_id, now]
-    ).await.map_err(|e| e.to_string())?;
+        libsql::params![profile_id, now],
+    )
+    .await
+    .map_err(|e| e.to_string())?;
 
     Ok(())
 }
@@ -1220,8 +1282,14 @@ pub async fn aggregate_content_analytics(
 
     if !force_refresh {
         // Throttle check (60 min)
-        let mut throttle_stmt = conn.prepare("SELECT MAX(last_aggregated_at) FROM content_analytics WHERE profile_id = ?1").await.map_err(|e| e.to_string())?;
-        let mut rows = throttle_stmt.query(libsql::params![profile_id.clone()]).await.map_err(|e| e.to_string())?;
+        let mut throttle_stmt = conn
+            .prepare("SELECT MAX(last_aggregated_at) FROM content_analytics WHERE profile_id = ?1")
+            .await
+            .map_err(|e| e.to_string())?;
+        let mut rows = throttle_stmt
+            .query(libsql::params![profile_id.clone()])
+            .await
+            .map_err(|e| e.to_string())?;
         if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
             let last_agg: i64 = row.get(0).unwrap_or(0);
             if now - last_agg < 3600 {
@@ -1261,8 +1329,14 @@ pub async fn aggregate_content_analytics(
             last_aggregated_at = ?2
         WHERE profile_id = ?1;
     "#;
-    
-    if let Err(e) = conn.execute(content_views_sql, libsql::params![profile_id.clone(), now.to_string()]).await {
+
+    if let Err(e) = conn
+        .execute(
+            content_views_sql,
+            libsql::params![profile_id.clone(), now.to_string()],
+        )
+        .await
+    {
         log::error!("content_analytics views sql failed: {}", e);
     }
 
@@ -1277,7 +1351,10 @@ pub async fn aggregate_content_analytics(
         WHERE profile_id = ?1;
     "#;
 
-    if let Err(e) = conn.execute(content_reactions_sql, libsql::params![profile_id.clone()]).await {
+    if let Err(e) = conn
+        .execute(content_reactions_sql, libsql::params![profile_id.clone()])
+        .await
+    {
         log::error!("content_analytics reactions sql failed: {}", e);
     }
 
@@ -1289,7 +1366,10 @@ pub async fn aggregate_content_analytics(
         WHERE profile_id = ?1;
     "#;
 
-    if let Err(e) = conn.execute(content_comments_sql, libsql::params![profile_id.clone()]).await {
+    if let Err(e) = conn
+        .execute(content_comments_sql, libsql::params![profile_id.clone()])
+        .await
+    {
         log::error!("content_analytics comments sql failed: {}", e);
     }
 
@@ -1317,7 +1397,13 @@ pub async fn aggregate_content_analytics(
         WHERE profile_id = ?1;
     "#;
 
-    if let Err(e) = conn.execute(cms_rollup_sql, libsql::params![profile_id.clone(), now.to_string()]).await {
+    if let Err(e) = conn
+        .execute(
+            cms_rollup_sql,
+            libsql::params![profile_id.clone(), now.to_string()],
+        )
+        .await
+    {
         log::error!("cms_analytics rollup sql failed: {}", e);
     }
 
@@ -1338,8 +1424,14 @@ pub async fn aggregate_job_analytics(
 
     if !force_refresh {
         // Throttle check (60 min)
-        let mut throttle_stmt = conn.prepare("SELECT MAX(last_aggregated_at) FROM job_analytics WHERE profile_id = ?1").await.map_err(|e| e.to_string())?;
-        let mut rows = throttle_stmt.query(libsql::params![profile_id.clone()]).await.map_err(|e| e.to_string())?;
+        let mut throttle_stmt = conn
+            .prepare("SELECT MAX(last_aggregated_at) FROM job_analytics WHERE profile_id = ?1")
+            .await
+            .map_err(|e| e.to_string())?;
+        let mut rows = throttle_stmt
+            .query(libsql::params![profile_id.clone()])
+            .await
+            .map_err(|e| e.to_string())?;
         if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
             let last_agg: i64 = row.get(0).unwrap_or(0);
             if now - last_agg < 3600 {
@@ -1377,7 +1469,10 @@ pub async fn aggregate_job_analytics(
         WHERE profile_id = ?1;
     "#;
 
-    if let Err(e) = conn.execute(job_visits_sql, libsql::params![profile_id.clone()]).await {
+    if let Err(e) = conn
+        .execute(job_visits_sql, libsql::params![profile_id.clone()])
+        .await
+    {
         log::error!("job_analytics visits sql failed: {}", e);
     }
 
@@ -1410,7 +1505,10 @@ pub async fn aggregate_job_analytics(
         WHERE profile_id = ?1;
     "#;
 
-    if let Err(e) = conn.execute(job_views_sql, libsql::params![profile_id.clone()]).await {
+    if let Err(e) = conn
+        .execute(job_views_sql, libsql::params![profile_id.clone()])
+        .await
+    {
         log::error!("job_analytics views sql failed: {}", e);
     }
 

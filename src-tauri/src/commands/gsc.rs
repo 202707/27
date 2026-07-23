@@ -28,10 +28,10 @@
 //
 // REFERENCE: src/lib/gsc.ts + src/lib/gsc-service.ts
 
-use tauri::State;
-use std::sync::Arc;
-use serde::{Deserialize, Serialize};
 use crate::AppState;
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+use tauri::State;
 
 // ── Data types ────────────────────────────────────────────────────────────────
 
@@ -125,25 +125,28 @@ pub async fn get_gsc_sync_config(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let mut rows = conn.query(
-        "SELECT id, profile_id, site_url, ga4_property_id,
+    let mut rows = conn
+        .query(
+            "SELECT id, profile_id, site_url, ga4_property_id,
                 access_token, refresh_token, token_expires_at,
                 last_synced_at, sync_enabled
          FROM gsc_ga4_sync WHERE profile_id=?1 LIMIT 1",
-        libsql::params![profile_id],
-    ).await.map_err(|e| e.to_string())?;
+            libsql::params![profile_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
     if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
         Ok(Some(GscSyncConfig {
-            id:               row.get(0).map_err(|e| e.to_string())?,
-            profile_id:       row.get(1).map_err(|e| e.to_string())?,
-            site_url:         row.get(2).map_err(|e| e.to_string())?,
-            ga4_property_id:  row.get(3).map_err(|e| e.to_string())?,
-            access_token:     row.get(4).map_err(|e| e.to_string())?,
-            refresh_token:    row.get(5).map_err(|e| e.to_string())?,
+            id: row.get(0).map_err(|e| e.to_string())?,
+            profile_id: row.get(1).map_err(|e| e.to_string())?,
+            site_url: row.get(2).map_err(|e| e.to_string())?,
+            ga4_property_id: row.get(3).map_err(|e| e.to_string())?,
+            access_token: row.get(4).map_err(|e| e.to_string())?,
+            refresh_token: row.get(5).map_err(|e| e.to_string())?,
             token_expires_at: row.get(6).map_err(|e| e.to_string())?,
-            last_synced_at:   row.get(7).map_err(|e| e.to_string())?,
-            sync_enabled:     row.get::<i64>(8).unwrap_or(0) != 0,
+            last_synced_at: row.get(7).map_err(|e| e.to_string())?,
+            sync_enabled: row.get::<i64>(8).unwrap_or(0) != 0,
         }))
     } else {
         Ok(None)
@@ -180,11 +183,18 @@ pub async fn save_gsc_sync_config(
            token_expires_at = COALESCE(?7, token_expires_at),
            sync_enabled     = COALESCE(?8, sync_enabled)",
         libsql::params![
-            id, profile_id, site_url, ga4_property_id,
-            access_token, refresh_token, token_expires_at,
+            id,
+            profile_id,
+            site_url,
+            ga4_property_id,
+            access_token,
+            refresh_token,
+            token_expires_at,
             sync_enabled.map(|v| v as i64)
         ],
-    ).await.map_err(|e| e.to_string())?;
+    )
+    .await
+    .map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -198,25 +208,28 @@ pub async fn get_gsc_summary(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let mut rows = conn.query(
-        "SELECT id, profile_id, date, impressions, clicks, ctr, position,
+    let mut rows = conn
+        .query(
+            "SELECT id, profile_id, date, impressions, clicks, ctr, position,
                 indexed_pages, created_at
          FROM gsc_snapshots WHERE profile_id=?1
          ORDER BY date DESC LIMIT 1",
-        libsql::params![profile_id],
-    ).await.map_err(|e| e.to_string())?;
+            libsql::params![profile_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
     if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
         Ok(Some(GscSnapshotRow {
-            id:            row.get(0).map_err(|e| e.to_string())?,
-            profile_id:    row.get(1).map_err(|e| e.to_string())?,
-            date:          row.get(2).map_err(|e| e.to_string())?,
-            impressions:   row.get::<i64>(3).unwrap_or(0),
-            clicks:        row.get::<i64>(4).unwrap_or(0),
-            ctr:           row.get::<f64>(5).unwrap_or(0.0),
-            position:      row.get::<f64>(6).unwrap_or(0.0),
+            id: row.get(0).map_err(|e| e.to_string())?,
+            profile_id: row.get(1).map_err(|e| e.to_string())?,
+            date: row.get(2).map_err(|e| e.to_string())?,
+            impressions: row.get::<i64>(3).unwrap_or(0),
+            clicks: row.get::<i64>(4).unwrap_or(0),
+            ctr: row.get::<f64>(5).unwrap_or(0.0),
+            position: row.get::<f64>(6).unwrap_or(0.0),
             indexed_pages: row.get(7).map_err(|e| e.to_string())?,
-            created_at:    row.get::<i64>(8).unwrap_or(0),
+            created_at: row.get::<i64>(8).unwrap_or(0),
         }))
     } else {
         Ok(None)
@@ -235,10 +248,13 @@ pub async fn list_gsc_queries(
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     // Get latest snapshot_id first
-    let mut snap_rows = conn.query(
-        "SELECT id FROM gsc_snapshots WHERE profile_id=?1 ORDER BY date DESC LIMIT 1",
-        libsql::params![profile_id],
-    ).await.map_err(|e| e.to_string())?;
+    let mut snap_rows = conn
+        .query(
+            "SELECT id FROM gsc_snapshots WHERE profile_id=?1 ORDER BY date DESC LIMIT 1",
+            libsql::params![profile_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
     let snapshot_id = if let Some(row) = snap_rows.next().await.map_err(|e| e.to_string())? {
         row.get::<String>(0).map_err(|e| e.to_string())?
@@ -246,21 +262,24 @@ pub async fn list_gsc_queries(
         return Ok(vec![]);
     };
 
-    let mut rows = conn.query(
-        "SELECT query, impressions, clicks, ctr, position, snapshot_id
+    let mut rows = conn
+        .query(
+            "SELECT query, impressions, clicks, ctr, position, snapshot_id
          FROM gsc_queries WHERE snapshot_id=?1
          ORDER BY impressions DESC LIMIT ?2",
-        libsql::params![snapshot_id, limit.unwrap_or(50)],
-    ).await.map_err(|e| e.to_string())?;
+            libsql::params![snapshot_id, limit.unwrap_or(50)],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
     let mut items = Vec::new();
     while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
         items.push(GscQueryRow {
-            query:       row.get(0).map_err(|e| e.to_string())?,
+            query: row.get(0).map_err(|e| e.to_string())?,
             impressions: row.get::<i64>(1).unwrap_or(0),
-            clicks:      row.get::<i64>(2).unwrap_or(0),
-            ctr:         row.get::<f64>(3).unwrap_or(0.0),
-            position:    row.get::<f64>(4).unwrap_or(0.0),
+            clicks: row.get::<i64>(2).unwrap_or(0),
+            ctr: row.get::<f64>(3).unwrap_or(0.0),
+            position: row.get::<f64>(4).unwrap_or(0.0),
             snapshot_id: row.get(5).map_err(|e| e.to_string())?,
         });
     }
@@ -278,10 +297,13 @@ pub async fn list_gsc_pages(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let mut snap_rows = conn.query(
-        "SELECT id FROM gsc_snapshots WHERE profile_id=?1 ORDER BY date DESC LIMIT 1",
-        libsql::params![profile_id],
-    ).await.map_err(|e| e.to_string())?;
+    let mut snap_rows = conn
+        .query(
+            "SELECT id FROM gsc_snapshots WHERE profile_id=?1 ORDER BY date DESC LIMIT 1",
+            libsql::params![profile_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
     let snapshot_id = if let Some(row) = snap_rows.next().await.map_err(|e| e.to_string())? {
         row.get::<String>(0).map_err(|e| e.to_string())?
@@ -289,21 +311,24 @@ pub async fn list_gsc_pages(
         return Ok(vec![]);
     };
 
-    let mut rows = conn.query(
-        "SELECT page_url, impressions, clicks, ctr, position, snapshot_id
+    let mut rows = conn
+        .query(
+            "SELECT page_url, impressions, clicks, ctr, position, snapshot_id
          FROM gsc_pages WHERE snapshot_id=?1
          ORDER BY impressions DESC LIMIT ?2",
-        libsql::params![snapshot_id, limit.unwrap_or(50)],
-    ).await.map_err(|e| e.to_string())?;
+            libsql::params![snapshot_id, limit.unwrap_or(50)],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
     let mut items = Vec::new();
     while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
         items.push(GscPageRow {
-            page_url:    row.get(0).map_err(|e| e.to_string())?,
+            page_url: row.get(0).map_err(|e| e.to_string())?,
             impressions: row.get::<i64>(1).unwrap_or(0),
-            clicks:      row.get::<i64>(2).unwrap_or(0),
-            ctr:         row.get::<f64>(3).unwrap_or(0.0),
-            position:    row.get::<f64>(4).unwrap_or(0.0),
+            clicks: row.get::<i64>(2).unwrap_or(0),
+            ctr: row.get::<f64>(3).unwrap_or(0.0),
+            position: row.get::<f64>(4).unwrap_or(0.0),
             snapshot_id: row.get(5).map_err(|e| e.to_string())?,
         });
     }
@@ -320,25 +345,28 @@ pub async fn get_ga4_summary(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let mut rows = conn.query(
-        "SELECT id, profile_id, date, sessions, users, new_users, page_views,
+    let mut rows = conn
+        .query(
+            "SELECT id, profile_id, date, sessions, users, new_users, page_views,
                 bounce_rate, avg_session_duration, created_at
          FROM ga4_snapshots WHERE profile_id=?1 ORDER BY date DESC LIMIT 1",
-        libsql::params![profile_id],
-    ).await.map_err(|e| e.to_string())?;
+            libsql::params![profile_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
     if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
         Ok(Some(Ga4SnapshotRow {
-            id:                    row.get(0).map_err(|e| e.to_string())?,
-            profile_id:            row.get(1).map_err(|e| e.to_string())?,
-            date:                  row.get(2).map_err(|e| e.to_string())?,
-            sessions:              row.get::<i64>(3).unwrap_or(0),
-            users:                 row.get::<i64>(4).unwrap_or(0),
-            new_users:             row.get::<i64>(5).unwrap_or(0),
-            page_views:            row.get::<i64>(6).unwrap_or(0),
-            bounce_rate:           row.get::<f64>(7).unwrap_or(0.0),
-            avg_session_duration:  row.get::<f64>(8).unwrap_or(0.0),
-            created_at:            row.get::<i64>(9).unwrap_or(0),
+            id: row.get(0).map_err(|e| e.to_string())?,
+            profile_id: row.get(1).map_err(|e| e.to_string())?,
+            date: row.get(2).map_err(|e| e.to_string())?,
+            sessions: row.get::<i64>(3).unwrap_or(0),
+            users: row.get::<i64>(4).unwrap_or(0),
+            new_users: row.get::<i64>(5).unwrap_or(0),
+            page_views: row.get::<i64>(6).unwrap_or(0),
+            bounce_rate: row.get::<f64>(7).unwrap_or(0.0),
+            avg_session_duration: row.get::<f64>(8).unwrap_or(0.0),
+            created_at: row.get::<i64>(9).unwrap_or(0),
         }))
     } else {
         Ok(None)
@@ -356,10 +384,13 @@ pub async fn list_ga4_sources(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let mut snap_rows = conn.query(
-        "SELECT id FROM ga4_snapshots WHERE profile_id=?1 ORDER BY date DESC LIMIT 1",
-        libsql::params![profile_id],
-    ).await.map_err(|e| e.to_string())?;
+    let mut snap_rows = conn
+        .query(
+            "SELECT id FROM ga4_snapshots WHERE profile_id=?1 ORDER BY date DESC LIMIT 1",
+            libsql::params![profile_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
     let snapshot_id = if let Some(row) = snap_rows.next().await.map_err(|e| e.to_string())? {
         row.get::<String>(0).map_err(|e| e.to_string())?
@@ -367,20 +398,23 @@ pub async fn list_ga4_sources(
         return Ok(vec![]);
     };
 
-    let mut rows = conn.query(
-        "SELECT source, medium, sessions, users, snapshot_id
+    let mut rows = conn
+        .query(
+            "SELECT source, medium, sessions, users, snapshot_id
          FROM ga4_sources WHERE snapshot_id=?1
          ORDER BY sessions DESC LIMIT ?2",
-        libsql::params![snapshot_id, limit.unwrap_or(30)],
-    ).await.map_err(|e| e.to_string())?;
+            libsql::params![snapshot_id, limit.unwrap_or(30)],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
     let mut items = Vec::new();
     while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
         items.push(Ga4SourceRow {
-            source:      row.get(0).map_err(|e| e.to_string())?,
-            medium:      row.get(1).map_err(|e| e.to_string())?,
-            sessions:    row.get::<i64>(2).unwrap_or(0),
-            users:       row.get::<i64>(3).unwrap_or(0),
+            source: row.get(0).map_err(|e| e.to_string())?,
+            medium: row.get(1).map_err(|e| e.to_string())?,
+            sessions: row.get::<i64>(2).unwrap_or(0),
+            users: row.get::<i64>(3).unwrap_or(0),
             snapshot_id: row.get(4).map_err(|e| e.to_string())?,
         });
     }

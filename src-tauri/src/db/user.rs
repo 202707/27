@@ -2,13 +2,13 @@
 // UserDB client — per-project Turso connection via HTTP mode.
 // Credentials come from OS keychain (loaded from Central DB on first connect).
 
-use libsql::{Builder, Connection, Database};
 use anyhow::{anyhow, Result};
+use libsql::{Builder, Connection, Database};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
 pub struct UserDb {
-    db: Arc<Database>,   // Arc because Database doesn't impl Clone
+    db: Arc<Database>, // Arc because Database doesn't impl Clone
     pub turso_url: String,
 }
 
@@ -32,16 +32,25 @@ impl UserDb {
             .await
             .map_err(|e| anyhow!("UserDB connect failed: {}", e))?;
 
-        Ok(Self { db: Arc::new(db), turso_url: url })
+        Ok(Self {
+            db: Arc::new(db),
+            turso_url: url,
+        })
     }
 
     pub fn conn(&self) -> Result<Connection> {
-        self.db.connect().map_err(|e| anyhow!("UserDB connection error: {}", e))
+        self.db
+            .connect()
+            .map_err(|e| anyhow!("UserDB connection error: {}", e))
     }
 
     // ── Link Pages (Category SEO) ───────────────────────────────────────────────
 
-    pub async fn get_link_page(&self, profile_id: &str, category_slug: &str) -> Result<Option<LinkPageRow>> {
+    pub async fn get_link_page(
+        &self,
+        profile_id: &str,
+        category_slug: &str,
+    ) -> Result<Option<LinkPageRow>> {
         let conn = self.conn()?;
         let mut rows = conn
             .query(
@@ -72,10 +81,15 @@ impl UserDb {
     pub async fn upsert_link_page(&self, data: &UpsertLinkPageData) -> Result<LinkPageRow> {
         let id = uuid::Uuid::new_v4().to_string();
         let conn = self.conn()?;
-        
+
         let mut cat_id = data.category_id.clone();
         if cat_id.is_none() {
-            let mut rows = conn.query("SELECT id FROM categories WHERE slug = ?1", libsql::params![data.category_slug.clone()]).await?;
+            let mut rows = conn
+                .query(
+                    "SELECT id FROM categories WHERE slug = ?1",
+                    libsql::params![data.category_slug.clone()],
+                )
+                .await?;
             if let Some(r) = rows.next().await? {
                 cat_id = Some(r.get::<String>(0)?);
             }
@@ -106,8 +120,10 @@ impl UserDb {
             ],
         )
         .await?;
-        
-        let row = self.get_link_page(&data.profile_id, &data.category_slug).await?;
+
+        let row = self
+            .get_link_page(&data.profile_id, &data.category_slug)
+            .await?;
         row.ok_or_else(|| anyhow!("Failed to retrieve link_page after upsert"))
     }
 
@@ -292,7 +308,11 @@ impl UserDb {
 
     // ── Products ──────────────────────────────────────────────────────────────
 
-    pub async fn get_products(&self, profile_id: &str, product_type: Option<&str>) -> Result<Vec<ProductRow>> {
+    pub async fn get_products(
+        &self,
+        profile_id: &str,
+        product_type: Option<&str>,
+    ) -> Result<Vec<ProductRow>> {
         let conn = self.conn()?;
         let mut rows = if let Some(t) = product_type {
             conn.query(
@@ -303,7 +323,8 @@ impl UserDb {
                  FROM products WHERE profile_id = ?1 AND type = ?2
                  ORDER BY order_index ASC, created_at DESC",
                 libsql::params![profile_id, t],
-            ).await?
+            )
+            .await?
         } else {
             conn.query(
                 "SELECT id, profile_id, user_id, type, title, slug, excerpt, description,
@@ -313,7 +334,8 @@ impl UserDb {
                  FROM products WHERE profile_id = ?1
                  ORDER BY order_index ASC, created_at DESC",
                 libsql::params![profile_id],
-            ).await?
+            )
+            .await?
         };
 
         let mut products = Vec::new();
@@ -378,7 +400,11 @@ impl UserDb {
         self.get_product(&id).await
     }
 
-    pub async fn update_product(&self, product_id: &str, data: &UpdateProductData) -> Result<ProductRow> {
+    pub async fn update_product(
+        &self,
+        product_id: &str,
+        data: &UpdateProductData,
+    ) -> Result<ProductRow> {
         let conn = self.conn()?;
         conn.execute(
             "UPDATE products SET
@@ -426,47 +452,64 @@ impl UserDb {
         let conn = self.conn()?;
 
         // Profile-level analytics
-        let mut rows = conn.query(
-            "SELECT total_views, total_clicks, total_sales, total_earnings,
+        let mut rows = conn
+            .query(
+                "SELECT total_views, total_clicks, total_sales, total_earnings,
                     views_7d, views_30d, clicks_7d, clicks_30d
              FROM profile_analytics WHERE profile_id = ?1",
-            libsql::params![profile_id],
-        ).await?;
+                libsql::params![profile_id],
+            )
+            .await?;
 
-        let (total_views, total_clicks, total_sales, total_earnings,
-             views_7d, views_30d, clicks_7d, clicks_30d) =
-            if let Some(row) = rows.next().await? {
-                (
-                    row.get::<i64>(0).unwrap_or(0),
-                    row.get::<i64>(1).unwrap_or(0),
-                    row.get::<i64>(2).unwrap_or(0),
-                    row.get::<i64>(3).unwrap_or(0),
-                    row.get::<Option<String>>(4).unwrap_or(None),
-                    row.get::<Option<String>>(5).unwrap_or(None),
-                    row.get::<Option<String>>(6).unwrap_or(None),
-                    row.get::<Option<String>>(7).unwrap_or(None),
-                )
-            } else {
-                (0, 0, 0, 0, None, None, None, None)
-            };
+        let (
+            total_views,
+            total_clicks,
+            total_sales,
+            total_earnings,
+            views_7d,
+            views_30d,
+            clicks_7d,
+            clicks_30d,
+        ) = if let Some(row) = rows.next().await? {
+            (
+                row.get::<i64>(0).unwrap_or(0),
+                row.get::<i64>(1).unwrap_or(0),
+                row.get::<i64>(2).unwrap_or(0),
+                row.get::<i64>(3).unwrap_or(0),
+                row.get::<Option<String>>(4).unwrap_or(None),
+                row.get::<Option<String>>(5).unwrap_or(None),
+                row.get::<Option<String>>(6).unwrap_or(None),
+                row.get::<Option<String>>(7).unwrap_or(None),
+            )
+        } else {
+            (0, 0, 0, 0, None, None, None, None)
+        };
 
         // Link count
-        let mut link_rows = conn.query(
-            "SELECT COUNT(*) FROM links WHERE profile_id = ?1 AND is_active = 1",
-            libsql::params![profile_id],
-        ).await?;
+        let mut link_rows = conn
+            .query(
+                "SELECT COUNT(*) FROM links WHERE profile_id = ?1 AND is_active = 1",
+                libsql::params![profile_id],
+            )
+            .await?;
         let active_links = if let Some(r) = link_rows.next().await? {
             r.get::<i64>(0).unwrap_or(0)
-        } else { 0 };
+        } else {
+            0
+        };
 
         // Product count
-        let mut prod_rows = conn.query(
-            "SELECT COUNT(*) FROM products WHERE profile_id = ?1 AND published = 1",
-            libsql::params![profile_id],
-        ).await?;
+        let mut prod_rows = conn
+            .query(
+                "SELECT COUNT(*) FROM products WHERE profile_id = ?1 AND published = 1",
+                libsql::params![profile_id],
+            )
+            .await?;
         let active_products = if let Some(r) = prod_rows.next().await? {
             r.get::<i64>(0).unwrap_or(0)
-        } else { 0 };
+        } else {
+            0
+        };
 
         Ok(AnalyticsSummary {
             profile_id: profile_id.to_string(),
@@ -697,7 +740,7 @@ pub struct AnalyticsSummary {
     pub total_earnings_cents: i64,
     pub active_links: i64,
     pub active_products: i64,
-    pub views_7d: String,   // JSON array
+    pub views_7d: String, // JSON array
     pub views_30d: String,
     pub clicks_7d: String,
     pub clicks_30d: String,
@@ -719,7 +762,9 @@ fn product_from_row(row: &libsql::Row) -> Result<ProductRow> {
         published: row.get::<i64>(11).unwrap_or(1) != 0,
         thumbnail_url: row.get(12)?,
         hero_image_url: row.get(13)?,
-        visibility: row.get::<String>(14).unwrap_or_else(|_| "published".to_string()),
+        visibility: row
+            .get::<String>(14)
+            .unwrap_or_else(|_| "published".to_string()),
         tags: row.get(15)?,
         category_id: row.get(16)?,
         collection_id: row.get(17)?,

@@ -245,7 +245,6 @@ pub const SCHEMA_SQL: &[&str] = &[
     -- 'valid' | 'expired' | 'revoked' | 'error'
     token_expires_at INTEGER,
     last_health_check_at INTEGER,
-    platform_data TEXT NOT NULL DEFAULT '{}',
     health_error TEXT,
 
     -- Secondary selection (Facebook page, LinkedIn org, Pinterest board, GMB location)
@@ -276,7 +275,6 @@ pub const SCHEMA_SQL: &[&str] = &[
     r#"CREATE INDEX IF NOT EXISTS idx_social_accounts_profile    ON social_accounts (profile_id)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_social_accounts_platform   ON social_accounts (profile_id, platform)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_social_accounts_active     ON social_accounts (profile_id, is_active)"#,
-    
     // ── social_account_connections (bridge table for integrations) ──
     r#"CREATE TABLE IF NOT EXISTS social_account_connections (
     social_account_id TEXT NOT NULL,
@@ -635,7 +633,6 @@ pub const SCHEMA_SQL: &[&str] = &[
     r#"CREATE INDEX IF NOT EXISTS idx_social_conv_assigned      ON social_conversations (profile_id, assigned_to)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_social_conv_pinned        ON social_conversations (profile_id, is_pinned)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_social_conv_snoozed       ON social_conversations (profile_id, snoozed_until) WHERE snoozed_until IS NOT NULL"#,
-
     // ── social_messages (individual messages within a conversation) ──
     r#"CREATE TABLE IF NOT EXISTS social_messages (
     id TEXT PRIMARY KEY,
@@ -734,7 +731,6 @@ pub const SCHEMA_SQL: &[&str] = &[
   )"#,
     r#"CREATE INDEX IF NOT EXISTS idx_social_labels_profile    ON social_labels (profile_id)"#,
     r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_social_labels_unique ON social_labels (profile_id, name)"#,
-
     // ── social_conversation_labels (junction table) ──
     r#"CREATE TABLE IF NOT EXISTS social_conversation_labels (
     conversation_id TEXT NOT NULL,
@@ -1250,11 +1246,8 @@ GROUP BY sp.profile_id;"#,
    END"#,
 ];
 
-
-pub const MIGRATIONS_SQL: &[Migration] = &[
-    Migration {
-        id: "social_accounts_add_platform_data",
-        table: "social_accounts",
-        sql: "ALTER TABLE social_accounts ADD COLUMN platform_data TEXT NOT NULL DEFAULT '{}';",
-    }
-];
+pub const MIGRATIONS_SQL: &[Migration] = &[Migration {
+    id: "social_accounts_add_platform_data",
+    table: "social_accounts",
+    sql: "ALTER TABLE social_accounts ADD COLUMN platform_data TEXT NOT NULL DEFAULT '{}';",
+}];

@@ -3,7 +3,7 @@ import type { DocumentHead } from "@builder.io/qwik-city";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useAppContext } from "../../../lib/app-context";
-import { LuCheckCircle2, LuLink, LuPencil, LuRocket, LuUser, LuActivity, LuGlobe, LuTrash, LuExternalLink, LuInfo } from "@qwikest/icons/lucide";
+import { LuCheckCircle2, LuLink, LuPencil, LuRocket, LuUser, LuActivity, LuGlobe, LuTrash, LuExternalLink, LuInfo, LuCopy } from "@qwikest/icons/lucide";
 import cfLogo from "~/assets/cloudflare.svg?url";
 import workersLogo from "~/assets/workers.svg?url";
 
@@ -127,8 +127,9 @@ export default component$(() => {
   const customDomainMode = useSignal<"internal" | "external">("internal");
   const saasVerification = useSignal<{ cname_target: string, txt_name: string, txt_value: string } | null>(null);
 
+  // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async ({ track }) => {
-    track(() => appState.activeProfileId);
+    track(() => appState.activeProfileId.value);
     
     if (!appState.activeProfileId) return;
 
@@ -289,48 +290,6 @@ export default component$(() => {
     }
   });
 
-  const handleAddDomain = $(async () => {
-    if (!selectedZoneId.value) {
-      customDomainStatus.value = "Please select a zone first";
-      return;
-    }
-    const zone = accountInfo.value?.zones.find(z => z.id === selectedZoneId.value);
-    if (!zone) return;
-
-    const cleanDomain = customDomain.value
-      .toLowerCase()
-      .trim()
-      .replace(/^https?:\/\//, "")
-      .replace(/^www\./, "")
-      .replace(/\/.*$/, "");
-
-    if (!cleanDomain) {
-      customDomainStatus.value = "Please enter a valid domain";
-      return;
-    }
-
-    // Update the input field with the cleaned domain
-    customDomain.value = cleanDomain;
-
-    domainLoading.value = true;
-    customDomainStatus.value = "";
-    try {
-      await invoke("add_custom_domain", {
-        zoneId: zone.id,
-        domain: cleanDomain,
-        cfAccountId: cfAccountId.value,
-        cfApiToken: cfApiToken.value
-      });
-      customDomainStatus.value = "✓ Domain added. Verify DNS.";
-      isEditingDomain.value = false;
-      if (deployment.value) deployment.value.custom_domain = cleanDomain;
-    } catch (e: any) {
-      console.error(e);
-      customDomainStatus.value = `Error adding domain: ${e}`;
-    } finally {
-      domainLoading.value = false;
-    }
-  });
 
   if (isInitialLoad.value) {
     return (
@@ -620,7 +579,14 @@ export default component$(() => {
                   
                   <div style="margin-bottom:1rem;">
                     <div style="font-size:0.8rem; font-weight:600; margin-bottom:0.25rem;">CNAME Record (Routing)</div>
-                    <div style="background:var(--surface); padding:0.5rem; border-radius:0.25rem; font-family:monospace; font-size:0.8rem; border:1px solid var(--border);">
+                    <div style="background:var(--surface); padding:0.5rem; border-radius:0.25rem; font-family:monospace; font-size:0.8rem; border:1px solid var(--border); position: relative;">
+                      <button 
+                        onClick$={() => navigator.clipboard.writeText(saasVerification.value!.cname_target)}
+                        style="position:absolute; top:0.5rem; right:0.5rem; background:transparent; border:none; cursor:pointer; color:var(--text-secondary);"
+                        title="Copy CNAME Target"
+                      >
+                        <LuCopy />
+                      </button>
                       Name: @ (or {customDomain.value})<br/>
                       Target: {saasVerification.value.cname_target}
                     </div>
@@ -628,12 +594,19 @@ export default component$(() => {
 
                   <div>
                     <div style="font-size:0.8rem; font-weight:600; margin-bottom:0.25rem;">TXT Record (Verification & SSL)</div>
-                    <div style="background:var(--surface); padding:0.5rem; border-radius:0.25rem; font-family:monospace; font-size:0.8rem; border:1px solid var(--border);">
+                    <div style="background:var(--surface); padding:0.5rem; border-radius:0.25rem; font-family:monospace; font-size:0.8rem; border:1px solid var(--border); position: relative;">
+                      <button 
+                        onClick$={() => navigator.clipboard.writeText(saasVerification.value!.txt_value)}
+                        style="position:absolute; top:0.5rem; right:0.5rem; background:transparent; border:none; cursor:pointer; color:var(--text-secondary);"
+                        title="Copy TXT Value"
+                      >
+                        <LuCopy />
+                      </button>
                       Name: {saasVerification.value.txt_name}<br/>
                       Content: {saasVerification.value.txt_value}
                     </div>
                   </div>
-                  
+
                   <button 
                     onClick$={() => {
                       deployment.value = { ...deployment.value!, custom_domain: customDomain.value };
@@ -678,17 +651,47 @@ export default component$(() => {
                     </div>
 
                     {selectedZoneId.value && customDomainMode.value === "external" && (
-                      <div style="background:var(--surface-3); padding:0.75rem; border-radius:0.5rem; margin-top:0.75rem; font-size:0.8rem; color:var(--text-secondary); display:flex; align-items:flex-start; gap:0.5rem; border:1px solid var(--border);">
-                        <LuInfo style="width:1rem;height:1rem;color:var(--accent);flex-shrink:0;margin-top:0.1rem;" />
-                        <div>
-                          Make sure to enable <strong>Cloudflare for SaaS</strong> and configure a Fallback Origin in your Cloudflare dashboard first.{" "}
-                          <a
-                            href={`https://dash.cloudflare.com/${cfAccountId.value}/${accountInfo.value?.zones.find(z => z.id === selectedZoneId.value)?.name}/ssl-tls/custom-hostnames`}
-                            target="_blank"
-                            style="color:var(--accent);font-weight:500;text-decoration:none;"
-                          >
-                            Enable here ↗
-                          </a>
+                      <div style="display:flex; flex-direction:column; gap:0.5rem; margin-top:0.75rem;">
+                        <div style="background:var(--surface-3); padding:0.75rem; border-radius:0.5rem; font-size:0.8rem; color:var(--text-secondary); display:flex; align-items:flex-start; gap:0.5rem; border:1px solid var(--border);">
+                          <LuInfo style="width:1rem;height:1rem;color:var(--accent);flex-shrink:0;margin-top:0.1rem;" />
+                          <div>
+                            <strong>1. Enable Cloudflare for SaaS</strong> and configure a Fallback Origin in your CF dashboard first.{" "}
+                            <a
+                              href={`https://dash.cloudflare.com/${cfAccountId.value}/${accountInfo.value?.zones.find(z => z.id === selectedZoneId.value)?.name}/ssl-tls/custom-hostnames`}
+                              target="_blank"
+                              style="color:var(--accent);font-weight:500;text-decoration:none;"
+                            >
+                              Enable here ↗
+                            </a>
+                          </div>
+                        </div>
+
+                        <div style="background:var(--surface-3); padding:0.75rem; border-radius:0.5rem; font-size:0.8rem; color:var(--text-secondary); display:flex; align-items:flex-start; gap:0.5rem; border:1px solid var(--border);">
+                          <LuInfo style="width:1rem;height:1rem;color:var(--accent);flex-shrink:0;margin-top:0.1rem;" />
+                          <div>
+                            <strong>2. Create Fallback DNS Record</strong>: Add an AAAA record for <code style="background:var(--surface-1); padding:0.1rem 0.3rem; border-radius:0.25rem;">fallback</code> pointing to <code style="background:var(--surface-1); padding:0.1rem 0.3rem; border-radius:0.25rem;">100::</code> in your chosen zone.{" "}
+                            <a
+                              href={`https://dash.cloudflare.com/${cfAccountId.value}/${accountInfo.value?.zones.find(z => z.id === selectedZoneId.value)?.name}/dns/records`}
+                              target="_blank"
+                              style="color:var(--accent);font-weight:500;text-decoration:none;"
+                            >
+                              Add DNS Record ↗
+                            </a>
+                          </div>
+                        </div>
+
+                        <div style="background:var(--surface-3); padding:0.75rem; border-radius:0.5rem; font-size:0.8rem; color:var(--text-secondary); display:flex; align-items:flex-start; gap:0.5rem; border:1px solid var(--border);">
+                          <LuInfo style="width:1rem;height:1rem;color:var(--accent);flex-shrink:0;margin-top:0.1rem;" />
+                          <div>
+                            <strong>3. Add Worker Route</strong>: Inside your Worker settings, you must add <code style="background:var(--surface-1); padding:0.1rem 0.3rem; border-radius:0.25rem;">*fallback.{accountInfo.value?.zones.find(z => z.id === selectedZoneId.value)?.name}/*</code> in Custom Domains and Routes.{" "}
+                            <a
+                              href={`https://dash.cloudflare.com/${cfAccountId.value}/workers/services/view/${deployment.value?.deployment_id ? orgDeployments.value.find((d: any) => d.id === deployment.value!.deployment_id)?.cf_worker_name || 'businesskit' : deployment.value?.worker_name}/production/domains`}
+                              target="_blank"
+                              style="color:var(--accent);font-weight:500;text-decoration:none;"
+                            >
+                              Add Route Here ↗
+                            </a>
+                          </div>
                         </div>
                       </div>
                     )}

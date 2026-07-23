@@ -2,11 +2,11 @@
 // CRM DB queries — contacts, deals, activities, tasks, notes, groups, templates.
 // All queries parameterized. All run against UserDb.
 
-use libsql::Connection;
+use crate::db::user::UserDb;
 use anyhow::{anyhow, Result};
+use libsql::Connection;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
-use crate::db::user::UserDb;
 
 // ── Contact ───────────────────────────────────────────────────────────────────
 
@@ -340,7 +340,9 @@ impl<'a> CrmDb<'a> {
              WHERE {}
              ORDER BY last_activity_at DESC, created_at DESC
              LIMIT ?{} OFFSET ?{}",
-            where_clause, param_idx, param_idx + 1
+            where_clause,
+            param_idx,
+            param_idx + 1
         );
 
         // Build params dynamically — libsql needs a Vec<libsql::Value>
@@ -361,8 +363,9 @@ impl<'a> CrmDb<'a> {
 
     pub async fn get_contact(&self, profile_id: &str, id: &str) -> Result<ContactRow> {
         let conn = self.conn()?;
-        let mut rows = conn.query(
-            "SELECT id, profile_id, user_id, first_name, last_name, email, phone,
+        let mut rows = conn
+            .query(
+                "SELECT id, profile_id, user_id, first_name, last_name, email, phone,
                     avatar_url, company, job_title, website, contact_type,
                     city, country, timezone, platform, platform_username, platform_url,
                     social_links, bio, pain_point, lead_score, icp_match, urgency,
@@ -371,8 +374,9 @@ impl<'a> CrmDb<'a> {
                     total_spent_cents, total_purchases, agent_status, archived,
                     created_at, updated_at
              FROM crm_contacts WHERE id = ?1 AND profile_id = ?2",
-            libsql::params![id, profile_id],
-        ).await?;
+                libsql::params![id, profile_id],
+            )
+            .await?;
 
         if let Some(row) = rows.next().await? {
             contact_from_row(&row)
@@ -400,7 +404,8 @@ impl<'a> CrmDb<'a> {
                      COALESCE(?17,'[]'),?18,?19,COALESCE(?20,'[]'),?21,?22,
                      unixepoch(), unixepoch())",
             libsql::params![
-                id.clone(), profile_id,
+                id.clone(),
+                profile_id,
                 data.first_name.clone(),
                 data.last_name.clone(),
                 data.email.clone(),
@@ -422,7 +427,8 @@ impl<'a> CrmDb<'a> {
                 data.notes.clone(),
                 data.message.clone()
             ],
-        ).await?;
+        )
+        .await?;
         self.get_contact(profile_id, &id).await
     }
 
@@ -484,7 +490,8 @@ impl<'a> CrmDb<'a> {
                 id,
                 profile_id
             ],
-        ).await?;
+        )
+        .await?;
         self.get_contact(profile_id, id).await
     }
 
@@ -494,7 +501,8 @@ impl<'a> CrmDb<'a> {
             "UPDATE crm_contacts SET archived = 1, updated_at = unixepoch()
              WHERE id = ?1 AND profile_id = ?2",
             libsql::params![id, profile_id],
-        ).await?;
+        )
+        .await?;
         Ok(())
     }
 
@@ -514,7 +522,8 @@ impl<'a> CrmDb<'a> {
                  FROM crm_deals WHERE profile_id = ?1 AND contact_id = ?2
                  ORDER BY created_at DESC",
                 libsql::params![profile_id, cid],
-            ).await?
+            )
+            .await?
         } else {
             conn.query(
                 "SELECT id, profile_id, contact_id, title, value_cents, currency,
@@ -523,7 +532,8 @@ impl<'a> CrmDb<'a> {
                  FROM crm_deals WHERE profile_id = ?1
                  ORDER BY created_at DESC",
                 libsql::params![profile_id],
-            ).await?
+            )
+            .await?
         };
         let mut deals = Vec::new();
         while let Some(row) = rows.next().await? {
@@ -532,11 +542,7 @@ impl<'a> CrmDb<'a> {
         Ok(deals)
     }
 
-    pub async fn create_deal(
-        &self,
-        profile_id: &str,
-        data: &CreateDealData,
-    ) -> Result<DealRow> {
+    pub async fn create_deal(&self, profile_id: &str, data: &CreateDealData) -> Result<DealRow> {
         let id = Uuid::new_v4().to_string();
         let conn = self.conn()?;
         conn.execute(
@@ -548,7 +554,8 @@ impl<'a> CrmDb<'a> {
                      COALESCE(?7,'new'),COALESCE(?8,0),?9,?10,?11,
                      unixepoch(), unixepoch())",
             libsql::params![
-                id.clone(), profile_id,
+                id.clone(),
+                profile_id,
                 data.contact_id.clone(),
                 data.title.clone(),
                 data.value_cents,
@@ -559,22 +566,27 @@ impl<'a> CrmDb<'a> {
                 data.product_id.clone(),
                 data.notes.clone()
             ],
-        ).await?;
+        )
+        .await?;
 
         // Touch contact activity
         conn.execute(
             "UPDATE crm_contacts SET last_activity_at = unixepoch()
              WHERE id = ?1",
             libsql::params![data.contact_id.clone()],
-        ).await.ok();
+        )
+        .await
+        .ok();
 
-        let mut rows = conn.query(
-            "SELECT id, profile_id, contact_id, title, value_cents, currency,
+        let mut rows = conn
+            .query(
+                "SELECT id, profile_id, contact_id, title, value_cents, currency,
                     stage, probability, expected_close_at, closed_at, lost_reason,
                     notes, product_id, line_items, created_at, updated_at
              FROM crm_deals WHERE id = ?1",
-            libsql::params![id],
-        ).await?;
+                libsql::params![id],
+            )
+            .await?;
         if let Some(row) = rows.next().await? {
             deal_from_row(&row)
         } else {
@@ -603,7 +615,8 @@ impl<'a> CrmDb<'a> {
                updated_at = unixepoch()
              WHERE id = ?4 AND profile_id = ?5",
             libsql::params![stage, lost_reason, closed_at, id, profile_id],
-        ).await?;
+        )
+        .await?;
         Ok(())
     }
 
@@ -626,7 +639,8 @@ impl<'a> CrmDb<'a> {
                      ?8,?9,?10,COALESCE(?11,'{}'),COALESCE(?12,'auto_sent'),
                      COALESCE(?13,?14),?14,?15)",
             libsql::params![
-                id.clone(), profile_id,
+                id.clone(),
+                profile_id,
                 data.contact_id.clone(),
                 data.deal_id.clone(),
                 data.activity_type.clone(),
@@ -641,7 +655,8 @@ impl<'a> CrmDb<'a> {
                 now,
                 data.idempotency_key.clone()
             ],
-        ).await?;
+        )
+        .await?;
 
         // Touch contact last_activity_at
         conn.execute(
@@ -649,15 +664,19 @@ impl<'a> CrmDb<'a> {
                     outreach_attempts = outreach_attempts + 1
              WHERE id = ?1",
             libsql::params![data.contact_id.clone()],
-        ).await.ok();
+        )
+        .await
+        .ok();
 
-        let mut rows = conn.query(
-            "SELECT id, profile_id, contact_id, deal_id, type, direction, sender,
+        let mut rows = conn
+            .query(
+                "SELECT id, profile_id, contact_id, deal_id, type, direction, sender,
                     subject, body, outcome, metadata, approval_status,
                     read_at, occurred_at, created_at, idempotency_key
              FROM crm_activities WHERE id = ?1",
-            libsql::params![id],
-        ).await?;
+                libsql::params![id],
+            )
+            .await?;
         if let Some(row) = rows.next().await? {
             activity_from_row(&row)
         } else {
@@ -671,14 +690,16 @@ impl<'a> CrmDb<'a> {
         limit: Option<i64>,
     ) -> Result<Vec<ActivityRow>> {
         let conn = self.conn()?;
-        let mut rows = conn.query(
-            "SELECT id, profile_id, contact_id, deal_id, type, direction, sender,
+        let mut rows = conn
+            .query(
+                "SELECT id, profile_id, contact_id, deal_id, type, direction, sender,
                     subject, body, outcome, metadata, approval_status,
                     read_at, occurred_at, created_at, idempotency_key
              FROM crm_activities WHERE contact_id = ?1
              ORDER BY occurred_at DESC LIMIT ?2",
-            libsql::params![contact_id, limit.unwrap_or(50)],
-        ).await?;
+                libsql::params![contact_id, limit.unwrap_or(50)],
+            )
+            .await?;
         let mut acts = Vec::new();
         while let Some(row) = rows.next().await? {
             acts.push(activity_from_row(&row)?);
@@ -688,15 +709,17 @@ impl<'a> CrmDb<'a> {
 
     pub async fn list_pending_approvals(&self, profile_id: &str) -> Result<Vec<ActivityRow>> {
         let conn = self.conn()?;
-        let mut rows = conn.query(
-            "SELECT id, profile_id, contact_id, deal_id, type, direction, sender,
+        let mut rows = conn
+            .query(
+                "SELECT id, profile_id, contact_id, deal_id, type, direction, sender,
                     subject, body, outcome, metadata, approval_status,
                     read_at, occurred_at, created_at, idempotency_key
              FROM crm_activities
              WHERE profile_id = ?1 AND approval_status = 'pending_approval'
              ORDER BY created_at ASC",
-            libsql::params![profile_id],
-        ).await?;
+                libsql::params![profile_id],
+            )
+            .await?;
         let mut acts = Vec::new();
         while let Some(row) = rows.next().await? {
             acts.push(activity_from_row(&row)?);
@@ -711,7 +734,8 @@ impl<'a> CrmDb<'a> {
                approval_status = 'approved', approved_at = unixepoch()
              WHERE id = ?1 AND profile_id = ?2",
             libsql::params![id, profile_id],
-        ).await?;
+        )
+        .await?;
         Ok(())
     }
 
@@ -721,7 +745,8 @@ impl<'a> CrmDb<'a> {
             "UPDATE crm_activities SET approval_status = 'rejected'
              WHERE id = ?1 AND profile_id = ?2",
             libsql::params![id, profile_id],
-        ).await?;
+        )
+        .await?;
         Ok(())
     }
 
@@ -731,7 +756,8 @@ impl<'a> CrmDb<'a> {
             "UPDATE crm_activities SET read_at = unixepoch()
              WHERE id = ?1 AND profile_id = ?2 AND read_at IS NULL",
             libsql::params![id, profile_id],
-        ).await?;
+        )
+        .await?;
         Ok(())
     }
 
@@ -744,20 +770,18 @@ impl<'a> CrmDb<'a> {
         status: Option<&str>,
     ) -> Result<Vec<TaskRow>> {
         let conn = self.conn()?;
-        let mut rows = conn.query(
-            "SELECT id, profile_id, contact_id, deal_id, title, description,
+        let mut rows = conn
+            .query(
+                "SELECT id, profile_id, contact_id, deal_id, title, description,
                     due_at, priority, status, completed_at, created_at, updated_at
              FROM crm_tasks
              WHERE profile_id = ?1
                AND (?2 IS NULL OR contact_id = ?2)
                AND (?3 IS NULL OR status = ?3)
              ORDER BY due_at ASC, created_at ASC",
-            libsql::params![
-                profile_id,
-                contact_id,
-                status
-            ],
-        ).await?;
+                libsql::params![profile_id, contact_id, status],
+            )
+            .await?;
         let mut tasks = Vec::new();
         while let Some(row) = rows.next().await? {
             tasks.push(task_from_row(&row)?);
@@ -765,11 +789,7 @@ impl<'a> CrmDb<'a> {
         Ok(tasks)
     }
 
-    pub async fn create_task(
-        &self,
-        profile_id: &str,
-        data: &CreateTaskData,
-    ) -> Result<TaskRow> {
+    pub async fn create_task(&self, profile_id: &str, data: &CreateTaskData) -> Result<TaskRow> {
         let id = Uuid::new_v4().to_string();
         let conn = self.conn()?;
         conn.execute(
@@ -779,7 +799,8 @@ impl<'a> CrmDb<'a> {
              VALUES (?1,?2,?3,?4,?5,?6,?7,COALESCE(?8,'medium'),?9,
                      unixepoch(), unixepoch())",
             libsql::params![
-                id.clone(), profile_id,
+                id.clone(),
+                profile_id,
                 data.contact_id.clone(),
                 data.deal_id.clone(),
                 data.title.clone(),
@@ -788,13 +809,16 @@ impl<'a> CrmDb<'a> {
                 data.priority.clone(),
                 data.idempotency_key.clone()
             ],
-        ).await?;
-        let mut rows = conn.query(
-            "SELECT id, profile_id, contact_id, deal_id, title, description,
+        )
+        .await?;
+        let mut rows = conn
+            .query(
+                "SELECT id, profile_id, contact_id, deal_id, title, description,
                     due_at, priority, status, completed_at, created_at, updated_at
              FROM crm_tasks WHERE id = ?1",
-            libsql::params![id],
-        ).await?;
+                libsql::params![id],
+            )
+            .await?;
         if let Some(row) = rows.next().await? {
             task_from_row(&row)
         } else {
@@ -809,7 +833,8 @@ impl<'a> CrmDb<'a> {
                status = 'done', completed_at = unixepoch(), updated_at = unixepoch()
              WHERE id = ?1 AND profile_id = ?2",
             libsql::params![id, profile_id],
-        ).await?;
+        )
+        .await?;
         Ok(())
     }
 
@@ -817,13 +842,15 @@ impl<'a> CrmDb<'a> {
 
     pub async fn list_notes(&self, contact_id: &str) -> Result<Vec<NoteRow>> {
         let conn = self.conn()?;
-        let mut rows = conn.query(
-            "SELECT id, profile_id, contact_id, deal_id, body, pinned,
+        let mut rows = conn
+            .query(
+                "SELECT id, profile_id, contact_id, deal_id, body, pinned,
                     created_at, updated_at
              FROM crm_notes WHERE contact_id = ?1
              ORDER BY pinned DESC, created_at DESC",
-            libsql::params![contact_id],
-        ).await?;
+                libsql::params![contact_id],
+            )
+            .await?;
         let mut notes = Vec::new();
         while let Some(row) = rows.next().await? {
             notes.push(NoteRow {
@@ -854,7 +881,8 @@ impl<'a> CrmDb<'a> {
                (id, profile_id, contact_id, deal_id, body, created_at, updated_at)
              VALUES (?1,?2,?3,?4,?5, unixepoch(), unixepoch())",
             libsql::params![id.clone(), profile_id, contact_id, deal_id, body],
-        ).await?;
+        )
+        .await?;
         Ok(id)
     }
 
@@ -863,7 +891,8 @@ impl<'a> CrmDb<'a> {
         conn.execute(
             "DELETE FROM crm_notes WHERE id = ?1 AND profile_id = ?2",
             libsql::params![id, profile_id],
-        ).await?;
+        )
+        .await?;
         Ok(())
     }
 
@@ -871,11 +900,13 @@ impl<'a> CrmDb<'a> {
 
     pub async fn list_groups(&self, profile_id: &str) -> Result<Vec<GroupRow>> {
         let conn = self.conn()?;
-        let mut rows = conn.query(
-            "SELECT id, profile_id, name, icon, color, contact_count, created_at
+        let mut rows = conn
+            .query(
+                "SELECT id, profile_id, name, icon, color, contact_count, created_at
              FROM crm_groups WHERE profile_id = ?1 ORDER BY name ASC",
-            libsql::params![profile_id],
-        ).await?;
+                libsql::params![profile_id],
+            )
+            .await?;
         let mut groups = Vec::new();
         while let Some(row) = rows.next().await? {
             groups.push(GroupRow {
@@ -905,12 +936,15 @@ impl<'a> CrmDb<'a> {
                (id, profile_id, name, icon, color, created_at)
              VALUES (?1,?2,?3,?4,?5, unixepoch())",
             libsql::params![id.clone(), profile_id, name, icon, color],
-        ).await?;
-        let mut rows = conn.query(
-            "SELECT id, profile_id, name, icon, color, contact_count, created_at
+        )
+        .await?;
+        let mut rows = conn
+            .query(
+                "SELECT id, profile_id, name, icon, color, contact_count, created_at
              FROM crm_groups WHERE id = ?1",
-            libsql::params![id],
-        ).await?;
+                libsql::params![id],
+            )
+            .await?;
         if let Some(row) = rows.next().await? {
             Ok(GroupRow {
                 id: row.get(0)?,
@@ -934,14 +968,16 @@ impl<'a> CrmDb<'a> {
         template_type: Option<&str>,
     ) -> Result<Vec<TemplateRow>> {
         let conn = self.conn()?;
-        let mut rows = conn.query(
-            "SELECT id, profile_id, name, type, subject, body, platform,
+        let mut rows = conn
+            .query(
+                "SELECT id, profile_id, name, type, subject, body, platform,
                     tags, use_count, reply_rate_pct, created_at, updated_at
              FROM crm_templates
              WHERE profile_id = ?1 AND (?2 IS NULL OR type = ?2)
              ORDER BY reply_rate_pct DESC, use_count DESC",
-            libsql::params![profile_id, template_type],
-        ).await?;
+                libsql::params![profile_id, template_type],
+            )
+            .await?;
         let mut templates = Vec::new();
         while let Some(row) = rows.next().await? {
             templates.push(TemplateRow {
@@ -976,7 +1012,8 @@ impl<'a> CrmDb<'a> {
              VALUES (?1,?2,?3,?4,?5,?6,?7,COALESCE(?8,'[]'),
                      unixepoch(), unixepoch())",
             libsql::params![
-                id.clone(), profile_id,
+                id.clone(),
+                profile_id,
                 data.name.clone(),
                 data.template_type.clone(),
                 data.subject.clone(),
@@ -984,13 +1021,16 @@ impl<'a> CrmDb<'a> {
                 data.platform.clone(),
                 data.tags.clone()
             ],
-        ).await?;
-        let mut rows = conn.query(
-            "SELECT id, profile_id, name, type, subject, body, platform,
+        )
+        .await?;
+        let mut rows = conn
+            .query(
+                "SELECT id, profile_id, name, type, subject, body, platform,
                     tags, use_count, reply_rate_pct, created_at, updated_at
              FROM crm_templates WHERE id = ?1",
-            libsql::params![id],
-        ).await?;
+                libsql::params![id],
+            )
+            .await?;
         if let Some(row) = rows.next().await? {
             Ok(TemplateRow {
                 id: row.get(0)?,
@@ -1017,7 +1057,8 @@ impl<'a> CrmDb<'a> {
             "UPDATE crm_templates SET use_count = use_count + 1,
              updated_at = unixepoch() WHERE id = ?1",
             libsql::params![id],
-        ).await?;
+        )
+        .await?;
         Ok(())
     }
 }
@@ -1048,9 +1089,15 @@ fn contact_from_row(row: &libsql::Row) -> Result<ContactRow> {
         bio: row.get(19)?,
         pain_point: row.get(20)?,
         lead_score: row.get::<i64>(21).unwrap_or(0),
-        icp_match: row.get::<String>(22).unwrap_or_else(|_| "unknown".to_string()),
-        urgency: row.get::<String>(23).unwrap_or_else(|_| "unknown".to_string()),
-        buying_intent: row.get::<String>(24).unwrap_or_else(|_| "unknown".to_string()),
+        icp_match: row
+            .get::<String>(22)
+            .unwrap_or_else(|_| "unknown".to_string()),
+        urgency: row
+            .get::<String>(23)
+            .unwrap_or_else(|_| "unknown".to_string()),
+        buying_intent: row
+            .get::<String>(24)
+            .unwrap_or_else(|_| "unknown".to_string()),
         outreach_status: row.get::<String>(25).unwrap_or_else(|_| "new".to_string()),
         outreach_attempts: row.get::<i64>(26).unwrap_or(0),
         next_follow_up_at: row.get(27)?,
@@ -1063,7 +1110,9 @@ fn contact_from_row(row: &libsql::Row) -> Result<ContactRow> {
         groups: row.get::<String>(34).unwrap_or_else(|_| "[]".to_string()),
         total_spent_cents: row.get::<i64>(35).unwrap_or(0),
         total_purchases: row.get::<i64>(36).unwrap_or(0),
-        agent_status: row.get::<String>(37).unwrap_or_else(|_| "pending".to_string()),
+        agent_status: row
+            .get::<String>(37)
+            .unwrap_or_else(|_| "pending".to_string()),
         archived: row.get::<i64>(38).unwrap_or(0) != 0,
         created_at: row.get(39)?,
         updated_at: row.get(40)?,
@@ -1098,7 +1147,9 @@ fn activity_from_row(row: &libsql::Row) -> Result<ActivityRow> {
         contact_id: row.get(2)?,
         deal_id: row.get(3)?,
         activity_type: row.get(4)?,
-        direction: row.get::<String>(5).unwrap_or_else(|_| "outbound".to_string()),
+        direction: row
+            .get::<String>(5)
+            .unwrap_or_else(|_| "outbound".to_string()),
         sender: row.get::<String>(6).unwrap_or_else(|_| "you".to_string()),
         subject: row.get(7)?,
         body: row.get(8)?,
@@ -1121,7 +1172,9 @@ fn task_from_row(row: &libsql::Row) -> Result<TaskRow> {
         title: row.get(4)?,
         description: row.get(5)?,
         due_at: row.get(6)?,
-        priority: row.get::<String>(7).unwrap_or_else(|_| "medium".to_string()),
+        priority: row
+            .get::<String>(7)
+            .unwrap_or_else(|_| "medium".to_string()),
         status: row.get::<String>(8).unwrap_or_else(|_| "open".to_string()),
         completed_at: row.get(9)?,
         created_at: row.get(10)?,
@@ -1134,9 +1187,11 @@ fn task_from_row(row: &libsql::Row) -> Result<TaskRow> {
 impl<'a> CrmDb<'a> {
     pub async fn get_crm_analytics(&self, profile_id: &str) -> Result<serde_json::Value> {
         let conn = self.conn()?;
-        let mut stmt = conn.prepare("SELECT * FROM crm_analytics WHERE profile_id = ? LIMIT 1").await?;
+        let mut stmt = conn
+            .prepare("SELECT * FROM crm_analytics WHERE profile_id = ? LIMIT 1")
+            .await?;
         let mut rows = stmt.query([profile_id]).await?;
-        
+
         if let Some(row) = rows.next().await? {
             let mut map = serde_json::Map::new();
             for i in 0..row.column_count() {
@@ -1155,7 +1210,11 @@ impl<'a> CrmDb<'a> {
         }
     }
 
-    pub async fn aggregate_crm_analytics(&self, _profile_id: &str, _force_refresh: bool) -> Result<()> {
+    pub async fn aggregate_crm_analytics(
+        &self,
+        _profile_id: &str,
+        _force_refresh: bool,
+    ) -> Result<()> {
         // Implement logic or just return Ok(()) if done on frontend
         Ok(())
     }

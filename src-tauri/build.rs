@@ -15,15 +15,23 @@ fn main() {
     println!("cargo:rustc-link-lib=framework=Security");
 
     // Secrets we need to bake into the binary
-    const SECRETS: &[&str] = &["ENCRYPTION_SECRET", "TURSO_DATABASE_URL", "TURSO_AUTH_TOKEN"];
+    const SECRETS: &[&str] = &[
+        "ENCRYPTION_SECRET",
+        "TURSO_DATABASE_URL",
+        "TURSO_AUTH_TOKEN",
+    ];
 
     // Step 1: Load ../.env (workspace root) — local dev default
     let mut values: HashMap<String, String> = HashMap::new();
-    let env_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(".env");
+    let env_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join(".env");
     if let Ok(contents) = fs::read_to_string(&env_path) {
         for line in contents.lines() {
             let line = line.trim();
-            if line.is_empty() || line.starts_with('#') { continue; }
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
             if let Some((key, val)) = line.split_once('=') {
                 let key = key.trim().to_string();
                 let val = val.trim().trim_matches('"').trim_matches('\'').to_string();

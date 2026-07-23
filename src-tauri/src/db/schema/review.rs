@@ -150,6 +150,4 @@ pub const SCHEMA_SQL: &[&str] = &[
    FROM review_analytics ra;"#,
 ];
 
-pub const MIGRATIONS_SQL: &[Migration] = &[
-
-];
+pub const MIGRATIONS_SQL: &[Migration] = &[];

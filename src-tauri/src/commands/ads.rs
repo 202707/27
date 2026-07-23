@@ -22,11 +22,11 @@
 //
 // REFERENCE: src/lib/ads.ts + src/lib/ads-service.ts
 
-use tauri::State;
-use std::sync::Arc;
-use serde::{Deserialize, Serialize};
-use uuid::Uuid;
 use crate::AppState;
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+use tauri::State;
+use uuid::Uuid;
 
 // ── Data types ────────────────────────────────────────────────────────────────
 
@@ -34,7 +34,7 @@ use crate::AppState;
 pub struct AdAccountRow {
     pub id: String,
     pub profile_id: String,
-    pub platform: String,           // google | meta | tiktok | linkedin | twitter
+    pub platform: String, // google | meta | tiktok | linkedin | twitter
     pub account_name: Option<String>,
     pub platform_account_id: Option<String>,
     pub access_token: Option<String>,
@@ -55,7 +55,7 @@ pub struct CampaignRow {
     pub platform: String,
     pub platform_campaign_id: Option<String>,
     pub name: String,
-    pub status: String,             // draft | active | paused | archived
+    pub status: String, // draft | active | paused | archived
     pub objective: Option<String>,
     pub budget_cents: Option<i64>,
     pub budget_type: Option<String>, // daily | lifetime
@@ -85,42 +85,42 @@ pub struct CreateCampaignData {
 
 fn ad_account_from_row(row: &libsql::Row) -> Result<AdAccountRow, String> {
     Ok(AdAccountRow {
-        id:                    row.get(0).map_err(|e| e.to_string())?,
-        profile_id:            row.get(1).map_err(|e| e.to_string())?,
-        platform:              row.get(2).map_err(|e| e.to_string())?,
-        account_name:          row.get(3).map_err(|e| e.to_string())?,
-        platform_account_id:   row.get(4).map_err(|e| e.to_string())?,
-        access_token:          row.get(5).map_err(|e| e.to_string())?,
-        refresh_token:         row.get(6).map_err(|e| e.to_string())?,
-        token_expires_at:      row.get(7).map_err(|e| e.to_string())?,
-        is_connected:          row.get::<i64>(8).unwrap_or(0) != 0,
-        currency:              row.get(9).map_err(|e| e.to_string())?,
-        timezone:              row.get(10).map_err(|e| e.to_string())?,
-        created_at:            row.get::<i64>(11).unwrap_or(0),
-        updated_at:            row.get::<i64>(12).unwrap_or(0),
+        id: row.get(0).map_err(|e| e.to_string())?,
+        profile_id: row.get(1).map_err(|e| e.to_string())?,
+        platform: row.get(2).map_err(|e| e.to_string())?,
+        account_name: row.get(3).map_err(|e| e.to_string())?,
+        platform_account_id: row.get(4).map_err(|e| e.to_string())?,
+        access_token: row.get(5).map_err(|e| e.to_string())?,
+        refresh_token: row.get(6).map_err(|e| e.to_string())?,
+        token_expires_at: row.get(7).map_err(|e| e.to_string())?,
+        is_connected: row.get::<i64>(8).unwrap_or(0) != 0,
+        currency: row.get(9).map_err(|e| e.to_string())?,
+        timezone: row.get(10).map_err(|e| e.to_string())?,
+        created_at: row.get::<i64>(11).unwrap_or(0),
+        updated_at: row.get::<i64>(12).unwrap_or(0),
     })
 }
 
 fn campaign_from_row(row: &libsql::Row) -> Result<CampaignRow, String> {
     Ok(CampaignRow {
-        id:                    row.get(0).map_err(|e| e.to_string())?,
-        profile_id:            row.get(1).map_err(|e| e.to_string())?,
-        account_id:            row.get(2).map_err(|e| e.to_string())?,
-        platform:              row.get(3).map_err(|e| e.to_string())?,
-        platform_campaign_id:  row.get(4).map_err(|e| e.to_string())?,
-        name:                  row.get(5).map_err(|e| e.to_string())?,
-        status:                row.get(6).map_err(|e| e.to_string())?,
-        objective:             row.get(7).map_err(|e| e.to_string())?,
-        budget_cents:          row.get(8).map_err(|e| e.to_string())?,
-        budget_type:           row.get(9).map_err(|e| e.to_string())?,
-        start_date:            row.get(10).map_err(|e| e.to_string())?,
-        end_date:              row.get(11).map_err(|e| e.to_string())?,
-        spend_cents:           row.get::<i64>(12).unwrap_or(0),
-        impressions:           row.get::<i64>(13).unwrap_or(0),
-        clicks:                row.get::<i64>(14).unwrap_or(0),
-        conversions:           row.get::<i64>(15).unwrap_or(0),
-        created_at:            row.get::<i64>(16).unwrap_or(0),
-        updated_at:            row.get::<i64>(17).unwrap_or(0),
+        id: row.get(0).map_err(|e| e.to_string())?,
+        profile_id: row.get(1).map_err(|e| e.to_string())?,
+        account_id: row.get(2).map_err(|e| e.to_string())?,
+        platform: row.get(3).map_err(|e| e.to_string())?,
+        platform_campaign_id: row.get(4).map_err(|e| e.to_string())?,
+        name: row.get(5).map_err(|e| e.to_string())?,
+        status: row.get(6).map_err(|e| e.to_string())?,
+        objective: row.get(7).map_err(|e| e.to_string())?,
+        budget_cents: row.get(8).map_err(|e| e.to_string())?,
+        budget_type: row.get(9).map_err(|e| e.to_string())?,
+        start_date: row.get(10).map_err(|e| e.to_string())?,
+        end_date: row.get(11).map_err(|e| e.to_string())?,
+        spend_cents: row.get::<i64>(12).unwrap_or(0),
+        impressions: row.get::<i64>(13).unwrap_or(0),
+        clicks: row.get::<i64>(14).unwrap_or(0),
+        conversions: row.get::<i64>(15).unwrap_or(0),
+        created_at: row.get::<i64>(16).unwrap_or(0),
+        updated_at: row.get::<i64>(17).unwrap_or(0),
     })
 }
 
@@ -136,13 +136,16 @@ pub async fn list_ad_accounts(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let mut rows = conn.query(
-        "SELECT id, profile_id, platform, account_name, platform_account_id,
+    let mut rows = conn
+        .query(
+            "SELECT id, profile_id, platform, account_name, platform_account_id,
                 access_token, refresh_token, token_expires_at, is_connected,
                 currency, timezone, created_at, updated_at
          FROM ad_accounts WHERE profile_id = ?1 ORDER BY platform ASC",
-        libsql::params![profile_id],
-    ).await.map_err(|e| e.to_string())?;
+            libsql::params![profile_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
     let mut items = Vec::new();
     while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
@@ -187,19 +190,31 @@ pub async fn upsert_ad_account(
            timezone           = COALESCE(?10, timezone),
            updated_at         = unixepoch()",
         libsql::params![
-            id, profile_id.clone(), platform.clone(), account_name,
-            platform_account_id, access_token, refresh_token,
-            token_expires_at, currency, timezone
+            id,
+            profile_id.clone(),
+            platform.clone(),
+            account_name,
+            platform_account_id,
+            access_token,
+            refresh_token,
+            token_expires_at,
+            currency,
+            timezone
         ],
-    ).await.map_err(|e| e.to_string())?;
+    )
+    .await
+    .map_err(|e| e.to_string())?;
 
-    let mut rows = conn.query(
-        "SELECT id, profile_id, platform, account_name, platform_account_id,
+    let mut rows = conn
+        .query(
+            "SELECT id, profile_id, platform, account_name, platform_account_id,
                 access_token, refresh_token, token_expires_at, is_connected,
                 currency, timezone, created_at, updated_at
          FROM ad_accounts WHERE profile_id = ?1 AND platform = ?2 LIMIT 1",
-        libsql::params![profile_id, platform],
-    ).await.map_err(|e| e.to_string())?;
+            libsql::params![profile_id, platform],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
     if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
         ad_account_from_row(&row)
@@ -223,7 +238,9 @@ pub async fn disconnect_ad_account(
          refresh_token=NULL, updated_at=unixepoch()
          WHERE id=?1 AND profile_id=?2",
         libsql::params![account_id, profile_id],
-    ).await.map_err(|e| e.to_string())?;
+    )
+    .await
+    .map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -239,8 +256,9 @@ pub async fn list_campaigns(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let mut rows = conn.query(
-        "SELECT id, profile_id, account_id, platform, platform_campaign_id,
+    let mut rows = conn
+        .query(
+            "SELECT id, profile_id, account_id, platform, platform_campaign_id,
                 name, status, objective, budget_cents, budget_type,
                 start_date, end_date, spend_cents, impressions, clicks,
                 conversions, created_at, updated_at
@@ -249,8 +267,10 @@ pub async fn list_campaigns(
            AND (?2 IS NULL OR account_id=?2)
            AND (?3 IS NULL OR status=?3)
          ORDER BY created_at DESC",
-        libsql::params![profile_id, account_id, status],
-    ).await.map_err(|e| e.to_string())?;
+            libsql::params![profile_id, account_id, status],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
     let mut items = Vec::new();
     while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
@@ -280,20 +300,32 @@ pub async fn create_campaign(
          VALUES (?1,?2,?3,?4,?5,'draft',?6,?7,?8,?9,?10,0,0,0,0,
                  unixepoch(), unixepoch())",
         libsql::params![
-            id.clone(), profile_id, data.account_id, data.platform, data.name,
-            data.objective, data.budget_cents, data.budget_type,
-            data.start_date, data.end_date
+            id.clone(),
+            profile_id,
+            data.account_id,
+            data.platform,
+            data.name,
+            data.objective,
+            data.budget_cents,
+            data.budget_type,
+            data.start_date,
+            data.end_date
         ],
-    ).await.map_err(|e| e.to_string())?;
+    )
+    .await
+    .map_err(|e| e.to_string())?;
 
-    let mut rows = conn.query(
-        "SELECT id, profile_id, account_id, platform, platform_campaign_id,
+    let mut rows = conn
+        .query(
+            "SELECT id, profile_id, account_id, platform, platform_campaign_id,
                 name, status, objective, budget_cents, budget_type,
                 start_date, end_date, spend_cents, impressions, clicks,
                 conversions, created_at, updated_at
          FROM ad_campaigns WHERE id=?1",
-        libsql::params![id],
-    ).await.map_err(|e| e.to_string())?;
+            libsql::params![id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
     if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
         campaign_from_row(&row)
@@ -316,7 +348,9 @@ pub async fn pause_campaign(
         "UPDATE ad_campaigns SET status='paused', updated_at=unixepoch()
          WHERE id=?1 AND profile_id=?2",
         libsql::params![campaign_id, profile_id],
-    ).await.map_err(|e| e.to_string())?;
+    )
+    .await
+    .map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -334,7 +368,9 @@ pub async fn activate_campaign(
         "UPDATE ad_campaigns SET status='active', updated_at=unixepoch()
          WHERE id=?1 AND profile_id=?2",
         libsql::params![campaign_id, profile_id],
-    ).await.map_err(|e| e.to_string())?;
+    )
+    .await
+    .map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -352,6 +388,8 @@ pub async fn archive_campaign(
         "UPDATE ad_campaigns SET status='archived', updated_at=unixepoch()
          WHERE id=?1 AND profile_id=?2",
         libsql::params![campaign_id, profile_id],
-    ).await.map_err(|e| e.to_string())?;
+    )
+    .await
+    .map_err(|e| e.to_string())?;
     Ok(())
 }

@@ -580,10 +580,8 @@ WHERE updated_at > (strftime('%s','now') - 3600)
 GROUP BY community_id"#,
 ];
 
-pub const MIGRATIONS_SQL: &[Migration] = &[
-    Migration {
-        id: "add_likes_given_to_community_leaderboard",
-        table: "community_leaderboard",
-        sql: "ALTER TABLE community_leaderboard ADD COLUMN likes_given INTEGER NOT NULL DEFAULT 0;",
-    }
-];
+pub const MIGRATIONS_SQL: &[Migration] = &[Migration {
+    id: "add_likes_given_to_community_leaderboard",
+    table: "community_leaderboard",
+    sql: "ALTER TABLE community_leaderboard ADD COLUMN likes_given INTEGER NOT NULL DEFAULT 0;",
+}];

@@ -918,6 +918,4 @@ pub const SCHEMA_SQL: &[&str] = &[
   WHERE c.status = 'active'"#,
 ];
 
-pub const MIGRATIONS_SQL: &[Migration] = &[
-
-];
+pub const MIGRATIONS_SQL: &[Migration] = &[];

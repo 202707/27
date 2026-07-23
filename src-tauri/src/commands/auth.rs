@@ -17,12 +17,12 @@
 //   auth_status  → Result<Option<AuthInfo>>  (check if logged in)
 //   sign_out     → Result<()>
 
-use tauri::{AppHandle, Emitter, State};
-use std::sync::Arc;
-use std::time::Duration;
+use crate::AppState;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use crate::AppState;
+use std::sync::Arc;
+use std::time::Duration;
+use tauri::{AppHandle, Emitter, State};
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -188,7 +188,10 @@ async fn complete_login(
             *state.organization.write().await = Some(org);
         } else {
             let new_id = uuid::Uuid::new_v4().to_string();
-            if let Ok(org) = db.create_organization(&new_id, "Personal", &workos_id).await {
+            if let Ok(org) = db
+                .create_organization(&new_id, "Personal", &workos_id)
+                .await
+            {
                 org_id = Some(org.id.clone());
                 has_org = true;
                 *state.organization.write().await = Some(org);
@@ -219,7 +222,11 @@ async fn complete_login(
         .set_password(&serde_json::to_string(&stored).map_err(|e| e.to_string())?)
         .map_err(|e| format!("Keychain write failed: {}", e))?;
 
-    let info = AuthInfo { user, has_org, org_id };
+    let info = AuthInfo {
+        user,
+        has_org,
+        org_id,
+    };
 
     // Emit to Tauri frontend
     app.emit("auth-changed", &info).map_err(|e| e.to_string())?;
@@ -251,9 +258,8 @@ fn run_callback(
         let header =
             tiny_http::Header::from_bytes(&b"Content-Type"[..], &b"text/html; charset=utf-8"[..])
                 .unwrap();
-        let _ = req.respond(
-            tiny_http::Response::from_string(callback_html(msg)).with_header(header),
-        );
+        let _ =
+            req.respond(tiny_http::Response::from_string(callback_html(msg)).with_header(header));
     };
 
     if let Some(err) = params.get("error") {
@@ -278,7 +284,8 @@ fn run_callback(
 
     respond(request, "Signed in to BusinessKit");
 
-    match tauri::async_runtime::block_on(complete_login(&app, &state, &client_id, &api_key, &code)) {
+    match tauri::async_runtime::block_on(complete_login(&app, &state, &client_id, &api_key, &code))
+    {
         Ok(_) => log::info!("Login complete"),
         Err(e) => {
             log::error!("Login failed: {}", e);
@@ -293,10 +300,7 @@ fn run_callback(
 /// Frontend listens for 'auth-changed' event, then navigates to /dashboard.
 /// Register in WorkOS dashboard: http://localhost:4666/callback
 #[tauri::command]
-pub fn sign_in(
-    app: AppHandle,
-    state: State<'_, Arc<AppState>>,
-) -> Result<(), String> {
+pub fn sign_in(app: AppHandle, state: State<'_, Arc<AppState>>) -> Result<(), String> {
     let client_id = std::env::var("WORKOS_CLIENT_ID")
         .map_err(|_| "WORKOS_CLIENT_ID not set — check .env".to_string())?;
     let api_key = std::env::var("WORKOS_API_KEY")
@@ -326,11 +330,12 @@ pub fn sign_in(
         }
     }
 
-    let server = tiny_http::Server::http(format!("127.0.0.1:{}", CALLBACK_PORT))
-        .map_err(|e| format!(
+    let server = tiny_http::Server::http(format!("127.0.0.1:{}", CALLBACK_PORT)).map_err(|e| {
+        format!(
             "Failed to start callback server on port {} — try restarting the app. ({})",
             CALLBACK_PORT, e
-        ))?;
+        )
+    })?;
 
     let state_param = uuid::Uuid::new_v4().to_string();
     let url = authorize_url(&client_id, &state_param);
@@ -346,7 +351,6 @@ pub fn sign_in(
 
     Ok(())
 }
-
 
 /// Check if a session is stored — returns full AuthInfo or None.
 #[tauri::command]

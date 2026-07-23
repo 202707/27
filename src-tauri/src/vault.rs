@@ -13,9 +13,9 @@ use aes_gcm::{
     aead::{Aead, AeadCore, KeyInit, OsRng},
     Aes256Gcm, Nonce,
 };
+use anyhow::{anyhow, Result};
 use pbkdf2::pbkdf2_hmac;
 use sha2::Sha256;
-use anyhow::{anyhow, Result};
 
 /// Salt — must match vault.ts ("openclaw-v1")
 const SALT: &[u8] = b"openclaw-v1";
@@ -36,15 +36,19 @@ fn derive_key(secret: &str, profile_id: &str) -> [u8; KEY_LEN] {
 /// Returns hex(iv) + "." + hex(ciphertext_with_tag)
 pub fn encrypt(plaintext: &str, secret: &str, profile_id: &str) -> Result<String> {
     let key_bytes = derive_key(secret, profile_id);
-    let cipher = Aes256Gcm::new_from_slice(&key_bytes)
-        .map_err(|e| anyhow!("Cipher init error: {}", e))?;
+    let cipher =
+        Aes256Gcm::new_from_slice(&key_bytes).map_err(|e| anyhow!("Cipher init error: {}", e))?;
 
     let nonce = Aes256Gcm::generate_nonce(&mut OsRng);
     let ciphertext = cipher
         .encrypt(&nonce, plaintext.as_bytes())
         .map_err(|e| anyhow!("Encryption failed: {}", e))?;
 
-    Ok(format!("{}.{}", hex::encode(nonce), hex::encode(ciphertext)))
+    Ok(format!(
+        "{}.{}",
+        hex::encode(nonce),
+        hex::encode(ciphertext)
+    ))
 }
 
 /// Decrypt a value produced by encrypt() or vault.ts encrypt().
@@ -63,13 +67,13 @@ pub fn decrypt(encoded: &str, secret: &str, profile_id: &str) -> Result<String> 
     }
 
     let key_bytes = derive_key(secret, profile_id);
-    let cipher = Aes256Gcm::new_from_slice(&key_bytes)
-        .map_err(|e| anyhow!("Cipher init error: {}", e))?;
+    let cipher =
+        Aes256Gcm::new_from_slice(&key_bytes).map_err(|e| anyhow!("Cipher init error: {}", e))?;
 
     let nonce = Nonce::from_slice(&iv_bytes);
-    let plaintext = cipher
-        .decrypt(nonce, ct_bytes.as_ref())
-        .map_err(|_| anyhow!("Decryption failed — wrong key, wrong profile_id, or corrupted data"))?;
+    let plaintext = cipher.decrypt(nonce, ct_bytes.as_ref()).map_err(|_| {
+        anyhow!("Decryption failed — wrong key, wrong profile_id, or corrupted data")
+    })?;
 
     String::from_utf8(plaintext).map_err(|e| anyhow!("UTF-8 decode error: {}", e))
 }

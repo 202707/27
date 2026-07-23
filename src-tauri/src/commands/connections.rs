@@ -123,16 +123,20 @@ pub async fn list_connections(
     };
 
     let mut rows = if let Some(s) = service {
-        conn.query(sql, libsql::params![profile_id, s]).await.map_err(|e| e.to_string())?
+        conn.query(sql, libsql::params![profile_id, s])
+            .await
+            .map_err(|e| e.to_string())?
     } else {
-        conn.query(sql, libsql::params![profile_id]).await.map_err(|e| e.to_string())?
+        conn.query(sql, libsql::params![profile_id])
+            .await
+            .map_err(|e| e.to_string())?
     };
 
     let mut items = Vec::new();
     while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
         items.push(connection_from_row(&row)?);
     }
-    
+
     Ok(items)
 }
 
@@ -186,10 +190,7 @@ pub async fn create_connection(
 }
 
 #[tauri::command]
-pub async fn delete_connection(
-    id: String,
-    state: State<'_, Arc<AppState>>,
-) -> Result<(), String> {
+pub async fn delete_connection(id: String, state: State<'_, Arc<AppState>>) -> Result<(), String> {
     state.require_license().await?;
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
@@ -198,11 +199,12 @@ pub async fn delete_connection(
     conn.execute(
         "DELETE FROM connections WHERE id = ?1 AND profile_id = ?2",
         libsql::params![id, profile_id],
-    ).await.map_err(|e| e.to_string())?;
+    )
+    .await
+    .map_err(|e| e.to_string())?;
 
     Ok(())
 }
-
 
 #[tauri::command]
 pub async fn fetch_external_profiles(
@@ -212,7 +214,8 @@ pub async fn fetch_external_profiles(
 ) -> Result<Vec<ExternalProfile>, String> {
     if service == "zernio" {
         let client = reqwest::Client::new();
-        let resp = client.get("https://api.zernio.com/v1/profiles")
+        let resp = client
+            .get("https://api.zernio.com/v1/profiles")
             .header("Authorization", format!("Bearer {}", api_key))
             .send()
             .await
@@ -223,33 +226,51 @@ pub async fn fetch_external_profiles(
             let err_text = resp.text().await.unwrap_or_default();
             return Err(format!("Zernio API error ({}): {}", status, err_text));
         }
-        
+
         let json: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
         let mut result = Vec::new();
 
         // Handle various response structures as done in webapp
         if let Some(arr) = json.get("profiles").and_then(|v| v.as_array()) {
             for item in arr {
-                if let (Some(id), Some(name)) = (item.get("_id").and_then(|v| v.as_str()), item.get("name").and_then(|v| v.as_str())) {
-                    result.push(ExternalProfile { id: id.to_string(), name: name.to_string() });
+                if let (Some(id), Some(name)) = (
+                    item.get("_id").and_then(|v| v.as_str()),
+                    item.get("name").and_then(|v| v.as_str()),
+                ) {
+                    result.push(ExternalProfile {
+                        id: id.to_string(),
+                        name: name.to_string(),
+                    });
                 }
             }
         } else if let Some(arr) = json.get("data").and_then(|v| v.as_array()) {
             for item in arr {
-                if let (Some(id), Some(name)) = (item.get("_id").and_then(|v| v.as_str()), item.get("name").and_then(|v| v.as_str())) {
-                    result.push(ExternalProfile { id: id.to_string(), name: name.to_string() });
+                if let (Some(id), Some(name)) = (
+                    item.get("_id").and_then(|v| v.as_str()),
+                    item.get("name").and_then(|v| v.as_str()),
+                ) {
+                    result.push(ExternalProfile {
+                        id: id.to_string(),
+                        name: name.to_string(),
+                    });
                 }
             }
         } else if let Some(arr) = json.as_array() {
             for item in arr {
-                if let (Some(id), Some(name)) = (item.get("_id").and_then(|v| v.as_str()), item.get("name").and_then(|v| v.as_str())) {
-                    result.push(ExternalProfile { id: id.to_string(), name: name.to_string() });
+                if let (Some(id), Some(name)) = (
+                    item.get("_id").and_then(|v| v.as_str()),
+                    item.get("name").and_then(|v| v.as_str()),
+                ) {
+                    result.push(ExternalProfile {
+                        id: id.to_string(),
+                        name: name.to_string(),
+                    });
                 }
             }
         }
-        
+
         return Ok(result);
     }
-    
+
     Ok(vec![])
 }

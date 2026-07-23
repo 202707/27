@@ -1,18 +1,14 @@
 // src-tauri/src/commands/links.rs
-use tauri::State;
-use std::sync::Arc;
+use crate::db::links::{CreateLinkData, LinkRow, UpdateLinkData};
 use crate::AppState;
-use crate::db::links::{
-    LinkRow, CreateLinkData, UpdateLinkData,
-};
+use std::sync::Arc;
+use tauri::State;
 
 // ── Links ────────────────────────────────────────────────────────────────────
 
 /// Get all links for the active profile
 #[tauri::command]
-pub async fn get_links(
-    state: State<'_, Arc<AppState>>,
-) -> Result<Vec<LinkRow>, String> {
+pub async fn get_links(state: State<'_, Arc<AppState>>) -> Result<Vec<LinkRow>, String> {
     state.require_license().await?;
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
@@ -39,16 +35,15 @@ pub async fn update_link(
 ) -> Result<LinkRow, String> {
     state.require_license().await?;
     let db = state.require_user_db().await?;
-    db.update_link(&id, &data).await.map_err(|e| e.to_string())?;
+    db.update_link(&id, &data)
+        .await
+        .map_err(|e| e.to_string())?;
     db.get_link(&id).await.map_err(|e| e.to_string())
 }
 
 /// Delete a link
 #[tauri::command]
-pub async fn delete_link(
-    id: String,
-    state: State<'_, Arc<AppState>>,
-) -> Result<(), String> {
+pub async fn delete_link(id: String, state: State<'_, Arc<AppState>>) -> Result<(), String> {
     state.require_license().await?;
     let db = state.require_user_db().await?;
     db.delete_link(&id).await.map_err(|e| e.to_string())
@@ -63,10 +58,15 @@ pub async fn reorder_links(
     state.require_license().await?;
     let db = state.require_user_db().await?;
     for (id, order_index) in updates {
-        db.update_link(&id, &UpdateLinkData {
-            order_index: Some(order_index),
-            ..Default::default()
-        }).await.map_err(|e| e.to_string())?;
+        db.update_link(
+            &id,
+            &UpdateLinkData {
+                order_index: Some(order_index),
+                ..Default::default()
+            },
+        )
+        .await
+        .map_err(|e| e.to_string())?;
     }
     Ok(())
 }

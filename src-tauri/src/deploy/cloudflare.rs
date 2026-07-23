@@ -41,7 +41,7 @@ pub struct DeploymentStatus {
     pub worker_name: String,
     pub current_version: Option<String>,
     pub latest_version: Option<String>,
-    pub status: String,           // "pending" | "active" | "failed" | "not_deployed"
+    pub status: String, // "pending" | "active" | "failed" | "not_deployed"
     pub deploy_url: Option<String>,
     pub custom_domain: Option<String>,
     pub deployed_at: Option<i64>,
@@ -208,14 +208,17 @@ impl CloudflareClient {
         Ok(body.result)
     }
     pub async fn get_fallback_origin(&self, zone_id: &str) -> Result<String> {
-        let url = format!("https://api.cloudflare.com/client/v4/zones/{}/custom_hostnames/fallback_origin", zone_id);
+        let url = format!(
+            "https://api.cloudflare.com/client/v4/zones/{}/custom_hostnames/fallback_origin",
+            zone_id
+        );
         let resp = self
             .client
             .get(&url)
             .header("Authorization", self.auth_header())
             .send()
             .await?;
-            
+
         if !resp.status().is_success() {
             let status = resp.status();
             let text = resp.text().await.unwrap_or_default();
@@ -223,17 +226,28 @@ impl CloudflareClient {
         }
 
         let body: serde_json::Value = resp.json().await?;
-        if let Some(origin) = body.get("result").and_then(|r| r.get("origin")).and_then(|o| o.as_str()) {
+        if let Some(origin) = body
+            .get("result")
+            .and_then(|r| r.get("origin"))
+            .and_then(|o| o.as_str())
+        {
             Ok(origin.to_string())
         } else {
             Err(anyhow::anyhow!("Fallback origin not configured for this zone. Please configure it in the Cloudflare dashboard first."))
         }
     }
 
-    pub async fn add_saas_domain(&self, zone_id: &str, hostname: &str) -> Result<CfSaaSVerification> {
+    pub async fn add_saas_domain(
+        &self,
+        zone_id: &str,
+        hostname: &str,
+    ) -> Result<CfSaaSVerification> {
         let fallback_origin = self.get_fallback_origin(zone_id).await?;
-        
-        let url = format!("https://api.cloudflare.com/client/v4/zones/{}/custom_hostnames", zone_id);
+
+        let url = format!(
+            "https://api.cloudflare.com/client/v4/zones/{}/custom_hostnames",
+            zone_id
+        );
         let payload = serde_json::json!({
             "hostname": hostname,
             "ssl": {
@@ -241,7 +255,7 @@ impl CloudflareClient {
                 "type": "dv"
             }
         });
-        
+
         let resp = self
             .client
             .post(&url)
@@ -257,27 +271,29 @@ impl CloudflareClient {
         }
 
         let body: serde_json::Value = resp.json().await?;
-        let result = body.get("result").ok_or_else(|| anyhow::anyhow!("Invalid response from CF"))?;
-        
+        let result = body
+            .get("result")
+            .ok_or_else(|| anyhow::anyhow!("Invalid response from CF"))?;
+
         let ownership_name = result
             .get("ownership_verification")
             .and_then(|o| o.get("name"))
             .and_then(|n| n.as_str())
             .unwrap_or_default();
-            
+
         let ownership_value = result
             .get("ownership_verification")
             .and_then(|o| o.get("value"))
             .and_then(|v| v.as_str())
             .unwrap_or_default();
-            
+
         // If CF returned SSL TXT records instead, we'll use those
         let txt_name = result
             .get("ssl")
             .and_then(|s| s.get("txt_name"))
             .and_then(|n| n.as_str())
             .unwrap_or(ownership_name);
-            
+
         let txt_value = result
             .get("ssl")
             .and_then(|s| s.get("txt_value"))
@@ -339,11 +355,14 @@ impl CloudflareClient {
             .header("Authorization", self.auth_header())
             .send()
             .await?;
-            
+
         if !list_resp.status().is_success() {
-            return Err(anyhow::anyhow!("Failed to list CF worker domains for {}", hostname));
+            return Err(anyhow::anyhow!(
+                "Failed to list CF worker domains for {}",
+                hostname
+            ));
         }
-        
+
         let list_data: serde_json::Value = list_resp.json().await?;
         if let Some(results) = list_data.get("result").and_then(|r| r.as_array()) {
             if let Some(domain) = results.first() {
@@ -358,10 +377,13 @@ impl CloudflareClient {
                         .header("Authorization", self.auth_header())
                         .send()
                         .await?;
-                        
+
                     if !del_resp.status().is_success() {
                         let text = del_resp.text().await.unwrap_or_default();
-                        return Err(anyhow::anyhow!("Failed to delete CF worker domain: {}", text));
+                        return Err(anyhow::anyhow!(
+                            "Failed to delete CF worker domain: {}",
+                            text
+                        ));
                     }
                 }
             }
@@ -449,7 +471,10 @@ impl CloudflareClient {
                 return Ok(());
             }
             let err_text = resp.text().await.unwrap_or_default();
-            return Err(anyhow!("Cloudflare API error deleting worker: {}", err_text));
+            return Err(anyhow!(
+                "Cloudflare API error deleting worker: {}",
+                err_text
+            ));
         }
 
         Ok(())
@@ -489,11 +514,21 @@ impl CloudflareClient {
         if !resp.status().is_success() {
             let status = resp.status();
             let text = resp.text().await.unwrap_or_default();
-            return Err(anyhow::anyhow!("CF API Error fetching subdomain {}: {}", status, text));
+            return Err(anyhow::anyhow!(
+                "CF API Error fetching subdomain {}: {}",
+                status,
+                text
+            ));
         }
 
-        let body: serde_json::Value = resp.json().await.context("Failed to parse CF JSON response")?;
-        let subdomain = body["result"]["subdomain"].as_str().unwrap_or_default().to_string();
+        let body: serde_json::Value = resp
+            .json()
+            .await
+            .context("Failed to parse CF JSON response")?;
+        let subdomain = body["result"]["subdomain"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
         Ok(subdomain)
     }
 }
@@ -505,7 +540,7 @@ pub struct WorkerEnvVars {
     pub turso_url: String,
     pub turso_token: String,
     pub profile_id: String,
-    pub deploy_mode: String,       // "project" | "workspace"
+    pub deploy_mode: String, // "project" | "workspace"
     pub encryption_secret: String,
 }
 
@@ -513,26 +548,26 @@ pub struct WorkerEnvVars {
 
 /// Check the latest published release from the BusinessKit frontend repo.
 /// Returns (tag, download_url, release_notes).
-pub async fn get_latest_release(client: &reqwest::Client) -> Result<(String, String, Option<String>)> {
+pub async fn get_latest_release(
+    client: &reqwest::Client,
+) -> Result<(String, String, Option<String>)> {
     let mut req = client
         .get("https://api.github.com/repos/KumarOfficial/web/releases/latest")
         .header("User-Agent", "BusinessKit-Desktop/1.0")
         .header("Accept", "application/vnd.github+json");
 
-    if let Ok(token) = std::env::var("GITHUB_TOKEN").or_else(|_| option_env!("GITHUB_TOKEN").map(String::from).ok_or(std::env::VarError::NotPresent)) {
+    if let Ok(token) = std::env::var("GITHUB_TOKEN").or_else(|_| {
+        option_env!("GITHUB_TOKEN")
+            .map(String::from)
+            .ok_or(std::env::VarError::NotPresent)
+    }) {
         req = req.header("Authorization", format!("Bearer {}", token));
     }
 
-    let resp = req
-        .send()
-        .await
-        .context("GitHub releases request failed")?;
+    let resp = req.send().await.context("GitHub releases request failed")?;
 
     if !resp.status().is_success() {
-        return Err(anyhow!(
-            "GitHub releases API returned {}",
-            resp.status()
-        ));
+        return Err(anyhow!("GitHub releases API returned {}", resp.status()));
     }
 
     let release: GithubRelease = resp.json().await.context("GitHub releases parse failed")?;
@@ -554,14 +589,15 @@ pub async fn download_asset(client: &reqwest::Client, url: &str) -> Result<Vec<u
         .header("User-Agent", "BusinessKit-Desktop/1.0")
         .header("Accept", "application/octet-stream");
 
-    if let Ok(token) = std::env::var("GITHUB_TOKEN").or_else(|_| option_env!("GITHUB_TOKEN").map(String::from).ok_or(std::env::VarError::NotPresent)) {
+    if let Ok(token) = std::env::var("GITHUB_TOKEN").or_else(|_| {
+        option_env!("GITHUB_TOKEN")
+            .map(String::from)
+            .ok_or(std::env::VarError::NotPresent)
+    }) {
         req = req.header("Authorization", format!("Bearer {}", token));
     }
 
-    let resp = req
-        .send()
-        .await
-        .context("Asset download request failed")?;
+    let resp = req.send().await.context("Asset download request failed")?;
 
     if !resp.status().is_success() {
         return Err(anyhow!("Asset download failed: {}", resp.status()));

@@ -2,9 +2,9 @@
 // License validation: on-launch check + 24hr background recheck.
 // Fallback: if Central DB unreachable, uses cached state (48hr grace).
 
-use std::sync::Arc;
-use anyhow::Result;
 use crate::{AppState, LicenseStatus};
+use anyhow::Result;
+use std::sync::Arc;
 
 const GRACE_SECONDS: i64 = 48 * 3600; // 48hr offline grace
 const CACHE_FILE: &str = "license_cache.json";
@@ -33,7 +33,9 @@ pub async fn check_on_launch(state: Arc<AppState>) {
 
 /// Fetch license from Central DB and update cache.
 pub async fn check_license(state: &Arc<AppState>, org_id: &str) -> Result<LicenseStatus> {
-    let status = state.cdb().await
+    let status = state
+        .cdb()
+        .await
         .map_err(|e| anyhow::anyhow!(e))?
         .get_license_status(org_id)
         .await?;
@@ -76,7 +78,11 @@ async fn apply_cached_or_grace(state: &Arc<AppState>) {
     if let Some(cached) = load_license_cache() {
         let age = now - cached.checked_at;
         if age < GRACE_SECONDS {
-            log::info!("License: using cached status '{}' ({}s old)", cached.status, age);
+            log::info!(
+                "License: using cached status '{}' ({}s old)",
+                cached.status,
+                age
+            );
             *state.license.write().await = LicenseStatus {
                 status: cached.status,
                 plan: cached.plan,
@@ -85,7 +91,11 @@ async fn apply_cached_or_grace(state: &Arc<AppState>) {
                 grace_until: Some(cached.checked_at + GRACE_SECONDS),
             };
         } else {
-            log::warn!("License: cache expired ({}s > {}s grace), marking inactive", age, GRACE_SECONDS);
+            log::warn!(
+                "License: cache expired ({}s > {}s grace), marking inactive",
+                age,
+                GRACE_SECONDS
+            );
             *state.license.write().await = LicenseStatus {
                 status: "inactive".to_string(),
                 plan: "starter".to_string(),
@@ -159,14 +169,14 @@ pub fn load_cached_org_id() -> Option<String> {
             }
         }
     }
-    
+
     // Fallback to the secure session org_id if the cache file is missing
     if let Ok(Some(auth)) = crate::commands::auth::auth_status() {
         if let Some(org_id) = auth.org_id {
             return Some(org_id);
         }
     }
-    
+
     None
 }
 

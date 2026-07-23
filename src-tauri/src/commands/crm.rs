@@ -3,19 +3,14 @@
 // Contacts, deals, activities, tasks, notes, groups, templates.
 // All commands gate on license + active profile.
 
-use tauri::State;
-use std::sync::Arc;
-use crate::AppState;
 use crate::db::crm::{
-    CrmDb,
-    ContactRow, CreateContactData, UpdateContactData, ListContactsOpts,
-    DealRow, CreateDealData,
-    ActivityRow, LogActivityData,
-    TaskRow, CreateTaskData,
-    NoteRow,
-    GroupRow,
-    TemplateRow, CreateTemplateData,
+    ActivityRow, ContactRow, CreateContactData, CreateDealData, CreateTaskData, CreateTemplateData,
+    CrmDb, DealRow, GroupRow, ListContactsOpts, LogActivityData, NoteRow, TaskRow, TemplateRow,
+    UpdateContactData,
 };
+use crate::AppState;
+use std::sync::Arc;
+use tauri::State;
 
 // ── Contacts ──────────────────────────────────────────────────────────────────
 
@@ -30,7 +25,9 @@ pub async fn list_contacts(
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     let crm = CrmDb::new(&db);
-    crm.list_contacts(&profile_id, &opts).await.map_err(|e| e.to_string())
+    crm.list_contacts(&profile_id, &opts)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// Get a single contact by ID.
@@ -43,7 +40,9 @@ pub async fn get_contact(
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     let crm = CrmDb::new(&db);
-    crm.get_contact(&profile_id, &contact_id).await.map_err(|e| e.to_string())
+    crm.get_contact(&profile_id, &contact_id)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// Create a new CRM contact.
@@ -56,7 +55,9 @@ pub async fn create_contact(
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     let crm = CrmDb::new(&db);
-    crm.create_contact(&profile_id, &data).await.map_err(|e| e.to_string())
+    crm.create_contact(&profile_id, &data)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// Update contact fields. Only supplied fields change.
@@ -70,7 +71,9 @@ pub async fn update_contact(
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     let crm = CrmDb::new(&db);
-    crm.update_contact(&profile_id, &contact_id, &data).await.map_err(|e| e.to_string())
+    crm.update_contact(&profile_id, &contact_id, &data)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// Archive a contact (soft-delete — sets archived=1).
@@ -83,7 +86,9 @@ pub async fn archive_contact(
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     let crm = CrmDb::new(&db);
-    crm.archive_contact(&profile_id, &contact_id).await.map_err(|e| e.to_string())
+    crm.archive_contact(&profile_id, &contact_id)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 // ── Deals ─────────────────────────────────────────────────────────────────────
@@ -98,7 +103,9 @@ pub async fn list_deals(
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     let crm = CrmDb::new(&db);
-    crm.list_deals(&profile_id, contact_id.as_deref()).await.map_err(|e| e.to_string())
+    crm.list_deals(&profile_id, contact_id.as_deref())
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// Create a new deal linked to a contact.
@@ -111,7 +118,9 @@ pub async fn create_deal(
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     let crm = CrmDb::new(&db);
-    crm.create_deal(&profile_id, &data).await.map_err(|e| e.to_string())
+    crm.create_deal(&profile_id, &data)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// Move a deal to a new pipeline stage.
@@ -145,7 +154,9 @@ pub async fn log_activity(
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     let crm = CrmDb::new(&db);
-    crm.log_activity(&profile_id, &data).await.map_err(|e| e.to_string())
+    crm.log_activity(&profile_id, &data)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// Get the activity timeline for a contact (newest first).
@@ -159,7 +170,9 @@ pub async fn list_activities(
     state.require_profile().await?;
     let db = state.require_user_db().await?;
     let crm = CrmDb::new(&db);
-    crm.list_activities(&contact_id, limit).await.map_err(|e| e.to_string())
+    crm.list_activities(&contact_id, limit)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// Get all activities awaiting approval (approval_status = 'pending_approval').
@@ -172,7 +185,9 @@ pub async fn list_pending_approvals(
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     let crm = CrmDb::new(&db);
-    crm.list_pending_approvals(&profile_id).await.map_err(|e| e.to_string())
+    crm.list_pending_approvals(&profile_id)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// Approve a pending activity (agent outreach, DM draft, etc.)
@@ -185,7 +200,9 @@ pub async fn approve_activity(
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     let crm = CrmDb::new(&db);
-    crm.approve_activity(&profile_id, &activity_id).await.map_err(|e| e.to_string())
+    crm.approve_activity(&profile_id, &activity_id)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// Reject a pending activity.
@@ -198,7 +215,9 @@ pub async fn reject_activity(
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     let crm = CrmDb::new(&db);
-    crm.reject_activity(&profile_id, &activity_id).await.map_err(|e| e.to_string())
+    crm.reject_activity(&profile_id, &activity_id)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// Mark an activity as read (sets read_at timestamp).
@@ -211,7 +230,9 @@ pub async fn mark_activity_read(
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     let crm = CrmDb::new(&db);
-    crm.mark_activity_read(&profile_id, &activity_id).await.map_err(|e| e.to_string())
+    crm.mark_activity_read(&profile_id, &activity_id)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 // ── Tasks ─────────────────────────────────────────────────────────────────────
@@ -242,20 +263,21 @@ pub async fn create_task(
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     let crm = CrmDb::new(&db);
-    crm.create_task(&profile_id, &data).await.map_err(|e| e.to_string())
+    crm.create_task(&profile_id, &data)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// Mark a task done.
 #[tauri::command]
-pub async fn complete_task(
-    task_id: String,
-    state: State<'_, Arc<AppState>>,
-) -> Result<(), String> {
+pub async fn complete_task(task_id: String, state: State<'_, Arc<AppState>>) -> Result<(), String> {
     state.require_license().await?;
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     let crm = CrmDb::new(&db);
-    crm.complete_task(&profile_id, &task_id).await.map_err(|e| e.to_string())
+    crm.complete_task(&profile_id, &task_id)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 // ── Notes ─────────────────────────────────────────────────────────────────────
@@ -292,29 +314,28 @@ pub async fn create_note(
 
 /// Delete a note.
 #[tauri::command]
-pub async fn delete_note(
-    note_id: String,
-    state: State<'_, Arc<AppState>>,
-) -> Result<(), String> {
+pub async fn delete_note(note_id: String, state: State<'_, Arc<AppState>>) -> Result<(), String> {
     state.require_license().await?;
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     let crm = CrmDb::new(&db);
-    crm.delete_note(&profile_id, &note_id).await.map_err(|e| e.to_string())
+    crm.delete_note(&profile_id, &note_id)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 // ── Groups ────────────────────────────────────────────────────────────────────
 
 /// List all contact groups.
 #[tauri::command]
-pub async fn list_crm_groups(
-    state: State<'_, Arc<AppState>>,
-) -> Result<Vec<GroupRow>, String> {
+pub async fn list_crm_groups(state: State<'_, Arc<AppState>>) -> Result<Vec<GroupRow>, String> {
     state.require_license().await?;
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     let crm = CrmDb::new(&db);
-    crm.list_groups(&profile_id).await.map_err(|e| e.to_string())
+    crm.list_groups(&profile_id)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// Create a contact group.
@@ -361,7 +382,9 @@ pub async fn create_crm_template(
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     let crm = CrmDb::new(&db);
-    crm.create_template(&profile_id, &data).await.map_err(|e| e.to_string())
+    crm.create_template(&profile_id, &data)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// Increment a template's use count (call when agent picks it for outreach).
@@ -374,7 +397,9 @@ pub async fn increment_template_use_count(
     state.require_profile().await?;
     let db = state.require_user_db().await?;
     let crm = CrmDb::new(&db);
-    crm.increment_template_use_count(&template_id).await.map_err(|e| e.to_string())
+    crm.increment_template_use_count(&template_id)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -385,7 +410,9 @@ pub async fn get_crm_analytics(
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     let crm = CrmDb::new(&db);
-    crm.get_crm_analytics(&profile_id).await.map_err(|e| e.to_string())
+    crm.get_crm_analytics(&profile_id)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -397,5 +424,7 @@ pub async fn aggregate_crm_analytics(
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     let crm = CrmDb::new(&db);
-    crm.aggregate_crm_analytics(&profile_id, force_refresh).await.map_err(|e| e.to_string())
+    crm.aggregate_crm_analytics(&profile_id, force_refresh)
+        .await
+        .map_err(|e| e.to_string())
 }

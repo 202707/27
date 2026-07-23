@@ -256,9 +256,21 @@ pub const SCHEMA_SQL: &[&str] = &[
 ];
 
 pub const MIGRATIONS_SQL: &[Migration] = &[
-    Migration { id: "purchases_utm_v1", table: "purchases", sql: "ALTER TABLE purchases ADD COLUMN utm_source TEXT DEFAULT 'Unknown'" },
-    Migration { id: "purchases_utm_v2", table: "purchases", sql: "ALTER TABLE purchases ADD COLUMN utm_medium TEXT DEFAULT 'Unknown'" },
-    Migration { id: "purchases_utm_v3", table: "purchases", sql: "ALTER TABLE purchases ADD COLUMN utm_campaign TEXT DEFAULT 'Unknown'" }
+    Migration {
+        id: "purchases_utm_v1",
+        table: "purchases",
+        sql: "ALTER TABLE purchases ADD COLUMN utm_source TEXT DEFAULT 'Unknown'",
+    },
+    Migration {
+        id: "purchases_utm_v2",
+        table: "purchases",
+        sql: "ALTER TABLE purchases ADD COLUMN utm_medium TEXT DEFAULT 'Unknown'",
+    },
+    Migration {
+        id: "purchases_utm_v3",
+        table: "purchases",
+        sql: "ALTER TABLE purchases ADD COLUMN utm_campaign TEXT DEFAULT 'Unknown'",
+    },
 ];
 
 pub const SEED_SQL: &[&str] = &[];

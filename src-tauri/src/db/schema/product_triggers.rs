@@ -186,9 +186,7 @@ END"#,
         total_draft     = MAX(0, total_draft - CASE WHEN OLD.published = 0 THEN 1 ELSE 0 END),
         updated_at      = strftime('%Y-%m-%dT%H:%M:%SZ','now')
       WHERE cms_id = (SELECT id FROM cms WHERE slug = OLD.type);
-    END"#
+    END"#,
 ];
 
-pub const MIGRATIONS_SQL: &[Migration] = &[
-
-];
+pub const MIGRATIONS_SQL: &[Migration] = &[];

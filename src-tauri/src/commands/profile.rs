@@ -2,23 +2,19 @@
 // Phase 2 — Profile, Links, Products, Analytics Tauri commands.
 // All commands gate on license active + active_profile_id in AppState.
 
-use tauri::State;
-use std::sync::Arc;
-use crate::AppState;
 use crate::db::user::{
-    ProfileRow, UpdateProfileData,
-    ProductRow, CreateProductData, UpdateProductData,
-    SettingsRow, UpsertSettingsData,
-    AnalyticsSummary,
+    AnalyticsSummary, CreateProductData, ProductRow, ProfileRow, SettingsRow, UpdateProductData,
+    UpdateProfileData, UpsertSettingsData,
 };
+use crate::AppState;
+use std::sync::Arc;
+use tauri::State;
 
 // ── Profile ───────────────────────────────────────────────────────────────────
 
 /// Get the full profile record for the active project.
 #[tauri::command]
-pub async fn get_profile(
-    state: State<'_, Arc<AppState>>,
-) -> Result<ProfileRow, String> {
+pub async fn get_profile(state: State<'_, Arc<AppState>>) -> Result<ProfileRow, String> {
     state.require_license().await?;
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
@@ -34,8 +30,13 @@ pub async fn update_profile(
     state.require_license().await?;
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
-    db.update_profile(&profile_id, &data).await.map_err(|e| e.to_string())?;
-    let updated = db.get_profile(&profile_id).await.map_err(|e| e.to_string())?;
+    db.update_profile(&profile_id, &data)
+        .await
+        .map_err(|e| e.to_string())?;
+    let updated = db
+        .get_profile(&profile_id)
+        .await
+        .map_err(|e| e.to_string())?;
 
     // Push the full updated row to CentralDB so it stays in sync
     if let Ok(cdb) = state.cdb().await {
@@ -55,7 +56,9 @@ pub async fn get_page_settings(
     state.require_license().await?;
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
-    db.get_settings(&profile_id).await.map_err(|e| e.to_string())
+    db.get_settings(&profile_id)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// Upsert page/SEO settings (INSERT OR UPDATE) for the active profile.
@@ -81,7 +84,9 @@ pub async fn get_link_page(
     state.require_license().await?;
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
-    db.get_link_page(&profile_id, &category_slug).await.map_err(|e| e.to_string())
+    db.get_link_page(&profile_id, &category_slug)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -148,7 +153,9 @@ pub async fn update_product(
     state.require_license().await?;
     state.require_profile().await?;
     let db = state.require_user_db().await?;
-    db.update_product(&product_id, &data).await.map_err(|e| e.to_string())
+    db.update_product(&product_id, &data)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 // ── Analytics ─────────────────────────────────────────────────────────────────
@@ -162,5 +169,7 @@ pub async fn get_analytics_summary(
     state.require_license().await?;
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
-    db.get_analytics_summary(&profile_id).await.map_err(|e| e.to_string())
+    db.get_analytics_summary(&profile_id)
+        .await
+        .map_err(|e| e.to_string())
 }

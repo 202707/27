@@ -11,7 +11,12 @@ fn main() {
             },
         };
         let location = info.location().unwrap();
-        let log = format!("Panic occurred in file '{}' at line {}: {}\n", location.file(), location.line(), msg);
+        let log = format!(
+            "Panic occurred in file '{}' at line {}: {}\n",
+            location.file(),
+            location.line(),
+            msg
+        );
         std::fs::write("/tmp/panic.txt", log).ok();
     }));
 

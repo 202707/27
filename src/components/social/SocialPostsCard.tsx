@@ -1,4 +1,4 @@
-import { component$, useStylesScoped$, useSignal, useContext, type PropFunction, $, useTask$ } from "@builder.io/qwik";
+import { component$, useStylesScoped$, useSignal, useContext, type PropFunction, useTask$ } from "@builder.io/qwik";
 import { LuExternalLink, LuPencil, LuTrash2, LuBarChart2 } from "@qwikest/icons/lucide";
 import { SocialContext } from "~/routes/dashboard/social/layout";
 import { SlideOver } from "~/components/SlideOver";

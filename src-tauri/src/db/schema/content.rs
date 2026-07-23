@@ -393,7 +393,6 @@ pub const SCHEMA_SQL: &[&str] = &[
         updated_at  = strftime('%s','now')
       WHERE profile_id = NEW.profile_id;
     END"#,
-
     r#"CREATE TRIGGER IF NOT EXISTS trg_visits_analytics_insert
     AFTER INSERT ON visits_analytics
     BEGIN
@@ -420,7 +419,6 @@ pub const SCHEMA_SQL: &[&str] = &[
         updated_at   = strftime('%s','now')
       WHERE profile_id = NEW.profile_id;
     END"#,
-
     r#"CREATE TRIGGER IF NOT EXISTS trg_visits_analytics_delete
     AFTER DELETE ON visits_analytics
     BEGIN
@@ -444,7 +442,6 @@ pub const SCHEMA_SQL: &[&str] = &[
         updated_at   = strftime('%s','now')
       WHERE profile_id = OLD.profile_id;
     END"#,
-
     // ── Seeds ────────────────────────────────────────────────────────────────
     r#"INSERT OR IGNORE INTO collections (id, slug, title, description, icon, sort_order, is_default, category_id) VALUES ('col_docs_1', 'getting-started', 'Getting Started', 'Learn the basics', '🚀', 1, 1, 'cat_32')"#,
     r#"INSERT OR IGNORE INTO collections (id, slug, title, description, icon, sort_order, is_default, category_id) VALUES ('col_docs_2', 'account', 'Account', 'Manage your account settings', '👤', 2, 1, 'cat_32')"#,
@@ -452,7 +449,6 @@ pub const SCHEMA_SQL: &[&str] = &[
     r#"INSERT OR IGNORE INTO collections (id, slug, title, description, icon, sort_order, is_default, category_id) VALUES ('col_docs_4', 'faq', 'FAQ', 'Frequently asked questions', '❓', 4, 1, 'cat_32')"#,
     r#"INSERT OR IGNORE INTO collections (id, slug, title, description, icon, sort_order, is_default, category_id) VALUES ('col_docs_5', 'api-and-integrations', 'API & Integrations', 'Developer resources', '🔌', 5, 1, 'cat_32')"#,
     r#"INSERT OR IGNORE INTO collections (id, slug, title, description, icon, sort_order, is_default, category_id) VALUES ('col_docs_6', 'other-guides', 'Other Guides', 'Additional help articles', '📚', 6, 1, 'cat_32')"#,
-
     r#"INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000032', 'Docs', 'Documentation and Support', 'docs', 'cat_32')"#,
     r#"INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000032', 'Tools', 'Tools and Resources', 'tools', 'cat_2')"#,
     r#"INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000035', 'Blog', 'Read the latest blog', 'blog', 'cat_35')"#,
@@ -481,7 +477,7 @@ pub const SCHEMA_SQL: &[&str] = &[
     r#"INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000046', 'Videos', 'Video content and library', 'videos', 'cat_46')"#,
     r#"INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000048', 'Podcast', 'Podcast episodes and shows', 'podcast', 'cat_48')"#,
     r#"INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000049', 'Membership', 'Membership groups and tiers', 'membership', 'cat_49')"#,
-    r#"INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000005', 'Store', 'Store List', 'store', 'cat_5')"#
+    r#"INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000005', 'Store', 'Store List', 'store', 'cat_5')"#,
 ];
 
 pub const MIGRATIONS_SQL: &[Migration] = &[

@@ -291,6 +291,4 @@ pub const SCHEMA_SQL: &[&str] = &[
    BEGIN SELECT RAISE(ABORT, 'agent_audit is append-only'); END"#,
 ];
 
-pub const MIGRATIONS_SQL: &[Migration] = &[
-
-];
+pub const MIGRATIONS_SQL: &[Migration] = &[];

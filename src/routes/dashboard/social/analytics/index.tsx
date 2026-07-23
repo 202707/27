@@ -82,6 +82,7 @@ export default component$(() => {
     }
   });
 
+  // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async () => {
     await fetchData();
     // Auto-sync on load (Rust backend enforces 24h limit)

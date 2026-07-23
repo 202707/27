@@ -1,8 +1,8 @@
-use tauri::State;
-use std::sync::Arc;
-use serde::{Deserialize, Serialize};
-use uuid::Uuid;
 use crate::AppState;
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+use tauri::State;
+use uuid::Uuid;
 
 // ── Data types ────────────────────────────────────────────────────────────────
 
@@ -141,51 +141,59 @@ pub struct UpdateJobData {
 
 fn listing_from_row(row: &libsql::Row) -> Result<JobListingRow, String> {
     let get_str = |idx: i32| -> Result<String, String> {
-        if row.column_name(idx).is_none() { return Ok("".into()); }
+        if row.column_name(idx).is_none() {
+            return Ok("".into());
+        }
         Ok(row.get::<String>(idx).unwrap_or_else(|_| "".into()))
     };
     let get_opt_str = |idx: i32| -> Result<Option<String>, String> {
-        if row.column_name(idx).is_none() { return Ok(None); }
+        if row.column_name(idx).is_none() {
+            return Ok(None);
+        }
         Ok(row.get::<Option<String>>(idx).unwrap_or(None))
     };
     let get_i64 = |idx: i32| -> Result<i64, String> {
-        if row.column_name(idx).is_none() { return Ok(0); }
+        if row.column_name(idx).is_none() {
+            return Ok(0);
+        }
         Ok(row.get::<i64>(idx).unwrap_or(0))
     };
     let get_opt_i64 = |idx: i32| -> Result<Option<i64>, String> {
-        if row.column_name(idx).is_none() { return Ok(None); }
+        if row.column_name(idx).is_none() {
+            return Ok(None);
+        }
         Ok(row.get::<Option<i64>>(idx).unwrap_or(None))
     };
 
     Ok(JobListingRow {
-        id:                 get_str(0)?,
-        profile_id:         get_str(1)?,
-        media_id:           get_opt_str(2)?,
-        user_id:            get_str(3)?,
-        ai_summary:         get_opt_str(4)?,
-        title:              get_str(5)?,
-        company:            get_str(6)?,
-        location:           get_str(7)?,
-        location_type:      get_str(8)?,
-        employment_type:    get_str(9)?,
-        salary_min:         get_opt_i64(10)?,
-        salary_max:         get_opt_i64(11)?,
-        salary_currency:    get_str(12).unwrap_or_else(|_| "USD".into()),
-        excerpt:            get_opt_str(13)?,
-        description:        get_str(14)?,
-        requirements:       get_opt_str(15)?,
-        slug:               get_str(16)?,
-        published:          get_i64(17).unwrap_or(0) != 0,
-        hidden:             get_i64(18).unwrap_or(0) != 0,
-        image_url:          get_opt_str(19).unwrap_or(None),
+        id: get_str(0)?,
+        profile_id: get_str(1)?,
+        media_id: get_opt_str(2)?,
+        user_id: get_str(3)?,
+        ai_summary: get_opt_str(4)?,
+        title: get_str(5)?,
+        company: get_str(6)?,
+        location: get_str(7)?,
+        location_type: get_str(8)?,
+        employment_type: get_str(9)?,
+        salary_min: get_opt_i64(10)?,
+        salary_max: get_opt_i64(11)?,
+        salary_currency: get_str(12).unwrap_or_else(|_| "USD".into()),
+        excerpt: get_opt_str(13)?,
+        description: get_str(14)?,
+        requirements: get_opt_str(15)?,
+        slug: get_str(16)?,
+        published: get_i64(17).unwrap_or(0) != 0,
+        hidden: get_i64(18).unwrap_or(0) != 0,
+        image_url: get_opt_str(19).unwrap_or(None),
         additional_details: get_opt_str(20).unwrap_or(None),
-        total_applicants:   get_i64(21).unwrap_or(0),
-        created_at:         get_str(22).unwrap_or_else(|_| "".into()),
-        updated_at:         get_str(23).unwrap_or_else(|_| "".into()),
-        expires_at:         get_opt_str(24).unwrap_or(None),
-        collection_id:      get_opt_str(25).unwrap_or(None),
-        form_settings:      get_opt_str(26).unwrap_or(None),
-        logo_url:           get_opt_str(27).unwrap_or(None),
+        total_applicants: get_i64(21).unwrap_or(0),
+        created_at: get_str(22).unwrap_or_else(|_| "".into()),
+        updated_at: get_str(23).unwrap_or_else(|_| "".into()),
+        expires_at: get_opt_str(24).unwrap_or(None),
+        collection_id: get_opt_str(25).unwrap_or(None),
+        form_settings: get_opt_str(26).unwrap_or(None),
+        logo_url: get_opt_str(27).unwrap_or(None),
     })
 }
 
@@ -216,7 +224,10 @@ pub async fn get_job_listings(
             Ok(listing) => out.push(listing),
             Err(e) => {
                 println!("Error parsing job row: {}", e);
-                let _ = std::fs::write("db_parse_error.log", format!("Error parsing job row: {}\n", e));
+                let _ = std::fs::write(
+                    "db_parse_error.log",
+                    format!("Error parsing job row: {}\n", e),
+                );
             }
         }
     }
@@ -271,8 +282,12 @@ pub async fn create_job_listing(
     ];
 
     let mut rows = conn.query(sql, params).await.map_err(|e| e.to_string())?;
-    let row = rows.next().await.map_err(|e| e.to_string())?.ok_or("Failed to insert")?;
-    
+    let row = rows
+        .next()
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or("Failed to insert")?;
+
     listing_from_row(&row)
 }
 
@@ -288,8 +303,10 @@ pub async fn delete_job_listing(
 
     conn.execute(
         "DELETE FROM job_listings WHERE id = ?1 AND profile_id = ?2",
-        libsql::params![id, profile_id]
-    ).await.map_err(|e| e.to_string())?;
+        libsql::params![id, profile_id],
+    )
+    .await
+    .map_err(|e| e.to_string())?;
 
     Ok(true)
 }
@@ -310,7 +327,7 @@ pub async fn update_job_listing(
 
     // To prevent SQL injection, we build the SET clause dynamically but safely
     // using positional parameters.
-    
+
     macro_rules! add_field {
         ($field_name:expr, $val:expr) => {
             if let Some(v) = $val {
@@ -319,7 +336,7 @@ pub async fn update_job_listing(
             }
         };
     }
-    
+
     // For boolean we convert to i64 (0/1) for sqlite
     macro_rules! add_bool {
         ($field_name:expr, $val:expr) => {
@@ -352,7 +369,9 @@ pub async fn update_job_listing(
     }
 
     // Always bump updated_at
-    sets.push(format!("updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')"));
+    sets.push(format!(
+        "updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')"
+    ));
 
     let set_clause = sets.join(", ");
     let sql = format!(
@@ -366,17 +385,29 @@ pub async fn update_job_listing(
     args.push(profile_id.clone().into());
 
     let mut rows = conn.query(&sql, args).await.map_err(|e| e.to_string())?;
-    let row = rows.next().await.map_err(|e| e.to_string())?.ok_or("Listing not found or update failed")?;
-    
+    let row = rows
+        .next()
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or("Listing not found or update failed")?;
+
     listing_from_row(&row)
 }
 
 fn application_from_row(row: &libsql::Row) -> Result<JobApplicationRow, String> {
-    let get_str = |idx: i32| -> Result<String, String> { row.get::<String>(idx).map_err(|e| e.to_string()) };
-    let get_opt_str = |idx: i32| -> Result<Option<String>, String> { row.get::<Option<String>>(idx).map_err(|e| e.to_string()) };
-    let get_i64 = |idx: i32| -> Result<i64, String> { row.get::<i64>(idx).map_err(|e| e.to_string()) };
-    let get_opt_i64 = |idx: i32| -> Result<Option<i64>, String> { row.get::<Option<i64>>(idx).map_err(|e| e.to_string()) };
-    let get_opt_f64 = |idx: i32| -> Result<Option<f64>, String> { row.get::<Option<f64>>(idx).map_err(|e| e.to_string()) };
+    let get_str =
+        |idx: i32| -> Result<String, String> { row.get::<String>(idx).map_err(|e| e.to_string()) };
+    let get_opt_str = |idx: i32| -> Result<Option<String>, String> {
+        row.get::<Option<String>>(idx).map_err(|e| e.to_string())
+    };
+    let get_i64 =
+        |idx: i32| -> Result<i64, String> { row.get::<i64>(idx).map_err(|e| e.to_string()) };
+    let get_opt_i64 = |idx: i32| -> Result<Option<i64>, String> {
+        row.get::<Option<i64>>(idx).map_err(|e| e.to_string())
+    };
+    let get_opt_f64 = |idx: i32| -> Result<Option<f64>, String> {
+        row.get::<Option<f64>>(idx).map_err(|e| e.to_string())
+    };
 
     Ok(JobApplicationRow {
         id: get_str(0)?,
@@ -492,8 +523,10 @@ pub async fn update_job_application_status(
     if sets.is_empty() {
         return Err("No updates provided".to_string());
     }
-    
-    sets.push(format!("updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')"));
+
+    sets.push(format!(
+        "updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')"
+    ));
 
     let set_clause = sets.join(", ");
     let sql = format!(
@@ -507,7 +540,11 @@ pub async fn update_job_application_status(
     args.push(profile_id.into());
 
     let mut rows = conn.query(&sql, args).await.map_err(|e| e.to_string())?;
-    let row = rows.next().await.map_err(|e| e.to_string())?.ok_or("Application not found")?;
+    let row = rows
+        .next()
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or("Application not found")?;
 
     application_from_row(&row)
 }

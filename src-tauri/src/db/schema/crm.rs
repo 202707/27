@@ -757,6 +757,4 @@ pub const SCHEMA_SQL: &[&str] = &[
    END"#,
 ];
 
-pub const MIGRATIONS_SQL: &[Migration] = &[
-
-];
+pub const MIGRATIONS_SQL: &[Migration] = &[];

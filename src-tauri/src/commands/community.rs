@@ -29,11 +29,11 @@
 // REFERENCE: src/lib/community.ts + src/lib/community-service.ts
 //            src/lib/community-triggers.ts (leaderboard triggers)
 
-use tauri::State;
-use std::sync::Arc;
-use serde::{Deserialize, Serialize};
-use uuid::Uuid;
 use crate::AppState;
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+use tauri::State;
+use uuid::Uuid;
 
 // ── Data types ────────────────────────────────────────────────────────────────
 
@@ -143,93 +143,93 @@ pub struct CommunityEventRow {
 
 fn community_from_row(row: &libsql::Row) -> Result<CommunityRow, String> {
     Ok(CommunityRow {
-        id:                row.get(0).map_err(|e| e.to_string())?,
-        profile_id:        row.get(1).map_err(|e| e.to_string())?,
-        name:              row.get(2).map_err(|e| e.to_string())?,
-        slug:              row.get(3).map_err(|e| e.to_string())?,
-        description:       row.get(4).map_err(|e| e.to_string())?,
-        icon:              row.get(5).map_err(|e| e.to_string())?,
-        cover_image:       row.get(6).map_err(|e| e.to_string())?,
-        is_private:        row.get::<i64>(7).unwrap_or(0) != 0,
+        id: row.get(0).map_err(|e| e.to_string())?,
+        profile_id: row.get(1).map_err(|e| e.to_string())?,
+        name: row.get(2).map_err(|e| e.to_string())?,
+        slug: row.get(3).map_err(|e| e.to_string())?,
+        description: row.get(4).map_err(|e| e.to_string())?,
+        icon: row.get(5).map_err(|e| e.to_string())?,
+        cover_image: row.get(6).map_err(|e| e.to_string())?,
+        is_private: row.get::<i64>(7).unwrap_or(0) != 0,
         requires_approval: row.get::<i64>(8).unwrap_or(0) != 0,
-        member_count:      row.get::<i64>(9).unwrap_or(0),
-        post_count:        row.get::<i64>(10).unwrap_or(0),
-        created_at:        row.get(11).map_err(|e| e.to_string())?,
-        updated_at:        row.get(12).map_err(|e| e.to_string())?,
+        member_count: row.get::<i64>(9).unwrap_or(0),
+        post_count: row.get::<i64>(10).unwrap_or(0),
+        created_at: row.get(11).map_err(|e| e.to_string())?,
+        updated_at: row.get(12).map_err(|e| e.to_string())?,
     })
 }
 
 fn member_from_row(row: &libsql::Row) -> Result<CommunityMemberRow, String> {
     Ok(CommunityMemberRow {
-        id:           row.get(0).map_err(|e| e.to_string())?,
+        id: row.get(0).map_err(|e| e.to_string())?,
         community_id: row.get(1).map_err(|e| e.to_string())?,
-        profile_id:   row.get(2).map_err(|e| e.to_string())?,
-        user_id:      row.get(3).map_err(|e| e.to_string())?,
-        email:        row.get(4).map_err(|e| e.to_string())?,
+        profile_id: row.get(2).map_err(|e| e.to_string())?,
+        user_id: row.get(3).map_err(|e| e.to_string())?,
+        email: row.get(4).map_err(|e| e.to_string())?,
         display_name: row.get(5).map_err(|e| e.to_string())?,
-        avatar_url:   row.get(6).map_err(|e| e.to_string())?,
-        role:         row.get(7).map_err(|e| e.to_string())?,
-        status:       row.get(8).map_err(|e| e.to_string())?,
-        points:       row.get::<i64>(9).unwrap_or(0),
-        post_count:   row.get::<i64>(10).unwrap_or(0),
-        joined_at:    row.get(11).map_err(|e| e.to_string())?,
+        avatar_url: row.get(6).map_err(|e| e.to_string())?,
+        role: row.get(7).map_err(|e| e.to_string())?,
+        status: row.get(8).map_err(|e| e.to_string())?,
+        points: row.get::<i64>(9).unwrap_or(0),
+        post_count: row.get::<i64>(10).unwrap_or(0),
+        joined_at: row.get(11).map_err(|e| e.to_string())?,
     })
 }
 
 fn community_post_from_row(row: &libsql::Row) -> Result<CommunityPostRow, String> {
     Ok(CommunityPostRow {
-        id:             row.get(0).map_err(|e| e.to_string())?,
-        community_id:   row.get(1).map_err(|e| e.to_string())?,
-        profile_id:     row.get(2).map_err(|e| e.to_string())?,
-        member_id:      row.get(3).map_err(|e| e.to_string())?,
-        category_id:    row.get(4).map_err(|e| e.to_string())?,
-        title:          row.get(5).map_err(|e| e.to_string())?,
-        body:           row.get(6).map_err(|e| e.to_string())?,
-        media_urls:     row.get::<String>(7).unwrap_or_else(|_| "[]".to_string()),
-        post_type:      row.get(8).map_err(|e| e.to_string())?,
-        status:         row.get(9).map_err(|e| e.to_string())?,
-        is_pinned:      row.get::<i64>(10).unwrap_or(0) != 0,
+        id: row.get(0).map_err(|e| e.to_string())?,
+        community_id: row.get(1).map_err(|e| e.to_string())?,
+        profile_id: row.get(2).map_err(|e| e.to_string())?,
+        member_id: row.get(3).map_err(|e| e.to_string())?,
+        category_id: row.get(4).map_err(|e| e.to_string())?,
+        title: row.get(5).map_err(|e| e.to_string())?,
+        body: row.get(6).map_err(|e| e.to_string())?,
+        media_urls: row.get::<String>(7).unwrap_or_else(|_| "[]".to_string()),
+        post_type: row.get(8).map_err(|e| e.to_string())?,
+        status: row.get(9).map_err(|e| e.to_string())?,
+        is_pinned: row.get::<i64>(10).unwrap_or(0) != 0,
         reaction_count: row.get::<i64>(11).unwrap_or(0),
-        comment_count:  row.get::<i64>(12).unwrap_or(0),
-        view_count:     row.get::<i64>(13).unwrap_or(0),
-        published_at:   row.get(14).map_err(|e| e.to_string())?,
-        created_at:     row.get(15).map_err(|e| e.to_string())?,
-        updated_at:     row.get(16).map_err(|e| e.to_string())?,
+        comment_count: row.get::<i64>(12).unwrap_or(0),
+        view_count: row.get::<i64>(13).unwrap_or(0),
+        published_at: row.get(14).map_err(|e| e.to_string())?,
+        created_at: row.get(15).map_err(|e| e.to_string())?,
+        updated_at: row.get(16).map_err(|e| e.to_string())?,
         member_first_name: row.get(17).unwrap_or(None),
         author_avatar_url: row.get(18).unwrap_or(None),
-        author_level:   row.get(19).unwrap_or(Some(1)),
+        author_level: row.get(19).unwrap_or(Some(1)),
     })
 }
 
 fn leaderboard_from_row(row: &libsql::Row) -> Result<LeaderboardRow, String> {
     Ok(LeaderboardRow {
-        id:            row.get(0).map_err(|e| e.to_string())?,
-        community_id:  row.get(1).map_err(|e| e.to_string())?,
-        member_id:     row.get(2).map_err(|e| e.to_string())?,
-        display_name:  row.get(3).map_err(|e| e.to_string())?,
-        avatar_url:    row.get(4).map_err(|e| e.to_string())?,
-        points:        row.get::<i64>(5).unwrap_or(0),
-        rank:          row.get::<i64>(6).unwrap_or(0),
-        post_count:    row.get::<i64>(7).unwrap_or(0),
+        id: row.get(0).map_err(|e| e.to_string())?,
+        community_id: row.get(1).map_err(|e| e.to_string())?,
+        member_id: row.get(2).map_err(|e| e.to_string())?,
+        display_name: row.get(3).map_err(|e| e.to_string())?,
+        avatar_url: row.get(4).map_err(|e| e.to_string())?,
+        points: row.get::<i64>(5).unwrap_or(0),
+        rank: row.get::<i64>(6).unwrap_or(0),
+        post_count: row.get::<i64>(7).unwrap_or(0),
         comment_count: row.get::<i64>(8).unwrap_or(0),
-        updated_at:    row.get(9).map_err(|e| e.to_string())?,
+        updated_at: row.get(9).map_err(|e| e.to_string())?,
     })
 }
 
 fn event_from_row(row: &libsql::Row) -> Result<CommunityEventRow, String> {
     Ok(CommunityEventRow {
-        id:           row.get(0).map_err(|e| e.to_string())?,
+        id: row.get(0).map_err(|e| e.to_string())?,
         community_id: row.get(1).map_err(|e| e.to_string())?,
-        profile_id:   row.get(2).map_err(|e| e.to_string())?,
-        title:        row.get(3).map_err(|e| e.to_string())?,
-        description:  row.get(4).map_err(|e| e.to_string())?,
-        starts_at:    row.get(5).map_err(|e| e.to_string())?,
-        ends_at:      row.get(6).map_err(|e| e.to_string())?,
-        location:     row.get(7).map_err(|e| e.to_string())?,
-        is_online:    row.get::<i64>(8).unwrap_or(0) != 0,
-        meeting_url:  row.get(9).map_err(|e| e.to_string())?,
-        rsvp_count:   row.get::<i64>(10).unwrap_or(0),
-        created_at:   row.get(11).map_err(|e| e.to_string())?,
+        profile_id: row.get(2).map_err(|e| e.to_string())?,
+        title: row.get(3).map_err(|e| e.to_string())?,
+        description: row.get(4).map_err(|e| e.to_string())?,
+        starts_at: row.get(5).map_err(|e| e.to_string())?,
+        ends_at: row.get(6).map_err(|e| e.to_string())?,
+        location: row.get(7).map_err(|e| e.to_string())?,
+        is_online: row.get::<i64>(8).unwrap_or(0) != 0,
+        meeting_url: row.get(9).map_err(|e| e.to_string())?,
+        rsvp_count: row.get::<i64>(10).unwrap_or(0),
+        created_at: row.get(11).map_err(|e| e.to_string())?,
     })
 }
 
@@ -281,12 +281,27 @@ pub async fn create_community(
             access_type, is_public)
          VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
         libsql::params![
-            id.clone(), profile_id.clone(), data.name, data.slug, data.description,
-            data.icon, data.cover_image,
-            if data.is_private.unwrap_or(false) { "invite_only" } else { "free" },
-            if data.requires_approval.unwrap_or(false) { 0 } else { 1 }
+            id.clone(),
+            profile_id.clone(),
+            data.name,
+            data.slug,
+            data.description,
+            data.icon,
+            data.cover_image,
+            if data.is_private.unwrap_or(false) {
+                "invite_only"
+            } else {
+                "free"
+            },
+            if data.requires_approval.unwrap_or(false) {
+                0
+            } else {
+                1
+            }
         ],
-    ).await.map_err(|e| e.to_string())?;
+    )
+    .await
+    .map_err(|e| e.to_string())?;
 
     // Seed default categories
     let presets = vec![
@@ -312,9 +327,27 @@ pub async fn create_community(
         ("Top Contributor", "🔥", "#ef4444", 0, None),
         ("Course Graduate", "🎓", "#6366f1", 0, None),
         ("VIP", "👑", "#eab308", 0, None),
-        ("7-Day Streak", "⚡", "#10b981", 1, Some("{\"type\":\"streak_days\",\"threshold\":7}")),
-        ("100 Points", "💯", "#8b5cf6", 1, Some("{\"type\":\"points_reached\",\"threshold\":100}")),
-        ("First Post", "✍️", "#14b8a6", 1, Some("{\"type\":\"post_count\",\"threshold\":1}")),
+        (
+            "7-Day Streak",
+            "⚡",
+            "#10b981",
+            1,
+            Some("{\"type\":\"streak_days\",\"threshold\":7}"),
+        ),
+        (
+            "100 Points",
+            "💯",
+            "#8b5cf6",
+            1,
+            Some("{\"type\":\"points_reached\",\"threshold\":100}"),
+        ),
+        (
+            "First Post",
+            "✍️",
+            "#14b8a6",
+            1,
+            Some("{\"type\":\"post_count\",\"threshold\":1}"),
+        ),
     ];
     for (name, icon, color, is_auto, cond) in badge_presets {
         let b_id = Uuid::new_v4().to_string();
@@ -325,11 +358,20 @@ pub async fn create_community(
     }
 
     // Fetch profile owner
-    let profile = db.get_profile(&profile_id).await.map_err(|e| e.to_string())?;
+    let profile = db
+        .get_profile(&profile_id)
+        .await
+        .map_err(|e| e.to_string())?;
     let owner_user_id = profile.user_id.clone();
-    
+
     let mut owner_email: Option<String> = None;
-    if let Ok(mut urows) = conn.query("SELECT email FROM users WHERE id = ?1", libsql::params![owner_user_id.clone()]).await {
+    if let Ok(mut urows) = conn
+        .query(
+            "SELECT email FROM users WHERE id = ?1",
+            libsql::params![owner_user_id.clone()],
+        )
+        .await
+    {
         if let Ok(Some(urow)) = urows.next().await {
             owner_email = urow.get(0).unwrap_or(None);
         }
@@ -387,8 +429,9 @@ pub async fn get_community_members(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let mut rows = conn.query(
-        "SELECT cm.id, cm.community_id, cm.profile_id, cm.user_id, cm.email,
+    let mut rows = conn
+        .query(
+            "SELECT cm.id, cm.community_id, cm.profile_id, cm.user_id, cm.email,
                 cl.display_name, cl.avatar_url, cm.role, cm.status,
                 COALESCE(cl.points_total, 0) as points, 
                 COALESCE(cl.post_count, 0) as post_count, 
@@ -397,14 +440,16 @@ pub async fn get_community_members(
          LEFT JOIN community_leaderboard cl ON cm.id = cl.member_id
          WHERE cm.community_id = ?1 AND (?2 IS NULL OR cm.status = ?2)
          ORDER BY points DESC LIMIT ?3",
-        libsql::params![community_id, status, limit.unwrap_or(100)],
-    ).await.map_err(|e| e.to_string())?;
+            libsql::params![community_id, status, limit.unwrap_or(100)],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
     let mut members = Vec::new();
     while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
         members.push(member_from_row(&row)?);
     }
-    
+
     Ok(members)
 }
 
@@ -422,8 +467,10 @@ pub async fn update_community_member_profile(
 
     conn.execute(
         "UPDATE community_leaderboard SET display_name = ?1, avatar_url = ?2 WHERE member_id = ?3",
-        libsql::params![display_name, avatar_url, member_id]
-    ).await.map_err(|e| e.to_string())?;
+        libsql::params![display_name, avatar_url, member_id],
+    )
+    .await
+    .map_err(|e| e.to_string())?;
 
     Ok(())
 }
@@ -441,16 +488,15 @@ pub async fn approve_member(
     conn.execute(
         "UPDATE community_members SET status = 'active' WHERE id = ?1",
         libsql::params![member_id],
-    ).await.map_err(|e| e.to_string())?;
+    )
+    .await
+    .map_err(|e| e.to_string())?;
     Ok(())
 }
 
 /// Ban a member from a community.
 #[tauri::command]
-pub async fn ban_member(
-    member_id: String,
-    state: State<'_, Arc<AppState>>,
-) -> Result<(), String> {
+pub async fn ban_member(member_id: String, state: State<'_, Arc<AppState>>) -> Result<(), String> {
     state.require_license().await?;
     state.require_profile().await?;
     let db = state.require_user_db().await?;
@@ -458,7 +504,9 @@ pub async fn ban_member(
     conn.execute(
         "UPDATE community_members SET status = 'banned' WHERE id = ?1",
         libsql::params![member_id],
-    ).await.map_err(|e| e.to_string())?;
+    )
+    .await
+    .map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -476,7 +524,11 @@ pub async fn list_community_posts(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let pin_filter = if pinned_only.unwrap_or(false) { "AND is_pinned = 1" } else { "" };
+    let pin_filter = if pinned_only.unwrap_or(false) {
+        "AND is_pinned = 1"
+    } else {
+        ""
+    };
     let sql = format!(
         "SELECT p.id, p.community_id, p.profile_id, p.member_id, p.category_id, p.title, p.body,
                 COALESCE(p.media_items,'[]'), p.post_type, p.status, p.is_pinned,
@@ -490,8 +542,13 @@ pub async fn list_community_posts(
          ORDER BY p.is_pinned DESC, p.created_at DESC LIMIT ?3",
         pin_filter
     );
-    let mut rows = conn.query(&sql, libsql::params![community_id, post_type, limit.unwrap_or(50)])
-        .await.map_err(|e| e.to_string())?;
+    let mut rows = conn
+        .query(
+            &sql,
+            libsql::params![community_id, post_type, limit.unwrap_or(50)],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
     let mut posts = Vec::new();
     while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
@@ -513,8 +570,9 @@ pub async fn get_community_leaderboard(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let mut rows = conn.query(
-        "SELECT l.id, l.community_id, l.member_id,
+    let mut rows = conn
+        .query(
+            "SELECT l.id, l.community_id, l.member_id,
                 l.display_name, l.avatar_url,
                 COALESCE(l.points_total, 0) as points_total, 
                 COALESCE(l.rank_overall, 0) as rank_overall, 
@@ -524,8 +582,10 @@ pub async fn get_community_leaderboard(
          FROM community_leaderboard l
          WHERE l.community_id = ?1
          ORDER BY rank_overall ASC LIMIT ?2",
-        libsql::params![community_id, limit.unwrap_or(15)],
-    ).await.map_err(|e| e.to_string())?;
+            libsql::params![community_id, limit.unwrap_or(15)],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
     let mut board = Vec::new();
     while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
@@ -547,7 +607,11 @@ pub async fn list_community_events(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let time_filter = if include_past.unwrap_or(false) { "" } else { "AND starts_at >= unixepoch()" };
+    let time_filter = if include_past.unwrap_or(false) {
+        ""
+    } else {
+        "AND starts_at >= unixepoch()"
+    };
     let sql = format!(
         "SELECT id, community_id, profile_id, title, description,
                 starts_at, ends_at, location, is_online, meeting_url,
@@ -556,8 +620,10 @@ pub async fn list_community_events(
          ORDER BY starts_at ASC",
         time_filter
     );
-    let mut rows = conn.query(&sql, libsql::params![community_id])
-        .await.map_err(|e| e.to_string())?;
+    let mut rows = conn
+        .query(&sql, libsql::params![community_id])
+        .await
+        .map_err(|e| e.to_string())?;
 
     let mut events = Vec::new();
     while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
@@ -565,7 +631,6 @@ pub async fn list_community_events(
     }
     Ok(events)
 }
-
 
 // ── Additional Commands for Community ────────────────────────────────────────
 
@@ -766,7 +831,9 @@ pub async fn update_community(
     params.push(libsql::Value::Text(community_id));
     params.push(libsql::Value::Text(profile_id));
 
-    conn.execute(&sql, libsql::params_from_iter(params)).await.map_err(|e| e.to_string())?;
+    conn.execute(&sql, libsql::params_from_iter(params))
+        .await
+        .map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -885,10 +952,18 @@ pub async fn create_community_category(
             created_at)
          VALUES (?1,?2,?3,?4,?5,?6,?7,?8,0,1,0,1,0, unixepoch())",
         libsql::params![
-            id.clone(), community_id, profile_id, name, slug, description,
-            icon, color
+            id.clone(),
+            community_id,
+            profile_id,
+            name,
+            slug,
+            description,
+            icon,
+            color
         ],
-    ).await.map_err(|e| e.to_string())?;
+    )
+    .await
+    .map_err(|e| e.to_string())?;
 
     Ok(id)
 }
@@ -903,13 +978,16 @@ pub async fn list_community_categories(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let mut rows = conn.query(
-        "SELECT id, community_id, profile_id, name, slug, icon, description,
+    let mut rows = conn
+        .query(
+            "SELECT id, community_id, profile_id, name, slug, icon, description,
                 sort_order, is_active, is_default, allow_member_posts, color, post_count
          FROM community_categories WHERE community_id = ?1 AND is_active = 1
          ORDER BY sort_order ASC",
-        libsql::params![community_id],
-    ).await.map_err(|e| e.to_string())?;
+            libsql::params![community_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
     let mut items = Vec::new();
     while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
@@ -994,4 +1072,3 @@ pub async fn pin_post(
     ).await.map_err(|e| e.to_string())?;
     Ok(())
 }
-

@@ -438,6 +438,4 @@ pub const SCHEMA_SQL: &[&str] = &[
     AND gp.page LIKE '%' || a4.page"#,
 ];
 
-pub const MIGRATIONS_SQL: &[Migration] = &[
-
-];
+pub const MIGRATIONS_SQL: &[Migration] = &[];

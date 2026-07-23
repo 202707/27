@@ -1,9 +1,7 @@
-use tauri::State;
-use std::sync::Arc;
+use crate::db::pages::{CreatePageData, PageRecord, UpdatePageData};
 use crate::AppState;
-use crate::db::pages::{
-    PageRecord, CreatePageData, UpdatePageData,
-};
+use std::sync::Arc;
+use tauri::State;
 
 #[tauri::command]
 pub async fn get_pages_by_profile(
@@ -23,7 +21,9 @@ pub async fn get_page_by_id(
     state.require_license().await?;
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
-    db.get_page(&profile_id, &id).await.map_err(|e| e.to_string())
+    db.get_page(&profile_id, &id)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -34,7 +34,9 @@ pub async fn get_page_by_slug(
     state.require_license().await?;
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
-    db.get_page_by_slug(&profile_id, &slug).await.map_err(|e| e.to_string())
+    db.get_page_by_slug(&profile_id, &slug)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -56,17 +58,20 @@ pub async fn update_page(
     state.require_license().await?;
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
-    db.update_page(&profile_id, &id, &data).await.map_err(|e| e.to_string())?;
-    db.get_page(&profile_id, &id).await.map_err(|e| e.to_string())
+    db.update_page(&profile_id, &id, &data)
+        .await
+        .map_err(|e| e.to_string())?;
+    db.get_page(&profile_id, &id)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-pub async fn delete_page(
-    id: String,
-    state: State<'_, Arc<AppState>>,
-) -> Result<(), String> {
+pub async fn delete_page(id: String, state: State<'_, Arc<AppState>>) -> Result<(), String> {
     state.require_license().await?;
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
-    db.delete_page(&profile_id, &id).await.map_err(|e| e.to_string())
+    db.delete_page(&profile_id, &id)
+        .await
+        .map_err(|e| e.to_string())
 }

@@ -106,7 +106,9 @@ pub fn link_from_row(row: &libsql::Row) -> Result<LinkRow> {
         in_app: row.get::<Option<i64>>(20)?.unwrap_or(0) != 0,
         category_slug: row.get(21).unwrap_or(None),
         video_url: row.get(22)?,
-        post_url: row.get::<Option<String>>(23)?.and_then(|s| serde_json::from_str(&s).ok()),
+        post_url: row
+            .get::<Option<String>>(23)?
+            .and_then(|s| serde_json::from_str(&s).ok()),
     })
 }
 
@@ -139,7 +141,10 @@ impl UserDb {
     pub async fn create_link(&self, data: &CreateLinkData) -> Result<LinkRow> {
         let id = uuid::Uuid::new_v4().to_string();
         let conn = self.conn()?;
-        let post_url_json = data.post_url.as_ref().and_then(|v| serde_json::to_string(v).ok());
+        let post_url_json = data
+            .post_url
+            .as_ref()
+            .and_then(|v| serde_json::to_string(v).ok());
         conn.execute(
             "INSERT INTO links
                (id, profile_id, category_id, title, url, description, image_url, logo_url, video_url,
@@ -199,7 +204,10 @@ impl UserDb {
 
     pub async fn update_link(&self, link_id: &str, data: &UpdateLinkData) -> Result<()> {
         let conn = self.conn()?;
-        let post_url_json = data.post_url.as_ref().and_then(|v| serde_json::to_string(v).ok());
+        let post_url_json = data
+            .post_url
+            .as_ref()
+            .and_then(|v| serde_json::to_string(v).ok());
         conn.execute(
             "UPDATE links SET
                title = COALESCE(?1, title),

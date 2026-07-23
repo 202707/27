@@ -5,18 +5,16 @@
 // IMPORTANT: All central_db access uses state.cdb().await? which returns Err
 // if the DB isn't connected yet (startup race). Frontend handles this gracefully.
 
-use tauri::State;
-use std::sync::Arc;
-use uuid::Uuid;
-use crate::{AppState, Organization, Profile};
 use crate::db::provision::provision_user_database;
+use crate::{AppState, Organization, Profile};
+use std::sync::Arc;
+use tauri::State;
+use uuid::Uuid;
 
 /// Returns true once the Central DB async connection is ready.
 /// Frontend polls this before running boot fetches to avoid the startup race.
 #[tauri::command]
-pub async fn is_central_db_ready(
-    state: State<'_, Arc<AppState>>,
-) -> Result<bool, String> {
+pub async fn is_central_db_ready(state: State<'_, Arc<AppState>>) -> Result<bool, String> {
     Ok(state.has_central_db().await)
 }
 
@@ -33,9 +31,7 @@ pub async fn get_active_profile_id(
 /// Debug: returns current state of all three guards as a JSON-like string.
 /// Call from frontend console: invoke("get_app_debug") to diagnose boot issues.
 #[tauri::command]
-pub async fn get_app_debug(
-    state: State<'_, Arc<AppState>>,
-) -> Result<String, String> {
+pub async fn get_app_debug(state: State<'_, Arc<AppState>>) -> Result<String, String> {
     let profile_id = state.active_profile_id.read().await.clone();
     let has_user_db = state.user_db.read().await.is_some();
     let has_central_db = state.central_db.read().await.is_some();
@@ -45,7 +41,6 @@ pub async fn get_app_debug(
         profile_id, has_user_db, has_central_db, license_status
     ))
 }
-
 
 /// Returns the current organization from in-memory state.
 
@@ -58,7 +53,11 @@ pub async fn get_userdb_status(
     use serde_json::json;
     const CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(300); // 5 min
 
-    let profile_id = state.active_profile_id.read().await.clone()
+    let profile_id = state
+        .active_profile_id
+        .read()
+        .await
+        .clone()
         .ok_or("No active profile selected")?;
 
     // ── Cache read (instant) ──────────────────────────────────────────────────
@@ -73,9 +72,11 @@ pub async fn get_userdb_status(
 
     // ── Cache miss: query Turso ───────────────────────────────────────────────
     // 1 Central DB round-trip: url + last_provisioned_at together
+    // 1 Central DB round-trip: url + last_provisioned_at together
     let db = state.cdb().await.map_err(|e| e.to_string())?;
-    let (turso_url, last_provisioned_at) = db
-        .get_url_and_provision_status(&profile_id).await
+    let (turso_url, last_provisioned_at, _) = db
+        .get_url_and_provision_status(&profile_id)
+        .await
         .unwrap_or_default();
     drop(db);
 
@@ -114,13 +115,13 @@ pub async fn get_userdb_status(
     if let Ok(mut rows) = conn.query(sql, libsql::params![]).await {
         while let Ok(Some(row)) = rows.next().await {
             let obj_type = row.get::<String>(0).unwrap_or_default();
-            let name     = row.get::<String>(1).unwrap_or_default();
+            let name = row.get::<String>(1).unwrap_or_default();
             let tbl_name = row.get::<String>(2).unwrap_or_default();
             match obj_type.as_str() {
-                "table"   => existing_table_names.push(name),
-                "index"   => indexes.push(serde_json::json!({"name": name, "table": tbl_name})),
+                "table" => existing_table_names.push(name),
+                "index" => indexes.push(serde_json::json!({"name": name, "table": tbl_name})),
                 "trigger" => triggers.push(serde_json::json!({"name": name, "table": tbl_name})),
-                "view"    => views.push(serde_json::json!({"name": name})),
+                "view" => views.push(serde_json::json!({"name": name})),
                 _ => {}
             }
         }
@@ -138,19 +139,73 @@ pub async fn get_userdb_status(
                 let name_part = &stmt_trimmed[27..paren_idx].trim().trim_matches('"');
                 if let Some(end_paren) = stmt_trimmed.rfind(')') {
                     let body = &stmt_trimmed[paren_idx + 1..end_paren];
-                    let mut commas = 0;
+                    let mut items = Vec::new();
+                    let mut current_item = String::new();
                     let mut depth = 0;
+                    let mut in_comment = false;
+                    let mut in_string = false;
+                    let mut string_char = '\0';
+                    let mut prev_char = '\0';
+
                     for c in body.chars() {
-                        if c == '(' { depth += 1; }
-                        else if c == ')' { depth -= 1; }
-                        else if c == ',' && depth == 0 { commas += 1; }
+                        if in_comment {
+                            if c == '\n' {
+                                in_comment = false;
+                            }
+                        } else if in_string {
+                            if c == string_char {
+                                in_string = false;
+                            }
+                            current_item.push(c);
+                        } else {
+                            if c == '-' && prev_char == '-' {
+                                in_comment = true;
+                                current_item.pop(); // remove the previous '-'
+                            } else if c == '\'' || c == '"' {
+                                in_string = true;
+                                string_char = c;
+                                current_item.push(c);
+                            } else if c == '(' {
+                                depth += 1;
+                                current_item.push(c);
+                            } else if c == ')' {
+                                depth -= 1;
+                                current_item.push(c);
+                            } else if c == ',' && depth == 0 {
+                                items.push(current_item.trim().to_string());
+                                current_item = String::new();
+                            } else {
+                                current_item.push(c);
+                            }
+                        }
+                        prev_char = c;
                     }
-                    expected_tables.insert(name_part.to_string(), commas + 1);
+                    if !current_item.trim().is_empty() {
+                        items.push(current_item.trim().to_string());
+                    }
+
+                    // Now count actual columns, ignoring table-level constraints
+                    let mut expected_cols = 0;
+                    for item in items {
+                        let upper = item.to_uppercase();
+                        if !upper.starts_with("FOREIGN KEY")
+                            && !upper.starts_with("PRIMARY KEY")
+                            && !upper.starts_with("UNIQUE")
+                            && !upper.starts_with("CHECK")
+                            && !upper.starts_with("CONSTRAINT")
+                        {
+                            expected_cols += 1;
+                        }
+                    }
+
+                    expected_tables.insert(name_part.to_string(), expected_cols);
                 } else {
                     expected_tables.insert(name_part.to_string(), 0);
                 }
             }
-        } else if stmt_trimmed.starts_with("CREATE INDEX ") || stmt_trimmed.starts_with("CREATE UNIQUE INDEX ") {
+        } else if stmt_trimmed.starts_with("CREATE INDEX ")
+            || stmt_trimmed.starts_with("CREATE UNIQUE INDEX ")
+        {
             expected_indexes += 1;
         } else if stmt_trimmed.starts_with("CREATE TRIGGER ") {
             expected_triggers += 1;
@@ -186,7 +241,9 @@ pub async fn get_userdb_status(
     // Merge expected and existing
     let mut all_table_names: Vec<String> = expected_tables.keys().cloned().collect();
     for ex in &existing_table_names {
-        if !all_table_names.contains(ex) { all_table_names.push(ex.clone()); }
+        if !all_table_names.contains(ex) {
+            all_table_names.push(ex.clone());
+        }
     }
     all_table_names.sort();
 
@@ -241,26 +298,38 @@ pub async fn get_provision_status(
     state: State<'_, Arc<AppState>>,
 ) -> Result<serde_json::Value, String> {
     use serde_json::json;
-    let profile_id = state.active_profile_id.read().await.clone()
+    let profile_id = state
+        .active_profile_id
+        .read()
+        .await
+        .clone()
         .ok_or("No active profile selected")?;
     let db = state.cdb().await.map_err(|e| e.to_string())?;
-    let lpa = db.get_last_provisioned_at(&profile_id).await.ok().flatten();
+    let lpa = db
+        .get_provision_status_light(&profile_id)
+        .await
+        .unwrap_or((None, None))
+        .0;
     Ok(json!({ "last_provisioned_at": lpa }))
 }
 
 /// Run full schema provision on active UserDB.
 /// Stamps last_provisioned_at in Central DB on success.
 #[tauri::command]
-pub async fn provision_user_db_now(
-    state: State<'_, Arc<AppState>>,
-) -> Result<String, String> {
-    let profile_id = state.active_profile_id.read().await.clone()
+pub async fn provision_user_db_now(state: State<'_, Arc<AppState>>) -> Result<String, String> {
+    let profile_id = state
+        .active_profile_id
+        .read()
+        .await
+        .clone()
         .ok_or("No active profile selected")?;
 
     let udb_guard = state.user_db.read().await;
     let udb = udb_guard.as_ref().ok_or("UserDB not connected")?;
 
-    provision_user_database(udb).await.map_err(|e| e.to_string())?;
+    provision_user_database(udb)
+        .await
+        .map_err(|e| e.to_string())?;
 
     // Stamp in Central DB
     if let Ok(db) = state.cdb().await {
@@ -270,7 +339,10 @@ pub async fn provision_user_db_now(
     // Invalidate schema cache so next status page visit shows fresh data
     state.schema_cache.write().await.remove(&profile_id);
 
-    Ok(format!("Provisioned successfully for profile {}", profile_id))
+    Ok(format!(
+        "Provisioned successfully for profile {}",
+        profile_id
+    ))
 }
 
 /// Drop a specific table and reprovision to create it fresh.
@@ -280,11 +352,18 @@ pub async fn recreate_user_table(
     table_name: String,
 ) -> Result<String, String> {
     // Only allow alphanumeric table names to prevent injection
-    if !table_name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+    if !table_name
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '_')
+    {
         return Err("Invalid table name".into());
     }
 
-    let profile_id = state.active_profile_id.read().await.clone()
+    let profile_id = state
+        .active_profile_id
+        .read()
+        .await
+        .clone()
         .ok_or("No active profile selected")?;
 
     let udb_guard = state.user_db.read().await;
@@ -292,13 +371,17 @@ pub async fn recreate_user_table(
     let conn = udb.conn().map_err(|e| e.to_string())?;
 
     let drop_sql = format!("DROP TABLE IF EXISTS \"{}\"", table_name);
-    conn.execute(&drop_sql, libsql::params![]).await.map_err(|e| e.to_string())?;
+    conn.execute(&drop_sql, libsql::params![])
+        .await
+        .map_err(|e| e.to_string())?;
 
     // Drop the connection before provisioning to release the lock!
     drop(conn);
 
-    // Re-provision the entire DB (which will re-create the dropped table and its indexes)
-    crate::db::provision::provision_user_database(udb).await.map_err(|e| e.to_string())?;
+    // Re-provision JUST the dropped table and its indexes
+    crate::db::provision::provision_single_table(udb, &table_name)
+        .await
+        .map_err(|e| e.to_string())?;
 
     // Invalidate schema cache
     state.schema_cache.write().await.remove(&profile_id);
@@ -312,7 +395,7 @@ pub async fn get_organization(
     state: State<'_, Arc<AppState>>,
 ) -> Result<Option<Organization>, String> {
     let mut org = state.organization.read().await.clone();
-    
+
     if org.is_none() {
         if let Some(org_id) = crate::license::load_cached_org_id() {
             if let Ok(db) = state.cdb().await {
@@ -323,7 +406,7 @@ pub async fn get_organization(
             }
         }
     }
-    
+
     Ok(org)
 }
 
@@ -335,9 +418,7 @@ pub async fn get_organization(
 ///   2. load_cached_org_id() — org_id.txt or keychain session
 ///   3. DB lookup via users table + workos_id (handles old sessions with null org_id)
 #[tauri::command]
-pub async fn get_projects(
-    state: State<'_, Arc<AppState>>,
-) -> Result<Vec<Profile>, String> {
+pub async fn get_projects(state: State<'_, Arc<AppState>>) -> Result<Vec<Profile>, String> {
     let db = state.cdb().await?;
 
     // Tier 1: org already in memory
@@ -386,8 +467,8 @@ pub async fn get_projects(
 pub async fn get_user_organizations(
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<Organization>, String> {
-    let auth_info = crate::commands::auth::auth_status()?
-        .ok_or_else(|| "Not authenticated".to_string())?;
+    let auth_info =
+        crate::commands::auth::auth_status()?.ok_or_else(|| "Not authenticated".to_string())?;
 
     let db = state.cdb().await?;
 
@@ -408,28 +489,34 @@ pub async fn switch_organization(
     org_id: String,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    let auth_info = crate::commands::auth::auth_status()?
-        .ok_or_else(|| "Not authenticated".to_string())?;
+    let auth_info =
+        crate::commands::auth::auth_status()?.ok_or_else(|| "Not authenticated".to_string())?;
 
     // Verify org belongs to user
-    let orgs = state.cdb().await?
+    let orgs = state
+        .cdb()
+        .await?
         .get_user_organizations(&auth_info.user.workos_id)
         .await
         .map_err(|e| e.to_string())?;
-        
-    let org = orgs.into_iter().find(|o| o.id == org_id)
+
+    let org = orgs
+        .into_iter()
+        .find(|o| o.id == org_id)
         .ok_or_else(|| "Organization not found or access denied".to_string())?;
 
-    let license = state.cdb().await?
+    let license = state
+        .cdb()
+        .await?
         .get_license_status(&org_id)
         .await
         .map_err(|e| e.to_string())?;
 
     *state.organization.write().await = Some(org);
     *state.license.write().await = license;
-    
+
     crate::license::save_org_id(&org_id);
-    
+
     // Disconnect UserDB since we switched orgs (they need to connect to new DB)
     *state.user_db.write().await = None;
     *state.active_profile_id.write().await = None;
@@ -455,7 +542,11 @@ pub async fn switch_project(
     // actually querying the UserDB, not as a misleading state error.
     if let Ok(db) = state.cdb().await {
         if let Err(e) = db.get_profile_by_id(&profile_id).await {
-            log::warn!("switch_project: profile {} not found in Central DB: {}", profile_id, e);
+            log::warn!(
+                "switch_project: profile {} not found in Central DB: {}",
+                profile_id,
+                e
+            );
         }
 
         // Refresh license if needed
@@ -493,11 +584,17 @@ pub async fn create_project(
 ) -> Result<Profile, String> {
     state.require_license().await?;
 
-    let org = state.organization.read().await.clone()
+    let org = state
+        .organization
+        .read()
+        .await
+        .clone()
         .ok_or_else(|| "No organization loaded".to_string())?;
 
     let id = Uuid::new_v4().to_string();
-    let profile = state.cdb().await?
+    let profile = state
+        .cdb()
+        .await?
         .create_profile(&id, &org.owner_user_id, &slug, &name, &org.id)
         .await
         .map_err(|e| e.to_string())?;
@@ -558,7 +655,11 @@ fn keyring_service() -> &'static str {
 
 /// Store decrypted UserDB credentials in the OS keychain, keyed by profile_id.
 /// userdb is per-project — each profile has its own Turso DB.
-pub fn store_in_keychain(profile_id: &str, turso_url: &str, turso_token: &str) -> anyhow::Result<()> {
+pub fn store_in_keychain(
+    profile_id: &str,
+    turso_url: &str,
+    turso_token: &str,
+) -> anyhow::Result<()> {
     keyring::Entry::new(keyring_service(), &format!("turso_url_{}", profile_id))?
         .set_password(turso_url)?;
     keyring::Entry::new(keyring_service(), &format!("turso_token_{}", profile_id))?
@@ -576,7 +677,10 @@ pub fn load_from_keychain(profile_id: &str) -> anyhow::Result<(String, String)> 
 }
 
 /// Public entry point called from setup_app at boot to restore user DB connection.
-pub async fn connect_from_keychain_pub(state: Arc<AppState>, profile_id: &str) -> anyhow::Result<()> {
+pub async fn connect_from_keychain_pub(
+    state: Arc<AppState>,
+    profile_id: &str,
+) -> anyhow::Result<()> {
     connect_from_keychain(&state, profile_id).await
 }
 
@@ -600,7 +704,10 @@ async fn connect_from_keychain(state: &Arc<AppState>, profile_id: &str) -> anyho
     let already_ready = state.ready_profiles.read().await.contains(profile_id);
     if already_ready {
         if let Ok(creds) = load_from_keychain(profile_id) {
-            log::debug!("Profile {} is ready (cached) — reconnecting only", profile_id);
+            log::debug!(
+                "Profile {} is ready (cached) — reconnecting only",
+                profile_id
+            );
             let user_db = UserDb::connect(&creds.0, &creds.1).await?;
             *state.user_db.write().await = Some(user_db);
             return Ok(());
@@ -608,75 +715,180 @@ async fn connect_from_keychain(state: &Arc<AppState>, profile_id: &str) -> anyho
         // Keychain somehow lost — fall through to full path
     }
 
-    let db = state.cdb().await
+    let db = state
+        .cdb()
+        .await
         .map_err(|e| anyhow::anyhow!("Central DB not ready: {}", e))?;
 
     // ── Step 1 + 2: Keychain (fast path) or Central DB decrypt (slow path) ──
-    // Keychain hit: only fetch last_provisioned_at from Central DB (1 small column).
-    // Keychain miss: fetch full row (url + encrypted_token + last_provisioned_at).
-    let (url, token, last_provisioned_at) = if let Ok(creds) = load_from_keychain(profile_id) {
-        log::debug!("UserDB creds from keychain for profile {}", profile_id);
-        let lpa = db.get_last_provisioned_at(profile_id).await.ok().flatten();
-        (creds.0, creds.1, lpa)
-    } else {
-        log::info!("Keychain miss — fetching full UserDB creds for profile {}", profile_id);
-        let (turso_url, encrypted_token, lpa) = db
-            .get_userdb_creds_full(profile_id).await
-            .map_err(|e| anyhow::anyhow!("No creds for profile {}: {}", profile_id, e))?;
-        let secret = option_env!("ENCRYPTION_SECRET")
-            .ok_or_else(|| anyhow::anyhow!("ENCRYPTION_SECRET not baked into binary"))?;
-        let plaintext = crate::vault::decrypt(&encrypted_token, secret, profile_id)
-            .map_err(|e| anyhow::anyhow!("Decrypt failed for profile {}: {}", profile_id, e))?;
-        if let Err(e) = store_in_keychain(profile_id, &turso_url, &plaintext) {
-            log::warn!("Keychain save failed for profile {}: {}", profile_id, e);
-        }
-        (turso_url, plaintext, lpa)
-    };
+    // Keychain hit: only fetch last_provisioned_at and schema_version from Central DB.
+    // Keychain miss: fetch full row (url + encrypted_token + last_provisioned_at + schema_version).
+    let (url, token, last_provisioned_at, schema_version) =
+        if let Ok(creds) = load_from_keychain(profile_id) {
+            log::debug!("UserDB creds from keychain for profile {}", profile_id);
+            let (lpa, sv) = db
+                .get_provision_status_light(profile_id)
+                .await
+                .unwrap_or((None, None));
+            (creds.0, creds.1, lpa, sv)
+        } else {
+            log::info!(
+                "Keychain miss — fetching full UserDB creds for profile {}",
+                profile_id
+            );
+            let (turso_url, encrypted_token, lpa, sv) = db
+                .get_userdb_creds_full(profile_id)
+                .await
+                .map_err(|e| anyhow::anyhow!("No creds for profile {}: {}", profile_id, e))?;
+            let secret = option_env!("ENCRYPTION_SECRET")
+                .ok_or_else(|| anyhow::anyhow!("ENCRYPTION_SECRET not baked into binary"))?;
+            let plaintext = crate::vault::decrypt(&encrypted_token, secret, profile_id)
+                .map_err(|e| anyhow::anyhow!("Decrypt failed for profile {}: {}", profile_id, e))?;
+            if let Err(e) = store_in_keychain(profile_id, &turso_url, &plaintext) {
+                log::warn!("Keychain save failed for profile {}: {}", profile_id, e);
+            }
+            (turso_url, plaintext, lpa, sv)
+        };
 
     // ── Step 3: Connect ─────────────────────────────────────────────────────
     let user_db = UserDb::connect(&url, &token).await?;
 
     // ── Step 4: Provision only if never done (last_provisioned_at IS NULL) ──
     if last_provisioned_at.is_none() {
-        log::info!("UserDB never provisioned — running schema for profile {}", profile_id);
+        log::info!(
+            "UserDB never provisioned — running schema for profile {}",
+            profile_id
+        );
         if let Err(e) = crate::db::provision::provision_user_database(&user_db).await {
             log::warn!("Provision error for profile {}: {}", profile_id, e);
         } else {
             if let Err(e) = db.mark_provisioned(profile_id).await {
-                log::warn!("Failed to mark provisioned for profile {}: {}", profile_id, e);
+                log::warn!(
+                    "Failed to mark provisioned for profile {}: {}",
+                    profile_id,
+                    e
+                );
+            }
+        }
+    } else {
+        // ── Step 4.5: Lightweight migration if schema is outdated ──
+        let current_version = crate::db::schema_version::SCHEMA_VERSION;
+        let db_version = schema_version.unwrap_or_default();
+        if db_version != current_version {
+            log::info!(
+                "UserDB schema outdated ({} != {}) — running migrations for profile {}",
+                db_version,
+                current_version,
+                profile_id
+            );
+            if let Err(e) = crate::db::provision::run_migrations(&user_db).await {
+                log::warn!("Migration error for profile {}: {}", profile_id, e);
+            } else {
+                if let Err(e) = db.update_schema_version(profile_id, current_version).await {
+                    log::warn!(
+                        "Failed to update schema version for profile {}: {}",
+                        profile_id,
+                        e
+                    );
+                }
             }
         }
     }
 
-    // ── Step 5: Seed profile row if missing (INSERT OR IGNORE, 1 query) ────
+    // ── Step 5: Sync owner user, AI agents, and profile row to UserDB ────
     {
         let conn = user_db.conn()?;
-        let mut check = conn.query(
-            "SELECT id FROM profiles WHERE id = ?1 LIMIT 1",
-            libsql::params![profile_id],
-        ).await;
+        let mut check = conn
+            .query(
+                "SELECT id FROM profiles WHERE id = ?1 LIMIT 1",
+                libsql::params![profile_id],
+            )
+            .await;
         let needs_seed = match check.as_mut() {
             Ok(r) => r.next().await.ok().flatten().is_none(),
             Err(_) => true,
         };
-        if needs_seed {
+
+        if needs_seed || last_provisioned_at.is_none() {
             if let Ok(p) = db.get_profile_by_id(profile_id).await {
-                let _ = conn.execute(
-                    "INSERT OR IGNORE INTO profiles (id, user_id, slug, title, bio, avatar_url)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                    libsql::params![
-                        p.id, p.user_id, p.slug, p.title,
-                        p.bio.unwrap_or_default(),
-                        p.avatar_url.unwrap_or_default(),
-                    ],
-                ).await;
-                log::info!("Profile row seeded in UserDB for {}", profile_id);
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_secs() as i64;
+
+                // 1. Seed Owner User
+                if let Ok(u) = db.get_user_by_id(&p.user_id).await {
+                    let _ = conn
+                        .execute(
+                            "INSERT OR IGNORE INTO users (
+                            id, email, first_name, last_name, profile_picture_url, username,
+                            created_at, updated_at
+                         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                            libsql::params![
+                                u.id,
+                                u.email,
+                                u.first_name,
+                                u.last_name,
+                                u.profile_picture_url,
+                                u.username,
+                                now,
+                                now
+                            ],
+                        )
+                        .await;
+                }
+
+                // 2. Seed AI Agent Users
+                let ai_users = vec![
+                    ("a1b2c3d4-0001-4000-8000-000000000001", "Claude", "claude@businesskit.io", "https://pbs.twimg.com/profile_images/1950950107937185792/QOfEjFoJ_400x400.jpg"),
+                    ("a1b2c3d4-0002-4000-8000-000000000002", "Gemini", "gemini@businesskit.io", "https://pbs.twimg.com/profile_images/1940093473564073984/jiafRcO0_400x400.png"),
+                    ("a1b2c3d4-0003-4000-8000-000000000003", "ChatGPT", "chatgpt@businesskit.io", "https://pbs.twimg.com/profile_images/1886916133917487104/dJrir79p_400x400.png"),
+                    ("a1b2c3d4-0004-4000-8000-000000000004", "Grok", "grok@businesskit.io", "https://pbs.twimg.com/profile_images/1893219113717342208/Vgg2hEPa_400x400.jpg"),
+                ];
+                for (ai_id, name, email, pic) in ai_users {
+                    let _ = conn.execute(
+                        "INSERT OR IGNORE INTO users (
+                            id, email, first_name, username, profile_picture_url, created_at, updated_at, is_active
+                         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                        libsql::params![ai_id, email, name, name.to_lowercase(), pic, now, now, 1],
+                    ).await;
+                }
+
+                // 3. Upsert Profile
+                let _ = conn
+                    .execute(
+                        "INSERT INTO profiles (id, user_id, slug, title, bio, avatar_url)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                     ON CONFLICT(id) DO UPDATE SET 
+                        user_id = excluded.user_id,
+                        slug = excluded.slug,
+                        title = excluded.title,
+                        bio = excluded.bio,
+                        avatar_url = excluded.avatar_url",
+                        libsql::params![
+                            p.id,
+                            p.user_id,
+                            p.slug,
+                            p.title,
+                            p.bio.unwrap_or_default(),
+                            p.avatar_url.unwrap_or_default(),
+                        ],
+                    )
+                    .await;
+                log::info!(
+                    "Owner user, AI agents, and Profile row synced in UserDB for {}",
+                    profile_id
+                );
             }
         }
     }
 
     // ── Step 6: Mark ready — future re-switches skip all guard queries ───────
-    state.ready_profiles.write().await.insert(profile_id.to_string());
+    state
+        .ready_profiles
+        .write()
+        .await
+        .insert(profile_id.to_string());
 
     *state.user_db.write().await = Some(user_db);
     Ok(())

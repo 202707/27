@@ -136,7 +136,6 @@ pub const SCHEMA_SQL: &[&str] = &[
     r#"CREATE INDEX IF NOT EXISTS idx_clicks_analytics_clicked_at ON clicks_analytics (clicked_at)"#,
     // P1-3: composite index for retention + aggregation queries (profile+time)
     r#"CREATE INDEX IF NOT EXISTS idx_clicks_profile_time ON clicks_analytics (profile_id, clicked_at)"#,
-
     // ── link_pages (per-category SEO settings — replaces old collections purpose) ──
     r#"CREATE TABLE IF NOT EXISTS link_pages (
     id TEXT PRIMARY KEY,
@@ -170,6 +169,4 @@ pub const SCHEMA_SQL: &[&str] = &[
     r#"CREATE INDEX IF NOT EXISTS idx_link_pages_category_id ON link_pages (category_id)"#,
 ];
 
-pub const MIGRATIONS_SQL: &[Migration] = &[
-
-];
+pub const MIGRATIONS_SQL: &[Migration] = &[];

@@ -5,11 +5,11 @@
 // IMPORTANT: organizations.owner_user_id = users.id (NOT workos_id).
 // Always look up users.id via get_user_id_by_workos_id() before querying orgs.
 
-use libsql::{Builder, Connection, Database};
+use crate::{Deployment, LicenseStatus, Organization};
 use anyhow::{anyhow, Result};
-use crate::{Organization, Deployment, LicenseStatus};
-use tokio::sync::RwLockReadGuard;
+use libsql::{Builder, Connection, Database};
 use std::ops::Deref;
+use tokio::sync::RwLockReadGuard;
 
 /// Newtype wrapper so callers can write `state.cdb().await?.get_xxx()`
 /// without dealing with RwLock guard lifetimes directly.
@@ -18,7 +18,9 @@ pub struct CentralDbRef<'a>(pub RwLockReadGuard<'a, Option<CentralDb>>);
 impl<'a> Deref for CentralDbRef<'a> {
     type Target = CentralDb;
     fn deref(&self) -> &Self::Target {
-        self.0.as_ref().expect("CentralDb is Some — checked in cdb()")
+        self.0
+            .as_ref()
+            .expect("CentralDb is Some — checked in cdb()")
     }
 }
 
@@ -41,7 +43,9 @@ impl CentralDb {
     }
 
     pub fn conn(&self) -> Result<Connection> {
-        self.db.connect().map_err(|e| anyhow!("Central DB connection error: {}", e))
+        self.db
+            .connect()
+            .map_err(|e| anyhow!("Central DB connection error: {}", e))
     }
 
     // ── Users ────────────────────────────────────────────────────────────────
@@ -64,6 +68,22 @@ impl CentralDb {
             // Fallback: if no users row, workos_id might be used directly as owner_user_id
             // (older records created before the users table was added)
             Ok(workos_id.to_string())
+        }
+    }
+
+    pub async fn get_user_by_id(&self, user_id: &str) -> Result<crate::User> {
+        let conn = self.conn()?;
+        let mut rows = conn
+            .query(
+                "SELECT id, workos_id, email, first_name, last_name, username, bio, social_links, profile_picture_url, created_at, updated_at, last_login, is_active FROM users WHERE id = ?1 LIMIT 1",
+                libsql::params![user_id],
+            )
+            .await?;
+
+        if let Some(row) = rows.next().await? {
+            Ok(row_to_user(&row)?)
+        } else {
+            Err(anyhow!("No user found for id: {}", user_id))
         }
     }
 
@@ -130,7 +150,12 @@ impl CentralDb {
         Ok(orgs)
     }
 
-    pub async fn create_organization(&self, id: &str, name: &str, owner_id: &str) -> Result<Organization> {
+    pub async fn create_organization(
+        &self,
+        id: &str,
+        name: &str,
+        owner_id: &str,
+    ) -> Result<Organization> {
         let conn = self.conn()?;
         let now = chrono::Utc::now().timestamp();
         conn.execute(
@@ -143,8 +168,6 @@ impl CentralDb {
 
         self.get_organization_by_id(id).await
     }
-
-
 
     // ── License ───────────────────────────────────────────────────────────────
 
@@ -269,7 +292,8 @@ impl CentralDb {
                 ssl_status = 'active',
                 updated_at = strftime('%s','now')",
             libsql::params![domain_id, profile_id, domain],
-        ).await?;
+        )
+        .await?;
 
         // Also update the deployments table
         conn.execute(
@@ -290,17 +314,17 @@ impl CentralDb {
     pub async fn get_userdb_creds_full(
         &self,
         profile_id: &str,
-    ) -> Result<(String, String, Option<i64>)> {
+    ) -> Result<(String, String, Option<i64>, Option<String>)> {
         let conn = self.conn()?;
         let mut rows = conn
             .query(
-                "SELECT turso_database_url, turso_auth_token, last_provisioned_at
+                "SELECT turso_database_url, turso_auth_token, last_provisioned_at, schema_version
                  FROM userdb WHERE profile_id = ?1",
                 libsql::params![profile_id],
             )
             .await?;
         if let Some(row) = rows.next().await? {
-            Ok((row.get(0)?, row.get(1)?, row.get(2).ok()))
+            Ok((row.get(0)?, row.get(1)?, row.get(2).ok(), row.get(3).ok()))
         } else {
             Err(anyhow!("No UserDB credentials for profile: {}", profile_id))
         }
@@ -309,18 +333,45 @@ impl CentralDb {
     /// Stamps last_provisioned_at = now() after successful provision.
     pub async fn mark_provisioned(&self, profile_id: &str) -> Result<()> {
         let conn = self.conn()?;
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
+        let version = crate::db::schema_version::SCHEMA_VERSION;
         conn.execute(
-            "UPDATE userdb SET last_provisioned_at = ?1 WHERE profile_id = ?2",
-            libsql::params![now, profile_id],
+            "UPDATE userdb SET last_provisioned_at = ?1, schema_version = ?2, updated_at = ?1 WHERE profile_id = ?3",
+            libsql::params![now, version, profile_id],
         )
         .await?;
         Ok(())
     }
 
-    pub async fn update_userdb_creds(&self, profile_id: &str, url: &str, token: &str) -> Result<()> {
+    /// Update the schema_version in the Central DB after successful migrations
+    pub async fn update_schema_version(&self, profile_id: &str, version: &str) -> Result<()> {
         let conn = self.conn()?;
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
+        conn.execute(
+            "UPDATE userdb SET schema_version = ?1, updated_at = ?2 WHERE profile_id = ?3",
+            libsql::params![version, now, profile_id],
+        )
+        .await?;
+        Ok(())
+    }
+
+    pub async fn update_userdb_creds(
+        &self,
+        profile_id: &str,
+        url: &str,
+        token: &str,
+    ) -> Result<()> {
+        let conn = self.conn()?;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
         conn.execute(
             "UPDATE userdb SET turso_database_url = ?1, turso_auth_token = ?2, updated_at = ?3 WHERE profile_id = ?4",
             libsql::params![url, token, now, profile_id],
@@ -345,9 +396,19 @@ impl CentralDb {
         }
     }
 
-    pub async fn upsert_userauth_creds(&self, id: &str, profile_id: &str, client_id: &str, api_key: &str, redirect_uri: &str) -> Result<()> {
+    pub async fn upsert_userauth_creds(
+        &self,
+        id: &str,
+        profile_id: &str,
+        client_id: &str,
+        api_key: &str,
+        redirect_uri: &str,
+    ) -> Result<()> {
         let conn = self.conn()?;
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
         conn.execute(
             "INSERT INTO userauth (id, profile_id, workos_client_id, workos_api_key, workos_redirect_uri, created_at, updated_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
@@ -361,19 +422,22 @@ impl CentralDb {
         Ok(())
     }
 
-    /// Lightweight provision-status check — only fetches last_provisioned_at.
+    /// Lightweight provision-status check — only fetches last_provisioned_at and schema_version.
     /// Use this when keychain already has the URL+token to avoid transmitting
     /// the large encrypted token (~500 bytes) on every profile switch.
-    pub async fn get_last_provisioned_at(&self, profile_id: &str) -> Result<Option<i64>> {
+    pub async fn get_provision_status_light(
+        &self,
+        profile_id: &str,
+    ) -> Result<(Option<i64>, Option<String>)> {
         let conn = self.conn()?;
         let mut rows = conn
             .query(
-                "SELECT last_provisioned_at FROM userdb WHERE profile_id = ?1",
+                "SELECT last_provisioned_at, schema_version FROM userdb WHERE profile_id = ?1",
                 libsql::params![profile_id],
             )
             .await?;
         if let Some(row) = rows.next().await? {
-            Ok(row.get(0).ok())
+            Ok((row.get(0).ok(), row.get(1).ok()))
         } else {
             Err(anyhow!("No userdb row for profile: {}", profile_id))
         }
@@ -384,18 +448,19 @@ impl CentralDb {
     pub async fn get_url_and_provision_status(
         &self,
         profile_id: &str,
-    ) -> Result<(String, Option<i64>)> {
+    ) -> Result<(String, Option<i64>, Option<String>)> {
         let conn = self.conn()?;
         let mut rows = conn
             .query(
-                "SELECT turso_database_url, last_provisioned_at FROM userdb WHERE profile_id = ?1",
+                "SELECT turso_database_url, last_provisioned_at, schema_version FROM userdb WHERE profile_id = ?1",
                 libsql::params![profile_id],
             )
             .await?;
         if let Some(row) = rows.next().await? {
             let url: String = row.get(0).unwrap_or_default();
             let lpa: Option<i64> = row.get(1).ok();
-            Ok((url, lpa))
+            let sv: Option<String> = row.get(2).ok();
+            Ok((url, lpa, sv))
         } else {
             Err(anyhow!("No userdb row for profile: {}", profile_id))
         }
@@ -531,16 +596,34 @@ impl CentralDb {
                 row.bio.clone(),
                 row.about.clone(),
                 row.avatar_url.clone(),
-                row.navigation_menu.clone().unwrap_or_else(|| "[]".to_string()),
-                row.enabled_categories.clone().unwrap_or_else(|| "[\"links\", \"startups\"]".to_string()),
-                row.category_visibility.clone().unwrap_or_else(|| "{}".to_string()),
-                row.home_visibility.clone().unwrap_or_else(|| "{}".to_string()),
-                row.about_visibility.clone().unwrap_or_else(|| "{}".to_string()),
-                row.landing_visibility.clone().unwrap_or_else(|| "{}".to_string()),
-                row.info_visibility.clone().unwrap_or_else(|| "{}".to_string()),
+                row.navigation_menu
+                    .clone()
+                    .unwrap_or_else(|| "[]".to_string()),
+                row.enabled_categories
+                    .clone()
+                    .unwrap_or_else(|| "[\"links\", \"startups\"]".to_string()),
+                row.category_visibility
+                    .clone()
+                    .unwrap_or_else(|| "{}".to_string()),
+                row.home_visibility
+                    .clone()
+                    .unwrap_or_else(|| "{}".to_string()),
+                row.about_visibility
+                    .clone()
+                    .unwrap_or_else(|| "{}".to_string()),
+                row.landing_visibility
+                    .clone()
+                    .unwrap_or_else(|| "{}".to_string()),
+                row.info_visibility
+                    .clone()
+                    .unwrap_or_else(|| "{}".to_string()),
                 row.cover_images.clone().unwrap_or_else(|| "[]".to_string()),
-                row.collect_emails.clone().unwrap_or_else(|| "{}".to_string()),
-                row.profile_theme.clone().unwrap_or_else(|| "{}".to_string()),
+                row.collect_emails
+                    .clone()
+                    .unwrap_or_else(|| "{}".to_string()),
+                row.profile_theme
+                    .clone()
+                    .unwrap_or_else(|| "{}".to_string()),
                 row.social_links.clone().unwrap_or_else(|| "[]".to_string()),
                 row.footer_menu.clone().unwrap_or_else(|| "[]".to_string()),
                 row.support_email.clone(),
@@ -551,7 +634,7 @@ impl CentralDb {
             ],
         )
         .await?;
-        
+
         Ok(())
     }
 }
@@ -593,7 +676,6 @@ fn row_to_deployment(row: &libsql::Row) -> Result<Deployment> {
     })
 }
 
-
 fn row_to_profile(row: &libsql::Row) -> Result<crate::Profile> {
     Ok(crate::Profile {
         id: row.get(0)?,
@@ -607,7 +689,6 @@ fn row_to_profile(row: &libsql::Row) -> Result<crate::Profile> {
         updated_at: row.get(8)?,
     })
 }
-
 
 // ── Generated Mappers ─────────────────────────────────────────────────────────
 

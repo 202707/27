@@ -24,10 +24,10 @@
 //
 // REFERENCE: src/lib/email-tracking.ts + src/lib/email-tracking-service.ts
 
-use tauri::State;
-use std::sync::Arc;
-use serde::Serialize;
 use crate::AppState;
+use serde::Serialize;
+use std::sync::Arc;
+use tauri::State;
 
 // ── Data types ────────────────────────────────────────────────────────────────
 
@@ -45,7 +45,7 @@ pub struct EmailHealthRow {
     pub complaint_rate: f64,
     pub open_rate: f64,
     pub click_rate: f64,
-    pub health_score: i64,          // 0-100 composite score
+    pub health_score: i64, // 0-100 composite score
     pub updated_at: i64,
 }
 
@@ -91,8 +91,9 @@ pub async fn get_email_health_stats(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let mut rows = conn.query(
-        "SELECT profile_id,
+    let mut rows = conn
+        .query(
+            "SELECT profile_id,
                 total_sent, total_delivered, total_opens, total_clicks,
                 total_bounces, total_complaints, total_unsubscribes,
                 CAST(total_bounces AS REAL) / MAX(total_sent, 1)     AS bounce_rate,
@@ -106,25 +107,27 @@ pub async fn get_email_health_stats(
                 END AS health_score,
                 updated_at
          FROM email_tracking_stats WHERE profile_id=?1 LIMIT 1",
-        libsql::params![profile_id],
-    ).await.map_err(|e| e.to_string())?;
+            libsql::params![profile_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
     if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
         Ok(Some(EmailHealthRow {
-            profile_id:           row.get(0).map_err(|e| e.to_string())?,
-            total_sent:           row.get::<i64>(1).unwrap_or(0),
-            total_delivered:      row.get::<i64>(2).unwrap_or(0),
-            total_opens:          row.get::<i64>(3).unwrap_or(0),
-            total_clicks:         row.get::<i64>(4).unwrap_or(0),
-            total_bounces:        row.get::<i64>(5).unwrap_or(0),
-            total_complaints:     row.get::<i64>(6).unwrap_or(0),
-            total_unsubscribes:   row.get::<i64>(7).unwrap_or(0),
-            bounce_rate:          row.get::<f64>(8).unwrap_or(0.0),
-            complaint_rate:       row.get::<f64>(9).unwrap_or(0.0),
-            open_rate:            row.get::<f64>(10).unwrap_or(0.0),
-            click_rate:           row.get::<f64>(11).unwrap_or(0.0),
-            health_score:         row.get::<i64>(12).unwrap_or(90),
-            updated_at:           row.get::<i64>(13).unwrap_or(0),
+            profile_id: row.get(0).map_err(|e| e.to_string())?,
+            total_sent: row.get::<i64>(1).unwrap_or(0),
+            total_delivered: row.get::<i64>(2).unwrap_or(0),
+            total_opens: row.get::<i64>(3).unwrap_or(0),
+            total_clicks: row.get::<i64>(4).unwrap_or(0),
+            total_bounces: row.get::<i64>(5).unwrap_or(0),
+            total_complaints: row.get::<i64>(6).unwrap_or(0),
+            total_unsubscribes: row.get::<i64>(7).unwrap_or(0),
+            bounce_rate: row.get::<f64>(8).unwrap_or(0.0),
+            complaint_rate: row.get::<f64>(9).unwrap_or(0.0),
+            open_rate: row.get::<f64>(10).unwrap_or(0.0),
+            click_rate: row.get::<f64>(11).unwrap_or(0.0),
+            health_score: row.get::<i64>(12).unwrap_or(90),
+            updated_at: row.get::<i64>(13).unwrap_or(0),
         }))
     } else {
         Ok(None)
@@ -142,16 +145,19 @@ pub async fn get_newsletter_stats(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let mut rows = conn.query(
-        "SELECT id, profile_id, campaign_id, subject,
+    let mut rows = conn
+        .query(
+            "SELECT id, profile_id, campaign_id, subject,
                 sent_count, delivered_count, open_count, click_count,
                 bounce_count, unsubscribe_count, complaint_count,
                 CAST(open_count AS REAL)/MAX(delivered_count,1)  AS open_rate,
                 CAST(click_count AS REAL)/MAX(open_count,1)      AS click_rate,
                 sent_at
          FROM newsletter_sends WHERE campaign_id=?1 AND profile_id=?2 LIMIT 1",
-        libsql::params![campaign_id, profile_id],
-    ).await.map_err(|e| e.to_string())?;
+            libsql::params![campaign_id, profile_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
     if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
         Ok(Some(newsletter_row_from(&row)?))
@@ -171,8 +177,9 @@ pub async fn list_newsletter_stats(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let mut rows = conn.query(
-        "SELECT id, profile_id, campaign_id, subject,
+    let mut rows = conn
+        .query(
+            "SELECT id, profile_id, campaign_id, subject,
                 sent_count, delivered_count, open_count, click_count,
                 bounce_count, unsubscribe_count, complaint_count,
                 CAST(open_count AS REAL)/MAX(delivered_count,1)  AS open_rate,
@@ -180,8 +187,10 @@ pub async fn list_newsletter_stats(
                 sent_at
          FROM newsletter_sends WHERE profile_id=?1
          ORDER BY sent_at DESC LIMIT ?2",
-        libsql::params![profile_id, limit.unwrap_or(50)],
-    ).await.map_err(|e| e.to_string())?;
+            libsql::params![profile_id, limit.unwrap_or(50)],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
     let mut items = Vec::new();
     while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
@@ -215,13 +224,13 @@ pub async fn get_subscriber_analytics(
     let mut items = Vec::new();
     while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
         items.push(SubscriberAnalyticsRow {
-            profile_id:        row.get(0).map_err(|e| e.to_string())?,
-            date:              row.get(1).map_err(|e| e.to_string())?,
+            profile_id: row.get(0).map_err(|e| e.to_string())?,
+            date: row.get(1).map_err(|e| e.to_string())?,
             total_subscribers: row.get::<i64>(2).unwrap_or(0),
-            new_subscribers:   row.get::<i64>(3).unwrap_or(0),
-            unsubscribes:      row.get::<i64>(4).unwrap_or(0),
-            net_growth:        row.get::<i64>(5).unwrap_or(0),
-            active_rate:       row.get::<f64>(6).unwrap_or(0.0),
+            new_subscribers: row.get::<i64>(3).unwrap_or(0),
+            unsubscribes: row.get::<i64>(4).unwrap_or(0),
+            net_growth: row.get::<i64>(5).unwrap_or(0),
+            active_rate: row.get::<f64>(6).unwrap_or(0.0),
         });
     }
     Ok(items)
@@ -231,19 +240,19 @@ pub async fn get_subscriber_analytics(
 
 fn newsletter_row_from(row: &libsql::Row) -> Result<NewsletterStatsRow, String> {
     Ok(NewsletterStatsRow {
-        id:                 row.get(0).map_err(|e| e.to_string())?,
-        profile_id:         row.get(1).map_err(|e| e.to_string())?,
-        campaign_id:        row.get(2).map_err(|e| e.to_string())?,
-        subject:            row.get(3).map_err(|e| e.to_string())?,
-        sent_count:         row.get::<i64>(4).unwrap_or(0),
-        delivered_count:    row.get::<i64>(5).unwrap_or(0),
-        open_count:         row.get::<i64>(6).unwrap_or(0),
-        click_count:        row.get::<i64>(7).unwrap_or(0),
-        bounce_count:       row.get::<i64>(8).unwrap_or(0),
-        unsubscribe_count:  row.get::<i64>(9).unwrap_or(0),
-        complaint_count:    row.get::<i64>(10).unwrap_or(0),
-        open_rate:          row.get::<f64>(11).unwrap_or(0.0),
-        click_rate:         row.get::<f64>(12).unwrap_or(0.0),
-        sent_at:            row.get::<i64>(13).unwrap_or(0),
+        id: row.get(0).map_err(|e| e.to_string())?,
+        profile_id: row.get(1).map_err(|e| e.to_string())?,
+        campaign_id: row.get(2).map_err(|e| e.to_string())?,
+        subject: row.get(3).map_err(|e| e.to_string())?,
+        sent_count: row.get::<i64>(4).unwrap_or(0),
+        delivered_count: row.get::<i64>(5).unwrap_or(0),
+        open_count: row.get::<i64>(6).unwrap_or(0),
+        click_count: row.get::<i64>(7).unwrap_or(0),
+        bounce_count: row.get::<i64>(8).unwrap_or(0),
+        unsubscribe_count: row.get::<i64>(9).unwrap_or(0),
+        complaint_count: row.get::<i64>(10).unwrap_or(0),
+        open_rate: row.get::<f64>(11).unwrap_or(0.0),
+        click_rate: row.get::<f64>(12).unwrap_or(0.0),
+        sent_at: row.get::<i64>(13).unwrap_or(0),
     })
 }

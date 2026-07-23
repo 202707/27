@@ -88,6 +88,7 @@ export default component$(() => {
 
   return (
     <>
+      <style>{`.status-table-row { transition: background 0.15s ease; } .status-table-row:hover { background: var(--surface-3) !important; }`}</style>
       {/* ── Info card ─────────────────────────────────────────────── */}
       <div style="background:var(--surface-2);border-radius:var(--radius-md);border:1px solid var(--border);padding:1.25rem 1.5rem;margin-bottom:1.5rem;color:var(--text-primary);">
 
@@ -136,53 +137,69 @@ export default component$(() => {
 
       {/* ── Provision banner ──────────────────────────────────────── */}
       {s && (
-        <div style="background:var(--surface-2);border-radius:var(--radius-md);border:1px solid var(--border);padding:1.25rem 1.5rem;margin-bottom:1.5rem;display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;">
-          {!s.last_provisioned_at ? (
-            <>
-              <div>
-                <h2 style="font-size:1.1rem;font-weight:600;margin:0 0 0.25rem 0;">One Last Step</h2>
-                <p style="color:var(--text-secondary);margin:0;font-size:0.9rem;">Set up your database schema.</p>
-                <p style="color:var(--warning,#F59E0B);margin:0.2rem 0 0 0;font-size:0.82rem;font-weight:500;">Takes up to 5 min. Do not close the app.</p>
-              </div>
-              <button
-                disabled={provisioning.value}
-                onClick$={runProvision}
-                style={`background:var(--button-primary-bg);color:var(--button-primary-text);border:none;padding:0.6rem 1.25rem;border-radius:var(--radius-sm);font-weight:500;cursor:pointer;font-size:0.95rem;opacity:${provisioning.value ? 0.7 : 1};`}
-              >
-                {provisioning.value ? "Provisioning…" : "Continue"}
-              </button>
-            </>
-          ) : (
-            <>
-              <div>
-                <h2 style="font-size:1.1rem;font-weight:600;margin:0 0 0.2rem 0;color:var(--success,#10B981);">Workspace Ready</h2>
-                <p style="color:var(--text-secondary);margin:0;font-size:0.875rem;">All tables have been provisioned.</p>
-              </div>
-              <div style="display:flex;gap:0.75rem;align-items:center;flex-wrap:wrap;">
-                <button
-                  disabled={provisioning.value}
-                  onClick$={runProvision}
-                  style={`background:var(--surface-1);color:var(--text-primary);border:1px solid var(--border);padding:0.35rem 0.9rem;border-radius:var(--radius-sm);font-weight:500;cursor:pointer;font-size:0.85rem;opacity:${provisioning.value ? 0.7 : 1};`}
-                >
-                  {provisioning.value ? "Running…" : "Provision Missing"}
-                </button>
-                <button
-                  onClick$={() => nav("/dashboard")}
-                  style="background:var(--button-primary-bg);color:var(--button-primary-text);border:none;padding:0.4rem 1rem;border-radius:var(--radius-sm);font-weight:500;cursor:pointer;font-size:0.875rem;"
-                >
-                  Go to Dashboard
-                </button>
-              </div>
-            </>
-          )}
-        </div>
+        (() => {
+          const missingCount = s.tables.filter(t => !t.exists).length;
+          const isReady = missingCount === 0 && s.last_provisioned_at;
+          
+          return (
+            <div style={`background:${isReady ? 'var(--surface-3)' : 'var(--surface-2)'};border-radius:var(--radius-md);border:1px solid var(--border);padding:1.25rem 1.5rem;margin-bottom:1.5rem;display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;`}>
+              {!s.last_provisioned_at ? (
+                <>
+                  <div>
+                    <h2 style="font-size:1.1rem;font-weight:600;margin:0 0 0.25rem 0;">One Last Step</h2>
+                    <p style="color:var(--text-secondary);margin:0;font-size:0.9rem;">Set up your database schema.</p>
+                    <p style="color:var(--warning,#F59E0B);margin:0.2rem 0 0 0;font-size:0.82rem;font-weight:500;">Takes up to 5 min. Do not close the app.</p>
+                  </div>
+                  <button
+                    disabled={provisioning.value}
+                    onClick$={runProvision}
+                    style={`background:var(--button-primary-bg);color:var(--button-primary-text);border:none;padding:0.6rem 1.25rem;border-radius:var(--radius-sm);font-weight:500;cursor:pointer;font-size:0.95rem;opacity:${provisioning.value ? 0.7 : 1};`}
+                  >
+                    {provisioning.value ? "Provisioning…" : "Continue"}
+                  </button>
+                </>
+              ) : isReady ? (
+                <>
+                  <div>
+                    <h2 style="font-size:1.1rem;font-weight:600;margin:0 0 0.2rem 0;color:var(--success,#10B981);">Workspace Ready</h2>
+                    <p style="color:var(--text-secondary);margin:0;font-size:0.875rem;">All tables have been provisioned.</p>
+                  </div>
+                  <div style="display:flex;gap:0.75rem;align-items:center;flex-wrap:wrap;">
+                    <button
+                      onClick$={() => nav("/dashboard")}
+                      style="background:var(--button-primary-bg);color:var(--button-primary-text);border:none;padding:0.4rem 1rem;border-radius:var(--radius-sm);font-weight:500;cursor:pointer;font-size:0.875rem;"
+                    >
+                      Go to Dashboard
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div>
+                    <h2 style="font-size:1.1rem;font-weight:600;margin:0 0 0.2rem 0;color:var(--warning,#F59E0B);">Missing Tables Detected</h2>
+                    <p style="color:var(--text-secondary);margin:0;font-size:0.875rem;">We found {missingCount} missing tables.</p>
+                  </div>
+                  <div style="display:flex;gap:0.75rem;align-items:center;flex-wrap:wrap;">
+                    <button
+                      disabled={provisioning.value}
+                      onClick$={runProvision}
+                      style={`background:var(--button-primary-bg);color:var(--button-primary-text);border:none;padding:0.4rem 1rem;border-radius:var(--radius-sm);font-weight:500;cursor:pointer;font-size:0.875rem;opacity:${provisioning.value ? 0.7 : 1};`}
+                    >
+                      {provisioning.value ? "Running…" : "Provision All Missing"}
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          );
+        })()
       )}
 
       {/* ── Provision result ──────────────────────────────────────── */}
       {provisionMsg.value && (
-        <div style={`background:${provisionMsg.value.ok ? "var(--success-bg,#d1fae5)" : "var(--error-bg,#fee2e2)"};border-radius:var(--radius-sm);padding:0.75rem 1rem;margin-bottom:1rem;font-size:0.875rem;color:var(--text-primary);display:flex;align-items:center;gap:0.75rem;`}>
+        <div style={`background:${provisionMsg.value.ok ? "var(--success-bg, rgba(16, 185, 129, 0.15))" : "var(--error-bg, rgba(239, 68, 68, 0.15))"};border-radius:var(--radius-sm);padding:0.75rem 1rem;margin-bottom:1rem;font-size:0.875rem;color:${provisionMsg.value.ok ? "var(--success, #10B981)" : "var(--error, #EF4444)"};display:flex;align-items:center;gap:0.75rem;font-weight:500;`}>
           {provisionMsg.value.ok
-            ? <><span>✓ All tables provisioned. Your database is ready!</span><button onClick$={() => nav("/dashboard")} style="background:var(--button-primary-bg);color:var(--button-primary-text);border:none;padding:0.25rem 0.75rem;border-radius:4px;cursor:pointer;font-weight:500;font-size:0.82rem;">Go to Dashboard</button></>
+            ? <><span>✓ {provisionMsg.value.msg}</span></>
             : `✗ ${provisionMsg.value.msg}`}
         </div>
       )}
@@ -229,7 +246,7 @@ export default component$(() => {
                   {s.tables.map((t: any) => {
                     const colOk = t.colCount !== null && t.colCount >= t.expectedCols;
                     return (
-                      <tr key={t.name} style={`border-bottom:1px solid var(--border);background:${!t.exists ? "var(--surface-1)" : "transparent"};`}>
+                      <tr key={t.name} class="status-table-row" style={`border-bottom:1px solid var(--border);background:${!t.exists ? "var(--surface-1)" : "transparent"};`}>
                         <td style="padding:0.4rem 1.5rem;font-family:monospace;font-size:0.82rem;">{t.name}</td>
                         <td style="padding:0.4rem 1.5rem;text-align:center;">
                           {t.exists 

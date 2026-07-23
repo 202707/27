@@ -81,7 +81,9 @@ pub fn page_from_row(row: &libsql::Row) -> Result<PageRecord> {
         menu_active: row.get::<Option<i64>>(8)?.unwrap_or(1) != 0,
         footer_active: row.get::<Option<i64>>(9)?.unwrap_or(1) != 0,
         published: row.get::<Option<i64>>(10)?.unwrap_or(0) != 0,
-        sections: row.get::<Option<String>>(11)?.unwrap_or_else(|| "[]".to_string()),
+        sections: row
+            .get::<Option<String>>(11)?
+            .unwrap_or_else(|| "[]".to_string()),
         faq: row.get(12)?,
         ai_summary: row.get(13)?,
         seo_title: row.get(14)?,
@@ -156,10 +158,16 @@ impl UserDb {
     }
 
     pub async fn create_page(&self, data: &CreatePageData) -> Result<PageRecord> {
-        let id = data.id.clone().unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64;
+        let id = data
+            .id
+            .clone()
+            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
         let conn = self.conn()?;
-        
+
         conn.execute(
             "INSERT INTO pages
                (id, profile_id, media_id, user_id, slug, title, excerpt, sections, faq,
@@ -176,10 +184,26 @@ impl UserDb {
                 data.excerpt.clone(),
                 data.sections.clone().unwrap_or_else(|| "[]".to_string()),
                 data.faq.clone().unwrap_or_else(|| "[]".to_string()),
-                if data.published.unwrap_or(false) { 1 } else { 0 },
-                if data.nav_active.unwrap_or(true) { 1 } else { 0 },
-                if data.menu_active.unwrap_or(true) { 1 } else { 0 },
-                if data.footer_active.unwrap_or(true) { 1 } else { 0 },
+                if data.published.unwrap_or(false) {
+                    1
+                } else {
+                    0
+                },
+                if data.nav_active.unwrap_or(true) {
+                    1
+                } else {
+                    0
+                },
+                if data.menu_active.unwrap_or(true) {
+                    1
+                } else {
+                    0
+                },
+                if data.footer_active.unwrap_or(true) {
+                    1
+                } else {
+                    0
+                },
                 data.seo_title.clone(),
                 data.seo_description.clone(),
                 data.seo_og_image.clone(),
@@ -192,27 +216,77 @@ impl UserDb {
         self.get_page(&data.profile_id, &id).await
     }
 
-    pub async fn update_page(&self, profile_id: &str, id: &str, data: &UpdatePageData) -> Result<()> {
+    pub async fn update_page(
+        &self,
+        profile_id: &str,
+        id: &str,
+        data: &UpdatePageData,
+    ) -> Result<()> {
         let conn = self.conn()?;
-        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64;
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
 
         let mut updates = vec!["updated_at = ?".to_string()];
         let mut args: Vec<libsql::Value> = vec![now.into()];
 
-        if let Some(v) = &data.title { updates.push("title = ?".to_string()); args.push(v.clone().into()); }
-        if let Some(v) = &data.slug { updates.push("slug = ?".to_string()); args.push(v.clone().into()); }
-        if let Some(v) = &data.media_id { updates.push("media_id = ?".to_string()); args.push(v.clone().into()); }
-        if let Some(v) = &data.excerpt { updates.push("excerpt = ?".to_string()); args.push(v.clone().into()); }
-        if let Some(v) = &data.sections { updates.push("sections = ?".to_string()); args.push(v.clone().into()); }
-        if let Some(v) = &data.faq { updates.push("faq = ?".to_string()); args.push(v.clone().into()); }
-        if let Some(v) = &data.published { updates.push("published = ?".to_string()); args.push(if *v { 1 } else { 0 }.into()); }
-        if let Some(v) = &data.nav_active { updates.push("nav_active = ?".to_string()); args.push(if *v { 1 } else { 0 }.into()); }
-        if let Some(v) = &data.menu_active { updates.push("menu_active = ?".to_string()); args.push(if *v { 1 } else { 0 }.into()); }
-        if let Some(v) = &data.footer_active { updates.push("footer_active = ?".to_string()); args.push(if *v { 1 } else { 0 }.into()); }
-        if let Some(v) = &data.ai_summary { updates.push("ai_summary = ?".to_string()); args.push(v.clone().into()); }
-        if let Some(v) = &data.seo_title { updates.push("seo_title = ?".to_string()); args.push(v.clone().into()); }
-        if let Some(v) = &data.seo_description { updates.push("seo_description = ?".to_string()); args.push(v.clone().into()); }
-        if let Some(v) = &data.seo_og_image { updates.push("seo_og_image = ?".to_string()); args.push(v.clone().into()); }
+        if let Some(v) = &data.title {
+            updates.push("title = ?".to_string());
+            args.push(v.clone().into());
+        }
+        if let Some(v) = &data.slug {
+            updates.push("slug = ?".to_string());
+            args.push(v.clone().into());
+        }
+        if let Some(v) = &data.media_id {
+            updates.push("media_id = ?".to_string());
+            args.push(v.clone().into());
+        }
+        if let Some(v) = &data.excerpt {
+            updates.push("excerpt = ?".to_string());
+            args.push(v.clone().into());
+        }
+        if let Some(v) = &data.sections {
+            updates.push("sections = ?".to_string());
+            args.push(v.clone().into());
+        }
+        if let Some(v) = &data.faq {
+            updates.push("faq = ?".to_string());
+            args.push(v.clone().into());
+        }
+        if let Some(v) = &data.published {
+            updates.push("published = ?".to_string());
+            args.push(if *v { 1 } else { 0 }.into());
+        }
+        if let Some(v) = &data.nav_active {
+            updates.push("nav_active = ?".to_string());
+            args.push(if *v { 1 } else { 0 }.into());
+        }
+        if let Some(v) = &data.menu_active {
+            updates.push("menu_active = ?".to_string());
+            args.push(if *v { 1 } else { 0 }.into());
+        }
+        if let Some(v) = &data.footer_active {
+            updates.push("footer_active = ?".to_string());
+            args.push(if *v { 1 } else { 0 }.into());
+        }
+        if let Some(v) = &data.ai_summary {
+            updates.push("ai_summary = ?".to_string());
+            args.push(v.clone().into());
+        }
+        if let Some(v) = &data.seo_title {
+            updates.push("seo_title = ?".to_string());
+            args.push(v.clone().into());
+        }
+        if let Some(v) = &data.seo_description {
+            updates.push("seo_description = ?".to_string());
+            args.push(v.clone().into());
+        }
+        if let Some(v) = &data.seo_og_image {
+            updates.push("seo_og_image = ?".to_string());
+            args.push(v.clone().into());
+        }
 
         args.push(profile_id.to_string().into());
         args.push(id.to_string().into());

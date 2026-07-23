@@ -25,11 +25,11 @@
 //
 // NOTE: timestamps are TEXT (strftime ISO), not INTEGER epoch — use row.get::<String>()
 
-use tauri::State;
-use std::sync::Arc;
-use serde::{Deserialize, Serialize};
-use uuid::Uuid;
 use crate::AppState;
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+use tauri::State;
+use uuid::Uuid;
 
 // ── Data types ────────────────────────────────────────────────────────────────
 
@@ -42,7 +42,7 @@ pub struct FormRow {
     pub description: Option<String>,
     pub image_url: Option<String>,
     pub background: Option<String>,
-    pub layout: String,                  // classic | card | conversational | minimal
+    pub layout: String, // classic | card | conversational | minimal
     pub published: bool,
     pub hidden: bool,
     pub email_notification: bool,
@@ -51,34 +51,34 @@ pub struct FormRow {
     pub collection_id: Option<String>,
     pub created_at: String,
     pub updated_at: String,
-    pub submission_count: i64,           // derived from form_analytics.submissions
+    pub submission_count: i64, // derived from form_analytics.submissions
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct QuestionRow {
     pub id: String,
     pub form_id: String,
-    pub question_type: String,           // short_text | email | number | single_select | …
+    pub question_type: String, // short_text | email | number | single_select | …
     pub title: String,
     pub label: Option<String>,
     pub description: Option<String>,
     pub position: i64,
-    pub options: String,                 // JSON [] for select/ranking types
+    pub options: String, // JSON [] for select/ranking types
     pub required: bool,
     pub placeholder: Option<String>,
     pub button_text: Option<String>,
     pub image_url: Option<String>,
     pub embed_url: Option<String>,
-    pub settings: Option<String>,        // JSON extra settings
-    pub ai_follow_up: Option<String>,    // JSON AI follow-up config
+    pub settings: Option<String>,     // JSON extra settings
+    pub ai_follow_up: Option<String>, // JSON AI follow-up config
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SubmissionRow {
     pub id: String,
     pub form_id: String,
-    pub answers: String,                 // JSON { question_id: answer }
-    pub status: String,                  // viewed | partial | submitted
+    pub answers: String, // JSON { question_id: answer }
+    pub status: String,  // viewed | partial | submitted
     pub device: Option<String>,
     pub os: Option<String>,
     pub browser: Option<String>,
@@ -105,10 +105,10 @@ pub struct FormAnalyticsRow {
     pub partials: i64,
     pub submissions: i64,
     pub avg_completion_ms: i64,
-    pub trends_7d: String,               // JSON [0,0,0,0,0,0,0]
+    pub trends_7d: String, // JSON [0,0,0,0,0,0,0]
     pub trends_30d: String,
     pub trends_12m: String,
-    pub device: String,                  // JSON breakdown
+    pub device: String, // JSON breakdown
     pub country: String,
     pub updated_at: String,
 }
@@ -139,13 +139,13 @@ pub struct UpdateFormData {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct QuestionData {
-    pub id: Option<String>,              // None / "temp_*" = new question
+    pub id: Option<String>, // None / "temp_*" = new question
     pub question_type: String,
     pub title: String,
     pub label: Option<String>,
     pub description: Option<String>,
     pub position: i64,
-    pub options: Option<String>,         // JSON []
+    pub options: Option<String>, // JSON []
     pub required: Option<bool>,
     pub placeholder: Option<String>,
     pub button_text: Option<String>,
@@ -158,66 +158,66 @@ pub struct QuestionData {
 
 fn form_from_row(row: &libsql::Row) -> Result<FormRow, String> {
     Ok(FormRow {
-        id:                 row.get(0).map_err(|e| e.to_string())?,
-        profile_id:         row.get(1).map_err(|e| e.to_string())?,
-        title:              row.get(2).map_err(|e| e.to_string())?,
-        slug:               row.get(3).map_err(|e| e.to_string())?,
-        description:        row.get(4).map_err(|e| e.to_string())?,
-        image_url:          row.get(5).map_err(|e| e.to_string())?,
-        background:         row.get(6).map_err(|e| e.to_string())?,
-        layout:             row.get::<String>(7).unwrap_or_else(|_| "classic".into()),
-        published:          row.get::<i64>(8).unwrap_or(0) != 0,
-        hidden:             row.get::<i64>(9).unwrap_or(0) != 0,
+        id: row.get(0).map_err(|e| e.to_string())?,
+        profile_id: row.get(1).map_err(|e| e.to_string())?,
+        title: row.get(2).map_err(|e| e.to_string())?,
+        slug: row.get(3).map_err(|e| e.to_string())?,
+        description: row.get(4).map_err(|e| e.to_string())?,
+        image_url: row.get(5).map_err(|e| e.to_string())?,
+        background: row.get(6).map_err(|e| e.to_string())?,
+        layout: row.get::<String>(7).unwrap_or_else(|_| "classic".into()),
+        published: row.get::<i64>(8).unwrap_or(0) != 0,
+        hidden: row.get::<i64>(9).unwrap_or(0) != 0,
         email_notification: row.get::<i64>(10).unwrap_or(0) != 0,
-        accepting_responses:row.get::<i64>(11).unwrap_or(1) != 0,
+        accepting_responses: row.get::<i64>(11).unwrap_or(1) != 0,
         thank_you_settings: row.get(12).map_err(|e| e.to_string())?,
-        collection_id:      row.get(13).map_err(|e| e.to_string())?,
-        created_at:         row.get::<String>(14).unwrap_or_else(|_| "".into()),
-        updated_at:         row.get::<String>(15).unwrap_or_else(|_| "".into()),
-        submission_count:   row.get::<i64>(16).unwrap_or(0),
+        collection_id: row.get(13).map_err(|e| e.to_string())?,
+        created_at: row.get::<String>(14).unwrap_or_else(|_| "".into()),
+        updated_at: row.get::<String>(15).unwrap_or_else(|_| "".into()),
+        submission_count: row.get::<i64>(16).unwrap_or(0),
     })
 }
 
 fn question_from_row(row: &libsql::Row) -> Result<QuestionRow, String> {
     Ok(QuestionRow {
-        id:            row.get(0).map_err(|e| e.to_string())?,
-        form_id:       row.get(1).map_err(|e| e.to_string())?,
+        id: row.get(0).map_err(|e| e.to_string())?,
+        form_id: row.get(1).map_err(|e| e.to_string())?,
         question_type: row.get::<String>(2).unwrap_or_else(|_| "short_text".into()),
-        title:         row.get::<String>(3).unwrap_or_else(|_| "".into()),
-        label:         row.get(4).map_err(|e| e.to_string())?,
-        description:   row.get(5).map_err(|e| e.to_string())?,
-        position:      row.get::<i64>(6).unwrap_or(0),
-        options:       row.get::<String>(7).unwrap_or_else(|_| "[]".into()),
-        required:      row.get::<i64>(8).unwrap_or(0) != 0,
-        placeholder:   row.get(9).map_err(|e| e.to_string())?,
-        button_text:   row.get(10).map_err(|e| e.to_string())?,
-        image_url:     row.get(11).map_err(|e| e.to_string())?,
-        embed_url:     row.get(12).map_err(|e| e.to_string())?,
-        settings:      row.get(13).map_err(|e| e.to_string())?,
-        ai_follow_up:  row.get(14).map_err(|e| e.to_string())?,
+        title: row.get::<String>(3).unwrap_or_else(|_| "".into()),
+        label: row.get(4).map_err(|e| e.to_string())?,
+        description: row.get(5).map_err(|e| e.to_string())?,
+        position: row.get::<i64>(6).unwrap_or(0),
+        options: row.get::<String>(7).unwrap_or_else(|_| "[]".into()),
+        required: row.get::<i64>(8).unwrap_or(0) != 0,
+        placeholder: row.get(9).map_err(|e| e.to_string())?,
+        button_text: row.get(10).map_err(|e| e.to_string())?,
+        image_url: row.get(11).map_err(|e| e.to_string())?,
+        embed_url: row.get(12).map_err(|e| e.to_string())?,
+        settings: row.get(13).map_err(|e| e.to_string())?,
+        ai_follow_up: row.get(14).map_err(|e| e.to_string())?,
     })
 }
 
 fn submission_from_row(row: &libsql::Row) -> Result<SubmissionRow, String> {
     Ok(SubmissionRow {
-        id:           row.get(0).map_err(|e| e.to_string())?,
-        form_id:      row.get(1).map_err(|e| e.to_string())?,
-        answers:      row.get::<String>(2).unwrap_or_else(|_| "{}".into()),
-        status:       row.get::<String>(3).unwrap_or_else(|_| "viewed".into()),
-        device:       row.get(4).map_err(|e| e.to_string())?,
-        os:           row.get(5).map_err(|e| e.to_string())?,
-        browser:      row.get(6).map_err(|e| e.to_string())?,
-        referrer:     row.get(7).map_err(|e| e.to_string())?,
-        city:         row.get(8).map_err(|e| e.to_string())?,
-        country:      row.get(9).map_err(|e| e.to_string())?,
-        timezone:     row.get(10).map_err(|e| e.to_string())?,
-        utm_source:   row.get(11).map_err(|e| e.to_string())?,
-        utm_medium:   row.get(12).map_err(|e| e.to_string())?,
+        id: row.get(0).map_err(|e| e.to_string())?,
+        form_id: row.get(1).map_err(|e| e.to_string())?,
+        answers: row.get::<String>(2).unwrap_or_else(|_| "{}".into()),
+        status: row.get::<String>(3).unwrap_or_else(|_| "viewed".into()),
+        device: row.get(4).map_err(|e| e.to_string())?,
+        os: row.get(5).map_err(|e| e.to_string())?,
+        browser: row.get(6).map_err(|e| e.to_string())?,
+        referrer: row.get(7).map_err(|e| e.to_string())?,
+        city: row.get(8).map_err(|e| e.to_string())?,
+        country: row.get(9).map_err(|e| e.to_string())?,
+        timezone: row.get(10).map_err(|e| e.to_string())?,
+        utm_source: row.get(11).map_err(|e| e.to_string())?,
+        utm_medium: row.get(12).map_err(|e| e.to_string())?,
         utm_campaign: row.get(13).map_err(|e| e.to_string())?,
-        started_at:   row.get(14).map_err(|e| e.to_string())?,
+        started_at: row.get(14).map_err(|e| e.to_string())?,
         submitted_at: row.get(15).map_err(|e| e.to_string())?,
-        duration_ms:  row.get(16).map_err(|e| e.to_string())?,
-        created_at:   row.get::<String>(17).unwrap_or_else(|_| "".into()),
+        duration_ms: row.get(16).map_err(|e| e.to_string())?,
+        created_at: row.get::<String>(17).unwrap_or_else(|_| "".into()),
     })
 }
 
@@ -225,16 +225,15 @@ fn submission_from_row(row: &libsql::Row) -> Result<SubmissionRow, String> {
 
 /// List all forms for the active profile, joined with submission count.
 #[tauri::command]
-pub async fn list_forms(
-    state: State<'_, Arc<AppState>>,
-) -> Result<Vec<FormRow>, String> {
+pub async fn list_forms(state: State<'_, Arc<AppState>>) -> Result<Vec<FormRow>, String> {
     state.require_license().await?;
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let mut rows = conn.query(
-        "SELECT f.id, f.profile_id, f.title, f.slug, f.description,
+    let mut rows = conn
+        .query(
+            "SELECT f.id, f.profile_id, f.title, f.slug, f.description,
                 f.image_url, f.background, f.layout,
                 f.published, f.hidden, f.email_notification, f.accepting_responses,
                 f.thank_you_settings, f.collection_id,
@@ -244,8 +243,10 @@ pub async fn list_forms(
          LEFT JOIN form_analytics fa ON fa.form_id = f.id
          WHERE f.profile_id = ?1
          ORDER BY f.updated_at DESC",
-        libsql::params![profile_id],
-    ).await.map_err(|e| e.to_string())?;
+            libsql::params![profile_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
     let mut items = Vec::new();
     while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
@@ -272,13 +273,20 @@ pub async fn create_form(
         "INSERT INTO forms (id, profile_id, title, slug, description, layout, published)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0)",
         libsql::params![
-            id.clone(), profile_id, data.title, data.slug,
-            data.description, layout
+            id.clone(),
+            profile_id,
+            data.title,
+            data.slug,
+            data.description,
+            layout
         ],
-    ).await.map_err(|e| e.to_string())?;
+    )
+    .await
+    .map_err(|e| e.to_string())?;
 
-    let mut rows = conn.query(
-        "SELECT f.id, f.profile_id, f.title, f.slug, f.description,
+    let mut rows = conn
+        .query(
+            "SELECT f.id, f.profile_id, f.title, f.slug, f.description,
                 f.image_url, f.background, f.layout,
                 f.published, f.hidden, f.email_notification, f.accepting_responses,
                 f.thank_you_settings, f.collection_id,
@@ -287,8 +295,10 @@ pub async fn create_form(
          FROM forms f
          LEFT JOIN form_analytics fa ON fa.form_id = f.id
          WHERE f.id = ?1",
-        libsql::params![id],
-    ).await.map_err(|e| e.to_string())?;
+            libsql::params![id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
     if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
         form_from_row(&row)
@@ -326,19 +336,28 @@ pub async fn update_form(
             updated_at          = strftime('%Y-%m-%dT%H:%M:%SZ','now')
          WHERE id = ?1 AND profile_id = ?2",
         libsql::params![
-            form_id.clone(), profile_id,
-            data.title, data.slug, data.description, data.layout, data.background,
+            form_id.clone(),
+            profile_id,
+            data.title,
+            data.slug,
+            data.description,
+            data.layout,
+            data.background,
             data.image_url,
             data.email_notification.map(|v| v as i64),
             data.accepting_responses.map(|v| v as i64),
             data.published.map(|v| v as i64),
             data.hidden.map(|v| v as i64),
-            data.thank_you_settings, data.collection_id
+            data.thank_you_settings,
+            data.collection_id
         ],
-    ).await.map_err(|e| e.to_string())?;
+    )
+    .await
+    .map_err(|e| e.to_string())?;
 
-    let mut rows = conn.query(
-        "SELECT f.id, f.profile_id, f.title, f.slug, f.description,
+    let mut rows = conn
+        .query(
+            "SELECT f.id, f.profile_id, f.title, f.slug, f.description,
                 f.image_url, f.background, f.layout,
                 f.published, f.hidden, f.email_notification, f.accepting_responses,
                 f.thank_you_settings, f.collection_id,
@@ -347,8 +366,10 @@ pub async fn update_form(
          FROM forms f
          LEFT JOIN form_analytics fa ON fa.form_id = f.id
          WHERE f.id = ?1",
-        libsql::params![form_id],
-    ).await.map_err(|e| e.to_string())?;
+            libsql::params![form_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
     if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
         form_from_row(&row)
@@ -359,10 +380,7 @@ pub async fn update_form(
 
 /// Delete a form and its questions. Triggers clean up form_analytics + cms_analytics.
 #[tauri::command]
-pub async fn delete_form(
-    form_id: String,
-    state: State<'_, Arc<AppState>>,
-) -> Result<(), String> {
+pub async fn delete_form(form_id: String, state: State<'_, Arc<AppState>>) -> Result<(), String> {
     state.require_license().await?;
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
@@ -372,13 +390,17 @@ pub async fn delete_form(
     conn.execute(
         "DELETE FROM questions WHERE form_id = ?1",
         libsql::params![form_id.clone()],
-    ).await.map_err(|e| e.to_string())?;
+    )
+    .await
+    .map_err(|e| e.to_string())?;
 
     // Delete form — triggers handle form_analytics + cms_analytics cleanup
     conn.execute(
         "DELETE FROM forms WHERE id = ?1 AND profile_id = ?2",
         libsql::params![form_id, profile_id],
-    ).await.map_err(|e| e.to_string())?;
+    )
+    .await
+    .map_err(|e| e.to_string())?;
 
     Ok(())
 }
@@ -399,7 +421,9 @@ pub async fn toggle_form_published(
         "UPDATE forms SET published = ?3, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now')
          WHERE id = ?1 AND profile_id = ?2",
         libsql::params![form_id, profile_id, published as i64],
-    ).await.map_err(|e| e.to_string())?;
+    )
+    .await
+    .map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -414,13 +438,16 @@ pub async fn list_form_questions(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let mut rows = conn.query(
-        "SELECT id, form_id, type, title, label, description, position,
+    let mut rows = conn
+        .query(
+            "SELECT id, form_id, type, title, label, description, position,
                 COALESCE(options, '[]'), required, placeholder, button_text,
                 image_url, embed_url, settings, ai_follow_up
          FROM questions WHERE form_id = ?1 ORDER BY position ASC",
-        libsql::params![form_id],
-    ).await.map_err(|e| e.to_string())?;
+            libsql::params![form_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
     let mut items = Vec::new();
     while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
@@ -446,11 +473,16 @@ pub async fn update_form_questions(
     conn.execute(
         "DELETE FROM questions WHERE form_id = ?1",
         libsql::params![form_id.clone()],
-    ).await.map_err(|e| e.to_string())?;
+    )
+    .await
+    .map_err(|e| e.to_string())?;
 
     // Re-insert in order
     for (i, q) in questions.iter().enumerate() {
-        let is_temp = q.id.as_deref().map(|s| s.starts_with("temp_")).unwrap_or(true);
+        let is_temp =
+            q.id.as_deref()
+                .map(|s| s.starts_with("temp_"))
+                .unwrap_or(true);
         let qid = if is_temp {
             Uuid::new_v4().to_string()
         } else {
@@ -480,14 +512,18 @@ pub async fn update_form_questions(
                 q.embed_url.clone(),
                 q.settings.clone()
             ],
-        ).await.map_err(|e| e.to_string())?;
+        )
+        .await
+        .map_err(|e| e.to_string())?;
     }
 
     // Bump form updated_at
     conn.execute(
         "UPDATE forms SET updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = ?1",
         libsql::params![form_id],
-    ).await.map_err(|e| e.to_string())?;
+    )
+    .await
+    .map_err(|e| e.to_string())?;
 
     Ok(())
 }
@@ -504,15 +540,18 @@ pub async fn list_submissions(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let mut rows = conn.query(
-        "SELECT id, form_id, COALESCE(answers,'{}'), COALESCE(status,'viewed'),
+    let mut rows = conn
+        .query(
+            "SELECT id, form_id, COALESCE(answers,'{}'), COALESCE(status,'viewed'),
                 device, os, browser, referrer, city, country, timezone,
                 utm_source, utm_medium, utm_campaign,
                 started_at, submitted_at, duration_ms, created_at
          FROM submissions WHERE form_id = ?1
          ORDER BY created_at DESC LIMIT ?2",
-        libsql::params![form_id, limit.unwrap_or(100)],
-    ).await.map_err(|e| e.to_string())?;
+            libsql::params![form_id, limit.unwrap_or(100)],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
     let mut items = Vec::new();
     while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
@@ -532,30 +571,37 @@ pub async fn get_form_analytics(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let mut rows = conn.query(
-        "SELECT id, form_id, views, visits, starts, partials, submissions,
+    let mut rows = conn
+        .query(
+            "SELECT id, form_id, views, visits, starts, partials, submissions,
                 avg_completion_ms, trends_7d, trends_30d, trends_12m,
                 device, country, updated_at
          FROM form_analytics WHERE form_id = ?1 LIMIT 1",
-        libsql::params![form_id],
-    ).await.map_err(|e| e.to_string())?;
+            libsql::params![form_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
     if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
         Ok(Some(FormAnalyticsRow {
-            id:                row.get(0).map_err(|e| e.to_string())?,
-            form_id:           row.get(1).map_err(|e| e.to_string())?,
-            views:             row.get::<i64>(2).unwrap_or(0),
-            visits:            row.get::<i64>(3).unwrap_or(0),
-            starts:            row.get::<i64>(4).unwrap_or(0),
-            partials:          row.get::<i64>(5).unwrap_or(0),
-            submissions:       row.get::<i64>(6).unwrap_or(0),
+            id: row.get(0).map_err(|e| e.to_string())?,
+            form_id: row.get(1).map_err(|e| e.to_string())?,
+            views: row.get::<i64>(2).unwrap_or(0),
+            visits: row.get::<i64>(3).unwrap_or(0),
+            starts: row.get::<i64>(4).unwrap_or(0),
+            partials: row.get::<i64>(5).unwrap_or(0),
+            submissions: row.get::<i64>(6).unwrap_or(0),
             avg_completion_ms: row.get::<i64>(7).unwrap_or(0),
-            trends_7d:         row.get::<String>(8).unwrap_or_else(|_| "[0,0,0,0,0,0,0]".into()),
-            trends_30d:        row.get::<String>(9).unwrap_or_else(|_| "[]".into()),
-            trends_12m:        row.get::<String>(10).unwrap_or_else(|_| "[0,0,0,0,0,0,0,0,0,0,0,0]".into()),
-            device:            row.get::<String>(11).unwrap_or_else(|_| "{}".into()),
-            country:           row.get::<String>(12).unwrap_or_else(|_| "{}".into()),
-            updated_at:        row.get::<String>(13).unwrap_or_else(|_| "".into()),
+            trends_7d: row
+                .get::<String>(8)
+                .unwrap_or_else(|_| "[0,0,0,0,0,0,0]".into()),
+            trends_30d: row.get::<String>(9).unwrap_or_else(|_| "[]".into()),
+            trends_12m: row
+                .get::<String>(10)
+                .unwrap_or_else(|_| "[0,0,0,0,0,0,0,0,0,0,0,0]".into()),
+            device: row.get::<String>(11).unwrap_or_else(|_| "{}".into()),
+            country: row.get::<String>(12).unwrap_or_else(|_| "{}".into()),
+            updated_at: row.get::<String>(13).unwrap_or_else(|_| "".into()),
         }))
     } else {
         Ok(None)

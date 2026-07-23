@@ -2,17 +2,15 @@
 // Tauri IPC commands — license status and refresh.
 // Not gated by license check (exempt commands per spec).
 
-use tauri::State;
-use std::sync::Arc;
 use crate::{AppState, LicenseStatus};
+use std::sync::Arc;
+use tauri::State;
 
 /// Returns current in-memory license status — instant, no DB call.
 #[tauri::command]
-pub async fn get_license_status(
-    state: State<'_, Arc<AppState>>,
-) -> Result<LicenseStatus, String> {
+pub async fn get_license_status(state: State<'_, Arc<AppState>>) -> Result<LicenseStatus, String> {
     let mut status = state.license.read().await.clone();
-    
+
     // If it's the default "inactive" state, maybe check_on_launch hasn't finished.
     // Try to quickly apply the grace cache so the frontend can boot.
     if status.status == "inactive" {
@@ -31,16 +29,14 @@ pub async fn get_license_status(
             }
         }
     }
-    
+
     Ok(status)
 }
 
 /// Forces a fresh license check against Central DB.
 /// Updates in-memory state and cache.
 #[tauri::command]
-pub async fn refresh_license(
-    state: State<'_, Arc<AppState>>,
-) -> Result<LicenseStatus, String> {
+pub async fn refresh_license(state: State<'_, Arc<AppState>>) -> Result<LicenseStatus, String> {
     let org_id = crate::license::load_cached_org_id()
         .ok_or_else(|| "No organization configured".to_string())?;
 

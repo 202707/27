@@ -26,11 +26,11 @@
 //        Credentials (SES key, Resend key) are stored in the `credentials` table
 //        and accessed via get_credentials / save_credentials commands in this file.
 
-use libsql::Connection;
+use crate::db::user::UserDb;
 use anyhow::{anyhow, Result};
+use libsql::Connection;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
-use crate::db::user::UserDb;
 
 // ── Data types ────────────────────────────────────────────────────────────────
 
@@ -53,15 +53,15 @@ pub struct SubscriberRow {
     pub blocked_at: Option<i64>,
     pub unsubscribed_at: Option<i64>,
     pub block_reason: Option<String>,
-    pub topics: String,          // JSON string[]
+    pub topics: String, // JSON string[]
     pub signup_timestamp: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ListSubscribersOpts {
-    pub status: Option<String>,    // "active" | "blocked" | "unsubscribed" | "all"
-    pub search: Option<String>,    // email or name LIKE search
-    pub topic: Option<String>,     // topic slug filter
+    pub status: Option<String>, // "active" | "blocked" | "unsubscribed" | "all"
+    pub search: Option<String>, // email or name LIKE search
+    pub topic: Option<String>,  // topic slug filter
     pub limit: Option<i64>,
     pub offset: Option<i64>,
 }
@@ -71,13 +71,13 @@ pub struct ImportSubscriber {
     pub email: String,
     pub name: Option<String>,
     pub phone: Option<String>,
-    pub topics: Option<String>,    // JSON string[]
+    pub topics: Option<String>, // JSON string[]
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ImportResult {
     pub imported: i64,
-    pub skipped: i64,   // already exists (OR IGNORE)
+    pub skipped: i64, // already exists (OR IGNORE)
     pub total: i64,
 }
 
@@ -114,7 +114,7 @@ pub struct CredentialsRow {
     pub id: String,
     pub profile_id: String,
     pub ses_access_key: Option<String>,
-    pub ses_secret_key: Option<String>,   // stored encrypted via vault
+    pub ses_secret_key: Option<String>, // stored encrypted via vault
     pub ses_region: Option<String>,
     pub ses_from_email: Option<String>,
     pub openai_api_key: Option<String>,
@@ -176,10 +176,10 @@ impl<'a> SubscribersDb<'a> {
 
         // Status filter maps to column conditions
         let status_filter = match opts.status.as_deref().unwrap_or("active") {
-            "blocked"      => "is_blocked = 1",
+            "blocked" => "is_blocked = 1",
             "unsubscribed" => "is_unsubscribed = 1 AND is_blocked = 0",
-            "all"          => "1=1",
-            _              => "is_blocked = 0 AND is_unsubscribed = 0",  // "active"
+            "all" => "1=1",
+            _ => "is_blocked = 0 AND is_unsubscribed = 0", // "active"
         };
 
         let search_filter = if opts.search.is_some() {
@@ -197,7 +197,8 @@ impl<'a> SubscribersDb<'a> {
              WHERE profile_id = ?1 AND {} AND {}
              ORDER BY signup_timestamp DESC
              LIMIT ?{} OFFSET ?{}",
-            status_filter, search_filter,
+            status_filter,
+            search_filter,
             if opts.search.is_some() { 4 } else { 3 },
             if opts.search.is_some() { 5 } else { 4 }
         );
@@ -221,14 +222,16 @@ impl<'a> SubscribersDb<'a> {
 
     pub async fn get_subscriber(&self, profile_id: &str, id: &str) -> Result<SubscriberRow> {
         let conn = self.conn()?;
-        let mut rows = conn.query(
-            "SELECT id, profile_id, email, name, phone, referrer_domain, timezone,
+        let mut rows = conn
+            .query(
+                "SELECT id, profile_id, email, name, phone, referrer_domain, timezone,
                     browser_name, os_name, device_type, country, city,
                     is_blocked, is_unsubscribed, blocked_at, unsubscribed_at, block_reason,
                     topics, signup_timestamp
              FROM subscribers WHERE id = ?1 AND profile_id = ?2",
-            libsql::params![id, profile_id],
-        ).await?;
+                libsql::params![id, profile_id],
+            )
+            .await?;
         if let Some(row) = rows.next().await? {
             sub_from_row(&row)
         } else {
@@ -249,20 +252,24 @@ impl<'a> SubscribersDb<'a> {
 
         for item in items {
             let id = Uuid::new_v4().to_string();
-            let result = conn.execute(
-                "INSERT OR IGNORE INTO subscribers
+            let result = conn
+                .execute(
+                    "INSERT OR IGNORE INTO subscribers
                    (id, profile_id, email, name, phone, topics, signup_timestamp)
                  VALUES (?1,?2,?3,?4,?5,COALESCE(?6,'[]'), unixepoch())",
-                libsql::params![
-                    id,
-                    profile_id,
-                    item.email.clone(),
-                    item.name.clone(),
-                    item.phone.clone(),
-                    item.topics.clone()
-                ],
-            ).await?;
-            if result > 0 { imported += 1; }
+                    libsql::params![
+                        id,
+                        profile_id,
+                        item.email.clone(),
+                        item.name.clone(),
+                        item.phone.clone(),
+                        item.topics.clone()
+                    ],
+                )
+                .await?;
+            if result > 0 {
+                imported += 1;
+            }
         }
 
         Ok(ImportResult {
@@ -286,34 +293,34 @@ impl<'a> SubscribersDb<'a> {
                block_reason = COALESCE(?1, block_reason)
              WHERE id = ?2 AND profile_id = ?3",
             libsql::params![reason, id, profile_id],
-        ).await?;
+        )
+        .await?;
         Ok(())
     }
 
     /// Unsubscribe a subscriber. Sets is_unsubscribed=1, leaves row intact.
-    pub async fn unsubscribe(
-        &self,
-        profile_id: &str,
-        id: &str,
-    ) -> Result<()> {
+    pub async fn unsubscribe(&self, profile_id: &str, id: &str) -> Result<()> {
         let conn = self.conn()?;
         conn.execute(
             "UPDATE subscribers SET
                is_unsubscribed = 1, unsubscribed_at = unixepoch()
              WHERE id = ?1 AND profile_id = ?2",
             libsql::params![id, profile_id],
-        ).await?;
+        )
+        .await?;
         Ok(())
     }
 
     /// Count of active (sendable) subscribers — not blocked, not unsubscribed.
     pub async fn count_active(&self, profile_id: &str) -> Result<i64> {
         let conn = self.conn()?;
-        let mut rows = conn.query(
-            "SELECT COUNT(*) FROM subscribers
+        let mut rows = conn
+            .query(
+                "SELECT COUNT(*) FROM subscribers
              WHERE profile_id = ?1 AND is_blocked = 0 AND is_unsubscribed = 0",
-            libsql::params![profile_id],
-        ).await?;
+                libsql::params![profile_id],
+            )
+            .await?;
         if let Some(row) = rows.next().await? {
             Ok(row.get::<i64>(0).unwrap_or(0))
         } else {
@@ -328,13 +335,15 @@ impl<'a> SubscribersDb<'a> {
         limit: Option<i64>,
     ) -> Result<Vec<EmailEventRow>> {
         let conn = self.conn()?;
-        let mut rows = conn.query(
-            "SELECT id, profile_id, subscriber_id, email, event_type,
+        let mut rows = conn
+            .query(
+                "SELECT id, profile_id, subscriber_id, email, event_type,
                     newsletter_id, click_url, country, created_at
              FROM email_events WHERE subscriber_id = ?1
              ORDER BY created_at DESC LIMIT ?2",
-            libsql::params![subscriber_id, limit.unwrap_or(50)],
-        ).await?;
+                libsql::params![subscriber_id, limit.unwrap_or(50)],
+            )
+            .await?;
         let mut events = Vec::new();
         while let Some(row) = rows.next().await? {
             events.push(EmailEventRow {
@@ -363,16 +372,20 @@ impl<'a> SubscribersDb<'a> {
         conn.execute(
             "INSERT OR IGNORE INTO email_tracking_stats (profile_id) VALUES (?1)",
             libsql::params![profile_id],
-        ).await.ok();
+        )
+        .await
+        .ok();
 
-        let mut rows = conn.query(
-            "SELECT profile_id, total_sent, total_opens, total_clicks,
+        let mut rows = conn
+            .query(
+                "SELECT profile_id, total_sent, total_opens, total_clicks,
                     total_unsubscribes, total_bounces, total_complaints,
                     total_subscribers, total_blocked, total_unsubscribed,
                     subscriber_7d, subscriber_30d, subscriber_12m
              FROM email_tracking_stats WHERE profile_id = ?1",
-            libsql::params![profile_id],
-        ).await?;
+                libsql::params![profile_id],
+            )
+            .await?;
 
         if let Some(row) = rows.next().await? {
             Ok(EmailHealthRow {
@@ -399,12 +412,14 @@ impl<'a> SubscribersDb<'a> {
 
     pub async fn list_topics(&self, profile_id: &str) -> Result<Vec<TopicRow>> {
         let conn = self.conn()?;
-        let mut rows = conn.query(
-            "SELECT id, profile_id, name, slug, description, is_active, created_at
+        let mut rows = conn
+            .query(
+                "SELECT id, profile_id, name, slug, description, is_active, created_at
              FROM newsletter_topics WHERE profile_id = ?1
              ORDER BY name ASC",
-            libsql::params![profile_id],
-        ).await?;
+                libsql::params![profile_id],
+            )
+            .await?;
         let mut topics = Vec::new();
         while let Some(row) = rows.next().await? {
             topics.push(TopicRow {
@@ -434,12 +449,15 @@ impl<'a> SubscribersDb<'a> {
                (id, profile_id, name, slug, description, created_at)
              VALUES (?1,?2,?3,?4,?5, unixepoch())",
             libsql::params![id.clone(), profile_id, name, slug, description],
-        ).await?;
-        let mut rows = conn.query(
-            "SELECT id, profile_id, name, slug, description, is_active, created_at
+        )
+        .await?;
+        let mut rows = conn
+            .query(
+                "SELECT id, profile_id, name, slug, description, is_active, created_at
              FROM newsletter_topics WHERE id = ?1",
-            libsql::params![id],
-        ).await?;
+                libsql::params![id],
+            )
+            .await?;
         if let Some(row) = rows.next().await? {
             Ok(TopicRow {
                 id: row.get(0)?,
@@ -451,7 +469,10 @@ impl<'a> SubscribersDb<'a> {
                 created_at: row.get(6)?,
             })
         } else {
-            Err(anyhow!("Topic slug '{}' already exists for this profile", slug))
+            Err(anyhow!(
+                "Topic slug '{}' already exists for this profile",
+                slug
+            ))
         }
     }
 
@@ -461,13 +482,15 @@ impl<'a> SubscribersDb<'a> {
     /// Note: secret_key fields are stored encrypted via vault — frontend decrypts.
     pub async fn get_credentials(&self, profile_id: &str) -> Result<Option<CredentialsRow>> {
         let conn = self.conn()?;
-        let mut rows = conn.query(
-            "SELECT id, profile_id, ses_access_key, ses_secret_key, ses_region,
+        let mut rows = conn
+            .query(
+                "SELECT id, profile_id, ses_access_key, ses_secret_key, ses_region,
                     ses_from_email, openai_api_key, anthropic_api_key,
                     resend_api_key, n8n_webhook_url
              FROM credentials WHERE profile_id = ?1 LIMIT 1",
-            libsql::params![profile_id],
-        ).await?;
+                libsql::params![profile_id],
+            )
+            .await?;
         if let Some(row) = rows.next().await? {
             Ok(Some(CredentialsRow {
                 id: row.get(0)?,
@@ -512,7 +535,8 @@ impl<'a> SubscribersDb<'a> {
                n8n_webhook_url   = COALESCE(?10, n8n_webhook_url),
                updated_at        = unixepoch()",
             libsql::params![
-                id, profile_id,
+                id,
+                profile_id,
                 data.ses_access_key.clone(),
                 data.ses_secret_key.clone(),
                 data.ses_region.clone(),
@@ -522,7 +546,8 @@ impl<'a> SubscribersDb<'a> {
                 data.resend_api_key.clone(),
                 data.n8n_webhook_url.clone()
             ],
-        ).await?;
+        )
+        .await?;
         Ok(self.get_credentials(profile_id).await?.unwrap())
     }
 }

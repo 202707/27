@@ -1,16 +1,16 @@
 // src-tauri/src/lib.rs
 // Shared types, AppState, error handling
 
+use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tauri::Manager;
 use tokio::sync::RwLock;
-use serde::{Deserialize, Serialize};
 
-pub mod db;
 pub mod commands;
+pub mod db;
+pub mod deploy;
 pub mod license;
 pub mod vault;
-pub mod deploy;
 
 // ── Error type ────────────────────────────────────────────────────────────────
 
@@ -63,11 +63,11 @@ pub struct Organization {
     pub id: String,
     pub name: String,
     pub owner_user_id: String,
-    pub plan: String,                     // starter | pro | business
-    pub subscription_status: String,      // active | inactive | cancelled
+    pub plan: String,                // starter | pro | business
+    pub subscription_status: String, // active | inactive | cancelled
     pub subscription_expires_at: Option<i64>,
     pub cf_account_id: Option<String>,
-    pub cf_api_token: Option<String>,     // encrypted in DB
+    pub cf_api_token: Option<String>, // encrypted in DB
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -87,7 +87,7 @@ pub struct Profile {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LicenseStatus {
-    pub status: String,       // active | inactive | cancelled | grace
+    pub status: String, // active | inactive | cancelled | grace
     pub plan: String,
     pub expires_at: Option<i64>,
     pub checked_at: i64,
@@ -106,14 +106,14 @@ pub struct Deployment {
     pub organization_id: String,
     pub profile_id: String,
     pub deployment_id: Option<String>,
-    pub deploy_mode: String,          // project | workspace
+    pub deploy_mode: String, // project | workspace
     pub custom_domain: Option<String>,
     pub cf_deployment_url: Option<String>,
     pub cf_worker_name: Option<String>,
     pub encryption_secret: String,
     pub current_version: Option<String>,
     pub latest_version: Option<String>,
-    pub status: String,               // pending | active | failed
+    pub status: String, // pending | active | failed
     pub deployed_at: Option<i64>,
     pub created_at: i64,
     pub updated_at: i64,
@@ -128,7 +128,7 @@ pub struct UserDbCredentials {
 // ── AppState ──────────────────────────────────────────────────────────────────
 
 pub struct AppState {
-    pub central_db: Arc<RwLock<Option<db::central::CentralDb>>>,  // None until connected
+    pub central_db: Arc<RwLock<Option<db::central::CentralDb>>>, // None until connected
     pub user_db: Arc<RwLock<Option<db::user::UserDb>>>,
     pub active_profile_id: Arc<RwLock<Option<String>>>,
     pub license: Arc<RwLock<LicenseStatus>>,
@@ -137,7 +137,8 @@ pub struct AppState {
     pub ready_profiles: Arc<RwLock<std::collections::HashSet<String>>>,
     /// Per-profile schema cache (tables/indexes/triggers/views) with 5-min TTL.
     /// Keyed by profile_id. Avoids re-querying Turso on every status page visit.
-    pub schema_cache: Arc<RwLock<std::collections::HashMap<String, (serde_json::Value, std::time::Instant)>>>,
+    pub schema_cache:
+        Arc<RwLock<std::collections::HashMap<String, (serde_json::Value, std::time::Instant)>>>,
 }
 
 impl AppState {
@@ -172,14 +173,20 @@ impl AppState {
 
     /// Returns active profile id or Err
     pub async fn require_profile(&self) -> std::result::Result<String, String> {
-        self.active_profile_id.read().await
-            .clone().ok_or_else(|| "No active project selected.".to_string())
+        self.active_profile_id
+            .read()
+            .await
+            .clone()
+            .ok_or_else(|| "No active project selected.".to_string())
     }
 
     /// Returns user db or Err
     pub async fn require_user_db(&self) -> std::result::Result<db::user::UserDb, String> {
-        self.user_db.read().await
-            .clone().ok_or_else(|| "Not connected to project database.".to_string())
+        self.user_db
+            .read()
+            .await
+            .clone()
+            .ok_or_else(|| "Not connected to project database.".to_string())
     }
 
     /// Returns true if Central DB is connected (after async setup)
@@ -209,8 +216,8 @@ pub fn run() {
     // We try two locations so it works regardless of CWD:
     let manifest_dir = env!("CARGO_MANIFEST_DIR"); // src-tauri/
     let project_env = std::path::Path::new(manifest_dir).join("../.env");
-    dotenvy::from_path(&project_env).ok();  // preferred: absolute project root
-    dotenvy::dotenv().ok();                 // fallback: CWD (production .app bundle)
+    dotenvy::from_path(&project_env).ok(); // preferred: absolute project root
+    dotenvy::dotenv().ok(); // fallback: CWD (production .app bundle)
 
     // ── Clear stale dev-bypass token when real WorkOS creds are now set ─────────
     // Without this: a previous dev-bypass run stores "dev-session-token" in
@@ -228,6 +235,7 @@ pub fn run() {
         }
     }
     tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_log::Builder::new().build())

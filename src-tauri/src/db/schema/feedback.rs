@@ -777,6 +777,4 @@ WHERE p.hidden = 0
   AND p.created_at >= strftime('%s','now') - 2592000"#,
 ];
 
-pub const MIGRATIONS_SQL: &[Migration] = &[
-
-];
+pub const MIGRATIONS_SQL: &[Migration] = &[];

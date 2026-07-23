@@ -24,11 +24,11 @@
 //
 // REFERENCE: src/lib/feedback.ts + src/lib/feedback-service.ts
 
-use tauri::State;
-use std::sync::Arc;
-use serde::{Deserialize, Serialize};
-use uuid::Uuid;
 use crate::AppState;
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+use tauri::State;
+use uuid::Uuid;
 
 // ── Data types ────────────────────────────────────────────────────────────────
 
@@ -53,8 +53,8 @@ pub struct FeedbackPostRow {
     pub voter_id: Option<String>,
     pub title: String,
     pub description: Option<String>,
-    pub post_type: String,          // feature|bug|improvement|question
-    pub status: String,             // pending|under_review|planned|in_progress|done|declined
+    pub post_type: String, // feature|bug|improvement|question
+    pub status: String,    // pending|under_review|planned|in_progress|done|declined
     pub is_pinned: bool,
     pub roadmap_status: Option<String>,
     pub vote_count: i64,
@@ -70,7 +70,7 @@ pub struct ChangelogRow {
     pub title: String,
     pub description: Option<String>,
     pub version: Option<String>,
-    pub category: Option<String>,   // feature|fix|improvement|breaking
+    pub category: Option<String>, // feature|fix|improvement|breaking
     pub is_published: bool,
     pub published_at: Option<i64>,
     pub created_at: i64,
@@ -88,48 +88,48 @@ pub struct CreateBoardData {
 
 fn board_from_row(row: &libsql::Row) -> Result<FeedbackBoardRow, String> {
     Ok(FeedbackBoardRow {
-        id:          row.get(0).map_err(|e| e.to_string())?,
-        profile_id:  row.get(1).map_err(|e| e.to_string())?,
-        name:        row.get(2).map_err(|e| e.to_string())?,
-        slug:        row.get(3).map_err(|e| e.to_string())?,
+        id: row.get(0).map_err(|e| e.to_string())?,
+        profile_id: row.get(1).map_err(|e| e.to_string())?,
+        name: row.get(2).map_err(|e| e.to_string())?,
+        slug: row.get(3).map_err(|e| e.to_string())?,
         description: row.get(4).map_err(|e| e.to_string())?,
-        is_public:   row.get::<i64>(5).unwrap_or(1) != 0,
-        post_count:  row.get::<i64>(6).unwrap_or(0),
-        created_at:  row.get::<i64>(7).unwrap_or(0),
-        updated_at:  row.get::<i64>(8).unwrap_or(0),
+        is_public: row.get::<i64>(5).unwrap_or(1) != 0,
+        post_count: row.get::<i64>(6).unwrap_or(0),
+        created_at: row.get::<i64>(7).unwrap_or(0),
+        updated_at: row.get::<i64>(8).unwrap_or(0),
     })
 }
 
 fn post_from_row(row: &libsql::Row) -> Result<FeedbackPostRow, String> {
     Ok(FeedbackPostRow {
-        id:              row.get(0).map_err(|e| e.to_string())?,
-        board_id:        row.get(1).map_err(|e| e.to_string())?,
-        profile_id:      row.get(2).map_err(|e| e.to_string())?,
-        voter_id:        row.get(3).map_err(|e| e.to_string())?,
-        title:           row.get(4).map_err(|e| e.to_string())?,
-        description:     row.get(5).map_err(|e| e.to_string())?,
-        post_type:       row.get(6).map_err(|e| e.to_string())?,
-        status:          row.get(7).map_err(|e| e.to_string())?,
-        is_pinned:       row.get::<i64>(8).unwrap_or(0) != 0,
-        roadmap_status:  row.get(9).map_err(|e| e.to_string())?,
-        vote_count:      row.get::<i64>(10).unwrap_or(0),
-        comment_count:   row.get::<i64>(11).unwrap_or(0),
-        created_at:      row.get::<i64>(12).unwrap_or(0),
-        updated_at:      row.get::<i64>(13).unwrap_or(0),
+        id: row.get(0).map_err(|e| e.to_string())?,
+        board_id: row.get(1).map_err(|e| e.to_string())?,
+        profile_id: row.get(2).map_err(|e| e.to_string())?,
+        voter_id: row.get(3).map_err(|e| e.to_string())?,
+        title: row.get(4).map_err(|e| e.to_string())?,
+        description: row.get(5).map_err(|e| e.to_string())?,
+        post_type: row.get(6).map_err(|e| e.to_string())?,
+        status: row.get(7).map_err(|e| e.to_string())?,
+        is_pinned: row.get::<i64>(8).unwrap_or(0) != 0,
+        roadmap_status: row.get(9).map_err(|e| e.to_string())?,
+        vote_count: row.get::<i64>(10).unwrap_or(0),
+        comment_count: row.get::<i64>(11).unwrap_or(0),
+        created_at: row.get::<i64>(12).unwrap_or(0),
+        updated_at: row.get::<i64>(13).unwrap_or(0),
     })
 }
 
 fn changelog_from_row(row: &libsql::Row) -> Result<ChangelogRow, String> {
     Ok(ChangelogRow {
-        id:           row.get(0).map_err(|e| e.to_string())?,
-        profile_id:   row.get(1).map_err(|e| e.to_string())?,
-        title:        row.get(2).map_err(|e| e.to_string())?,
-        description:  row.get(3).map_err(|e| e.to_string())?,
-        version:      row.get(4).map_err(|e| e.to_string())?,
-        category:     row.get(5).map_err(|e| e.to_string())?,
+        id: row.get(0).map_err(|e| e.to_string())?,
+        profile_id: row.get(1).map_err(|e| e.to_string())?,
+        title: row.get(2).map_err(|e| e.to_string())?,
+        description: row.get(3).map_err(|e| e.to_string())?,
+        version: row.get(4).map_err(|e| e.to_string())?,
+        category: row.get(5).map_err(|e| e.to_string())?,
         is_published: row.get::<i64>(6).unwrap_or(0) != 0,
         published_at: row.get(7).map_err(|e| e.to_string())?,
-        created_at:   row.get::<i64>(8).unwrap_or(0),
+        created_at: row.get::<i64>(8).unwrap_or(0),
     })
 }
 
@@ -145,12 +145,15 @@ pub async fn list_feedback_boards(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let mut rows = conn.query(
-        "SELECT id, profile_id, name, slug, description, is_public, post_count,
+    let mut rows = conn
+        .query(
+            "SELECT id, profile_id, name, slug, description, is_public, post_count,
                 created_at, updated_at
          FROM feedback_boards WHERE profile_id=?1 ORDER BY created_at ASC",
-        libsql::params![profile_id],
-    ).await.map_err(|e| e.to_string())?;
+            libsql::params![profile_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
     let mut items = Vec::new();
     while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
@@ -177,17 +180,26 @@ pub async fn create_feedback_board(
             created_at, updated_at)
          VALUES (?1,?2,?3,?4,?5,?6,0, unixepoch(), unixepoch())",
         libsql::params![
-            id.clone(), profile_id, data.name, data.slug, data.description,
+            id.clone(),
+            profile_id,
+            data.name,
+            data.slug,
+            data.description,
             data.is_public.unwrap_or(true) as i64
         ],
-    ).await.map_err(|e| e.to_string())?;
+    )
+    .await
+    .map_err(|e| e.to_string())?;
 
-    let mut rows = conn.query(
-        "SELECT id, profile_id, name, slug, description, is_public, post_count,
+    let mut rows = conn
+        .query(
+            "SELECT id, profile_id, name, slug, description, is_public, post_count,
                 created_at, updated_at
          FROM feedback_boards WHERE id=?1",
-        libsql::params![id],
-    ).await.map_err(|e| e.to_string())?;
+            libsql::params![id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
     if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
         board_from_row(&row)
@@ -211,8 +223,9 @@ pub async fn list_feedback_posts(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let mut rows = conn.query(
-        "SELECT id, board_id, profile_id, voter_id, title, description,
+    let mut rows = conn
+        .query(
+            "SELECT id, board_id, profile_id, voter_id, title, description,
                 type, status, is_pinned, roadmap_status,
                 vote_count, comment_count, created_at, updated_at
          FROM feedback_posts
@@ -221,8 +234,16 @@ pub async fn list_feedback_posts(
            AND (?4 IS NULL OR type=?4)
          ORDER BY is_pinned DESC, vote_count DESC, created_at DESC
          LIMIT ?5",
-        libsql::params![board_id, profile_id, status, post_type, limit.unwrap_or(100)],
-    ).await.map_err(|e| e.to_string())?;
+            libsql::params![
+                board_id,
+                profile_id,
+                status,
+                post_type,
+                limit.unwrap_or(100)
+            ],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
     let mut items = Vec::new();
     while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
@@ -247,7 +268,9 @@ pub async fn change_post_status(
         "UPDATE feedback_posts SET status=?1, updated_at=unixepoch()
          WHERE id=?2 AND profile_id=?3",
         libsql::params![status, post_id, profile_id],
-    ).await.map_err(|e| e.to_string())?;
+    )
+    .await
+    .map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -265,7 +288,9 @@ pub async fn toggle_pin_post(
         "UPDATE feedback_posts SET is_pinned = NOT is_pinned, updated_at=unixepoch()
          WHERE id=?1 AND profile_id=?2",
         libsql::params![post_id, profile_id],
-    ).await.map_err(|e| e.to_string())?;
+    )
+    .await
+    .map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -285,7 +310,9 @@ pub async fn add_to_roadmap(
         "UPDATE feedback_posts SET roadmap_status=?1, updated_at=unixepoch()
          WHERE id=?2 AND profile_id=?3",
         libsql::params![roadmap_status, post_id, profile_id],
-    ).await.map_err(|e| e.to_string())?;
+    )
+    .await
+    .map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -300,16 +327,19 @@ pub async fn get_roadmap_posts(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let mut rows = conn.query(
-        "SELECT id, board_id, profile_id, voter_id, title, description,
+    let mut rows = conn
+        .query(
+            "SELECT id, board_id, profile_id, voter_id, title, description,
                 type, status, is_pinned, roadmap_status,
                 vote_count, comment_count, created_at, updated_at
          FROM feedback_posts
          WHERE profile_id=?1 AND roadmap_status IS NOT NULL
            AND (?2 IS NULL OR board_id=?2)
          ORDER BY roadmap_status ASC, vote_count DESC",
-        libsql::params![profile_id, board_id],
-    ).await.map_err(|e| e.to_string())?;
+            libsql::params![profile_id, board_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
     let mut items = Vec::new();
     while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
@@ -329,7 +359,11 @@ pub async fn list_changelog(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let pub_filter = if published_only.unwrap_or(false) { "AND is_published=1" } else { "" };
+    let pub_filter = if published_only.unwrap_or(false) {
+        "AND is_published=1"
+    } else {
+        ""
+    };
     let sql = format!(
         "SELECT id, profile_id, title, description, version, category,
                 is_published, published_at, created_at
@@ -337,8 +371,10 @@ pub async fn list_changelog(
          ORDER BY created_at DESC",
         pub_filter
     );
-    let mut rows = conn.query(&sql, libsql::params![profile_id])
-        .await.map_err(|e| e.to_string())?;
+    let mut rows = conn
+        .query(&sql, libsql::params![profile_id])
+        .await
+        .map_err(|e| e.to_string())?;
 
     let mut items = Vec::new();
     while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {

@@ -3,8 +3,8 @@
 // Runs all CREATE TABLE IF NOT EXISTS + indices idempotently on every app launch.
 // Pulls SQL strings from the domain lib files (same order as provision.ts).
 
-use anyhow::Result;
 use super::user::UserDb;
+use anyhow::Result;
 
 /// Run all schema SQL against the user's Turso DB.
 /// Safe to call multiple times — all statements are CREATE IF NOT EXISTS.
@@ -32,7 +32,56 @@ pub fn get_all_schema_sql() -> Vec<&'static str> {
         crate::db::schema::links::SCHEMA_SQL,
         crate::db::schema::pages::SCHEMA_SQL,
         crate::db::schema::products::SCHEMA_SQL,
-    ].concat()
+    ]
+    .concat()
+}
+
+pub async fn provision_single_table(db: &UserDb, target_table: &str) -> Result<()> {
+    let conn = db.conn()?;
+    let target = target_table.to_lowercase();
+
+    let mut matched_count = 0;
+    for sql in get_all_schema_sql() {
+        let stmt_trimmed = sql.trim().to_lowercase();
+        let is_match = if stmt_trimmed.starts_with("create table if not exists ") {
+            if let Some(paren_idx) = stmt_trimmed.find('(') {
+                let name_part = stmt_trimmed[27..paren_idx].trim().trim_matches('"');
+                name_part == target
+            } else {
+                false
+            }
+        } else if stmt_trimmed.starts_with("create index ")
+            || stmt_trimmed.starts_with("create unique index ")
+        {
+            stmt_trimmed.contains(&format!(" on {} ", target))
+                || stmt_trimmed.contains(&format!(" on {}(", target))
+                || stmt_trimmed.contains(&format!(" on {} (", target))
+        } else if stmt_trimmed.starts_with("create trigger ") {
+            stmt_trimmed.contains(&format!(" on {} ", target))
+                || stmt_trimmed.contains(&format!(" on {}(", target))
+                || stmt_trimmed.contains(&format!(" on {} (", target))
+        } else {
+            false
+        };
+
+        if is_match {
+            matched_count += 1;
+            println!(
+                "Provisioning single table {} executing: {}",
+                target,
+                &sql[0..std::cmp::min(sql.len(), 50)]
+            );
+            if let Err(e) = conn.execute(sql, libsql::params![]).await {
+                log::warn!("Single table provision stmt failed: {}", e);
+            }
+        }
+    }
+
+    println!(
+        "provision_single_table for '{}' executed {} statements.",
+        target, matched_count
+    );
+    Ok(())
 }
 
 pub async fn provision_user_database(db: &UserDb) -> Result<()> {
@@ -41,26 +90,55 @@ pub async fn provision_user_database(db: &UserDb) -> Result<()> {
 
     let all_schema_sql = get_all_schema_sql();
 
-
-    // Execute each statement individually (libsql HTTP mode doesn't support multi-statement)
-    for (i, sql) in all_schema_sql.iter().enumerate() {
-        if let Err(e) = conn.execute(*sql, libsql::params![]).await {
-            log::warn!("Schema statement {} failed (may be safe to ignore): {}", i, e);
-            // Don't abort — idempotent migration; some may fail if already applied
+    // Execute in chunks of 50 to avoid remote Turso batch limits
+    for chunk in all_schema_sql.chunks(50) {
+        let sql_batch = chunk.join(";\n");
+        if let Err(e) = conn.execute_batch(&sql_batch).await {
+            log::warn!(
+                "Batch chunk failed ({}), falling back to sequential execution for this chunk...",
+                e
+            );
+            for sql in chunk {
+                if let Err(e) = conn.execute(*sql, libsql::params![]).await {
+                    log::warn!("Schema statement failed (may be safe to ignore): {}", e);
+                }
+            }
         }
     }
 
-    log::info!("UserDB core provisioning complete ({} statements)", all_schema_sql.len());
-    
+    log::info!(
+        "UserDB core provisioning complete ({} statements)",
+        all_schema_sql.len()
+    );
+
     // ── Migrations runner ────────────────────────────────────────────────────────
-    
-    let core_migrations = vec![
-        crate::db::schema::Migration { id: "settings_language_p220", table: "settings", sql: "ALTER TABLE settings ADD COLUMN language TEXT" },
-        crate::db::schema::Migration { id: "user_components_primary_v1", table: "user_components", sql: "ALTER TABLE user_components ADD COLUMN is_primary INTEGER DEFAULT 0" },
-        crate::db::schema::Migration { id: "settings_index_v1", table: "settings", sql: "ALTER TABLE settings ADD COLUMN \"index\" INTEGER DEFAULT 1" }
-    ];
+    run_migrations(db).await?;
+
+    // ── Execute Seed Data ────────────────────────────────────────────────────
+    log::info!("Executing seed statements...");
+    for chunk in SEED_SQL.chunks(50) {
+        let seed_batch = chunk.join(";\n");
+        if let Err(e) = conn.execute_batch(&seed_batch).await {
+            log::warn!(
+                "Seed batch chunk failed ({}), falling back to sequential...",
+                e
+            );
+            for sql in chunk {
+                if let Err(e) = conn.execute(*sql, libsql::params![]).await {
+                    log::warn!("Seed statement failed (may be safe to ignore): {}", e);
+                }
+            }
+        }
+    }
+
+    Ok(())
+}
+
+pub async fn run_migrations(db: &UserDb) -> Result<()> {
+    let conn = db.conn()?;
+
     let all_migrations = [
-        core_migrations.as_slice(),
+        crate::db::schema_version::CORE_MIGRATIONS,
         crate::db::schema::ads::MIGRATIONS_SQL,
         crate::db::schema::affiliate::MIGRATIONS_SQL,
         crate::db::schema::agents::MIGRATIONS_SQL,
@@ -81,18 +159,23 @@ pub async fn provision_user_database(db: &UserDb) -> Result<()> {
         crate::db::schema::links::MIGRATIONS_SQL,
         crate::db::schema::pages::MIGRATIONS_SQL,
         crate::db::schema::products::MIGRATIONS_SQL,
-    ].concat();
+    ]
+    .concat();
 
     conn.execute(
         "CREATE TABLE IF NOT EXISTS _schema_migrations (
             id         TEXT PRIMARY KEY,
             applied_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
-        )", 
+        )",
         libsql::params![],
-    ).await?;
+    )
+    .await?;
 
     let mut applied_ids = std::collections::HashSet::new();
-    if let Ok(mut rows) = conn.query("SELECT id FROM _schema_migrations", libsql::params![]).await {
+    if let Ok(mut rows) = conn
+        .query("SELECT id FROM _schema_migrations", libsql::params![])
+        .await
+    {
         while let Ok(Some(row)) = rows.next().await {
             if let Ok(id) = row.get::<String>(0) {
                 applied_ids.insert(id);
@@ -109,7 +192,7 @@ pub async fn provision_user_database(db: &UserDb) -> Result<()> {
 
     if !pending.is_empty() {
         let is_bootstrap = applied_ids.is_empty();
-        
+
         for m in pending {
             if !is_bootstrap {
                 if let Err(e) = conn.execute(m.sql, libsql::params![]).await {
@@ -117,18 +200,12 @@ pub async fn provision_user_database(db: &UserDb) -> Result<()> {
                     continue; // Skip marking as applied if the SQL failed
                 }
             }
-            let _ = conn.execute(
-                "INSERT OR IGNORE INTO _schema_migrations (id) VALUES (?)", 
-                libsql::params![m.id],
-            ).await;
-        }
-    }
-
-    // ── Execute Seed Data ────────────────────────────────────────────────────
-    log::info!("Executing seed statements...");
-    for sql in SEED_SQL {
-        if let Err(e) = conn.execute(*sql, libsql::params![]).await {
-            log::warn!("Seed statement failed (may be safe to ignore): {}", e);
+            let _ = conn
+                .execute(
+                    "INSERT OR IGNORE INTO _schema_migrations (id) VALUES (?)",
+                    libsql::params![m.id],
+                )
+                .await;
         }
     }
 
@@ -164,7 +241,6 @@ const SCHEMA_SQL: &[&str] = &[
     updated_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
   )"#,
     r#"CREATE UNIQUE INDEX IF NOT EXISTS userauth_profile_id_unique ON userauth (profile_id)"#,
-
     // ── users ────────────────────────────────────────────────────────────────────
     r#"CREATE TABLE IF NOT EXISTS users (
     id TEXT PRIMARY KEY,
@@ -646,7 +722,6 @@ const SCHEMA_SQL: &[&str] = &[
   )"#,
     r#"CREATE INDEX IF NOT EXISTS idx_slider_items_profile_id ON slider_items (profile_id)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_slider_items_slider_id ON slider_items (slider_id)"#,
-
     // ── Seed Categories ──────────────────────────────────────────────────────
     r#"INSERT OR IGNORE INTO categories (id, name, slug, description, order_index) VALUES ('cat_1', 'Links', 'links', 'General links and bookmarks', 1)"#,
     r#"INSERT OR IGNORE INTO categories (id, name, slug, description, order_index) VALUES ('cat_2', 'Tools', 'tools', 'Development tools and utilities', 2)"#,
@@ -700,7 +775,7 @@ const SCHEMA_SQL: &[&str] = &[
     r#"INSERT OR IGNORE INTO categories (id, name, slug, description, order_index) VALUES ('cat_all_001', 'All', 'all', 'Home page section', 0)"#,
     r#"INSERT OR IGNORE INTO categories (id, name, slug, description, order_index) VALUES ('cat_landing_001', 'Landing', 'landing', 'Landing page section', 0)"#,
     r#"INSERT OR IGNORE INTO categories (id, name, slug, description, order_index) VALUES ('cat_about_001', 'About', 'about', 'About page section', 0)"#,
-    r#"INSERT OR IGNORE INTO categories (id, name, slug, description, order_index) VALUES ('cat_activity_001', 'Activity', 'activity', 'Activity page', 0)"#
+    r#"INSERT OR IGNORE INTO categories (id, name, slug, description, order_index) VALUES ('cat_activity_001', 'Activity', 'activity', 'Activity page', 0)"#,
 ];
 
 const SEED_SQL: &[&str] = &[

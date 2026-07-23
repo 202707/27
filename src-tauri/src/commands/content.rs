@@ -19,11 +19,11 @@
 //
 // REFERENCE: src/lib/content.ts + src/lib/content-service.ts
 
-use tauri::State;
-use std::sync::Arc;
-use serde::{Deserialize, Serialize};
-use uuid::Uuid;
 use crate::AppState;
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+use tauri::State;
+use uuid::Uuid;
 
 // ── Data types ────────────────────────────────────────────────────────────────
 
@@ -141,65 +141,230 @@ pub struct ContentAnalyticsRow {
 
 /// List CMS Hubs
 #[tauri::command]
-pub async fn list_cms(
-    state: State<'_, Arc<AppState>>,
-) -> Result<Vec<CmsRow>, String> {
+pub async fn list_cms(state: State<'_, Arc<AppState>>) -> Result<Vec<CmsRow>, String> {
     state.require_license().await?;
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     // Fix any rows that were seeded by the global schema script or orphaned by profile switching
-    let _ = conn.execute(
-        "UPDATE cms SET profile_id = ?1",
-        libsql::params![profile_id.clone()],
-    ).await;
+    let _ = conn
+        .execute(
+            "UPDATE cms SET profile_id = ?1",
+            libsql::params![profile_id.clone()],
+        )
+        .await;
 
-    let mut rows = conn.query(
-        "SELECT id, profile_id, slug, title, description, category_id,
+    let mut rows = conn
+        .query(
+            "SELECT id, profile_id, slug, title, description, category_id,
                 nav_active, menu_active, footer_active, subscribe_form,
                 settings, created_at, updated_at
          FROM cms
          WHERE profile_id = ?1
          ORDER BY created_at ASC",
-        libsql::params![profile_id.clone()],
-    ).await.map_err(|e| e.to_string())?;
+            libsql::params![profile_id.clone()],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
     let mut items = Vec::new();
     while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
         items.push(cms_from_row(&row).map_err(|e| e.to_string())?);
     }
-    
+
     // Seed default CMS hubs if they are missing (using len < 20 as a heuristic since there are 27 defaults)
     if items.len() < 20 {
         let cms_pages = [
-            ("cc55cc55-0001-4000-8000-000000000032", "Docs", "docs", "Documentation and Support", "cat_32"),
-            ("cc55cc55-0001-4000-8000-000000000035", "Blog", "blog", "Read the latest blog", "cat_35"),
-            ("cc55cc55-0001-4000-8000-000000000037", "Notes", "notes", "Share Notes with audience", "cat_37"),
-            ("cc55cc55-0001-4000-8000-000000000036", "Guides", "guides", "Share guides to subscribers", "cat_36"),
-            ("cc55cc55-0001-4000-8000-000000000020", "Newsletter", "n", "Newsletter subscriptions", "cat_20"),
-            ("cc55cc55-0001-4000-8000-000000000034", "Forms", "forms", "Fill the form", "cat_34"),
-            ("cc55cc55-0001-4000-8000-000000000031", "Jobs", "jobs", "Jobs Listing for hiring", "cat_31"),
-            ("cc55cc55-0001-4000-8000-000000000001", "Links", "links", "General links and bookmarks", "cat_1"),
-            ("cc55cc55-0001-4000-8000-000000000038", "Skills", "skills", "Highlight your Skills", "cat_38"),
-            ("cc55cc55-0001-4000-8000-000000000039", "Prompt", "prompt", "Share AI Prompts", "cat_39"),
-            ("cc55cc55-0001-4000-8000-000000000040", "Compare", "compare", "Compare options", "cat_40"),
-            ("cc55cc55-0001-4000-8000-000000000041", "Alternative", "alternative", "List alternatives", "cat_41"),
-            ("cc55cc55-0001-4000-8000-000000000027", "Listing", "listing", "Real estate or item listings", "cat_27"),
-            ("cc55cc55-0001-4000-8000-000000000030", "Booking", "booking", "Schedule appointments", "cat_30"),
-            ("cc55cc55-0001-4000-8000-000000000025", "Services", "services", "Offer professional services", "cat_25"),
-            ("cc55cc55-0001-4000-8000-000000000018", "Courses", "courses", "Educational courses", "cat_18"),
-            ("cc55cc55-0001-4000-8000-000000000021", "Sponsorship", "sponsorship", "Sponsorship opportunities", "cat_21"),
-            ("cc55cc55-0001-4000-8000-000000000019", "Downloads", "downloads", "Digital downloads", "cat_19"),
-            ("cc55cc55-0001-4000-8000-000000000008", "Events", "events", "Upcoming events", "cat_8"),
-            ("cc55cc55-0001-4000-8000-000000000045", "Posts", "posts", "Short posts and updates", "cat_45"),
-            ("cc55cc55-0001-4000-8000-000000000022", "Meetings", "meetings", "Schedule meetings", "cat_22"),
-            ("cc55cc55-0001-4000-8000-000000000024", "Webinars", "webinars", "Host webinars", "cat_24"),
-            ("cc55cc55-0001-4000-8000-000000000042", "Community", "community", "Join our community", "cat_42"),
-            ("cc55cc55-0001-4000-8000-000000000047", "Pages", "page", "Custom pages", "cat_47"),
-            ("cc55cc55-0001-4000-8000-000000000046", "Videos", "videos", "Video content and library", "cat_46"),
-            ("cc55cc55-0001-4000-8000-000000000048", "Podcast", "podcast", "Podcast episodes and shows", "cat_48"),
-            ("cc55cc55-0001-4000-8000-000000000005", "Store", "store", "Store list", "cat_5"),
+            (
+                "cc55cc55-0001-4000-8000-000000000032",
+                "Docs",
+                "docs",
+                "Documentation and Support",
+                "cat_32",
+            ),
+            (
+                "cc55cc55-0001-4000-8000-000000000035",
+                "Blog",
+                "blog",
+                "Read the latest blog",
+                "cat_35",
+            ),
+            (
+                "cc55cc55-0001-4000-8000-000000000037",
+                "Notes",
+                "notes",
+                "Share Notes with audience",
+                "cat_37",
+            ),
+            (
+                "cc55cc55-0001-4000-8000-000000000036",
+                "Guides",
+                "guides",
+                "Share guides to subscribers",
+                "cat_36",
+            ),
+            (
+                "cc55cc55-0001-4000-8000-000000000020",
+                "Newsletter",
+                "n",
+                "Newsletter subscriptions",
+                "cat_20",
+            ),
+            (
+                "cc55cc55-0001-4000-8000-000000000034",
+                "Forms",
+                "forms",
+                "Fill the form",
+                "cat_34",
+            ),
+            (
+                "cc55cc55-0001-4000-8000-000000000031",
+                "Jobs",
+                "jobs",
+                "Jobs Listing for hiring",
+                "cat_31",
+            ),
+            (
+                "cc55cc55-0001-4000-8000-000000000001",
+                "Links",
+                "links",
+                "General links and bookmarks",
+                "cat_1",
+            ),
+            (
+                "cc55cc55-0001-4000-8000-000000000038",
+                "Skills",
+                "skills",
+                "Highlight your Skills",
+                "cat_38",
+            ),
+            (
+                "cc55cc55-0001-4000-8000-000000000039",
+                "Prompt",
+                "prompt",
+                "Share AI Prompts",
+                "cat_39",
+            ),
+            (
+                "cc55cc55-0001-4000-8000-000000000040",
+                "Compare",
+                "compare",
+                "Compare options",
+                "cat_40",
+            ),
+            (
+                "cc55cc55-0001-4000-8000-000000000041",
+                "Alternative",
+                "alternative",
+                "List alternatives",
+                "cat_41",
+            ),
+            (
+                "cc55cc55-0001-4000-8000-000000000027",
+                "Listing",
+                "listing",
+                "Real estate or item listings",
+                "cat_27",
+            ),
+            (
+                "cc55cc55-0001-4000-8000-000000000030",
+                "Booking",
+                "booking",
+                "Schedule appointments",
+                "cat_30",
+            ),
+            (
+                "cc55cc55-0001-4000-8000-000000000025",
+                "Services",
+                "services",
+                "Offer professional services",
+                "cat_25",
+            ),
+            (
+                "cc55cc55-0001-4000-8000-000000000018",
+                "Courses",
+                "courses",
+                "Educational courses",
+                "cat_18",
+            ),
+            (
+                "cc55cc55-0001-4000-8000-000000000021",
+                "Sponsorship",
+                "sponsorship",
+                "Sponsorship opportunities",
+                "cat_21",
+            ),
+            (
+                "cc55cc55-0001-4000-8000-000000000019",
+                "Downloads",
+                "downloads",
+                "Digital downloads",
+                "cat_19",
+            ),
+            (
+                "cc55cc55-0001-4000-8000-000000000008",
+                "Events",
+                "events",
+                "Upcoming events",
+                "cat_8",
+            ),
+            (
+                "cc55cc55-0001-4000-8000-000000000045",
+                "Posts",
+                "posts",
+                "Short posts and updates",
+                "cat_45",
+            ),
+            (
+                "cc55cc55-0001-4000-8000-000000000022",
+                "Meetings",
+                "meetings",
+                "Schedule meetings",
+                "cat_22",
+            ),
+            (
+                "cc55cc55-0001-4000-8000-000000000024",
+                "Webinars",
+                "webinars",
+                "Host webinars",
+                "cat_24",
+            ),
+            (
+                "cc55cc55-0001-4000-8000-000000000042",
+                "Community",
+                "community",
+                "Join our community",
+                "cat_42",
+            ),
+            (
+                "cc55cc55-0001-4000-8000-000000000047",
+                "Pages",
+                "page",
+                "Custom pages",
+                "cat_47",
+            ),
+            (
+                "cc55cc55-0001-4000-8000-000000000046",
+                "Videos",
+                "videos",
+                "Video content and library",
+                "cat_46",
+            ),
+            (
+                "cc55cc55-0001-4000-8000-000000000048",
+                "Podcast",
+                "podcast",
+                "Podcast episodes and shows",
+                "cat_48",
+            ),
+            (
+                "cc55cc55-0001-4000-8000-000000000005",
+                "Store",
+                "store",
+                "Store list",
+                "cat_5",
+            ),
         ];
 
         // Clear items to avoid duplicates
@@ -213,15 +378,18 @@ pub async fn list_cms(
         }
 
         // Fetch again
-        let mut new_rows = conn.query(
-            "SELECT id, profile_id, slug, title, description, category_id,
+        let mut new_rows = conn
+            .query(
+                "SELECT id, profile_id, slug, title, description, category_id,
                     nav_active, menu_active, footer_active, subscribe_form,
                     settings, created_at, updated_at
              FROM cms
              WHERE profile_id = ?1
              ORDER BY created_at ASC",
-            libsql::params![profile_id],
-        ).await.map_err(|e| e.to_string())?;
+                libsql::params![profile_id],
+            )
+            .await
+            .map_err(|e| e.to_string())?;
 
         while let Some(row) = new_rows.next().await.map_err(|e| e.to_string())? {
             items.push(cms_from_row(&row).map_err(|e| e.to_string())?);
@@ -254,20 +422,30 @@ pub async fn update_cms(
            updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now')
          WHERE id = ?7 AND profile_id = ?8",
         libsql::params![
-            data.title, data.description, data.nav_active,
-            data.menu_active, data.footer_active, data.subscribe_form,
-            cms_id.clone(), profile_id.clone()
+            data.title,
+            data.description,
+            data.nav_active,
+            data.menu_active,
+            data.footer_active,
+            data.subscribe_form,
+            cms_id.clone(),
+            profile_id.clone()
         ],
-    ).await.map_err(|e| e.to_string())?;
+    )
+    .await
+    .map_err(|e| e.to_string())?;
 
     // Return the updated row
-    let mut rows = conn.query(
-        "SELECT id, profile_id, slug, title, description, category_id,
+    let mut rows = conn
+        .query(
+            "SELECT id, profile_id, slug, title, description, category_id,
                 nav_active, menu_active, footer_active, subscribe_form,
                 settings, created_at, updated_at
          FROM cms WHERE id = ?1 AND profile_id = ?2",
-        libsql::params![cms_id, profile_id],
-    ).await.map_err(|e| e.to_string())?;
+            libsql::params![cms_id, profile_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
     if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
         cms_from_row(&row).map_err(|e| e.to_string())
@@ -275,7 +453,6 @@ pub async fn update_cms(
         Err("CMS not found".to_string())
     }
 }
-
 
 /// List content entries. Optionally filter by cms_id.
 /// Returns newest first, limited to `limit` rows (default 50).
@@ -291,8 +468,9 @@ pub async fn list_content(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let mut rows = conn.query(
-        "SELECT id, cms_id, category_id, profile_id, user_id, slug, title,
+    let mut rows = conn
+        .query(
+            "SELECT id, cms_id, category_id, profile_id, user_id, slug, title,
                 content, excerpt, hero_image_url, cta_button_url, cta_button_text,
                 additional_details, published, hidden, collection_id, hide_author,
                 image_ads, ai_summary, created_at, updated_at
@@ -301,8 +479,10 @@ pub async fn list_content(
            AND (?2 IS NULL OR cms_id = ?2)
          ORDER BY updated_at DESC
          LIMIT ?3 OFFSET ?4",
-        libsql::params![profile_id, cms_id, limit.unwrap_or(50), offset.unwrap_or(0)],
-    ).await.map_err(|e| e.to_string())?;
+            libsql::params![profile_id, cms_id, limit.unwrap_or(50), offset.unwrap_or(0)],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
     let mut items = Vec::new();
     while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
@@ -322,14 +502,17 @@ pub async fn get_content(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let mut rows = conn.query(
-        "SELECT id, cms_id, category_id, profile_id, user_id, slug, title,
+    let mut rows = conn
+        .query(
+            "SELECT id, cms_id, category_id, profile_id, user_id, slug, title,
                 content, excerpt, hero_image_url, cta_button_url, cta_button_text,
                 additional_details, published, hidden, collection_id, hide_author,
                 image_ads, ai_summary, created_at, updated_at
          FROM content WHERE id = ?1 AND profile_id = ?2",
-        libsql::params![content_id, profile_id],
-    ).await.map_err(|e| e.to_string())?;
+            libsql::params![content_id, profile_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
     if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
         content_from_row(&row).map_err(|e| e.to_string())
@@ -346,7 +529,7 @@ pub async fn create_content(
 ) -> Result<ContentRow, String> {
     state.require_license().await?;
     let profile_id = state.require_profile().await?;
-    
+
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     let id = Uuid::new_v4().to_string();
@@ -359,9 +542,18 @@ pub async fn create_content(
             image_ads, ai_summary)
          VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19)",
         libsql::params![
-            id.clone(), data.cms_id, data.category_id, profile_id, data.user_id,
-            data.slug, data.title, data.content, data.excerpt,
-            data.hero_image_url, data.cta_button_url, data.cta_button_text,
+            id.clone(),
+            data.cms_id,
+            data.category_id,
+            profile_id,
+            data.user_id,
+            data.slug,
+            data.title,
+            data.content,
+            data.excerpt,
+            data.hero_image_url,
+            data.cta_button_url,
+            data.cta_button_text,
             data.additional_details.unwrap_or_else(|| "[]".to_string()),
             data.published.unwrap_or(0),
             data.hidden.unwrap_or(0),
@@ -370,7 +562,9 @@ pub async fn create_content(
             data.image_ads,
             data.ai_summary
         ],
-    ).await.map_err(|e| e.to_string())?;
+    )
+    .await
+    .map_err(|e| e.to_string())?;
 
     get_content(id, state).await
 }
@@ -406,13 +600,26 @@ pub async fn update_content(
            updated_at       = strftime('%Y-%m-%dT%H:%M:%SZ','now')
          WHERE id = ?15 AND profile_id = ?16",
         libsql::params![
-            data.title, data.slug, data.content, data.excerpt, data.hero_image_url,
-            data.cta_button_url, data.cta_button_text, data.additional_details,
-            data.published, data.hidden, data.collection_id, data.hide_author,
-            data.image_ads, data.ai_summary,
-            content_id.clone(), profile_id
+            data.title,
+            data.slug,
+            data.content,
+            data.excerpt,
+            data.hero_image_url,
+            data.cta_button_url,
+            data.cta_button_text,
+            data.additional_details,
+            data.published,
+            data.hidden,
+            data.collection_id,
+            data.hide_author,
+            data.image_ads,
+            data.ai_summary,
+            content_id.clone(),
+            profile_id
         ],
-    ).await.map_err(|e| e.to_string())?;
+    )
+    .await
+    .map_err(|e| e.to_string())?;
 
     get_content(content_id, state).await
 }
@@ -431,7 +638,9 @@ pub async fn delete_content(
     conn.execute(
         "DELETE FROM content WHERE id = ?1 AND profile_id = ?2",
         libsql::params![content_id, profile_id],
-    ).await.map_err(|e| e.to_string())?;
+    )
+    .await
+    .map_err(|e| e.to_string())?;
 
     Ok(())
 }
@@ -457,21 +666,21 @@ pub async fn get_content_analytics(
 
     if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
         Ok(Some(ContentAnalyticsRow {
-            id:               row.get(0).map_err(|e| e.to_string())?,
-            content_id:       row.get(1).map_err(|e| e.to_string())?,
-            profile_id:       row.get(2).map_err(|e| e.to_string())?,
-            total_views:      row.get::<i64>(3).unwrap_or(0),
-            total_reactions:  row.get::<i64>(4).unwrap_or(0),
-            total_comments:   row.get::<i64>(5).unwrap_or(0),
-            device_breakdown:    row.get(6).ok(),
-            os_breakdown:        row.get(7).ok(),
-            browser_breakdown:   row.get(8).ok(),
-            country_breakdown:   row.get(9).ok(),
-            city_breakdown:      row.get(10).ok(),
-            referrer_breakdown:  row.get(11).ok(),
-            views_7d:            row.get(12).ok(),
-            views_30d:           row.get(13).ok(),
-            views_12m:           row.get(14).ok(),
+            id: row.get(0).map_err(|e| e.to_string())?,
+            content_id: row.get(1).map_err(|e| e.to_string())?,
+            profile_id: row.get(2).map_err(|e| e.to_string())?,
+            total_views: row.get::<i64>(3).unwrap_or(0),
+            total_reactions: row.get::<i64>(4).unwrap_or(0),
+            total_comments: row.get::<i64>(5).unwrap_or(0),
+            device_breakdown: row.get(6).ok(),
+            os_breakdown: row.get(7).ok(),
+            browser_breakdown: row.get(8).ok(),
+            country_breakdown: row.get(9).ok(),
+            city_breakdown: row.get(10).ok(),
+            referrer_breakdown: row.get(11).ok(),
+            views_7d: row.get(12).ok(),
+            views_30d: row.get(13).ok(),
+            views_12m: row.get(14).ok(),
         }))
     } else {
         Ok(None)
@@ -482,45 +691,66 @@ pub async fn get_content_analytics(
 
 fn cms_from_row(row: &libsql::Row) -> Result<CmsRow, String> {
     Ok(CmsRow {
-        id:             row.get::<Option<String>>(0).unwrap_or(None).unwrap_or_default(),
-        profile_id:     row.get::<Option<String>>(1).unwrap_or(None).unwrap_or_default(),
-        slug:           row.get::<Option<String>>(2).unwrap_or(None).unwrap_or_default(),
-        title:          row.get::<Option<String>>(3).unwrap_or(None).unwrap_or_default(),
-        description:    row.get::<Option<String>>(4).unwrap_or(None),
-        category_id:    row.get::<Option<String>>(5).unwrap_or(None),
-        nav_active:     row.get::<Option<i64>>(6).unwrap_or(None).unwrap_or(1),
-        menu_active:    row.get::<Option<i64>>(7).unwrap_or(None).unwrap_or(1),
-        footer_active:  row.get::<Option<i64>>(8).unwrap_or(None).unwrap_or(1),
+        id: row
+            .get::<Option<String>>(0)
+            .unwrap_or(None)
+            .unwrap_or_default(),
+        profile_id: row
+            .get::<Option<String>>(1)
+            .unwrap_or(None)
+            .unwrap_or_default(),
+        slug: row
+            .get::<Option<String>>(2)
+            .unwrap_or(None)
+            .unwrap_or_default(),
+        title: row
+            .get::<Option<String>>(3)
+            .unwrap_or(None)
+            .unwrap_or_default(),
+        description: row.get::<Option<String>>(4).unwrap_or(None),
+        category_id: row.get::<Option<String>>(5).unwrap_or(None),
+        nav_active: row.get::<Option<i64>>(6).unwrap_or(None).unwrap_or(1),
+        menu_active: row.get::<Option<i64>>(7).unwrap_or(None).unwrap_or(1),
+        footer_active: row.get::<Option<i64>>(8).unwrap_or(None).unwrap_or(1),
         subscribe_form: row.get::<Option<i64>>(9).unwrap_or(None).unwrap_or(1),
-        settings:       row.get::<Option<String>>(10).unwrap_or(None).unwrap_or_else(|| "{}".to_string()),
-        created_at:     row.get::<Option<String>>(11).unwrap_or(None).unwrap_or_default(),
-        updated_at:     row.get::<Option<String>>(12).unwrap_or(None).unwrap_or_default(),
+        settings: row
+            .get::<Option<String>>(10)
+            .unwrap_or(None)
+            .unwrap_or_else(|| "{}".to_string()),
+        created_at: row
+            .get::<Option<String>>(11)
+            .unwrap_or(None)
+            .unwrap_or_default(),
+        updated_at: row
+            .get::<Option<String>>(12)
+            .unwrap_or(None)
+            .unwrap_or_default(),
     })
 }
 
 fn content_from_row(row: &libsql::Row) -> Result<ContentRow, String> {
     Ok(ContentRow {
-        id:                 row.get(0).map_err(|e| e.to_string())?,
-        cms_id:             row.get(1).map_err(|e| e.to_string())?,
-        category_id:        row.get(2).map_err(|e| e.to_string())?,
-        profile_id:         row.get(3).map_err(|e| e.to_string())?,
-        user_id:            row.get(4).map_err(|e| e.to_string())?,
-        slug:               row.get(5).map_err(|e| e.to_string())?,
-        title:              row.get(6).map_err(|e| e.to_string())?,
-        content:            row.get(7).map_err(|e| e.to_string())?,
-        excerpt:            row.get(8).map_err(|e| e.to_string())?,
-        hero_image_url:     row.get(9).map_err(|e| e.to_string())?,
-        cta_button_url:     row.get(10).map_err(|e| e.to_string())?,
-        cta_button_text:    row.get(11).map_err(|e| e.to_string())?,
+        id: row.get(0).map_err(|e| e.to_string())?,
+        cms_id: row.get(1).map_err(|e| e.to_string())?,
+        category_id: row.get(2).map_err(|e| e.to_string())?,
+        profile_id: row.get(3).map_err(|e| e.to_string())?,
+        user_id: row.get(4).map_err(|e| e.to_string())?,
+        slug: row.get(5).map_err(|e| e.to_string())?,
+        title: row.get(6).map_err(|e| e.to_string())?,
+        content: row.get(7).map_err(|e| e.to_string())?,
+        excerpt: row.get(8).map_err(|e| e.to_string())?,
+        hero_image_url: row.get(9).map_err(|e| e.to_string())?,
+        cta_button_url: row.get(10).map_err(|e| e.to_string())?,
+        cta_button_text: row.get(11).map_err(|e| e.to_string())?,
         additional_details: row.get::<String>(12).unwrap_or_else(|_| "[]".to_string()),
-        published:          row.get::<i64>(13).unwrap_or(0),
-        hidden:             row.get::<i64>(14).unwrap_or(0),
-        collection_id:      row.get(15).map_err(|e| e.to_string())?,
-        hide_author:        row.get::<i64>(16).unwrap_or(0),
-        image_ads:          row.get(17).map_err(|e| e.to_string())?,
-        ai_summary:         row.get(18).map_err(|e| e.to_string())?,
-        created_at:         row.get(19).map_err(|e| e.to_string())?,
-        updated_at:         row.get(20).map_err(|e| e.to_string())?,
+        published: row.get::<i64>(13).unwrap_or(0),
+        hidden: row.get::<i64>(14).unwrap_or(0),
+        collection_id: row.get(15).map_err(|e| e.to_string())?,
+        hide_author: row.get::<i64>(16).unwrap_or(0),
+        image_ads: row.get(17).map_err(|e| e.to_string())?,
+        ai_summary: row.get(18).map_err(|e| e.to_string())?,
+        created_at: row.get(19).map_err(|e| e.to_string())?,
+        updated_at: row.get(20).map_err(|e| e.to_string())?,
     })
 }
 
@@ -538,7 +768,9 @@ pub async fn publish_content(
         "UPDATE content SET published = 1, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now')
          WHERE id = ?1 AND profile_id = ?2",
         libsql::params![content_id, profile_id],
-    ).await.map_err(|e| e.to_string())?;
+    )
+    .await
+    .map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -556,7 +788,9 @@ pub async fn unpublish_content(
         "UPDATE content SET published = 0, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now')
          WHERE id = ?1 AND profile_id = ?2",
         libsql::params![content_id, profile_id],
-    ).await.map_err(|e| e.to_string())?;
+    )
+    .await
+    .map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -574,7 +808,9 @@ pub async fn archive_content(
         "UPDATE content SET hidden = 1, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now')
          WHERE id = ?1 AND profile_id = ?2",
         libsql::params![content_id, profile_id],
-    ).await.map_err(|e| e.to_string())?;
+    )
+    .await
+    .map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -594,13 +830,25 @@ pub async fn create_collection(
 ) -> Result<serde_json::Value, String> {
     state.require_license().await?;
     let profile_id = state.require_profile().await?;
-    
+
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
-    
-    let id = format!("col_{}", uuid::Uuid::new_v4().to_string().replace("-", "").chars().take(12).collect::<String>());
-    let slug = data.title.to_lowercase().trim().replace(|c: char| !c.is_alphanumeric(), "-");
-    
+
+    let id = format!(
+        "col_{}",
+        uuid::Uuid::new_v4()
+            .to_string()
+            .replace("-", "")
+            .chars()
+            .take(12)
+            .collect::<String>()
+    );
+    let slug = data
+        .title
+        .to_lowercase()
+        .trim()
+        .replace(|c: char| !c.is_alphanumeric(), "-");
+
     let clean_category = data.category_id.filter(|s| !s.is_empty());
     let clean_parent = data.parent_id.filter(|s| !s.is_empty());
 
@@ -617,7 +865,7 @@ pub async fn create_collection(
             clean_parent
         ]
     ).await.map_err(|e| e.to_string())?;
-    
+
     Ok(serde_json::json!({
         "id": id,
         "title": data.title,
@@ -631,13 +879,16 @@ pub async fn list_collections(
 ) -> Result<serde_json::Value, String> {
     state.require_license().await?;
     let profile_id = state.require_profile().await?;
-    
+
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
-    
+
     let mut stmt = conn.prepare("SELECT id, title, icon, description, parent_id, slug, type, category_id, is_default FROM collections WHERE profile_id = ?1 ORDER BY sort_order ASC, created_at DESC").await.map_err(|e| e.to_string())?;
-    let mut rows = stmt.query(libsql::params![profile_id]).await.map_err(|e| e.to_string())?;
-    
+    let mut rows = stmt
+        .query(libsql::params![profile_id])
+        .await
+        .map_err(|e| e.to_string())?;
+
     let mut collections = Vec::new();
     while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
         let id: String = row.get(0).unwrap_or_default();
@@ -647,7 +898,7 @@ pub async fn list_collections(
         let parent_id: Option<String> = row.get(4).ok();
         let slug: Option<String> = row.get(5).ok();
         let category_id: Option<String> = row.get(7).ok();
-        
+
         collections.push(serde_json::json!({
             "id": id,
             "title": title,
@@ -658,29 +909,30 @@ pub async fn list_collections(
             "category_id": category_id
         }));
     }
-    
+
     Ok(serde_json::Value::Array(collections))
 }
 
 #[tauri::command]
-pub async fn list_categories(
-    state: State<'_, Arc<AppState>>,
-) -> Result<serde_json::Value, String> {
+pub async fn list_categories(state: State<'_, Arc<AppState>>) -> Result<serde_json::Value, String> {
     state.require_license().await?;
-    
+
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
-    
-    let mut stmt = conn.prepare("SELECT id, name, slug, description FROM categories ORDER BY order_index ASC").await.map_err(|e| e.to_string())?;
+
+    let mut stmt = conn
+        .prepare("SELECT id, name, slug, description FROM categories ORDER BY order_index ASC")
+        .await
+        .map_err(|e| e.to_string())?;
     let mut rows = stmt.query(()).await.map_err(|e| e.to_string())?;
-    
+
     let mut categories = Vec::new();
     while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
         let id: String = row.get(0).unwrap_or_default();
         let name: String = row.get(1).unwrap_or_default();
         let slug: String = row.get(2).unwrap_or_default();
         let description: Option<String> = row.get(3).ok();
-        
+
         categories.push(serde_json::json!({
             "id": id,
             "name": name,
@@ -688,6 +940,6 @@ pub async fn list_categories(
             "description": description
         }));
     }
-    
+
     Ok(serde_json::Value::Array(categories))
 }

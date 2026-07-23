@@ -28,16 +28,13 @@
 //   • All commands require an active license (require_license) and a selected
 //     project/profile (require_profile).
 
-use tauri::State;
-use std::sync::Arc;
-use crate::AppState;
 use crate::db::subscribers::{
-    SubscribersDb,
-    SubscriberRow, ListSubscribersOpts, ImportSubscriber, ImportResult,
-    EmailHealthRow, TopicRow,
-    CredentialsRow, SaveCredentialsData,
-    EmailEventRow,
+    CredentialsRow, EmailEventRow, EmailHealthRow, ImportResult, ImportSubscriber,
+    ListSubscribersOpts, SaveCredentialsData, SubscriberRow, SubscribersDb, TopicRow,
 };
+use crate::AppState;
+use std::sync::Arc;
+use tauri::State;
 
 // ── Subscribers ───────────────────────────────────────────────────────────────
 
@@ -55,7 +52,9 @@ pub async fn list_subscribers(
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     let sdb = SubscribersDb::new(&db);
-    sdb.list_subscribers(&profile_id, &opts).await.map_err(|e| e.to_string())
+    sdb.list_subscribers(&profile_id, &opts)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// Get a single subscriber by ID, including their full profile.
@@ -68,7 +67,9 @@ pub async fn get_subscriber(
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     let sdb = SubscribersDb::new(&db);
-    sdb.get_subscriber(&profile_id, &subscriber_id).await.map_err(|e| e.to_string())
+    sdb.get_subscriber(&profile_id, &subscriber_id)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// Bulk-import subscribers from a parsed CSV/paste list.
@@ -83,7 +84,9 @@ pub async fn import_subscribers(
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     let sdb = SubscribersDb::new(&db);
-    sdb.import_subscribers(&profile_id, items).await.map_err(|e| e.to_string())
+    sdb.import_subscribers(&profile_id, items)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// Block a subscriber (e.g. after a bounce or spam complaint).
@@ -116,20 +119,22 @@ pub async fn unsubscribe_subscriber(
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     let sdb = SubscribersDb::new(&db);
-    sdb.unsubscribe(&profile_id, &subscriber_id).await.map_err(|e| e.to_string())
+    sdb.unsubscribe(&profile_id, &subscriber_id)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// Count of active (sendable) subscribers — not blocked and not unsubscribed.
 /// Useful for showing "You're about to send to N subscribers" before dispatch.
 #[tauri::command]
-pub async fn count_active_subscribers(
-    state: State<'_, Arc<AppState>>,
-) -> Result<i64, String> {
+pub async fn count_active_subscribers(state: State<'_, Arc<AppState>>) -> Result<i64, String> {
     state.require_license().await?;
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     let sdb = SubscribersDb::new(&db);
-    sdb.count_active(&profile_id).await.map_err(|e| e.to_string())
+    sdb.count_active(&profile_id)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// Fetch the email event history for a single subscriber (opens, clicks, bounces).
@@ -144,7 +149,9 @@ pub async fn get_subscriber_events(
     state.require_profile().await?;
     let db = state.require_user_db().await?;
     let sdb = SubscribersDb::new(&db);
-    sdb.get_subscriber_events(&subscriber_id, limit).await.map_err(|e| e.to_string())
+    sdb.get_subscriber_events(&subscriber_id, limit)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 // ── Email health ──────────────────────────────────────────────────────────────
@@ -155,14 +162,14 @@ pub async fn get_subscriber_events(
 /// inserts — this command is a fast single-row read.
 /// If no row exists yet (fresh DB), an empty zeroed row is created.
 #[tauri::command]
-pub async fn get_email_health(
-    state: State<'_, Arc<AppState>>,
-) -> Result<EmailHealthRow, String> {
+pub async fn get_email_health(state: State<'_, Arc<AppState>>) -> Result<EmailHealthRow, String> {
     state.require_license().await?;
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     let sdb = SubscribersDb::new(&db);
-    sdb.get_email_health(&profile_id).await.map_err(|e| e.to_string())
+    sdb.get_email_health(&profile_id)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 // ── Newsletter topics ─────────────────────────────────────────────────────────
@@ -178,7 +185,9 @@ pub async fn list_newsletter_topics(
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     let sdb = SubscribersDb::new(&db);
-    sdb.list_topics(&profile_id).await.map_err(|e| e.to_string())
+    sdb.list_topics(&profile_id)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// Create a new topic/segment.
@@ -212,7 +221,9 @@ pub async fn get_credentials(
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     let sdb = SubscribersDb::new(&db);
-    sdb.get_credentials(&profile_id).await.map_err(|e| e.to_string())
+    sdb.get_credentials(&profile_id)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// Save (upsert) API credentials for the active profile.
@@ -227,5 +238,7 @@ pub async fn save_credentials(
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     let sdb = SubscribersDb::new(&db);
-    sdb.save_credentials(&profile_id, &data).await.map_err(|e| e.to_string())
+    sdb.save_credentials(&profile_id, &data)
+        .await
+        .map_err(|e| e.to_string())
 }
