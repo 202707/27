@@ -45,4 +45,5 @@ jobs:
           prerelease: false
           owner: businesskitai
           repo: businesskit
+          releaseCommitish: 'main'
           args: ${{ matrix.os == 'macos-latest' && '--target universal-apple-darwin' || '' }}
