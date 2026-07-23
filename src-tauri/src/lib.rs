@@ -253,9 +253,20 @@ pub fn run() {
             let state = Arc::new(AppState::new_empty());
             app.manage(state.clone());
 
-            // Async: connect real DB + run license check
+            // Async: connect real DB + run license check + check for updates
             let app_handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
+                // 1. Check for app updates in the background
+                use tauri_plugin_updater::UpdaterExt;
+                if let Ok(Some(update)) = app_handle.updater().expect("Updater plugin missing").check().await {
+                    log::info!("Update found: {}. Downloading...", update.version);
+                    if let Ok(_) = update.download_and_install(|_, _| {}, || {}).await {
+                        log::info!("Update installed. Restarting...");
+                        app_handle.restart();
+                    }
+                }
+
+                // 2. Run standard setup
                 match setup_app(app_handle, state, central_url, central_token).await {
                     Ok(_) => log::info!("BusinessKit ready"),
                     Err(e) => log::error!("Setup failed: {}", e),
