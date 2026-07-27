@@ -3,7 +3,7 @@
 // Pattern mirrors aggregate_analytics: ONE conn + ONE big SQL statement.
 // Multiple sequential queries cause Turso HTTP to hang.
 //
-//   shop_get_billing_analytics      → INSERT OR IGNORE + fast SELECT (2 queries, same conn)
+//   shop_get_billing_analytics      → INSERT OR IGNORE + fast SELECT (same conn)
 //   shop_aggregate_billing_analytics → ONE CTE-based UPDATE (1 query, 1 round-trip)
 
 use crate::AppState;
@@ -28,11 +28,13 @@ pub struct BillingAnalytics {
     pub profit_12m:         String,
     pub revenue_lifetime:   String,
     pub profit_lifetime:    String,
+    pub city_breakdown:     String,
+    pub state_breakdown:    String,
+    pub country_breakdown:  String,
     pub last_aggregated_at: String,
 }
 
 // ── Command 1: fast read ──────────────────────────────────────────────────────
-// Ensures row exists, then returns the cached row immediately.
 
 #[tauri::command]
 pub async fn shop_get_billing_analytics(
@@ -42,29 +44,27 @@ pub async fn shop_get_billing_analytics(
     let db = state.require_user_db().await?;
     let analytics_id = format!("ba-{}", &profile_id[..profile_id.len().min(32)]);
 
-    // ONE connection for both queries — same as shop_list_invoices
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    // Ensure row exists
     conn.execute(
         "INSERT OR IGNORE INTO shop_billing_analytics (id, profile_id) VALUES (?1, ?2)",
         libsql::params![analytics_id.clone(), profile_id.clone()],
     ).await.map_err(|e| e.to_string())?;
 
-    // Read and return
     let mut stmt = conn
         .prepare(
             "SELECT id, total_invoices, total_revenue, total_profit,
                     revenue_7d, profit_7d, revenue_30d, profit_30d,
                     revenue_12m, profit_12m, revenue_lifetime, profit_lifetime,
-                    last_aggregated_at
+                    COALESCE(city_breakdown,'{}'), COALESCE(state_breakdown,'{}'),
+                    COALESCE(country_breakdown,'{}'), last_aggregated_at
              FROM shop_billing_analytics WHERE profile_id = ?1 LIMIT 1",
         )
         .await
         .map_err(|e| e.to_string())?;
 
     let mut rows = stmt
-        .query(libsql::params![profile_id.clone()])
+        .query(libsql::params![profile_id])
         .await
         .map_err(|e| e.to_string())?;
 
@@ -82,7 +82,10 @@ pub async fn shop_get_billing_analytics(
             profit_12m:         row.get::<String>(9).unwrap_or_else(|_| "[]".into()),
             revenue_lifetime:   row.get::<String>(10).unwrap_or_else(|_| "{}".into()),
             profit_lifetime:    row.get::<String>(11).unwrap_or_else(|_| "{}".into()),
-            last_aggregated_at: row.get::<String>(12).unwrap_or_default(),
+            city_breakdown:     row.get::<String>(12).unwrap_or_else(|_| "{}".into()),
+            state_breakdown:    row.get::<String>(13).unwrap_or_else(|_| "{}".into()),
+            country_breakdown:  row.get::<String>(14).unwrap_or_else(|_| "{}".into()),
+            last_aggregated_at: row.get::<String>(15).unwrap_or_default(),
         }),
         Ok(None) => Ok(BillingAnalytics {
             id: analytics_id,
@@ -91,6 +94,8 @@ pub async fn shop_get_billing_analytics(
             revenue_30d: "[]".into(), profit_30d: "[]".into(),
             revenue_12m: "[]".into(), profit_12m: "[]".into(),
             revenue_lifetime: "{}".into(), profit_lifetime: "{}".into(),
+            city_breakdown: "{}".into(), state_breakdown: "{}".into(),
+            country_breakdown: "{}".into(),
             last_aggregated_at: "never".into(),
         }),
         Err(e) => Err(e.to_string()),
@@ -99,9 +104,8 @@ pub async fn shop_get_billing_analytics(
 
 // ── Command 2: full aggregation — ONE query, ONE round-trip ──────────────────
 //
-// Uses a CTE-based UPDATE (same pattern as aggregate_analytics which uses
-// json_group_object + CTEs in a single conn.execute()).
-// Turso/libSQL supports json_group_array + json_group_object (SQLite 3.38+).
+// CTE-based UPDATE matching aggregate_analytics pattern.
+// Geographic breakdown comes from city/state/country snapshot columns on shop_documents.
 
 #[tauri::command]
 pub async fn shop_aggregate_billing_analytics(
@@ -122,102 +126,63 @@ pub async fn shop_aggregate_billing_analytics(
     let conn = db.conn().map_err(|e| e.to_string())?;
     eprintln!("[BA-AGG] conn ok — sending single CTE UPDATE");
 
-    // ONE query — computes everything in SQLite, writes in one round-trip.
-    // ?1 = profile_id  ?2 = ts_7d  ?3 = ts_30d  ?4 = ts_12m  ?5 = now_iso
+    // ONE query. ?1=profile_id  ?2=ts_7d  ?3=ts_30d  ?4=ts_12m  ?5=now_iso
     let sql = r#"
 WITH
-  totals AS (
-    SELECT
-      COUNT(*)                        AS inv,
-      COALESCE(SUM(grand_total), 0)   AS rev,
-      COALESCE(SUM(profit), 0)        AS prf
+  inv AS (
+    SELECT *
     FROM shop_documents
     WHERE profile_id = ?1
       AND doc_type   = 'invoice'
       AND status IN ('confirmed', 'paid', 'partial')
+  ),
+  totals AS (
+    SELECT COUNT(*) AS cnt, COALESCE(SUM(grand_total),0) AS rev, COALESCE(SUM(profit),0) AS prf
+    FROM inv
   ),
   daily_7d AS (
-    SELECT date(doc_date, 'unixepoch') AS d,
-           SUM(grand_total)             AS rev,
-           SUM(profit)                  AS prf,
-           COUNT(*)                     AS cnt
-    FROM shop_documents
-    WHERE profile_id = ?1
-      AND doc_type   = 'invoice'
-      AND status IN ('confirmed', 'paid', 'partial')
-      AND doc_date  >= ?2
-    GROUP BY d ORDER BY d
+    SELECT date(doc_date,'unixepoch') AS d, SUM(grand_total) AS rev, SUM(profit) AS prf, COUNT(*) AS cnt
+    FROM inv WHERE doc_date >= ?2 GROUP BY d ORDER BY d
   ),
   daily_30d AS (
-    SELECT date(doc_date, 'unixepoch') AS d,
-           SUM(grand_total)             AS rev,
-           SUM(profit)                  AS prf,
-           COUNT(*)                     AS cnt
-    FROM shop_documents
-    WHERE profile_id = ?1
-      AND doc_type   = 'invoice'
-      AND status IN ('confirmed', 'paid', 'partial')
-      AND doc_date  >= ?3
-    GROUP BY d ORDER BY d
+    SELECT date(doc_date,'unixepoch') AS d, SUM(grand_total) AS rev, SUM(profit) AS prf, COUNT(*) AS cnt
+    FROM inv WHERE doc_date >= ?3 GROUP BY d ORDER BY d
   ),
   monthly_12m AS (
-    SELECT strftime('%Y-%m', doc_date, 'unixepoch') AS m,
-           SUM(grand_total)                          AS rev,
-           SUM(profit)                               AS prf,
-           COUNT(*)                                  AS cnt
-    FROM shop_documents
-    WHERE profile_id = ?1
-      AND doc_type   = 'invoice'
-      AND status IN ('confirmed', 'paid', 'partial')
-      AND doc_date  >= ?4
-    GROUP BY m ORDER BY m
+    SELECT strftime('%Y-%m', doc_date,'unixepoch') AS m, SUM(grand_total) AS rev, SUM(profit) AS prf, COUNT(*) AS cnt
+    FROM inv WHERE doc_date >= ?4 GROUP BY m ORDER BY m
   ),
   yearly AS (
-    SELECT strftime('%Y', doc_date, 'unixepoch') AS y,
-           SUM(grand_total)                       AS rev,
-           SUM(profit)                            AS prf
-    FROM shop_documents
-    WHERE profile_id = ?1
-      AND doc_type   = 'invoice'
-      AND status IN ('confirmed', 'paid', 'partial')
-    GROUP BY y
+    SELECT strftime('%Y', doc_date,'unixepoch') AS y, SUM(grand_total) AS rev, SUM(profit) AS prf
+    FROM inv GROUP BY y
+  ),
+  city_bd AS (
+    SELECT COALESCE(NULLIF(city,''),'Unknown') AS loc, SUM(grand_total) AS rev
+    FROM inv WHERE city IS NOT NULL AND city != '' GROUP BY loc
+  ),
+  state_bd AS (
+    SELECT COALESCE(NULLIF(state,''),'Unknown') AS loc, SUM(grand_total) AS rev
+    FROM inv WHERE state IS NOT NULL AND state != '' GROUP BY loc
+  ),
+  country_bd AS (
+    SELECT COALESCE(NULLIF(country,''),'Unknown') AS loc, SUM(grand_total) AS rev
+    FROM inv WHERE country IS NOT NULL AND country != '' GROUP BY loc
   )
 UPDATE shop_billing_analytics SET
-  total_invoices   = (SELECT inv FROM totals),
+  total_invoices   = (SELECT cnt FROM totals),
   total_revenue    = (SELECT rev FROM totals),
   total_profit     = (SELECT prf FROM totals),
-  revenue_7d       = COALESCE(
-    (SELECT json_group_array(json_object('date', d, 'revenue', rev, 'invoices', cnt)) FROM daily_7d),
-    '[]'
-  ),
-  profit_7d        = COALESCE(
-    (SELECT json_group_array(json_object('date', d, 'profit', prf, 'invoices', cnt)) FROM daily_7d),
-    '[]'
-  ),
-  revenue_30d      = COALESCE(
-    (SELECT json_group_array(json_object('date', d, 'revenue', rev, 'invoices', cnt)) FROM daily_30d),
-    '[]'
-  ),
-  profit_30d       = COALESCE(
-    (SELECT json_group_array(json_object('date', d, 'profit', prf, 'invoices', cnt)) FROM daily_30d),
-    '[]'
-  ),
-  revenue_12m      = COALESCE(
-    (SELECT json_group_array(json_object('date', m, 'revenue', rev, 'invoices', cnt)) FROM monthly_12m),
-    '[]'
-  ),
-  profit_12m       = COALESCE(
-    (SELECT json_group_array(json_object('date', m, 'profit', prf, 'invoices', cnt)) FROM monthly_12m),
-    '[]'
-  ),
-  revenue_lifetime = COALESCE(
-    (SELECT json_group_object(y, rev) FROM yearly),
-    '{}'
-  ),
-  profit_lifetime  = COALESCE(
-    (SELECT json_group_object(y, prf) FROM yearly),
-    '{}'
-  ),
+  revenue_7d       = COALESCE((SELECT json_group_array(json_object('date',d,'revenue',rev,'invoices',cnt)) FROM daily_7d),'[]'),
+  profit_7d        = COALESCE((SELECT json_group_array(json_object('date',d,'profit',prf,'invoices',cnt)) FROM daily_7d),'[]'),
+  revenue_30d      = COALESCE((SELECT json_group_array(json_object('date',d,'revenue',rev,'invoices',cnt)) FROM daily_30d),'[]'),
+  profit_30d       = COALESCE((SELECT json_group_array(json_object('date',d,'profit',prf,'invoices',cnt)) FROM daily_30d),'[]'),
+  revenue_12m      = COALESCE((SELECT json_group_array(json_object('date',m,'revenue',rev,'invoices',cnt)) FROM monthly_12m),'[]'),
+  profit_12m       = COALESCE((SELECT json_group_array(json_object('date',m,'profit',prf,'invoices',cnt)) FROM monthly_12m),'[]'),
+  revenue_lifetime = COALESCE((SELECT json_group_object(y, rev) FROM yearly),'{}'),
+  profit_lifetime  = COALESCE((SELECT json_group_object(y, prf) FROM yearly),'{}'),
+  city_breakdown   = COALESCE((SELECT json_group_object(loc, rev) FROM city_bd),'{}'),
+  state_breakdown  = COALESCE((SELECT json_group_object(loc, rev) FROM state_bd),'{}'),
+  country_breakdown= COALESCE((SELECT json_group_object(loc, rev) FROM country_bd),'{}'),
   last_aggregated_at = ?5,
   updated_at         = ?5
 WHERE profile_id = ?1
@@ -227,17 +192,8 @@ WHERE profile_id = ?1
         std::time::Duration::from_secs(30),
         conn.execute(sql, libsql::params![profile_id, ts_7d, ts_30d, ts_12m, now_iso]),
     ).await {
-        Ok(Ok(_)) => {
-            eprintln!("[BA-AGG] UPDATE ok — done");
-            Ok(())
-        }
-        Ok(Err(e)) => {
-            eprintln!("[BA-AGG] UPDATE FAILED: {e}");
-            Err(e.to_string())
-        }
-        Err(_) => {
-            eprintln!("[BA-AGG] TIMEOUT — single CTE UPDATE took >30s");
-            Err("Billing aggregate timed out".to_string())
-        }
+        Ok(Ok(_))  => { eprintln!("[BA-AGG] UPDATE ok — done"); Ok(()) }
+        Ok(Err(e)) => { eprintln!("[BA-AGG] UPDATE FAILED: {e}"); Err(e.to_string()) }
+        Err(_)     => { eprintln!("[BA-AGG] TIMEOUT >30s"); Err("Aggregate timed out".into()) }
     }
 }

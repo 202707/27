@@ -101,7 +101,10 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
         // Get last_aggregated_at from billing analytics row
         const data: any = await invoke("shop_get_billing_analytics", {});
         if (data && data.last_aggregated_at && data.last_aggregated_at !== "never") {
-          lastUpdated.value = data.last_aggregated_at.slice(0, 16).replace("T", " ") + " UTC";
+          const dt = new Date(data.last_aggregated_at);
+          const fDate = dt.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+          const fTime = dt.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true });
+          lastUpdated.value = `${fDate}, ${fTime}`;
         } else {
           lastUpdated.value = null;
         }
@@ -281,7 +284,10 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
                       // Re-read fresh data and update topbar date
                       const data: any = await invoke("shop_get_billing_analytics", {});
                       if (data && data.last_aggregated_at && data.last_aggregated_at !== "never") {
-                        lastUpdated.value = data.last_aggregated_at.slice(0, 16).replace("T", " ") + " UTC";
+                        const dt2 = new Date(data.last_aggregated_at);
+                        const fDate2 = dt2.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+                        const fTime2 = dt2.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true });
+                        lastUpdated.value = `${fDate2}, ${fTime2}`;
                       }
                       // Signal layout to update its context with fresh data
                       window.dispatchEvent(new CustomEvent("analytics-refresh"));

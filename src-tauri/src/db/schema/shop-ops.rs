@@ -1112,4 +1112,20 @@ pub const MIGRATIONS_SQL: &[Migration] = &[
         table: "shop_billing_analytics",
         sql:   "ALTER TABLE shop_billing_analytics ADD COLUMN profit_lifetime TEXT NOT NULL DEFAULT '{}'",
     },
+    // shop_billing_analytics — geographic breakdown columns
+    Migration {
+        id:    "shop_billing_analytics_city_bd_v1",
+        table: "shop_billing_analytics",
+        sql:   "ALTER TABLE shop_billing_analytics ADD COLUMN city_breakdown TEXT NOT NULL DEFAULT '{}'",
+    },
+    Migration {
+        id:    "shop_billing_analytics_state_bd_v1",
+        table: "shop_billing_analytics",
+        sql:   "ALTER TABLE shop_billing_analytics ADD COLUMN state_breakdown TEXT NOT NULL DEFAULT '{}'",
+    },
+    Migration {
+        id:    "shop_billing_analytics_country_bd_v1",
+        table: "shop_billing_analytics",
+        sql:   "ALTER TABLE shop_billing_analytics ADD COLUMN country_breakdown TEXT NOT NULL DEFAULT '{}'",
+    },
 ];
