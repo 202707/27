@@ -160,6 +160,8 @@ pub async fn run_migrations(db: &UserDb) -> Result<()> {
         crate::db::schema::pages::MIGRATIONS_SQL,
         crate::db::schema::products::MIGRATIONS_SQL,
         crate::db::schema::shop_ops::MIGRATIONS_SQL,
+        crate::db::schema::tax::MIGRATIONS_SQL,
+        crate::db::schema::accounts::MIGRATIONS_SQL,
     ]
     .concat();
 

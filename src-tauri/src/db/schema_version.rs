@@ -23,4 +23,15 @@ pub const CORE_MIGRATIONS: &[crate::db::schema::Migration] = &[
         table: "settings",
         sql: "ALTER TABLE settings ADD COLUMN \"index\" INTEGER DEFAULT 1",
     },
+    // Phase 4 — Money Matters: business home currency + country for tax regime auto-detection
+    crate::db::schema::Migration {
+        id: "settings_currency_p4v1",
+        table: "settings",
+        sql: "ALTER TABLE settings ADD COLUMN currency TEXT NOT NULL DEFAULT 'INR'",
+    },
+    crate::db::schema::Migration {
+        id: "settings_country_p4v1",
+        table: "settings",
+        sql: "ALTER TABLE settings ADD COLUMN country TEXT NOT NULL DEFAULT 'IN'",
+    },
 ];

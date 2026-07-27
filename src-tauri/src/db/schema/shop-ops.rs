@@ -1025,6 +1025,10 @@ pub const SHOP_OPS_SCHEMA: &[&str] = &[
     profit_30d        TEXT NOT NULL DEFAULT '[]',
     profit_12m        TEXT NOT NULL DEFAULT '[]',
 
+    city_breakdown TEXT NOT NULL DEFAULT '{}',
+    state_breakdown TEXT NOT NULL DEFAULT '{}',
+    country_breakdown TEXT NOT NULL DEFAULT '{}',
+
     -- JSON objects: {\"2025\":50000,\"2026\":120000} — one entry per year for lifetime bar chart
     revenue_lifetime  TEXT NOT NULL DEFAULT '{}',
     profit_lifetime   TEXT NOT NULL DEFAULT '{}',
