@@ -1,0 +1,695 @@
+// src-tauri/src/commands/shop/stock.rs
+//
+// Phase 2 — Know Your Stock
+//
+// Commands:
+//   shop_list_warehouses       → list all warehouses
+//   shop_get_stock_position    → current qty per item+warehouse (from ledger sum)
+//   shop_receive_stock         → create goods_receipt doc + ledger rows
+//   shop_adjust_stock          → adjustment record + ledger row
+//   shop_transfer_stock        → two ledger rows (transfer_out + transfer_in)
+//   shop_get_low_stock_items   → items below their reorder min_qty
+//   shop_set_reorder_rule      → upsert reorder rule for item+warehouse
+//   shop_find_item_by_barcode  → lookup item via shop_barcodes
+
+use crate::AppState;
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+use tauri::State;
+
+// ── Types ─────────────────────────────────────────────────────────────────────
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Warehouse {
+    pub id:             String,
+    pub profile_id:     String,
+    pub name:           String,
+    pub warehouse_type: String,
+    pub is_default:     i64,
+    pub is_active:      i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StockPosition {
+    pub item_id:      String,
+    pub item_name:    String,
+    pub sku:          Option<String>,
+    pub warehouse_id: String,
+    pub warehouse_name: String,
+    pub qty_on_hand:  f64,
+    pub reorder_min:  Option<f64>,
+    pub is_low:       bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ReceiveStockData {
+    pub warehouse_id:  Option<String>,
+    pub vendor_id:     Option<String>,   // actual FK to crm_contacts/shop_vendors
+    pub vendor_name:   Option<String>,   // kept for notes display
+    pub lines:         Vec<ReceiveStockLine>,
+    pub notes:         Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ReceiveStockLine {
+    pub item_id:   String,
+    pub item_name: String,
+    pub qty:       f64,
+    pub cost:      Option<f64>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AdjustStockData {
+    pub item_id:         String,
+    pub warehouse_id:    Option<String>,
+    pub qty_change:      f64,
+    pub adjustment_type: String,
+    pub reason:          String,
+    pub notes:           Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct TransferStockData {
+    pub from_warehouse_id: String,
+    pub to_warehouse_id:   String,
+    pub item_id:           String,
+    pub qty:               f64,
+    pub notes:             Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ReorderRuleData {
+    pub item_id:      String,
+    pub warehouse_id: Option<String>,
+    pub min_qty:      f64,
+    pub reorder_qty:  f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LowStockItem {
+    pub item_id:      String,
+    pub item_name:    String,
+    pub sku:          Option<String>,
+    pub warehouse_id: String,
+    pub warehouse_name: String,
+    pub qty_on_hand:  f64,
+    pub min_qty:      f64,
+    pub reorder_qty:  f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FoundItem {
+    pub id:       String,
+    pub name:     String,
+    pub price:    f64,
+    pub sku:      Option<String>,
+    pub barcode:  String,
+}
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+
+fn new_id(prefix: &str) -> String {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_micros();
+    format!("{}-{}", prefix, ts)
+}
+
+/// Get the default warehouse id, falling back to any active one.
+/// IMPORTANT: returns immediately after consuming all rows so the
+/// connection is free for the next query.
+async fn get_default_warehouse(conn: &libsql::Connection, profile_id: &str) -> Option<String> {
+    // Scope ensures `rows` is dropped before caller does its next query.
+    let id = {
+        let mut rows = conn.query(
+            "SELECT id FROM shop_warehouses \
+             WHERE profile_id = ? AND is_default = 1 AND is_active = 1 LIMIT 1",
+            libsql::params![profile_id.to_string()],
+        ).await.ok()?;
+        if let Ok(Some(row)) = rows.next().await {
+            // Drain remaining rows so the cursor is closed
+            while rows.next().await.map(|r| r.is_some()).unwrap_or(false) {}
+            row.get::<String>(0).ok()
+        } else {
+            None
+        }
+    }; // rows dropped here
+
+    if id.is_some() { return id; }
+
+    // Fall back to any active warehouse
+    let id2 = {
+        let mut rows2 = conn.query(
+            "SELECT id FROM shop_warehouses \
+             WHERE profile_id = ? AND is_active = 1 ORDER BY name ASC LIMIT 1",
+            libsql::params![profile_id.to_string()],
+        ).await.ok()?;
+        if let Ok(Some(row)) = rows2.next().await {
+            while rows2.next().await.map(|r| r.is_some()).unwrap_or(false) {}
+            row.get::<String>(0).ok()
+        } else {
+            None
+        }
+    }; // rows2 dropped here
+    id2
+}
+
+/// Get current balance for item+warehouse from the ledger.
+/// Always scopes `rows` so the connection is freed immediately.
+async fn get_balance(conn: &libsql::Connection, item_id: &str, warehouse_id: &str) -> f64 {
+    let Ok(mut rows) = conn.query(
+        "SELECT COALESCE(SUM(qty_in) - SUM(qty_out), 0.0) \
+         FROM shop_stock_ledger WHERE item_id = ? AND warehouse_id = ?",
+        libsql::params![item_id.to_string(), warehouse_id.to_string()],
+    ).await else { return 0.0; };
+
+    let result = if let Ok(Some(row)) = rows.next().await {
+        row.get::<f64>(0).unwrap_or(0.0)
+    } else {
+        0.0
+    };
+    // Drain so rows is properly closed before drop
+    while rows.next().await.map(|r| r.is_some()).unwrap_or(false) {}
+    result
+}
+
+// ── Commands ──────────────────────────────────────────────────────────────────
+
+/// List all warehouses for the active profile.
+#[tauri::command]
+pub async fn shop_list_warehouses(
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<Warehouse>, String> {
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let mut rows = conn.query(
+        "SELECT id, profile_id, name, warehouse_type, is_default, is_active \
+         FROM shop_warehouses WHERE profile_id = ? AND is_active = 1 ORDER BY is_default DESC, name ASC",
+        libsql::params![profile_id],
+    ).await.map_err(|e| e.to_string())?;
+
+    let mut out = Vec::new();
+    while let Ok(Some(row)) = rows.next().await {
+        out.push(Warehouse {
+            id:             row.get(0).unwrap_or_default(),
+            profile_id:     row.get(1).unwrap_or_default(),
+            name:           row.get(2).unwrap_or_default(),
+            warehouse_type: row.get(3).unwrap_or_else(|_| "store".into()),
+            is_default:     row.get(4).unwrap_or(0),
+            is_active:      row.get(5).unwrap_or(1),
+        });
+    }
+    Ok(out)
+}
+
+/// Get current stock position for all tracked items.
+/// Calculates live from the ledger — always correct.
+#[tauri::command]
+pub async fn shop_get_stock_position(
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<StockPosition>, String> {
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    // First query: items with ledger rows (scoped so Rows drops before next query)
+    let mut positions: Vec<StockPosition> = {
+        let mut rows = conn.query(
+            "SELECT l.item_id, COALESCE(i.name, l.item_id), i.sku, l.warehouse_id, \
+                    COALESCE(w.name, l.warehouse_id), \
+                    COALESCE(SUM(l.qty_in) - SUM(l.qty_out), 0) as qty_on_hand, \
+                    r.min_qty \
+             FROM shop_stock_ledger l \
+             LEFT JOIN shop_items i ON i.id = l.item_id \
+             LEFT JOIN shop_warehouses w ON w.id = l.warehouse_id \
+             LEFT JOIN shop_reorder_rules r ON r.item_id = l.item_id AND r.warehouse_id = l.warehouse_id \
+             WHERE l.profile_id = ? \
+             GROUP BY l.item_id, l.warehouse_id \
+             ORDER BY COALESCE(i.name, l.item_id) ASC",
+            libsql::params![profile_id.clone()],
+        ).await.map_err(|e| e.to_string())?;
+
+        let mut v = Vec::new();
+        while let Ok(Some(row)) = rows.next().await {
+            let qty: f64 = row.get(5).unwrap_or(0.0);
+            let min_qty: Option<f64> = row.get(6).ok();
+            let is_low = min_qty.map(|m| qty <= m).unwrap_or(false);
+            v.push(StockPosition {
+                item_id:        row.get(0).unwrap_or_default(),
+                item_name:      row.get(1).unwrap_or_default(),
+                sku:            row.get(2).ok(),
+                warehouse_id:   row.get(3).unwrap_or_default(),
+                warehouse_name: row.get(4).unwrap_or_default(),
+                qty_on_hand:    qty,
+                reorder_min:    min_qty,
+                is_low,
+            });
+        }
+        v
+    }; // first Rows dropped here
+
+    // Second query: items with track_inventory=1 but NO ledger rows yet.
+    // LEFT JOIN shop_warehouses so items still show even if no warehouse seeded.
+    // We use a subquery to get the most relevant warehouse (default first).
+    {
+        let mut zero_rows = conn.query(
+            "SELECT i.id, i.name, i.sku, \
+                    COALESCE( \
+                      (SELECT w2.id FROM shop_warehouses w2 WHERE w2.profile_id = ? AND w2.is_default = 1 LIMIT 1), \
+                      (SELECT w2.id FROM shop_warehouses w2 WHERE w2.profile_id = ? LIMIT 1), \
+                      'default' \
+                    ) as wh_id, \
+                    COALESCE( \
+                      (SELECT w2.name FROM shop_warehouses w2 WHERE w2.profile_id = ? AND w2.is_default = 1 LIMIT 1), \
+                      (SELECT w2.name FROM shop_warehouses w2 WHERE w2.profile_id = ? LIMIT 1), \
+                      'Main Warehouse' \
+                    ) as wh_name \
+             FROM shop_items i \
+             WHERE i.profile_id = ? AND i.track_inventory = 1 AND i.is_active = 1 \
+             AND NOT EXISTS ( \
+                 SELECT 1 FROM shop_stock_ledger l \
+                 WHERE l.item_id = i.id AND l.profile_id = i.profile_id \
+             ) \
+             ORDER BY i.name ASC",
+            libsql::params![
+                profile_id.clone(), profile_id.clone(),
+                profile_id.clone(), profile_id.clone(),
+                profile_id.clone()
+            ],
+        ).await.map_err(|e| e.to_string())?;
+
+        while let Ok(Some(row)) = zero_rows.next().await {
+            positions.push(StockPosition {
+                item_id:        row.get(0).unwrap_or_default(),
+                item_name:      row.get(1).unwrap_or_default(),
+                sku:            row.get(2).ok(),
+                warehouse_id:   row.get(3).unwrap_or_else(|_| "default".into()),
+                warehouse_name: row.get(4).unwrap_or_else(|_| "Main Warehouse".into()),
+                qty_on_hand:    0.0,
+                reorder_min:    None,
+                is_low:         false,
+            });
+        }
+    } // second Rows dropped here
+
+    Ok(positions)
+}
+
+
+/// Receive goods from a vendor.
+/// Creates a goods_receipt document + one ledger row per line (movement_type='purchase').
+#[tauri::command]
+pub async fn shop_receive_stock(
+    data: ReceiveStockData,
+    state: State<'_, Arc<AppState>>,
+) -> Result<String, String> {
+    if data.lines.is_empty() {
+        return Err("No items to receive".into());
+    }
+
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    // Step 1: resolve warehouse (scoped so Rows is dropped)
+    let warehouse_id = match data.warehouse_id {
+        Some(w) if !w.is_empty() => w,
+        _ => get_default_warehouse(&conn, &profile_id).await
+                .ok_or_else(|| "No warehouse found. Run seed_shop_defaults or add one first.".to_string())?,
+    };
+
+    // Step 2: generate GR doc number (scoped)
+    let seq: i64 = {
+        let mut seq_rows = conn.query(
+            "SELECT COUNT(*) FROM shop_documents WHERE profile_id = ? AND doc_type = 'goods_receipt'",
+            libsql::params![profile_id.clone()],
+        ).await.map_err(|e| format!("seq query: {}", e))?;
+        let n = if let Ok(Some(row)) = seq_rows.next().await {
+            row.get::<i64>(0).unwrap_or(0)
+        } else { 0 };
+        while seq_rows.next().await.map(|r| r.is_some()).unwrap_or(false) {}
+        n + 1
+    }; // seq_rows dropped here
+    let doc_number = format!("GR-{:04}", seq);
+
+    let doc_id = new_id("gr");
+    let notes = data.vendor_name
+        .as_ref()
+        .map(|v| format!("Vendor: {}", v))
+        .or_else(|| data.notes.clone());
+
+    // Step 3: insert goods_receipt document (vendor_id stored as real FK, name in notes)
+    conn.execute(
+        "INSERT INTO shop_documents \
+         (id, profile_id, doc_type, doc_number, warehouse_id, channel, status, vendor_id, \
+          subtotal, discount_amt, taxable_amt, tax_amount, grand_total, amount_paid, amount_due, notes) \
+         VALUES (?, ?, 'goods_receipt', ?, ?, 'dashboard', 'confirmed', ?, 0, 0, 0, 0, 0, 0, 0, ?)",
+        libsql::params![
+            doc_id.clone(), profile_id.clone(),
+            doc_number, warehouse_id.clone(),
+            data.vendor_id.clone(),
+            notes.unwrap_or_default()
+        ],
+    ).await.map_err(|e| format!("insert doc: {}", e))?;
+
+    // Step 4: insert ledger rows (one at a time, each get_balance call is scoped internally)
+    for line in &data.lines {
+        let balance = get_balance(&conn, &line.item_id, &warehouse_id).await;
+        let new_balance = balance + line.qty;
+        let ledger_id = new_id("sl");
+
+        conn.execute(
+            "INSERT INTO shop_stock_ledger \
+             (id, profile_id, item_id, warehouse_id, movement_type, qty_in, qty_out, \
+              balance_after, unit_cost, document_id) \
+             VALUES (?, ?, ?, ?, 'purchase', ?, 0, ?, ?, ?)",
+            libsql::params![
+                ledger_id, profile_id.clone(),
+                line.item_id.clone(), warehouse_id.clone(),
+                line.qty, new_balance,
+                line.cost.unwrap_or(0.0),
+                doc_id.clone()
+            ],
+        ).await.map_err(|e| format!("insert ledger: {}", e))?;
+    }
+
+    Ok(doc_id)
+}
+
+/// Adjust stock (physical count correction, damage, theft, expiry).
+/// Writes to shop_stock_adjustments AND the ledger (single source of truth).
+#[tauri::command]
+pub async fn shop_adjust_stock(
+    data: AdjustStockData,
+    state: State<'_, Arc<AppState>>,
+) -> Result<String, String> {
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let warehouse_id = match data.warehouse_id {
+        Some(w) => w,
+        None => get_default_warehouse(&conn, &profile_id).await
+            .ok_or("No warehouse found")?,
+    };
+
+    let adj_id = new_id("adj");
+    conn.execute(
+        "INSERT INTO shop_stock_adjustments \
+         (id, profile_id, item_id, warehouse_id, adjustment_type, qty_change, reason) \
+         VALUES (?, ?, ?, ?, ?, ?, ?)",
+        libsql::params![
+            adj_id.clone(), profile_id.clone(),
+            data.item_id.clone(), warehouse_id.clone(),
+            data.adjustment_type.clone(), data.qty_change, data.reason.clone()
+        ],
+    ).await.map_err(|e| e.to_string())?;
+
+    let balance = get_balance(&conn, &data.item_id, &warehouse_id).await;
+    let (qty_in, qty_out) = if data.qty_change >= 0.0 {
+        (data.qty_change, 0.0_f64)
+    } else {
+        (0.0_f64, -data.qty_change)
+    };
+    let new_balance = balance + data.qty_change;
+    let ledger_id = new_id("sl");
+    let notes = format!("{} — {}", data.adjustment_type, data.reason);
+
+    conn.execute(
+        "INSERT INTO shop_stock_ledger \
+         (id, profile_id, item_id, warehouse_id, movement_type, qty_in, qty_out, \
+          balance_after, unit_cost, notes) \
+         VALUES (?, ?, ?, ?, 'adjustment', ?, ?, ?, 0, ?)",
+        libsql::params![
+            ledger_id, profile_id, data.item_id, warehouse_id,
+            qty_in, qty_out, new_balance, notes
+        ],
+    ).await.map_err(|e| e.to_string())?;
+
+    Ok(adj_id)
+}
+
+/// Move stock between two warehouses.
+/// Writes two ledger rows: transfer_out from source, transfer_in to destination.
+#[tauri::command]
+pub async fn shop_transfer_stock(
+    data: TransferStockData,
+    state: State<'_, Arc<AppState>>,
+) -> Result<String, String> {
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let transfer_id = new_id("xfr");
+
+    // Insert transfer record
+    conn.execute(
+        "INSERT INTO shop_stock_transfers \
+         (id, profile_id, from_warehouse_id, to_warehouse_id, item_id, qty, status, notes) \
+         VALUES (?, ?, ?, ?, ?, ?, 'received', ?)",
+        libsql::params![
+            transfer_id.clone(), profile_id.clone(),
+            data.from_warehouse_id.clone(), data.to_warehouse_id.clone(),
+            data.item_id.clone(), data.qty, data.notes.clone()
+        ],
+    ).await.map_err(|e| e.to_string())?;
+
+    // Ledger: transfer_out from source
+    let from_balance = get_balance(&conn, &data.item_id, &data.from_warehouse_id).await;
+    conn.execute(
+        "INSERT INTO shop_stock_ledger \
+         (id, profile_id, item_id, warehouse_id, movement_type, qty_in, qty_out, balance_after, unit_cost) \
+         VALUES (?, ?, ?, ?, 'transfer_out', 0, ?, ?, 0)",
+        libsql::params![
+            new_id("sl"), profile_id.clone(), data.item_id.clone(),
+            data.from_warehouse_id.clone(), data.qty, from_balance - data.qty
+        ],
+    ).await.map_err(|e| e.to_string())?;
+
+    // Ledger: transfer_in to destination
+    let to_balance = get_balance(&conn, &data.item_id, &data.to_warehouse_id).await;
+    conn.execute(
+        "INSERT INTO shop_stock_ledger \
+         (id, profile_id, item_id, warehouse_id, movement_type, qty_in, qty_out, balance_after, unit_cost) \
+         VALUES (?, ?, ?, ?, 'transfer_in', ?, 0, ?, 0)",
+        libsql::params![
+            new_id("sl"), profile_id, data.item_id,
+            data.to_warehouse_id, data.qty, to_balance + data.qty
+        ],
+    ).await.map_err(|e| e.to_string())?;
+
+    Ok(transfer_id)
+}
+
+/// Get items where current stock is at or below their reorder min_qty.
+#[tauri::command]
+pub async fn shop_get_low_stock_items(
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<LowStockItem>, String> {
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let mut rows = conn.query(
+        "SELECT r.item_id, i.name, i.sku, r.warehouse_id, w.name, r.min_qty, r.reorder_qty,
+                COALESCE(SUM(l.qty_in) - SUM(l.qty_out), 0) as qty_on_hand
+         FROM shop_reorder_rules r
+         JOIN shop_items i ON i.id = r.item_id
+         JOIN shop_warehouses w ON w.id = r.warehouse_id
+         LEFT JOIN shop_stock_ledger l ON l.item_id = r.item_id AND l.warehouse_id = r.warehouse_id
+         WHERE r.profile_id = ? AND r.is_active = 1
+         GROUP BY r.item_id, r.warehouse_id
+         HAVING qty_on_hand <= r.min_qty
+         ORDER BY qty_on_hand ASC",
+        libsql::params![profile_id],
+    ).await.map_err(|e| e.to_string())?;
+
+    let mut out = Vec::new();
+    while let Ok(Some(row)) = rows.next().await {
+        out.push(LowStockItem {
+            item_id:        row.get(0).unwrap_or_default(),
+            item_name:      row.get(1).unwrap_or_default(),
+            sku:            row.get(2).ok(),
+            warehouse_id:   row.get(3).unwrap_or_default(),
+            warehouse_name: row.get(4).unwrap_or_default(),
+            min_qty:        row.get(5).unwrap_or(0.0),
+            reorder_qty:    row.get(6).unwrap_or(0.0),
+            qty_on_hand:    row.get(7).unwrap_or(0.0),
+        });
+    }
+    Ok(out)
+}
+
+/// Set (upsert) a reorder rule for an item + warehouse.
+#[tauri::command]
+pub async fn shop_set_reorder_rule(
+    data: ReorderRuleData,
+    state: State<'_, Arc<AppState>>,
+) -> Result<(), String> {
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let warehouse_id = match data.warehouse_id {
+        Some(w) => w,
+        None => get_default_warehouse(&conn, &profile_id).await
+            .ok_or("No warehouse found")?,
+    };
+
+    let rule_id = new_id("rr");
+    conn.execute(
+        "INSERT INTO shop_reorder_rules \
+         (id, profile_id, item_id, warehouse_id, min_qty, reorder_qty, is_active) \
+         VALUES (?, ?, ?, ?, ?, ?, 1) \
+         ON CONFLICT(item_id, warehouse_id) DO UPDATE SET \
+           min_qty = excluded.min_qty, reorder_qty = excluded.reorder_qty, is_active = 1",
+        libsql::params![
+            rule_id, profile_id, data.item_id, warehouse_id,
+            data.min_qty, data.reorder_qty
+        ],
+    ).await.map_err(|e| e.to_string())?;
+
+    Ok(())
+}
+
+/// Find an item by barcode — used by POS scanner.
+#[tauri::command]
+pub async fn shop_find_item_by_barcode(
+    barcode: String,
+    state: State<'_, Arc<AppState>>,
+) -> Result<Option<FoundItem>, String> {
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let mut rows = conn.query(
+        "SELECT i.id, i.name, i.price, i.sku, b.barcode \
+         FROM shop_barcodes b \
+         JOIN shop_items i ON i.id = b.item_id \
+         WHERE b.profile_id = ? AND b.barcode = ? AND i.is_active = 1 LIMIT 1",
+        libsql::params![profile_id, barcode],
+    ).await.map_err(|e| e.to_string())?;
+
+    if let Ok(Some(row)) = rows.next().await {
+        Ok(Some(FoundItem {
+            id:      row.get(0).unwrap_or_default(),
+            name:    row.get(1).unwrap_or_default(),
+            price:   row.get(2).unwrap_or(0.0),
+            sku:     row.get(3).ok(),
+            barcode: row.get(4).unwrap_or_default(),
+        }))
+    } else {
+        Ok(None)
+    }
+}
+
+// ── Stock Ledger History ──────────────────────────────────────────────────────
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LedgerEntry {
+    pub id:             String,
+    pub item_id:        String,
+    pub item_name:      String,
+    pub sku:            Option<String>,
+    pub warehouse_id:   String,
+    pub warehouse_name: String,
+    pub movement_type:  String,  // purchase | sale | adjustment | transfer_in | transfer_out | opening
+    pub qty_in:         f64,
+    pub qty_out:        f64,
+    pub unit_cost:      f64,
+    pub total_cost:     f64,     // qty_in * unit_cost (or qty_out * unit_cost)
+    pub balance_after:  f64,
+    pub notes:          Option<String>,
+    pub document_id:    Option<String>,
+    pub created_at:     i64,     // unix timestamp (seconds)
+}
+
+/// Return the stock ledger for the active profile.
+/// Optional filters: item_id, warehouse_id.
+/// limit defaults to 80, max 500. offset for pagination (load more).
+/// Ordered newest-first.
+#[tauri::command]
+pub async fn shop_get_stock_ledger(
+    item_id:      Option<String>,
+    warehouse_id: Option<String>,
+    limit:        Option<i64>,
+    offset:       Option<i64>,
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<LedgerEntry>, String> {
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let lim = limit.unwrap_or(80).min(500);
+    let off = offset.unwrap_or(0).max(0);
+
+    // Build dynamic WHERE clause (profile is always required)
+    let (extra_filter, params_extra): (String, Vec<libsql::Value>) = match (&item_id, &warehouse_id) {
+        (Some(iid), Some(wid)) => (
+            " AND l.item_id = ? AND l.warehouse_id = ?".into(),
+            vec![libsql::Value::Text(iid.clone()), libsql::Value::Text(wid.clone())],
+        ),
+        (Some(iid), None) => (
+            " AND l.item_id = ?".into(),
+            vec![libsql::Value::Text(iid.clone())],
+        ),
+        (None, Some(wid)) => (
+            " AND l.warehouse_id = ?".into(),
+            vec![libsql::Value::Text(wid.clone())],
+        ),
+        (None, None) => ("".into(), vec![]),
+    };
+
+    let sql = format!(
+        "SELECT l.id, l.item_id, COALESCE(i.name, l.item_id), i.sku, l.warehouse_id, \
+                COALESCE(w.name, l.warehouse_id), \
+                l.movement_type, l.qty_in, l.qty_out, l.unit_cost, l.balance_after, \
+                l.notes, l.document_id, l.created_at \
+         FROM shop_stock_ledger l \
+         LEFT JOIN shop_items i ON i.id = l.item_id \
+         LEFT JOIN shop_warehouses w ON w.id = l.warehouse_id \
+         WHERE l.profile_id = ?{} \
+         ORDER BY l.created_at DESC \
+         LIMIT {} OFFSET {}",
+        extra_filter, lim, off
+    );
+
+    // Build params: start with profile_id, append any extras
+    let mut all_params: Vec<libsql::Value> = vec![libsql::Value::Text(profile_id)];
+    all_params.extend(params_extra);
+
+    let mut rows = conn
+        .query(&sql, libsql::params_from_iter(all_params))
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let mut entries = Vec::new();
+    while let Ok(Some(row)) = rows.next().await {
+        let qty_in:    f64 = row.get(7).unwrap_or(0.0);
+        let qty_out:   f64 = row.get(8).unwrap_or(0.0);
+        let unit_cost: f64 = row.get(9).unwrap_or(0.0);
+        let total_cost = (qty_in + qty_out) * unit_cost;
+        entries.push(LedgerEntry {
+            id:             row.get(0).unwrap_or_default(),
+            item_id:        row.get(1).unwrap_or_default(),
+            item_name:      row.get(2).unwrap_or_default(),
+            sku:            row.get(3).ok(),
+            warehouse_id:   row.get(4).unwrap_or_default(),
+            warehouse_name: row.get(5).unwrap_or_default(),
+            movement_type:  row.get(6).unwrap_or_else(|_| "unknown".into()),
+            qty_in,
+            qty_out,
+            unit_cost,
+            total_cost,
+            balance_after:  row.get(10).unwrap_or(0.0),
+            notes:          row.get(11).ok(),
+            document_id:    row.get(12).ok(),
+            created_at:     row.get(13).unwrap_or(0),
+        });
+    }
+    Ok(entries)
+}

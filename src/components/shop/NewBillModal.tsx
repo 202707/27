@@ -1,0 +1,996 @@
+// src/components/shop/NewBillModal.tsx
+//
+// WHAT:  POS billing SlideOver for the Shop Billing page.
+//        Wider panel (680px) — left product grid + right running bill.
+//
+// FLOW:
+//   open.value = true → panel slides in
+//   User taps a product card → added to bill (repeat = +1 qty)
+//   +/- controls adjust qty; trash removes the line
+//   "Charge" opens the payment step (inside same panel)
+//   Confirm payment → shop_create_invoice + shop_record_payment
+//   → onBilled$({ invoice, total }) fires → parent shows success toast
+//
+// IPC: shop_list_items, shop_create_invoice, shop_record_payment
+//
+// RULES: No routeLoader$, no server$, no fetch() — invoke() only.
+//        Icons inline only (no icon props — Qwik serialization).
+
+import { CustomerLookupSlideOver, type CustomerBasic } from "~/components/shop/CustomerLookupSlideOver";
+import {
+  component$,
+  useSignal,
+  useVisibleTask$,
+  useComputed$,
+  useTask$,
+  $,
+  type Signal,
+  type PropFunction,
+} from "@builder.io/qwik";
+import {
+  LuSearch,
+  LuPlus,
+  LuMinus,
+  LuTrash2,
+  LuSave,
+  LuLoader,
+  LuChevronLeft,
+} from "@qwikest/icons/lucide";
+import { SlideOver } from "~/components/SlideOver";
+import { invoke } from "@tauri-apps/api/core";
+
+// ── Types ─────────────────────────────────────────────────────────────────────
+
+interface ShopItem {
+  id: string;
+  name: string;
+  price: number;
+  item_type: string;
+  sku?: string;
+}
+
+interface BillLine {
+  item: ShopItem;
+  qty: number;
+}
+
+export interface BilledResult {
+  invoiceId: string;
+  docNumber: string;
+  total: number;
+}
+
+export interface NewBillModalProps {
+  open:         Signal<boolean>;
+  customers:    Signal<CustomerBasic[]>;   // pre-loaded by billing page on mount
+  onBilled$:    PropFunction<(result: BilledResult) => void>;
+  // Optional edit mode: pre-fills the bill from an existing invoice
+  editInvoice?: Signal<import("~/components/shop/InvoiceDetailSlideOver").InvoiceDetail | null>;
+}
+
+
+
+function SectionTitle({ children }: { children: string }) {
+  return (
+    <div
+      style={{
+        fontSize: "0.75rem",
+        fontWeight: "600",
+        color: "var(--text-secondary)",
+        textTransform: "uppercase",
+        letterSpacing: "0.06em",
+        marginBottom: "0.875rem",
+        paddingBottom: "0.5rem",
+        borderBottom: "1px solid var(--border)",
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
+// ── Component ─────────────────────────────────────────────────────────────────
+
+export const NewBillModal = component$<NewBillModalProps>(({ open, customers, onBilled$, editInvoice }) => {
+  const allItems     = useSignal<ShopItem[]>([]);
+  const query     = useSignal("");
+  const bill      = useSignal<BillLine[]>([]);
+  const loading   = useSignal(false);
+  const loaded    = useSignal(false);
+  // item_id → qty_on_hand (for stock badge)
+  const stockMap  = useSignal<Record<string, number>>({});
+
+  // "pay" step toggle (inside the same panel)
+  const payStep      = useSignal(false);
+  const payMode      = useSignal<"cash" | "card" | "upi">("cash");
+  const customerName    = useSignal("");   // kept for walk-in free-text
+  const pickedCustomer  = useSignal<CustomerBasic | null>(null);
+  const showCustPicker  = useSignal(false);
+  const processing   = useSignal(false);
+  const error        = useSignal<string | null>(null);
+
+  // Load products when panel first opens
+  useTask$(({ track }) => {
+    const isOpen = track(() => open.value);
+    if (!isOpen) {
+      // Reset on close
+      bill.value           = [];
+      query.value          = "";
+      payStep.value        = false;
+      payMode.value        = "cash";
+      customerName.value   = "";
+      pickedCustomer.value = null;
+      error.value          = null;
+    }
+  });
+
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(async ({ track }) => {
+    const isOpen = track(() => open.value);
+    if (!isOpen || loaded.value) return;
+    loading.value = true;
+    try {
+      const [items, positions] = await Promise.all([
+        invoke<ShopItem[]>("shop_list_items", {}),
+        invoke<Array<{ item_id: string; qty_on_hand: number }>>("shop_get_stock_position", {}).catch(() => []),
+      ]);
+      allItems.value = items;
+      const map: Record<string, number> = {};
+      for (const p of positions) {
+        map[p.item_id] = (map[p.item_id] ?? 0) + p.qty_on_hand;
+      }
+      stockMap.value = map;
+      loaded.value   = true;
+    } catch (e) {
+      console.error("[NewBillModal] load failed:", e);
+    } finally {
+      loading.value = false;
+    }
+  });
+
+  const filtered = useComputed$(() => {
+    const q = query.value.toLowerCase().trim();
+    if (!q) return allItems.value;
+    return allItems.value.filter(i =>
+      i.name.toLowerCase().includes(q) || (i.sku ?? "").toLowerCase().includes(q)
+    );
+  });
+
+  const total = useComputed$(() =>
+    bill.value.reduce((s, l) => s + l.item.price * l.qty, 0)
+  );
+
+  const addItem = $((item: ShopItem) => {
+    const idx = bill.value.findIndex(l => l.item.id === item.id);
+    if (idx >= 0) {
+      bill.value = bill.value.map((l, i) => i === idx ? { ...l, qty: l.qty + 1 } : l);
+    } else {
+      bill.value = [...bill.value, { item, qty: 1 }];
+    }
+  });
+
+  const changeQty = $((idx: number, delta: number) => {
+    const next = [...bill.value];
+    next[idx] = { ...next[idx], qty: next[idx].qty + delta };
+    if (next[idx].qty <= 0) next.splice(idx, 1);
+    bill.value = next;
+  });
+
+  const removeLine = $((idx: number) => {
+    bill.value = bill.value.filter((_, i) => i !== idx);
+  });
+
+  // Pre-fill from editInvoice when opened in edit mode.
+  // If lines[] is empty (stub from table row), fetch full detail lazily — modal opens instantly.
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(async ({ track }) => {
+    const inv    = track(() => editInvoice?.value);
+    const isOpen = track(() => open.value);
+    if (!inv || !isOpen) return;
+
+    // Pre-fill customer immediately (already in stub)
+    if (inv.customer_name) {
+      customerName.value = inv.customer_name;
+    }
+
+    if (inv.lines.length > 0) {
+      // Full detail already loaded (e.g. from detail slideout Edit button)
+      bill.value = inv.lines.map(l => ({
+        item: { id: l.item_id, name: l.description ?? l.item_id, price: l.unit_price, item_type: "product" },
+        qty: l.qty,
+      }));
+    } else {
+      // Stub — fetch lines in background while modal is already open
+      loading.value = true;
+      try {
+        const detail = await invoke<import("~/components/shop/InvoiceDetailSlideOver").InvoiceDetail>(
+          "shop_get_invoice", { invoiceId: inv.id }
+        );
+        bill.value = detail.lines.map(l => ({
+          item: { id: l.item_id, name: l.description ?? l.item_id, price: l.unit_price, item_type: "product" },
+          qty: l.qty,
+        }));
+        // Merge full detail back into editInvoice so isEditMode + status checks work
+        if (editInvoice) editInvoice.value = detail;
+      } catch (e) {
+        console.error("[NewBillModal] lazy load lines failed:", e);
+      } finally {
+        loading.value = false;
+      }
+    }
+  });
+
+  const isEditMode = useComputed$(() => !!(editInvoice?.value));
+
+  const handleConfirm = $(async () => {
+    if (bill.value.length === 0) return;
+    processing.value = true;
+    error.value      = null;
+    try {
+      if (isEditMode.value && editInvoice?.value) {
+        const isDraftEdit = editInvoice.value.status === "draft";
+
+        // Always update the invoice lines first
+        const updated = await invoke<{ id: string; doc_number: string; grand_total: number; lines: unknown[] }>(
+          "shop_update_invoice",
+          {
+            data: {
+              invoice_id:  editInvoice.value.id,
+              lines: bill.value.map(l => ({
+                item_id:    l.item.id,
+                item_name:  l.item.name,
+                qty:        l.qty,
+                unit_price: l.item.price,
+              })),
+              channel:     "pos",
+              customer_id: pickedCustomer.value?.id ?? null,
+              notes: customerName.value.trim() || null,
+            },
+          }
+        );
+
+        // For draft edits: also record payment to confirm the invoice
+        if (isDraftEdit) {
+          await invoke("shop_record_payment", {
+            data: {
+              invoice_id:   updated.id,
+              amount:       updated.grand_total,
+              payment_mode: payMode.value,
+            },
+          });
+        }
+
+        open.value = false;
+        await onBilled$({
+          invoiceId: updated.id,
+          docNumber: updated.doc_number,
+          total:     updated.grand_total,
+        });
+      } else {
+        // ── New invoice + record payment ────────────────────────────────
+        const inv = await invoke<{
+          id: string;
+          doc_number: string;
+          grand_total: number;
+          lines: unknown[];
+        }>(
+          "shop_create_invoice",
+          {
+            data: {
+              lines: bill.value.map(l => ({
+                item_id:    l.item.id,
+                item_name:  l.item.name,
+                qty:        l.qty,
+                unit_price: l.item.price,
+              })),
+              channel:     "pos",
+              customer_id: pickedCustomer.value?.id ?? null,
+              notes: pickedCustomer.value
+                ? pickedCustomer.value.name
+                : customerName.value.trim() || undefined,
+            },
+          }
+        );
+
+        await invoke("shop_record_payment", {
+          data: {
+            invoice_id:   inv.id,
+            amount:       inv.grand_total,
+            payment_mode: payMode.value,
+          },
+        });
+
+        open.value = false;
+        await onBilled$({
+          invoiceId: inv.id,
+          docNumber: inv.doc_number,
+          total:     inv.grand_total,
+        });
+      }
+    } catch (e) {
+      error.value = String(e);
+    } finally {
+      processing.value = false;
+    }
+  });
+
+  const handleSaveDraft = $(async () => {
+    if (bill.value.length === 0) return;
+    processing.value = true;
+    error.value      = null;
+    try {
+      const inv = await invoke<{ id: string; doc_number: string; grand_total: number; lines: unknown[] }>(
+        "shop_create_invoice",
+        {
+          data: {
+            lines: bill.value.map(l => ({
+              item_id:    l.item.id,
+              item_name:  l.item.name,
+              qty:        l.qty,
+              unit_price: l.item.price,
+            })),
+            channel:     "pos",
+            customer_id: pickedCustomer.value?.id ?? null,
+            notes: customerName.value.trim() || undefined,
+            status: "draft",
+          },
+        }
+      );
+      open.value = false;
+      await onBilled$({
+        invoiceId: inv.id,
+        docNumber: inv.doc_number,
+        total:     inv.grand_total,
+      });
+    } catch (e) {
+      error.value = String(e);
+    } finally {
+      processing.value = false;
+    }
+  });
+
+  const fmt = (n: number) =>
+    new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 }).format(n);
+
+  return (
+    <SlideOver
+      open={open}
+      title={
+        payStep.value
+          ? "Take Payment"
+          : isEditMode.value
+            ? (editInvoice?.value?.status === "draft" ? "Edit Draft" : "Edit Invoice")
+            : "New Bill"
+      }
+      subtitle={
+        payStep.value
+          ? `Total: ${fmt(total.value)}`
+          : isEditMode.value
+            ? `${editInvoice?.value?.doc_number ?? ""} — tap items to adjust`
+            : "Tap a product to add it to the bill."
+      }
+      width="75vw"
+      onClose$={$(() => {
+        // Block accidental close if bill has items — user must click ✕
+        if (bill.value.length > 0 && !payStep.value) return;
+        open.value = false;
+      })}
+    >
+      {/* ── Error banner ──────────────────────────────────────────────── */}
+      {error.value && (
+        <div
+          style={{
+            marginBottom: "1rem",
+            padding: "0.75rem 1rem",
+            background: "rgba(239,68,68,0.08)",
+            border: "1px solid rgba(239,68,68,0.25)",
+            borderRadius: "0.375rem",
+            color: "var(--error)",
+            fontSize: "0.8125rem",
+          }}
+        >
+          {error.value}
+        </div>
+      )}
+
+      {/* ══════════════════════ STEP 1 — PRODUCT PICKER ═════════════════ */}
+      {!payStep.value && (
+        <div style={{ display: "flex", gap: "1.25rem", flex: "1", minHeight: 0 }}>
+
+          {/* Left — product grid */}
+          <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: "0.875rem", minWidth: 0, overflow: "hidden" }}>
+
+            {/* Search */}
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "0.5rem",
+                background: "var(--field-fill)",
+                border: "1px solid var(--border)",
+                borderRadius: "0.375rem",
+                padding: "0 0.75rem",
+                height: "2.25rem",
+                flexShrink: 0,
+              }}
+            >
+              <LuSearch style="width:0.875rem;height:0.875rem;color:var(--text-secondary);flex-shrink:0;" />
+              <input
+                type="text"
+                placeholder="Search or scan barcode…"
+                value={query.value}
+                onInput$={(e) => { query.value = (e.target as HTMLInputElement).value; }}
+                onKeyDown$={$(async (e: KeyboardEvent) => {
+                  if (e.key !== "Enter") return;
+                  const bc = query.value.trim();
+                  if (!bc) return;
+                  try {
+                    const found = await invoke<{ id: string; name: string; price: number; sku?: string } | null>(
+                      "shop_find_item_by_barcode", { barcode: bc }
+                    );
+                    if (found) {
+                      addItem(found as unknown as ShopItem);
+                      query.value = "";
+                    }
+                  } catch (err) {
+                    console.warn("[NewBillModal] barcode lookup failed:", err);
+                  }
+                })}
+                style={{
+                  flex: 1,
+                  background: "transparent",
+                  border: "none",
+                  outline: "none",
+                  color: "var(--text-primary)",
+                  fontSize: "0.875rem",
+                }}
+              />
+            </div>
+
+            {/* Grid */}
+            {loading.value ? (
+              <div style={{ fontSize: "0.875rem", color: "var(--text-secondary)" }}>Loading…</div>
+            ) : filtered.value.length === 0 ? (
+              <div
+                style={{
+                  fontSize: "0.875rem",
+                  color: "var(--text-secondary)",
+                  padding: "2rem 0",
+                  textAlign: "center",
+                }}
+              >
+                {query.value ? "No products match your search." : "No products — add some in Products first."}
+              </div>
+            ) : (
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fill, minmax(120px, 1fr))",
+                  gap: "0.625rem",
+                  overflowY: "auto",
+                  flex: 1,
+                  alignContent: "start",
+                  paddingRight: "0.25rem",
+                }}
+              >
+                {filtered.value.map(item => (
+                  <div
+                    key={item.id}
+                    onClick$={$(() => addItem(item))}
+                    style={{
+                      background: "var(--surface-2)",
+                      border: "1px solid var(--border)",
+                      borderRadius: "0.5rem",
+                      padding: "0.75rem",
+                      cursor: "pointer",
+                      transition: "border-color 150ms ease, transform 0.1s",
+                      userSelect: "none",
+                      position: "relative",
+                    }}
+                  >
+                    {/* Low stock badge */}
+                    {(() => {
+                      const qty = stockMap.value[item.id];
+                      if (qty === undefined) return null;
+                      if (qty <= 0) return (
+                        <span style={{ position: "absolute", top: "0.3rem", right: "0.3rem", background: "rgba(239,68,68,0.12)", color: "var(--error)", fontSize: "0.6rem", fontWeight: "700", borderRadius: "0.2rem", padding: "0.05rem 0.3rem" }}>OUT</span>
+                      );
+                      if (qty <= 5) return (
+                        <span style={{ position: "absolute", top: "0.3rem", right: "0.3rem", background: "rgba(245,158,11,0.12)", color: "var(--warning,#f59e0b)", fontSize: "0.6rem", fontWeight: "700", borderRadius: "0.2rem", padding: "0.05rem 0.3rem" }}>{qty} left</span>
+                      );
+                      return null;
+                    })()}
+                    <div
+                      style={{
+                        fontSize: "0.8125rem",
+                        fontWeight: "500",
+                        color: "var(--text-primary)",
+                        marginBottom: "0.3rem",
+                        lineHeight: "1.3",
+                        wordBreak: "break-word",
+                      }}
+                    >
+                      {item.name}
+                    </div>
+                    <div
+                      style={{
+                        fontSize: "0.9375rem",
+                        fontWeight: "700",
+                        color: "var(--accent)",
+                        fontVariantNumeric: "tabular-nums",
+                      }}
+                    >
+                      {fmt(item.price)}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Right — bill panel */}
+          <div
+            style={{
+              width: "230px",
+              flexShrink: 0,
+              display: "flex",
+              flexDirection: "column",
+              background: "var(--surface-2)",
+              border: "1px solid var(--border)",
+              borderRadius: "0.5rem",
+              overflow: "hidden",
+            }}
+          >
+            <div
+              style={{
+                padding: "0.75rem 1rem",
+                borderBottom: "1px solid var(--border)",
+                fontSize: "0.8125rem",
+                fontWeight: "600",
+                color: "var(--text-primary)",
+                flexShrink: 0,
+              }}
+            >
+              Bill
+              {bill.value.length > 0 && (
+                <span style={{ color: "var(--text-secondary)", fontWeight: "400", marginLeft: "0.4rem" }}>
+                  ({bill.value.length})
+                </span>
+              )}
+            </div>
+
+            <div style={{ flex: 1, overflowY: "auto", padding: "0.375rem 0" }}>
+              {bill.value.length === 0 ? (
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    height: "100%",
+                    fontSize: "0.8125rem",
+                    color: "var(--text-secondary)",
+                    padding: "1rem",
+                    textAlign: "center",
+                    gap: "0.5rem",
+                    flexDirection: "column",
+                  }}
+                >
+                  {isEditMode.value && loading.value ? (
+                    <>
+                      <LuLoader style="width:1.25rem;height:1.25rem;animation:spin 1s linear infinite;" stroke-width="1" />
+                      Loading items…
+                    </>
+                  ) : (
+                    "Tap a product to add"
+                  )}
+                </div>
+              ) : (
+                bill.value.map((line, idx) => (
+                  <div
+                    key={line.item.id}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "0.375rem",
+                      padding: "0.4rem 0.75rem",
+                    }}
+                  >
+                    <div
+                      style={{
+                        flex: 1,
+                        fontSize: "0.75rem",
+                        color: "var(--text-primary)",
+                        minWidth: 0,
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {line.item.name}
+                    </div>
+                    {/* Qty controls */}
+                    <div style={{ display: "flex", alignItems: "center", gap: "0.2rem", flexShrink: 0 }}>
+                      <button
+                        type="button"
+                        onClick$={$(() => changeQty(idx, -1))}
+                        style={{
+                          width: "1.375rem", height: "1.375rem",
+                          borderRadius: "50%",
+                          border: "1px solid var(--border)",
+                          background: "var(--surface-3)",
+                          color: "var(--text-primary)",
+                          cursor: "pointer",
+                          display: "flex", alignItems: "center", justifyContent: "center",
+                        }}
+                      >
+                        <LuMinus style="width:0.55rem;height:0.55rem;" />
+                      </button>
+                      <span
+                        style={{
+                          minWidth: "1.25rem",
+                          textAlign: "center",
+                          fontSize: "0.8125rem",
+                          fontWeight: "600",
+                          color: "var(--text-primary)",
+                        }}
+                      >
+                        {line.qty}
+                      </span>
+                      <button
+                        type="button"
+                        onClick$={$(() => changeQty(idx, 1))}
+                        style={{
+                          width: "1.375rem", height: "1.375rem",
+                          borderRadius: "50%",
+                          border: "1px solid var(--border)",
+                          background: "var(--surface-3)",
+                          color: "var(--text-primary)",
+                          cursor: "pointer",
+                          display: "flex", alignItems: "center", justifyContent: "center",
+                        }}
+                      >
+                        <LuPlus style="width:0.55rem;height:0.55rem;" />
+                      </button>
+                    </div>
+                    {/* Line total */}
+                    <div
+                      style={{
+                        fontSize: "0.75rem",
+                        fontWeight: "600",
+                        color: "var(--text-primary)",
+                        minWidth: "3.5rem",
+                        textAlign: "right",
+                        fontVariantNumeric: "tabular-nums",
+                        flexShrink: 0,
+                      }}
+                    >
+                      {fmt(line.item.price * line.qty)}
+                    </div>
+                    <button
+                      type="button"
+                      onClick$={$(() => removeLine(idx))}
+                      style={{
+                        background: "transparent",
+                        border: "none",
+                        color: "var(--text-secondary)",
+                        cursor: "pointer",
+                        padding: "0.1rem",
+                        display: "flex",
+                        alignItems: "center",
+                        flexShrink: 0,
+                      }}
+                    >
+                      <LuTrash2 style="width:0.75rem;height:0.75rem;" />
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {/* Bill step footer */}
+            <div
+              style={{
+                padding: "0.75rem 1rem",
+                borderTop: "1px solid var(--border)",
+                flexShrink: 0,
+                background: "var(--surface-2)",
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  marginBottom: "0.625rem",
+                }}
+              >
+                <span style={{ fontSize: "0.8125rem", color: "var(--text-secondary)" }}>Total</span>
+                <span
+                  style={{
+                    fontSize: "1.25rem",
+                    fontWeight: "700",
+                    color: "var(--text-primary)",
+                    fontVariantNumeric: "tabular-nums",
+                  }}
+                >
+                  {fmt(total.value)}
+                </span>
+              </div>
+              {
+                /* Non-draft edit: Update Invoice directly (no payment step) */
+                isEditMode.value && editInvoice?.value?.status !== "draft" ? (
+                  <button
+                    type="button"
+                    disabled={bill.value.length === 0 || processing.value}
+                    onClick$={handleConfirm}
+                    style={{
+                      width: "100%",
+                      height: "2.625rem",
+                      background: bill.value.length === 0 ? "var(--muted)" : "var(--button-primary-bg)",
+                      color: bill.value.length === 0 ? "var(--text-secondary)" : "var(--button-primary-text)",
+                      border: "none",
+                      borderRadius: "0.375rem",
+                      fontSize: "0.9375rem",
+                      fontWeight: "600",
+                      cursor: bill.value.length === 0 ? "not-allowed" : "pointer",
+                      transition: "background 150ms ease",
+                    }}
+                  >
+                    {processing.value ? "Saving…" : "Update Invoice"}
+                  </button>
+                ) : (
+                  /* New bill OR draft edit: Charge button → goes to payment step */
+                  <button
+                    type="button"
+                    disabled={bill.value.length === 0}
+                    onClick$={$(() => { payStep.value = true; })}
+                    style={{
+                      width: "100%",
+                      height: "2.625rem",
+                      background: bill.value.length === 0 ? "var(--muted)" : "var(--button-primary-bg)",
+                      color: bill.value.length === 0 ? "var(--text-secondary)" : "var(--button-primary-text)",
+                      border: "none",
+                      borderRadius: "0.375rem",
+                      fontSize: "0.9375rem",
+                      fontWeight: "600",
+                      cursor: bill.value.length === 0 ? "not-allowed" : "pointer",
+                      transition: "background 150ms ease",
+                    }}
+                  >
+                    Charge {bill.value.length > 0 ? fmt(total.value) : ""}
+                  </button>
+                )
+              }
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ══════════════════════ STEP 2 — PAYMENT ════════════════════════ */}
+      {payStep.value && (
+        <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
+
+          {/* Back to bill */}
+          <button
+            type="button"
+            onClick$={$(() => { payStep.value = false; })}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: "0.35rem",
+              background: "transparent",
+              border: "none",
+              color: "var(--text-secondary)",
+              fontSize: "0.8125rem",
+              cursor: "pointer",
+              padding: 0,
+              fontWeight: "500",
+            }}
+          >
+            <LuChevronLeft style="width:1rem;height:1rem;" />
+            Back to bill
+          </button>
+
+          {/* Customer picker — instant open: data was loaded on billing page mount */}
+          <CustomerLookupSlideOver
+            open={showCustPicker}
+            customers={customers}
+            onPicked$={$((c: CustomerBasic) => { pickedCustomer.value = c; })}
+            onCreated$={$((c: CustomerBasic) => { customers.value = [c, ...customers.value]; })} />
+
+          {/* Customer section */}
+          <div>
+            <SectionTitle>Customer</SectionTitle>
+            {pickedCustomer.value ? (
+              /* Picked from contacts — show chip with clear */
+              <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                <div style={{ flex: 1, padding: "0.4rem 0.75rem", background: "var(--surface-3)", border: "1px solid var(--border)", borderRadius: "0.375rem", fontSize: "0.875rem" }}>
+                  <div style={{ fontWeight: "500", color: "var(--text-primary)" }}>{pickedCustomer.value.name}</div>
+                  {pickedCustomer.value.phone && <div style={{ fontSize: "0.72rem", color: "var(--text-secondary)" }}>{pickedCustomer.value.phone}</div>}
+                </div>
+                <button type="button" onClick$={() => { pickedCustomer.value = null; }}
+                  style={{ background: "transparent", border: "1px solid var(--border)", borderRadius: "0.375rem", width: "2rem", height: "2rem", cursor: "pointer", color: "var(--text-secondary)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>✕</button>
+              </div>
+            ) : (
+              /* Walk-in or search existing */
+              <div style={{ display: "flex", gap: "0.5rem" }}>
+                <input type="text" placeholder="Walk-in name (optional)"
+                  value={customerName.value}
+                  onInput$={(e) => { customerName.value = (e.target as HTMLInputElement).value; }}
+                  style={{ flex: 1, height: "2.25rem", padding: "0 0.75rem", background: "var(--field-fill)", border: "1px solid var(--border)", borderRadius: "0.375rem", color: "var(--text-primary)", fontSize: "0.875rem", outline: "none", boxSizing: "border-box" as const }} />
+                <button type="button" onClick$={() => { showCustPicker.value = true; }}
+                  style={{ flexShrink: 0, background: "var(--surface-3)", border: "1px solid var(--border)", borderRadius: "0.375rem", padding: "0 0.75rem", height: "2.25rem", fontSize: "0.8125rem", color: "var(--text-secondary)", cursor: "pointer", whiteSpace: "nowrap" }}>
+                  Pick existing
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Amount display */}
+          <div>
+            <SectionTitle>Amount Due</SectionTitle>
+            <div
+              style={{
+                textAlign: "center",
+                fontSize: "2.5rem",
+                fontWeight: "700",
+                color: "var(--text-primary)",
+                fontVariantNumeric: "tabular-nums",
+                padding: "0.75rem 0",
+                letterSpacing: "-0.02em",
+              }}
+            >
+              {fmt(total.value)}
+            </div>
+          </div>
+
+          {/* Payment mode */}
+          <div>
+            <SectionTitle>Payment Mode</SectionTitle>
+            <div style={{ display: "flex", gap: "0.625rem" }}>
+              {(["cash", "card", "upi"] as const).map(mode => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick$={$(() => { payMode.value = mode; })}
+                  style={{
+                    flex: 1,
+                    height: "2.625rem",
+                    border: `1.5px solid ${payMode.value === mode ? "var(--accent)" : "var(--border)"}`,
+                    borderRadius: "0.375rem",
+                    background: payMode.value === mode ? "var(--accent-soft)" : "var(--surface-2)",
+                    color: payMode.value === mode ? "var(--accent)" : "var(--text-secondary)",
+                    fontWeight: "600",
+                    fontSize: "0.875rem",
+                    cursor: "pointer",
+                    transition: "border-color 150ms ease, color 150ms ease, background 150ms ease",
+                    textTransform: "uppercase",
+                    letterSpacing: "0.04em",
+                  }}
+                >
+                  {mode}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Bill summary */}
+          <div>
+            <SectionTitle>Summary</SectionTitle>
+            <div style={{ display: "flex", flexDirection: "column", gap: "0.375rem" }}>
+              {bill.value.map(line => (
+                <div
+                  key={line.item.id}
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    fontSize: "0.875rem",
+                  }}
+                >
+                  <span style={{ color: "var(--text-secondary)" }}>
+                    {line.item.name}
+                    {line.qty > 1 && (
+                      <span style={{ marginLeft: "0.4rem", fontWeight: "600" }}>×{line.qty}</span>
+                    )}
+                  </span>
+                  <span style={{ color: "var(--text-primary)", fontVariantNumeric: "tabular-nums", fontWeight: "500" }}>
+                    {fmt(line.item.price * line.qty)}
+                  </span>
+                </div>
+              ))}
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  fontSize: "0.9375rem",
+                  fontWeight: "700",
+                  borderTop: "1px solid var(--border)",
+                  paddingTop: "0.5rem",
+                  marginTop: "0.25rem",
+                }}
+              >
+                <span style={{ color: "var(--text-primary)" }}>Total</span>
+                <span style={{ color: "var(--text-primary)", fontVariantNumeric: "tabular-nums" }}>
+                  {fmt(total.value)}
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Footer — pinned, outside scroll area */}
+      {payStep.value && (
+        <div q:slot="footer" style={{ padding: "1rem 1.5rem", borderTop: "1px solid var(--border)", background: "var(--surface-2)", display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+          {error.value && (
+            <div style={{ fontSize: "0.8125rem", color: "#ef4444", marginBottom: "0.25rem" }}>{error.value}</div>
+          )}
+          {/* Primary action */}
+          <button
+            type="button"
+            disabled={processing.value}
+            onClick$={handleConfirm}
+            style={{
+              width: "100%",
+              height: "2.625rem",
+              background: processing.value ? "var(--muted)" : "var(--button-primary-bg)",
+              color:      processing.value ? "var(--text-secondary)" : "var(--button-primary-text)",
+              border: "none",
+              borderRadius: "0.375rem",
+              fontSize: "0.9375rem",
+              fontWeight: "600",
+              cursor: processing.value ? "not-allowed" : "pointer",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: "0.5rem",
+              transition: "background 150ms ease",
+            }}
+          >
+            {processing.value ? (
+              <>
+                <LuLoader style="width:1rem;height:1rem;animation:spin 1s linear infinite;" stroke-width="1" />
+                Processing…
+              </>
+            ) : isEditMode.value ? (
+              <>
+                <LuSave style="width:1rem;height:1rem;" stroke-width="1" />
+                Update Invoice
+              </>
+            ) : (
+              <>
+                <LuSave style="width:1rem;height:1rem;" stroke-width="1" />
+                Confirm {fmt(total.value)}
+              </>
+            )}
+          </button>
+          {/* Save as Draft — only for new invoices */}
+          {!isEditMode.value && (
+            <button
+              type="button"
+              disabled={processing.value}
+              onClick$={handleSaveDraft}
+              style={{
+                width: "100%",
+                height: "2.25rem",
+                background: "transparent",
+                color: "var(--text-secondary)",
+                border: "1px solid var(--border)",
+                borderRadius: "0.375rem",
+                fontSize: "0.875rem",
+                fontWeight: "500",
+                cursor: processing.value ? "not-allowed" : "pointer",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: "0.4rem",
+              }}
+            >
+              Save as Draft
+            </button>
+          )}
+        </div>
+      )}
+    </SlideOver>
+  );
+});

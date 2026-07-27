@@ -1,4 +1,4 @@
-import { component$ } from "@builder.io/qwik";
+import { component$, type QRL } from "@builder.io/qwik";
 import { Link } from "@builder.io/qwik-city";
 import {
   LuBookOpen,
@@ -54,7 +54,12 @@ export type AppsDashboardCardIconId =
   | "crm"
   | "agents"
   | "community"
-  | "social";
+  | "social"
+  // Installable apps
+  | "shop"
+  | "tax"
+  | "accounts"
+  | "payroll";
 
 export interface AppsDashboardCardProps {
   href: string;
@@ -69,6 +74,14 @@ export interface AppsDashboardCardProps {
   ctaLabel?: string;
   disabled?: boolean;
   layout?: "grid" | "list";
+  /** If true this app must be installed before navigating */
+  installable?: boolean;
+  /** Whether this app is already installed */
+  isInstalled?: boolean;
+  /** Called when the user clicks Install */
+  onInstall$?: QRL<() => void>;
+  /** True while install is in-flight */
+  installing?: boolean;
 }
 
 function IconForId(props: { id: AppsDashboardCardIconId; style?: string }) {
@@ -128,6 +141,14 @@ function IconForId(props: { id: AppsDashboardCardIconId; style?: string }) {
       return <LuUsers style={sizeStyle} />;
     case "social":
       return <LuShare2 style={sizeStyle} />;
+    case "shop":
+      return <LuBriefcase style={sizeStyle} />;
+    case "tax":
+      return <LuFileText style={sizeStyle} />;
+    case "accounts":
+      return <LuDatabase style={sizeStyle} />;
+    case "payroll":
+      return <LuUsers style={sizeStyle} />;
   }
 }
 
@@ -156,7 +177,18 @@ const { borderRadius, typography, transitions } = designSystem;
 export const AppsDashboardCard = component$<AppsDashboardCardProps>((props) => {
   const isDisabled = props.disabled ?? false;
   const isList = props.layout === "list";
-  const cta = props.ctaLabel ?? "Open";
+  const isInstallable = props.installable ?? false;
+  const isInstalled = props.isInstalled ?? false;
+  const installing = props.installing ?? false;
+
+  // For installable apps: show Install/Installing/Open based on state
+  const cta = isInstallable
+    ? installing
+      ? "Installing…"
+      : isInstalled
+        ? (props.ctaLabel ?? "Open")
+        : "Install"
+    : (props.ctaLabel ?? "Open");
 
   const overlay = hexToRgba(props.footerColor, 0.68);
 
@@ -263,17 +295,26 @@ export const AppsDashboardCard = component$<AppsDashboardCardProps>((props) => {
 
         <div
           style={`
-            width: 4rem;
             height: 2rem;
             border-radius: ${borderRadius.pill};
-            background: var(--surface-3);
+            background: ${
+              isInstallable && !isInstalled
+                ? installing
+                  ? "#6d5de8"
+                  : "#4f46e5"
+                : "var(--surface-3)"
+            };
             display: flex;
             align-items: center;
             justify-content: center;
-            color: var(--text-primary);
+            color: ${isInstallable && !isInstalled ? "#ffffff" : "var(--text-primary)"};
             font-size: 13px;
             font-weight: ${typography.weights.medium};
             user-select: none;
+            transition: background 0.2s;
+            min-width: 4.5rem;
+            padding: 0 0.75rem;
+            white-space: nowrap;
           `}
           aria-hidden="true"
         >
@@ -285,10 +326,19 @@ export const AppsDashboardCard = component$<AppsDashboardCardProps>((props) => {
 
   if (isDisabled) {
     return (
+      <div aria-disabled="true" class={interactiveClass} style={shellStyle}>
+        {content}
+      </div>
+    );
+  }
+
+  // Installable app that is NOT yet installed → clicking runs install, not navigation
+  if (isInstallable && !isInstalled) {
+    return (
       <div
-        aria-disabled="true"
-        class={interactiveClass}
+        class={installing ? "cursor-default" : "hover:-translate-y-0.5 cursor-pointer"}
         style={shellStyle}
+        onClick$={props.onInstall$}
       >
         {content}
       </div>
@@ -296,11 +346,7 @@ export const AppsDashboardCard = component$<AppsDashboardCardProps>((props) => {
   }
 
   return (
-    <Link
-      href={props.href}
-      class={interactiveClass}
-      style={shellStyle}
-    >
+    <Link href={props.href} class={interactiveClass} style={shellStyle}>
       {content}
     </Link>
   );

@@ -1,0 +1,241 @@
+// src/components/shop/InvoiceDetailSlideOver.tsx
+//
+// IPC: shop_get_invoice → InvoiceWithLines (#[serde(flatten)] — all fields at root)
+
+import {
+  component$,
+  type Signal,
+  type PropFunction,
+} from "@builder.io/qwik";
+import { SlideOver } from "~/components/SlideOver";
+
+// ── Types ─────────────────────────────────────────────────────────────────────
+
+export interface InvoiceBasic {
+  id: string;
+  doc_number: string;
+  doc_date: number;
+  status: string;
+  grand_total: number;
+  amount_paid: number;
+  amount_due: number;
+  profit: number;           // 0 for old invoices with no cost data
+  customer_name: string | null;
+  payment_mode:  string | null;
+}
+
+export interface InvoiceLine {
+  id: string;
+  item_id: string;
+  description: string | null;
+  qty: number;
+  unit_price: number;
+  unit_cost: number;
+  line_total: number;
+}
+
+// Flat — matches Rust InvoiceWithLines { #[serde(flatten)] invoice, lines }
+export interface InvoiceDetail {
+  id: string;
+  doc_number: string;
+  doc_date: number;
+  status: string;
+  channel: string;
+  subtotal: number;
+  discount_amt: number;
+  tax_amount: number;
+  grand_total: number;
+  amount_paid: number;
+  amount_due: number;
+  profit: number;
+  notes: string | null;
+  created_at: number;
+  customer_name: string | null;
+  payment_mode:  string | null;
+  lines: InvoiceLine[];
+}
+
+export interface InvoiceDetailSlideOverProps {
+  open:    Signal<boolean>;
+  invoice: Signal<InvoiceBasic | null>;
+  detail:  Signal<InvoiceDetail | null>;
+  loading: Signal<boolean>;
+  error:   Signal<string | null>;
+  onEdit$?: PropFunction<(detail: InvoiceDetail) => void>;
+}
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+
+const fmt = (n: number) =>
+  new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 }).format(n);
+
+const fmtDate = (ts: number) =>
+  new Date(ts * 1000).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+
+const STATUS_COLORS: Record<string, { bg: string; text: string }> = {
+  paid:      { bg: "rgba(16,185,129,0.12)",  text: "#10b981" },
+  confirmed: { bg: "rgba(59,130,246,0.12)",  text: "#3b82f6" },
+  partial:   { bg: "rgba(245,158,11,0.12)",  text: "#f59e0b" },
+  draft:     { bg: "var(--surface-3)",        text: "var(--text-secondary)" },
+};
+
+const PAY_ICON: Record<string, string> = {
+  cash: "💵",
+  card: "💳",
+  upi:  "📱",
+};
+
+// ── Component ─────────────────────────────────────────────────────────────────
+
+export const InvoiceDetailSlideOver = component$<InvoiceDetailSlideOverProps>(
+  ({ open, invoice, detail, loading, error, onEdit$ }) => {
+    const inv = invoice.value;
+    const sc  = STATUS_COLORS[inv?.status ?? "draft"] ?? STATUS_COLORS.draft;
+
+    // Profit — only meaningful when unit_cost was captured (i.e. > 0 on at least one line)
+    const hasCostData = detail.value
+      ? detail.value.lines.some(l => l.unit_cost > 0)
+      : false;
+    const profit = hasCostData
+      ? detail.value!.lines.reduce((sum, l) => sum + (l.unit_price - l.unit_cost) * l.qty, 0)
+      : null;
+    const margin = profit !== null && detail.value && detail.value.grand_total > 0
+      ? (profit / detail.value.grand_total) * 100
+      : null;
+
+    return (
+      <SlideOver
+        open={open}
+        title={inv?.doc_number ?? "Invoice"}
+        subtitle={inv ? fmtDate(inv.doc_date) : ""}
+        width="460px"
+      >
+        {inv && (
+          <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
+
+            {/* ── Customer + payment method ───────────────────────────── */}
+            {(inv.customer_name || inv.payment_mode) && (
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem", padding: "0.625rem 0.875rem", background: "var(--surface-3)", border: "1px solid var(--border)", borderRadius: "0.375rem" }}>
+                <div style={{ fontSize: "0.875rem", color: "var(--text-primary)", fontWeight: "500" }}>
+                  {inv.customer_name ?? "Walk-in"}
+                </div>
+                {inv.payment_mode && (
+                  <span style={{ fontSize: "0.75rem", fontWeight: "600", color: "var(--text-secondary)", display: "flex", alignItems: "center", gap: "0.25rem" }}>
+                    {PAY_ICON[inv.payment_mode] ?? "💰"} {inv.payment_mode.toUpperCase()}
+                  </span>
+                )}
+              </div>
+            )}
+
+            {/* ── Stat cards ─────────────────────────────────────────── */}
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "0.625rem" }}>
+              {[
+                { label: "Total", value: fmt(inv.grand_total), color: "var(--text-primary)" },
+                { label: "Paid",  value: fmt(inv.amount_paid), color: "#10b981" },
+                { label: "Due",   value: inv.amount_due > 0 ? fmt(inv.amount_due) : "—", color: inv.amount_due > 0 ? "#ef4444" : "var(--text-secondary)" },
+              ].map(s => (
+                <div key={s.label} style={{ background: "var(--surface-3)", border: "1px solid var(--border)", borderRadius: "0.375rem", padding: "0.625rem 0.75rem" }}>
+                  <div style={{ fontSize: "0.7rem", fontWeight: "600", color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: "0.25rem" }}>{s.label}</div>
+                  <div style={{ fontSize: "1rem", fontWeight: "700", color: s.color, fontVariantNumeric: "tabular-nums" }}>{s.value}</div>
+                </div>
+              ))}
+            </div>
+
+            {/* Status badge + channel + Edit button */}
+            <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+              <span style={{ display: "inline-block", padding: "0.2rem 0.8rem", borderRadius: "9999px", fontSize: "0.75rem", fontWeight: "700", textTransform: "capitalize", background: sc.bg, color: sc.text }}>
+                {inv.status}
+              </span>
+              {detail.value?.channel && (
+                <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>via {detail.value.channel}</span>
+              )}
+              {profit !== null && (
+                <span style={{ marginLeft: "auto", fontSize: "0.75rem", fontWeight: "600", color: profit >= 0 ? "#10b981" : "#ef4444" }}>
+                  Profit {fmt(profit)}{margin !== null ? ` (${margin.toFixed(1)}%)` : ""}
+                </span>
+              )}
+              {/* Edit button — only for non-paid invoices once detail is loaded */}
+              {detail.value && inv.status !== "paid" && onEdit$ && (
+                <button
+                  type="button"
+                  onClick$={() => onEdit$!(detail.value!)}
+                  style={{ marginLeft: profit !== null ? "0.5rem" : "auto", padding: "0.2rem 0.75rem", background: "var(--surface-3)", border: "1px solid var(--border)", borderRadius: "0.375rem", fontSize: "0.75rem", fontWeight: "600", color: "var(--text-secondary)", cursor: "pointer" }}
+                >
+                  Edit
+                </button>
+              )}
+            </div>
+
+            {/* ── Line items ─────────────────────────────────────────── */}
+            <div>
+              <div style={{ fontSize: "0.75rem", fontWeight: "600", color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: "0.625rem", paddingBottom: "0.5rem", borderBottom: "1px solid var(--border)" }}>
+                Items
+              </div>
+
+              {error.value ? (
+                <div style={{ padding: "0.75rem", background: "rgba(239,68,68,0.08)", border: "1px solid rgba(239,68,68,0.2)", borderRadius: "0.375rem", fontSize: "0.8125rem", color: "#ef4444" }}>
+                  {error.value}
+                </div>
+              ) : loading.value ? (
+                <div style={{ fontSize: "0.8125rem", color: "var(--text-secondary)", padding: "0.5rem 0" }}>Loading items…</div>
+              ) : detail.value ? (
+                <div style={{ display: "flex", flexDirection: "column" }}>
+                  {detail.value.lines.map((line, i) => {
+                    const lineProfit = (line.unit_price - line.unit_cost) * line.qty;
+                    const hasProfit  = line.unit_cost > 0;
+                    return (
+                      <div key={line.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", padding: "0.5rem 0", borderBottom: i < detail.value!.lines.length - 1 ? "1px solid var(--border)" : "none" }}>
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ fontSize: "0.875rem", fontWeight: "500", color: "var(--text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                            {line.description ?? line.item_id}
+                          </div>
+                          <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.1rem" }}>
+                            {fmt(line.unit_price)} × {line.qty}
+                            {hasProfit && <span style={{ marginLeft: "0.5rem", color: lineProfit >= 0 ? "#10b981" : "#ef4444" }}>profit {fmt(lineProfit)}</span>}
+                          </div>
+                        </div>
+                        <div style={{ fontSize: "0.9375rem", fontWeight: "600", color: "var(--text-primary)", fontVariantNumeric: "tabular-nums", marginLeft: "1rem", flexShrink: 0 }}>
+                          {fmt(line.line_total)}
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                  {/* Totals */}
+                  <div style={{ marginTop: "0.75rem", paddingTop: "0.75rem", borderTop: "2px solid var(--border)", display: "flex", flexDirection: "column", gap: "0.35rem" }}>
+                    {detail.value.discount_amt > 0 && (
+                      <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.8125rem" }}>
+                        <span style={{ color: "var(--text-secondary)" }}>Discount</span>
+                        <span style={{ color: "#10b981", fontVariantNumeric: "tabular-nums" }}>−{fmt(detail.value.discount_amt)}</span>
+                      </div>
+                    )}
+                    {detail.value.tax_amount > 0 && (
+                      <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.8125rem" }}>
+                        <span style={{ color: "var(--text-secondary)" }}>Tax</span>
+                        <span style={{ fontVariantNumeric: "tabular-nums" }}>{fmt(detail.value.tax_amount)}</span>
+                      </div>
+                    )}
+                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: "1rem", fontWeight: "700" }}>
+                      <span>Total</span>
+                      <span style={{ fontVariantNumeric: "tabular-nums" }}>{fmt(detail.value.grand_total)}</span>
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+            </div>
+
+            {/* Notes */}
+            {detail.value?.notes && (
+              <div>
+                <div style={{ fontSize: "0.75rem", fontWeight: "600", color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: "0.5rem" }}>Notes</div>
+                <div style={{ fontSize: "0.875rem", color: "var(--text-primary)", background: "var(--surface-3)", border: "1px solid var(--border)", borderRadius: "0.375rem", padding: "0.625rem 0.75rem" }}>
+                  {detail.value.notes}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </SlideOver>
+    );
+  }
+);

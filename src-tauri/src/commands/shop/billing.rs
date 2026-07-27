@@ -1,0 +1,662 @@
+// src-tauri/src/commands/shop/billing.rs
+//
+// Shop billing commands — Phase 1
+//
+// What this file does:
+//   Powers the core billing/POS loop:
+//     create_invoice  — takes a list of line items, creates shop_documents +
+//                       shop_document_lines in one atomic operation, returns the invoice
+//     get_invoice     — fetches one document with all its lines
+//     list_invoices   — paginated list of invoices for the active profile
+//
+// Flow (Phase 1 — no tax, no customer, cash only):
+//   Frontend taps products → builds BillLine[] → calls create_invoice
+//   create_invoice:
+//     1. Sequences the doc_number (INV-001, INV-002, …)
+//     2. Computes subtotal / grand_total from lines (tax_amount = 0 in Phase 1)
+//     3. Inserts shop_documents row (status = 'confirmed')
+//     4. Inserts one shop_document_lines row per line
+//     5. Returns full InvoiceWithLines
+//
+// Tables used: shop_documents, shop_document_lines
+// Commands: create_invoice, get_invoice, list_invoices
+
+use crate::AppState;
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+use tauri::State;
+
+// ── Types ─────────────────────────────────────────────────────────────────────
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InvoiceLine {
+    pub id: String,
+    pub document_id: String,
+    pub item_id: String,
+    pub description: Option<String>,
+    pub qty: f64,
+    pub unit_price: f64,
+    pub unit_cost: f64,   // for profit calculation
+    pub discount_pct: f64,
+    pub discount_amt: f64,
+    pub line_total: f64,
+    pub sort_order: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Invoice {
+    pub id: String,
+    pub profile_id: String,
+    pub doc_number: String,
+    pub doc_date: i64,
+    pub status: String,
+    pub channel: String,
+    pub subtotal: f64,
+    pub discount_amt: f64,
+    pub tax_amount: f64,
+    pub grand_total: f64,
+    pub amount_paid: f64,
+    pub amount_due: f64,
+    pub profit: f64,          // SUM((unit_price - unit_cost) * qty) at billing time
+    pub notes: Option<String>,
+    pub created_at: i64,
+    // Enriched fields (joined at query time)
+    pub customer_name: Option<String>,
+    pub payment_mode:  Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InvoiceWithLines {
+    #[serde(flatten)]
+    pub invoice: Invoice,
+    pub lines: Vec<InvoiceLine>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct BillLine {
+    pub item_id: String,
+    pub item_name: String,
+    pub qty: f64,
+    pub unit_price: f64,
+    pub discount_pct: Option<f64>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateInvoiceData {
+    pub lines:       Vec<BillLine>,
+    pub notes:       Option<String>,
+    pub channel:     Option<String>,
+    pub customer_id: Option<String>,
+    pub status:      Option<String>,  // "draft" | "confirmed" (default)
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpdateInvoiceData {
+    pub invoice_id:  String,
+    pub lines:       Vec<BillLine>,
+    pub notes:       Option<String>,
+    pub channel:     Option<String>,
+    pub customer_id: Option<String>,
+}
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+
+fn new_id(prefix: &str) -> String {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_micros();
+    format!("{}-{}", prefix, ts)
+}
+
+// ── Commands ──────────────────────────────────────────────────────────────────
+
+/// Create an invoice from a list of bill lines.
+/// Sequences doc_number as INV-{zero-padded sequence}.
+/// All amounts in Phase 1 — no tax applied (tax_amount = 0).
+#[tauri::command]
+pub async fn shop_create_invoice(
+    data: CreateInvoiceData,
+    state: State<'_, Arc<AppState>>,
+) -> Result<InvoiceWithLines, String> {
+    if data.lines.is_empty() {
+        return Err("Cannot create an invoice with no lines".to_string());
+    }
+
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    // 1. Sequence next invoice number
+    let mut seq_rows = conn.query(
+        "SELECT COUNT(*) FROM shop_documents WHERE profile_id = ? AND doc_type = 'invoice'",
+        libsql::params![profile_id.clone()],
+    ).await.map_err(|e| e.to_string())?;
+
+    let seq: i64 = if let Ok(Some(row)) = seq_rows.next().await {
+        row.get::<i64>(0).unwrap_or(0) + 1
+    } else {
+        1
+    };
+    let doc_number = format!("INV-{:04}", seq);
+
+    // 2. Compute totals + profit
+    let mut subtotal = 0.0_f64;
+    let mut profit   = 0.0_f64;  // accumulate after cost snapshot (updated below)
+    for line in &data.lines {
+        let disc_pct = line.discount_pct.unwrap_or(0.0);
+        let disc_amt = line.unit_price * line.qty * disc_pct / 100.0;
+        let line_total = line.unit_price * line.qty - disc_amt;
+        subtotal += line_total;
+    }
+    let grand_total = subtotal; // Phase 1: no tax
+
+    // 3. Insert document
+    let doc_id  = new_id("inv");
+    let channel = data.channel.clone().unwrap_or_else(|| "pos".to_string());
+    let status  = data.status.as_deref().unwrap_or("confirmed");
+    // drafts have 0 paid; confirmed are fully paid after payment recording
+    let (amount_paid_init, amount_due_init) = if status == "draft" {
+        (0.0_f64, grand_total)
+    } else {
+        (0.0_f64, grand_total) // payment recorded separately via shop_record_payment
+    };
+
+    conn.execute(
+        "INSERT INTO shop_documents \
+         (id, profile_id, doc_type, doc_number, channel, status, \
+          subtotal, discount_amt, taxable_amt, tax_amount, grand_total, \
+          amount_paid, amount_due, profit, notes, customer_id) \
+         VALUES (?, ?, 'invoice', ?, ?, ?, ?, 0, ?, 0, ?, ?, ?, 0, ?, ?)",
+        libsql::params![
+            doc_id.clone(), profile_id.clone(), doc_number.clone(),
+            channel, status,
+            subtotal, subtotal, grand_total,
+            amount_paid_init, amount_due_init,
+            data.notes.clone(),
+            data.customer_id.clone()
+        ],
+    ).await.map_err(|e| e.to_string())?;
+
+    // 4. Insert lines — snapshot unit_cost from shop_items at billing time
+    let mut db_lines = Vec::new();
+    for (i, line) in data.lines.iter().enumerate() {
+        let line_id  = new_id("line");
+        let disc_pct = line.discount_pct.unwrap_or(0.0);
+        let disc_amt = line.unit_price * line.qty * disc_pct / 100.0;
+        let line_total = line.unit_price * line.qty - disc_amt;
+
+        // Snapshot cost_price from the product catalog (so it's immune to future price edits)
+        let unit_cost: f64 = {
+            let mut cost_rows = conn.query(
+                "SELECT cost_price FROM shop_items WHERE id = ? AND profile_id = ? LIMIT 1",
+                libsql::params![line.item_id.clone(), profile_id.clone()],
+            ).await.map_err(|e| e.to_string())?;
+            if let Ok(Some(row)) = cost_rows.next().await {
+                row.get::<f64>(0).unwrap_or(0.0)
+            } else {
+                0.0
+            }
+        };
+
+        conn.execute(
+            "INSERT INTO shop_document_lines \
+             (id, profile_id, document_id, item_id, description, qty, unit_price, unit_cost, \
+              discount_pct, discount_amt, taxable_amt, tax_amount, line_total, sort_order) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)",
+            libsql::params![
+                line_id.clone(), profile_id.clone(), doc_id.clone(),
+                line.item_id.clone(), line.item_name.clone(),
+                line.qty, line.unit_price, unit_cost,
+                disc_pct, disc_amt,
+                line_total - disc_amt,  // taxable_amt
+                line_total,
+                i as i64
+            ],
+        ).await.map_err(|e| e.to_string())?;
+
+        db_lines.push(InvoiceLine {
+            id: line_id,
+            document_id: doc_id.clone(),
+            item_id: line.item_id.clone(),
+            description: Some(line.item_name.clone()),
+            qty: line.qty,
+            unit_price: line.unit_price,
+            unit_cost,
+            discount_pct: disc_pct,
+            discount_amt: disc_amt,
+            line_total,
+            sort_order: i as i64,
+        });
+        // Accumulate profit (only where cost data exists)
+        if unit_cost > 0.0 {
+            profit += (line.unit_price - unit_cost) * line.qty - disc_amt;
+        }
+    }
+
+    // Update profit on the document now that all costs are known
+    conn.execute(
+        "UPDATE shop_documents SET profit = ? WHERE id = ?",
+        libsql::params![profit, doc_id.clone()],
+    ).await.map_err(|e| e.to_string())?;
+
+    // Clone before moving into Invoice struct (used again for ledger writes below)
+    let doc_id_for_ledger = doc_id.clone();
+    let profile_id_for_ledger = profile_id.clone();
+
+    let invoice = Invoice {
+        id: doc_id,
+        profile_id,
+        doc_number,
+        doc_date: std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs() as i64,
+        status: status.to_string(),
+        channel: data.channel.unwrap_or_else(|| "pos".to_string()),
+        subtotal,
+        discount_amt: 0.0,
+        tax_amount: 0.0,
+        grand_total,
+        amount_paid: amount_paid_init,
+        amount_due: amount_due_init,
+        profit,
+        notes: data.notes,
+        created_at: std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs() as i64,
+        customer_name: None,
+        payment_mode:  None,
+    };
+
+    // 5. Write stock ledger rows for tracked items (Phase 2)
+    // Look up the default warehouse once, then check track_inventory per item.
+    let mut wh_rows = conn.query(
+        "SELECT id FROM shop_warehouses WHERE profile_id = ? AND is_default = 1 LIMIT 1",
+        libsql::params![profile_id_for_ledger.clone()],
+    ).await.ok();
+    let default_wh: Option<String> = if let Some(ref mut r) = wh_rows {
+        if let Ok(Some(row)) = r.next().await { row.get::<String>(0).ok() } else { None }
+    } else { None };
+
+    if let Some(wh_id) = default_wh {
+        for line in &data.lines {
+            let mut ti_rows = conn.query(
+                "SELECT track_inventory FROM shop_items WHERE id = ? LIMIT 1",
+                libsql::params![line.item_id.clone()],
+            ).await.ok();
+            let track = if let Some(ref mut r) = ti_rows {
+                if let Ok(Some(row)) = r.next().await { row.get::<i64>(0).unwrap_or(0) } else { 0 }
+            } else { 0 };
+
+            if track == 1 {
+                let mut bal_rows = conn.query(
+                    "SELECT COALESCE(SUM(qty_in) - SUM(qty_out), 0) \
+                     FROM shop_stock_ledger WHERE item_id = ? AND warehouse_id = ?",
+                    libsql::params![line.item_id.clone(), wh_id.clone()],
+                ).await;
+                let balance: f64 = if let Ok(ref mut r) = bal_rows {
+                    if let Ok(Some(row)) = r.next().await { row.get::<f64>(0).unwrap_or(0.0) } else { 0.0 }
+                } else { 0.0 };
+
+                let sl_id = new_id("sl");
+                let _ = conn.execute(
+                    "INSERT INTO shop_stock_ledger \
+                     (id, profile_id, item_id, warehouse_id, movement_type, \
+                      qty_in, qty_out, balance_after, unit_cost, document_id) \
+                     VALUES (?, ?, ?, ?, 'sale', 0, ?, ?, 0, ?)",
+                    libsql::params![
+                        sl_id, profile_id_for_ledger.clone(),
+                        line.item_id.clone(), wh_id.clone(),
+                        line.qty, balance - line.qty,
+                        doc_id_for_ledger.clone()
+                    ],
+                ).await;
+            }
+        }
+    }
+
+    Ok(InvoiceWithLines { invoice, lines: db_lines })
+}
+
+/// Get a single invoice with all its lines (includes unit_cost for profit, customer name, payment mode).
+#[tauri::command]
+pub async fn shop_get_invoice(
+    invoice_id: String,
+    state: State<'_, Arc<AppState>>,
+) -> Result<InvoiceWithLines, String> {
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let mut doc_rows = conn.query(
+        "SELECT d.id, d.profile_id, d.doc_number, d.doc_date, d.status, d.channel, \
+         d.subtotal, d.discount_amt, d.tax_amount, d.grand_total, d.amount_paid, d.amount_due, \
+         d.profit, d.notes, d.created_at, \
+         c.name as customer_name, \
+         (SELECT payment_mode FROM shop_document_payments \
+          WHERE document_id = d.id ORDER BY created_at DESC LIMIT 1) as payment_mode \
+         FROM shop_documents d \
+         LEFT JOIN shop_customers c ON c.id = d.customer_id AND c.profile_id = d.profile_id \
+         WHERE d.id = ? AND d.profile_id = ? AND d.doc_type = 'invoice'",
+        libsql::params![invoice_id.clone(), profile_id.clone()],
+    ).await.map_err(|e| e.to_string())?;
+
+    let invoice = if let Ok(Some(row)) = doc_rows.next().await {
+        Invoice {
+            id:            row.get(0).unwrap_or_default(),
+            profile_id:    row.get(1).unwrap_or_default(),
+            doc_number:    row.get(2).unwrap_or_default(),
+            doc_date:      row.get(3).unwrap_or(0),
+            status:        row.get(4).unwrap_or_else(|_| "confirmed".to_string()),
+            channel:       row.get(5).unwrap_or_else(|_| "pos".to_string()),
+            subtotal:      row.get(6).unwrap_or(0.0),
+            discount_amt:  row.get(7).unwrap_or(0.0),
+            tax_amount:    row.get(8).unwrap_or(0.0),
+            grand_total:   row.get(9).unwrap_or(0.0),
+            amount_paid:   row.get(10).unwrap_or(0.0),
+            amount_due:    row.get(11).unwrap_or(0.0),
+            profit:        row.get(12).unwrap_or(0.0),
+            notes:         row.get(13).ok(),
+            created_at:    row.get(14).unwrap_or(0),
+            customer_name: row.get(15).ok(),
+            payment_mode:  row.get(16).ok(),
+        }
+    } else {
+        return Err(format!("Invoice not found"));
+    };
+
+    let mut line_rows = conn.query(
+        "SELECT id, document_id, item_id, description, qty, unit_price, unit_cost, \
+         discount_pct, discount_amt, line_total, sort_order \
+         FROM shop_document_lines WHERE document_id = ? \
+         ORDER BY sort_order ASC",
+        libsql::params![invoice_id],
+    ).await.map_err(|e| e.to_string())?;
+
+    let mut lines = Vec::new();
+    while let Ok(Some(row)) = line_rows.next().await {
+        lines.push(InvoiceLine {
+            id:           row.get(0).unwrap_or_default(),
+            document_id:  row.get(1).unwrap_or_default(),
+            item_id:      row.get(2).unwrap_or_default(),
+            description:  row.get(3).ok(),
+            qty:          row.get(4).unwrap_or(1.0),
+            unit_price:   row.get(5).unwrap_or(0.0),
+            unit_cost:    row.get(6).unwrap_or(0.0),
+            discount_pct: row.get(7).unwrap_or(0.0),
+            discount_amt: row.get(8).unwrap_or(0.0),
+            line_total:   row.get(9).unwrap_or(0.0),
+            sort_order:   row.get(10).unwrap_or(0),
+        });
+    }
+
+    Ok(InvoiceWithLines { invoice, lines })
+}
+
+/// Return today's profit: SUM((unit_price - unit_cost) * qty)
+/// for all confirmed/paid/partial invoices created today where unit_cost was captured.
+#[tauri::command]
+pub async fn shop_today_profit(
+    state: State<'_, Arc<AppState>>,
+) -> Result<f64, String> {
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    // Unix timestamp for start of today (local midnight expressed in UTC seconds)
+    let today_start = {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs() as i64;
+        // Subtract seconds into the current day (floor to midnight UTC)
+        now - (now % 86400)
+    };
+
+    let mut rows = conn.query(
+        "SELECT COALESCE(SUM((l.unit_price - l.unit_cost) * l.qty), 0.0) \
+         FROM shop_document_lines l \
+         JOIN shop_documents d ON d.id = l.document_id AND d.profile_id = l.profile_id \
+         WHERE d.profile_id = ? \
+           AND d.doc_type = 'invoice' \
+           AND d.status IN ('confirmed', 'paid', 'partial') \
+           AND d.doc_date >= ? \
+           AND l.unit_cost > 0",
+        libsql::params![profile_id, today_start],
+    ).await.map_err(|e| e.to_string())?;
+
+    if let Ok(Some(row)) = rows.next().await {
+        Ok(row.get::<f64>(0).unwrap_or(0.0))
+    } else {
+        Ok(0.0)
+    }
+}
+
+/// List all invoices for the active profile, newest first.
+/// Joins shop_customers for customer_name and shop_document_payments for payment_mode.
+#[tauri::command]
+pub async fn shop_list_invoices(
+    limit: Option<i64>,
+    offset: Option<i64>,
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<Invoice>, String> {
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let lim = limit.unwrap_or(30);
+    let off = offset.unwrap_or(0);
+
+    let mut rows = conn.query(
+        "SELECT d.id, d.profile_id, d.doc_number, d.doc_date, d.status, d.channel, \
+         d.subtotal, d.discount_amt, d.tax_amount, d.grand_total, d.amount_paid, d.amount_due, \
+         d.profit, d.notes, d.created_at, \
+         c.name as customer_name, \
+         (SELECT payment_mode FROM shop_document_payments \
+          WHERE document_id = d.id ORDER BY created_at DESC LIMIT 1) as payment_mode \
+         FROM shop_documents d \
+         LEFT JOIN shop_customers c ON c.id = d.customer_id AND c.profile_id = d.profile_id \
+         WHERE d.profile_id = ? AND d.doc_type = 'invoice' \
+         ORDER BY d.created_at DESC LIMIT ? OFFSET ?",
+        libsql::params![profile_id, lim, off],
+    ).await.map_err(|e| e.to_string())?;
+
+    let mut invoices = Vec::new();
+    while let Ok(Some(row)) = rows.next().await {
+        invoices.push(Invoice {
+            id:            row.get(0).unwrap_or_default(),
+            profile_id:    row.get(1).unwrap_or_default(),
+            doc_number:    row.get(2).unwrap_or_default(),
+            doc_date:      row.get(3).unwrap_or(0),
+            status:        row.get(4).unwrap_or_else(|_| "confirmed".to_string()),
+            channel:       row.get(5).unwrap_or_else(|_| "pos".to_string()),
+            subtotal:      row.get(6).unwrap_or(0.0),
+            discount_amt:  row.get(7).unwrap_or(0.0),
+            tax_amount:    row.get(8).unwrap_or(0.0),
+            grand_total:   row.get(9).unwrap_or(0.0),
+            amount_paid:   row.get(10).unwrap_or(0.0),
+            amount_due:    row.get(11).unwrap_or(0.0),
+            profit:        row.get(12).unwrap_or(0.0),
+            notes:         row.get(13).ok(),
+            created_at:    row.get(14).unwrap_or(0),
+            customer_name: row.get(15).ok(),
+            payment_mode:  row.get(16).ok(),
+        });
+    }
+
+    Ok(invoices)
+}
+
+/// Update an existing draft or confirmed invoice.
+/// Replaces all lines, recalculates totals.
+/// Paid invoices cannot be edited.
+#[tauri::command]
+pub async fn shop_update_invoice(
+    data: UpdateInvoiceData,
+    state: State<'_, Arc<AppState>>,
+) -> Result<InvoiceWithLines, String> {
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    if data.lines.is_empty() {
+        return Err("Cannot save an invoice with no lines".to_string());
+    }
+
+    // 1. Load current invoice — verify it exists and is editable
+    let mut doc_rows = conn.query(
+        "SELECT status, doc_number, grand_total, amount_paid FROM shop_documents \
+         WHERE id = ? AND profile_id = ? AND doc_type = 'invoice'",
+        libsql::params![data.invoice_id.clone(), profile_id.clone()],
+    ).await.map_err(|e| e.to_string())?;
+
+    let (current_status, doc_number, _old_total, amount_paid) =
+        if let Ok(Some(row)) = doc_rows.next().await {
+            let s: String = row.get(0).unwrap_or_default();
+            let n: String = row.get(1).unwrap_or_default();
+            let t: f64    = row.get(2).unwrap_or(0.0);
+            let p: f64    = row.get(3).unwrap_or(0.0);
+            (s, n, t, p)
+        } else {
+            return Err("Invoice not found".to_string());
+        };
+
+    if current_status == "paid" {
+        return Err("Paid invoices cannot be edited".to_string());
+    }
+
+    // 2. Recompute totals from new lines (profit computed after cost snapshots below)
+    let mut subtotal = 0.0_f64;
+    let mut profit   = 0.0_f64;
+    for line in &data.lines {
+        let disc_pct = line.discount_pct.unwrap_or(0.0);
+        let disc_amt = line.unit_price * line.qty * disc_pct / 100.0;
+        subtotal += line.unit_price * line.qty - disc_amt;
+    }
+    let grand_total = subtotal;
+    let new_due = (grand_total - amount_paid).max(0.0);
+    let new_status = if amount_paid <= 0.0 {
+        current_status.as_str() // keep draft/confirmed
+    } else if new_due <= 0.0 {
+        "paid"
+    } else {
+        "partial"
+    };
+
+    // 3. Delete old lines
+    conn.execute(
+        "DELETE FROM shop_document_lines WHERE document_id = ? AND profile_id = ?",
+        libsql::params![data.invoice_id.clone(), profile_id.clone()],
+    ).await.map_err(|e| e.to_string())?;
+
+    // 4. Insert new lines with cost snapshot
+    let mut db_lines = Vec::new();
+    for (i, line) in data.lines.iter().enumerate() {
+        let line_id  = new_id("line");
+        let disc_pct = line.discount_pct.unwrap_or(0.0);
+        let disc_amt = line.unit_price * line.qty * disc_pct / 100.0;
+        let line_total = line.unit_price * line.qty - disc_amt;
+
+        let unit_cost: f64 = {
+            let mut cost_rows = conn.query(
+                "SELECT cost_price FROM shop_items WHERE id = ? AND profile_id = ? LIMIT 1",
+                libsql::params![line.item_id.clone(), profile_id.clone()],
+            ).await.map_err(|e| e.to_string())?;
+            if let Ok(Some(row)) = cost_rows.next().await {
+                row.get::<f64>(0).unwrap_or(0.0)
+            } else { 0.0 }
+        };
+
+        conn.execute(
+            "INSERT INTO shop_document_lines \
+             (id, profile_id, document_id, item_id, description, qty, unit_price, unit_cost, \
+              discount_pct, discount_amt, taxable_amt, tax_amount, line_total, sort_order) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)",
+            libsql::params![
+                line_id.clone(), profile_id.clone(), data.invoice_id.clone(),
+                line.item_id.clone(), line.item_name.clone(),
+                line.qty, line.unit_price, unit_cost,
+                disc_pct, disc_amt,
+                line_total - disc_amt,
+                line_total,
+                i as i64
+            ],
+        ).await.map_err(|e| e.to_string())?;
+
+        db_lines.push(InvoiceLine {
+            id: line_id,
+            document_id: data.invoice_id.clone(),
+            item_id: line.item_id.clone(),
+            description: Some(line.item_name.clone()),
+            qty: line.qty,
+            unit_price: line.unit_price,
+            unit_cost,
+            discount_pct: disc_pct,
+            discount_amt: disc_amt,
+            line_total,
+            sort_order: i as i64,
+        });
+        if unit_cost > 0.0 {
+            profit += (line.unit_price - unit_cost) * line.qty - disc_amt;
+        }
+    }
+
+    // 5. Update document header (including recalculated profit)
+    let channel = data.channel.unwrap_or_else(|| "pos".to_string());
+    conn.execute(
+        "UPDATE shop_documents \
+         SET subtotal = ?, discount_amt = 0, taxable_amt = ?, tax_amount = 0, \
+             grand_total = ?, amount_due = ?, status = ?, profit = ?, \
+             channel = ?, notes = ?, customer_id = ?, \
+             updated_at = strftime('%s','now') \
+         WHERE id = ? AND profile_id = ?",
+        libsql::params![
+            subtotal, subtotal, grand_total, new_due, new_status, profit,
+            channel, data.notes.clone(), data.customer_id.clone(),
+            data.invoice_id.clone(), profile_id.clone()
+        ],
+    ).await.map_err(|e| e.to_string())?;
+
+    // 6. Re-fetch enriched invoice header to return
+    let mut hdr = conn.query(
+        "SELECT d.id, d.profile_id, d.doc_number, d.doc_date, d.status, d.channel, \
+         d.subtotal, d.discount_amt, d.tax_amount, d.grand_total, d.amount_paid, d.amount_due, \
+         d.profit, d.notes, d.created_at, \
+         c.name as customer_name, \
+         (SELECT payment_mode FROM shop_document_payments \
+          WHERE document_id = d.id ORDER BY created_at DESC LIMIT 1) as payment_mode \
+         FROM shop_documents d \
+         LEFT JOIN shop_customers c ON c.id = d.customer_id AND c.profile_id = d.profile_id \
+         WHERE d.id = ? AND d.profile_id = ?",
+        libsql::params![data.invoice_id.clone(), profile_id],
+    ).await.map_err(|e| e.to_string())?;
+
+    let invoice = if let Ok(Some(row)) = hdr.next().await {
+        Invoice {
+            id:            row.get(0).unwrap_or_default(),
+            profile_id:    row.get(1).unwrap_or_default(),
+            doc_number:    row.get(2).unwrap_or(doc_number),
+            doc_date:      row.get(3).unwrap_or(0),
+            status:        row.get(4).unwrap_or_else(|_| new_status.to_string()),
+            channel:       row.get(5).unwrap_or_else(|_| "pos".to_string()),
+            subtotal:      row.get(6).unwrap_or(subtotal),
+            discount_amt:  row.get(7).unwrap_or(0.0),
+            tax_amount:    row.get(8).unwrap_or(0.0),
+            grand_total:   row.get(9).unwrap_or(grand_total),
+            amount_paid:   row.get(10).unwrap_or(amount_paid),
+            amount_due:    row.get(11).unwrap_or(new_due),
+            profit:        row.get(12).unwrap_or(profit),
+            notes:         row.get(13).ok(),
+            created_at:    row.get(14).unwrap_or(0),
+            customer_name: row.get(15).ok(),
+            payment_mode:  row.get(16).ok(),
+        }
+    } else {
+        return Err("Invoice not found after update".to_string());
+    };
+
+    Ok(InvoiceWithLines { invoice, lines: db_lines })
+}

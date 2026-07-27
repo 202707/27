@@ -159,6 +159,7 @@ pub async fn run_migrations(db: &UserDb) -> Result<()> {
         crate::db::schema::links::MIGRATIONS_SQL,
         crate::db::schema::pages::MIGRATIONS_SQL,
         crate::db::schema::products::MIGRATIONS_SQL,
+        crate::db::schema::shop_ops::MIGRATIONS_SQL,
     ]
     .concat();
 
@@ -226,6 +227,18 @@ const SCHEMA_SQL: &[&str] = &[
     duration_ms INTEGER,
     error       TEXT
   )"#,
+    // ── profile_apps ─────────────────────────────────────────────────────────
+    // Tracks which installable apps the user has enabled for this profile.
+    // One row per profile. `installed` is a JSON array of app slugs:
+    //   e.g. '["shop","payroll"]'
+    // install_app() appends to this; uninstall_app() removes — tables are NEVER dropped.
+    r#"CREATE TABLE IF NOT EXISTS profile_apps (
+    id          TEXT PRIMARY KEY,
+    profile_id  TEXT NOT NULL UNIQUE,
+    installed   TEXT NOT NULL DEFAULT '[]',
+    updated_at  INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+  )"#,
+    r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_profile_apps_profile ON profile_apps (profile_id)"#,
     // Insert a row whenever provision succeeds — ON CONFLICT IGNORE means re-runs
     // don't duplicate entries. Use provision.ts's own migration key format:
     // 'provision_v{N}' where N increments per schema change batch.

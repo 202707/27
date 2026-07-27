@@ -540,6 +540,68 @@ pub fn run() {
             commands::email_tracking::get_subscriber_analytics,
             // Window management (platform-aware fullscreen)
             commands::window::toggle_fullscreen,
+            // App install system
+            commands::app_commands::get_installed_apps,
+            commands::app_commands::install_app,
+            commands::app_commands::uninstall_app,
+            // Shop — Phase 1: Items
+            commands::shop::items::shop_list_items,
+            commands::shop::items::shop_get_item,
+            commands::shop::items::shop_create_item,
+            commands::shop::items::shop_update_item,
+            commands::shop::items::shop_delete_item,
+            // Shop — Phase 1: Categories
+            commands::shop::categories::shop_list_categories,
+            commands::shop::categories::shop_create_category,
+            commands::shop::categories::shop_update_category,
+            commands::shop::categories::shop_delete_category,
+            // Shop — Phase 1: Collections
+            commands::shop::collections::shop_list_collections,
+            commands::shop::collections::shop_create_collection,
+            commands::shop::collections::shop_update_collection,
+            commands::shop::collections::shop_delete_collection,
+            // Shop — Phase 1: Units
+            commands::shop::units::shop_list_units,
+            // Shop — Phase 1: Billing
+            commands::shop::billing::shop_create_invoice,
+            commands::shop::billing::shop_update_invoice,
+            commands::shop::billing::shop_get_invoice,
+            commands::shop::billing::shop_list_invoices,
+            commands::shop::billing::shop_today_profit,
+            commands::shop::shop_analytics::shop_get_billing_analytics,
+            commands::shop::shop_analytics::shop_aggregate_billing_analytics,
+            // Shop — Phase 1: Payments
+            commands::shop::payments::shop_record_payment,
+            commands::shop::payments::shop_get_payment_status,
+            // Shop — Phase 2: Stock / Inventory
+            commands::shop::stock::shop_list_warehouses,
+            commands::shop::stock::shop_get_stock_position,
+            commands::shop::stock::shop_receive_stock,
+            commands::shop::stock::shop_adjust_stock,
+            commands::shop::stock::shop_transfer_stock,
+            commands::shop::stock::shop_get_low_stock_items,
+            commands::shop::stock::shop_set_reorder_rule,
+            commands::shop::stock::shop_find_item_by_barcode,
+            commands::shop::stock::shop_get_stock_ledger,
+            // Shop — Phase 3: Customers
+            commands::shop::customers::shop_create_customer,
+            commands::shop::customers::shop_list_customers,
+            commands::shop::customers::shop_search_customers,
+            commands::shop::customers::shop_get_customer_detail,
+            commands::shop::customers::shop_update_customer,
+            // Shop — Phase 3: Vendors
+            commands::shop::vendors::shop_create_vendor,
+            commands::shop::vendors::shop_list_vendors,
+            commands::shop::vendors::shop_get_vendor_detail,
+            commands::shop::vendors::shop_update_vendor,
+            commands::shop::vendors::shop_link_vendor_item,
+            commands::shop::vendors::shop_list_vendors_for_item,
+            // Shop — Phase 3: Price Lists
+            commands::shop::price_lists::shop_create_price_list,
+            commands::shop::price_lists::shop_list_price_lists,
+            commands::shop::price_lists::shop_update_price_list,
+            commands::shop::price_lists::shop_assign_customer_price_list,
+            commands::shop::price_lists::shop_resolve_item_price,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

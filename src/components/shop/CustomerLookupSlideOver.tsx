@@ -1,0 +1,320 @@
+// src/components/shop/CustomerLookupSlideOver.tsx
+//
+// WHAT: Customer search + quick-add panel used inside NewBillModal.
+//
+// SPEED FIX: Receives an already-loaded `customers` Signal from the parent
+//   (NewBillModal loads customers alongside its items in its useVisibleTask$).
+//   This panel does ZERO loading — it just filters the pre-loaded list.
+//   Opening is instant; no network round-trip happens.
+//
+// DESIGN: Matches AddProductModal exactly —
+//   - SlideOver wrapper
+//   - SectionTitle dividers (uppercase, border-bottom)
+//   - var(--field-fill) inputs, transition: "border-color 150ms ease"
+//   - fontFamily: "inherit" on all inputs
+//   - Sticky footer at bottom: "-1.5rem", margin "0 -1.5rem -1.5rem"
+//   - 2.625rem primary button with LuSave / LuLoader spinner
+//
+// IPC: shop_create_customer (add new only; listing is done by parent)
+
+import {
+  component$,
+  useSignal,
+  useTask$,
+  useComputed$,
+  $,
+  type Signal,
+  type PropFunction,
+} from "@builder.io/qwik";
+import { LuSave, LuLoader } from "@qwikest/icons/lucide";
+import { SlideOver } from "~/components/SlideOver";
+import { invoke } from "@tauri-apps/api/core";
+
+// ── Types ─────────────────────────────────────────────────────────────────────
+
+export interface CustomerBasic {
+  id:    string;
+  name:  string;
+  phone: string | null;
+  email: string | null;
+}
+
+export interface CustomerLookupSlideOverProps {
+  open:      Signal<boolean>;
+  customers: Signal<CustomerBasic[]>;     // pre-loaded by parent — no loading here
+  onPicked$: PropFunction<(customer: CustomerBasic) => void>;
+  onCreated$: PropFunction<(customer: CustomerBasic) => void>; // parent updates its cache
+}
+
+// ── Design tokens — EXACTLY from AddProductModal ──────────────────────────────
+
+const inputStyle = {
+  width: "100%",
+  padding: "0.5rem 0.75rem",
+  background: "var(--field-fill)",
+  border: "1px solid var(--border)",
+  borderRadius: "0.375rem",
+  color: "var(--text-primary)",
+  fontSize: "0.875rem",
+  outline: "none",
+  transition: "border-color 150ms ease",
+  boxSizing: "border-box" as const,
+  fontFamily: "inherit",
+};
+
+const labelStyle = {
+  display: "block",
+  fontSize: "0.8125rem",
+  fontWeight: "500" as const,
+  color: "var(--text-secondary)",
+  marginBottom: "0.375rem",
+};
+
+function SectionTitle({ children }: { children: string }) {
+  return (
+    <div style={{
+      fontSize: "0.75rem",
+      fontWeight: "600" as const,
+      color: "var(--text-secondary)",
+      textTransform: "uppercase" as const,
+      letterSpacing: "0.06em",
+      marginBottom: "0.875rem",
+      paddingBottom: "0.5rem",
+      borderBottom: "1px solid var(--border)",
+    }}>
+      {children}
+    </div>
+  );
+}
+
+// ── Component ─────────────────────────────────────────────────────────────────
+
+export const CustomerLookupSlideOver = component$<CustomerLookupSlideOverProps>(
+  ({ open, customers, onPicked$, onCreated$ }) => {
+    const search   = useSignal("");
+    const showAdd  = useSignal(false);
+    const saving   = useSignal(false);
+    const error    = useSignal<string | null>(null);
+
+    // New-customer form fields
+    const fname  = useSignal("");
+    const fphone = useSignal("");
+    const femail = useSignal("");
+
+    // Reset form on close
+    useTask$(({ track }) => {
+      const isOpen = track(() => open.value);
+      if (!isOpen) {
+        search.value  = "";
+        showAdd.value = false;
+        fname.value   = "";
+        fphone.value  = "";
+        femail.value  = "";
+        error.value   = null;
+      }
+    });
+
+    const filtered = useComputed$(() => {
+      const q = search.value.toLowerCase().trim();
+      if (!q) return customers.value;
+      return customers.value.filter(c =>
+        c.name.toLowerCase().includes(q) ||
+        (c.phone ?? "").includes(q) ||
+        (c.email ?? "").toLowerCase().includes(q)
+      );
+    });
+
+    const pick = $((c: CustomerBasic) => {
+      onPicked$(c);
+      open.value = false;
+    });
+
+    const handleCreate = $(async () => {
+      if (!fname.value.trim()) { error.value = "Name is required"; return; }
+      saving.value = true;
+      error.value  = null;
+      try {
+        const created = await invoke<CustomerBasic>("shop_create_customer", {
+          data: {
+            name:  fname.value.trim(),
+            phone: fphone.value.trim() || null,
+            email: femail.value.trim() || null,
+          },
+        });
+        // Let parent update its cache (so the list is fresh)
+        await onCreated$(created);
+        // Auto-select and close
+        await onPicked$(created);
+        open.value = false;
+      } catch (e) {
+        error.value = String(e);
+      } finally {
+        saving.value = false;
+      }
+    });
+
+    return (
+      <SlideOver open={open} title="Pick Customer" subtitle="Search contacts or add a new one." width="420px">
+        <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
+
+          {/* ── Error banner ─────────────────────────────────────────────── */}
+          {error.value && (
+            <div style={{ padding: "0.75rem 1rem", background: "rgba(239,68,68,0.08)", border: "1px solid rgba(239,68,68,0.25)", borderRadius: "0.375rem", color: "var(--error)", fontSize: "0.8125rem", lineHeight: "1.5" }}>
+              {error.value}
+            </div>
+          )}
+
+          {/* ── Search ───────────────────────────────────────────────────── */}
+          <div>
+            <label style={labelStyle}>Search</label>
+            <div style={{ position: "relative" }}>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                style={{ position: "absolute", left: "0.65rem", top: "50%", transform: "translateY(-50%)", color: "var(--text-secondary)", pointerEvents: "none" }}>
+                <circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/>
+              </svg>
+              <input type="search" placeholder="Name, phone or email…"
+                value={search.value}
+                onInput$={(e) => { search.value = (e.target as HTMLInputElement).value; }}
+                style={{ ...inputStyle, paddingLeft: "2rem" }}
+                autoFocus />
+            </div>
+          </div>
+
+          {/* ── Customer list ────────────────────────────────────────────── */}
+          <div>
+            <SectionTitle>
+              {`${filtered.value.length} customer${filtered.value.length !== 1 ? "s" : ""}`}
+            </SectionTitle>
+
+            {filtered.value.length === 0 ? (
+              <div style={{ textAlign: "center", padding: "1.5rem 0", color: "var(--text-secondary)", fontSize: "0.875rem" }}>
+                {search.value ? "No customers match your search." : "No customers yet — add one below."}
+              </div>
+            ) : (
+              <div style={{ display: "flex", flexDirection: "column", gap: "0.375rem", maxHeight: "300px", overflowY: "auto" }}>
+                {filtered.value.map(c => (
+                  <button key={c.id} type="button" onClick$={$(() => pick(c))}
+                    style={{
+                      display: "flex", alignItems: "center", justifyContent: "space-between",
+                      background: "var(--field-fill)",
+                      border: "1px solid var(--border)",
+                      borderRadius: "0.375rem",
+                      padding: "0.625rem 0.875rem",
+                      cursor: "pointer", textAlign: "left", width: "100%",
+                      transition: "border-color 150ms ease",
+                      fontFamily: "inherit",
+                    }}>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontWeight: "500", color: "var(--text-primary)", fontSize: "0.875rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        {c.name}
+                      </div>
+                      {(c.phone || c.email) && (
+                        <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.1rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          {c.phone ?? c.email}
+                        </div>
+                      )}
+                    </div>
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
+                      style={{ color: "var(--text-secondary)", flexShrink: 0, marginLeft: "0.5rem" }}>
+                      <polyline points="9 18 15 12 9 6"/>
+                    </svg>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* ── Add new customer ─────────────────────────────────────────── */}
+          <div>
+            <SectionTitle>Add New Customer</SectionTitle>
+
+            {/* Toggle button */}
+            <button type="button"
+              onClick$={() => { showAdd.value = !showAdd.value; error.value = null; }}
+              style={{
+                display: "flex", alignItems: "center", gap: "0.4rem",
+                background: "var(--field-fill)",
+                border: "1px dashed var(--border)",
+                borderRadius: "0.375rem",
+                padding: "0.5rem 0.75rem",
+                width: "100%",
+                fontSize: "0.8125rem", color: "var(--text-secondary)",
+                cursor: "pointer", fontWeight: "500",
+                transition: "border-color 150ms ease",
+                fontFamily: "inherit",
+              }}>
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                {showAdd.value
+                  ? <path d="M18 6 6 18M6 6l12 12"/>
+                  : <><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></>}
+              </svg>
+              {showAdd.value ? "Cancel" : "Add new customer"}
+            </button>
+
+            {showAdd.value && (
+              <div style={{ marginTop: "0.875rem", display: "flex", flexDirection: "column", gap: "1rem", padding: "1rem", background: "var(--surface-3)", border: "1px solid var(--border)", borderRadius: "0.375rem" }}>
+                <div>
+                  <label style={labelStyle}>Name <span style="color:var(--error)">*</span></label>
+                  <input type="text" value={fname.value}
+                    onInput$={(e) => { fname.value = (e.target as HTMLInputElement).value; }}
+                    placeholder="Customer name" style={inputStyle} />
+                </div>
+                <div>
+                  <label style={labelStyle}>Phone</label>
+                  <input type="tel" value={fphone.value}
+                    onInput$={(e) => { fphone.value = (e.target as HTMLInputElement).value; }}
+                    placeholder="9876543210" style={inputStyle} />
+                </div>
+                <div>
+                  <label style={labelStyle}>Email</label>
+                  <input type="email" value={femail.value}
+                    onInput$={(e) => { femail.value = (e.target as HTMLInputElement).value; }}
+                    placeholder="customer@email.com" style={inputStyle} />
+                </div>
+              </div>
+            )}
+          </div>
+
+        </div>
+
+        {/* ── Pinned footer (outside scroll body — rendered in SlideOver footer slot) */}
+        <div q:slot="footer">
+          {showAdd.value && (
+            <div style={{ padding: "1rem 1.5rem", borderTop: "1px solid var(--border)", background: "var(--surface-2)" }}>
+              <button type="button" onClick$={handleCreate} disabled={saving.value}
+                style={{
+                  width: "100%",
+                  height: "2.625rem",
+                  background: saving.value ? "var(--muted)" : "var(--button-primary-bg)",
+                  color:      saving.value ? "var(--text-secondary)" : "var(--button-primary-text)",
+                  border: "none",
+                  borderRadius: "0.375rem",
+                  fontSize: "0.875rem",
+                  fontWeight: "600",
+                  cursor: saving.value ? "not-allowed" : "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: "0.5rem",
+                  transition: "background 150ms ease, opacity 150ms ease",
+                  fontFamily: "inherit",
+                }}>
+                {saving.value ? (
+                  <>
+                    <LuLoader style="width:1rem;height:1rem;animation:spin 1s linear infinite;" stroke-width="1" />
+                    Creating…
+                  </>
+                ) : (
+                  <>
+                    <LuSave style="width:1rem;height:1rem;" stroke-width="1" />
+                    Create &amp; Select
+                  </>
+                )}
+              </button>
+            </div>
+          )}
+        </div>
+      </SlideOver>
+    );
+  }
+);

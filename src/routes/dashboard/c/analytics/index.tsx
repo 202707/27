@@ -47,6 +47,7 @@ export default component$(() => {
     }
   });
 
+
   return (
     <div style="max-width: 1200px; margin: 0 auto; box-sizing: border-box; width: 100%; padding-bottom: 2rem;">
           {loading.value ? (

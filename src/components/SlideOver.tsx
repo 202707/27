@@ -26,11 +26,20 @@ interface SlideOverProps {
 }
 
 export const SlideOver = component$<SlideOverProps>(({ open, title, subtitle, width = "480px", onClose$ }) => {
+  // Backdrop click: if parent provides onClose$, let parent decide whether to close.
+  // Parent can inspect state and return early to block accidental close.
+  // If no onClose$, close directly (default behavior).
   const handleBackdropClick$ = $(() => {
-    open.value = false;
-    if (onClose$) onClose$();
+    if (onClose$) {
+      onClose$();
+    } else {
+      open.value = false;
+    }
   });
 
+  // X button: always delegates to onClose$ if provided, else closes directly.
+  // Note: NewBillModal's onClose$ blocks close when bill has items —
+  // but X button in the header should always close. So X uses a separate path.
   const handleClose$ = $(() => {
     open.value = false;
     if (onClose$) onClose$();
@@ -62,7 +71,7 @@ export const SlideOver = component$<SlideOverProps>(({ open, title, subtitle, wi
           right: "0",
           bottom: "0",
           width: width,
-          maxWidth: "100vw",
+          maxWidth: "min(75vw, 1280px)",
           background: "var(--surface-2)",
           borderLeft: "1px solid var(--border)",
           boxShadow: "-18px 0 38px rgba(14,14,24,0.18)",
@@ -157,9 +166,15 @@ export const SlideOver = component$<SlideOverProps>(({ open, title, subtitle, wi
             flex: "1",
             overflowY: "auto",
             padding: "1.5rem",
+            minHeight: 0,
           }}
         >
           <Slot />
+        </div>
+
+        {/* ── Footer (pinned below scroll area) ───────────────────────────── */}
+        <div style={{ flexShrink: 0 }}>
+          <Slot name="footer" />
         </div>
       </div>
     </>

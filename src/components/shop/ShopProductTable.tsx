@@ -1,0 +1,475 @@
+// src/components/shop/ShopProductTable.tsx
+//
+// WHAT:  Reusable product table for the Shop Products page.
+//        Adapted from ProductTable.tsx — same patterns (search, pagination, row hover,
+//        published toggle) but typed for ShopItem from shop_items table.
+//
+// FEATURES:
+//   - Search by name or SKU (client-side)
+//   - Pagination (25 per page)
+//   - Published toggle (calls onTogglePublished$ → parent invokes shop_update_item)
+//   - Edit / Delete action buttons
+//   - Avatar = first letter of name (no image field on shop items yet)
+//   - Unit symbol shown as a small badge on the name cell
+
+import {
+  component$,
+  useSignal,
+  useComputed$,
+  useTask$,
+  $,
+  type Signal,
+  type PropFunction,
+} from "@builder.io/qwik";
+import {
+  LuPencil,
+  LuTrash2,
+  LuSearch,
+  LuChevronLeft,
+  LuChevronRight,
+} from "@qwikest/icons/lucide";
+
+// ── Types ─────────────────────────────────────────────────────────────────────
+
+export interface ShopItem {
+  id: string;
+  name: string;
+  slug: string;
+  item_type: string;
+  category_id: string;
+  unit_id?: string;
+  price: number;
+  cost_price: number;
+  description?: string;
+  sku?: string;
+  is_taxable: number;
+  is_active: number;
+  published: number;
+  sort_order: number;
+  track_inventory?: number;
+}
+
+export interface ShopUnit {
+  id: string;
+  name: string;
+  symbol: string;
+}
+
+export interface ShopCategory {
+  id: string;
+  name: string;
+}
+
+export interface ShopProductTableProps {
+  items: Signal<ShopItem[]>;
+  units: Signal<ShopUnit[]>;
+  categories: Signal<ShopCategory[]>;
+  search?: Signal<string>;
+  onEdit$: PropFunction<(item: ShopItem) => void>;
+  onDelete$: PropFunction<(id: string) => void>;
+  onTogglePublished$?: PropFunction<(id: string, published: boolean) => void>;
+}
+
+// ── Shared CSS (scoped via <style> tag) ───────────────────────────────────────
+
+const TABLE_STYLES = `
+  .spt-row {
+    border-bottom: 1px solid var(--border);
+    transition: background 0.15s ease;
+    cursor: pointer;
+  }
+  .spt-row:hover { background: var(--surface-3); }
+  .spt-btn {
+    padding: 0.3rem 0.45rem;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 0.375rem;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    color: var(--text-secondary);
+    transition: border-color 0.15s, color 0.15s;
+  }
+  .spt-btn:hover { border-color: var(--accent); color: var(--text-primary); }
+  .spt-btn-danger { border: 1px solid transparent; background: transparent; color: var(--error); }
+  .spt-btn-danger:hover { background: rgba(239,68,68,0.08); border-color: rgba(239,68,68,0.25); }
+`;
+
+const ITEMS_PER_PAGE = 25;
+
+// ── Component ─────────────────────────────────────────────────────────────────
+
+export const ShopProductTable = component$<ShopProductTableProps>((
+  { items, units, categories, search, onEdit$, onDelete$, onTogglePublished$ },
+) => {
+  const query       = useSignal("");
+  const currentPage = useSignal(1);
+
+  // If external search signal provided, keep query in sync
+  useTask$(({ track }) => {
+    if (search) track(() => search.value);
+    track(() => query.value);
+    currentPage.value = 1;
+  });
+
+  const activeQuery = useComputed$(() => search ? search.value : query.value);
+
+  const filtered = useComputed$(() => {
+    const q = activeQuery.value.toLowerCase().trim();
+    if (!q) return items.value;
+    return items.value.filter(i =>
+      i.name.toLowerCase().includes(q) ||
+      (i.sku ?? "").toLowerCase().includes(q)
+    );
+  });
+
+  const totalPages = useComputed$(() =>
+    Math.max(1, Math.ceil(filtered.value.length / ITEMS_PER_PAGE))
+  );
+
+  const page = useComputed$(() =>
+    filtered.value.slice(
+      (currentPage.value - 1) * ITEMS_PER_PAGE,
+      currentPage.value * ITEMS_PER_PAGE,
+    )
+  );
+
+  const unitSymbol = (unitId?: string) => {
+    if (!unitId) return null;
+    return units.value.find(u => u.id === unitId)?.symbol ?? null;
+  };
+
+  const catName = (catId: string) =>
+    categories.value.find(c => c.id === catId)?.name ?? "—";
+
+  const fmt = (n: number) =>
+    new Intl.NumberFormat("en-IN", {
+      style: "currency", currency: "INR", maximumFractionDigits: 2,
+    }).format(n);
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+      <style>{TABLE_STYLES}</style>
+
+      {/* Internal search bar — only shown when no external search prop */}
+      {!search && (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "0.5rem",
+            background: "var(--field-fill)",
+            border: "1px solid var(--border)",
+            borderRadius: "0.375rem",
+            padding: "0 0.75rem",
+            height: "2.25rem",
+            maxWidth: "360px",
+          }}
+        >
+          <LuSearch style="width:0.875rem;height:0.875rem;color:var(--text-secondary);flex-shrink:0;" />
+          <input
+            type="text"
+            placeholder="Search by name or SKU…"
+            value={query.value}
+            onInput$={(e) => { query.value = (e.target as HTMLInputElement).value; }}
+            style={{
+              flex: 1,
+              background: "transparent",
+              border: "none",
+              outline: "none",
+              color: "var(--text-primary)",
+              fontSize: "0.875rem",
+            }}
+          />
+        </div>
+      )}
+
+      {/* Table */}
+      <div
+        style={{
+          overflowX: "auto",
+          background: "var(--surface-2)",
+          border: "1px solid var(--border)",
+          borderRadius: "0.5rem",
+        }}
+      >
+        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.875rem" }}>
+          <thead>
+            <tr style={{ background: "var(--surface-3)", borderBottom: "1px solid var(--border)" }}>
+              {[
+                { label: "Product",   align: "left"  },
+                { label: "Category",  align: "left"  },
+                { label: "Price",     align: "right" },
+                { label: "Cost",      align: "right" },
+                { label: "Published", align: "center"},
+                { label: "Actions",   align: "right" },
+              ].map(h => (
+                <th
+                  key={h.label}
+                  style={{
+                    padding: "0.625rem 0.875rem",
+                    textAlign: h.align as "left" | "right" | "center",
+                    fontWeight: "600",
+                    fontSize: "0.75rem",
+                    color: "var(--text-secondary)",
+                    textTransform: "uppercase",
+                    letterSpacing: "0.04em",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {h.label}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {page.value.length === 0 ? (
+              <tr>
+                <td
+                  colSpan={6}
+                  style={{
+                    padding: "3rem",
+                    textAlign: "center",
+                    color: "var(--text-secondary)",
+                    fontSize: "0.875rem",
+                  }}
+                >
+                  {query.value ? "No products match your search." : "No products yet."}
+                </td>
+              </tr>
+            ) : (
+              page.value.map(item => {
+                const sym = unitSymbol(item.unit_id);
+                const isPublished = item.published === 1;
+
+                return (
+                  <tr
+                    key={item.id}
+                    class="spt-row"
+                    onClick$={$(() => onEdit$(item))}
+                  >
+                    {/* Product name + avatar + sku */}
+                    <td style={{ padding: "0.75rem 0.875rem" }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: "0.625rem" }}>
+                        {/* Avatar */}
+                        <div
+                          style={{
+                            width: "2rem",
+                            height: "2rem",
+                            borderRadius: "0.375rem",
+                            background: "var(--accent-soft)",
+                            color: "var(--accent)",
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            fontWeight: "700",
+                            fontSize: "0.875rem",
+                            flexShrink: 0,
+                          }}
+                        >
+                          {item.name.charAt(0).toUpperCase()}
+                        </div>
+                        <div>
+                          <div style={{ fontWeight: "500", color: "var(--text-primary)" }}>
+                            {item.name}
+                            {sym && (
+                              <span
+                                style={{
+                                  marginLeft: "0.4rem",
+                                  fontSize: "0.6875rem",
+                                  background: "var(--surface-3)",
+                                  border: "1px solid var(--border)",
+                                  borderRadius: "0.25rem",
+                                  padding: "0.05rem 0.3rem",
+                                  color: "var(--text-secondary)",
+                                  fontWeight: "500",
+                                  verticalAlign: "middle",
+                                }}
+                              >
+                                {sym}
+                              </span>
+                            )}
+                          </div>
+                          {item.sku && (
+                            <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.1rem" }}>
+                              SKU: {item.sku}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </td>
+
+                    {/* Category */}
+                    <td style={{ padding: "0.75rem 0.875rem", color: "var(--text-secondary)" }}>
+                      {catName(item.category_id)}
+                    </td>
+
+                    {/* Price */}
+                    <td
+                      style={{
+                        padding: "0.75rem 0.875rem",
+                        textAlign: "right",
+                        fontWeight: "600",
+                        color: "var(--text-primary)",
+                        fontVariantNumeric: "tabular-nums",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {fmt(item.price)}
+                    </td>
+
+                    {/* Cost */}
+                    <td
+                      style={{
+                        padding: "0.75rem 0.875rem",
+                        textAlign: "right",
+                        color: "var(--text-secondary)",
+                        fontVariantNumeric: "tabular-nums",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {item.cost_price > 0 ? fmt(item.cost_price) : "—"}
+                    </td>
+
+                    {/* Published toggle */}
+                    <td
+                      style={{ padding: "0.75rem 0.875rem", textAlign: "center" }}
+                      onClick$={(e) => e.stopPropagation()}
+                    >
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={isPublished}
+                        onClick$={$(async () => {
+                          const next = !isPublished;
+                          // Optimistic update
+                          items.value = items.value.map(i =>
+                            i.id === item.id ? { ...i, published: next ? 1 : 0 } : i
+                          );
+                          if (onTogglePublished$) {
+                            await onTogglePublished$(item.id, next);
+                          }
+                        })}
+                        style={{
+                          position: "relative",
+                          width: "2.5rem",
+                          height: "1.375rem",
+                          borderRadius: "9999px",
+                          border: "none",
+                          cursor: "pointer",
+                          background: isPublished ? "var(--accent)" : "var(--border)",
+                          transition: "background 200ms ease",
+                          flexShrink: 0,
+                        }}
+                      >
+                        <span
+                          style={{
+                            position: "absolute",
+                            top: "0.1875rem",
+                            left: isPublished ? "1.1875rem" : "0.1875rem",
+                            width: "1rem",
+                            height: "1rem",
+                            background: isPublished ? "var(--button-primary-text)" : "white",
+                            borderRadius: "9999px",
+                            transition: "left 200ms ease",
+                            boxShadow: "0 1px 3px rgba(0,0,0,0.2)",
+                          }}
+                        />
+                      </button>
+                    </td>
+
+                    {/* Actions */}
+                    <td
+                      style={{ padding: "0.75rem 0.875rem" }}
+                      onClick$={(e) => e.stopPropagation()}
+                    >
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: "0.375rem" }}>
+                        <button
+                          type="button"
+                          class="spt-btn"
+                          title="Edit"
+                          onClick$={$(() => onEdit$(item))}
+                        >
+                          <LuPencil style="width:0.875rem;height:0.875rem;" />
+                        </button>
+                        <button
+                          type="button"
+                          class="spt-btn spt-btn-danger"
+                          title="Delete"
+                          onClick$={$(() => onDelete$(item.id))}
+                        >
+                          <LuTrash2 style="width:0.875rem;height:0.875rem;" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Pagination */}
+      {totalPages.value > 1 && (
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            fontSize: "0.8125rem",
+            color: "var(--text-secondary)",
+          }}
+        >
+          <span>
+            Showing {(currentPage.value - 1) * ITEMS_PER_PAGE + 1}–
+            {Math.min(currentPage.value * ITEMS_PER_PAGE, filtered.value.length)} of{" "}
+            {filtered.value.length}
+          </span>
+          <div style={{ display: "flex", gap: "0.5rem" }}>
+            <button
+              type="button"
+              disabled={currentPage.value === 1}
+              onClick$={() => { currentPage.value--; }}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "0.25rem",
+                padding: "0.375rem 0.75rem",
+                borderRadius: "0.375rem",
+                border: "1px solid var(--border)",
+                background: currentPage.value === 1 ? "transparent" : "var(--surface-2)",
+                color: currentPage.value === 1 ? "var(--text-secondary)" : "var(--text-primary)",
+                cursor: currentPage.value === 1 ? "not-allowed" : "pointer",
+                opacity: currentPage.value === 1 ? "0.5" : "1",
+                fontWeight: "500",
+              }}
+            >
+              <LuChevronLeft style="width:1rem;height:1rem;" /> Prev
+            </button>
+            <button
+              type="button"
+              disabled={currentPage.value >= totalPages.value}
+              onClick$={() => { currentPage.value++; }}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "0.25rem",
+                padding: "0.375rem 0.75rem",
+                borderRadius: "0.375rem",
+                border: "1px solid var(--border)",
+                background: currentPage.value >= totalPages.value ? "transparent" : "var(--surface-2)",
+                color: currentPage.value >= totalPages.value ? "var(--text-secondary)" : "var(--text-primary)",
+                cursor: currentPage.value >= totalPages.value ? "not-allowed" : "pointer",
+                opacity: currentPage.value >= totalPages.value ? "0.5" : "1",
+                fontWeight: "500",
+              }}
+            >
+              Next <LuChevronRight style="width:1rem;height:1rem;" />
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+});

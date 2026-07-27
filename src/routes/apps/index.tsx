@@ -1,11 +1,87 @@
-import { component$, useStylesScoped$ } from "@builder.io/qwik";
+// src/routes/apps/index.tsx
+//
+// Apps page — lists all available BusinessKit apps.
+//
+// What this file does:
+//   Renders two sections:
+//     1. "Business Tools" — 4 installable apps (Shop, Tax, Accounts, Payroll).
+//        Each card shows "Install" until the app is provisioned, then "Open".
+//        Clicking Install calls invoke("install_app") → provisions schema → flips button.
+//     2. All existing marketing/SaaS apps — always-open, no install step.
+//
+// Install state flow:
+//   mount → get_installed_apps() → installedApps signal
+//   click Install → installingApp = app_id → install_app() → update installedApps
+//
+// IPC commands used: get_installed_apps, install_app
+
+import { component$, useSignal, useVisibleTask$, useStylesScoped$, $, type QRL } from "@builder.io/qwik";
+import { useNavigate } from "@builder.io/qwik-city";
 import type { DocumentHead } from "@builder.io/qwik-city";
 import type { AppsDashboardCardIconId } from "~/components/AppsDashboardCard";
 import { AppsDashboardCard } from "~/components/AppsDashboardCard";
 import { designSystem } from "~/lib/design-system";
 import { useAppContext } from "~/lib/app-context";
+import { invoke } from "@tauri-apps/api/core";
 
-const apps: ReadonlyArray<{
+// ── Installable apps (App Store) ──────────────────────────────────────────────
+// Each entry maps to a Rust app_id and provisions its own schema slice on install.
+
+const INSTALLABLE_APPS: ReadonlyArray<{
+  id: string;
+  name: string;
+  description: string;
+  iconId: AppsDashboardCardIconId;
+  href: string;
+  color: string;
+  category: string;
+  tagline: string;
+}> = [
+  {
+    id: "shop",
+    name: "Shop",
+    description: "POS, billing, products & inventory",
+    tagline: "Sell anything. Print bills. Track stock.",
+    iconId: "shop",
+    href: "/dashboard/shop/products",
+    color: "#F97316",
+    category: "Business & POS",
+  },
+  {
+    id: "tax",
+    name: "Tax",
+    description: "GST/VAT, e-invoices, TDS & returns",
+    tagline: "Indian GST, e-invoice & TDS filing.",
+    iconId: "tax",
+    href: "/dashboard/shop/tax",
+    color: "#14B8A6",
+    category: "Business & POS",
+  },
+  {
+    id: "accounts",
+    name: "Accounts",
+    description: "Double-entry books, bank & expenses",
+    tagline: "P&L, bank reconciliation & journals.",
+    iconId: "accounts",
+    href: "/dashboard/shop/accounts",
+    color: "#6366F1",
+    category: "Business & POS",
+  },
+  {
+    id: "payroll",
+    name: "Payroll",
+    description: "Employees, attendance & payslips",
+    tagline: "Monthly payroll runs & payslip PDFs.",
+    iconId: "payroll",
+    href: "/dashboard/shop/payroll",
+    color: "#EC4899",
+    category: "Business & POS",
+  },
+];
+
+// ── Always-open SaaS apps (no install needed) ─────────────────────────────────
+
+const SAAS_APPS: ReadonlyArray<{
   name: string;
   description: string;
   iconId: AppsDashboardCardIconId;
@@ -45,8 +121,7 @@ const apps: ReadonlyArray<{
   { category: "Community", name: "Community", description: "Build a community around your brand", iconId: "community", href: "/dashboard/community", color: "#EC4899", status: "live", liveCaption: "Open workspace" },
 ];
 
-const CATEGORIES = ["Marketing", "Community", "Store & Commerce", "CRM & Tools", "Knowledge Base"];
-
+const SAAS_CATEGORIES = ["Marketing", "Community", "Store & Commerce", "CRM & Tools", "Knowledge Base"];
 const LIVE_LABELS = ["LIVE NOW", "TRY NOW", "NEW EVENT"] as const;
 
 const PAGE_STYLE = `
@@ -67,6 +142,19 @@ const PAGE_STYLE = `
     .apps-grid {
       grid-template-columns: repeat(4, minmax(0, 1fr));
     }
+  }
+
+  .section-title {
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-secondary);
+    margin-bottom: 1rem;
+  }
+
+  .install-section {
+    margin-bottom: 3rem;
   }
 
   .category-box {
@@ -118,15 +206,80 @@ export default component$(() => {
   useStylesScoped$(PAGE_STYLE);
   const ctx = useAppContext();
   const viewMode = ctx.viewMode.value;
+  const nav = useNavigate();
+
+  // ── Installed apps state ──────────────────────────────────────────────────
+  const installedApps = useSignal<string[]>([]);
+  const installingApp = useSignal<string | null>(null);
+
+  // Load installed apps from Rust on mount
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(async () => {
+    try {
+      const result = await invoke<string[]>("get_installed_apps", {});
+      installedApps.value = result;
+    } catch (e) {
+      // Not yet connected — ignore; defaults to empty (all show Install)
+      console.warn("[apps] get_installed_apps failed:", e);
+    }
+  });
+
+  // ── Install handler factory ───────────────────────────────────────────────
+  const makeInstallHandler = (appId: string, href: string): QRL<() => void> =>
+    $(async () => {
+      if (installingApp.value) return; // already installing something
+      installingApp.value = appId;
+      try {
+        const updated = await invoke<string[]>("install_app", { appId });
+        installedApps.value = updated;
+        // Navigate to the app after install
+        nav(href);
+      } catch (e) {
+        console.error("[apps] install_app failed:", e);
+      } finally {
+        installingApp.value = null;
+      }
+    });
 
   return (
     <>
+      {/* ── Business & POS — Installable apps ─────────────────────────────── */}
+      <div class="install-section">
+        <div class="section-title">Business &amp; POS</div>
+        <div class="apps-grid">
+          {INSTALLABLE_APPS.map((app) => {
+            const isInstalled = installedApps.value.includes(app.id);
+            const isInstalling = installingApp.value === app.id;
+            return (
+              <AppsDashboardCard
+                key={app.id}
+                href={app.href}
+                backgroundImageUrl=""
+                label={isInstalled ? "INSTALLED" : "INSTALL"}
+                title={app.name}
+                subtitle={app.description}
+                appName={app.name}
+                appDescription={isInstalled ? "Tap to open" : app.tagline}
+                footerColor={app.color}
+                iconId={app.iconId}
+                ctaLabel="Open"
+                installable={true}
+                isInstalled={isInstalled}
+                installing={isInstalling}
+                onInstall$={makeInstallHandler(app.id, app.href)}
+                layout={viewMode === "grid" ? "grid" : "list"}
+              />
+            );
+          })}
+        </div>
+      </div>
+
+      {/* ── SaaS apps — Always-open ────────────────────────────────────────── */}
       {viewMode === "grid" ? (
         <section class="apps-grid">
-          {apps.map((app, index) => {
+          {SAAS_APPS.map((app, index) => {
             const isLive = app.status === "live";
             const liveLabel = LIVE_LABELS[index % LIVE_LABELS.length];
-
             return (
               <AppsDashboardCard
                 key={app.name}
@@ -148,10 +301,9 @@ export default component$(() => {
         </section>
       ) : (
         <div>
-          {CATEGORIES.map((category) => {
-            const categoryApps = apps.filter((a) => a.category === category);
+          {SAAS_CATEGORIES.map((category) => {
+            const categoryApps = SAAS_APPS.filter((a) => a.category === category);
             if (categoryApps.length === 0) return null;
-
             return (
               <div key={category} class="category-box">
                 <div class="category-badge">{category}</div>
@@ -159,7 +311,6 @@ export default component$(() => {
                   {categoryApps.map((app, index) => {
                     const isLive = app.status === "live";
                     const liveLabel = LIVE_LABELS[index % LIVE_LABELS.length];
-
                     return (
                       <AppsDashboardCard
                         key={app.name}
