@@ -15,6 +15,8 @@ import {
   LuUsers,
   LuTruck,
   LuListChecks,
+  LuLandmark,
+  LuFileText,
 } from "@qwikest/icons/lucide";
 
 const itemStyle = (active: boolean) => ({
@@ -48,12 +50,12 @@ export const ShopMoreMenu = component$(() => {
     isActive("/dashboard/shop/categories") ||
     isActive("/dashboard/shop/customers") ||
     isActive("/dashboard/shop/vendors") ||
-    isActive("/dashboard/shop/settings");
+    isActive("/dashboard/shop/settings") ||
+    isActive("/dashboard/tax") ||
+    isActive("/dashboard/accounts");
 
   return (
-    <details
-      style={{ position: "relative", listStyle: "none" }}
-    >
+    <details style={{ position: "relative", listStyle: "none" }}>
       <summary
         style={{
           display: "flex",
@@ -73,7 +75,6 @@ export const ShopMoreMenu = component$(() => {
           whiteSpace: "nowrap",
         }}
       >
-        {/* hide the default marker */}
         More
         <LuChevronDown style="width:0.75rem;height:0.75rem;margin-left:0.1rem;" />
       </summary>
@@ -83,7 +84,7 @@ export const ShopMoreMenu = component$(() => {
           position: "absolute",
           top: "calc(100% + 0.35rem)",
           right: 0,
-          minWidth: "196px",
+          minWidth: "210px",
           background: "var(--surface-2)",
           border: "1px solid var(--border)",
           borderRadius: "0.5rem",
@@ -95,6 +96,7 @@ export const ShopMoreMenu = component$(() => {
           gap: "2px",
         }}
       >
+        {/* ── Operations ─────────────────────── */}
         <Link href="/dashboard/shop/billing" style={itemStyle(isActive("/dashboard/shop/billing"))}>
           <LuReceipt style="width:1rem;height:1rem;flex-shrink:0;" />
           Billing
@@ -111,6 +113,28 @@ export const ShopMoreMenu = component$(() => {
         </Link>
 
         <div style={{ height: "1px", background: "var(--border)", margin: "0.25rem 0" }} />
+
+        {/* ── Finance ────────────────────────── */}
+        <div style={{ padding: "0.25rem 0.75rem 0.1rem", fontSize: "0.7rem", fontWeight: 700, color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: "0.05em" }}>
+          Finance
+        </div>
+
+        <Link href="/dashboard/tax/" style={itemStyle(isActive("/dashboard/tax"))}>
+          <LuFileText style="width:1rem;height:1rem;flex-shrink:0;" />
+          Tax
+        </Link>
+
+        <Link href="/dashboard/accounts/" style={itemStyle(isActive("/dashboard/accounts"))}>
+          <LuLandmark style="width:1rem;height:1rem;flex-shrink:0;" />
+          Accounts
+        </Link>
+
+        <div style={{ height: "1px", background: "var(--border)", margin: "0.25rem 0" }} />
+
+        {/* ── Catalogue ──────────────────────── */}
+        <div style={{ padding: "0.25rem 0.75rem 0.1rem", fontSize: "0.7rem", fontWeight: 700, color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: "0.05em" }}>
+          Catalogue
+        </div>
 
         <Link href="/dashboard/shop/collections" style={itemStyle(isActive("/dashboard/shop/collections"))}>
           <LuLayoutGrid style="width:1rem;height:1rem;flex-shrink:0;" />

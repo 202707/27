@@ -20,6 +20,10 @@ export interface BillingAnalyticsData {
   revenue_lifetime:   string;
   profit_lifetime:    string;
   last_aggregated_at: string;
+  // Geo breakdown — JSON strings: [{ name: string, revenue: number, count: number }]
+  city_breakdown?:    string;
+  state_breakdown?:   string;
+  country_breakdown?: string;
 }
 
 export interface BillingState {

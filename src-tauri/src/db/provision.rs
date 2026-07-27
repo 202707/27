@@ -194,13 +194,18 @@ pub async fn run_migrations(db: &UserDb) -> Result<()> {
     }
 
     if !pending.is_empty() {
-        let is_bootstrap = applied_ids.is_empty();
-
         for m in pending {
-            if !is_bootstrap {
-                if let Err(e) = conn.execute(m.sql, libsql::params![]).await {
-                    log::warn!("Migration {} failed: {}", m.id, e);
-                    continue; // Skip marking as applied if the SQL failed
+            // Always attempt the SQL — ALTER TABLE is idempotent on fresh DBs
+            // because the column already exists in the CREATE TABLE statement.
+            // If the column already exists (duplicate column error), the migration
+            // is still marked as applied so it won't retry next launch.
+            if let Err(e) = conn.execute(m.sql, libsql::params![]).await {
+                log::warn!("Migration {} failed (may be harmless): {}", m.id, e);
+                // Still mark as applied if the error is "duplicate column" —
+                // that means the schema is already correct.
+                let err_str = e.to_string().to_lowercase();
+                if !err_str.contains("duplicate column") && !err_str.contains("already exists") {
+                    continue; // real error — don't mark as applied, retry next launch
                 }
             }
             let _ = conn

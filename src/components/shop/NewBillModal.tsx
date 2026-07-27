@@ -102,7 +102,7 @@ export const NewBillModal = component$<NewBillModalProps>(({ open, customers, on
 
   // "pay" step toggle (inside the same panel)
   const payStep      = useSignal(false);
-  const payMode      = useSignal<"cash" | "card" | "upi">("cash");
+  const payMode      = useSignal<"cash" | "card" | "upi" | "bank" | "cheque">("cash");
   const customerName    = useSignal("");   // kept for walk-in free-text
   const pickedCustomer  = useSignal<CustomerBasic | null>(null);
   const showCustPicker  = useSignal(false);
@@ -844,33 +844,41 @@ export const NewBillModal = component$<NewBillModalProps>(({ open, customers, on
             </div>
           </div>
 
-          {/* Payment mode */}
+          {/* Payment mode — 5 options, dark-mode safe */}
           <div>
             <SectionTitle>Payment Mode</SectionTitle>
-            <div style={{ display: "flex", gap: "0.625rem" }}>
-              {(["cash", "card", "upi"] as const).map(mode => (
-                <button
-                  key={mode}
-                  type="button"
-                  onClick$={$(() => { payMode.value = mode; })}
-                  style={{
-                    flex: 1,
-                    height: "2.625rem",
-                    border: `1.5px solid ${payMode.value === mode ? "var(--accent)" : "var(--border)"}`,
-                    borderRadius: "0.375rem",
-                    background: payMode.value === mode ? "var(--accent-soft)" : "var(--surface-2)",
-                    color: payMode.value === mode ? "var(--accent)" : "var(--text-secondary)",
-                    fontWeight: "600",
-                    fontSize: "0.875rem",
-                    cursor: "pointer",
-                    transition: "border-color 150ms ease, color 150ms ease, background 150ms ease",
-                    textTransform: "uppercase",
-                    letterSpacing: "0.04em",
-                  }}
-                >
-                  {mode}
-                </button>
-              ))}
+            <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+              {([
+                { id: "cash",   label: "💵 Cash" },
+                { id: "card",   label: "💳 Card" },
+                { id: "upi",    label: "📱 UPI" },
+                { id: "bank",   label: "🏦 Bank" },
+                { id: "cheque", label: "📄 Cheque" },
+              ] as const).map(({ id, label }) => {
+                const active = payMode.value === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick$={$(() => { payMode.value = id; })}
+                    style={{
+                      flex: "1 1 calc(33% - 0.5rem)",
+                      minWidth: "4.5rem",
+                      height: "2.625rem",
+                      border: `1.5px solid ${active ? "var(--border)" : "var(--border)"}`,
+                      borderRadius: "0.375rem",
+                      background: active ? "var(--button-primary-bg, var(--text-primary))" : "var(--surface-2)",
+                      color: active ? "var(--button-primary-text, var(--surface-1))" : "var(--text-secondary)",
+                      fontWeight: active ? "700" : "500",
+                      fontSize: "0.8125rem",
+                      cursor: "pointer",
+                      transition: "background 150ms ease, color 150ms ease",
+                    }}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
             </div>
           </div>
 

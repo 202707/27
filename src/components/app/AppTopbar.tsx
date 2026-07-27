@@ -32,6 +32,8 @@ import { CrmTabs } from "~/components/crm/CrmTabs";
 import { PagesEditActions } from "~/components/app/PagesEditActions";
 import { ProductTabs } from "~/components/shop/ProductTabs";
 import { ShopMoreMenu } from "~/components/shop/ShopMoreMenu";
+import { AccountTabs } from "~/components/account/AccountTabs";
+import { TaxTabs } from "~/components/account/TaxTabs";
 
 interface AppTopbarProps {
   title?: string;
@@ -72,6 +74,8 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
   const isCrm              = loc.url.pathname.startsWith("/dashboard/crm");
   const isCrmDeals         = loc.url.pathname === "/dashboard/crm/deals" || loc.url.pathname === "/dashboard/crm/deals/";
   const isPagesEdit        = loc.url.pathname.includes("/dashboard/pages/") && loc.url.pathname.includes("/edit");
+  const isAccounts = loc.url.pathname.startsWith("/dashboard/accounts");
+  const isTax      = loc.url.pathname.startsWith("/dashboard/tax");
 
   // Safe: root layout always provides this context
   const rootBuilder = useFormsBuilderCtx();
@@ -221,7 +225,14 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
             </h1>
           ) : (
             <h1 style="font-size:1rem;font-weight:600;color:var(--text-primary);margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-              {isCommunity && commCtx.communityTitle.value ? commCtx.communityTitle.value : isSocial ? "Social" : isCrm ? "CRM" : title}
+              {isCommunity && commCtx.communityTitle.value
+                ? commCtx.communityTitle.value
+                : isSocial    ? "Social"
+                : isCrm       ? "CRM"
+                : isAccounts  ? "Accounts"
+                : isTax       ? "Tax"
+                : loc.url.pathname.startsWith("/dashboard/shop") ? "Shop"
+                : title}
             </h1>
           )}
         </div>
@@ -258,6 +269,12 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
               <ProductTabs />
               <ShopMoreMenu />
             </div>
+          )}
+          {isAccounts && (
+            <AccountTabs />
+          )}
+          {isTax && (
+            <TaxTabs />
           )}
         </div>
 

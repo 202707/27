@@ -50,6 +50,7 @@ pub const TAX_SCHEMA: &[&str] = &[
     country             TEXT NOT NULL DEFAULT 'IN',
     currency            TEXT NOT NULL DEFAULT 'INR',
     gstin               TEXT,
+    legal_name          TEXT,
     pan                 TEXT,
     tan                 TEXT,
     vat_number          TEXT,
@@ -67,7 +68,7 @@ pub const TAX_SCHEMA: &[&str] = &[
   // Named tax rates. Referenced by shop_items.tax_rate_id and
   // shop_document_lines.tax_rate_id (snapshot on every transaction).
   //
-  // total_rate = aggregate % shown to user (GST 18%, VAT 20%)
+  // rate_pct = aggregate % shown to user (GST 18%, VAT 20%)
   // components JSON = breakdown per part:
   //   GST 18%:  { "cgst": 9, "sgst": 9, "igst": 18, "cess": 0 }
   //   VAT 20%:  { "vat": 20 }
@@ -77,7 +78,7 @@ pub const TAX_SCHEMA: &[&str] = &[
     id          TEXT PRIMARY KEY,
     profile_id  TEXT NOT NULL,
     name        TEXT NOT NULL,
-    total_rate  REAL NOT NULL DEFAULT 0,
+    rate_pct    REAL NOT NULL DEFAULT 0,
     components  TEXT NOT NULL DEFAULT '{}',
     is_default  INTEGER NOT NULL DEFAULT 0,
     is_active   INTEGER NOT NULL DEFAULT 1,
@@ -156,7 +157,7 @@ pub const TAX_SCHEMA: &[&str] = &[
     profile_id     TEXT NOT NULL,
     document_id    TEXT NOT NULL,
     irn            TEXT,
-    ack_no         TEXT,
+    ack_number     TEXT,
     ack_date       INTEGER,
     qr_code        TEXT,
     signed_invoice TEXT,
@@ -177,17 +178,18 @@ pub const TAX_SCHEMA: &[&str] = &[
   // valid_upto = datetime when the bill expires (distance-based)
   // status: pending | generated | cancelled | expired
   r#"CREATE TABLE IF NOT EXISTS fin_eway_bill_log (
-    id            TEXT PRIMARY KEY,
-    profile_id    TEXT NOT NULL,
-    document_id   TEXT NOT NULL,
-    ewb_number    TEXT,
-    ewb_date      INTEGER,
-    valid_upto    INTEGER,
-    vehicle_no    TEXT,
+    id             TEXT PRIMARY KEY,
+    profile_id     TEXT NOT NULL,
+    document_id    TEXT NOT NULL,
+    ewb_number     TEXT,
+    ewb_date       INTEGER,
+    valid_upto     INTEGER,
+    vehicle_number TEXT,
+    transport_mode TEXT NOT NULL DEFAULT 'road',
     transporter_id TEXT,
-    distance_km   INTEGER NOT NULL DEFAULT 0,
-    status        TEXT NOT NULL DEFAULT 'pending',
-    created_at    INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+    distance_km    INTEGER NOT NULL DEFAULT 0,
+    status         TEXT NOT NULL DEFAULT 'pending',
+    created_at     INTEGER NOT NULL DEFAULT (strftime('%s','now'))
   )"#,
   r#"CREATE INDEX IF NOT EXISTS idx_fin_eway_bill_log_doc
      ON fin_eway_bill_log (document_id)"#,
@@ -246,7 +248,4 @@ pub const TAX_SCHEMA: &[&str] = &[
 ];
 use super::Migration;
 
-/// ALTER TABLE migrations for fin_tax tables.
-pub const MIGRATIONS_SQL: &[Migration] = &[
-    // placeholder — add column migrations here as schema evolves
-];
+pub const MIGRATIONS_SQL: &[Migration] = &[];

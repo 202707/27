@@ -150,6 +150,23 @@ pub async fn fin_list_bank_accounts(
     Ok(out)
 }
 
+// ── fin_import_bank_statement_from_path ────────────────────────────────────────
+//
+// Frontend-friendly variant: frontend passes a file path (from plugin-dialog open()),
+// Rust reads the file and delegates to the csv_text parser.
+// This avoids needing @tauri-apps/plugin-fs on the frontend.
+
+#[tauri::command]
+pub async fn fin_import_bank_statement_from_path(
+    state: State<'_, Arc<AppState>>,
+    bank_account_id: String,
+    file_path: String,
+) -> Result<u32, String> {
+    let csv_text = std::fs::read_to_string(&file_path)
+        .map_err(|e| format!("Cannot read file '{}': {}", file_path, e))?;
+    fin_import_bank_statement(state, bank_account_id, csv_text).await
+}
+
 // ── fin_import_bank_statement ─────────────────────────────────────────────────
 //
 // CSV format (generic):  date, description, debit, credit, balance

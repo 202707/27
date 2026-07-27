@@ -41,6 +41,8 @@ import {
   LuPalette,
   LuCable,
   LuFingerprint,
+  LuLandmark,
+  LuFileText,
 } from "@qwikest/icons/lucide";
 import { useAppContext } from "~/lib/app-context";
 import { authStatus, signOut, switchProject, switchOrganization, getUserdbStatus } from "~/lib/ipc";
@@ -87,16 +89,17 @@ const PALETTE = {
   dark: { surface: "#2C2C2C", border: "#444444", iconActive: "#FFFFFF", iconInactive: "#BFBFBF", activeBackground: "#141413" },
 } as const;
 
-// ── 7 Nav items — exact ThinSidebar NAV_ITEMS mapping ───────────────────────
-// ThinSidebar: apps, links(DB), store, sales(wallet), subscribers, analytics, affiliate
+// ── 9 Nav items — apps, links, store, sales, subscribers, analytics, affiliate, tax, accounts ──
 const NAV_ITEMS = [
-  { id: "apps", icon: "apps", href: "/apps", label: "Apps" },
-  { id: "links", icon: "db", href: "/dashboard/c/links", label: "Links" },
-  { id: "store", icon: "store", href: "/dashboard/store", label: "Store" },
-  { id: "sales", icon: "wallet", href: "/dashboard/crm", label: "Sales / CRM" },
-  { id: "subscribers", icon: "mail", href: "/dashboard/newsletter", label: "Subscribers" },
-  { id: "analytics", icon: "chart", href: "/dashboard/analytics", label: "Analytics" },
-  { id: "affiliate", icon: "dollar", href: "/dashboard/affiliate", label: "Affiliate" },
+  { id: "apps",        icon: "apps",     href: "/apps",                label: "Apps" },
+  { id: "links",       icon: "db",       href: "/dashboard/c/links",   label: "Links" },
+  { id: "store",       icon: "store",    href: "/dashboard/store",      label: "Store" },
+  { id: "sales",       icon: "wallet",   href: "/dashboard/crm",        label: "Sales / CRM" },
+  { id: "subscribers", icon: "mail",     href: "/dashboard/newsletter", label: "Subscribers" },
+  { id: "analytics",   icon: "chart",    href: "/dashboard/analytics",  label: "Analytics" },
+  { id: "affiliate",   icon: "dollar",   href: "/dashboard/affiliate",  label: "Affiliate" },
+  { id: "tax",         icon: "tax",      href: "/dashboard/tax",        label: "Tax" },
+  { id: "accounts",    icon: "accounts", href: "/dashboard/accounts",   label: "Accounts" },
 ];
 
 // ── Bottom 3 (before the ··· button) ───────────────────────────────────────────────────
@@ -438,13 +441,15 @@ export default component$(() => {
 
           // Render the correct icon for each nav item
           const iconEl = (() => {
-            if (icon === "apps") return <AppsIcon style="width:1rem;height:1rem;" />;
-            if (icon === "db") return <DatabaseLinkIcon style="width:1rem;height:1rem;" />;
-            if (icon === "store") return <LuShoppingBag style={ICON} />;
-            if (icon === "wallet") return <LuWallet style={ICON} />;
-            if (icon === "mail") return <LuMailCheck style={ICON} />;
-            if (icon === "chart") return <LuBarChart2 style={ICON} />;
-            if (icon === "dollar") return <LuDollarSign style={ICON} />;
+            if (icon === "apps")     return <AppsIcon style="width:1rem;height:1rem;" />;
+            if (icon === "db")       return <DatabaseLinkIcon style="width:1rem;height:1rem;" />;
+            if (icon === "store")    return <LuShoppingBag style={ICON} />;
+            if (icon === "wallet")   return <LuWallet style={ICON} />;
+            if (icon === "mail")     return <LuMailCheck style={ICON} />;
+            if (icon === "chart")    return <LuBarChart2 style={ICON} />;
+            if (icon === "dollar")   return <LuDollarSign style={ICON} />;
+            if (icon === "tax")      return <LuFileText style={ICON} />;
+            if (icon === "accounts") return <LuLandmark style={ICON} />;
             return <LuShoppingBag style={ICON} />;
           })();
 

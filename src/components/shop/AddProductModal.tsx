@@ -22,6 +22,7 @@ import {
   useStore,
   useSignal,
   useTask$,
+  useVisibleTask$,
   $,
   type Signal,
   type PropFunction,
@@ -71,6 +72,7 @@ interface FormState {
   description: string;
   price: string;
   cost_price: string;
+  tax_rate_id: string;  // from fin_tax_rates — empty = no tax
   is_active: boolean;
   track_inventory: boolean;
 }
@@ -84,6 +86,7 @@ const EMPTY: FormState = {
   description: "",
   price: "",
   cost_price: "",
+  tax_rate_id: "",
   is_active: true,
   track_inventory: true,
 };
@@ -179,13 +182,22 @@ function SectionTitle({ children }: { children: string }) {
 
 export const AddProductModal = component$<AddProductModalProps>(
   ({ open, editingItem, categories, units, onSaved$ }) => {
-    const form    = useStore<FormState>({ ...EMPTY });
-    const saving  = useSignal(false);
-    const error   = useSignal<string | null>(null);
-    const isEdit  = useSignal(false);
+    const form     = useStore<FormState>({ ...EMPTY });
+    const saving   = useSignal(false);
+    const error    = useSignal<string | null>(null);
+    const isEdit   = useSignal(false);
+    const taxRates = useSignal<{ id: string; name: string; rate_pct: number }[]>([]);
+
+    // Load tax rates once on mount
+    useVisibleTask$(async () => {
+      try {
+        const rates = await invoke<{ id: string; name: string; rate_pct: number }[]>("fin_list_tax_rates");
+        taxRates.value = rates;
+      } catch { /* tax not configured yet — no rates available */ }
+    });
 
     // Sync form when panel opens / item changes
-    useTask$(({ track }) => {
+    useTask$(async ({ track }) => {
       const item   = track(() => editingItem.value);
       const isOpen = track(() => open.value);
       track(() => categories.value); // track without binding — ensures re-run when categories load
@@ -214,6 +226,11 @@ export const AddProductModal = component$<AddProductModalProps>(
         form.price       = String(item.price);
         form.cost_price  = item.cost_price > 0 ? String(item.cost_price) : "";
         form.is_active   = item.is_active === 1;
+        // Load existing tax rate for this product
+        try {
+          const existing = await invoke<{ tax_rate_id: string } | null>("fin_get_item_tax_rate", { itemId: item.id });
+          form.tax_rate_id = existing?.tax_rate_id ?? "";
+        } catch { form.tax_rate_id = ""; }
       } else {
         isEdit.value = false;
         Object.assign(form, EMPTY);
@@ -272,6 +289,15 @@ export const AddProductModal = component$<AddProductModalProps>(
         }
 
         await onSaved$(saved);
+        // Assign tax rate to item (flat args — matches Rust fn signature)
+        if (form.tax_rate_id) {
+          try {
+            await invoke("fin_assign_tax_rate_to_item", {
+              itemId: saved.id,
+              rateId: form.tax_rate_id,
+            });
+          } catch { /* not critical */ }
+        }
         open.value = false;
       } catch (e) {
         error.value = String(e);
@@ -461,6 +487,33 @@ export const AddProductModal = component$<AddProductModalProps>(
                 </div>
               </div>
             </div>
+
+            {/* Tax Rate picker */}
+            {taxRates.value.length > 0 && (
+              <div style={{ marginTop: "1rem" }}>
+                <label style={labelStyle}>GST / Tax Rate</label>
+                <select
+                  value={form.tax_rate_id}
+                  onChange$={(e) => { form.tax_rate_id = (e.target as HTMLSelectElement).value; }}
+                  style={{ ...inputStyle, height: "38px",
+                    backgroundImage: SELECT_ARROW,
+                    backgroundRepeat: "no-repeat",
+                    backgroundPosition: "right 0.75rem center",
+                    appearance: "none" as const,
+                    paddingRight: "2rem" }}
+                >
+                  <option value="">None (tax-exempt)</option>
+                  {taxRates.value.map(r => (
+                    <option key={r.id} value={r.id}>
+                      {`${r.name} — ${r.rate_pct}%`}
+                    </option>
+                  ))}
+                </select>
+                <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.25rem" }}>
+                  Applied on invoices. Seed rates in Tax → Settings.
+                </div>
+              </div>
+            )}
           </div>
 
           {/* ═══ Section 3 — Settings ═══════════════════════════════════════ */}

@@ -1,27 +1,26 @@
 // src-tauri/src/commands/shop/billing.rs
 //
-// Shop billing commands — Phase 1
+// Shop billing commands — Phase 4
 //
-// What this file does:
-//   Powers the core billing/POS loop:
-//     create_invoice  — takes a list of line items, creates shop_documents +
-//                       shop_document_lines in one atomic operation, returns the invoice
-//     get_invoice     — fetches one document with all its lines
-//     list_invoices   — paginated list of invoices for the active profile
+// create_invoice  — takes a list of line items, creates shop_documents +
+//                   shop_document_lines. Now computes real tax from
+//                   fin_tax_rates assigned to each item.
+//                   Posts Debit AR / Credit Sales journal entry (soft-fail).
+// get_invoice     — fetches one document with all its lines
+// list_invoices   — paginated list of invoices for the active profile
 //
-// Flow (Phase 1 — no tax, no customer, cash only):
-//   Frontend taps products → builds BillLine[] → calls create_invoice
-//   create_invoice:
-//     1. Sequences the doc_number (INV-001, INV-002, …)
-//     2. Computes subtotal / grand_total from lines (tax_amount = 0 in Phase 1)
-//     3. Inserts shop_documents row (status = 'confirmed')
-//     4. Inserts one shop_document_lines row per line
-//     5. Returns full InvoiceWithLines
+// Tax flow:
+//   Per line: look up fin_item_tax_rates → fin_tax_rates.
+//   Parse components JSON: {"cgst":N,"sgst":N} or {"igst":N}.
+//   line_tax = taxable_amt * rate_pct / 100
+//   cgst/sgst split from components; igst for inter-state.
+//   Grand total = subtotal + total_tax_amount.
 //
 // Tables used: shop_documents, shop_document_lines
 // Commands: create_invoice, get_invoice, list_invoices
 
 use crate::AppState;
+use crate::commands::fin::journal::{post_journal_entry, account_id_by_code};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tauri::State;
@@ -114,7 +113,8 @@ fn new_id(prefix: &str) -> String {
 
 /// Create an invoice from a list of bill lines.
 /// Sequences doc_number as INV-{zero-padded sequence}.
-/// All amounts in Phase 1 — no tax applied (tax_amount = 0).
+/// Phase 4: resolves tax rates per item, computes CGST/SGST/IGST,
+///          and posts a Debit AR / Credit Sales journal entry.
 #[tauri::command]
 pub async fn shop_create_invoice(
     data: CreateInvoiceData,
@@ -141,53 +141,105 @@ pub async fn shop_create_invoice(
     };
     let doc_number = format!("INV-{:04}", seq);
 
-    // 2. Compute totals + profit
-    let mut subtotal = 0.0_f64;
-    let mut profit   = 0.0_f64;  // accumulate after cost snapshot (updated below)
+    // 2. Compute per-line totals + tax
+    struct LineTax { taxable: f64, cgst: f64, sgst: f64, igst: f64 }
+
+    let mut subtotal   = 0.0_f64;
+    let mut total_tax  = 0.0_f64;
+    let mut profit     = 0.0_f64;
+    let mut line_taxes: Vec<LineTax> = Vec::new();
+
     for line in &data.lines {
         let disc_pct = line.discount_pct.unwrap_or(0.0);
         let disc_amt = line.unit_price * line.qty * disc_pct / 100.0;
-        let line_total = line.unit_price * line.qty - disc_amt;
-        subtotal += line_total;
-    }
-    let grand_total = subtotal; // Phase 1: no tax
+        let taxable  = line.unit_price * line.qty - disc_amt;
+        subtotal    += taxable;
 
-    // 3. Insert document
+        // Look up tax rate assigned to this item
+        let tax_rate: Option<(f64, String)> = {
+            let mut r = conn.query(
+                "SELECT tr.rate_pct, tr.components \
+                 FROM fin_item_tax_rates itr \
+                 JOIN fin_tax_rates tr ON tr.id = itr.tax_rate_id \
+                 WHERE itr.item_id = ?1 AND itr.profile_id = ?2 \
+                 LIMIT 1",
+                libsql::params![line.item_id.clone(), profile_id.clone()],
+            ).await.ok();
+            if let Some(ref mut rows) = r {
+                if let Ok(Some(row)) = rows.next().await {
+                    let rp: f64      = row.get(0).unwrap_or(0.0);
+                    let comp: String = row.get(1).unwrap_or_default();
+                    Some((rp, comp))
+                } else { None }
+            } else { None }
+        };
+
+        let (cgst, sgst, igst) = if let Some((_rp, comp)) = tax_rate {
+            // Parse components JSON: {"cgst":9,"sgst":9} or {"igst":18}
+            let cgst_v: f64 = comp.contains("\"cgst\"").then(|| {
+                comp.split("\"cgst\":").nth(1)
+                    .and_then(|s| s.split([',', '}']).next())
+                    .and_then(|n| n.trim().parse().ok())
+                    .unwrap_or(0.0)
+            }).unwrap_or(0.0);
+            let sgst_v: f64 = comp.contains("\"sgst\"").then(|| {
+                comp.split("\"sgst\":").nth(1)
+                    .and_then(|s| s.split([',', '}']).next())
+                    .and_then(|n| n.trim().parse().ok())
+                    .unwrap_or(0.0)
+            }).unwrap_or(0.0);
+            let igst_v: f64 = comp.contains("\"igst\"").then(|| {
+                comp.split("\"igst\":").nth(1)
+                    .and_then(|s| s.split([',', '}']).next())
+                    .and_then(|n| n.trim().parse().ok())
+                    .unwrap_or(0.0)
+            }).unwrap_or(0.0);
+            (taxable * cgst_v / 100.0, taxable * sgst_v / 100.0, taxable * igst_v / 100.0)
+        } else {
+            (0.0, 0.0, 0.0)
+        };
+
+        let line_tax = cgst + sgst + igst;
+        total_tax   += line_tax;
+        line_taxes.push(LineTax { taxable, cgst, sgst, igst });
+    }
+
+    let grand_total = subtotal + total_tax;
+
+    // 3. Insert document — with real tax amounts
     let doc_id  = new_id("inv");
     let channel = data.channel.clone().unwrap_or_else(|| "pos".to_string());
     let status  = data.status.as_deref().unwrap_or("confirmed");
-    // drafts have 0 paid; confirmed are fully paid after payment recording
-    let (amount_paid_init, amount_due_init) = if status == "draft" {
-        (0.0_f64, grand_total)
-    } else {
-        (0.0_f64, grand_total) // payment recorded separately via shop_record_payment
-    };
+    let (amount_paid_init, amount_due_init) = (0.0_f64, grand_total);
 
     conn.execute(
         "INSERT INTO shop_documents \
          (id, profile_id, doc_type, doc_number, channel, status, \
           subtotal, discount_amt, taxable_amt, tax_amount, grand_total, \
           amount_paid, amount_due, profit, notes, customer_id) \
-         VALUES (?, ?, 'invoice', ?, ?, ?, ?, 0, ?, 0, ?, ?, ?, 0, ?, ?)",
+         VALUES (?, ?, 'invoice', ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, 0, ?, ?)",
         libsql::params![
             doc_id.clone(), profile_id.clone(), doc_number.clone(),
             channel, status,
-            subtotal, subtotal, grand_total,
+            subtotal, subtotal, total_tax, grand_total,
             amount_paid_init, amount_due_init,
             data.notes.clone(),
             data.customer_id.clone()
         ],
     ).await.map_err(|e| e.to_string())?;
 
-    // 4. Insert lines — snapshot unit_cost from shop_items at billing time
+    // 4. Insert lines — with per-line tax amounts
     let mut db_lines = Vec::new();
     for (i, line) in data.lines.iter().enumerate() {
-        let line_id  = new_id("line");
-        let disc_pct = line.discount_pct.unwrap_or(0.0);
-        let disc_amt = line.unit_price * line.qty * disc_pct / 100.0;
+        let line_id   = new_id("line");
+        let disc_pct  = line.discount_pct.unwrap_or(0.0);
+        let disc_amt  = line.unit_price * line.qty * disc_pct / 100.0;
         let line_total = line.unit_price * line.qty - disc_amt;
+        let lt        = &line_taxes[i];
+        let line_tax  = lt.cgst + lt.sgst + lt.igst;
+        let line_grand = line_total + line_tax;
 
-        // Snapshot cost_price from the product catalog (so it's immune to future price edits)
+        // Snapshot cost_price from the product catalog
         let unit_cost: f64 = {
             let mut cost_rows = conn.query(
                 "SELECT cost_price FROM shop_items WHERE id = ? AND profile_id = ? LIMIT 1",
@@ -204,14 +256,15 @@ pub async fn shop_create_invoice(
             "INSERT INTO shop_document_lines \
              (id, profile_id, document_id, item_id, description, qty, unit_price, unit_cost, \
               discount_pct, discount_amt, taxable_amt, tax_amount, line_total, sort_order) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)",
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             libsql::params![
                 line_id.clone(), profile_id.clone(), doc_id.clone(),
                 line.item_id.clone(), line.item_name.clone(),
                 line.qty, line.unit_price, unit_cost,
                 disc_pct, disc_amt,
-                line_total - disc_amt,  // taxable_amt
-                line_total,
+                lt.taxable,
+                line_tax,
+                line_grand,
                 i as i64
             ],
         ).await.map_err(|e| e.to_string())?;
@@ -226,10 +279,9 @@ pub async fn shop_create_invoice(
             unit_cost,
             discount_pct: disc_pct,
             discount_amt: disc_amt,
-            line_total,
+            line_total: line_grand,
             sort_order: i as i64,
         });
-        // Accumulate profit (only where cost data exists)
         if unit_cost > 0.0 {
             profit += (line.unit_price - unit_cost) * line.qty - disc_amt;
         }
@@ -241,8 +293,7 @@ pub async fn shop_create_invoice(
         libsql::params![profit, doc_id.clone()],
     ).await.map_err(|e| e.to_string())?;
 
-    // Clone before moving into Invoice struct (used again for ledger writes below)
-    let doc_id_for_ledger = doc_id.clone();
+    let doc_id_for_ledger  = doc_id.clone();
     let profile_id_for_ledger = profile_id.clone();
 
     let invoice = Invoice {
@@ -257,7 +308,7 @@ pub async fn shop_create_invoice(
         channel: data.channel.unwrap_or_else(|| "pos".to_string()),
         subtotal,
         discount_amt: 0.0,
-        tax_amount: 0.0,
+        tax_amount: total_tax,
         grand_total,
         amount_paid: amount_paid_init,
         amount_due: amount_due_init,
@@ -270,6 +321,25 @@ pub async fn shop_create_invoice(
         customer_name: None,
         payment_mode:  None,
     };
+
+    // 5. Journal entry: Debit AR / Credit Sales Revenue (soft-fail)
+    //    1100 = Accounts Receivable
+    //    4000 = Sales Revenue
+    let ar_id    = account_id_by_code(&conn, &profile_id_for_ledger, "1100").await;
+    let sales_id = account_id_by_code(&conn, &profile_id_for_ledger, "4000").await;
+    if let (Some(ar), Some(sales)) = (ar_id, sales_id) {
+        let narration = format!("Invoice raised: {}", invoice.doc_number);
+        let lines = vec![
+            (ar,    grand_total, 0.0_f64,  Some("Accounts Receivable".to_string())),
+            (sales, 0.0_f64,    subtotal,  Some("Sales Revenue".to_string())),
+        ];
+        let _ = post_journal_entry(
+            &conn, &profile_id_for_ledger,
+            &narration,
+            Some(&doc_id_for_ledger),
+            &lines,
+        ).await;
+    }
 
     // 5. Write stock ledger rows for tracked items (Phase 2)
     // Look up the default warehouse once, then check track_inventory per item.

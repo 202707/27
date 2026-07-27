@@ -85,7 +85,7 @@ pub async fn post_journal_entry(
              VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
             libsql::params![
                 line_id, profile_id, entry_id.clone(),
-                account_id, debit, credit, desc.as_deref(), now
+                account_id.clone(), *debit, *credit, desc.as_deref(), now
             ],
         )
         .await

@@ -226,10 +226,10 @@ export default component$(() => {
           const len       = pts.length;
           const labels    = len > 0 ? [pts[0].date, len >= 7 ? pts[Math.floor(len/2)].date : null, len > 1 ? pts[len-1].date : null].filter(Boolean) as string[] : [];
 
-          // Geo data
-          const cities    = topGeo(d.city_breakdown);
-          const states    = topGeo(d.state_breakdown);
-          const countries = topGeo(d.country_breakdown);
+          // Geo data — fields are optional (only present after geo-enrichment)
+          const cities    = topGeo(d.city_breakdown    ?? "");
+          const states    = topGeo(d.state_breakdown   ?? "");
+          const countries = topGeo(d.country_breakdown ?? "");
           const maxCity    = cities[0]?.val    ?? 1;
           const maxState   = states[0]?.val   ?? 1;
           const maxCountry = countries[0]?.val ?? 1;

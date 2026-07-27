@@ -19,7 +19,7 @@ use tauri::State;
 
 fn new_id() -> String {
     use std::time::{SystemTime, UNIX_EPOCH};
-    let ts = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().subsec_nanos();
+    let ts = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().subsec_nanos() as u64;
     format!("fin-{:x}", ts ^ (rand_u32() as u64))
 }
 
@@ -210,6 +210,57 @@ pub async fn fin_seed_gst_rates(
     seed_gst_rates_internal(&conn, &profile_id, now).await
 }
 
+// ── fin_set_default_tax_rate ──────────────────────────────────────────────────
+// Sets is_default=1 on one rate, clears all others for this profile.
+// Called from Tax → Settings when user picks a default slab.
+
+#[tauri::command]
+pub async fn fin_set_default_tax_rate(
+    state: State<'_, Arc<AppState>>,
+    rate_id: String,
+) -> Result<(), String> {
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    // Clear all defaults first
+    conn.execute(
+        "UPDATE fin_tax_rates SET is_default = 0 WHERE profile_id = ?1",
+        libsql::params![profile_id.clone()],
+    ).await.map_err(|e| e.to_string())?;
+
+    // Set the chosen one
+    conn.execute(
+        "UPDATE fin_tax_rates SET is_default = 1 WHERE id = ?1 AND profile_id = ?2",
+        libsql::params![rate_id, profile_id],
+    ).await.map_err(|e| e.to_string())?;
+
+    Ok(())
+}
+
+// ── fin_get_default_tax_rate ──────────────────────────────────────────────────
+// Returns the id of the current default rate, or null if none set.
+
+#[tauri::command]
+pub async fn fin_get_default_tax_rate(
+    state: State<'_, Arc<AppState>>,
+) -> Result<Option<String>, String> {
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let mut rows = conn.query(
+        "SELECT id FROM fin_tax_rates WHERE profile_id = ?1 AND is_default = 1 LIMIT 1",
+        libsql::params![profile_id],
+    ).await.map_err(|e| e.to_string())?;
+
+    if let Ok(Some(row)) = rows.next().await {
+        Ok(row.get::<String>(0).ok())
+    } else {
+        Ok(None)
+    }
+}
+
 // ── fin_list_tax_rates ────────────────────────────────────────────────────────
 
 #[tauri::command]
@@ -320,4 +371,43 @@ pub async fn fin_assign_tax_rate_to_item(
     .map_err(|e| e.to_string())?;
 
     Ok(())
+}
+
+// ── fin_get_item_tax_rate ─────────────────────────────────────────────────────
+
+#[derive(Debug, Serialize)]
+pub struct ItemTaxRate {
+    pub tax_rate_id: String,
+    pub name:        String,
+    pub rate_pct:    f64,
+}
+
+/// Returns the tax rate currently assigned to a shop item, or null if none.
+#[tauri::command]
+pub async fn fin_get_item_tax_rate(
+    state: State<'_, Arc<AppState>>,
+    item_id: String,
+) -> Result<Option<ItemTaxRate>, String> {
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let mut rows = conn.query(
+        "SELECT tr.id, tr.name, tr.rate_pct \
+         FROM shop_items si \
+         JOIN fin_tax_rates tr ON tr.id = si.tax_rate_id \
+         WHERE si.id = ?1 AND si.profile_id = ?2 \
+         LIMIT 1",
+        libsql::params![item_id, profile_id],
+    ).await.map_err(|e| e.to_string())?;
+
+    if let Ok(Some(row)) = rows.next().await {
+        Ok(Some(ItemTaxRate {
+            tax_rate_id: row.get::<String>(0).unwrap_or_default(),
+            name:        row.get::<String>(1).unwrap_or_default(),
+            rate_pct:    row.get::<f64>(2).unwrap_or(0.0),
+        }))
+    } else {
+        Ok(None)
+    }
 }

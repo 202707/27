@@ -602,6 +602,47 @@ pub fn run() {
             commands::shop::price_lists::shop_update_price_list,
             commands::shop::price_lists::shop_assign_customer_price_list,
             commands::shop::price_lists::shop_resolve_item_price,
+            // ── Phase 4: Money Matters — Tax ───────────────────────────────────
+            commands::fin::tax::fin_get_tax_config,
+            commands::fin::tax::fin_set_tax_regime,
+            commands::fin::tax::fin_list_tax_rates,
+            commands::fin::tax::fin_create_tax_rate,
+            commands::fin::tax::fin_delete_tax_rate,
+            commands::fin::tax::fin_assign_tax_rate_to_item,
+            commands::fin::tax::fin_get_item_tax_rate,
+            commands::fin::tax::fin_seed_gst_rates,
+            commands::fin::tax::fin_set_default_tax_rate,
+            commands::fin::tax::fin_get_default_tax_rate,
+            // ── Phase 4: Money Matters — Chart of Accounts ────────────────────
+            commands::fin::accounts::fin_seed_default_accounts,
+            commands::fin::accounts::fin_list_accounts,
+            commands::fin::accounts::fin_create_account,
+            // ── Phase 4: Money Matters — Journal Entries (read-only) ──────────
+            commands::fin::journal::fin_list_journal_entries,
+            // ── Phase 4: Money Matters — Bank Reconciliation ──────────────────
+            commands::fin::bank::fin_create_bank_account,
+            commands::fin::bank::fin_list_bank_accounts,
+            commands::fin::bank::fin_import_bank_statement,
+            commands::fin::bank::fin_import_bank_statement_from_path,
+            commands::fin::bank::fin_list_bank_transactions,
+            commands::fin::bank::fin_match_transaction,
+            commands::fin::bank::fin_unmatch_transaction,
+            // ── Phase 4: Money Matters — Expenses ────────────────────────────
+            commands::fin::expenses::fin_create_expense,
+            commands::fin::expenses::fin_list_expenses,
+            // ── Phase 4: Money Matters — Reports ─────────────────────────────
+            commands::fin::reports::fin_get_profit_and_loss,
+            commands::fin::reports::fin_get_balance_sheet,
+            commands::fin::reports::fin_get_trial_balance,
+            // ── Phase 4: Money Matters — India Compliance ─────────────────────
+            commands::fin::gst::fin_get_gst_return_summary,
+            commands::fin::gst::fin_mark_return_filed,
+            commands::fin::einvoice::fin_generate_einvoice,
+            commands::fin::einvoice::fin_get_einvoice_status,
+            commands::fin::eway::fin_generate_eway_bill,
+            commands::fin::tds::fin_log_tds_entry,
+            commands::fin::tds::fin_log_tcs_entry,
+            commands::fin::tds::fin_list_tds_entries,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

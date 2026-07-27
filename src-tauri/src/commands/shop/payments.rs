@@ -1,19 +1,18 @@
 // src-tauri/src/commands/shop/payments.rs
 //
-// Shop payment commands — Phase 1
+// Shop payment commands — Phase 4 complete
 //
-// What this file does:
-//   record_payment  — records cash received against an invoice, updates
-//                     amount_paid and amount_due on shop_documents, flips
-//                     status to 'paid' when fully settled
-//   get_payment_status — returns amount_paid, amount_due, status for an invoice
+// record_payment  — records cash received against an invoice, updates
+//                   amount_paid and amount_due on shop_documents, flips
+//                   status to 'paid' when fully settled.
+//                   Phase 4: posts Debit Cash / Credit AR journal entry
+//                            via post_journal_entry (soft fail if accounts
+//                            haven't been seeded yet).
 //
-// Phase 1: cash only. card/UPI come in Phase 4 when accounts are wired.
-//
-// Tables used: shop_documents, shop_document_payments
-// Commands: record_payment, get_payment_status
+// Tables: shop_documents, shop_document_payments, fin_journal_entries
 
 use crate::AppState;
+use crate::commands::fin::journal::{post_journal_entry, account_id_by_code};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tauri::State;
@@ -34,7 +33,7 @@ pub struct PaymentStatus {
 pub struct RecordPaymentData {
     pub invoice_id: String,
     pub amount: f64,
-    pub payment_mode: Option<String>, // cash | card | upi — defaults to cash
+    pub payment_mode: Option<String>, // cash | card | upi | bank | cheque
     pub reference: Option<String>,
     pub notes: Option<String>,
 }
@@ -42,8 +41,9 @@ pub struct RecordPaymentData {
 // ── Commands ──────────────────────────────────────────────────────────────────
 
 /// Record a payment against an invoice.
-/// Updates amount_paid / amount_due on the document and flips status to 'paid'
-/// when amount_due reaches 0.
+/// Updates amount_paid / amount_due, flips status to 'paid' when settled.
+/// Phase 4: posts a Debit Cash / Credit AR journal entry (soft-fail if
+///          chart of accounts not seeded).
 #[tauri::command]
 pub async fn shop_record_payment(
     data: RecordPaymentData,
@@ -77,9 +77,9 @@ pub async fn shop_record_payment(
     }
 
     // 2. Clamp payment to what's actually due
-    let amount = data.amount.min(prev_due);
-    let new_paid = prev_paid + amount;
-    let new_due  = (grand_total - new_paid).max(0.0);
+    let amount    = data.amount.min(prev_due);
+    let new_paid  = prev_paid + amount;
+    let new_due   = (grand_total - new_paid).max(0.0);
     let new_status = if new_due <= 0.0 { "paid" } else { "partial" };
 
     // 3. Insert payment row
@@ -89,7 +89,7 @@ pub async fn shop_record_payment(
         .unwrap_or_default()
         .as_micros();
     let payment_id = format!("pay-{}", ts);
-    let mode = data.payment_mode.unwrap_or_else(|| "cash".to_string());
+    let mode = data.payment_mode.clone().unwrap_or_else(|| "cash".to_string());
 
     conn.execute(
         "INSERT INTO shop_document_payments \
@@ -98,7 +98,7 @@ pub async fn shop_record_payment(
         libsql::params![
             payment_id, profile_id.clone(),
             data.invoice_id.clone(), amount,
-            mode, data.reference, data.notes
+            mode.clone(), data.reference.clone(), data.notes.clone()
         ],
     ).await.map_err(|e| e.to_string())?;
 
@@ -109,9 +109,39 @@ pub async fn shop_record_payment(
          WHERE id = ? AND profile_id = ?",
         libsql::params![
             new_paid, new_due, new_status,
-            data.invoice_id.clone(), profile_id
+            data.invoice_id.clone(), profile_id.clone()
         ],
     ).await.map_err(|e| e.to_string())?;
+
+    // 5. Phase 4 — Journal entry: Debit Cash/Bank · Credit Accounts Receivable
+    //    Account codes from fin_seed_default_accounts:
+    //      1100 = Accounts Receivable
+    //      1010 = Cash on Hand     (cash/upi)
+    //      1020 = Bank Account     (card/bank/cheque)
+    //    Soft-fail: if accounts haven't been seeded yet, skip silently.
+    let cash_code = match mode.as_str() {
+        "card" | "bank" | "cheque" => "1020",
+        _                          => "1010", // cash / upi
+    };
+
+    let ar_id   = account_id_by_code(&conn, &profile_id, "1100").await;
+    let cash_id = account_id_by_code(&conn, &profile_id, cash_code).await;
+
+    if let (Some(ar), Some(cash)) = (ar_id, cash_id) {
+        let narration = format!("Payment received: {} — {}", doc_number, mode);
+        let lines = vec![
+            (cash, amount, 0.0_f64, Some(format!("Receipt via {}", mode))),
+            (ar,   0.0_f64, amount, Some(format!("Settle {}", doc_number))),
+        ];
+        // Ignore journal errors — financial data is not corrupted if journal fails
+        let _ = post_journal_entry(
+            &conn,
+            &profile_id,
+            &narration,
+            Some(&data.invoice_id),
+            &lines,
+        ).await;
+    }
 
     Ok(PaymentStatus {
         invoice_id: data.invoice_id,
@@ -142,11 +172,11 @@ pub async fn shop_get_payment_status(
     if let Ok(Some(row)) = rows.next().await {
         Ok(PaymentStatus {
             invoice_id,
-            grand_total:  row.get(0).unwrap_or(0.0),
-            amount_paid:  row.get(1).unwrap_or(0.0),
-            amount_due:   row.get(2).unwrap_or(0.0),
-            doc_number:   row.get(3).unwrap_or_default(),
-            status:       row.get(4).unwrap_or_default(),
+            doc_number:  row.get(3).unwrap_or_default(),
+            grand_total: row.get(0).unwrap_or(0.0),
+            amount_paid: row.get(1).unwrap_or(0.0),
+            amount_due:  row.get(2).unwrap_or(0.0),
+            status:      row.get(4).unwrap_or_default(),
         })
     } else {
         Err("Invoice not found".to_string())

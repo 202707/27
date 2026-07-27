@@ -24,6 +24,7 @@ pub mod profile;
 pub mod sales;
 pub mod settings;
 pub mod shop;
+pub mod fin;
 pub mod social;
 pub mod subscribers;
 pub mod window;
