@@ -15,6 +15,7 @@ import { AddProductModal } from "~/components/shop/AddProductModal";
 import type { ShopCategory, ShopUnit } from "~/components/shop/AddProductModal";
 import { ShopProductTable } from "~/components/shop/ShopProductTable";
 import type { ShopItem } from "~/components/shop/ShopProductTable";
+import { SingleItemBillingAnalytics } from "~/components/shop/SingleItemBillingAnalytics";
 
 export default component$(() => {
   const items      = useSignal<ShopItem[]>([]);
@@ -24,8 +25,9 @@ export default component$(() => {
   const search     = useSignal("");
 
   // SlideOver control
-  const showModal  = useSignal(false);
-  const editing    = useSignal<ShopItem | null>(null);
+  const showModal    = useSignal(false);
+  const editing      = useSignal<ShopItem | null>(null);
+  const insightItem  = useSignal<ShopItem | null>(null);
 
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async () => {
@@ -53,6 +55,10 @@ export default component$(() => {
   const openEdit: PropFunction<(item: ShopItem) => void> = $((item: ShopItem) => {
     editing.value   = item;
     showModal.value = true;
+  });
+
+  const openInsight: PropFunction<(item: ShopItem) => void> = $((item: ShopItem) => {
+    insightItem.value = item;
   });
 
   const handleSaved = $(async (saved: ShopItem) => {
@@ -99,6 +105,15 @@ export default component$(() => {
         units={units}
         onSaved$={handleSaved}
       />
+
+      {/* ── Billing Insights SlideOver ─────────────────────────────── */}
+      {insightItem.value && (
+        <SingleItemBillingAnalytics
+          itemId={insightItem.value.id}
+          itemName={insightItem.value.name}
+          onClose$={$(() => { insightItem.value = null; })}
+        />
+      )}
 
       {/* ── Toolbar: search + add ─────────────────────────────────────── */}
       <div
@@ -243,6 +258,7 @@ export default component$(() => {
           search={search}
           onEdit$={openEdit}
           onDelete$={handleDelete}
+          onInsight$={openInsight}
           onTogglePublished$={handleTogglePublished}
         />
       )}

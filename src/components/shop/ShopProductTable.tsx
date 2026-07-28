@@ -25,6 +25,7 @@ import {
   LuPencil,
   LuTrash2,
   LuSearch,
+  LuBarChart2,
   LuChevronLeft,
   LuChevronRight,
 } from "@qwikest/icons/lucide";
@@ -70,6 +71,7 @@ export interface ShopProductTableProps {
   search?: Signal<string>;
   onEdit$: PropFunction<(item: ShopItem) => void>;
   onDelete$: PropFunction<(id: string) => void>;
+  onInsight$?: PropFunction<(item: ShopItem) => void>;
   onTogglePublished$?: PropFunction<(id: string, published: boolean) => void>;
 }
 
@@ -103,7 +105,7 @@ const ITEMS_PER_PAGE = 25;
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export const ShopProductTable = component$<ShopProductTableProps>((
-  { items, units, categories, search, onEdit$, onDelete$, onTogglePublished$ },
+  { items, units, categories, search, onEdit$, onDelete$, onInsight$, onTogglePublished$ },
 ) => {
   const query       = useSignal("");
   const currentPage = useSignal(1);
@@ -387,7 +389,18 @@ export const ShopProductTable = component$<ShopProductTableProps>((
                       onClick$={(e) => e.stopPropagation()}
                     >
                       <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: "0.375rem" }}>
-                        <button
+                          {onInsight$ && (
+                            <button
+                              type="button"
+                              class="spt-btn"
+                              title="Billing insights"
+                              onClick$={$(() => onInsight$(item))}
+                              style={{ color: "#8b5cf6" }}
+                            >
+                              <LuBarChart2 style="width:0.875rem;height:0.875rem;" />
+                            </button>
+                          )}
+                          <button
                           type="button"
                           class="spt-btn"
                           title="Edit"

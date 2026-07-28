@@ -1036,6 +1036,7 @@ pub const SHOP_OPS_SCHEMA: &[&str] = &[
     -- JSON objects: {\"2025\":50000,\"2026\":120000} — one entry per year for lifetime bar chart
     revenue_lifetime  TEXT NOT NULL DEFAULT '{}',
     profit_lifetime   TEXT NOT NULL DEFAULT '{}',
+    invoices_lifetime TEXT NOT NULL DEFAULT '{}';
 
     last_aggregated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
     created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
@@ -1043,6 +1044,54 @@ pub const SHOP_OPS_SCHEMA: &[&str] = &[
   )"#,
   r#"CREATE INDEX IF NOT EXISTS idx_shop_billing_analytics_profile
      ON shop_billing_analytics (profile_id)"#,
+
+  // ── shop_item_billing_analytics ──────────────────────────────────────────
+  // One row per (profile_id, item_id). Mirrors shop_billing_analytics but
+  // scoped to a single product/service. Aggregated on demand via
+  // shop_aggregate_item_billing_analytics command.
+  r#"CREATE TABLE IF NOT EXISTS shop_item_billing_analytics (
+    id                TEXT PRIMARY KEY,
+    profile_id        TEXT NOT NULL,
+    item_id           TEXT NOT NULL,
+    item_name         TEXT NOT NULL DEFAULT '',
+
+    total_invoices    INTEGER NOT NULL DEFAULT 0,
+    total_units       REAL    NOT NULL DEFAULT 0,
+    total_revenue     REAL    NOT NULL DEFAULT 0,
+    total_profit      REAL    NOT NULL DEFAULT 0,
+    total_cost        REAL    NOT NULL DEFAULT 0,
+    total_discount    REAL    NOT NULL DEFAULT 0,
+
+    -- JSON arrays: [{"date":"YYYY-MM-DD","revenue":0,"profit":0,"units":0,"invoices":0}]
+    revenue_7d        TEXT NOT NULL DEFAULT '[]',
+    revenue_30d       TEXT NOT NULL DEFAULT '[]',
+    revenue_12m       TEXT NOT NULL DEFAULT '[]',
+
+    profit_7d         TEXT NOT NULL DEFAULT '[]',
+    profit_30d        TEXT NOT NULL DEFAULT '[]',
+    profit_12m        TEXT NOT NULL DEFAULT '[]',
+
+    -- Geo breakdown: where this item was sold
+    city_breakdown    TEXT NOT NULL DEFAULT '{}',
+    state_breakdown   TEXT NOT NULL DEFAULT '{}',
+    country_breakdown TEXT NOT NULL DEFAULT '{}',
+
+    -- JSON objects: {"2025":50000,"2026":120000}
+    revenue_lifetime  TEXT NOT NULL DEFAULT '{}',
+    profit_lifetime   TEXT NOT NULL DEFAULT '{}',
+    invoices_lifetime TEXT NOT NULL DEFAULT '{}',
+    units_lifetime    TEXT NOT NULL DEFAULT '{}',
+
+    last_aggregated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+    created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+    updated_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+
+    UNIQUE (profile_id, item_id)
+  )"#,
+  r#"CREATE INDEX IF NOT EXISTS idx_shop_item_billing_analytics_profile
+     ON shop_item_billing_analytics (profile_id)"#,
+  r#"CREATE INDEX IF NOT EXISTS idx_shop_item_billing_analytics_item
+     ON shop_item_billing_analytics (item_id)"#,
 
 ];
 

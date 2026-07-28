@@ -19,6 +19,7 @@ export interface BillingAnalyticsData {
   profit_12m:         string;
   revenue_lifetime:   string;
   profit_lifetime:    string;
+  invoices_lifetime:  string;
   last_aggregated_at: string;
   // Geo breakdown — JSON strings: [{ name: string, revenue: number, count: number }]
   city_breakdown?:    string;

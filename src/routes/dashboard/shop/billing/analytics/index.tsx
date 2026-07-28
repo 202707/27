@@ -131,11 +131,12 @@ const fmt = (n: number) => {
   return `₹${n.toFixed(0)}`;
 };
 const parseJson = (s: string, def: any = []) => { try { return JSON.parse(s); } catch { return def; } };
-const lifetimeArr = (rStr: string, pStr: string): Pt[] => {
+const lifetimeArr = (rStr: string, pStr: string, iStr = "{}"): Pt[] => {
   const r: Record<string, number> = parseJson(rStr, {});
   const p: Record<string, number> = parseJson(pStr, {});
+  const inv: Record<string, number> = parseJson(iStr, {});
   const yrs = [...new Set([...Object.keys(r), ...Object.keys(p)])].sort();
-  return yrs.map(y => ({ date: y, revenue: r[y] ?? 0, profit: p[y] ?? 0, invoices: 0 }));
+  return yrs.map(y => ({ date: y, revenue: r[y] ?? 0, profit: p[y] ?? 0, invoices: inv[y] ?? 0 }));
 };
 const topGeo = (jsonStr: string, limit = 7): { name: string; val: number }[] => {
   const obj: Record<string, number> = parseJson(jsonStr, {});
@@ -152,10 +153,10 @@ export default component$(() => {
 
   // Reactive signals — like LinksAnalytics
   const timeRange  = useSignal<"7d"|"30d"|"12m"|"lifetime">("30d");
-  const metricType = useSignal<"revenue"|"profit">("revenue");
+  const metricType = useSignal<"revenue"|"profit"|"invoices">("revenue");
 
   const getPts = $((d: any, rng: string, metric: string): Pt[] => {
-    if (rng === "lifetime") return lifetimeArr(d.revenue_lifetime, d.profit_lifetime);
+    if (rng === "lifetime") return lifetimeArr(d.revenue_lifetime, d.profit_lifetime, d.invoices_lifetime);
     const rStr = rng === "7d" ? d.revenue_7d : rng === "30d" ? d.revenue_30d : d.revenue_12m;
     const pStr = rng === "7d" ? d.profit_7d  : rng === "30d" ? d.profit_30d  : d.profit_12m;
     const rArr: Pt[] = parseJson(rStr, []);
@@ -213,7 +214,7 @@ export default component$(() => {
 
           // Compute chart data from selected range + metric
           const pts = (() => {
-            if (timeRange.value === "lifetime") return lifetimeArr(d.revenue_lifetime, d.profit_lifetime);
+            if (timeRange.value === "lifetime") return lifetimeArr(d.revenue_lifetime, d.profit_lifetime, d.invoices_lifetime);
             const rStr = timeRange.value === "7d" ? d.revenue_7d : timeRange.value === "30d" ? d.revenue_30d : d.revenue_12m;
             const pStr = timeRange.value === "7d" ? d.profit_7d  : timeRange.value === "30d" ? d.profit_30d  : d.profit_12m;
             const rArr: Pt[] = parseJson(rStr, []);
@@ -221,8 +222,11 @@ export default component$(() => {
             return rArr.map((pt: Pt, i: number) => ({ date: pt.date, revenue: pt.revenue ?? 0, profit: pArr[i]?.profit ?? 0, invoices: pt.invoices ?? 0 }));
           })();
 
-          const isRevenue = metricType.value === "revenue";
-          const maxVal    = Math.max(...pts.map((p: Pt) => (isRevenue ? p.revenue : p.profit) ?? 0), 1);
+          const isRevenue  = metricType.value === "revenue";
+          const isInvoices = metricType.value === "invoices";
+          const maxVal = Math.max(...pts.map((p: Pt) =>
+            isInvoices ? (p.invoices ?? 0) : isRevenue ? (p.revenue ?? 0) : (p.profit ?? 0)
+          ), 1);
           const len       = pts.length;
           const labels    = len > 0 ? [pts[0].date, len >= 7 ? pts[Math.floor(len/2)].date : null, len > 1 ? pts[len-1].date : null].filter(Boolean) as string[] : [];
 
@@ -269,7 +273,7 @@ export default component$(() => {
               <div class="ba-chart-card">
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "1.25rem", flexWrap: "wrap", gap: "0.5rem" }}>
                   <h3 style={{ fontSize: "1rem", fontWeight: "600", margin: 0, color: "var(--text-primary)" }}>
-                    {isRevenue ? "Revenue" : "Profit"} Trend
+                    {isInvoices ? "Invoice Count" : isRevenue ? "Revenue" : "Profit"} Trend
                   </h3>
                   <div style={{ display: "flex", gap: "0.5rem" }}>
                     <select
@@ -279,6 +283,7 @@ export default component$(() => {
                     >
                       <option value="revenue">Revenue</option>
                       <option value="profit">Profit</option>
+                      <option value="invoices"># Invoices</option>
                     </select>
                     <select
                       class="ba-select"
@@ -297,18 +302,23 @@ export default component$(() => {
                   <>
                     <div class="ba-bars">
                       {pts.map((pt: Pt, i: number) => {
-                        const val = (isRevenue ? pt.revenue : pt.profit) ?? 0;
+                        const val = isInvoices ? (pt.invoices ?? 0) : isRevenue ? (pt.revenue ?? 0) : (pt.profit ?? 0);
                         const h   = maxVal > 0 ? Math.max((val / maxVal) * 160, val > 0 ? 4 : 0) : 0;
-                        const bg  = isRevenue
+                        const bg  = isInvoices
+                          ? "linear-gradient(180deg,#f59e0b 0%,rgba(245,158,11,0.3) 100%)"
+                          : isRevenue
                           ? "linear-gradient(180deg,var(--accent) 0%,rgba(99,102,241,0.3) 100%)"
                           : "linear-gradient(180deg,#10b981 0%,rgba(16,185,129,0.3) 100%)";
-                        const borderCol = isRevenue ? "var(--accent)" : "#10b981";
+                        const borderCol = isInvoices ? "#f59e0b" : isRevenue ? "var(--accent)" : "#10b981";
                         return (
                           <div key={i} class="ba-bar-wrap">
                             <div class="ba-bar-tip">
                               <div style={{ fontWeight: 600, marginBottom: "0.2rem" }}>{pt.date}</div>
-                              <div>{isRevenue ? "Revenue" : "Profit"}: {fmt(val)}</div>
-                              {pt.invoices ? <div>{pt.invoices} invoice{pt.invoices !== 1 ? "s" : ""}</div> : null}
+                              {isInvoices
+                                ? <div>{val} invoice{val !== 1 ? "s" : ""}</div>
+                                : <div>{isRevenue ? "Revenue" : "Profit"}: {fmt(val)}</div>
+                              }
+                              {!isInvoices && pt.invoices ? <div>{pt.invoices} invoice{pt.invoices !== 1 ? "s" : ""}</div> : null}
                             </div>
                             <div style={{ width: "100%", height: `${h}px`, borderRadius: "0.25rem 0.25rem 0 0", opacity: 0.9, background: bg, border: `1px solid ${borderCol}` }} />
                           </div>
@@ -420,7 +430,7 @@ export default component$(() => {
                 <div class="ba-breakdown-card">
                   <h3 style={{ fontSize: "0.875rem", fontWeight: 600, margin: "0 0 0.875rem 0", color: "var(--text-primary)" }}>Year-by-Year</h3>
                   {(() => {
-                    const yearly = lifetimeArr(d.revenue_lifetime, d.profit_lifetime);
+                    const yearly = lifetimeArr(d.revenue_lifetime, d.profit_lifetime, d.invoices_lifetime);
                     if (yearly.length === 0) return <p style={{ color: "var(--text-secondary)", fontSize: "0.8125rem", margin: 0 }}>No yearly data yet</p>;
                     return (
                       <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.8125rem" }}>

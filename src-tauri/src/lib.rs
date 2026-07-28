@@ -571,6 +571,8 @@ pub fn run() {
             commands::shop::billing::shop_delete_invoice,
             commands::shop::shop_analytics::shop_get_billing_analytics,
             commands::shop::shop_analytics::shop_aggregate_billing_analytics,
+            commands::shop::shop_analytics::shop_get_item_billing_analytics,
+            commands::shop::shop_analytics::shop_aggregate_item_billing_analytics,
             // Shop — Phase 1: Payments
             commands::shop::payments::shop_record_payment,
             commands::shop::payments::shop_get_payment_status,
