@@ -102,6 +102,8 @@ pub const SHOP_SCHEMA: &[&str] = &[
     price           REAL NOT NULL DEFAULT 0,
     cost_price      REAL NOT NULL DEFAULT 0,
     compare_price   REAL,
+    default_mrp     REAL NOT NULL DEFAULT 0,    -- Maximum Retail Price ceiling, prefilled on sale lines
+    discount_pct    REAL NOT NULL DEFAULT 0,    -- Default % discount on this item (10 = 10% off)
     currency        TEXT NOT NULL DEFAULT 'INR',
     is_taxable      INTEGER NOT NULL DEFAULT 1,
     track_inventory INTEGER NOT NULL DEFAULT 0,

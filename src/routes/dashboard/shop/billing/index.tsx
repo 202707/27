@@ -7,7 +7,7 @@ import {
 } from "@builder.io/qwik";
 import { useNavigate, type DocumentHead } from "@builder.io/qwik-city";
 import { invoke } from "@tauri-apps/api/core";
-import { LuPlus, LuFileText, LuCheckCircle2, LuBarChart2, LuPencil, LuChevronDown } from "@qwikest/icons/lucide";
+import { LuPlus, LuFileText, LuCheckCircle2, LuBarChart2, LuPencil, LuChevronDown, LuTrash2 } from "@qwikest/icons/lucide";
 import { NewBillModal } from "~/components/shop/NewBillModal";
 import type { BilledResult } from "~/components/shop/NewBillModal";
 import type { CustomerBasic } from "~/components/shop/CustomerLookupSlideOver";
@@ -147,7 +147,10 @@ export default component$(() => {
             <LuBarChart2 style="width:1rem;height:1rem;" />
             Analytics
           </button>
-          <button type="button" onClick$={$(() => { showBillModal.value = true; })}
+          <button type="button" onClick$={$(() => {
+              editInvoiceForModal.value = null;  // always start fresh for New Bill
+              showBillModal.value = true;
+            })}
             style={{ display: "flex", alignItems: "center", gap: "0.4rem", background: "var(--button-primary-bg)", color: "var(--button-primary-text)", border: "none", borderRadius: "0.375rem", padding: "0 1rem", height: "2.25rem", fontSize: "0.875rem", fontWeight: "500", cursor: "pointer" }}>
             <LuPlus style="width:1rem;height:1rem;" />
             New Bill
@@ -215,11 +218,12 @@ export default component$(() => {
                     { label: "Customer", align: "left"  },
                     { label: "Pay",      align: "left"  },
                     { label: "Status",   align: "left"  },
-                    { label: "Total",    align: "right" },
+                    { label: "Tax",      align: "right" },
+                    { label: "Amount",   align: "right" },
                     { label: "Profit",   align: "right" },
                     { label: "%",        align: "right" },
                     { label: "Due",      align: "right" },
-                    { label: "",         align: "right" },  // edit action
+                    { label: "",         align: "right" },  // edit / delete actions
                   ].map(h => (
                     <th key={h.label} style={{ textAlign: h.align as "left" | "right", fontSize: "0.75rem", fontWeight: "600", color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: "0.04em", padding: "0.5rem 0.875rem", borderBottom: "1px solid var(--border)", whiteSpace: "nowrap" }}>
                       {h.label}
@@ -258,11 +262,20 @@ export default component$(() => {
                           {inv.status}
                         </span>
                       </td>
-                      <td style={{ padding: "0.6875rem 0.875rem", fontSize: "0.875rem", fontWeight: "600", color: "var(--text-primary)", textAlign: "right", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{fmt(inv.grand_total)}</td>
+                      {/* Tax column */}
+                      <td style={{ padding: "0.6875rem 0.875rem", fontSize: "0.8125rem", color: inv.tax_amount > 0 ? "#f59e0b" : "var(--text-secondary)", textAlign: "right", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
+                        {inv.tax_amount > 0 ? fmt(inv.tax_amount) : "—"}
+                      </td>
+                      {/* Amount — grand total only */}
+                      <td style={{ padding: "0.6875rem 0.875rem", fontSize: "0.875rem", fontWeight: "600", color: "var(--text-primary)", textAlign: "right", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
+                        {fmt(inv.grand_total)}
+                      </td>
                       {/* Profit column */}
                       {(() => {
                         const hasCost = inv.profit > 0 || inv.grand_total === 0;
-                        const pct = inv.grand_total > 0 ? (inv.profit / inv.grand_total) * 100 : 0;
+                        // Margin on pre-tax revenue (subtotal), not on tax-inclusive grand_total
+                        const base = inv.subtotal > 0 ? inv.subtotal : inv.grand_total;
+                        const pct = base > 0 ? (inv.profit / base) * 100 : 0;
                         return (
                           <>
                             <td style={{ padding: "0.6875rem 0.875rem", fontSize: "0.8125rem", fontWeight: "600", color: inv.profit > 0 ? "#10b981" : "var(--text-secondary)", textAlign: "right", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
@@ -277,41 +290,64 @@ export default component$(() => {
                       <td style={{ padding: "0.6875rem 0.875rem", fontSize: "0.875rem", fontWeight: "600", color: inv.amount_due > 0 ? "#ef4444" : "var(--text-secondary)", textAlign: "right", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
                         {inv.amount_due > 0 ? fmt(inv.amount_due) : "—"}
                       </td>
-                      {/* Edit icon — non-paid only */}
+                      {/* Edit + Delete actions */}
                       <td style={{ padding: "0.6875rem 0.5rem", textAlign: "right", whiteSpace: "nowrap" }}>
-                        {inv.status !== "paid" && (
-                          <button
-                            type="button"
-                            title="Edit invoice"
-                            onClick$={$((e) => {
-                              e.stopPropagation();
-                              // Open instantly with stub — lines loaded lazily inside modal
-                              editInvoiceForModal.value = {
-                                id:           inv.id,
-                                doc_number:   inv.doc_number,
-                                doc_date:     inv.doc_date,
-                                status:       inv.status,
-                                channel:      "pos",
-                                subtotal:     inv.grand_total,
-                                discount_amt: 0,
-                                tax_amount:   0,
-                                grand_total:  inv.grand_total,
-                                amount_paid:  inv.amount_paid,
-                                amount_due:   inv.amount_due,
-                                profit:       inv.profit,
-                                notes:        null,
-                                created_at:   0,
-                                customer_name: inv.customer_name ?? null,
-                                payment_mode:  inv.payment_mode ?? null,
-                                lines:        [],   // modal fetches these lazily
-                              };
-                              showBillModal.value = true;
-                            })}
-                            style={{ background: "transparent", border: "none", color: "var(--text-secondary)", cursor: "pointer", padding: "0.25rem", borderRadius: "0.25rem", display: "inline-flex", alignItems: "center", justifyContent: "center" }}
-                          >
-                            <LuPencil style="width:0.875rem;height:0.875rem;" />
-                          </button>
-                        )}
+                        <div style={{ display: "flex", alignItems: "center", gap: "0.25rem", justifyContent: "flex-end" }}>
+                          {inv.status !== "paid" && (
+                            <button
+                              type="button"
+                              title="Edit invoice"
+                              onClick$={$((e) => {
+                                e.stopPropagation();
+                                editInvoiceForModal.value = {
+                                  id:           inv.id,
+                                  doc_number:   inv.doc_number,
+                                  doc_date:     inv.doc_date,
+                                  status:       inv.status,
+                                  channel:      "pos",
+                                  subtotal:     inv.subtotal,
+                                  discount_amt: inv.discount_amt,
+                                  tax_amount:   inv.tax_amount,
+                                  grand_total:  inv.grand_total,
+                                  amount_paid:  inv.amount_paid,
+                                  amount_due:   inv.amount_due,
+                                  profit:       inv.profit,
+                                  notes:        null,
+                                  created_at:   inv.doc_date,
+                                  customer_name: inv.customer_name ?? null,
+                                  payment_mode:  inv.payment_mode ?? null,
+                                  lines:        [],
+                                };
+                                showBillModal.value = true;
+                              })}
+                              style={{ background: "transparent", border: "none", color: "var(--text-secondary)", cursor: "pointer", padding: "0.25rem", borderRadius: "0.25rem", display: "inline-flex", alignItems: "center", justifyContent: "center" }}
+                            >
+                              <LuPencil style="width:0.875rem;height:0.875rem;" />
+                            </button>
+                          )}
+                          {inv.status === "draft" && (
+                            <button
+                              type="button"
+                              title="Delete draft"
+                              onClick$={$(async (e) => {
+                                e.stopPropagation();
+                                if (!confirm(`Delete draft ${inv.doc_number}? This cannot be undone.`)) return;
+                                try {
+                                  await invoke("shop_delete_invoice", { invoiceId: inv.id });
+                                  // Reload first page (same as handleBilled)
+                                  const fresh = await invoke<InvoiceBasic[]>("shop_list_invoices", { limit: PAGE, offset: 0 });
+                                  invoices.value = fresh;
+                                  hasMore.value  = fresh.length === PAGE;
+                                } catch (err) {
+                                  alert(String(err));
+                                }
+                              })}
+                              style={{ background: "transparent", border: "none", color: "#ef4444", cursor: "pointer", padding: "0.25rem", borderRadius: "0.25rem", display: "inline-flex", alignItems: "center", justifyContent: "center" }}
+                            >
+                              <LuTrash2 style="width:0.875rem;height:0.875rem;" />
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );

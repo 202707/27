@@ -16,6 +16,9 @@ export interface InvoiceBasic {
   doc_number: string;
   doc_date: number;
   status: string;
+  subtotal: number;
+  discount_amt: number;
+  tax_amount: number;
   grand_total: number;
   amount_paid: number;
   amount_due: number;
@@ -31,6 +34,9 @@ export interface InvoiceLine {
   qty: number;
   unit_price: number;
   unit_cost: number;
+  discount_pct: number;
+  discount_amt: number;
+  tax_amount:   number;
   line_total: number;
 }
 
@@ -99,8 +105,8 @@ export const InvoiceDetailSlideOver = component$<InvoiceDetailSlideOverProps>(
     const profit = hasCostData
       ? detail.value!.lines.reduce((sum, l) => sum + (l.unit_price - l.unit_cost) * l.qty, 0)
       : null;
-    const margin = profit !== null && detail.value && detail.value.grand_total > 0
-      ? (profit / detail.value.grand_total) * 100
+    const margin = profit !== null && detail.value && detail.value.subtotal > 0
+      ? (profit / detail.value.subtotal) * 100
       : null;
 
     return (
@@ -189,9 +195,15 @@ export const InvoiceDetailSlideOver = component$<InvoiceDetailSlideOverProps>(
                           <div style={{ fontSize: "0.875rem", fontWeight: "500", color: "var(--text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                             {line.description ?? line.item_id}
                           </div>
-                          <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.1rem" }}>
-                            {fmt(line.unit_price)} × {line.qty}
-                            {hasProfit && <span style={{ marginLeft: "0.5rem", color: lineProfit >= 0 ? "#10b981" : "#ef4444" }}>profit {fmt(lineProfit)}</span>}
+                          <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.1rem", display: "flex", alignItems: "center", gap: "0.4rem", flexWrap: "wrap" }}>
+                            <span style={{ textDecoration: line.discount_pct > 0 ? "line-through" : "none" }}>{fmt(line.unit_price)} × {line.qty}</span>
+                            {line.discount_pct > 0 && (
+                              <span style={{ color: "#10b981", fontWeight: 600 }}>{line.discount_pct}% off −{fmt(line.discount_amt)}</span>
+                            )}
+                            {line.tax_amount > 0 && (
+                              <span style={{ color: "#f59e0b" }}>+{fmt(line.tax_amount)} tax</span>
+                            )}
+                            {hasProfit && <span style={{ color: lineProfit >= 0 ? "#10b981" : "#ef4444" }}>profit {fmt(lineProfit)}</span>}
                           </div>
                         </div>
                         <div style={{ fontSize: "0.9375rem", fontWeight: "600", color: "var(--text-primary)", fontVariantNumeric: "tabular-nums", marginLeft: "1rem", flexShrink: 0 }}>

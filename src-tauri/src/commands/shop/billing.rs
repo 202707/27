@@ -38,6 +38,7 @@ pub struct InvoiceLine {
     pub unit_cost: f64,   // for profit calculation
     pub discount_pct: f64,
     pub discount_amt: f64,
+    pub tax_amount:   f64,
     pub line_total: f64,
     pub sort_order: i64,
 }
@@ -73,11 +74,13 @@ pub struct InvoiceWithLines {
 
 #[derive(Debug, Deserialize)]
 pub struct BillLine {
-    pub item_id: String,
-    pub item_name: String,
-    pub qty: f64,
-    pub unit_price: f64,
+    pub item_id:      String,
+    pub item_name:    String,
+    pub qty:          f64,
+    pub unit_price:   f64,
     pub discount_pct: Option<f64>,
+    pub mrp:          Option<f64>,
+    pub hsn_sac_code: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -144,24 +147,26 @@ pub async fn shop_create_invoice(
     // 2. Compute per-line totals + tax
     struct LineTax { taxable: f64, cgst: f64, sgst: f64, igst: f64 }
 
-    let mut subtotal   = 0.0_f64;
-    let mut total_tax  = 0.0_f64;
-    let mut profit     = 0.0_f64;
+    let mut subtotal       = 0.0_f64;
+    let mut total_discount = 0.0_f64;
+    let mut total_tax      = 0.0_f64;
+    let mut profit         = 0.0_f64;
     let mut line_taxes: Vec<LineTax> = Vec::new();
 
     for line in &data.lines {
         let disc_pct = line.discount_pct.unwrap_or(0.0);
         let disc_amt = line.unit_price * line.qty * disc_pct / 100.0;
         let taxable  = line.unit_price * line.qty - disc_amt;
-        subtotal    += taxable;
+        subtotal         += taxable;
+        total_discount   += disc_amt;
 
-        // Look up tax rate assigned to this item
+        // Per-item tax rate stored in shop_items.tax_rate_id
         let tax_rate: Option<(f64, String)> = {
             let mut r = conn.query(
                 "SELECT tr.rate_pct, tr.components \
-                 FROM fin_item_tax_rates itr \
-                 JOIN fin_tax_rates tr ON tr.id = itr.tax_rate_id \
-                 WHERE itr.item_id = ?1 AND itr.profile_id = ?2 \
+                 FROM shop_items si \
+                 JOIN fin_tax_rates tr ON tr.id = si.tax_rate_id \
+                 WHERE si.id = ?1 AND si.profile_id = ?2 \
                  LIMIT 1",
                 libsql::params![line.item_id.clone(), profile_id.clone()],
             ).await.ok();
@@ -175,25 +180,10 @@ pub async fn shop_create_invoice(
         };
 
         let (cgst, sgst, igst) = if let Some((_rp, comp)) = tax_rate {
-            // Parse components JSON: {"cgst":9,"sgst":9} or {"igst":18}
-            let cgst_v: f64 = comp.contains("\"cgst\"").then(|| {
-                comp.split("\"cgst\":").nth(1)
-                    .and_then(|s| s.split([',', '}']).next())
-                    .and_then(|n| n.trim().parse().ok())
-                    .unwrap_or(0.0)
-            }).unwrap_or(0.0);
-            let sgst_v: f64 = comp.contains("\"sgst\"").then(|| {
-                comp.split("\"sgst\":").nth(1)
-                    .and_then(|s| s.split([',', '}']).next())
-                    .and_then(|n| n.trim().parse().ok())
-                    .unwrap_or(0.0)
-            }).unwrap_or(0.0);
-            let igst_v: f64 = comp.contains("\"igst\"").then(|| {
-                comp.split("\"igst\":").nth(1)
-                    .and_then(|s| s.split([',', '}']).next())
-                    .and_then(|n| n.trim().parse().ok())
-                    .unwrap_or(0.0)
-            }).unwrap_or(0.0);
+            let v: serde_json::Value = serde_json::from_str(&comp).unwrap_or_default();
+            let cgst_v = v.get("cgst").and_then(|x| x.as_f64()).unwrap_or(0.0);
+            let sgst_v = v.get("sgst").and_then(|x| x.as_f64()).unwrap_or(0.0);
+            let igst_v = v.get("igst").and_then(|x| x.as_f64()).unwrap_or(0.0);
             (taxable * cgst_v / 100.0, taxable * sgst_v / 100.0, taxable * igst_v / 100.0)
         } else {
             (0.0, 0.0, 0.0)
@@ -217,11 +207,12 @@ pub async fn shop_create_invoice(
          (id, profile_id, doc_type, doc_number, channel, status, \
           subtotal, discount_amt, taxable_amt, tax_amount, grand_total, \
           amount_paid, amount_due, profit, notes, customer_id) \
-         VALUES (?, ?, 'invoice', ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, 0, ?, ?)",
+         VALUES (?, ?, 'invoice', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)",
         libsql::params![
             doc_id.clone(), profile_id.clone(), doc_number.clone(),
             channel, status,
-            subtotal, subtotal, total_tax, grand_total,
+            // subtotal here = sum of taxable (post-discount) amounts
+            subtotal, total_discount, subtotal, total_tax, grand_total,
             amount_paid_init, amount_due_init,
             data.notes.clone(),
             data.customer_id.clone()
@@ -252,15 +243,19 @@ pub async fn shop_create_invoice(
             }
         };
 
+        let mrp          = line.mrp.unwrap_or(0.0);
+        let hsn          = line.hsn_sac_code.clone().unwrap_or_default();
+
         conn.execute(
             "INSERT INTO shop_document_lines \
-             (id, profile_id, document_id, item_id, description, qty, unit_price, unit_cost, \
+             (id, profile_id, document_id, item_id, description, hsn_sac_code, \
+              qty, unit_price, unit_cost, mrp, \
               discount_pct, discount_amt, taxable_amt, tax_amount, line_total, sort_order) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             libsql::params![
                 line_id.clone(), profile_id.clone(), doc_id.clone(),
-                line.item_id.clone(), line.item_name.clone(),
-                line.qty, line.unit_price, unit_cost,
+                line.item_id.clone(), line.item_name.clone(), hsn,
+                line.qty, line.unit_price, unit_cost, mrp,
                 disc_pct, disc_amt,
                 lt.taxable,
                 line_tax,
@@ -279,6 +274,7 @@ pub async fn shop_create_invoice(
             unit_cost,
             discount_pct: disc_pct,
             discount_amt: disc_amt,
+            tax_amount:   line_tax,
             line_total: line_grand,
             sort_order: i as i64,
         });
@@ -391,6 +387,47 @@ pub async fn shop_create_invoice(
     Ok(InvoiceWithLines { invoice, lines: db_lines })
 }
 
+// ── shop_delete_invoice ───────────────────────────────────────────────────────
+// Only draft invoices may be deleted. Returns an error for confirmed/paid.
+
+#[tauri::command]
+pub async fn shop_delete_invoice(
+    invoice_id: String,
+    state: State<'_, Arc<AppState>>,
+) -> Result<(), String> {
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    // Guard: only drafts may be deleted
+    let mut chk = conn.query(
+        "SELECT status FROM shop_documents WHERE id = ? AND profile_id = ? LIMIT 1",
+        libsql::params![invoice_id.clone(), profile_id.clone()],
+    ).await.map_err(|e| e.to_string())?;
+
+    match chk.next().await {
+        Ok(Some(row)) => {
+            let status: String = row.get(0).unwrap_or_default();
+            if status != "draft" {
+                return Err(format!("Only draft invoices can be deleted (status: {})", status));
+            }
+        }
+        _ => return Err("Invoice not found".to_string()),
+    }
+
+    // Delete lines first (FK), then document
+    conn.execute(
+        "DELETE FROM shop_document_lines WHERE document_id = ? AND profile_id = ?",
+        libsql::params![invoice_id.clone(), profile_id.clone()],
+    ).await.map_err(|e| e.to_string())?;
+
+    conn.execute(
+        "DELETE FROM shop_documents WHERE id = ? AND profile_id = ? AND status = 'draft'",
+        libsql::params![invoice_id.clone(), profile_id.clone()],
+    ).await.map_err(|e| e.to_string())?;
+
+    Ok(())
+}
 /// Get a single invoice with all its lines (includes unit_cost for profit, customer name, payment mode).
 #[tauri::command]
 pub async fn shop_get_invoice(
@@ -440,7 +477,7 @@ pub async fn shop_get_invoice(
 
     let mut line_rows = conn.query(
         "SELECT id, document_id, item_id, description, qty, unit_price, unit_cost, \
-         discount_pct, discount_amt, line_total, sort_order \
+         discount_pct, discount_amt, tax_amount, line_total, sort_order \
          FROM shop_document_lines WHERE document_id = ? \
          ORDER BY sort_order ASC",
         libsql::params![invoice_id],
@@ -458,8 +495,9 @@ pub async fn shop_get_invoice(
             unit_cost:    row.get(6).unwrap_or(0.0),
             discount_pct: row.get(7).unwrap_or(0.0),
             discount_amt: row.get(8).unwrap_or(0.0),
-            line_total:   row.get(9).unwrap_or(0.0),
-            sort_order:   row.get(10).unwrap_or(0),
+            tax_amount:   row.get(9).unwrap_or(0.0),
+            line_total:   row.get(10).unwrap_or(0.0),
+            sort_order:   row.get(11).unwrap_or(0),
         });
     }
 
@@ -599,14 +637,57 @@ pub async fn shop_update_invoice(
     }
 
     // 2. Recompute totals from new lines (profit computed after cost snapshots below)
-    let mut subtotal = 0.0_f64;
-    let mut profit   = 0.0_f64;
+    let mut subtotal       = 0.0_f64;
+    let mut total_discount = 0.0_f64;
+    let mut total_tax      = 0.0_f64;
+    let mut profit         = 0.0_f64;
+
+    // Per-line tax lookup
+    struct LineTax { taxable: f64, cgst: f64, sgst: f64, igst: f64 }
+    let mut line_taxes: Vec<LineTax> = Vec::new();
+
     for line in &data.lines {
         let disc_pct = line.discount_pct.unwrap_or(0.0);
         let disc_amt = line.unit_price * line.qty * disc_pct / 100.0;
-        subtotal += line.unit_price * line.qty - disc_amt;
+        let taxable  = line.unit_price * line.qty - disc_amt;
+        subtotal       += taxable;
+        total_discount += disc_amt;
+
+        // Per-item tax rate stored in shop_items.tax_rate_id
+        let tax_rate: Option<(f64, String)> = {
+            let mut r = conn.query(
+                "SELECT tr.rate_pct, tr.components \
+                 FROM shop_items si \
+                 JOIN fin_tax_rates tr ON tr.id = si.tax_rate_id \
+                 WHERE si.id = ? AND si.profile_id = ? \
+                 LIMIT 1",
+                libsql::params![line.item_id.clone(), profile_id.clone()],
+            ).await.ok();
+            if let Some(ref mut rows) = r {
+                if let Ok(Some(row)) = rows.next().await {
+                    let rp: f64      = row.get(0).unwrap_or(0.0);
+                    let comp: String = row.get(1).unwrap_or_else(|_| "{}".into());
+                    Some((rp, comp))
+                } else { None }
+            } else { None }
+        };
+
+        let (cgst, sgst, igst) = if let Some((_rp, comp)) = tax_rate {
+            let v: serde_json::Value = serde_json::from_str(&comp).unwrap_or_default();
+            let cgst_v = v.get("cgst").and_then(|x| x.as_f64()).unwrap_or(0.0);
+            let sgst_v = v.get("sgst").and_then(|x| x.as_f64()).unwrap_or(0.0);
+            let igst_v = v.get("igst").and_then(|x| x.as_f64()).unwrap_or(0.0);
+            (taxable * cgst_v / 100.0, taxable * sgst_v / 100.0, taxable * igst_v / 100.0)
+        } else {
+            (0.0, 0.0, 0.0)
+        };
+
+        let line_tax = cgst + sgst + igst;
+        total_tax += line_tax;
+        line_taxes.push(LineTax { taxable, cgst, sgst, igst });
     }
-    let grand_total = subtotal;
+
+    let grand_total = subtotal + total_tax;
     let new_due = (grand_total - amount_paid).max(0.0);
     let new_status = if amount_paid <= 0.0 {
         current_status.as_str() // keep draft/confirmed
@@ -622,13 +703,17 @@ pub async fn shop_update_invoice(
         libsql::params![data.invoice_id.clone(), profile_id.clone()],
     ).await.map_err(|e| e.to_string())?;
 
-    // 4. Insert new lines with cost snapshot
+    // 4. Insert new lines with cost snapshot + tax
     let mut db_lines = Vec::new();
     for (i, line) in data.lines.iter().enumerate() {
         let line_id  = new_id("line");
         let disc_pct = line.discount_pct.unwrap_or(0.0);
         let disc_amt = line.unit_price * line.qty * disc_pct / 100.0;
-        let line_total = line.unit_price * line.qty - disc_amt;
+        let lt       = &line_taxes[i];
+        let line_tax = lt.cgst + lt.sgst + lt.igst;
+        let line_grand = lt.taxable + line_tax;
+        let mrp      = line.mrp.unwrap_or(0.0);
+        let hsn      = line.hsn_sac_code.clone().unwrap_or_default();
 
         let unit_cost: f64 = {
             let mut cost_rows = conn.query(
@@ -642,16 +727,18 @@ pub async fn shop_update_invoice(
 
         conn.execute(
             "INSERT INTO shop_document_lines \
-             (id, profile_id, document_id, item_id, description, qty, unit_price, unit_cost, \
+             (id, profile_id, document_id, item_id, description, hsn_sac_code, \
+              qty, unit_price, unit_cost, mrp, \
               discount_pct, discount_amt, taxable_amt, tax_amount, line_total, sort_order) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)",
+             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             libsql::params![
                 line_id.clone(), profile_id.clone(), data.invoice_id.clone(),
-                line.item_id.clone(), line.item_name.clone(),
-                line.qty, line.unit_price, unit_cost,
+                line.item_id.clone(), line.item_name.clone(), hsn,
+                line.qty, line.unit_price, unit_cost, mrp,
                 disc_pct, disc_amt,
-                line_total - disc_amt,
-                line_total,
+                lt.taxable,
+                line_tax,
+                line_grand,
                 i as i64
             ],
         ).await.map_err(|e| e.to_string())?;
@@ -666,7 +753,8 @@ pub async fn shop_update_invoice(
             unit_cost,
             discount_pct: disc_pct,
             discount_amt: disc_amt,
-            line_total,
+            tax_amount:   line_tax,
+            line_total: line_grand,
             sort_order: i as i64,
         });
         if unit_cost > 0.0 {
@@ -674,17 +762,18 @@ pub async fn shop_update_invoice(
         }
     }
 
-    // 5. Update document header (including recalculated profit)
+    // 5. Update document header
     let channel = data.channel.unwrap_or_else(|| "pos".to_string());
     conn.execute(
         "UPDATE shop_documents \
-         SET subtotal = ?, discount_amt = 0, taxable_amt = ?, tax_amount = 0, \
+         SET subtotal = ?, discount_amt = ?, taxable_amt = ?, tax_amount = ?, \
              grand_total = ?, amount_due = ?, status = ?, profit = ?, \
              channel = ?, notes = ?, customer_id = ?, \
              updated_at = strftime('%s','now') \
          WHERE id = ? AND profile_id = ?",
         libsql::params![
-            subtotal, subtotal, grand_total, new_due, new_status, profit,
+            subtotal, total_discount, subtotal, total_tax,
+            grand_total, new_due, new_status, profit,
             channel, data.notes.clone(), data.customer_id.clone(),
             data.invoice_id.clone(), profile_id.clone()
         ],

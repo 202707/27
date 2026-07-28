@@ -55,6 +55,7 @@ pub struct ReceiveStockLine {
     pub item_id:   String,
     pub item_name: String,
     pub qty:       f64,
+    pub free_qty:  Option<f64>,   // free scheme units — not billed but physical stock
     pub cost:      Option<f64>,
 }
 
@@ -358,8 +359,10 @@ pub async fn shop_receive_stock(
 
     // Step 4: insert ledger rows (one at a time, each get_balance call is scoped internally)
     for line in &data.lines {
-        let balance = get_balance(&conn, &line.item_id, &warehouse_id).await;
-        let new_balance = balance + line.qty;
+        let free      = line.free_qty.unwrap_or(0.0);
+        let total_in  = line.qty + free;            // billed + free = physical units received
+        let balance   = get_balance(&conn, &line.item_id, &warehouse_id).await;
+        let new_balance = balance + total_in;
         let ledger_id = new_id("sl");
 
         conn.execute(
@@ -370,7 +373,7 @@ pub async fn shop_receive_stock(
             libsql::params![
                 ledger_id, profile_id.clone(),
                 line.item_id.clone(), warehouse_id.clone(),
-                line.qty, new_balance,
+                total_in, new_balance,
                 line.cost.unwrap_or(0.0),
                 doc_id.clone()
             ],

@@ -38,11 +38,14 @@ fn rand_u32() -> u32 {
 pub struct TaxConfig {
     pub id:               String,
     pub profile_id:       String,
-    pub regime:           String,  // "GST" | "VAT" | "SalesTax" | "None"
+    pub regime:           String,
     pub country:          String,
     pub currency:         String,
     pub gstin:            Option<String>,
     pub legal_name:       Option<String>,
+    pub dl_no:            Option<String>,
+    pub address:          Option<String>,
+    pub invoice_terms:    Option<String>,
     pub einvoice_enabled: i64,
     pub eway_enabled:     i64,
     pub created_at:       i64,
@@ -73,6 +76,7 @@ pub async fn fin_get_tax_config(
     let mut stmt = conn
         .prepare(
             "SELECT id, profile_id, regime, country, currency, gstin, legal_name,
+                    dl_no, address, invoice_terms,
                     einvoice_enabled, eway_enabled, created_at, updated_at
              FROM fin_tax_configs WHERE profile_id = ?1 LIMIT 1",
         )
@@ -90,10 +94,13 @@ pub async fn fin_get_tax_config(
             currency:         row.get::<String>(4).unwrap_or_else(|_| "INR".into()),
             gstin:            row.get::<String>(5).ok(),
             legal_name:       row.get::<String>(6).ok(),
-            einvoice_enabled: row.get::<i64>(7).unwrap_or(0),
-            eway_enabled:     row.get::<i64>(8).unwrap_or(0),
-            created_at:       row.get::<i64>(9).unwrap_or(0),
-            updated_at:       row.get::<i64>(10).unwrap_or(0),
+            dl_no:            row.get::<String>(7).ok(),
+            address:          row.get::<String>(8).ok(),
+            invoice_terms:    row.get::<String>(9).ok(),
+            einvoice_enabled: row.get::<i64>(10).unwrap_or(0),
+            eway_enabled:     row.get::<i64>(11).unwrap_or(0),
+            created_at:       row.get::<i64>(12).unwrap_or(0),
+            updated_at:       row.get::<i64>(13).unwrap_or(0),
         })),
         _ => Ok(None),
     }
@@ -103,11 +110,14 @@ pub async fn fin_get_tax_config(
 
 #[derive(Debug, Deserialize)]
 pub struct SetTaxRegimeArgs {
-    pub regime:          String,
-    pub country:         String,
-    pub currency:        String,
-    pub gstin:           Option<String>,
-    pub legal_name:      Option<String>,
+    pub regime:           String,
+    pub country:          String,
+    pub currency:         String,
+    pub gstin:            Option<String>,
+    pub legal_name:       Option<String>,
+    pub dl_no:            Option<String>,
+    pub address:          Option<String>,
+    pub invoice_terms:    Option<String>,
     pub einvoice_enabled: Option<bool>,
     pub eway_enabled:     Option<bool>,
 }
@@ -124,12 +134,16 @@ pub async fn fin_set_tax_regime(
     let id = format!("tc-{}", &profile_id[..profile_id.len().min(16)]);
 
     conn.execute(
-        "INSERT INTO fin_tax_configs (id, profile_id, regime, country, currency, gstin, legal_name,
-                                     einvoice_enabled, eway_enabled, created_at, updated_at)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?10)
+        "INSERT INTO fin_tax_configs
+             (id, profile_id, regime, country, currency, gstin, legal_name,
+              dl_no, address, invoice_terms,
+              einvoice_enabled, eway_enabled, created_at, updated_at)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?13)
          ON CONFLICT(profile_id) DO UPDATE SET
            regime=excluded.regime, country=excluded.country, currency=excluded.currency,
            gstin=excluded.gstin, legal_name=excluded.legal_name,
+           dl_no=excluded.dl_no, address=excluded.address,
+           invoice_terms=excluded.invoice_terms,
            einvoice_enabled=excluded.einvoice_enabled, eway_enabled=excluded.eway_enabled,
            updated_at=excluded.updated_at",
         libsql::params![
@@ -140,6 +154,9 @@ pub async fn fin_set_tax_regime(
             args.currency.clone(),
             args.gstin.clone(),
             args.legal_name.clone(),
+            args.dl_no.clone(),
+            args.address.clone(),
+            args.invoice_terms.clone(),
             args.einvoice_enabled.unwrap_or(false) as i64,
             args.eway_enabled.unwrap_or(false) as i64,
             now,
@@ -161,6 +178,9 @@ pub async fn fin_set_tax_regime(
         currency: args.currency,
         gstin: args.gstin,
         legal_name: args.legal_name,
+        dl_no: args.dl_no,
+        address: args.address,
+        invoice_terms: args.invoice_terms,
         einvoice_enabled: args.einvoice_enabled.unwrap_or(false) as i64,
         eway_enabled: args.eway_enabled.unwrap_or(false) as i64,
         created_at: now,

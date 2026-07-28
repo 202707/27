@@ -38,8 +38,11 @@ export interface ShopItem {
   item_type: string;
   category_id: string;
   unit_id?: string;
+  hsn_sac_code?: string;
   price: number;
   cost_price: number;
+  default_mrp: number;
+  discount_pct: number;
   description?: string;
   sku?: string;
   is_taxable: number;

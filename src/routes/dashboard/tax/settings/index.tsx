@@ -67,6 +67,9 @@ export default component$(() => {
     currency:         "INR",
     gstin:            "",
     legal_name:       "",
+    dl_no:            "",
+    address:          "",
+    invoice_terms:    "",
     einvoice_enabled: false,
     eway_enabled:     false,
   });
@@ -93,6 +96,9 @@ export default component$(() => {
         form.currency         = c.currency;
         form.gstin            = c.gstin ?? "";
         form.legal_name       = c.legal_name ?? "";
+        form.dl_no            = c.dl_no ?? "";
+        form.address          = c.address ?? "";
+        form.invoice_terms    = c.invoice_terms ?? "";
         form.einvoice_enabled = !!c.einvoice_enabled;
         form.eway_enabled     = !!c.eway_enabled;
       } else if (settings) {
@@ -122,8 +128,11 @@ export default component$(() => {
           regime:           form.regime,
           country:          form.country,
           currency:         form.currency,
-          gstin:            form.gstin || null,
+          gstin:            form.gstin      || null,
           legal_name:       form.legal_name || null,
+          dl_no:            form.dl_no      || null,
+          address:          form.address    || null,
+          invoice_terms:    form.invoice_terms || null,
           einvoice_enabled: form.einvoice_enabled,
           eway_enabled:     form.eway_enabled,
         },
@@ -227,6 +236,46 @@ export default component$(() => {
                 onChange$={(e) => { form.eway_enabled = (e.target as HTMLInputElement).checked; }} />
               E-Way Bill required (goods &gt; ₹50K)
             </label>
+          </div>
+
+          {/* Drug License + Address row */}
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem", marginTop: "1rem" }}>
+            <div>
+              <label style={{ display: "block", fontSize: "0.8125rem", color: "var(--text-secondary)", marginBottom: "0.375rem" }}>
+                Drug License No. (DL No.)
+                <span style={{ fontSize: "0.7rem", marginLeft: "0.375rem", color: "var(--text-secondary)" }}>(pharma/medical)</span>
+              </label>
+              <input
+                value={form.dl_no}
+                onInput$={(e) => { form.dl_no = (e.target as HTMLInputElement).value; }}
+                placeholder="DL-MH-123456"
+                style={{ width: "100%", padding: "0.5rem 0.75rem", border: "1px solid var(--border)", borderRadius: "0.375rem", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.875rem", boxSizing: "border-box" }}
+              />
+            </div>
+            <div>
+              <label style={{ display: "block", fontSize: "0.8125rem", color: "var(--text-secondary)", marginBottom: "0.375rem" }}>Business Address (printed on invoices)</label>
+              <input
+                value={form.address}
+                onInput$={(e) => { form.address = (e.target as HTMLInputElement).value; }}
+                placeholder="123 Main St, City, State - 400001"
+                style={{ width: "100%", padding: "0.5rem 0.75rem", border: "1px solid var(--border)", borderRadius: "0.375rem", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.875rem", boxSizing: "border-box" }}
+              />
+            </div>
+          </div>
+
+          {/* Invoice Terms */}
+          <div style={{ marginTop: "1rem" }}>
+            <label style={{ display: "block", fontSize: "0.8125rem", color: "var(--text-secondary)", marginBottom: "0.375rem" }}>
+              Invoice Terms &amp; Conditions
+              <span style={{ fontSize: "0.7rem", marginLeft: "0.375rem", color: "var(--text-secondary)" }}>(printed at bottom of every invoice)</span>
+            </label>
+            <textarea
+              value={form.invoice_terms}
+              onInput$={(e) => { form.invoice_terms = (e.target as HTMLTextAreaElement).value; }}
+              rows={4}
+              placeholder={`Payment is due within 30 days of invoice date. Goods once sold are not returnable unless defective. All disputes are subject to local jurisdiction. E. & O. E. (Errors and Omissions Excepted). We are not responsible for delays caused by circumstances beyond our control. GST as applicable. Interest at 2% per month will be charged on overdue amounts. Thank you for your business.`}
+              style={{ width: "100%", padding: "0.5rem 0.75rem", border: "1px solid var(--border)", borderRadius: "0.375rem", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.8125rem", lineHeight: "1.5", resize: "vertical", minHeight: "6rem", boxSizing: "border-box", fontFamily: "inherit" }}
+            />
           </div>
         </div>
       )}

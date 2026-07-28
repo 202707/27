@@ -55,6 +55,9 @@ pub const TAX_SCHEMA: &[&str] = &[
     tan                 TEXT,
     vat_number          TEXT,
     tax_id              TEXT,
+    dl_no               TEXT,                              -- Drug License No. (pharma/medical businesses)
+    address             TEXT,                              -- Full business address printed on invoices
+    invoice_terms       TEXT,                              -- Payment/delivery terms printed at invoice footer
     filing_frequency    TEXT NOT NULL DEFAULT 'monthly',
     einvoice_enabled    INTEGER NOT NULL DEFAULT 0,
     eway_enabled        INTEGER NOT NULL DEFAULT 0,

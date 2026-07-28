@@ -69,9 +69,12 @@ interface FormState {
   category_id: string;
   unit_id: string;
   sku: string;
+  hsn_sac_code: string;
   description: string;
   price: string;
   cost_price: string;
+  default_mrp: string;
+  discount_pct: string;
   tax_rate_id: string;  // from fin_tax_rates — empty = no tax
   is_active: boolean;
   track_inventory: boolean;
@@ -83,9 +86,12 @@ const EMPTY: FormState = {
   category_id: "cat_6",
   unit_id: "",
   sku: "",
+  hsn_sac_code: "",
   description: "",
   price: "",
   cost_price: "",
+  default_mrp: "",
+  discount_pct: "",
   tax_rate_id: "",
   is_active: true,
   track_inventory: true,
@@ -188,12 +194,18 @@ export const AddProductModal = component$<AddProductModalProps>(
     const isEdit   = useSignal(false);
     const taxRates = useSignal<{ id: string; name: string; rate_pct: number }[]>([]);
 
-    // Load tax rates once on mount
+    // Load tax rates once on mount + pre-load global default for new products
+    // eslint-disable-next-line qwik/no-use-visible-task
     useVisibleTask$(async () => {
       try {
         const rates = await invoke<{ id: string; name: string; rate_pct: number }[]>("fin_list_tax_rates");
         taxRates.value = rates;
-      } catch { /* tax not configured yet — no rates available */ }
+        // Pre-select global default for new products
+        if (!editingItem.value) {
+          const def = await invoke<string | null>("fin_get_default_tax_rate").catch(() => null);
+          if (def) form.tax_rate_id = def;
+        }
+      } catch { /* tax not configured yet */ }
     });
 
     // Sync form when panel opens / item changes
@@ -216,16 +228,19 @@ export const AddProductModal = component$<AddProductModalProps>(
 
       if (item) {
         isEdit.value = true;
-        form.name        = item.name;
-        form.slug        = item.slug;
-        form.category_id = item.category_id;
-        form.unit_id     = item.unit_id ?? defaultUnit;
+        form.name         = item.name;
+        form.slug         = item.slug;
+        form.category_id  = item.category_id;
+        form.unit_id      = item.unit_id ?? defaultUnit;
         form.track_inventory = item.track_inventory === 1;
-        form.sku         = item.sku ?? "";
-        form.description = item.description ?? "";
-        form.price       = String(item.price);
-        form.cost_price  = item.cost_price > 0 ? String(item.cost_price) : "";
-        form.is_active   = item.is_active === 1;
+        form.sku          = item.sku ?? "";
+        form.hsn_sac_code = item.hsn_sac_code ?? "";
+        form.description  = item.description ?? "";
+        form.price        = String(item.price);
+        form.cost_price   = item.cost_price > 0 ? String(item.cost_price) : "";
+        form.default_mrp  = item.default_mrp > 0 ? String(item.default_mrp) : "";
+        form.discount_pct = item.discount_pct > 0 ? String(item.discount_pct) : "";
+        form.is_active    = item.is_active === 1;
         // Load existing tax rate for this product
         try {
           const existing = await invoke<{ tax_rate_id: string } | null>("fin_get_item_tax_rate", { itemId: item.id });
@@ -233,10 +248,12 @@ export const AddProductModal = component$<AddProductModalProps>(
         } catch { form.tax_rate_id = ""; }
       } else {
         isEdit.value = false;
-        Object.assign(form, EMPTY);
-        form.slug        = "";
-        form.category_id = "cat_6";
-        form.unit_id     = defaultUnit;
+        Object.assign(form, { ...EMPTY, unit_id: defaultUnit, category_id: "cat_6" });
+        // Load global default tax rate for new items
+        try {
+          const def = await invoke<string | null>("fin_get_default_tax_rate").catch(() => null);
+          if (def) form.tax_rate_id = def;
+        } catch { /* ignore */ }
       }
       error.value = null;
     });
@@ -257,39 +274,32 @@ export const AddProductModal = component$<AddProductModalProps>(
       try {
         let saved: ShopItem;
 
+        const sharedData = {
+          name:            form.name.trim(),
+          price:           parseFloat(form.price),
+          cost_price:      form.cost_price  ? parseFloat(form.cost_price)  : 0,
+          default_mrp:     form.default_mrp ? parseFloat(form.default_mrp) : 0,
+          discount_pct:    form.discount_pct ? parseFloat(form.discount_pct) : 0,
+          category_id:     form.category_id,
+          unit_id:         form.unit_id || undefined,
+          description:     form.description.trim() || undefined,
+          sku:             form.sku.trim() || undefined,
+          hsn_sac_code:    form.hsn_sac_code.trim() || undefined,
+          track_inventory: form.track_inventory ? 1 : 0,
+        };
+
         if (isEdit.value && editingItem.value) {
           saved = await invoke<ShopItem>("shop_update_item", {
             itemId: editingItem.value.id,
-            data: {
-              name:        form.name.trim(),
-              price:       parseFloat(form.price),
-              cost_price:  form.cost_price ? parseFloat(form.cost_price) : 0,
-              category_id: form.category_id,
-              unit_id:         form.unit_id || undefined,
-              description:     form.description.trim() || undefined,
-              sku:             form.sku.trim() || undefined,
-              is_active:       form.is_active,
-              track_inventory: form.track_inventory ? 1 : 0,
-            },
+            data: { ...sharedData, is_active: form.is_active },
           });
         } else {
           saved = await invoke<ShopItem>("shop_create_item", {
-            data: {
-              name:            form.name.trim(),
-              price:           parseFloat(form.price),
-              cost_price:      form.cost_price ? parseFloat(form.cost_price) : 0,
-              category_id:     form.category_id,
-              unit_id:         form.unit_id || undefined,
-              item_type:       "physical",
-              description:     form.description.trim() || undefined,
-              sku:             form.sku.trim() || undefined,
-              track_inventory: form.track_inventory ? 1 : 0,
-            },
+            data: { ...sharedData, item_type: "physical" },
           });
         }
 
-        await onSaved$(saved);
-        // Assign tax rate to item (flat args — matches Rust fn signature)
+        // Assign tax rate before notifying parent
         if (form.tax_rate_id) {
           try {
             await invoke("fin_assign_tax_rate_to_item", {
@@ -298,6 +308,7 @@ export const AddProductModal = component$<AddProductModalProps>(
             });
           } catch { /* not critical */ }
         }
+        await onSaved$(saved);
         open.value = false;
       } catch (e) {
         error.value = String(e);
@@ -447,6 +458,25 @@ export const AddProductModal = component$<AddProductModalProps>(
                   onBlur$={(e)  => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
                 />
               </div>
+
+              {/* HSN / SAC Code */}
+              <div>
+                <label style={labelStyle}>
+                  HSN / SAC Code
+                  <span style={{ fontSize: "0.7rem", fontWeight: "400", color: "var(--text-secondary)", marginLeft: "0.375rem" }}>
+                    (required on GST invoices)
+                  </span>
+                </label>
+                <input
+                  type="text"
+                  value={form.hsn_sac_code}
+                  onInput$={(e) => { form.hsn_sac_code = (e.target as HTMLInputElement).value.toUpperCase(); }}
+                  placeholder="e.g. 30049099"
+                  style={{ ...inputStyle, fontFamily: "monospace", letterSpacing: "0.04em" }}
+                  onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
+                  onBlur$={(e)  => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
+                />
+              </div>
           </div>
 
           {/* ═══ Section 2 — Pricing ════════════════════════════════════════ */}
@@ -488,7 +518,40 @@ export const AddProductModal = component$<AddProductModalProps>(
               </div>
             </div>
 
-            {/* Tax Rate picker */}
+            {/* MRP + Discount row */}
+            <div style={{ display: "flex", gap: "0.75rem", marginTop: "0.75rem" }}>
+              <div style={{ flex: "1" }}>
+                <label style={labelStyle}>
+                  MRP
+                  <span style={{ fontSize: "0.7rem", fontWeight: "400", color: "var(--text-secondary)", marginLeft: "0.375rem" }}>(ceiling price)</span>
+                </label>
+                <input
+                  type="number" min="0" step="0.01"
+                  value={form.default_mrp}
+                  onInput$={(e) => { form.default_mrp = (e.target as HTMLInputElement).value; }}
+                  placeholder="0.00"
+                  style={inputStyle}
+                  onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
+                  onBlur$={(e)  => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
+                />
+              </div>
+              <div style={{ flex: "1" }}>
+                <label style={labelStyle}>
+                  Discount %
+                  <span style={{ fontSize: "0.7rem", fontWeight: "400", color: "var(--text-secondary)", marginLeft: "0.375rem" }}>(0 = no discount)</span>
+                </label>
+                <input
+                  type="number" min="0" max="100" step="0.5"
+                  value={form.discount_pct}
+                  onInput$={(e) => { form.discount_pct = (e.target as HTMLInputElement).value; }}
+                  placeholder="0"
+                  style={inputStyle}
+                  onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
+                  onBlur$={(e)  => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
+                />
+              </div>
+            </div>
+
             {taxRates.value.length > 0 && (
               <div style={{ marginTop: "1rem" }}>
                 <label style={labelStyle}>GST / Tax Rate</label>

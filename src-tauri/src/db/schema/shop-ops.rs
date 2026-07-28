@@ -177,6 +177,7 @@ pub const SHOP_OPS_SCHEMA: &[&str] = &[
     total_orders  INTEGER NOT NULL DEFAULT 0,
     total_spent   REAL NOT NULL DEFAULT 0,
     notes         TEXT,
+    dl_no         TEXT,                                          -- Drug License No. (pharma/medical invoices)
     is_active     INTEGER NOT NULL DEFAULT 1,
     created_at    INTEGER NOT NULL DEFAULT (strftime('%s','now')),
     updated_at    INTEGER NOT NULL DEFAULT (strftime('%s','now'))
@@ -215,6 +216,7 @@ pub const SHOP_OPS_SCHEMA: &[&str] = &[
     defect_rate_pct   REAL NOT NULL DEFAULT 0,
     price_variance_pct REAL NOT NULL DEFAULT 0,
     notes             TEXT,
+    dl_no             TEXT,                                      -- Drug License No. (pharma/medical invoices)
     is_active         INTEGER NOT NULL DEFAULT 1,
     created_at        INTEGER NOT NULL DEFAULT (strftime('%s','now')),
     updated_at        INTEGER NOT NULL DEFAULT (strftime('%s','now'))
@@ -361,6 +363,8 @@ pub const SHOP_OPS_SCHEMA: &[&str] = &[
     unit_id       TEXT,
     unit_price    REAL NOT NULL DEFAULT 0,
     unit_cost     REAL NOT NULL DEFAULT 0,
+    mrp           REAL NOT NULL DEFAULT 0,    -- MRP snapshot at time of this line
+    free_qty      REAL NOT NULL DEFAULT 0,    -- Free scheme units (pharma "buy 200 get 10 free") — not billed, still stock
     discount_pct  REAL NOT NULL DEFAULT 0,
     discount_amt  REAL NOT NULL DEFAULT 0,
     taxable_amt   REAL NOT NULL DEFAULT 0,

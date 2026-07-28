@@ -42,16 +42,20 @@ import { invoke } from "@tauri-apps/api/core";
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 interface ShopItem {
-  id: string;
-  name: string;
-  price: number;
-  item_type: string;
-  sku?: string;
+  id:           string;
+  name:         string;
+  price:        number;
+  item_type:    string;
+  sku?:         string;
+  hsn_sac_code?: string;
+  default_mrp:  number;
+  discount_pct: number;   // product-level default discount %
 }
 
 interface BillLine {
-  item: ShopItem;
-  qty: number;
+  item:         ShopItem;
+  qty:          number;
+  discount_pct: number;   // per-line override (defaults from item.discount_pct)
 }
 
 export interface BilledResult {
@@ -156,16 +160,29 @@ export const NewBillModal = component$<NewBillModalProps>(({ open, customers, on
     );
   });
 
-  const total = useComputed$(() =>
+  // subtotal = raw price × qty (before discount)
+  const subtotal = useComputed$(() =>
     bill.value.reduce((s, l) => s + l.item.price * l.qty, 0)
   );
 
+  // discount = sum of per-line discount amounts
+  const totalDiscount = useComputed$(() =>
+    bill.value.reduce((s, l) => {
+      const disc = l.item.price * l.qty * (l.discount_pct / 100);
+      return s + disc;
+    }, 0)
+  );
+
+  // grand total after discount (tax applied server-side on save)
+  const total = useComputed$(() => subtotal.value - totalDiscount.value);
+
   const addItem = $((item: ShopItem) => {
-    const idx = bill.value.findIndex(l => l.item.id === item.id);
-    if (idx >= 0) {
-      bill.value = bill.value.map((l, i) => i === idx ? { ...l, qty: l.qty + 1 } : l);
+    const existing = bill.value.findIndex(l => l.item.id === item.id);
+    // Add or increment item in bill — carry product's discount_pct
+    if (existing >= 0) {
+      bill.value = bill.value.map((l, i) => i === existing ? { ...l, qty: l.qty + 1 } : l);
     } else {
-      bill.value = [...bill.value, { item, qty: 1 }];
+      bill.value = [...bill.value, { item, qty: 1, discount_pct: item.discount_pct ?? 0 }];
     }
   });
 
@@ -196,8 +213,16 @@ export const NewBillModal = component$<NewBillModalProps>(({ open, customers, on
     if (inv.lines.length > 0) {
       // Full detail already loaded (e.g. from detail slideout Edit button)
       bill.value = inv.lines.map(l => ({
-        item: { id: l.item_id, name: l.description ?? l.item_id, price: l.unit_price, item_type: "product" },
+        item: {
+          id: l.item_id,
+          name: l.description ?? l.item_id,
+          price: l.unit_price,
+          item_type: "product",
+          default_mrp: 0,
+          discount_pct: l.discount_pct ?? 0,
+        },
         qty: l.qty,
+        discount_pct: l.discount_pct ?? 0,
       }));
     } else {
       // Stub — fetch lines in background while modal is already open
@@ -207,8 +232,16 @@ export const NewBillModal = component$<NewBillModalProps>(({ open, customers, on
           "shop_get_invoice", { invoiceId: inv.id }
         );
         bill.value = detail.lines.map(l => ({
-          item: { id: l.item_id, name: l.description ?? l.item_id, price: l.unit_price, item_type: "product" },
+          item: {
+            id: l.item_id,
+            name: l.description ?? l.item_id,
+            price: l.unit_price,
+            item_type: "product",
+            default_mrp: 0,
+            discount_pct: l.discount_pct ?? 0,
+          },
           qty: l.qty,
+          discount_pct: l.discount_pct ?? 0,
         }));
         // Merge full detail back into editInvoice so isEditMode + status checks work
         if (editInvoice) editInvoice.value = detail;
@@ -237,10 +270,13 @@ export const NewBillModal = component$<NewBillModalProps>(({ open, customers, on
             data: {
               invoice_id:  editInvoice.value.id,
               lines: bill.value.map(l => ({
-                item_id:    l.item.id,
-                item_name:  l.item.name,
-                qty:        l.qty,
-                unit_price: l.item.price,
+                item_id:      l.item.id,
+                item_name:    l.item.name,
+                qty:          l.qty,
+                unit_price:   l.item.price,
+                discount_pct: l.discount_pct,
+                mrp:          l.item.default_mrp ?? 0,
+                hsn_sac_code: l.item.hsn_sac_code ?? null,
               })),
               channel:     "pos",
               customer_id: pickedCustomer.value?.id ?? null,
@@ -278,10 +314,13 @@ export const NewBillModal = component$<NewBillModalProps>(({ open, customers, on
           {
             data: {
               lines: bill.value.map(l => ({
-                item_id:    l.item.id,
-                item_name:  l.item.name,
-                qty:        l.qty,
-                unit_price: l.item.price,
+                item_id:      l.item.id,
+                item_name:    l.item.name,
+                qty:          l.qty,
+                unit_price:   l.item.price,
+                discount_pct: l.discount_pct,
+                mrp:          l.item.default_mrp ?? 0,
+                hsn_sac_code: l.item.hsn_sac_code ?? null,
               })),
               channel:     "pos",
               customer_id: pickedCustomer.value?.id ?? null,
@@ -324,10 +363,13 @@ export const NewBillModal = component$<NewBillModalProps>(({ open, customers, on
         {
           data: {
             lines: bill.value.map(l => ({
-              item_id:    l.item.id,
-              item_name:  l.item.name,
-              qty:        l.qty,
-              unit_price: l.item.price,
+              item_id:      l.item.id,
+              item_name:    l.item.name,
+              qty:          l.qty,
+              unit_price:   l.item.price,
+              discount_pct: l.discount_pct,
+              mrp:          l.item.default_mrp ?? 0,
+              hsn_sac_code: l.item.hsn_sac_code ?? null,
             })),
             channel:     "pos",
             customer_id: pickedCustomer.value?.id ?? null,
@@ -696,23 +738,23 @@ export const NewBillModal = component$<NewBillModalProps>(({ open, customers, on
                 background: "var(--surface-2)",
               }}
             >
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  marginBottom: "0.625rem",
-                }}
-              >
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.3rem" }}>
+                <span style={{ fontSize: "0.8125rem", color: "var(--text-secondary)" }}>Subtotal</span>
+                <span style={{ fontSize: "0.9375rem", color: "var(--text-secondary)", fontVariantNumeric: "tabular-nums" }}>
+                  {fmt(subtotal.value)}
+                </span>
+              </div>
+              {totalDiscount.value > 0 && (
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.3rem" }}>
+                  <span style={{ fontSize: "0.8125rem", color: "#10b981" }}>Discount</span>
+                  <span style={{ fontSize: "0.9375rem", color: "#10b981", fontVariantNumeric: "tabular-nums" }}>
+                    −{fmt(totalDiscount.value)}
+                  </span>
+                </div>
+              )}
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderTop: "1px solid var(--border)", paddingTop: "0.4rem", marginBottom: "0.625rem" }}>
                 <span style={{ fontSize: "0.8125rem", color: "var(--text-secondary)" }}>Total</span>
-                <span
-                  style={{
-                    fontSize: "1.25rem",
-                    fontWeight: "700",
-                    color: "var(--text-primary)",
-                    fontVariantNumeric: "tabular-nums",
-                  }}
-                >
+                <span style={{ fontSize: "1.25rem", fontWeight: "700", color: "var(--text-primary)", fontVariantNumeric: "tabular-nums" }}>
                   {fmt(total.value)}
                 </span>
               </div>
@@ -829,18 +871,18 @@ export const NewBillModal = component$<NewBillModalProps>(({ open, customers, on
           {/* Amount display */}
           <div>
             <SectionTitle>Amount Due</SectionTitle>
-            <div
-              style={{
-                textAlign: "center",
-                fontSize: "2.5rem",
-                fontWeight: "700",
-                color: "var(--text-primary)",
-                fontVariantNumeric: "tabular-nums",
-                padding: "0.75rem 0",
-                letterSpacing: "-0.02em",
-              }}
-            >
-              {fmt(total.value)}
+            <div style={{ textAlign: "center", padding: "0.5rem 0" }}>
+              <div style={{ fontSize: "2.5rem", fontWeight: "700", color: "var(--text-primary)", fontVariantNumeric: "tabular-nums", letterSpacing: "-0.02em" }}>
+                {fmt(total.value)}
+              </div>
+              {totalDiscount.value > 0 && (
+                <div style={{ fontSize: "0.8125rem", color: "#10b981", marginTop: "0.2rem" }}>
+                  {fmt(totalDiscount.value)} discount applied
+                </div>
+              )}
+              <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.25rem", fontStyle: "italic" }}>
+                GST / tax will be added on save
+              </div>
             </div>
           </div>
 
@@ -886,37 +928,42 @@ export const NewBillModal = component$<NewBillModalProps>(({ open, customers, on
           <div>
             <SectionTitle>Summary</SectionTitle>
             <div style={{ display: "flex", flexDirection: "column", gap: "0.375rem" }}>
-              {bill.value.map(line => (
-                <div
-                  key={line.item.id}
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    fontSize: "0.875rem",
-                  }}
-                >
-                  <span style={{ color: "var(--text-secondary)" }}>
-                    {line.item.name}
-                    {line.qty > 1 && (
-                      <span style={{ marginLeft: "0.4rem", fontWeight: "600" }}>×{line.qty}</span>
-                    )}
-                  </span>
-                  <span style={{ color: "var(--text-primary)", fontVariantNumeric: "tabular-nums", fontWeight: "500" }}>
-                    {fmt(line.item.price * line.qty)}
+              {bill.value.map(line => {
+                const lineSubtotal = line.item.price * line.qty;
+                const lineDiscount = lineSubtotal * (line.discount_pct / 100);
+                return (
+                  <div key={line.item.id} style={{ display: "flex", justifyContent: "space-between", fontSize: "0.875rem" }}>
+                    <span style={{ color: "var(--text-secondary)" }}>
+                      {line.item.name}
+                      {line.qty > 1 && <span style={{ marginLeft: "0.4rem", fontWeight: "600" }}>×{line.qty}</span>}
+                      {line.discount_pct > 0 && (
+                        <span style={{ marginLeft: "0.5rem", fontSize: "0.75rem", color: "#10b981" }}>
+                          {line.discount_pct}% off
+                        </span>
+                      )}
+                    </span>
+                    <span style={{ color: lineDiscount > 0 ? "var(--text-secondary)" : "var(--text-primary)", fontVariantNumeric: "tabular-nums", fontWeight: "500", textDecoration: lineDiscount > 0 ? "line-through" : "none" }}>
+                      {fmt(lineSubtotal)}
+                    </span>
+                  </div>
+                );
+              })}
+              {/* Discount row */}
+              {totalDiscount.value > 0 && (
+                <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.875rem" }}>
+                  <span style={{ color: "#10b981" }}>Discount</span>
+                  <span style={{ color: "#10b981", fontVariantNumeric: "tabular-nums", fontWeight: "600" }}>
+                    −{fmt(totalDiscount.value)}
                   </span>
                 </div>
-              ))}
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  fontSize: "0.9375rem",
-                  fontWeight: "700",
-                  borderTop: "1px solid var(--border)",
-                  paddingTop: "0.5rem",
-                  marginTop: "0.25rem",
-                }}
-              >
+              )}
+              {/* Tax note */}
+              <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.75rem", color: "var(--text-secondary)", fontStyle: "italic" }}>
+                <span>GST / Tax</span>
+                <span>calculated on save</span>
+              </div>
+              {/* Grand total */}
+              <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.9375rem", fontWeight: "700", borderTop: "1px solid var(--border)", paddingTop: "0.5rem", marginTop: "0.25rem" }}>
                 <span style={{ color: "var(--text-primary)" }}>Total</span>
                 <span style={{ color: "var(--text-primary)", fontVariantNumeric: "tabular-nums" }}>
                   {fmt(total.value)}
