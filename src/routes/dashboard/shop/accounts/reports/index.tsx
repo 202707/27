@@ -3,7 +3,7 @@
 
 import { component$, useSignal, useVisibleTask$, $ } from "@builder.io/qwik";
 import { invoke } from "@tauri-apps/api/core";
-import { fmtMoney as fmt, fmtDate } from "~/lib/fin-format";
+import { fmtMoney as fmt } from "~/lib/fin-format";
 
 const PERIODS = [
   { label: "This Month",    key: "month" },

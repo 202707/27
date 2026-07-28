@@ -78,7 +78,7 @@ export default component$(() => {
     try {
       const rates = await invoke<{ id: string; name: string; rate_pct: number }[]>("fin_list_tax_rates");
       taxRates.value = rates;
-    } catch {}
+    } catch { /* noop */ }
   });
 
   // Load existing config + country from settings
@@ -108,14 +108,14 @@ export default component$(() => {
         const suggestion = REGIMES.find(r => r.suggest.includes(country));
         if (suggestion) form.regime = suggestion.id;
       }
-    } catch {}
+    } catch { /* noop */ }
 
     // Load existing seeded rates + current default
     await loadRates();
     try {
       const def = await invoke<string | null>("fin_get_default_tax_rate");
       if (def) defaultRate.value = def;
-    } catch {}
+    } catch { /* noop */ }
   });
 
   const handleSave = $(async () => {
@@ -355,7 +355,7 @@ export default component$(() => {
                           await invoke("fin_set_default_tax_rate", { rateId: v });
                           defaultSaved.value = true;
                           setTimeout(() => { defaultSaved.value = false; }, 2000);
-                        } catch {}
+                        } catch { /* noop */ }
                       }
                     })}
                     style={{ ...Object.fromEntries(inputStyle.split(";").filter(Boolean).map(s => { const [k,...v]=s.split(":"); return [k.trim().replace(/-([a-z])/g,(_,c)=>c.toUpperCase()), v.join(":").trim()]; })), height: "38px" }}

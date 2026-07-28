@@ -272,7 +272,6 @@ export default component$(() => {
                       </td>
                       {/* Profit column */}
                       {(() => {
-                        const hasCost = inv.profit > 0 || inv.grand_total === 0;
                         // Margin on pre-tax revenue (subtotal), not on tax-inclusive grand_total
                         const base = inv.subtotal > 0 ? inv.subtotal : inv.grand_total;
                         const pct = base > 0 ? (inv.profit / base) * 100 : 0;

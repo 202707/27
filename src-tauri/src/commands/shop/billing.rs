@@ -131,9 +131,12 @@ pub async fn shop_create_invoice(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    // 1. Sequence next invoice number
+    // 1. Sequence next invoice number — use MAX of existing numeric suffix
+    //    so deletions never cause a collision (COUNT would decrement, MAX never does).
     let mut seq_rows = conn.query(
-        "SELECT COUNT(*) FROM shop_documents WHERE profile_id = ? AND doc_type = 'invoice'",
+        "SELECT COALESCE(MAX(CAST(SUBSTR(doc_number,5) AS INTEGER)),0) \
+         FROM shop_documents \
+         WHERE profile_id = ? AND doc_type = 'invoice' AND doc_number LIKE 'INV-%'",
         libsql::params![profile_id.clone()],
     ).await.map_err(|e| e.to_string())?;
 
@@ -322,7 +325,7 @@ pub async fn shop_create_invoice(
     //    1100 = Accounts Receivable
     //    4000 = Sales Revenue
     let ar_id    = account_id_by_code(&conn, &profile_id_for_ledger, "1100").await;
-    let sales_id = account_id_by_code(&conn, &profile_id_for_ledger, "4000").await;
+    let sales_id = account_id_by_code(&conn, &profile_id_for_ledger, "4001").await;
     if let (Some(ar), Some(sales)) = (ar_id, sales_id) {
         let narration = format!("Invoice raised: {}", invoice.doc_number);
         let lines = vec![

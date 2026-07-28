@@ -11,9 +11,6 @@ function getLast6Periods(): string[] {
   const periods: string[] = [];
   for (let i = 0; i < 6; i++) {
     const m = d.getMonth() - i;
-    const y = d.getFullYear() + Math.floor((d.getMonth() - i) / 12);
-    const month = ((m % 12) + 12) % 12 + 1;
-    const year = y - (month > d.getMonth() + 1 ? 1 : 0);
     const correctedMonth = m >= 0 ? m + 1 : 12 + m + 1;
     const correctedYear  = m >= 0 ? d.getFullYear() : d.getFullYear() - 1;
     periods.push(`${String(correctedMonth).padStart(2, "0")}-${correctedYear}`);

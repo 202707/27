@@ -30,14 +30,19 @@ const STYLES = `
     padding: 1.5rem;
     margin-bottom: 1.5rem;
   }
+  .ba-bars-scroll {
+    overflow-x: auto;
+    overflow-y: visible;
+    -webkit-overflow-scrolling: touch;
+  }
   .ba-bars {
     height: 200px;
     display: flex;
     align-items: flex-end;
     gap: 3px;
-    padding-top: 2rem;
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
+    padding-top: 2.5rem;
+    min-width: 100%;
+    overflow: visible;
   }
   .ba-bar-wrap {
     flex: 1;
@@ -51,20 +56,19 @@ const STYLES = `
   .ba-bar-tip {
     display: none;
     position: absolute;
-    bottom: 100%;
+    bottom: calc(100% + 6px);
     left: 50%;
     transform: translateX(-50%);
-    background: var(--surface-3);
-    border: 1px solid var(--border);
-    color: var(--text-primary);
+    background: #1e1e2e;
+    border: 1px solid rgba(255,255,255,0.12);
+    color: #fff;
     padding: 0.375rem 0.625rem;
     border-radius: 0.375rem;
     font-size: 0.75rem;
     white-space: nowrap;
-    z-index: 50;
-    margin-bottom: 0.375rem;
+    z-index: 200;
     pointer-events: none;
-    box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+    box-shadow: 0 4px 16px rgba(0,0,0,0.4);
   }
   .ba-bar-wrap:hover .ba-bar-tip { display: block; }
   .ba-breakdown {
@@ -155,19 +159,6 @@ export default component$(() => {
   const timeRange  = useSignal<"7d"|"30d"|"12m"|"lifetime">("30d");
   const metricType = useSignal<"revenue"|"profit"|"invoices">("revenue");
 
-  const getPts = $((d: any, rng: string, metric: string): Pt[] => {
-    if (rng === "lifetime") return lifetimeArr(d.revenue_lifetime, d.profit_lifetime, d.invoices_lifetime);
-    const rStr = rng === "7d" ? d.revenue_7d : rng === "30d" ? d.revenue_30d : d.revenue_12m;
-    const pStr = rng === "7d" ? d.profit_7d  : rng === "30d" ? d.profit_30d  : d.profit_12m;
-    const rArr: Pt[] = parseJson(rStr, []);
-    const pArr: Pt[] = parseJson(pStr, []);
-    return rArr.map((pt: Pt, i: number) => ({
-      date:    pt.date,
-      revenue: pt.revenue ?? 0,
-      profit:  pArr[i]?.profit ?? 0,
-      invoices: pt.invoices ?? 0,
-    }));
-  });
 
   return (
     <div style={{ padding: "1.5rem" }}>
@@ -264,7 +255,9 @@ export default component$(() => {
                   </div>
                   <div style={{ fontSize: "1.75rem", fontWeight: "700", color: margin > 0 ? "var(--text-primary)" : "var(--text-secondary)" }}>{margin > 0 ? `${margin.toFixed(1)}%` : "—"}</div>
                   <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.25rem" }}>
-                    synced {d.last_aggregated_at ? d.last_aggregated_at.slice(0, 16).replace("T", " ") + " UTC" : "never"}
+                    {d.last_aggregated_at
+                      ? `synced ${new Date(d.last_aggregated_at).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}`
+                      : "never synced"}
                   </div>
                 </div>
               </div>
@@ -300,30 +293,36 @@ export default component$(() => {
 
                 {pts.length > 0 ? (
                   <>
-                    <div class="ba-bars">
-                      {pts.map((pt: Pt, i: number) => {
-                        const val = isInvoices ? (pt.invoices ?? 0) : isRevenue ? (pt.revenue ?? 0) : (pt.profit ?? 0);
-                        const h   = maxVal > 0 ? Math.max((val / maxVal) * 160, val > 0 ? 4 : 0) : 0;
-                        const bg  = isInvoices
-                          ? "linear-gradient(180deg,#f59e0b 0%,rgba(245,158,11,0.3) 100%)"
-                          : isRevenue
-                          ? "linear-gradient(180deg,var(--accent) 0%,rgba(99,102,241,0.3) 100%)"
-                          : "linear-gradient(180deg,#10b981 0%,rgba(16,185,129,0.3) 100%)";
-                        const borderCol = isInvoices ? "#f59e0b" : isRevenue ? "var(--accent)" : "#10b981";
-                        return (
-                          <div key={i} class="ba-bar-wrap">
-                            <div class="ba-bar-tip">
-                              <div style={{ fontWeight: 600, marginBottom: "0.2rem" }}>{pt.date}</div>
-                              {isInvoices
-                                ? <div>{val} invoice{val !== 1 ? "s" : ""}</div>
-                                : <div>{isRevenue ? "Revenue" : "Profit"}: {fmt(val)}</div>
-                              }
-                              {!isInvoices && pt.invoices ? <div>{pt.invoices} invoice{pt.invoices !== 1 ? "s" : ""}</div> : null}
+                    <div class="ba-bars-scroll">
+                      <div class="ba-bars">
+                        {pts.map((pt: Pt, i: number) => {
+                          const val = isInvoices ? (pt.invoices ?? 0) : isRevenue ? (pt.revenue ?? 0) : (pt.profit ?? 0);
+                          const h   = maxVal > 0 ? Math.max((val / maxVal) * 160, val > 0 ? 4 : 0) : 0;
+                          const bg  = isInvoices
+                            ? "linear-gradient(180deg,#f59e0b 0%,rgba(245,158,11,0.3) 100%)"
+                            : isRevenue
+                            ? "linear-gradient(180deg,var(--accent) 0%,rgba(99,102,241,0.3) 100%)"
+                            : "linear-gradient(180deg,#10b981 0%,rgba(16,185,129,0.3) 100%)";
+                          const borderCol = isInvoices ? "#f59e0b" : isRevenue ? "var(--accent)" : "#10b981";
+                          return (
+                            <div key={i} class="ba-bar-wrap">
+                              <div class="ba-bar-tip">
+                                <div style={{ fontWeight: 600, marginBottom: "0.2rem", fontSize: "0.7rem", color: "rgba(255,255,255,0.6)" }}>{pt.date}</div>
+                                {isInvoices
+                                  ? <div style={{ fontWeight: 700 }}>{val} invoice{val !== 1 ? "s" : ""}</div>
+                                  : isRevenue
+                                  ? <div style={{ fontWeight: 700 }}>₹{(val as number).toFixed(0)}</div>
+                                  : <div style={{ fontWeight: 700 }}>₹{(val as number).toFixed(0)}</div>
+                                }
+                                <div style={{ fontSize: "0.65rem", color: "rgba(255,255,255,0.5)", marginTop: "0.1rem" }}>
+                                  {isInvoices ? "invoices" : isRevenue ? "revenue" : "profit"}
+                                </div>
+                              </div>
+                              <div style={{ width: "100%", height: `${h}px`, borderRadius: "0.25rem 0.25rem 0 0", opacity: 0.9, background: bg, border: `1px solid ${borderCol}` }} />
                             </div>
-                            <div style={{ width: "100%", height: `${h}px`, borderRadius: "0.25rem 0.25rem 0 0", opacity: 0.9, background: bg, border: `1px solid ${borderCol}` }} />
-                          </div>
-                        );
-                      })}
+                          );
+                        })}
+                      </div>
                     </div>
                     <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.75rem", color: "var(--text-secondary)", paddingTop: "0.625rem", borderTop: "1px solid var(--border)" }}>
                       {labels[0] && <span style={{ flex: 1, textAlign: "left" }}>{labels[0]}</span>}

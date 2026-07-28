@@ -4,7 +4,6 @@
 import { component$, useSignal, useVisibleTask$, $ } from "@builder.io/qwik";
 import { invoke } from "@tauri-apps/api/core";
 
-const fmtDate = (ts: number) => new Date(ts * 1000).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
 export default component$(() => {
   const invoices   = useSignal<any[]>([]);
@@ -24,7 +23,7 @@ export default component$(() => {
         try {
           const ei = await invoke("fin_get_einvoice_status", { documentId: doc.id });
           if (ei) map.set(doc.id, ei);
-        } catch {}
+        } catch { /* noop */ }
       }
       einvoices.value = map;
     } finally {

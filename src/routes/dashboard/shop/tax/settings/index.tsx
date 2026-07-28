@@ -86,7 +86,7 @@ export default component$(() => {
         const suggestion = REGIMES.find(r => r.suggest.includes(country));
         if (suggestion) form.regime = suggestion.id;
       }
-    } catch {}
+    } catch { /* noop */ }
   });
 
   const handleSave = $(async () => {

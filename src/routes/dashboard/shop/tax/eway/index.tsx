@@ -28,7 +28,7 @@ export default component$(() => {
     try {
       const inv = await invoke("shop_list_invoices", { filters: { limit: 100 } }) as any[];
       invoices.value = Array.isArray(inv) ? inv : [];
-    } catch {}
+    } catch { /* noop */ }
     loading.value = false;
   });
 

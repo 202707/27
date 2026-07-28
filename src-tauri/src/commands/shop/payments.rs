@@ -80,7 +80,7 @@ pub async fn shop_record_payment(
     let amount    = data.amount.min(prev_due);
     let new_paid  = prev_paid + amount;
     let new_due   = (grand_total - new_paid).max(0.0);
-    let new_status = if new_due <= 0.0 { "paid" } else { "partial" };
+    let new_status = if new_due < 0.005 { "paid" } else { "partial" };
 
     // 3. Insert payment row
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -116,12 +116,11 @@ pub async fn shop_record_payment(
     // 5. Phase 4 — Journal entry: Debit Cash/Bank · Credit Accounts Receivable
     //    Account codes from fin_seed_default_accounts:
     //      1100 = Accounts Receivable
-    //      1010 = Cash on Hand     (cash/upi)
-    //      1020 = Bank Account     (card/bank/cheque)
-    //    Soft-fail: if accounts haven't been seeded yet, skip silently.
+    //      1001 = Cash                 (cash / upi)
+    //      1002 = Bank Account         (card / bank / cheque)
     let cash_code = match mode.as_str() {
-        "card" | "bank" | "cheque" => "1020",
-        _                          => "1010", // cash / upi
+        "card" | "bank" | "cheque" => "1002",
+        _                          => "1001", // cash / upi
     };
 
     let ar_id   = account_id_by_code(&conn, &profile_id, "1100").await;

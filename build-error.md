@@ -1,13 +1,3 @@
-[plugin vite-plugin-qwik-city-static-generate]
-==============================================
-
-Note: Make sure that you are serving the built files with proper cache headers.
-See <https://qwik.dev/docs/deployments/#cache-headers> for more information
-==============================================
-
-/Users/2.o/businesskit/src/components/shop/AddProductModal.tsx
-  192:5  warning  useVisibleTask$() runs eagerly and blocks the main thread, preventing user interaction until the task is finished. Consider using useTask$(), useOn(), useOnDocument(), or useOnWindow() instead. If you have to use a useVisibleTask$(), you can disable the warning with a '// eslint-disable-next-line qwik/no-use-visible-task' comment  qwik/no-use-visible-task
-
 /Users/2.o/businesskit/src/routes/dashboard/accounts/bank/index.tsx
   39:3  warning  useVisibleTask$() runs eagerly and blocks the main thread, preventing user interaction until the task is finished. Consider using useTask$(), useOn(), useOnDocument(), or useOnWindow() instead. If you have to use a useVisibleTask$(), you can disable the warning with a '// eslint-disable-next-line qwik/no-use-visible-task' comment  qwik/no-use-visible-task
 
@@ -41,11 +31,11 @@ See <https://qwik.dev/docs/deployments/#cache-headers> for more information
   58:3   warning  useVisibleTask$() runs eagerly and blocks the main thread, preventing user interaction until the task is finished. Consider using useTask$(), useOn(), useOnDocument(), or useOnWindow() instead. If you have to use a useVisibleTask$(), you can disable the warning with a '// eslint-disable-next-line qwik/no-use-visible-task' comment  qwik/no-use-visible-task
 
 /Users/2.o/businesskit/src/routes/dashboard/shop/billing/analytics/index.tsx
-  157:9   error  'getPts' is assigned a value but never used  @typescript-eslint/no-unused-vars
-  157:42  error  'metric' is defined but never used           @typescript-eslint/no-unused-vars
+  162:9   error  'getPts' is assigned a value but never used  @typescript-eslint/no-unused-vars
+  162:42  error  'metric' is defined but never used           @typescript-eslint/no-unused-vars
 
 /Users/2.o/businesskit/src/routes/dashboard/shop/billing/index.tsx
-  264:31  error  'hasCost' is assigned a value but never used  @typescript-eslint/no-unused-vars
+  275:31  error  'hasCost' is assigned a value but never used  @typescript-eslint/no-unused-vars
 
 /Users/2.o/businesskit/src/routes/dashboard/shop/tax/einvoice/index.tsx
    7:7   error    'fmtDate' is assigned a value but never used                                                                                                                                                                                                                                                                                                 @typescript-eslint/no-unused-vars
@@ -64,8 +54,8 @@ See <https://qwik.dev/docs/deployments/#cache-headers> for more information
   24:3  warning  useVisibleTask$() runs eagerly and blocks the main thread, preventing user interaction until the task is finished. Consider using useTask$(), useOn(), useOnDocument(), or useOnWindow() instead. If you have to use a useVisibleTask$(), you can disable the warning with a '// eslint-disable-next-line qwik/no-use-visible-task' comment  qwik/no-use-visible-task
 
 /Users/2.o/businesskit/src/routes/dashboard/shop/tax/settings/index.tsx
-  58:3   warning  useVisibleTask$() runs eagerly and blocks the main thread, preventing user interaction until the task is finished. Consider using useTask$(), useOn(), useOnDocument(), or useOnWindow() instead. If you have to use a useVisibleTask$(), you can disable the warning with a '// eslint-disable-next-line qwik/no-use-visible-task' comment  qwik/no-use-visible-task
-  83:13  error    Empty block statement                                                                                                                                                                                                                                                                                                                        no-empty
+  61:3   warning  useVisibleTask$() runs eagerly and blocks the main thread, preventing user interaction until the task is finished. Consider using useTask$(), useOn(), useOnDocument(), or useOnWindow() instead. If you have to use a useVisibleTask$(), you can disable the warning with a '// eslint-disable-next-line qwik/no-use-visible-task' comment  qwik/no-use-visible-task
+  89:13  error    Empty block statement                                                                                                                                                                                                                                                                                                                        no-empty
 
 /Users/2.o/businesskit/src/routes/dashboard/shop/tax/tds/index.tsx
   69:3  warning  useVisibleTask$() runs eagerly and blocks the main thread, preventing user interaction until the task is finished. Consider using useTask$(), useOn(), useOnDocument(), or useOnWindow() instead. If you have to use a useVisibleTask$(), you can disable the warning with a '// eslint-disable-next-line qwik/no-use-visible-task' comment  qwik/no-use-visible-task
@@ -87,11 +77,20 @@ See <https://qwik.dev/docs/deployments/#cache-headers> for more information
   23:3  warning  useVisibleTask$() runs eagerly and blocks the main thread, preventing user interaction until the task is finished. Consider using useTask$(), useOn(), useOnDocument(), or useOnWindow() instead. If you have to use a useVisibleTask$(), you can disable the warning with a '// eslint-disable-next-line qwik/no-use-visible-task' comment  qwik/no-use-visible-task
 
 /Users/2.o/businesskit/src/routes/dashboard/tax/settings/index.tsx
-   77:13  error    Empty block statement                                                                                                                                                                                                                                                                                                                        no-empty
-   81:3   warning  useVisibleTask$() runs eagerly and blocks the main thread, preventing user interaction until the task is finished. Consider using useTask$(), useOn(), useOnDocument(), or useOnWindow() instead. If you have to use a useVisibleTask$(), you can disable the warning with a '// eslint-disable-next-line qwik/no-use-visible-task' comment  qwik/no-use-visible-task
-  104:13  error    Empty block statement                                                                                                                                                                                                                                                                                                                        no-empty
+   81:13  error    Empty block statement                                                                                                                                                                                                                                                                                                                        no-empty
+   85:3   warning  useVisibleTask$() runs eagerly and blocks the main thread, preventing user interaction until the task is finished. Consider using useTask$(), useOn(), useOnDocument(), or useOnWindow() instead. If you have to use a useVisibleTask$(), you can disable the warning with a '// eslint-disable-next-line qwik/no-use-visible-task' comment  qwik/no-use-visible-task
+  111:13  error    Empty block statement                                                                                                                                                                                                                                                                                                                        no-empty
+  118:13  error    Empty block statement                                                                                                                                                                                                                                                                                                                        no-empty
+  358:33  error    Empty block statement                                                                                                                                                                                                                                                                                                                        no-empty
 
 /Users/2.o/businesskit/src/routes/dashboard/tax/tds/index.tsx
   69:3  warning  useVisibleTask$() runs eagerly and blocks the main thread, preventing user interaction until the task is finished. Consider using useTask$(), useOn(), useOnDocument(), or useOnWindow() instead. If you have to use a useVisibleTask$(), you can disable the warning with a '// eslint-disable-next-line qwik/no-use-visible-task' comment  qwik/no-use-visible-task
 
-✖ 39 problems (16 errors, 23 warnings)
+✖ 40 problems (18 errors, 22 warnings)
+
+undefined
+undefined
+
+ExecaError: Command failed with exit code 1: npm run lint
+
+       Error beforeBuildCommand `npm run build` failed with exit code 1
