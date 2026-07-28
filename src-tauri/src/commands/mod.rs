@@ -26,5 +26,6 @@ pub mod settings;
 pub mod shop;
 pub mod fin;
 pub mod social;
+pub mod team;
 pub mod subscribers;
 pub mod window;

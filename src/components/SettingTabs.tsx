@@ -1,6 +1,6 @@
 import { component$, useSignal, useStylesScoped$ } from "@builder.io/qwik";
 import { Link, useLocation } from "@builder.io/qwik-city";
-import { LuSettings, LuPalette, LuCable, LuFingerprint, LuChevronDown, LuRocket } from "@qwikest/icons/lucide";
+import { LuSettings, LuPalette, LuCable, LuFingerprint, LuChevronDown, LuRocket, LuUsers } from "@qwikest/icons/lucide";
 
 const TAB_STYLES = `
   .tabs-container {
@@ -93,6 +93,7 @@ export const SettingTabs = component$(() => {
   const tabs = [
     { label: "Settings", href: "/dashboard/settings/", icon: LuSettings },
     { label: "Profile", href: "/dashboard/settings/profile/", icon: LuPalette },
+    { label: "Teams", href: "/dashboard/settings/teams/", icon: LuUsers },
     { label: "Connections", href: "/dashboard/settings/connections/", icon: LuCable },
     { label: "Credentials", href: "/dashboard/settings/credentials/", icon: LuFingerprint },
     { label: "Deploy", href: "/dashboard/deploy/", icon: LuRocket },

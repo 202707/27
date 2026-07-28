@@ -18,13 +18,8 @@ pub async fn get_license_status(state: State<'_, Arc<AppState>>) -> Result<Licen
             let age = chrono::Utc::now().timestamp() - cached.checked_at;
             // GRACE_SECONDS is 48 * 3600
             if age < 48 * 3600 {
-                status = LicenseStatus {
-                    status: cached.status,
-                    plan: cached.plan,
-                    expires_at: cached.expires_at,
-                    checked_at: cached.checked_at,
-                    grace_until: Some(cached.checked_at + 48 * 3600),
-                };
+                status = cached.status.clone();
+                status.grace_until = Some(cached.checked_at + 48 * 3600);
                 *state.license.write().await = status.clone();
             }
         }
@@ -37,10 +32,10 @@ pub async fn get_license_status(state: State<'_, Arc<AppState>>) -> Result<Licen
 /// Updates in-memory state and cache.
 #[tauri::command]
 pub async fn refresh_license(state: State<'_, Arc<AppState>>) -> Result<LicenseStatus, String> {
-    let org_id = crate::license::load_cached_org_id()
-        .ok_or_else(|| "No organization configured".to_string())?;
+    let user_id = crate::license::load_cached_user_id()
+        .ok_or_else(|| "No user configured".to_string())?;
 
-    let status = crate::license::check_license(&state, &org_id)
+    let status = crate::license::check_license(&state, &user_id)
         .await
         .map_err(|e| e.to_string())?;
 

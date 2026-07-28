@@ -1,0 +1,257 @@
+// src-tauri/src/commands/team.rs
+use crate::AppState;
+use aws_config::meta::region::RegionProviderChain;
+use aws_config::BehaviorVersion;
+use aws_sdk_sesv2::config::Region;
+use aws_sdk_sesv2::types::{Destination, EmailContent, Message, Body, Content};
+use aws_sdk_sesv2::Client;
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+use tauri::State;
+use uuid::Uuid;
+
+#[derive(Serialize, Deserialize)]
+pub struct InvitePayload {
+    email: String,
+    role: String,
+    app_access: String,
+}
+
+#[tauri::command]
+pub async fn invite_member(
+    state: State<'_, Arc<AppState>>,
+    email: String,
+    role: String,
+    app_access: String, // JSON array string
+) -> Result<(), String> {
+    let profile_id = state.require_profile().await?;
+    
+    // Check if current user is owner or admin
+    let rbac = crate::rbac::get_user_access(&state, &profile_id).await?;
+    if rbac.role != "owner" && rbac.role != "admin" {
+        return Err("Only owners and admins can invite members.".to_string());
+    }
+    
+    // Insert into Central DB (team_invites)
+    let central = state.cdb().await?;
+    let conn = central.conn().map_err(|e| e.to_string())?;
+    
+    let token = Uuid::new_v4().to_string();
+    let now = chrono::Utc::now().timestamp();
+    
+    let auth_info = crate::commands::auth::auth_status()
+        .map_err(|_| "Not authenticated".to_string())?
+        .ok_or_else(|| "Not authenticated".to_string())?;
+    let inviter_user_id = auth_info.user.id;
+    
+    // Read plan from license status
+
+    let plan = {
+        let lic = state.license.read().await;
+        lic.plan.clone()
+    };
+
+    let max_members = match plan.to_uppercase().as_str() {
+        "BUSINESS" => 10,
+        "PRO" => 2,
+        _ => 0, // FREE and Basic allow 0 extra team members
+    };
+
+    if max_members > 0 {
+        // Count existing members in UserDB (team_access)
+        let user_db = state.require_user_db().await?;
+        let uconn = user_db.conn().map_err(|e| e.to_string())?;
+        
+        let mut members_count = 0;
+        if let Ok(mut rows) = uconn.query("SELECT COUNT(*) FROM team_access WHERE profile_id = ?1", libsql::params![profile_id.clone()]).await {
+            if let Ok(Some(row)) = rows.next().await {
+                members_count = row.get::<i64>(0).unwrap_or(0);
+            }
+        }
+        
+        // Count pending invites in CentralDB
+        let mut invites_count = 0;
+        if let Ok(mut rows) = conn.query("SELECT COUNT(*) FROM team_invites WHERE team_id = ?1 AND status = 'pending'", libsql::params![profile_id.clone()]).await {
+            if let Ok(Some(row)) = rows.next().await {
+                invites_count = row.get::<i64>(0).unwrap_or(0);
+            }
+        }
+        
+        if (members_count + invites_count) >= max_members {
+            return Err(format!(
+                "Plan limit reached: You can only have up to {} team members (including pending invites) on your current plan. Please upgrade to invite more.",
+                max_members
+            ));
+        }
+    } else {
+        return Err("Plan limit reached: Your current plan does not support team members. Please upgrade to Pro or Business.".to_string());
+    }
+
+    conn.execute(
+        "INSERT INTO team_invites (id, team_id, email, role, status, token, invited_by, expires_at, created_at, updated_at) 
+         VALUES (?1, ?2, ?3, ?4, 'pending', ?5, ?6, ?7, ?8, ?9)",
+        libsql::params![
+            Uuid::new_v4().to_string(),
+            profile_id.clone(),
+            email.clone(),
+            role.clone(),
+            token.clone(),
+            inviter_user_id,
+            now + (7 * 24 * 60 * 60), // 7 days expiration
+            now,
+            now
+        ]
+    ).await.map_err(|e| format!("Failed to create invite: {}", e))?;
+    
+    // Get the workspace name
+    let mut workspace_name = "a BusinessKit".to_string();
+    if let Ok(mut rows) = conn.query("SELECT title FROM profiles WHERE id = ?1", libsql::params![profile_id.clone()]).await {
+        if let Ok(Some(row)) = rows.next().await {
+            if let Ok(title) = row.get::<String>(0) {
+                if !title.trim().is_empty() {
+                    workspace_name = title;
+                }
+            }
+        }
+    }
+    
+    // Send email via AWS SES
+    let region = std::env::var("SES_REGION").unwrap_or_else(|_| "us-east-1".to_string());
+    let from_email = std::env::var("SES_FROM_EMAIL").unwrap_or_else(|_| "orders@customers.businesskit.io".to_string());
+    
+    let region_provider = RegionProviderChain::first_try(Region::new(region))
+        .or_default_provider()
+        .or_else("us-east-1");
+        
+    // Set AWS standard env vars so aws-config picks them up
+    if let Ok(access_key) = std::env::var("SES_ACCESS_KEY") {
+        std::env::set_var("AWS_ACCESS_KEY_ID", access_key);
+    }
+    if let Ok(secret_key) = std::env::var("SES_SECRET_KEY") {
+        std::env::set_var("AWS_SECRET_ACCESS_KEY", secret_key);
+    }
+
+    let config = aws_config::defaults(BehaviorVersion::latest())
+        .region(region_provider)
+        .load()
+        .await;
+
+    let client = Client::new(&config);
+    
+    let subject = format!("You've been invited to join {}", workspace_name);
+    let body_html = format!(
+        "<h1>You've been invited!</h1><p>You have been invited to join the <strong>{}</strong> workspace as a <strong>{}</strong>.</p><p><a href=\"https://businesskit.io/invite?token={}\">Click here to accept the invitation</a></p><p><small>If the link above doesn't work, copy and paste this into your browser: https://businesskit.io/invite?token={}</small></p>",
+        workspace_name, role, token, token
+    );
+
+    client
+        .send_email()
+        .from_email_address(from_email)
+        .destination(
+            Destination::builder()
+                .to_addresses(email)
+                .build(),
+        )
+        .content(
+            EmailContent::builder()
+                .simple(
+                    Message::builder()
+                        .subject(
+                            Content::builder()
+                                .data(subject)
+                                .charset("UTF-8")
+                                .build()
+                                .map_err(|e| e.to_string())?,
+                        )
+                        .body(
+                            Body::builder()
+                                .html(
+                                    Content::builder()
+                                        .data(body_html)
+                                        .charset("UTF-8")
+                                        .build()
+                                        .map_err(|e| e.to_string())?,
+                                )
+                                .build(),
+                        )
+                        .build(),
+                )
+                .build(),
+        )
+        .send()
+        .await
+        .map_err(|e| format!("Failed to send email via SES: {:?}", e))?;
+
+    Ok(())
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct TeamInviteRow {
+    pub id: String,
+    pub email: String,
+    pub role: String,
+    pub status: String,
+    pub token: String,
+    pub expires_at: i64,
+    pub created_at: i64,
+}
+
+#[tauri::command]
+pub async fn get_pending_invites(
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<TeamInviteRow>, String> {
+    let profile_id = state.require_profile().await?;
+    
+    // Check if current user is owner or admin
+    let rbac = crate::rbac::get_user_access(&state, &profile_id).await?;
+    if rbac.role != "owner" && rbac.role != "admin" {
+        return Err("Only owners and admins can view invites.".to_string());
+    }
+    
+    let central = state.cdb().await?;
+    let conn = central.conn().map_err(|e| e.to_string())?;
+    
+    let mut rows = conn.query(
+        "SELECT id, email, role, status, token, expires_at, created_at FROM team_invites WHERE team_id = ?1 AND status = 'pending' ORDER BY created_at DESC",
+        libsql::params![profile_id.clone()]
+    ).await.map_err(|e| e.to_string())?;
+    
+    let mut invites = Vec::new();
+    while let Ok(Some(row)) = rows.next().await {
+        invites.push(TeamInviteRow {
+            id: row.get(0).unwrap_or_default(),
+            email: row.get(1).unwrap_or_default(),
+            role: row.get(2).unwrap_or_default(),
+            status: row.get(3).unwrap_or_default(),
+            token: row.get(4).unwrap_or_default(),
+            expires_at: row.get(5).unwrap_or_default(),
+            created_at: row.get(6).unwrap_or_default(),
+        });
+    }
+    
+    Ok(invites)
+}
+
+#[tauri::command]
+pub async fn delete_invite(
+    state: State<'_, Arc<AppState>>,
+    invite_id: String,
+) -> Result<(), String> {
+    let profile_id = state.require_profile().await?;
+    
+    // Check if current user is owner or admin
+    let rbac = crate::rbac::get_user_access(&state, &profile_id).await?;
+    if rbac.role != "owner" && rbac.role != "admin" {
+        return Err("Only owners and admins can delete invites.".to_string());
+    }
+    
+    let central = state.cdb().await?;
+    let conn = central.conn().map_err(|e| e.to_string())?;
+    
+    conn.execute(
+        "DELETE FROM team_invites WHERE id = ?1 AND team_id = ?2",
+        libsql::params![invite_id, profile_id]
+    ).await.map_err(|e| e.to_string())?;
+    
+    Ok(())
+}

@@ -18,6 +18,7 @@ import {
   useVisibleTask$,
 } from "@builder.io/qwik";
 import { Link, useLocation, useNavigate } from "@builder.io/qwik-city";
+import { invoke } from "@tauri-apps/api/core";
 import {
   LuBarChart2,
   LuDatabase,
@@ -43,6 +44,7 @@ import {
   LuFingerprint,
   LuLandmark,
   LuFileText,
+  LuUsers,
 } from "@qwikest/icons/lucide";
 import { useAppContext } from "~/lib/app-context";
 import { authStatus, signOut, switchProject, switchOrganization, getUserdbStatus } from "~/lib/ipc";
@@ -105,7 +107,7 @@ const NAV_ITEMS = [
 // ── Bottom 3 (before the ··· button) ───────────────────────────────────────────────────
 const BOTTOM_ITEMS = [
   { id: "profile", Icon: LuPalette, href: "/dashboard/settings/profile", label: "Profile" },
-  { id: "status", Icon: LuDatabase, href: "/dashboard/settings/status", label: "DB Status" },
+  { id: "settings", Icon: LuSettings, href: "/dashboard/settings", label: "Settings" },
   { id: "deploy", Icon: LuRocket, href: "/dashboard/deploy", label: "Deploy" },
 ];
 
@@ -132,6 +134,8 @@ export default component$(() => {
   const switching = useSignal(false);
   const switchingOrg = useSignal(false);
 
+  const userAccess = useSignal<{ role: string; app_access: string[] } | null>(null);
+
   // Sync theme on first paint
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(() => {
@@ -151,6 +155,9 @@ export default component$(() => {
         userEmail.value = info.email;
         userInitials.value = info.email.slice(0, 2).toUpperCase();
       }
+      // Load RBAC
+      const access: { role: string; app_access: string[] } = await invoke("get_my_access");
+      userAccess.value = access;
     } catch { /* ignore */ }
   });
 
@@ -436,8 +443,26 @@ export default component$(() => {
       <nav style="flex:1;display:flex;flex-direction:column;align-items:center;width:100%;padding:1rem 0;overflow-y:auto;min-height:0;row-gap:0.25rem;">
         {NAV_ITEMS.map(({ id, icon, href, label }) => {
           const isActive = id === activeId;
-          const color = isActive ? p.iconActive : p.iconInactive;
           const bg = isActive ? p.activeBackground : "transparent";
+
+          // Determine if user has access to this nav item
+          let hasAccess = true;
+          if (userAccess.value && userAccess.value.role !== "owner") {
+            const apps = userAccess.value.app_access;
+            if (!apps.includes("*")) {
+              // Default apps: apps, links (c), store (shop in backend? wait, store is default), content, crm
+              const defaultApps = ["apps", "links", "store", "content", "crm"];
+              if (!defaultApps.includes(id)) {
+                // For other apps, check if id (or mapped id) is in access list
+                const mappedId = id === "sales" ? "crm" : id;
+                if (!apps.includes(mappedId)) {
+                  hasAccess = false;
+                }
+              }
+            }
+          }
+
+          const color = hasAccess ? (isActive ? p.iconActive : p.iconInactive) : "var(--muted-foreground, #a1a1aa)";
 
           // Render the correct icon for each nav item
           const iconEl = (() => {
@@ -453,11 +478,16 @@ export default component$(() => {
             return <LuShoppingBag style={ICON} />;
           })();
 
-          return (
+          return hasAccess ? (
             <Link key={id} href={href} title={label}
               style={`${BTN} color:${color}; background-color:${bg};`}>
               {iconEl}
             </Link>
+          ) : (
+            <div key={id} title={`${label} (No Access)`}
+              style={`${BTN} color:${color}; background-color:transparent; opacity: 0.5; cursor: not-allowed;`}>
+              {iconEl}
+            </div>
           );
         })}
 
@@ -511,24 +541,34 @@ export default component$(() => {
               )}
 
               {/* 2 — Settings */}
-              <Link href="/dashboard/settings" onClick$={() => { menuOpen.value = false; }}
-                style="display:flex;align-items:center;gap:0.5rem;padding:0.75rem 1rem;color:var(--text-primary);font-size:0.875rem;font-weight:500;text-decoration:none;transition:background-color 0.15s;"
+              <button onClick$={() => { menuOpen.value = false; nav("/dashboard/settings"); }}
+                style="display:flex;align-items:center;gap:0.5rem;padding:0.75rem 1rem;color:var(--text-primary);font-size:0.875rem;font-weight:500;text-decoration:none;transition:background-color 0.15s;background:transparent;border:none;cursor:pointer;width:100%;text-align:left;"
                 onMouseOver$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "var(--muted)"; }}
                 onMouseOut$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"; }}
               >
                 <LuSettings style="width:1rem;height:1rem;stroke-width:1.5px;flex-shrink:0;" />
                 <span>Settings</span>
-              </Link>
+              </button>
 
               {/* 3 — Profile */}
-              <Link href="/dashboard/settings/profile" onClick$={() => { menuOpen.value = false; }}
-                style="display:flex;align-items:center;gap:0.5rem;padding:0.75rem 1rem;color:var(--text-primary);font-size:0.875rem;font-weight:500;text-decoration:none;border-top:1px solid var(--border);transition:background-color 0.15s;"
+              <button onClick$={() => { menuOpen.value = false; nav("/dashboard/settings/profile"); }}
+                style="display:flex;align-items:center;gap:0.5rem;padding:0.75rem 1rem;color:var(--text-primary);font-size:0.875rem;font-weight:500;text-decoration:none;border-top:1px solid var(--border);transition:background-color 0.15s;background:transparent;border-left:none;border-right:none;border-bottom:none;cursor:pointer;width:100%;text-align:left;"
                 onMouseOver$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "var(--muted)"; }}
                 onMouseOut$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"; }}
               >
                 <LuPalette style="width:1rem;height:1rem;stroke-width:1.5px;flex-shrink:0;" />
                 <span>Profile</span>
-              </Link>
+              </button>
+
+              {/* 3.5 — Team */}
+              <button onClick$={() => { menuOpen.value = false; nav("/dashboard/settings/teams"); }}
+                style="display:flex;align-items:center;gap:0.5rem;padding:0.75rem 1rem;color:var(--text-primary);font-size:0.875rem;font-weight:500;text-decoration:none;border-top:1px solid var(--border);transition:background-color 0.15s;background:transparent;border-left:none;border-right:none;border-bottom:none;cursor:pointer;width:100%;text-align:left;"
+                onMouseOver$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "var(--muted)"; }}
+                onMouseOut$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"; }}
+              >
+                <LuUsers style="width:1rem;height:1rem;stroke-width:1.5px;flex-shrink:0;" />
+                <span>Team</span>
+              </button>
 
               {/* 4 — Workspace Status */}
               <button
@@ -542,34 +582,34 @@ export default component$(() => {
               </button>
 
               {/* 4.5 — Connections */}
-              <Link href="/dashboard/settings/connections" onClick$={() => { menuOpen.value = false; }}
-                style="display:flex;align-items:center;gap:0.5rem;padding:0.75rem 1rem;color:var(--text-primary);font-size:0.875rem;font-weight:500;text-decoration:none;border-top:1px solid var(--border);transition:background-color 0.15s;"
+              <button onClick$={() => { menuOpen.value = false; nav("/dashboard/settings/connections"); }}
+                style="display:flex;align-items:center;gap:0.5rem;padding:0.75rem 1rem;color:var(--text-primary);font-size:0.875rem;font-weight:500;text-decoration:none;border-top:1px solid var(--border);transition:background-color 0.15s;background:transparent;border-left:none;border-right:none;border-bottom:none;cursor:pointer;width:100%;text-align:left;"
                 onMouseOver$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "var(--muted)"; }}
                 onMouseOut$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"; }}
               >
                 <LuCable style="width:1rem;height:1rem;stroke-width:1.5px;flex-shrink:0;" />
                 <span>Connections</span>
-              </Link>
+              </button>
 
               {/* 4.6 — Credentials */}
-              <Link href="/dashboard/settings/credentials" onClick$={() => { menuOpen.value = false; }}
-                style="display:flex;align-items:center;gap:0.5rem;padding:0.75rem 1rem;color:var(--text-primary);font-size:0.875rem;font-weight:500;text-decoration:none;border-top:1px solid var(--border);transition:background-color 0.15s;"
+              <button onClick$={() => { menuOpen.value = false; nav("/dashboard/settings/credentials"); }}
+                style="display:flex;align-items:center;gap:0.5rem;padding:0.75rem 1rem;color:var(--text-primary);font-size:0.875rem;font-weight:500;text-decoration:none;border-top:1px solid var(--border);transition:background-color 0.15s;background:transparent;border-left:none;border-right:none;border-bottom:none;cursor:pointer;width:100%;text-align:left;"
                 onMouseOver$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "var(--muted)"; }}
                 onMouseOut$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"; }}
               >
                 <LuFingerprint style="width:1rem;height:1rem;stroke-width:1.5px;flex-shrink:0;" />
                 <span>Credentials</span>
-              </Link>
+              </button>
 
               {/* 5 — Deploy */}
-              <Link href="/dashboard/deploy" onClick$={() => { menuOpen.value = false; }}
-                style="display:flex;align-items:center;gap:0.5rem;padding:0.75rem 1rem;color:var(--text-primary);font-size:0.875rem;font-weight:500;text-decoration:none;border-top:1px solid var(--border);transition:background-color 0.15s;"
+              <button onClick$={() => { menuOpen.value = false; nav("/dashboard/deploy"); }}
+                style="display:flex;align-items:center;gap:0.5rem;padding:0.75rem 1rem;color:var(--text-primary);font-size:0.875rem;font-weight:500;text-decoration:none;border-top:1px solid var(--border);transition:background-color 0.15s;background:transparent;border-left:none;border-right:none;border-bottom:none;cursor:pointer;width:100%;text-align:left;"
                 onMouseOver$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "var(--muted)"; }}
                 onMouseOut$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"; }}
               >
                 <LuRocket style="width:1rem;height:1rem;stroke-width:1.5px;flex-shrink:0;" />
                 <span>Deploy</span>
-              </Link>
+              </button>
 
               {/* 5 — Sign out */}
               <button onClick$={handleSignOut}

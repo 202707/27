@@ -36,34 +36,37 @@ use tauri::State;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProfileSettings {
+    pub id: String,
     pub profile_id: String,
-    pub timezone: String,
-    pub locale: String,
+    pub site_title: Option<String>,
+    pub tagline: Option<String>,
+    pub site_description: Option<String>,
+    pub logo_url: Option<String>,
+    pub favicon: Option<String>,
+    pub timezone: Option<String>,
+    pub location: Option<String>,
+    pub country: Option<String>,
+    pub currency: Option<String>,
+    pub industry: Option<String>,
+    pub language: Option<String>,
     pub theme: String, // light | dark | system
-    pub seo_title_suffix: Option<String>,
-    pub seo_default_image: Option<String>,
-    pub email_from_name: Option<String>,
-    pub email_from_address: Option<String>,
-    pub reply_to_address: Option<String>,
-    pub notification_email: Option<String>,
-    pub social_icons_enabled: bool,
-    pub analytics_enabled: bool,
     pub updated_at: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UpdateSettingsData {
+    pub site_title: Option<String>,
+    pub tagline: Option<String>,
+    pub site_description: Option<String>,
+    pub logo_url: Option<String>,
+    pub favicon: Option<String>,
     pub timezone: Option<String>,
-    pub locale: Option<String>,
+    pub location: Option<String>,
+    pub country: Option<String>,
+    pub currency: Option<String>,
+    pub industry: Option<String>,
+    pub language: Option<String>,
     pub theme: Option<String>,
-    pub seo_title_suffix: Option<String>,
-    pub seo_default_image: Option<String>,
-    pub email_from_name: Option<String>,
-    pub email_from_address: Option<String>,
-    pub reply_to_address: Option<String>,
-    pub notification_email: Option<String>,
-    pub social_icons_enabled: Option<bool>,
-    pub analytics_enabled: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -88,23 +91,21 @@ pub async fn get_settings(state: State<'_, Arc<AppState>>) -> Result<ProfileSett
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     // Auto-insert defaults
+    let id = uuid::Uuid::new_v4().to_string();
     conn.execute(
-        "INSERT OR IGNORE INTO profile_settings
-           (profile_id, timezone, locale, theme,
-            social_icons_enabled, analytics_enabled, updated_at)
-         VALUES (?1,'UTC','en','system',1,1, unixepoch())",
-        libsql::params![profile_id.clone()],
+        "INSERT OR IGNORE INTO settings
+           (id, profile_id, timezone, language, theme, updated_at)
+         VALUES (?1, ?2, 'UTC', 'en', 'system', unixepoch())",
+        libsql::params![id, profile_id.clone()],
     )
     .await
     .map_err(|e| e.to_string())?;
 
     let mut rows = conn
         .query(
-            "SELECT profile_id, timezone, locale, theme,
-                seo_title_suffix, seo_default_image,
-                email_from_name, email_from_address, reply_to_address,
-                notification_email, social_icons_enabled, analytics_enabled, updated_at
-         FROM profile_settings WHERE profile_id=?1 LIMIT 1",
+            "SELECT id, profile_id, site_title, tagline, site_description,
+                logo_url, favicon, timezone, location, country, currency, industry, language, theme, updated_at
+         FROM settings WHERE profile_id=?1 LIMIT 1",
             libsql::params![profile_id],
         )
         .await
@@ -112,19 +113,21 @@ pub async fn get_settings(state: State<'_, Arc<AppState>>) -> Result<ProfileSett
 
     if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
         Ok(ProfileSettings {
-            profile_id: row.get(0).map_err(|e| e.to_string())?,
-            timezone: row.get::<String>(1).unwrap_or_else(|_| "UTC".into()),
-            locale: row.get::<String>(2).unwrap_or_else(|_| "en".into()),
-            theme: row.get::<String>(3).unwrap_or_else(|_| "system".into()),
-            seo_title_suffix: row.get(4).map_err(|e| e.to_string())?,
-            seo_default_image: row.get(5).map_err(|e| e.to_string())?,
-            email_from_name: row.get(6).map_err(|e| e.to_string())?,
-            email_from_address: row.get(7).map_err(|e| e.to_string())?,
-            reply_to_address: row.get(8).map_err(|e| e.to_string())?,
-            notification_email: row.get(9).map_err(|e| e.to_string())?,
-            social_icons_enabled: row.get::<i64>(10).unwrap_or(1) != 0,
-            analytics_enabled: row.get::<i64>(11).unwrap_or(1) != 0,
-            updated_at: row.get::<i64>(12).unwrap_or(0),
+            id: row.get(0).map_err(|e| e.to_string())?,
+            profile_id: row.get(1).map_err(|e| e.to_string())?,
+            site_title: row.get(2).map_err(|e| e.to_string())?,
+            tagline: row.get(3).map_err(|e| e.to_string())?,
+            site_description: row.get(4).map_err(|e| e.to_string())?,
+            logo_url: row.get(5).map_err(|e| e.to_string())?,
+            favicon: row.get(6).map_err(|e| e.to_string())?,
+            timezone: row.get(7).map_err(|e| e.to_string())?,
+            location: row.get(8).map_err(|e| e.to_string())?,
+            country: row.get(9).map_err(|e| e.to_string())?,
+            currency: row.get(10).map_err(|e| e.to_string())?,
+            industry: row.get(11).map_err(|e| e.to_string())?,
+            language: row.get(12).map_err(|e| e.to_string())?,
+            theme: row.get::<String>(13).unwrap_or_else(|_| "system".into()),
+            updated_at: row.get::<i64>(14).unwrap_or(0),
         })
     } else {
         Err("Settings not found after insert".to_string())
@@ -143,32 +146,34 @@ pub async fn update_settings(
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     conn.execute(
-        "UPDATE profile_settings SET
-           timezone             = COALESCE(?1, timezone),
-           locale               = COALESCE(?2, locale),
-           theme                = COALESCE(?3, theme),
-           seo_title_suffix     = COALESCE(?4, seo_title_suffix),
-           seo_default_image    = COALESCE(?5, seo_default_image),
-           email_from_name      = COALESCE(?6, email_from_name),
-           email_from_address   = COALESCE(?7, email_from_address),
-           reply_to_address     = COALESCE(?8, reply_to_address),
-           notification_email   = COALESCE(?9, notification_email),
-           social_icons_enabled = COALESCE(?10, social_icons_enabled),
-           analytics_enabled    = COALESCE(?11, analytics_enabled),
+        "UPDATE settings SET
+           site_title           = COALESCE(?1, site_title),
+           tagline              = COALESCE(?2, tagline),
+           site_description     = COALESCE(?3, site_description),
+           logo_url             = COALESCE(?4, logo_url),
+           favicon              = COALESCE(?5, favicon),
+           timezone             = COALESCE(?6, timezone),
+           location             = COALESCE(?7, location),
+           country              = COALESCE(?8, country),
+           currency             = COALESCE(?9, currency),
+           industry             = COALESCE(?10, industry),
+           language             = COALESCE(?11, language),
+           theme                = COALESCE(?12, theme),
            updated_at           = unixepoch()
-         WHERE profile_id=?12",
+         WHERE profile_id=?13",
         libsql::params![
+            data.site_title,
+            data.tagline,
+            data.site_description,
+            data.logo_url,
+            data.favicon,
             data.timezone,
-            data.locale,
+            data.location,
+            data.country,
+            data.currency,
+            data.industry,
+            data.language,
             data.theme,
-            data.seo_title_suffix,
-            data.seo_default_image,
-            data.email_from_name,
-            data.email_from_address,
-            data.reply_to_address,
-            data.notification_email,
-            data.social_icons_enabled.map(|v| v as i64),
-            data.analytics_enabled.map(|v| v as i64),
             profile_id.clone()
         ],
     )

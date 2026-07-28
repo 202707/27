@@ -27,6 +27,17 @@ use crate::db::schema::shop_ops::SHOP_OPS_SCHEMA;
 use crate::db::schema::tax::TAX_SCHEMA;
 use crate::db::schema::accounts::ACCOUNTS_SCHEMA;
 use crate::db::schema::payroll::PAYROLL_SCHEMA;
+use crate::db::schema::social::SCHEMA_SQL as SOCIAL_SCHEMA;
+use crate::db::schema::community::SCHEMA_SQL as COMMUNITY_SCHEMA;
+use crate::db::schema::agents::SCHEMA_SQL as AGENTS_SCHEMA;
+use crate::db::schema::gsc::SCHEMA_SQL as GSC_SCHEMA;
+use crate::db::schema::feedback::SCHEMA_SQL as FEEDBACK_SCHEMA;
+use crate::db::schema::review::SCHEMA_SQL as REVIEW_SCHEMA;
+use crate::db::schema::ads::SCHEMA_SQL as ADS_SCHEMA;
+use crate::db::schema::affiliate::SCHEMA_SQL as AFFILIATE_SCHEMA;
+use crate::db::schema::forms::SCHEMA_SQL as FORMS_SCHEMA;
+use crate::db::schema::jobs::SCHEMA_SQL as JOBS_SCHEMA;
+use crate::db::schema::community_triggers::SCHEMA_SQL as COMMUNITY_TRIGGERS_SCHEMA;
 
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -52,6 +63,7 @@ pub async fn get_installed_apps(
         let installed_json: String = row.get(0).unwrap_or_else(|_| "[]".to_string());
         let installed: Vec<String> =
             serde_json::from_str(&installed_json).unwrap_or_default();
+
         Ok(installed)
     } else {
         Ok(vec![])
@@ -69,12 +81,31 @@ pub async fn install_app(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
+    let plan = {
+        let lic = state.license.read().await;
+        lic.plan.clone()
+    };
+
+    if plan.to_uppercase() == "FREE" {
+        return Err("Plan limit reached: The FREE plan only includes default apps. Please upgrade to install additional apps.".to_string());
+    }
+
     // 1. Resolve schema slices for this app
     let schema_slices: &[&[&str]] = match app_id.as_str() {
         "shop" => &[SHOP_SCHEMA, SHOP_OPS_SCHEMA],
         "tax" => &[TAX_SCHEMA],
         "accounts" => &[ACCOUNTS_SCHEMA],
         "payroll" => &[PAYROLL_SCHEMA],
+        "social" => &[SOCIAL_SCHEMA],
+        "community" => &[COMMUNITY_SCHEMA, COMMUNITY_TRIGGERS_SCHEMA],
+        "agents" => &[AGENTS_SCHEMA],
+        "gsc" => &[GSC_SCHEMA],
+        "feedback" => &[FEEDBACK_SCHEMA],
+        "review" => &[REVIEW_SCHEMA],
+        "ads" => &[ADS_SCHEMA],
+        "affiliate" => &[AFFILIATE_SCHEMA],
+        "forms" => &[FORMS_SCHEMA],
+        "jobs" => &[JOBS_SCHEMA],
         other => return Err(format!("Unknown app: {}", other)),
     };
 

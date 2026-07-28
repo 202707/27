@@ -77,6 +77,106 @@ const INSTALLABLE_APPS: ReadonlyArray<{
       color: "#EC4899",
       category: "Business & POS",
     },
+    {
+      id: "social",
+      name: "Social",
+      description: "Manage all your social media",
+      tagline: "Post, schedule & analyze social.",
+      iconId: "social",
+      href: "/dashboard/social",
+      color: "#8B5CF6",
+      category: "Marketing",
+    },
+    {
+      id: "community",
+      name: "Community",
+      description: "Build a community around your brand",
+      tagline: "Host discussions, events & members.",
+      iconId: "community",
+      href: "/dashboard/community",
+      color: "#EC4899",
+      category: "Community",
+    },
+    {
+      id: "agents",
+      name: "Agents",
+      description: "Custom AI agents & automations",
+      tagline: "Build and deploy AI agents.",
+      iconId: "chat-agent",
+      href: "/dashboard/agents",
+      color: "#06B6D4",
+      category: "CRM & Tools",
+    },
+    {
+      id: "gsc",
+      name: "GSC",
+      description: "Google Search Console analytics",
+      tagline: "Track SEO performance.",
+      iconId: "website",
+      href: "/dashboard/gsc",
+      color: "#10B981",
+      category: "Marketing",
+    },
+    {
+      id: "feedback",
+      name: "Feedback",
+      description: "Collect user feedback & votes",
+      tagline: "Feature requests & bug reports.",
+      iconId: "form",
+      href: "/dashboard/feedback",
+      color: "#F59E0B",
+      category: "CRM & Tools",
+    },
+    {
+      id: "review",
+      name: "Testimonials",
+      description: "Collect and showcase reviews",
+      tagline: "Gather customer reviews.",
+      iconId: "testimonials",
+      href: "/dashboard/testimonials",
+      color: "#F43F5E",
+      category: "CRM & Tools",
+    },
+    {
+      id: "ads",
+      name: "Ads",
+      description: "Manage ad campaigns",
+      tagline: "Track ad spend & ROI.",
+      iconId: "sponsorships",
+      href: "/dashboard/ads",
+      color: "#3B82F6",
+      category: "Marketing",
+    },
+    {
+      id: "affiliate",
+      name: "Affiliate",
+      description: "Manage affiliate programs",
+      tagline: "Track referrals & payouts.",
+      iconId: "link-in-bio",
+      href: "/dashboard/affiliate",
+      color: "#A855F7",
+      category: "Marketing",
+    },
+    {
+      id: "forms",
+      name: "Form",
+      description: "Create beautiful forms and surveys",
+      tagline: "Build forms & surveys.",
+      iconId: "form",
+      href: "/dashboard/forms",
+      color: "#F97316",
+      category: "CRM & Tools",
+    },
+    {
+      id: "jobs",
+      name: "Jobs",
+      description: "Post job listings and hire talent",
+      tagline: "Manage job postings.",
+      iconId: "jobs",
+      href: "/dashboard/jobs",
+      color: "#8B5CF6",
+      category: "CRM & Tools",
+    },
   ];
 
 // ── Always-open SaaS apps (no install needed) ─────────────────────────────────
@@ -95,12 +195,8 @@ const SAAS_APPS: ReadonlyArray<{
     { category: "Marketing", name: "Website", description: "Publish your website in minutes", iconId: "website", href: "/dashboard/pages", color: "#0EA5E9", status: "live", liveCaption: "Edit your site" },
     { category: "Marketing", name: "Blog", description: "Write posts and grow your audience", iconId: "blog", href: "/dashboard/content/blog", color: "#22C55E", status: "live", liveCaption: "Write a post" },
     { category: "Marketing", name: "Newsletter", description: "Send updates to your subscribers", iconId: "newsletter", href: "/dashboard/newsletter", color: "#F43F5E", status: "live", liveCaption: "Open workspace" },
-    { category: "Marketing", name: "Social", description: "Manage all your social media", iconId: "social", href: "/dashboard/social", color: "#8B5CF6", status: "live", liveCaption: "Open workspace" },
 
-    { category: "CRM & Tools", name: "Form", description: "Create beautiful forms and surveys", iconId: "form", href: "/dashboard/forms", color: "#F97316", status: "live", liveCaption: "View submissions" },
     { category: "CRM & Tools", name: "Directory", description: "Build a directory with listings", iconId: "directory", href: "/dashboard/store/listings", color: "#A855F7", status: "live", liveCaption: "Open directory" },
-    { category: "CRM & Tools", name: "Testimonials", description: "Collect and showcase reviews", iconId: "testimonials", href: "/dashboard/testimonials", color: "#F43F5E", status: "live", liveCaption: "View reviews" },
-    { category: "CRM & Tools", name: "Jobs", description: "Post job listings and hire talent", iconId: "jobs", href: "/dashboard/jobs", color: "#8B5CF6", status: "live", liveCaption: "Manage listings" },
     { category: "CRM & Tools", name: "Chat Agent", description: "AI-powered customer support", iconId: "chat-agent", href: "/dashboard/chat", color: "#06B6D4", status: "live", liveCaption: "Open inbox" },
     { category: "CRM & Tools", name: "CRM", description: "Manage your customers and deals", iconId: "crm", href: "/dashboard/crm", color: "#14B8A6", status: "live", liveCaption: "Open CRM" },
 
@@ -118,7 +214,6 @@ const SAAS_APPS: ReadonlyArray<{
     { category: "Knowledge Base", name: "Guides", description: "Create step-by-step tutorials", iconId: "guides", href: "/dashboard/content/guides", color: "#10B981", status: "live", liveCaption: "Open workspace" },
     { category: "Knowledge Base", name: "Skills", description: "Track and showcase your skills", iconId: "skills", href: "/dashboard/content/skills", color: "#3B82F6", status: "live", liveCaption: "Open workspace" },
     { category: "Knowledge Base", name: "Docs", description: "Build public documentation", iconId: "docs", href: "/dashboard/docs", color: "#6366F1", status: "live", liveCaption: "Open workspace" },
-    { category: "Community", name: "Community", description: "Build a community around your brand", iconId: "community", href: "/dashboard/community", color: "#EC4899", status: "live", liveCaption: "Open workspace" },
   ];
 
 const SAAS_CATEGORIES = ["Marketing", "Community", "Store & Commerce", "CRM & Tools", "Knowledge Base"];
@@ -211,13 +306,18 @@ export default component$(() => {
   // ── Installed apps state ──────────────────────────────────────────────────
   const installedApps = useSignal<string[]>([]);
   const installingApp = useSignal<string | null>(null);
+  const orgPlan = useSignal<string>("FREE");
 
   // Load installed apps from Rust on mount
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async () => {
     try {
-      const result = await invoke<string[]>("get_installed_apps", {});
+      const [result, org] = await Promise.all([
+        invoke<string[]>("get_installed_apps", {}),
+        invoke<any>("get_organization", {})
+      ]);
       installedApps.value = result;
+      orgPlan.value = org?.plan || "FREE";
     } catch (e) {
       // Not yet connected — ignore; defaults to empty (all show Install)
       console.warn("[apps] get_installed_apps failed:", e);
@@ -253,20 +353,20 @@ export default component$(() => {
             return (
               <AppsDashboardCard
                 key={app.id}
-                href={app.href}
+                href={orgPlan.value.toUpperCase() === "FREE" ? "/dashboard/settings" : app.href}
                 backgroundImageUrl=""
-                label={isInstalled ? "INSTALLED" : "INSTALL"}
+                label={orgPlan.value.toUpperCase() === "FREE" ? "PREMIUM" : (isInstalled ? "INSTALLED" : "INSTALL")}
                 title={app.name}
                 subtitle={app.description}
                 appName={app.name}
-                appDescription={isInstalled ? "Tap to open" : app.tagline}
+                appDescription={orgPlan.value.toUpperCase() === "FREE" ? "Upgrade required" : (isInstalled ? "Tap to open" : app.tagline)}
                 footerColor={app.color}
                 iconId={app.iconId}
-                ctaLabel="Open"
-                installable={true}
-                isInstalled={isInstalled}
+                ctaLabel={orgPlan.value.toUpperCase() === "FREE" ? "Upgrade" : "Open"}
+                installable={orgPlan.value.toUpperCase() !== "FREE"}
+                isInstalled={isInstalled && orgPlan.value.toUpperCase() !== "FREE"}
                 installing={isInstalling}
-                onInstall$={makeInstallHandler(app.id, app.href)}
+                onInstall$={orgPlan.value.toUpperCase() === "FREE" ? $(() => { nav("/dashboard/settings") }) : makeInstallHandler(app.id, app.href)}
                 layout={viewMode === "grid" ? "grid" : "list"}
               />
             );
@@ -283,17 +383,17 @@ export default component$(() => {
             return (
               <AppsDashboardCard
                 key={app.name}
-                href={app.href}
-                disabled={!isLive}
+                href={orgPlan.value.toUpperCase() === "FREE" ? "/dashboard/settings" : app.href}
+                disabled={!isLive && orgPlan.value.toUpperCase() !== "FREE"}
                 backgroundImageUrl="https://cdn.prod.website-files.com/5b964cdb39ac8923aa9f2207/697a6a8b867df1eb08ad63fb_app-bg-1.avif"
-                label={isLive ? liveLabel : "COMING SOON"}
+                label={orgPlan.value.toUpperCase() === "FREE" ? "PREMIUM" : (isLive ? liveLabel : "COMING SOON")}
                 title={app.name}
                 subtitle={app.description}
                 appName={app.name}
-                appDescription={isLive ? (app.liveCaption ?? "Open") : "Coming soon"}
+                appDescription={orgPlan.value.toUpperCase() === "FREE" ? "Upgrade required" : (isLive ? (app.liveCaption ?? "Open") : "Coming soon")}
                 footerColor={app.color}
                 iconId={app.iconId}
-                ctaLabel={isLive ? "Open" : "Soon"}
+                ctaLabel={orgPlan.value.toUpperCase() === "FREE" ? "Upgrade" : (isLive ? "Open" : "Soon")}
                 layout="grid"
               />
             );
@@ -314,17 +414,17 @@ export default component$(() => {
                     return (
                       <AppsDashboardCard
                         key={app.name}
-                        href={app.href}
-                        disabled={!isLive}
+                        href={orgPlan.value.toUpperCase() === "FREE" ? "/dashboard/settings" : app.href}
+                        disabled={!isLive && orgPlan.value.toUpperCase() !== "FREE"}
                         backgroundImageUrl=""
-                        label={isLive ? liveLabel : "COMING SOON"}
+                        label={orgPlan.value.toUpperCase() === "FREE" ? "PREMIUM" : (isLive ? liveLabel : "COMING SOON")}
                         title={app.name}
                         subtitle={app.description}
                         appName={app.name}
-                        appDescription={isLive ? (app.liveCaption ?? "Open") : "Coming soon"}
+                        appDescription={orgPlan.value.toUpperCase() === "FREE" ? "Upgrade required" : (isLive ? (app.liveCaption ?? "Open") : "Coming soon")}
                         footerColor={app.color}
                         iconId={app.iconId}
-                        ctaLabel={isLive ? "Open" : "Soon"}
+                        ctaLabel={orgPlan.value.toUpperCase() === "FREE" ? "Upgrade" : (isLive ? "Open" : "Soon")}
                         layout="list"
                       />
                     );

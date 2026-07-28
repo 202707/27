@@ -11,10 +11,10 @@ const CACHE_FILE: &str = "license_cache.json";
 
 /// Called once at app launch — tries Central DB, falls back to cache.
 pub async fn check_on_launch(state: Arc<AppState>) {
-    match load_cached_org_id() {
-        Some(org_id) => {
-            log::info!("License: checking org {}", org_id);
-            match check_license(&state, &org_id).await {
+    match load_cached_user_id() {
+        Some(user_id) => {
+            log::info!("License: checking user {}", user_id);
+            match check_license(&state, &user_id).await {
                 Ok(status) => {
                     log::info!("License status: {}", status.status);
                     *state.license.write().await = status;
@@ -26,20 +26,20 @@ pub async fn check_on_launch(state: Arc<AppState>) {
             }
         }
         None => {
-            log::info!("License: no org configured yet");
+            log::info!("License: no user configured yet");
         }
     }
 }
 
 /// Fetch license from Central DB and update cache.
-pub async fn check_license(state: &Arc<AppState>, org_id: &str) -> Result<LicenseStatus> {
+pub async fn check_license(state: &Arc<AppState>, user_id: &str) -> Result<LicenseStatus> {
     let status = state
         .cdb()
         .await
         .map_err(|e| anyhow::anyhow!(e))?
-        .get_license_status(org_id)
+        .get_license_status(user_id)
         .await?;
-    save_license_cache(org_id, &status);
+    save_license_cache(user_id, &status);
     Ok(status)
 }
 
@@ -50,9 +50,9 @@ pub async fn start_background_recheck(state: Arc<AppState>, _app: tauri::AppHand
         interval.tick().await; // first tick fires immediately — skip
         loop {
             interval.tick().await;
-            if let Some(org_id) = load_cached_org_id() {
-                log::info!("License: 24hr background recheck for {}", org_id);
-                match check_license(&state, &org_id).await {
+            if let Some(user_id) = load_cached_user_id() {
+                log::info!("License: 24hr background recheck for {}", user_id);
+                match check_license(&state, &user_id).await {
                     Ok(status) => {
                         let active = status.is_active();
                         *state.license.write().await = status;
@@ -80,16 +80,12 @@ async fn apply_cached_or_grace(state: &Arc<AppState>) {
         if age < GRACE_SECONDS {
             log::info!(
                 "License: using cached status '{}' ({}s old)",
-                cached.status,
+                cached.status.status,
                 age
             );
-            *state.license.write().await = LicenseStatus {
-                status: cached.status,
-                plan: cached.plan,
-                expires_at: cached.expires_at,
-                checked_at: cached.checked_at,
-                grace_until: Some(cached.checked_at + GRACE_SECONDS),
-            };
+            let mut status = cached.status.clone();
+            status.grace_until = Some(cached.checked_at + GRACE_SECONDS);
+            *state.license.write().await = status;
         } else {
             log::warn!(
                 "License: cache expired ({}s > {}s grace), marking inactive",
@@ -110,11 +106,9 @@ async fn apply_cached_or_grace(state: &Arc<AppState>) {
 // ── Simple JSON cache in app data dir ────────────────────────────────────────
 
 #[derive(serde::Serialize, serde::Deserialize)]
-pub struct LicenseCache {
-    pub org_id: String,
-    pub status: String,
-    pub plan: String,
-    pub expires_at: Option<i64>,
+pub struct CachedLicense {
+    pub user_id: String,
+    pub status: LicenseStatus,
     pub checked_at: i64,
 }
 
@@ -122,8 +116,8 @@ fn cache_path() -> Option<std::path::PathBuf> {
     dirs::data_local_dir().map(|d| d.join("businesskit").join(CACHE_FILE))
 }
 
-fn org_id_path() -> Option<std::path::PathBuf> {
-    dirs::data_local_dir().map(|d| d.join("businesskit").join("org_id.txt"))
+fn user_id_path() -> Option<std::path::PathBuf> {
+    dirs::data_local_dir().map(|d| d.join("businesskit").join("user_id.txt"))
 }
 
 fn profile_id_path() -> Option<std::path::PathBuf> {
@@ -151,17 +145,17 @@ pub fn load_cached_profile_id() -> Option<String> {
     None
 }
 
-pub fn save_org_id(org_id: &str) {
-    if let Some(path) = org_id_path() {
+pub fn save_user_id(user_id: &str) {
+    if let Some(path) = user_id_path() {
         if let Some(parent) = path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        let _ = std::fs::write(path, org_id);
+        let _ = std::fs::write(path, user_id);
     }
 }
 
-pub fn load_cached_org_id() -> Option<String> {
-    if let Some(path) = org_id_path() {
+pub fn load_cached_user_id() -> Option<String> {
+    if let Some(path) = user_id_path() {
         if let Ok(content) = std::fs::read_to_string(path) {
             let trimmed = content.trim();
             if !trimmed.is_empty() {
@@ -169,36 +163,26 @@ pub fn load_cached_org_id() -> Option<String> {
             }
         }
     }
-
-    // Fallback to the secure session org_id if the cache file is missing
-    if let Ok(Some(auth)) = crate::commands::auth::auth_status() {
-        if let Some(org_id) = auth.org_id {
-            return Some(org_id);
-        }
-    }
-
     None
 }
 
-fn save_license_cache(org_id: &str, status: &LicenseStatus) {
-    let cache = LicenseCache {
-        org_id: org_id.to_string(),
-        status: status.status.clone(),
-        plan: status.plan.clone(),
-        expires_at: status.expires_at,
-        checked_at: status.checked_at,
+fn save_license_cache(user_id: &str, status: &LicenseStatus) {
+    let cached = CachedLicense {
+        user_id: user_id.to_string(),
+        status: status.clone(),
+        checked_at: chrono::Utc::now().timestamp(),
     };
     if let Some(path) = cache_path() {
         if let Some(parent) = path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        if let Ok(json) = serde_json::to_string(&cache) {
+    if let Ok(json) = serde_json::to_string(&cached) {
             let _ = std::fs::write(path, json);
         }
     }
 }
 
-pub fn load_license_cache() -> Option<LicenseCache> {
+pub fn load_license_cache() -> Option<CachedLicense> {
     let path = cache_path()?;
     let json = std::fs::read_to_string(path).ok()?;
     serde_json::from_str(&json).ok()

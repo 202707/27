@@ -12,22 +12,11 @@ pub fn get_all_schema_sql() -> Vec<&'static str> {
     let core_schema = SCHEMA_SQL.to_vec();
     [
         core_schema.as_slice(),
-        crate::db::schema::ads::SCHEMA_SQL,
-        crate::db::schema::affiliate::SCHEMA_SQL,
-        crate::db::schema::agents::SCHEMA_SQL,
-        crate::db::schema::community::SCHEMA_SQL,
         crate::db::schema::content::SCHEMA_SQL,
         crate::db::schema::crm::SCHEMA_SQL,
         crate::db::schema::email::SCHEMA_SQL,
-        crate::db::schema::feedback::SCHEMA_SQL,
-        crate::db::schema::forms::SCHEMA_SQL,
-        crate::db::schema::gsc::SCHEMA_SQL,
-        crate::db::schema::jobs::SCHEMA_SQL,
-        crate::db::schema::review::SCHEMA_SQL,
-        crate::db::schema::social::SCHEMA_SQL,
         crate::db::schema::chat_agent::SCHEMA_SQL,
         crate::db::schema::voice_calls::SCHEMA_SQL,
-        crate::db::schema::community_triggers::SCHEMA_SQL,
         crate::db::schema::product_triggers::SCHEMA_SQL,
         crate::db::schema::links::SCHEMA_SQL,
         crate::db::schema::pages::SCHEMA_SQL,
@@ -139,22 +128,11 @@ pub async fn run_migrations(db: &UserDb) -> Result<()> {
 
     let all_migrations = [
         crate::db::schema_version::CORE_MIGRATIONS,
-        crate::db::schema::ads::MIGRATIONS_SQL,
-        crate::db::schema::affiliate::MIGRATIONS_SQL,
-        crate::db::schema::agents::MIGRATIONS_SQL,
-        crate::db::schema::community::MIGRATIONS_SQL,
         crate::db::schema::content::MIGRATIONS_SQL,
         crate::db::schema::crm::MIGRATIONS_SQL,
         crate::db::schema::email::MIGRATIONS_SQL,
-        crate::db::schema::feedback::MIGRATIONS_SQL,
-        crate::db::schema::forms::MIGRATIONS_SQL,
-        crate::db::schema::gsc::MIGRATIONS_SQL,
-        crate::db::schema::jobs::MIGRATIONS_SQL,
-        crate::db::schema::review::MIGRATIONS_SQL,
-        crate::db::schema::social::MIGRATIONS_SQL,
         crate::db::schema::chat_agent::MIGRATIONS_SQL,
         crate::db::schema::voice_calls::MIGRATIONS_SQL,
-        crate::db::schema::community_triggers::MIGRATIONS_SQL,
         crate::db::schema::product_triggers::MIGRATIONS_SQL,
         crate::db::schema::links::MIGRATIONS_SQL,
         crate::db::schema::pages::MIGRATIONS_SQL,
@@ -279,6 +257,25 @@ const SCHEMA_SQL: &[&str] = &[
     last_login INTEGER,
     is_active INTEGER DEFAULT 1
   )"#,
+    // ── team_access ──────────────────────────────────────────────────────────────
+    r#"CREATE TABLE IF NOT EXISTS team_access (
+    id TEXT PRIMARY KEY,
+    profile_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'viewer',
+    app_access TEXT NOT NULL DEFAULT '[]',
+    created_at INTEGER DEFAULT (strftime('%s','now')),
+    updated_at INTEGER DEFAULT (strftime('%s','now'))
+  )"#,
+    // ── team_activity_log ────────────────────────────────────────────────────────
+    r#"CREATE TABLE IF NOT EXISTS team_activity_log (
+    id TEXT PRIMARY KEY,
+    profile_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    action TEXT NOT NULL,
+    metadata TEXT NOT NULL DEFAULT '{}',
+    created_at INTEGER DEFAULT (strftime('%s','now'))
+  )"#,
     // ── custom_domains ─────────────────────────────────────────────────────────
     r#"CREATE TABLE IF NOT EXISTS custom_domains (
     id TEXT PRIMARY KEY,
@@ -330,6 +327,8 @@ const SCHEMA_SQL: &[&str] = &[
     timezone TEXT,
     location TEXT,
     industry TEXT,
+    country TEXT,
+    currency TEXT,
     theme TEXT NOT NULL DEFAULT '{}',
     working_hours TEXT DEFAULT '{}',
     crm_auto_approve INTEGER NOT NULL DEFAULT 0,

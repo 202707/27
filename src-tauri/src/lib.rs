@@ -11,6 +11,7 @@ pub mod db;
 pub mod deploy;
 pub mod license;
 pub mod vault;
+pub mod rbac;
 
 // ── Error type ────────────────────────────────────────────────────────────────
 
@@ -63,9 +64,6 @@ pub struct Organization {
     pub id: String,
     pub name: String,
     pub owner_user_id: String,
-    pub plan: String,                // starter | pro | business
-    pub subscription_status: String, // active | inactive | cancelled
-    pub subscription_expires_at: Option<i64>,
     pub cf_account_id: Option<String>,
     pub cf_api_token: Option<String>, // encrypted in DB
     pub created_at: i64,
@@ -279,6 +277,10 @@ pub fn run() {
             commands::auth::sign_in,
             commands::auth::auth_status,
             commands::auth::sign_out,
+            commands::team::invite_member,
+            commands::team::get_pending_invites,
+            commands::team::delete_invite,
+            rbac::get_my_access,
             // License (exempt from license gate)
             commands::license::get_license_status,
             commands::license::refresh_license,
@@ -672,14 +674,14 @@ async fn setup_app(
 
     // Eagerly load organization into state so get_organization() IPC calls
     // succeed immediately on reload without a second round-trip from the frontend.
-    if let Some(org_id) = license::load_cached_org_id() {
+    if let Some(user_id) = license::load_cached_user_id() {
         if let Ok(db) = state.cdb().await {
-            match db.get_organization_by_id(&org_id).await {
+            match db.get_organization_by_owner(&user_id).await {
                 Ok(org) => {
                     log::info!("Loaded organization '{}' into state on startup", org.name);
                     *state.organization.write().await = Some(org);
                 }
-                Err(e) => log::warn!("Could not pre-load org {}: {}", org_id, e),
+                Err(e) => log::warn!("Could not pre-load org for user {}: {}", user_id, e),
             }
         }
     }
@@ -756,7 +758,8 @@ pub struct Plan {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Subscription {
     pub id: String,
-    pub profile_id: String,
+    pub user_id: String,
+    pub profile_id: Option<String>,
     pub plan_id: Option<String>,
     pub provider: String,
     pub external_customer_id: Option<String>,
@@ -839,17 +842,7 @@ pub struct TeamInvite {
     pub updated_at: i64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct TeamActivityLog {
-    pub id: String,
-    pub team_id: String,
-    pub user_id: String,
-    pub action: String,
-    pub resource_type: Option<String>,
-    pub resource_id: Option<String>,
-    pub details: String,
-    pub created_at: i64,
-}
+
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PayoutAccount {

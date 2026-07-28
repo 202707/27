@@ -397,9 +397,9 @@ pub async fn get_organization(
     let mut org = state.organization.read().await.clone();
 
     if org.is_none() {
-        if let Some(org_id) = crate::license::load_cached_org_id() {
+        if let Some(user_id) = crate::license::load_cached_user_id() {
             if let Ok(db) = state.cdb().await {
-                if let Ok(fetched) = db.get_organization_by_id(&org_id).await {
+                if let Ok(fetched) = db.get_organization_by_owner(&user_id).await {
                     *state.organization.write().await = Some(fetched.clone());
                     org = Some(fetched);
                 }
@@ -426,8 +426,12 @@ pub async fn get_projects(state: State<'_, Arc<AppState>>) -> Result<Vec<Profile
         org.id
 
     // Tier 2: cached on disk / in keychain
-    } else if let Some(cached) = crate::license::load_cached_org_id() {
-        cached
+    } else if let Some(cached_user_id) = crate::license::load_cached_user_id() {
+        if let Ok(org) = db.get_organization_by_owner(&cached_user_id).await {
+            org.id
+        } else {
+            return Ok(vec![]);
+        }
 
     // Tier 3: resolve from DB via session workos_id
     } else {
@@ -451,7 +455,7 @@ pub async fn get_projects(state: State<'_, Arc<AppState>>) -> Result<Vec<Profile
         };
 
         // Persist so Tier 2 hits on next call
-        crate::license::save_org_id(&org.id);
+        crate::license::save_user_id(&auth_info.user.id);
         let id = org.id.clone();
         *state.organization.write().await = Some(org);
         id
@@ -508,14 +512,14 @@ pub async fn switch_organization(
     let license = state
         .cdb()
         .await?
-        .get_license_status(&org_id)
+        .get_license_status(&org.owner_user_id)
         .await
         .map_err(|e| e.to_string())?;
 
-    *state.organization.write().await = Some(org);
+    *state.organization.write().await = Some(org.clone());
     *state.license.write().await = license;
 
-    crate::license::save_org_id(&org_id);
+    crate::license::save_user_id(&org.owner_user_id);
 
     // Disconnect UserDB since we switched orgs (they need to connect to new DB)
     *state.user_db.write().await = None;
@@ -555,8 +559,8 @@ pub async fn switch_project(
             !matches!(lic.status.as_str(), "active" | "grace")
         };
         if needs_refresh {
-            if let Some(org_id) = crate::license::load_cached_org_id() {
-                if let Ok(fresh_lic) = db.get_license_status(&org_id).await {
+            if let Some(user_id) = crate::license::load_cached_user_id() {
+                if let Ok(fresh_lic) = db.get_license_status(&user_id).await {
                     *state.license.write().await = fresh_lic;
                     log::info!("License refreshed on profile switch");
                 }
@@ -591,10 +595,35 @@ pub async fn create_project(
         .clone()
         .ok_or_else(|| "No organization loaded".to_string())?;
 
+    let cdb = state.cdb().await?;
+    
+    // Count ALL profiles owned by this user globally, across any organization
+    // This prevents them from bypassing the limit by creating a new org
+    let profiles = cdb
+        .get_profiles_for_user(&org.owner_user_id)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let plan = {
+        let lic = state.license.read().await;
+        lic.plan.clone()
+    };
+
+    let max_profiles = match plan.to_uppercase().as_str() {
+        "BUSINESS" => 10,
+        "PRO" => 2,
+        _ => 1, // FREE and Basic default to 1
+    };
+
+    if profiles.len() >= max_profiles {
+        return Err(format!(
+            "Plan limit reached: You can only create up to {} workspace(s) on your current plan. Please upgrade to create more.",
+            max_profiles
+        ));
+    }
+
     let id = Uuid::new_v4().to_string();
-    let profile = state
-        .cdb()
-        .await?
+    let profile = cdb
         .create_profile(&id, &org.owner_user_id, &slug, &name, &org.id)
         .await
         .map_err(|e| e.to_string())?;
@@ -632,16 +661,16 @@ pub async fn connect_user_db(
         .map_err(|e| e.to_string())?;
 
     let license = db_guard
-        .get_license_status(&org_id)
+        .get_license_status(&org.owner_user_id)
         .await
         .map_err(|e| e.to_string())?;
     drop(db_guard);
 
     *state.user_db.write().await = Some(user_db);
-    *state.organization.write().await = Some(org);
     *state.license.write().await = license;
+    *state.organization.write().await = Some(org.clone());
 
-    crate::license::save_org_id(&org_id);
+    crate::license::save_user_id(&org.owner_user_id);
 
     log::info!("Connected to UserDB for org: {}", org_id);
     Ok(())

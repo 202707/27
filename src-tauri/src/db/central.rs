@@ -93,8 +93,7 @@ impl CentralDb {
         let conn = self.conn()?;
         let mut rows = conn
             .query(
-                "SELECT id, name, owner_user_id, plan, subscription_status,
-                        subscription_expires_at, cf_account_id, cf_api_token,
+                "SELECT id, name, owner_user_id, cf_account_id, cf_api_token,
                         created_at, updated_at
                  FROM organizations WHERE id = ?1",
                 libsql::params![org_id],
@@ -113,8 +112,7 @@ impl CentralDb {
         let conn = self.conn()?;
         let mut rows = conn
             .query(
-                "SELECT id, name, owner_user_id, plan, subscription_status,
-                        subscription_expires_at, cf_account_id, cf_api_token,
+                "SELECT id, name, owner_user_id, cf_account_id, cf_api_token,
                         created_at, updated_at
                  FROM organizations WHERE owner_user_id = ?1 LIMIT 1",
                 libsql::params![owner_id],
@@ -133,8 +131,7 @@ impl CentralDb {
         let conn = self.conn()?;
         let mut rows = conn
             .query(
-                "SELECT id, name, owner_user_id, plan, subscription_status,
-                        subscription_expires_at, cf_account_id, cf_api_token,
+                "SELECT id, name, owner_user_id, cf_account_id, cf_api_token,
                         created_at, updated_at
                  FROM organizations WHERE owner_user_id = ?1 ORDER BY created_at ASC",
                 libsql::params![owner_id],
@@ -158,27 +155,83 @@ impl CentralDb {
     ) -> Result<Organization> {
         let conn = self.conn()?;
         let now = chrono::Utc::now().timestamp();
+        
         conn.execute(
             "INSERT INTO organizations (
-                id, name, owner_user_id, plan, subscription_status, created_at, updated_at
-            ) VALUES (?1, ?2, ?3, 'starter', 'active', ?4, ?5)",
+                id, name, owner_user_id, created_at, updated_at
+            ) VALUES (?1, ?2, ?3, ?4, ?5)",
             libsql::params![id, name, owner_id, now, now],
         )
         .await?;
+
+        // Automatically provision a 7-day trial subscription for the new user
+        let sub_id = uuid::Uuid::new_v4().to_string();
+        let expires_at = now + (7 * 24 * 60 * 60); // 7 Days Trial
+        let _ = conn.execute(
+            "INSERT INTO subscriptions (
+                id, user_id, status, current_period_end, provider, created_at, updated_at
+            ) 
+            SELECT ?1, ?2, 'trial', ?3, 'stripe', ?4, ?5
+            WHERE NOT EXISTS (SELECT 1 FROM subscriptions WHERE user_id = ?2)",
+            libsql::params![sub_id, owner_id, expires_at, now, now],
+        ).await;
 
         self.get_organization_by_id(id).await
     }
 
     // ── License ───────────────────────────────────────────────────────────────
 
-    pub async fn get_license_status(&self, org_id: &str) -> Result<LicenseStatus> {
-        let org = self.get_organization_by_id(org_id).await?;
+    pub async fn get_license_status(&self, user_id: &str) -> Result<LicenseStatus> {
+        let conn = self.conn()?;
         let now = chrono::Utc::now().timestamp();
 
-        let status = match org.subscription_status.as_str() {
+        let mut rows = conn
+            .query(
+                "SELECT s.status, s.current_period_end, p.name, s.id 
+                 FROM subscriptions s
+                 LEFT JOIN plans p ON s.plan_id = p.id
+                 WHERE s.user_id = ?1 LIMIT 1",
+                libsql::params![user_id],
+            )
+            .await?;
+
+        let (mut sub_status, mut current_period_end, mut plan_name, sub_id) = if let Some(row) = rows.next().await? {
+            let s: String = row.get(0)?;
+            let end: Option<i64> = row.get(1).ok().flatten();
+            let p: String = row.get(2).unwrap_or_else(|_| "FREE".to_string());
+            let sid: String = row.get(3)?;
+            (s, end, p, sid)
+        } else {
+            // Default to FREE if no subscription found
+            return Ok(LicenseStatus {
+                status: "active".to_string(),
+                plan: "FREE".to_string(),
+                expires_at: None,
+                checked_at: now,
+                grace_until: None,
+            });
+        };
+
+        // 7-Day Trial Fallback Engine
+        if sub_status == "trial" {
+            if let Some(exp) = current_period_end {
+                if exp < now {
+                    // Trial expired -> Fallback to FREE
+                    // We just change the plan_id to 'free' and status to 'active'
+                    let _ = conn.execute(
+                        "UPDATE subscriptions SET plan_id = 'free', status = 'active', current_period_end = NULL WHERE id = ?1",
+                        libsql::params![sub_id],
+                    ).await;
+                    plan_name = "FREE".to_string();
+                    sub_status = "active".to_string();
+                    current_period_end = None;
+                }
+            }
+        }
+
+        let status = match sub_status.as_str() {
             "active" => {
-                // Check expiry if set
-                if let Some(exp) = org.subscription_expires_at {
+                if let Some(exp) = current_period_end {
                     if exp < now {
                         "inactive".to_string()
                     } else {
@@ -189,8 +242,7 @@ impl CentralDb {
                 }
             }
             "cancelled" => {
-                // Grace period: still active until expires_at
-                if let Some(exp) = org.subscription_expires_at {
+                if let Some(exp) = current_period_end {
                     if exp >= now {
                         "grace".to_string()
                     } else {
@@ -200,16 +252,17 @@ impl CentralDb {
                     "cancelled".to_string()
                 }
             }
+            "trial" => "active".to_string(), // Still active during trial
             other => other.to_string(),
         };
 
         Ok(LicenseStatus {
             status,
-            plan: org.plan,
-            expires_at: org.subscription_expires_at,
+            plan: plan_name,
+            expires_at: current_period_end,
             checked_at: now,
-            grace_until: if org.subscription_status == "cancelled" {
-                org.subscription_expires_at
+            grace_until: if sub_status == "cancelled" {
+                current_period_end
             } else {
                 None
             },
@@ -646,13 +699,10 @@ fn row_to_org(row: &libsql::Row) -> Result<Organization> {
         id: row.get(0)?,
         name: row.get(1)?,
         owner_user_id: row.get(2)?,
-        plan: row.get(3)?,
-        subscription_status: row.get(4)?,
-        subscription_expires_at: row.get(5).ok().flatten(),
-        cf_account_id: row.get(6).ok().flatten(),
-        cf_api_token: row.get(7).ok().flatten(),
-        created_at: row.get(8)?,
-        updated_at: row.get(9)?,
+        cf_account_id: row.get(3).ok().flatten(),
+        cf_api_token: row.get(4).ok().flatten(),
+        created_at: row.get(5)?,
+        updated_at: row.get(6)?,
     })
 }
 
@@ -753,7 +803,7 @@ fn row_to_plan(row: &libsql::Row) -> crate::Result<crate::Plan> {
 fn row_to_subscription(row: &libsql::Row) -> crate::Result<crate::Subscription> {
     Ok(crate::Subscription {
         id: row.get(0)?,
-        profile_id: row.get(1)?,
+        user_id: row.get(1)?,
         plan_id: row.get(2).ok().flatten(),
         provider: row.get(3)?,
         external_customer_id: row.get(4).ok().flatten(),
@@ -764,6 +814,7 @@ fn row_to_subscription(row: &libsql::Row) -> crate::Result<crate::Subscription> 
         status: row.get(9)?,
         current_period_end: row.get(10).ok().flatten(),
         updated_at: row.get(11)?,
+        profile_id: row.get(12).ok().flatten(),
     })
 }
 
@@ -847,19 +898,7 @@ fn row_to_team_invite(row: &libsql::Row) -> crate::Result<crate::TeamInvite> {
     })
 }
 
-#[allow(dead_code)]
-fn row_to_team_activity_log(row: &libsql::Row) -> crate::Result<crate::TeamActivityLog> {
-    Ok(crate::TeamActivityLog {
-        id: row.get(0)?,
-        team_id: row.get(1)?,
-        user_id: row.get(2)?,
-        action: row.get(3)?,
-        resource_type: row.get(4).ok().flatten(),
-        resource_id: row.get(5).ok().flatten(),
-        details: row.get(6)?,
-        created_at: row.get(7)?,
-    })
-}
+
 
 #[allow(dead_code)]
 fn row_to_payout_account(row: &libsql::Row) -> crate::Result<crate::PayoutAccount> {
