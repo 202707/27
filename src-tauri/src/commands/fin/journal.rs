@@ -19,34 +19,34 @@ use tauri::State;
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct JournalEntry {
-    pub id:            String,
-    pub profile_id:    String,
-    pub entry_date:    i64,
-    pub narration:     String,
-    pub document_id:   Option<String>,
-    pub entry_type:    String,
+    pub id: String,
+    pub profile_id: String,
+    pub entry_date: i64,
+    pub narration: String,
+    pub document_id: Option<String>,
+    pub entry_type: String,
     pub is_reconciled: i64,
-    pub total_debit:   f64,
-    pub total_credit:  f64,
-    pub lines:         Vec<JournalLine>,
+    pub total_debit: f64,
+    pub total_credit: f64,
+    pub lines: Vec<JournalLine>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct JournalLine {
-    pub id:          String,
-    pub account_id:  String,
+    pub id: String,
+    pub account_id: String,
     pub account_name: Option<String>,
-    pub debit:       f64,
-    pub credit:      f64,
+    pub debit: f64,
+    pub credit: f64,
     pub description: Option<String>,
 }
 
 #[derive(Debug, Clone)]
 pub struct PostLine {
     pub account_code: &'static str, // e.g. "1100" = Accounts Receivable
-    pub debit:        f64,
-    pub credit:       f64,
-    pub description:  Option<String>,
+    pub debit: f64,
+    pub credit: f64,
+    pub description: Option<String>,
 }
 
 // ── post_journal_entry (internal) ─────────────────────────────────────────────
@@ -61,14 +61,21 @@ pub async fn post_journal_entry(
     let now = Utc::now().timestamp();
 
     // Validate debits == credits
-    let total_debit:  f64 = lines.iter().map(|(_, d, _, _)| d).sum();
+    let total_debit: f64 = lines.iter().map(|(_, d, _, _)| d).sum();
     let total_credit: f64 = lines.iter().map(|(_, _, c, _)| c).sum();
     let diff = (total_debit - total_credit).abs();
     if diff > 0.001 {
-        return Err(format!("Journal entry unbalanced: debit={:.2} credit={:.2}", total_debit, total_credit));
+        return Err(format!(
+            "Journal entry unbalanced: debit={:.2} credit={:.2}",
+            total_debit, total_credit
+        ));
     }
 
-    let entry_id = format!("je-{:x}-{}", now as u32, &profile_id[..4.min(profile_id.len())]);
+    let entry_id = format!(
+        "je-{:x}-{}",
+        now as u32,
+        &profile_id[..4.min(profile_id.len())]
+    );
 
     conn.execute(
         "INSERT INTO fin_journal_entries (id, profile_id, entry_date, narration, document_id, entry_type, created_at)
@@ -117,16 +124,16 @@ pub async fn account_id_by_code(
 pub async fn fin_list_journal_entries(
     state: State<'_, Arc<AppState>>,
     from_ts: Option<i64>,
-    to_ts:   Option<i64>,
-    limit:   Option<i64>,
+    to_ts: Option<i64>,
+    limit: Option<i64>,
 ) -> Result<Vec<JournalEntry>, String> {
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let from  = from_ts.unwrap_or(0);
-    let to    = to_ts.unwrap_or(i64::MAX);
-    let lim   = limit.unwrap_or(100);
+    let from = from_ts.unwrap_or(0);
+    let to = to_ts.unwrap_or(i64::MAX);
+    let lim = limit.unwrap_or(100);
 
     let mut stmt = conn
         .prepare(
@@ -142,21 +149,24 @@ pub async fn fin_list_journal_entries(
         .await
         .map_err(|e| e.to_string())?;
 
-    let mut rows = stmt.query(libsql::params![profile_id, from, to, lim]).await.map_err(|e| e.to_string())?;
+    let mut rows = stmt
+        .query(libsql::params![profile_id, from, to, lim])
+        .await
+        .map_err(|e| e.to_string())?;
     let mut out: Vec<JournalEntry> = Vec::new();
 
     while let Ok(Some(row)) = rows.next().await {
         out.push(JournalEntry {
-            id:            row.get::<String>(0).unwrap_or_default(),
-            profile_id:    row.get::<String>(1).unwrap_or_default(),
-            entry_date:    row.get::<i64>(2).unwrap_or(0),
-            narration:     row.get::<String>(3).unwrap_or_default(),
-            document_id:   row.get::<String>(4).ok(),
-            entry_type:    row.get::<String>(5).unwrap_or_default(),
+            id: row.get::<String>(0).unwrap_or_default(),
+            profile_id: row.get::<String>(1).unwrap_or_default(),
+            entry_date: row.get::<i64>(2).unwrap_or(0),
+            narration: row.get::<String>(3).unwrap_or_default(),
+            document_id: row.get::<String>(4).ok(),
+            entry_type: row.get::<String>(5).unwrap_or_default(),
             is_reconciled: row.get::<i64>(6).unwrap_or(0),
-            total_debit:   row.get::<f64>(7).unwrap_or(0.0),
-            total_credit:  row.get::<f64>(8).unwrap_or(0.0),
-            lines:         vec![],
+            total_debit: row.get::<f64>(7).unwrap_or(0.0),
+            total_credit: row.get::<f64>(8).unwrap_or(0.0),
+            lines: vec![],
         });
     }
 
@@ -172,16 +182,19 @@ pub async fn fin_list_journal_entries(
             .await
             .map_err(|e| e.to_string())?;
 
-        let mut lrows = lstmt.query(libsql::params![entry.id.clone()]).await.map_err(|e| e.to_string())?;
+        let mut lrows = lstmt
+            .query(libsql::params![entry.id.clone()])
+            .await
+            .map_err(|e| e.to_string())?;
 
         while let Ok(Some(lr)) = lrows.next().await {
             entry.lines.push(JournalLine {
-                id:           lr.get::<String>(0).unwrap_or_default(),
-                account_id:   lr.get::<String>(1).unwrap_or_default(),
+                id: lr.get::<String>(0).unwrap_or_default(),
+                account_id: lr.get::<String>(1).unwrap_or_default(),
                 account_name: lr.get::<String>(2).ok(),
-                debit:        lr.get::<f64>(3).unwrap_or(0.0),
-                credit:       lr.get::<f64>(4).unwrap_or(0.0),
-                description:  lr.get::<String>(5).ok(),
+                debit: lr.get::<f64>(3).unwrap_or(0.0),
+                credit: lr.get::<f64>(4).unwrap_or(0.0),
+                description: lr.get::<String>(5).ok(),
             });
         }
     }

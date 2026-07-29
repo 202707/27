@@ -82,15 +82,15 @@ pub async fn shop_list_collections(
     let mut cols = Vec::new();
     while let Ok(Some(row)) = rows.next().await {
         cols.push(ShopCollection {
-            id:          row.get(0).unwrap_or_default(),
-            profile_id:  row.get(1).unwrap_or_default(),
-            parent_id:   row.get(2).ok(),
-            name:        row.get(3).unwrap_or_default(),
-            slug:        row.get(4).unwrap_or_default(),
+            id: row.get(0).unwrap_or_default(),
+            profile_id: row.get(1).unwrap_or_default(),
+            parent_id: row.get(2).ok(),
+            name: row.get(3).unwrap_or_default(),
+            slug: row.get(4).unwrap_or_default(),
             description: row.get(5).ok(),
-            item_ids:    row.get(6).unwrap_or_else(|_| "[]".to_string()),
-            sort_order:  row.get(7).unwrap_or(0),
-            is_active:   row.get(8).unwrap_or(1),
+            item_ids: row.get(6).unwrap_or_else(|_| "[]".to_string()),
+            sort_order: row.get(7).unwrap_or(0),
+            is_active: row.get(8).unwrap_or(1),
         });
     }
     Ok(cols)
@@ -111,8 +111,9 @@ pub async fn shop_create_collection(
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_micros();
-    let id   = format!("col-{}", ts);
-    let slug = data.slug
+    let id = format!("col-{}", ts);
+    let slug = data
+        .slug
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| make_slug(&data.name));
 
@@ -128,18 +129,20 @@ pub async fn shop_create_collection(
             slug.clone(),
             data.description.clone(),
         ],
-    ).await.map_err(|e| e.to_string())?;
+    )
+    .await
+    .map_err(|e| e.to_string())?;
 
     Ok(ShopCollection {
         id,
         profile_id,
-        parent_id:   data.parent_id,
-        name:        data.name,
+        parent_id: data.parent_id,
+        name: data.name,
         slug,
         description: data.description,
-        item_ids:    "[]".to_string(),
-        sort_order:  0,
-        is_active:   1,
+        item_ids: "[]".to_string(),
+        sort_order: 0,
+        is_active: 1,
     })
 }
 
@@ -154,7 +157,8 @@ pub async fn shop_update_collection(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let slug = data.slug
+    let slug = data
+        .slug
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| make_slug(&data.name));
 
@@ -170,18 +174,20 @@ pub async fn shop_update_collection(
             collection_id.clone(),
             profile_id.clone(),
         ],
-    ).await.map_err(|e| e.to_string())?;
+    )
+    .await
+    .map_err(|e| e.to_string())?;
 
     Ok(ShopCollection {
-        id:          collection_id,
+        id: collection_id,
         profile_id,
-        parent_id:   data.parent_id,
-        name:        data.name,
+        parent_id: data.parent_id,
+        name: data.name,
         slug,
         description: data.description,
-        item_ids:    "[]".to_string(),
-        sort_order:  0,
-        is_active:   1,
+        item_ids: "[]".to_string(),
+        sort_order: 0,
+        is_active: 1,
     })
 }
 
@@ -198,7 +204,9 @@ pub async fn shop_delete_collection(
     conn.execute(
         "UPDATE shop_collections SET is_active = 0 WHERE id = ? AND profile_id = ?",
         libsql::params![collection_id, profile_id],
-    ).await.map_err(|e| e.to_string())?;
+    )
+    .await
+    .map_err(|e| e.to_string())?;
 
     Ok(())
 }

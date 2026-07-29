@@ -62,24 +62,27 @@ pub async fn shop_list_categories(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let mut rows = conn.query(
-        "SELECT id, profile_id, parent_id, name, slug, sort_order, is_active \
+    let mut rows = conn
+        .query(
+            "SELECT id, profile_id, parent_id, name, slug, sort_order, is_active \
          FROM shop_categories \
          WHERE profile_id = ? AND is_active = 1 \
          ORDER BY sort_order ASC, name ASC",
-        libsql::params![profile_id],
-    ).await.map_err(|e| e.to_string())?;
+            libsql::params![profile_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
     let mut cats = Vec::new();
     while let Ok(Some(row)) = rows.next().await {
         cats.push(ShopCategory {
-            id:         row.get(0).unwrap_or_default(),
+            id: row.get(0).unwrap_or_default(),
             profile_id: row.get(1).unwrap_or_default(),
-            parent_id:  row.get(2).ok(),
-            name:       row.get(3).unwrap_or_default(),
-            slug:       row.get(4).unwrap_or_default(),
+            parent_id: row.get(2).ok(),
+            name: row.get(3).unwrap_or_default(),
+            slug: row.get(4).unwrap_or_default(),
             sort_order: row.get(5).unwrap_or(0),
-            is_active:  row.get(6).unwrap_or(1),
+            is_active: row.get(6).unwrap_or(1),
         });
     }
     Ok(cats)
@@ -100,8 +103,9 @@ pub async fn shop_create_category(
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_micros();
-    let id   = format!("cat-{}", ts);
-    let slug = data.slug
+    let id = format!("cat-{}", ts);
+    let slug = data
+        .slug
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| make_slug(&data.name));
 
@@ -116,7 +120,9 @@ pub async fn shop_create_category(
             data.name.clone(),
             slug.clone(),
         ],
-    ).await.map_err(|e| e.to_string())?;
+    )
+    .await
+    .map_err(|e| e.to_string())?;
 
     Ok(ShopCategory {
         id,
@@ -140,7 +146,8 @@ pub async fn shop_update_category(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let slug = data.slug
+    let slug = data
+        .slug
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| make_slug(&data.name));
 
@@ -155,7 +162,9 @@ pub async fn shop_update_category(
             category_id.clone(),
             profile_id.clone(),
         ],
-    ).await.map_err(|e| e.to_string())?;
+    )
+    .await
+    .map_err(|e| e.to_string())?;
 
     Ok(ShopCategory {
         id: category_id,
@@ -181,7 +190,9 @@ pub async fn shop_delete_category(
     conn.execute(
         "UPDATE shop_categories SET is_active = 0 WHERE id = ? AND profile_id = ?",
         libsql::params![category_id, profile_id],
-    ).await.map_err(|e| e.to_string())?;
+    )
+    .await
+    .map_err(|e| e.to_string())?;
 
     Ok(())
 }

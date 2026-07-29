@@ -600,7 +600,7 @@ pub async fn create_project(
         .ok_or_else(|| "No organization loaded".to_string())?;
 
     let cdb = state.cdb().await?;
-    
+
     // Count ALL profiles owned by this user globally, across any organization
     // This prevents them from bypassing the limit by creating a new org
     let profiles = cdb
@@ -630,7 +630,7 @@ pub async fn create_project(
     } else {
         "FREE"
     };
-    
+
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
@@ -638,7 +638,15 @@ pub async fn create_project(
 
     let id = Uuid::new_v4().to_string();
     let profile = cdb
-        .create_profile(&id, &org.owner_user_id, &slug, &name, &org.id, allocated_plan, now)
+        .create_profile(
+            &id,
+            &org.owner_user_id,
+            &slug,
+            &name,
+            &org.id,
+            allocated_plan,
+            now,
+        )
         .await
         .map_err(|e| e.to_string())?;
 
@@ -881,6 +889,56 @@ async fn connect_from_keychain(state: &Arc<AppState>, profile_id: &str) -> anyho
                         .await;
                 }
 
+                // 1.5 Seed all Team Members
+                if let Ok(cconn) = db.conn() {
+                    if let Ok(mut rows) = cconn.query(
+                        "SELECT u.id, u.email, u.first_name, u.last_name, u.profile_picture_url, u.username, tm.role, tm.app_access
+                         FROM users u 
+                         INNER JOIN team_members tm ON u.id = tm.user_id 
+                         WHERE tm.team_id = ?1",
+                        libsql::params![p.id.clone()],
+                    ).await {
+                        while let Ok(Some(row)) = rows.next().await {
+                            let uid: String = row.get(0).unwrap_or_default();
+                            let uemail: String = row.get(1).unwrap_or_default();
+                            let ufirst: Option<String> = row.get(2).unwrap_or_default();
+                            let ulast: Option<String> = row.get(3).unwrap_or_default();
+                            let upic: Option<String> = row.get(4).unwrap_or_default();
+                            let uusername: Option<String> = row.get(5).unwrap_or_default();
+                            let role: String = row.get(6).unwrap_or_default();
+                            let app_access: String = row.get(7).unwrap_or_else(|_| "[]".to_string());
+                            
+                            let _ = conn.execute(
+                                "INSERT OR IGNORE INTO users (
+                                    id, email, first_name, last_name, profile_picture_url, username,
+                                    created_at, updated_at
+                                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                                libsql::params![
+                                    uid.clone(), uemail, ufirst, ulast, upic, uusername, now, now
+                                ]
+                            ).await;
+                            
+                            let _ = conn.execute(
+                                "INSERT INTO team_access (id, profile_id, user_id, role, app_access, created_at, updated_at)
+                                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                                 ON CONFLICT(id) DO UPDATE SET 
+                                    role = excluded.role,
+                                    app_access = excluded.app_access,
+                                    updated_at = excluded.updated_at",
+                                libsql::params![
+                                    format!("{}-{}", p.id.clone(), uid),
+                                    p.id.clone(),
+                                    uid,
+                                    role,
+                                    app_access,
+                                    now,
+                                    now
+                                ]
+                            ).await;
+                        }
+                    }
+                }
+
                 // 2. Seed AI Agent Users
                 let ai_users = vec![
                     ("a1b2c3d4-0001-4000-8000-000000000001", "Claude", "claude@businesskit.io", "https://pbs.twimg.com/profile_images/1950950107937185792/QOfEjFoJ_400x400.jpg"),
@@ -948,7 +1006,7 @@ pub async fn create_new_organization(
 ) -> Result<crate::Organization, String> {
     let auth = crate::commands::auth::auth_status()?.ok_or("Not logged in")?;
     let workos_id = auth.user.workos_id;
-    
+
     let cdb = state.cdb().await?;
     let user_id = cdb
         .get_user_id_by_workos_id(&workos_id)
@@ -976,12 +1034,12 @@ pub async fn create_new_organization(
     }
 
     let new_org_id = uuid::Uuid::new_v4().to_string();
-    
+
     let org = cdb
         .create_organization(&new_org_id, &name, &user_id)
         .await
         .map_err(|e| format!("Failed to create organization: {}", e))?;
-        
+
     Ok(org)
 }
 
@@ -994,7 +1052,9 @@ pub struct PlanAllocations {
 }
 
 #[tauri::command]
-pub async fn get_plan_allocations(state: State<'_, Arc<AppState>>) -> Result<PlanAllocations, String> {
+pub async fn get_plan_allocations(
+    state: State<'_, Arc<AppState>>,
+) -> Result<PlanAllocations, String> {
     let org = state
         .organization
         .read()
@@ -1012,7 +1072,7 @@ pub async fn get_plan_allocations(state: State<'_, Arc<AppState>>) -> Result<Pla
         let lic = state.license.read().await;
         lic.plan.clone()
     };
-    
+
     let current_plan = plan.to_uppercase();
     let max_premium_slots = match current_plan.as_str() {
         "BUSINESS" => 10,
@@ -1053,7 +1113,7 @@ pub async fn assign_profile_plan(
         .map_err(|e| e.to_string())?;
 
     let target = target_plan.to_uppercase();
-    
+
     // Find the profile
     let profile = profiles
         .iter()
@@ -1064,7 +1124,7 @@ pub async fn assign_profile_plan(
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_secs() as i64;
-        
+
     // 30 days = 2592000 seconds
     if let Some(allocated_at) = profile.plan_allocated_at {
         if now - allocated_at < 2592000 {
@@ -1076,7 +1136,9 @@ pub async fn assign_profile_plan(
         // Enforce slot limits
         let plan_from_lic = state.license.read().await.plan.to_uppercase();
         if target != plan_from_lic {
-            return Err("You can only allocate slots for your current active subscription.".to_string());
+            return Err(
+                "You can only allocate slots for your current active subscription.".to_string(),
+            );
         }
 
         let max_slots = match target.as_str() {
@@ -1087,11 +1149,17 @@ pub async fn assign_profile_plan(
 
         let used_slots = profiles
             .iter()
-            .filter(|p| p.id != profile_id && p.allocated_plan.as_deref().unwrap_or("FREE").to_uppercase() == target)
+            .filter(|p| {
+                p.id != profile_id
+                    && p.allocated_plan.as_deref().unwrap_or("FREE").to_uppercase() == target
+            })
             .count();
 
         if used_slots >= max_slots {
-            return Err(format!("No {} slots available. You are using {} of {}.", target, used_slots, max_slots));
+            return Err(format!(
+                "No {} slots available. You are using {} of {}.",
+                target, used_slots, max_slots
+            ));
         }
     }
 
@@ -1099,16 +1167,22 @@ pub async fn assign_profile_plan(
     conn.execute(
         "UPDATE profiles SET allocated_plan = ?1, plan_allocated_at = ?2 WHERE id = ?3",
         libsql::params![target.clone(), now, profile_id.clone()],
-    ).await.map_err(|e| e.to_string())?;
+    )
+    .await
+    .map_err(|e| e.to_string())?;
 
     if let Ok(user_db) = state.require_user_db().await {
         if let Ok(uconn) = user_db.conn() {
-            let _ = uconn.execute(
-                "UPDATE profiles SET allocated_plan = ?1, plan_allocated_at = ?2 WHERE id = ?3",
-                libsql::params![target.clone(), now, profile_id.clone()],
-            ).await;
+            let _ = uconn
+                .execute(
+                    "UPDATE profiles SET allocated_plan = ?1, plan_allocated_at = ?2 WHERE id = ?3",
+                    libsql::params![target.clone(), now, profile_id.clone()],
+                )
+                .await;
         }
     }
 
-    cdb.get_profile_by_id(&profile_id).await.map_err(|e| e.to_string())
+    cdb.get_profile_by_id(&profile_id)
+        .await
+        .map_err(|e| e.to_string())
 }

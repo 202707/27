@@ -21,29 +21,28 @@
 //!   fin_currency_rates   — daily exchange rates for multi-currency billing
 
 pub const TAX_SCHEMA: &[&str] = &[
-
-  // ── fin_tax_configs ─────────────────────────────────────────────────────
-  // One row per profile. Sets the tax world this business lives in.
-  // Changing country = new row. Zero schema changes needed.
-  //
-  // regime values:
-  //   GST        → India. Components: CGST, SGST, IGST, CESS
-  //   VAT        → UK, EU, Gulf. Single rate component.
-  //   SALES_TAX  → US. Stacked: state + county + city rates.
-  //   EXEMPT     → No tax. Zero-rated businesses.
-  //
-  // components JSON = names of tax parts for this regime:
-  //   GST:       ["CGST","SGST","IGST","CESS"]
-  //   VAT:       ["VAT"]
-  //   SALES_TAX: ["STATE","COUNTY","CITY"]
-  //
-  // fiscal_year_start = MM-DD:
-  //   India: "04-01" (April 1)
-  //   Most others: "01-01" (January 1)
-  //
-  // einvoice_enabled = 1 for India B2B invoices above ₹5Cr annual turnover
-  // eway_enabled = 1 for India goods movement above ₹50K value
-  r#"CREATE TABLE IF NOT EXISTS fin_tax_configs (
+    // ── fin_tax_configs ─────────────────────────────────────────────────────
+    // One row per profile. Sets the tax world this business lives in.
+    // Changing country = new row. Zero schema changes needed.
+    //
+    // regime values:
+    //   GST        → India. Components: CGST, SGST, IGST, CESS
+    //   VAT        → UK, EU, Gulf. Single rate component.
+    //   SALES_TAX  → US. Stacked: state + county + city rates.
+    //   EXEMPT     → No tax. Zero-rated businesses.
+    //
+    // components JSON = names of tax parts for this regime:
+    //   GST:       ["CGST","SGST","IGST","CESS"]
+    //   VAT:       ["VAT"]
+    //   SALES_TAX: ["STATE","COUNTY","CITY"]
+    //
+    // fiscal_year_start = MM-DD:
+    //   India: "04-01" (April 1)
+    //   Most others: "01-01" (January 1)
+    //
+    // einvoice_enabled = 1 for India B2B invoices above ₹5Cr annual turnover
+    // eway_enabled = 1 for India goods movement above ₹50K value
+    r#"CREATE TABLE IF NOT EXISTS fin_tax_configs (
     id                  TEXT PRIMARY KEY,
     profile_id          TEXT NOT NULL UNIQUE,
     regime              TEXT NOT NULL DEFAULT 'GST',
@@ -66,18 +65,17 @@ pub const TAX_SCHEMA: &[&str] = &[
     created_at          INTEGER NOT NULL DEFAULT (strftime('%s','now')),
     updated_at          INTEGER NOT NULL DEFAULT (strftime('%s','now'))
   )"#,
-
-  // ── fin_tax_rates ───────────────────────────────────────────────────────
-  // Named tax rates. Referenced by shop_items.tax_rate_id and
-  // shop_document_lines.tax_rate_id (snapshot on every transaction).
-  //
-  // rate_pct = aggregate % shown to user (GST 18%, VAT 20%)
-  // components JSON = breakdown per part:
-  //   GST 18%:  { "cgst": 9, "sgst": 9, "igst": 18, "cess": 0 }
-  //   VAT 20%:  { "vat": 20 }
-  //   US 8.5%:  { "state": 6, "county": 1.5, "city": 1 }
-  //   Zero:     { "cgst": 0, "sgst": 0, "igst": 0 }
-  r#"CREATE TABLE IF NOT EXISTS fin_tax_rates (
+    // ── fin_tax_rates ───────────────────────────────────────────────────────
+    // Named tax rates. Referenced by shop_items.tax_rate_id and
+    // shop_document_lines.tax_rate_id (snapshot on every transaction).
+    //
+    // rate_pct = aggregate % shown to user (GST 18%, VAT 20%)
+    // components JSON = breakdown per part:
+    //   GST 18%:  { "cgst": 9, "sgst": 9, "igst": 18, "cess": 0 }
+    //   VAT 20%:  { "vat": 20 }
+    //   US 8.5%:  { "state": 6, "county": 1.5, "city": 1 }
+    //   Zero:     { "cgst": 0, "sgst": 0, "igst": 0 }
+    r#"CREATE TABLE IF NOT EXISTS fin_tax_rates (
     id          TEXT PRIMARY KEY,
     profile_id  TEXT NOT NULL,
     name        TEXT NOT NULL,
@@ -87,18 +85,17 @@ pub const TAX_SCHEMA: &[&str] = &[
     is_active   INTEGER NOT NULL DEFAULT 1,
     created_at  INTEGER NOT NULL DEFAULT (strftime('%s','now'))
   )"#,
-  r#"CREATE INDEX IF NOT EXISTS idx_fin_tax_rates_profile
+    r#"CREATE INDEX IF NOT EXISTS idx_fin_tax_rates_profile
      ON fin_tax_rates (profile_id)"#,
-
-  // ── fin_hsn_sac_codes ───────────────────────────────────────────────────
-  // HSN = Harmonised System of Nomenclature (goods codes)
-  // SAC = Services Accounting Code
-  // Required on every Indian GST invoice. Maps a code to a default tax rate.
-  // Non-India businesses can ignore this table entirely.
-  //
-  // code_type: HSN | SAC
-  // tax_rate_id → fin_tax_rates.id (default rate for items under this code)
-  r#"CREATE TABLE IF NOT EXISTS fin_hsn_sac_codes (
+    // ── fin_hsn_sac_codes ───────────────────────────────────────────────────
+    // HSN = Harmonised System of Nomenclature (goods codes)
+    // SAC = Services Accounting Code
+    // Required on every Indian GST invoice. Maps a code to a default tax rate.
+    // Non-India businesses can ignore this table entirely.
+    //
+    // code_type: HSN | SAC
+    // tax_rate_id → fin_tax_rates.id (default rate for items under this code)
+    r#"CREATE TABLE IF NOT EXISTS fin_hsn_sac_codes (
     id          TEXT PRIMARY KEY,
     profile_id  TEXT NOT NULL,
     code        TEXT NOT NULL,
@@ -107,24 +104,23 @@ pub const TAX_SCHEMA: &[&str] = &[
     tax_rate_id TEXT,
     created_at  INTEGER NOT NULL DEFAULT (strftime('%s','now'))
   )"#,
-  r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_fin_hsn_sac_codes_code
+    r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_fin_hsn_sac_codes_code
      ON fin_hsn_sac_codes (profile_id, code)"#,
-
-  // ── fin_gst_returns ─────────────────────────────────────────────────────
-  // India GST return filing tracker.
-  //
-  // return_type:
-  //   GSTR1   → outward supplies (what you sold)
-  //   GSTR3B  → monthly summary + net tax payment
-  //   GSTR2B  → inward supplies auto-populated (what you bought)
-  //   GSTR9   → annual return
-  //
-  // period = 'MM-YYYY' e.g. '03-2025'
-  // itc_claimed = Input Tax Credit (tax paid on purchases, offset against liability)
-  // net_liability = total_tax - itc_claimed (what you actually pay)
-  // arn = Acknowledgement Reference Number from GST portal after filing
-  // status: draft | filed | late_filed
-  r#"CREATE TABLE IF NOT EXISTS fin_gst_returns (
+    // ── fin_gst_returns ─────────────────────────────────────────────────────
+    // India GST return filing tracker.
+    //
+    // return_type:
+    //   GSTR1   → outward supplies (what you sold)
+    //   GSTR3B  → monthly summary + net tax payment
+    //   GSTR2B  → inward supplies auto-populated (what you bought)
+    //   GSTR9   → annual return
+    //
+    // period = 'MM-YYYY' e.g. '03-2025'
+    // itc_claimed = Input Tax Credit (tax paid on purchases, offset against liability)
+    // net_liability = total_tax - itc_claimed (what you actually pay)
+    // arn = Acknowledgement Reference Number from GST portal after filing
+    // status: draft | filed | late_filed
+    r#"CREATE TABLE IF NOT EXISTS fin_gst_returns (
     id             TEXT PRIMARY KEY,
     profile_id     TEXT NOT NULL,
     return_type    TEXT NOT NULL,
@@ -142,20 +138,19 @@ pub const TAX_SCHEMA: &[&str] = &[
     created_at     INTEGER NOT NULL DEFAULT (strftime('%s','now')),
     updated_at     INTEGER NOT NULL DEFAULT (strftime('%s','now'))
   )"#,
-  r#"CREATE INDEX IF NOT EXISTS idx_fin_gst_returns_profile
+    r#"CREATE INDEX IF NOT EXISTS idx_fin_gst_returns_profile
      ON fin_gst_returns (profile_id, period)"#,
-
-  // ── fin_einvoice_log ────────────────────────────────────────────────────
-  // India e-invoice records. Mandatory for B2B invoices above ₹5Cr turnover.
-  // IRP = Invoice Registration Portal (government system).
-  //
-  // irn   = Invoice Reference Number (64-char hash, unique per invoice)
-  // ack_no = Acknowledgement number from IRP
-  // qr_code = QR code data string — embedded on printed invoice
-  // signed_invoice = full signed JSON from IRP (store for audit)
-  //
-  // status: pending | generated | cancelled | error
-  r#"CREATE TABLE IF NOT EXISTS fin_einvoice_log (
+    // ── fin_einvoice_log ────────────────────────────────────────────────────
+    // India e-invoice records. Mandatory for B2B invoices above ₹5Cr turnover.
+    // IRP = Invoice Registration Portal (government system).
+    //
+    // irn   = Invoice Reference Number (64-char hash, unique per invoice)
+    // ack_no = Acknowledgement number from IRP
+    // qr_code = QR code data string — embedded on printed invoice
+    // signed_invoice = full signed JSON from IRP (store for audit)
+    //
+    // status: pending | generated | cancelled | error
+    r#"CREATE TABLE IF NOT EXISTS fin_einvoice_log (
     id             TEXT PRIMARY KEY,
     profile_id     TEXT NOT NULL,
     document_id    TEXT NOT NULL,
@@ -168,19 +163,18 @@ pub const TAX_SCHEMA: &[&str] = &[
     error_msg      TEXT,
     created_at     INTEGER NOT NULL DEFAULT (strftime('%s','now'))
   )"#,
-  r#"CREATE INDEX IF NOT EXISTS idx_fin_einvoice_log_doc
+    r#"CREATE INDEX IF NOT EXISTS idx_fin_einvoice_log_doc
      ON fin_einvoice_log (document_id)"#,
-  r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_fin_einvoice_log_irn
+    r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_fin_einvoice_log_irn
      ON fin_einvoice_log (irn)"#,
-
-  // ── fin_eway_bill_log ───────────────────────────────────────────────────
-  // India e-way bill records.
-  // Required when moving goods worth ₹50K+ between states (or within some states).
-  // Linked to a shop_document (delivery_note or invoice).
-  //
-  // valid_upto = datetime when the bill expires (distance-based)
-  // status: pending | generated | cancelled | expired
-  r#"CREATE TABLE IF NOT EXISTS fin_eway_bill_log (
+    // ── fin_eway_bill_log ───────────────────────────────────────────────────
+    // India e-way bill records.
+    // Required when moving goods worth ₹50K+ between states (or within some states).
+    // Linked to a shop_document (delivery_note or invoice).
+    //
+    // valid_upto = datetime when the bill expires (distance-based)
+    // status: pending | generated | cancelled | expired
+    r#"CREATE TABLE IF NOT EXISTS fin_eway_bill_log (
     id             TEXT PRIMARY KEY,
     profile_id     TEXT NOT NULL,
     document_id    TEXT NOT NULL,
@@ -194,23 +188,22 @@ pub const TAX_SCHEMA: &[&str] = &[
     status         TEXT NOT NULL DEFAULT 'pending',
     created_at     INTEGER NOT NULL DEFAULT (strftime('%s','now'))
   )"#,
-  r#"CREATE INDEX IF NOT EXISTS idx_fin_eway_bill_log_doc
+    r#"CREATE INDEX IF NOT EXISTS idx_fin_eway_bill_log_doc
      ON fin_eway_bill_log (document_id)"#,
-
-  // ── fin_tds_tcs_entries ─────────────────────────────────────────────────
-  // India TDS (Tax Deducted at Source) and TCS (Tax Collected at Source).
-  //
-  // TDS = you deduct tax from vendor payment before paying them
-  //   e.g. pay contractor ₹10,000, deduct TDS ₹1,000, pay ₹9,000
-  //
-  // TCS = you collect tax from buyer on top of sale price
-  //   e.g. sell scrap for ₹1,00,000, collect TCS ₹1,000 extra
-  //
-  // entry_type: TDS | TCS
-  // section_code: '194C' (contractors), '194Q' (goods purchase), '206C' (scrap) etc.
-  // challan_no = government payment challan reference after depositing with IT dept
-  // period = 'MM-YYYY'
-  r#"CREATE TABLE IF NOT EXISTS fin_tds_tcs_entries (
+    // ── fin_tds_tcs_entries ─────────────────────────────────────────────────
+    // India TDS (Tax Deducted at Source) and TCS (Tax Collected at Source).
+    //
+    // TDS = you deduct tax from vendor payment before paying them
+    //   e.g. pay contractor ₹10,000, deduct TDS ₹1,000, pay ₹9,000
+    //
+    // TCS = you collect tax from buyer on top of sale price
+    //   e.g. sell scrap for ₹1,00,000, collect TCS ₹1,000 extra
+    //
+    // entry_type: TDS | TCS
+    // section_code: '194C' (contractors), '194Q' (goods purchase), '206C' (scrap) etc.
+    // challan_no = government payment challan reference after depositing with IT dept
+    // period = 'MM-YYYY'
+    r#"CREATE TABLE IF NOT EXISTS fin_tds_tcs_entries (
     id             TEXT PRIMARY KEY,
     profile_id     TEXT NOT NULL,
     entry_type     TEXT NOT NULL,
@@ -225,17 +218,16 @@ pub const TAX_SCHEMA: &[&str] = &[
     period         TEXT,
     created_at     INTEGER NOT NULL DEFAULT (strftime('%s','now'))
   )"#,
-  r#"CREATE INDEX IF NOT EXISTS idx_fin_tds_tcs_profile
+    r#"CREATE INDEX IF NOT EXISTS idx_fin_tds_tcs_profile
      ON fin_tds_tcs_entries (profile_id, period)"#,
-
-  // ── fin_currency_rates ──────────────────────────────────────────────────
-  // Daily exchange rates for multi-currency billing.
-  // Base currency is set in fin_tax_configs.currency.
-  // Rate means: 1 from_currency = rate × to_currency
-  //   e.g. from=USD, to=INR, rate=84.5 → 1 USD = ₹84.50
-  //
-  // source: manual | RBI | ECB | open_exchange_rates
-  r#"CREATE TABLE IF NOT EXISTS fin_currency_rates (
+    // ── fin_currency_rates ──────────────────────────────────────────────────
+    // Daily exchange rates for multi-currency billing.
+    // Base currency is set in fin_tax_configs.currency.
+    // Rate means: 1 from_currency = rate × to_currency
+    //   e.g. from=USD, to=INR, rate=84.5 → 1 USD = ₹84.50
+    //
+    // source: manual | RBI | ECB | open_exchange_rates
+    r#"CREATE TABLE IF NOT EXISTS fin_currency_rates (
     id            TEXT PRIMARY KEY,
     profile_id    TEXT NOT NULL,
     from_currency TEXT NOT NULL,
@@ -245,9 +237,8 @@ pub const TAX_SCHEMA: &[&str] = &[
     source        TEXT NOT NULL DEFAULT 'manual',
     created_at    INTEGER NOT NULL DEFAULT (strftime('%s','now'))
   )"#,
-  r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_fin_currency_rates_date
+    r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_fin_currency_rates_date
      ON fin_currency_rates (profile_id, from_currency, to_currency, rate_date)"#,
-
 ];
 use super::Migration;
 

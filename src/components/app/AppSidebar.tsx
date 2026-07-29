@@ -93,12 +93,12 @@ const PALETTE = {
 
 // ── 9 Nav items — apps, links, store, sales, subscribers, analytics, affiliate, tax, accounts ──
 const NAV_ITEMS = [
-  { id: "apps",        icon: "apps",     href: "/apps",                label: "Apps" },
-  { id: "links",       icon: "db",       href: "/dashboard/c/links",   label: "Links" },
-  { id: "store",       icon: "store",    href: "/dashboard/store",      label: "Store" },
-  { id: "crm",         icon: "crm",      href: "/dashboard/crm",        label: "CRM" },
-  { id: "subscribers", icon: "mail",     href: "/dashboard/newsletter", label: "Subscribers" },
-  { id: "affiliate",   icon: "dollar",   href: "/dashboard/affiliate",  label: "Affiliate" },
+  { id: "apps", icon: "apps", href: "/apps", label: "Apps" },
+  { id: "links", icon: "db", href: "/dashboard/c/links", label: "Links" },
+  { id: "store", icon: "store", href: "/dashboard/store", label: "Store (Digital)" },
+  { id: "crm", icon: "crm", href: "/dashboard/crm", label: "CRM" },
+  { id: "subscribers", icon: "mail", href: "/dashboard/newsletter", label: "Subscribers" },
+  { id: "affiliate", icon: "dollar", href: "/dashboard/affiliate", label: "Affiliate" },
 ];
 
 // ── Bottom 3 (before the ··· button) ───────────────────────────────────────────────────
@@ -257,19 +257,19 @@ export default component$(() => {
   // Active profile for avatar display
   const activeProfile = ctx.profiles.value.find(pr => pr.id === ctx.activeProfileId.value);
   const profileInitials = activeProfile?.title?.slice(0, 2).toUpperCase() ?? userInitials.value;
-  
+
   // Check license (Global license must be active for ANY premium plan to work)
   const isLicensed = !!ctx.license.value && ["active", "grace"].includes(ctx.license.value.status);
-  
+
   // Enforce per-profile soft restriction
   const profileAllocatedPlan = activeProfile?.allocated_plan || "FREE";
   const effectivePlan = isLicensed ? profileAllocatedPlan.toUpperCase() : "FREE";
-  
+
   // Total number of profiles is restricted by the GLOBAL license plan
   const globalPlan = isLicensed ? (ctx.license.value?.plan || "FREE").toUpperCase() : "FREE";
   const maxProfiles = globalPlan === "BUSINESS" ? 10 : globalPlan === "PRO" ? 2 : 1;
   const canCreateProfile = ctx.profiles.value.length < maxProfiles;
-  
+
   // Total number of organizations uses the same global license limits
   const maxOrgs = maxProfiles;
   const canCreateOrg = ctx.organizations.value.length < maxOrgs;
@@ -295,13 +295,13 @@ export default component$(() => {
         <button
           ref={profileBtnRef}
           onClick$={() => { profileOpen.value = !profileOpen.value; }}
-          
+
           title={activeProfile?.title ?? "Switch profile"}
           style={`${BTN} overflow:hidden; border-radius:1rem;`}
         >
           <div style={`width:2rem;height:2rem;border-radius:1rem;background:${p.iconActive};color:${p.surface};display:flex;align-items:center;justify-content:center;font-size:0.6rem;font-weight:700;overflow:hidden;`}>
-            {activeProfile?.avatar_url 
-              ? <img src={activeProfile.avatar_url} width="32" height="32" style="width:100%;height:100%;object-fit:cover;" /> 
+            {activeProfile?.avatar_url
+              ? <img src={activeProfile.avatar_url} width="32" height="32" style="width:100%;height:100%;object-fit:cover;" />
               : profileInitials}
           </div>
         </button>
@@ -481,12 +481,12 @@ export default component$(() => {
 
           // Render the correct icon for each nav item
           const iconEl = (() => {
-            if (icon === "apps")     return <AppsIcon style="width:1rem;height:1rem;" />;
-            if (icon === "db")       return <DatabaseLinkIcon style="width:1rem;height:1rem;" />;
-            if (icon === "store")    return <LuShoppingBag style={ICON} />;
-            if (icon === "crm")      return <LuUsers style={ICON} />;
-            if (icon === "mail")     return <LuMailCheck style={ICON} />;
-            if (icon === "dollar")   return <LuDollarSign style={ICON} />;
+            if (icon === "apps") return <AppsIcon style="width:1rem;height:1rem;" />;
+            if (icon === "db") return <DatabaseLinkIcon style="width:1rem;height:1rem;" />;
+            if (icon === "store") return <LuShoppingBag style={ICON} />;
+            if (icon === "crm") return <LuUsers style={ICON} />;
+            if (icon === "mail") return <LuMailCheck style={ICON} />;
+            if (icon === "dollar") return <LuDollarSign style={ICON} />;
             return <LuShoppingBag style={ICON} />;
           })();
 

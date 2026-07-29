@@ -10,8 +10,8 @@ pub mod commands;
 pub mod db;
 pub mod deploy;
 pub mod license;
-pub mod vault;
 pub mod rbac;
+pub mod vault;
 
 // ── Error type ────────────────────────────────────────────────────────────────
 
@@ -235,11 +235,43 @@ pub fn run() {
         }
     }
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            use tauri::{Manager, Emitter};
+            
+            // Re-register links inside the single instance context
+            let _ = tauri_plugin_deep_link::DeepLinkExt::deep_link(app).register_all();
+
+            // Bring the main window to the front when a second instance (or deep link) tries to open
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+            
+            // If the deep-link was passed as an argument, we emit it manually so the frontend hears it
+            // The deep-link plugin usually handles this, but on some OS versions single-instance intercepts it
+            if let Some(url) = args.iter().find(|a| a.starts_with("businesskit://")) {
+                let _ = app.emit("scheme-request-received", url);
+            }
+        }))
+        .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_log::Builder::new().build())
         .setup(|app| {
+            use tauri::Listener;
+            
+            // Force macOS to bring the app to the front when a deep link is received
+            let app_handle = app.handle().clone();
+            app_handle.clone().listen("deep-link://new-url", move |_| {
+                if let Some(window) = app_handle.get_webview_window("main") {
+                    let _ = window.unminimize();
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                }
+            });
+
             // ── CRITICAL: manage() MUST be called synchronously in setup()
             // before invoke_handler can inject State<AppState>.
             let central_url = std::env::var("TURSO_DATABASE_URL")
@@ -258,7 +290,12 @@ pub fn run() {
             tauri::async_runtime::spawn(async move {
                 // 1. Check for app updates in the background
                 use tauri_plugin_updater::UpdaterExt;
-                if let Ok(Some(update)) = app_handle.updater().expect("Updater plugin missing").check().await {
+                if let Ok(Some(update)) = app_handle
+                    .updater()
+                    .expect("Updater plugin missing")
+                    .check()
+                    .await
+                {
                     log::info!("Update found: {}. Downloading...", update.version);
                     if let Ok(_) = update.download_and_install(|_, _| {}, || {}).await {
                         log::info!("Update installed. Restarting...");
@@ -281,6 +318,8 @@ pub fn run() {
             commands::auth::sign_out,
             commands::team::invite_member,
             commands::team::get_pending_invites,
+            commands::team::get_my_pending_invites,
+            commands::team::accept_my_invite,
             commands::team::delete_invite,
             rbac::get_my_access,
             // License (exempt from license gate)
@@ -846,8 +885,6 @@ pub struct TeamInvite {
     pub created_at: i64,
     pub updated_at: i64,
 }
-
-
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PayoutAccount {

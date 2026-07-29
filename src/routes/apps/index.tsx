@@ -15,7 +15,7 @@
 //
 // IPC commands used: get_installed_apps, install_app
 
-import { component$, useSignal, useVisibleTask$, useStylesScoped$, $, type QRL, useComputed$ } from "@builder.io/qwik";
+import { component$, useSignal, useStylesScoped$, $, type QRL, useComputed$ } from "@builder.io/qwik";
 import { useNavigate } from "@builder.io/qwik-city";
 import type { DocumentHead } from "@builder.io/qwik-city";
 import type { AppsDashboardCardIconId } from "~/components/AppsDashboardCard";

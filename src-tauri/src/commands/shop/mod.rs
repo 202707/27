@@ -13,13 +13,13 @@
 //   vendors.rs    — Phase 3: create_vendor, list_vendors, get_detail, link_item
 
 pub mod billing;
-pub mod shop_analytics;
 pub mod categories;
 pub mod collections;
 pub mod customers;
 pub mod items;
 pub mod payments;
 pub mod price_lists;
+pub mod shop_analytics;
 pub mod stock;
 pub mod units;
 pub mod vendors;

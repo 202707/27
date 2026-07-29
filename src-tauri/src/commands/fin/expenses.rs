@@ -4,8 +4,8 @@
 // Expenses not tied to a vendor invoice — rent, petrol, office supplies.
 // On save: auto-posts a journal entry (DR Expense Account, CR Bank/Cash).
 
+use crate::commands::fin::journal::{account_id_by_code, post_journal_entry};
 use crate::AppState;
-use crate::commands::fin::journal::{post_journal_entry, account_id_by_code};
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -15,37 +15,37 @@ use tauri::State;
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct Expense {
-    pub id:               String,
-    pub profile_id:       String,
-    pub expense_date:     i64,
-    pub category:         String,
-    pub amount:           f64,
-    pub tax_amount:       f64,
-    pub total_amount:     f64,
-    pub payment_mode:     String,
-    pub paid_by:          Option<String>,
-    pub description:      Option<String>,
-    pub is_reimbursable:  i64,
+    pub id: String,
+    pub profile_id: String,
+    pub expense_date: i64,
+    pub category: String,
+    pub amount: f64,
+    pub tax_amount: f64,
+    pub total_amount: f64,
+    pub payment_mode: String,
+    pub paid_by: Option<String>,
+    pub description: Option<String>,
+    pub is_reimbursable: i64,
     pub journal_entry_id: Option<String>,
 }
 
 // Category → account code mapping
 fn expense_account_code(category: &str) -> &'static str {
     match category {
-        "Rent"        => "5100",
-        "Salary"      => "5200",
-        "Utilities"   => "5300",
-        "Marketing"   => "5400",
-        "Travel"      => "5500",
-        "COGS"        => "5001",
-        _             => "5900", // Miscellaneous
+        "Rent" => "5100",
+        "Salary" => "5200",
+        "Utilities" => "5300",
+        "Marketing" => "5400",
+        "Travel" => "5500",
+        "COGS" => "5001",
+        _ => "5900", // Miscellaneous
     }
 }
 
 fn payment_mode_account_code(mode: &str) -> &'static str {
     match mode {
         "bank" | "card" | "upi" => "1002", // Bank Account
-        _                       => "1001", // Cash
+        _ => "1001",                       // Cash
     }
 }
 
@@ -53,15 +53,15 @@ fn payment_mode_account_code(mode: &str) -> &'static str {
 
 #[derive(Debug, Deserialize)]
 pub struct CreateExpenseArgs {
-    pub category:        String,
-    pub amount:          f64,
-    pub tax_amount:      Option<f64>,
-    pub payment_mode:    Option<String>,
-    pub paid_by:         Option<String>,
-    pub description:     Option<String>,
-    pub expense_date:    Option<i64>,
+    pub category: String,
+    pub amount: f64,
+    pub tax_amount: Option<f64>,
+    pub payment_mode: Option<String>,
+    pub paid_by: Option<String>,
+    pub description: Option<String>,
+    pub expense_date: Option<i64>,
     pub is_reimbursable: Option<bool>,
-    pub account_id:      Option<String>, // override expense account
+    pub account_id: Option<String>, // override expense account
 }
 
 #[tauri::command]
@@ -74,22 +74,32 @@ pub async fn fin_create_expense(
     let conn = db.conn().map_err(|e| e.to_string())?;
     let now = Utc::now().timestamp();
     let expense_date = args.expense_date.unwrap_or(now);
-    let tax_amount   = args.tax_amount.unwrap_or(0.0);
+    let tax_amount = args.tax_amount.unwrap_or(0.0);
     let total_amount = args.amount + tax_amount;
     let payment_mode = args.payment_mode.as_deref().unwrap_or("cash").to_string();
     let id = format!("exp-{:x}", now as u32 ^ profile_id.len() as u32);
 
     // Resolve account IDs for journal entry
-    let exp_code  = expense_account_code(&args.category);
-    let pay_code  = payment_mode_account_code(&payment_mode);
-    let exp_acc   = args.account_id.clone()
+    let exp_code = expense_account_code(&args.category);
+    let pay_code = payment_mode_account_code(&payment_mode);
+    let exp_acc = args
+        .account_id
+        .clone()
         .or_else(|| None) // use account from args if given
-        .unwrap_or_else(|| format!("acc-{}-{}", exp_code, &profile_id[..8.min(profile_id.len())]));
+        .unwrap_or_else(|| {
+            format!(
+                "acc-{}-{}",
+                exp_code,
+                &profile_id[..8.min(profile_id.len())]
+            )
+        });
 
     // Try to get proper account ID from DB, fall back to constructed id
-    let expense_account_id = account_id_by_code(&conn, &profile_id, exp_code).await
+    let expense_account_id = account_id_by_code(&conn, &profile_id, exp_code)
+        .await
         .unwrap_or(exp_acc);
-    let payment_account_id = account_id_by_code(&conn, &profile_id, pay_code).await
+    let payment_account_id = account_id_by_code(&conn, &profile_id, pay_code)
+        .await
         .unwrap_or_else(|| format!("acc-cash-{}", &profile_id[..8.min(profile_id.len())]));
 
     let narration = format!(
@@ -105,8 +115,18 @@ pub async fn fin_create_expense(
         &narration,
         None,
         &[
-            (expense_account_id, total_amount, 0.0, Some(args.category.clone())),
-            (payment_account_id, 0.0, total_amount, Some(format!("Paid via {}", payment_mode))),
+            (
+                expense_account_id,
+                total_amount,
+                0.0,
+                Some(args.category.clone()),
+            ),
+            (
+                payment_account_id,
+                0.0,
+                total_amount,
+                Some(format!("Paid via {}", payment_mode)),
+            ),
         ],
     )
     .await
@@ -157,8 +177,8 @@ pub async fn fin_create_expense(
 #[tauri::command]
 pub async fn fin_list_expenses(
     state: State<'_, Arc<AppState>>,
-    from_ts:  Option<i64>,
-    to_ts:    Option<i64>,
+    from_ts: Option<i64>,
+    to_ts: Option<i64>,
     category: Option<String>,
 ) -> Result<Vec<Expense>, String> {
     let profile_id = state.require_profile().await?;
@@ -166,7 +186,7 @@ pub async fn fin_list_expenses(
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let from = from_ts.unwrap_or(0);
-    let to   = to_ts.unwrap_or(i64::MAX);
+    let to = to_ts.unwrap_or(i64::MAX);
 
     let (sql, param_cat) = if let Some(ref cat) = category {
         (
@@ -189,26 +209,30 @@ pub async fn fin_list_expenses(
     let mut stmt = conn.prepare(sql).await.map_err(|e| e.to_string())?;
 
     let mut rows = if let Some(cat) = param_cat {
-        stmt.query(libsql::params![profile_id, from, to, cat]).await.map_err(|e| e.to_string())?
+        stmt.query(libsql::params![profile_id, from, to, cat])
+            .await
+            .map_err(|e| e.to_string())?
     } else {
-        stmt.query(libsql::params![profile_id, from, to]).await.map_err(|e| e.to_string())?
+        stmt.query(libsql::params![profile_id, from, to])
+            .await
+            .map_err(|e| e.to_string())?
     };
 
     let mut out = Vec::new();
 
     while let Ok(Some(row)) = rows.next().await {
         out.push(Expense {
-            id:               row.get::<String>(0).unwrap_or_default(),
-            profile_id:       row.get::<String>(1).unwrap_or_default(),
-            expense_date:     row.get::<i64>(2).unwrap_or(0),
-            category:         row.get::<String>(3).unwrap_or_default(),
-            amount:           row.get::<f64>(4).unwrap_or(0.0),
-            tax_amount:       row.get::<f64>(5).unwrap_or(0.0),
-            total_amount:     row.get::<f64>(6).unwrap_or(0.0),
-            payment_mode:     row.get::<String>(7).unwrap_or_else(|_| "cash".into()),
-            paid_by:          row.get::<String>(8).ok(),
-            description:      row.get::<String>(9).ok(),
-            is_reimbursable:  row.get::<i64>(10).unwrap_or(0),
+            id: row.get::<String>(0).unwrap_or_default(),
+            profile_id: row.get::<String>(1).unwrap_or_default(),
+            expense_date: row.get::<i64>(2).unwrap_or(0),
+            category: row.get::<String>(3).unwrap_or_default(),
+            amount: row.get::<f64>(4).unwrap_or(0.0),
+            tax_amount: row.get::<f64>(5).unwrap_or(0.0),
+            total_amount: row.get::<f64>(6).unwrap_or(0.0),
+            payment_mode: row.get::<String>(7).unwrap_or_else(|_| "cash".into()),
+            paid_by: row.get::<String>(8).ok(),
+            description: row.get::<String>(9).ok(),
+            is_reimbursable: row.get::<i64>(10).unwrap_or(0),
             journal_entry_id: row.get::<String>(11).ok(),
         });
     }

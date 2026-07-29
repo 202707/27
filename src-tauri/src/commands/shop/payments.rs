@@ -11,8 +11,8 @@
 //
 // Tables: shop_documents, shop_document_payments, fin_journal_entries
 
+use crate::commands::fin::journal::{account_id_by_code, post_journal_entry};
 use crate::AppState;
-use crate::commands::fin::journal::{post_journal_entry, account_id_by_code};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tauri::State;
@@ -54,17 +54,20 @@ pub async fn shop_record_payment(
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     // 1. Read current document totals
-    let mut rows = conn.query(
-        "SELECT grand_total, amount_paid, amount_due, doc_number, status \
+    let mut rows = conn
+        .query(
+            "SELECT grand_total, amount_paid, amount_due, doc_number, status \
          FROM shop_documents WHERE id = ? AND profile_id = ? AND doc_type = 'invoice'",
-        libsql::params![data.invoice_id.clone(), profile_id.clone()],
-    ).await.map_err(|e| e.to_string())?;
+            libsql::params![data.invoice_id.clone(), profile_id.clone()],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
     let (grand_total, prev_paid, prev_due, doc_number, _status) =
         if let Ok(Some(row)) = rows.next().await {
-            let gt: f64    = row.get(0).unwrap_or(0.0);
-            let pp: f64    = row.get(1).unwrap_or(0.0);
-            let pd: f64    = row.get(2).unwrap_or(0.0);
+            let gt: f64 = row.get(0).unwrap_or(0.0);
+            let pp: f64 = row.get(1).unwrap_or(0.0);
+            let pd: f64 = row.get(2).unwrap_or(0.0);
             let dn: String = row.get(3).unwrap_or_default();
             let st: String = row.get(4).unwrap_or_default();
             (gt, pp, pd, dn, st)
@@ -77,9 +80,9 @@ pub async fn shop_record_payment(
     }
 
     // 2. Clamp payment to what's actually due
-    let amount    = data.amount.min(prev_due);
-    let new_paid  = prev_paid + amount;
-    let new_due   = (grand_total - new_paid).max(0.0);
+    let amount = data.amount.min(prev_due);
+    let new_paid = prev_paid + amount;
+    let new_due = (grand_total - new_paid).max(0.0);
     let new_status = if new_due < 0.005 { "paid" } else { "partial" };
 
     // 3. Insert payment row
@@ -89,18 +92,27 @@ pub async fn shop_record_payment(
         .unwrap_or_default()
         .as_micros();
     let payment_id = format!("pay-{}", ts);
-    let mode = data.payment_mode.clone().unwrap_or_else(|| "cash".to_string());
+    let mode = data
+        .payment_mode
+        .clone()
+        .unwrap_or_else(|| "cash".to_string());
 
     conn.execute(
         "INSERT INTO shop_document_payments \
          (id, profile_id, document_id, amount, currency, payment_mode, reference, notes) \
          VALUES (?, ?, ?, ?, 'INR', ?, ?, ?)",
         libsql::params![
-            payment_id, profile_id.clone(),
-            data.invoice_id.clone(), amount,
-            mode.clone(), data.reference.clone(), data.notes.clone()
+            payment_id,
+            profile_id.clone(),
+            data.invoice_id.clone(),
+            amount,
+            mode.clone(),
+            data.reference.clone(),
+            data.notes.clone()
         ],
-    ).await.map_err(|e| e.to_string())?;
+    )
+    .await
+    .map_err(|e| e.to_string())?;
 
     // 4. Update document
     conn.execute(
@@ -108,10 +120,15 @@ pub async fn shop_record_payment(
          SET amount_paid = ?, amount_due = ?, status = ?, updated_at = strftime('%s','now') \
          WHERE id = ? AND profile_id = ?",
         libsql::params![
-            new_paid, new_due, new_status,
-            data.invoice_id.clone(), profile_id.clone()
+            new_paid,
+            new_due,
+            new_status,
+            data.invoice_id.clone(),
+            profile_id.clone()
         ],
-    ).await.map_err(|e| e.to_string())?;
+    )
+    .await
+    .map_err(|e| e.to_string())?;
 
     // 5. Phase 4 — Journal entry: Debit Cash/Bank · Credit Accounts Receivable
     //    Account codes from fin_seed_default_accounts:
@@ -120,17 +137,17 @@ pub async fn shop_record_payment(
     //      1002 = Bank Account         (card / bank / cheque)
     let cash_code = match mode.as_str() {
         "card" | "bank" | "cheque" => "1002",
-        _                          => "1001", // cash / upi
+        _ => "1001", // cash / upi
     };
 
-    let ar_id   = account_id_by_code(&conn, &profile_id, "1100").await;
+    let ar_id = account_id_by_code(&conn, &profile_id, "1100").await;
     let cash_id = account_id_by_code(&conn, &profile_id, cash_code).await;
 
     if let (Some(ar), Some(cash)) = (ar_id, cash_id) {
         let narration = format!("Payment received: {} — {}", doc_number, mode);
         let lines = vec![
             (cash, amount, 0.0_f64, Some(format!("Receipt via {}", mode))),
-            (ar,   0.0_f64, amount, Some(format!("Settle {}", doc_number))),
+            (ar, 0.0_f64, amount, Some(format!("Settle {}", doc_number))),
         ];
         // Ignore journal errors — financial data is not corrupted if journal fails
         let _ = post_journal_entry(
@@ -139,7 +156,8 @@ pub async fn shop_record_payment(
             &narration,
             Some(&data.invoice_id),
             &lines,
-        ).await;
+        )
+        .await;
     }
 
     Ok(PaymentStatus {
@@ -162,20 +180,23 @@ pub async fn shop_get_payment_status(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let mut rows = conn.query(
-        "SELECT grand_total, amount_paid, amount_due, doc_number, status \
+    let mut rows = conn
+        .query(
+            "SELECT grand_total, amount_paid, amount_due, doc_number, status \
          FROM shop_documents WHERE id = ? AND profile_id = ?",
-        libsql::params![invoice_id.clone(), profile_id],
-    ).await.map_err(|e| e.to_string())?;
+            libsql::params![invoice_id.clone(), profile_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
     if let Ok(Some(row)) = rows.next().await {
         Ok(PaymentStatus {
             invoice_id,
-            doc_number:  row.get(3).unwrap_or_default(),
+            doc_number: row.get(3).unwrap_or_default(),
             grand_total: row.get(0).unwrap_or(0.0),
             amount_paid: row.get(1).unwrap_or(0.0),
-            amount_due:  row.get(2).unwrap_or(0.0),
-            status:      row.get(4).unwrap_or_default(),
+            amount_due: row.get(2).unwrap_or(0.0),
+            status: row.get(4).unwrap_or_default(),
         })
     } else {
         Err("Invoice not found".to_string())

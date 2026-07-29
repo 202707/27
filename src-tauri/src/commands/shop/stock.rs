@@ -21,90 +21,90 @@ use tauri::State;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Warehouse {
-    pub id:             String,
-    pub profile_id:     String,
-    pub name:           String,
+    pub id: String,
+    pub profile_id: String,
+    pub name: String,
     pub warehouse_type: String,
-    pub is_default:     i64,
-    pub is_active:      i64,
+    pub is_default: i64,
+    pub is_active: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StockPosition {
-    pub item_id:      String,
-    pub item_name:    String,
-    pub sku:          Option<String>,
+    pub item_id: String,
+    pub item_name: String,
+    pub sku: Option<String>,
     pub warehouse_id: String,
     pub warehouse_name: String,
-    pub qty_on_hand:  f64,
-    pub reorder_min:  Option<f64>,
-    pub is_low:       bool,
+    pub qty_on_hand: f64,
+    pub reorder_min: Option<f64>,
+    pub is_low: bool,
 }
 
 #[derive(Debug, Deserialize)]
 pub struct ReceiveStockData {
-    pub warehouse_id:  Option<String>,
-    pub vendor_id:     Option<String>,   // actual FK to crm_contacts/shop_vendors
-    pub vendor_name:   Option<String>,   // kept for notes display
-    pub lines:         Vec<ReceiveStockLine>,
-    pub notes:         Option<String>,
+    pub warehouse_id: Option<String>,
+    pub vendor_id: Option<String>, // actual FK to crm_contacts/shop_vendors
+    pub vendor_name: Option<String>, // kept for notes display
+    pub lines: Vec<ReceiveStockLine>,
+    pub notes: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
 pub struct ReceiveStockLine {
-    pub item_id:   String,
+    pub item_id: String,
     pub item_name: String,
-    pub qty:       f64,
-    pub free_qty:  Option<f64>,   // free scheme units — not billed but physical stock
-    pub cost:      Option<f64>,
+    pub qty: f64,
+    pub free_qty: Option<f64>, // free scheme units — not billed but physical stock
+    pub cost: Option<f64>,
 }
 
 #[derive(Debug, Deserialize)]
 pub struct AdjustStockData {
-    pub item_id:         String,
-    pub warehouse_id:    Option<String>,
-    pub qty_change:      f64,
+    pub item_id: String,
+    pub warehouse_id: Option<String>,
+    pub qty_change: f64,
     pub adjustment_type: String,
-    pub reason:          String,
-    pub notes:           Option<String>,
+    pub reason: String,
+    pub notes: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
 pub struct TransferStockData {
     pub from_warehouse_id: String,
-    pub to_warehouse_id:   String,
-    pub item_id:           String,
-    pub qty:               f64,
-    pub notes:             Option<String>,
+    pub to_warehouse_id: String,
+    pub item_id: String,
+    pub qty: f64,
+    pub notes: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
 pub struct ReorderRuleData {
-    pub item_id:      String,
+    pub item_id: String,
     pub warehouse_id: Option<String>,
-    pub min_qty:      f64,
-    pub reorder_qty:  f64,
+    pub min_qty: f64,
+    pub reorder_qty: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LowStockItem {
-    pub item_id:      String,
-    pub item_name:    String,
-    pub sku:          Option<String>,
+    pub item_id: String,
+    pub item_name: String,
+    pub sku: Option<String>,
     pub warehouse_id: String,
     pub warehouse_name: String,
-    pub qty_on_hand:  f64,
-    pub min_qty:      f64,
-    pub reorder_qty:  f64,
+    pub qty_on_hand: f64,
+    pub min_qty: f64,
+    pub reorder_qty: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FoundItem {
-    pub id:       String,
-    pub name:     String,
-    pub price:    f64,
-    pub sku:      Option<String>,
-    pub barcode:  String,
+    pub id: String,
+    pub name: String,
+    pub price: f64,
+    pub sku: Option<String>,
+    pub barcode: String,
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -124,11 +124,14 @@ fn new_id(prefix: &str) -> String {
 async fn get_default_warehouse(conn: &libsql::Connection, profile_id: &str) -> Option<String> {
     // Scope ensures `rows` is dropped before caller does its next query.
     let id = {
-        let mut rows = conn.query(
-            "SELECT id FROM shop_warehouses \
+        let mut rows = conn
+            .query(
+                "SELECT id FROM shop_warehouses \
              WHERE profile_id = ? AND is_default = 1 AND is_active = 1 LIMIT 1",
-            libsql::params![profile_id.to_string()],
-        ).await.ok()?;
+                libsql::params![profile_id.to_string()],
+            )
+            .await
+            .ok()?;
         if let Ok(Some(row)) = rows.next().await {
             // Drain remaining rows so the cursor is closed
             while rows.next().await.map(|r| r.is_some()).unwrap_or(false) {}
@@ -138,15 +141,20 @@ async fn get_default_warehouse(conn: &libsql::Connection, profile_id: &str) -> O
         }
     }; // rows dropped here
 
-    if id.is_some() { return id; }
+    if id.is_some() {
+        return id;
+    }
 
     // Fall back to any active warehouse
     let id2 = {
-        let mut rows2 = conn.query(
-            "SELECT id FROM shop_warehouses \
+        let mut rows2 = conn
+            .query(
+                "SELECT id FROM shop_warehouses \
              WHERE profile_id = ? AND is_active = 1 ORDER BY name ASC LIMIT 1",
-            libsql::params![profile_id.to_string()],
-        ).await.ok()?;
+                libsql::params![profile_id.to_string()],
+            )
+            .await
+            .ok()?;
         if let Ok(Some(row)) = rows2.next().await {
             while rows2.next().await.map(|r| r.is_some()).unwrap_or(false) {}
             row.get::<String>(0).ok()
@@ -160,11 +168,16 @@ async fn get_default_warehouse(conn: &libsql::Connection, profile_id: &str) -> O
 /// Get current balance for item+warehouse from the ledger.
 /// Always scopes `rows` so the connection is freed immediately.
 async fn get_balance(conn: &libsql::Connection, item_id: &str, warehouse_id: &str) -> f64 {
-    let Ok(mut rows) = conn.query(
-        "SELECT COALESCE(SUM(qty_in) - SUM(qty_out), 0.0) \
+    let Ok(mut rows) = conn
+        .query(
+            "SELECT COALESCE(SUM(qty_in) - SUM(qty_out), 0.0) \
          FROM shop_stock_ledger WHERE item_id = ? AND warehouse_id = ?",
-        libsql::params![item_id.to_string(), warehouse_id.to_string()],
-    ).await else { return 0.0; };
+            libsql::params![item_id.to_string(), warehouse_id.to_string()],
+        )
+        .await
+    else {
+        return 0.0;
+    };
 
     let result = if let Ok(Some(row)) = rows.next().await {
         row.get::<f64>(0).unwrap_or(0.0)
@@ -196,12 +209,12 @@ pub async fn shop_list_warehouses(
     let mut out = Vec::new();
     while let Ok(Some(row)) = rows.next().await {
         out.push(Warehouse {
-            id:             row.get(0).unwrap_or_default(),
-            profile_id:     row.get(1).unwrap_or_default(),
-            name:           row.get(2).unwrap_or_default(),
+            id: row.get(0).unwrap_or_default(),
+            profile_id: row.get(1).unwrap_or_default(),
+            name: row.get(2).unwrap_or_default(),
             warehouse_type: row.get(3).unwrap_or_else(|_| "store".into()),
-            is_default:     row.get(4).unwrap_or(0),
-            is_active:      row.get(5).unwrap_or(1),
+            is_default: row.get(4).unwrap_or(0),
+            is_active: row.get(5).unwrap_or(1),
         });
     }
     Ok(out)
@@ -240,13 +253,13 @@ pub async fn shop_get_stock_position(
             let min_qty: Option<f64> = row.get(6).ok();
             let is_low = min_qty.map(|m| qty <= m).unwrap_or(false);
             v.push(StockPosition {
-                item_id:        row.get(0).unwrap_or_default(),
-                item_name:      row.get(1).unwrap_or_default(),
-                sku:            row.get(2).ok(),
-                warehouse_id:   row.get(3).unwrap_or_default(),
+                item_id: row.get(0).unwrap_or_default(),
+                item_name: row.get(1).unwrap_or_default(),
+                sku: row.get(2).ok(),
+                warehouse_id: row.get(3).unwrap_or_default(),
                 warehouse_name: row.get(4).unwrap_or_default(),
-                qty_on_hand:    qty,
-                reorder_min:    min_qty,
+                qty_on_hand: qty,
+                reorder_min: min_qty,
                 is_low,
             });
         }
@@ -285,21 +298,20 @@ pub async fn shop_get_stock_position(
 
         while let Ok(Some(row)) = zero_rows.next().await {
             positions.push(StockPosition {
-                item_id:        row.get(0).unwrap_or_default(),
-                item_name:      row.get(1).unwrap_or_default(),
-                sku:            row.get(2).ok(),
-                warehouse_id:   row.get(3).unwrap_or_else(|_| "default".into()),
+                item_id: row.get(0).unwrap_or_default(),
+                item_name: row.get(1).unwrap_or_default(),
+                sku: row.get(2).ok(),
+                warehouse_id: row.get(3).unwrap_or_else(|_| "default".into()),
                 warehouse_name: row.get(4).unwrap_or_else(|_| "Main Warehouse".into()),
-                qty_on_hand:    0.0,
-                reorder_min:    None,
-                is_low:         false,
+                qty_on_hand: 0.0,
+                reorder_min: None,
+                is_low: false,
             });
         }
     } // second Rows dropped here
 
     Ok(positions)
 }
-
 
 /// Receive goods from a vendor.
 /// Creates a goods_receipt document + one ledger row per line (movement_type='purchase').
@@ -319,8 +331,11 @@ pub async fn shop_receive_stock(
     // Step 1: resolve warehouse (scoped so Rows is dropped)
     let warehouse_id = match data.warehouse_id {
         Some(w) if !w.is_empty() => w,
-        _ => get_default_warehouse(&conn, &profile_id).await
-                .ok_or_else(|| "No warehouse found. Run seed_shop_defaults or add one first.".to_string())?,
+        _ => get_default_warehouse(&conn, &profile_id)
+            .await
+            .ok_or_else(|| {
+                "No warehouse found. Run seed_shop_defaults or add one first.".to_string()
+            })?,
     };
 
     // Step 2: generate GR doc number (scoped)
@@ -331,14 +346,17 @@ pub async fn shop_receive_stock(
         ).await.map_err(|e| format!("seq query: {}", e))?;
         let n = if let Ok(Some(row)) = seq_rows.next().await {
             row.get::<i64>(0).unwrap_or(0)
-        } else { 0 };
+        } else {
+            0
+        };
         while seq_rows.next().await.map(|r| r.is_some()).unwrap_or(false) {}
         n + 1
     }; // seq_rows dropped here
     let doc_number = format!("GR-{:04}", seq);
 
     let doc_id = new_id("gr");
-    let notes = data.vendor_name
+    let notes = data
+        .vendor_name
         .as_ref()
         .map(|v| format!("Vendor: {}", v))
         .or_else(|| data.notes.clone());
@@ -359,9 +377,9 @@ pub async fn shop_receive_stock(
 
     // Step 4: insert ledger rows (one at a time, each get_balance call is scoped internally)
     for line in &data.lines {
-        let free      = line.free_qty.unwrap_or(0.0);
-        let total_in  = line.qty + free;            // billed + free = physical units received
-        let balance   = get_balance(&conn, &line.item_id, &warehouse_id).await;
+        let free = line.free_qty.unwrap_or(0.0);
+        let total_in = line.qty + free; // billed + free = physical units received
+        let balance = get_balance(&conn, &line.item_id, &warehouse_id).await;
         let new_balance = balance + total_in;
         let ledger_id = new_id("sl");
 
@@ -371,13 +389,18 @@ pub async fn shop_receive_stock(
               balance_after, unit_cost, document_id) \
              VALUES (?, ?, ?, ?, 'purchase', ?, 0, ?, ?, ?)",
             libsql::params![
-                ledger_id, profile_id.clone(),
-                line.item_id.clone(), warehouse_id.clone(),
-                total_in, new_balance,
+                ledger_id,
+                profile_id.clone(),
+                line.item_id.clone(),
+                warehouse_id.clone(),
+                total_in,
+                new_balance,
                 line.cost.unwrap_or(0.0),
                 doc_id.clone()
             ],
-        ).await.map_err(|e| format!("insert ledger: {}", e))?;
+        )
+        .await
+        .map_err(|e| format!("insert ledger: {}", e))?;
     }
 
     Ok(doc_id)
@@ -396,7 +419,8 @@ pub async fn shop_adjust_stock(
 
     let warehouse_id = match data.warehouse_id {
         Some(w) => w,
-        None => get_default_warehouse(&conn, &profile_id).await
+        None => get_default_warehouse(&conn, &profile_id)
+            .await
             .ok_or("No warehouse found")?,
     };
 
@@ -406,11 +430,17 @@ pub async fn shop_adjust_stock(
          (id, profile_id, item_id, warehouse_id, adjustment_type, qty_change, reason) \
          VALUES (?, ?, ?, ?, ?, ?, ?)",
         libsql::params![
-            adj_id.clone(), profile_id.clone(),
-            data.item_id.clone(), warehouse_id.clone(),
-            data.adjustment_type.clone(), data.qty_change, data.reason.clone()
+            adj_id.clone(),
+            profile_id.clone(),
+            data.item_id.clone(),
+            warehouse_id.clone(),
+            data.adjustment_type.clone(),
+            data.qty_change,
+            data.reason.clone()
         ],
-    ).await.map_err(|e| e.to_string())?;
+    )
+    .await
+    .map_err(|e| e.to_string())?;
 
     let balance = get_balance(&conn, &data.item_id, &warehouse_id).await;
     let (qty_in, qty_out) = if data.qty_change >= 0.0 {
@@ -428,10 +458,18 @@ pub async fn shop_adjust_stock(
           balance_after, unit_cost, notes) \
          VALUES (?, ?, ?, ?, 'adjustment', ?, ?, ?, 0, ?)",
         libsql::params![
-            ledger_id, profile_id, data.item_id, warehouse_id,
-            qty_in, qty_out, new_balance, notes
+            ledger_id,
+            profile_id,
+            data.item_id,
+            warehouse_id,
+            qty_in,
+            qty_out,
+            new_balance,
+            notes
         ],
-    ).await.map_err(|e| e.to_string())?;
+    )
+    .await
+    .map_err(|e| e.to_string())?;
 
     Ok(adj_id)
 }
@@ -455,11 +493,17 @@ pub async fn shop_transfer_stock(
          (id, profile_id, from_warehouse_id, to_warehouse_id, item_id, qty, status, notes) \
          VALUES (?, ?, ?, ?, ?, ?, 'received', ?)",
         libsql::params![
-            transfer_id.clone(), profile_id.clone(),
-            data.from_warehouse_id.clone(), data.to_warehouse_id.clone(),
-            data.item_id.clone(), data.qty, data.notes.clone()
+            transfer_id.clone(),
+            profile_id.clone(),
+            data.from_warehouse_id.clone(),
+            data.to_warehouse_id.clone(),
+            data.item_id.clone(),
+            data.qty,
+            data.notes.clone()
         ],
-    ).await.map_err(|e| e.to_string())?;
+    )
+    .await
+    .map_err(|e| e.to_string())?;
 
     // Ledger: transfer_out from source
     let from_balance = get_balance(&conn, &data.item_id, &data.from_warehouse_id).await;
@@ -497,8 +541,9 @@ pub async fn shop_get_low_stock_items(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let mut rows = conn.query(
-        "SELECT r.item_id, i.name, i.sku, r.warehouse_id, w.name, r.min_qty, r.reorder_qty,
+    let mut rows = conn
+        .query(
+            "SELECT r.item_id, i.name, i.sku, r.warehouse_id, w.name, r.min_qty, r.reorder_qty,
                 COALESCE(SUM(l.qty_in) - SUM(l.qty_out), 0) as qty_on_hand
          FROM shop_reorder_rules r
          JOIN shop_items i ON i.id = r.item_id
@@ -508,20 +553,22 @@ pub async fn shop_get_low_stock_items(
          GROUP BY r.item_id, r.warehouse_id
          HAVING qty_on_hand <= r.min_qty
          ORDER BY qty_on_hand ASC",
-        libsql::params![profile_id],
-    ).await.map_err(|e| e.to_string())?;
+            libsql::params![profile_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
     let mut out = Vec::new();
     while let Ok(Some(row)) = rows.next().await {
         out.push(LowStockItem {
-            item_id:        row.get(0).unwrap_or_default(),
-            item_name:      row.get(1).unwrap_or_default(),
-            sku:            row.get(2).ok(),
-            warehouse_id:   row.get(3).unwrap_or_default(),
+            item_id: row.get(0).unwrap_or_default(),
+            item_name: row.get(1).unwrap_or_default(),
+            sku: row.get(2).ok(),
+            warehouse_id: row.get(3).unwrap_or_default(),
             warehouse_name: row.get(4).unwrap_or_default(),
-            min_qty:        row.get(5).unwrap_or(0.0),
-            reorder_qty:    row.get(6).unwrap_or(0.0),
-            qty_on_hand:    row.get(7).unwrap_or(0.0),
+            min_qty: row.get(5).unwrap_or(0.0),
+            reorder_qty: row.get(6).unwrap_or(0.0),
+            qty_on_hand: row.get(7).unwrap_or(0.0),
         });
     }
     Ok(out)
@@ -539,7 +586,8 @@ pub async fn shop_set_reorder_rule(
 
     let warehouse_id = match data.warehouse_id {
         Some(w) => w,
-        None => get_default_warehouse(&conn, &profile_id).await
+        None => get_default_warehouse(&conn, &profile_id)
+            .await
             .ok_or("No warehouse found")?,
     };
 
@@ -551,10 +599,16 @@ pub async fn shop_set_reorder_rule(
          ON CONFLICT(item_id, warehouse_id) DO UPDATE SET \
            min_qty = excluded.min_qty, reorder_qty = excluded.reorder_qty, is_active = 1",
         libsql::params![
-            rule_id, profile_id, data.item_id, warehouse_id,
-            data.min_qty, data.reorder_qty
+            rule_id,
+            profile_id,
+            data.item_id,
+            warehouse_id,
+            data.min_qty,
+            data.reorder_qty
         ],
-    ).await.map_err(|e| e.to_string())?;
+    )
+    .await
+    .map_err(|e| e.to_string())?;
 
     Ok(())
 }
@@ -569,20 +623,23 @@ pub async fn shop_find_item_by_barcode(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let mut rows = conn.query(
-        "SELECT i.id, i.name, i.price, i.sku, b.barcode \
+    let mut rows = conn
+        .query(
+            "SELECT i.id, i.name, i.price, i.sku, b.barcode \
          FROM shop_barcodes b \
          JOIN shop_items i ON i.id = b.item_id \
          WHERE b.profile_id = ? AND b.barcode = ? AND i.is_active = 1 LIMIT 1",
-        libsql::params![profile_id, barcode],
-    ).await.map_err(|e| e.to_string())?;
+            libsql::params![profile_id, barcode],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
     if let Ok(Some(row)) = rows.next().await {
         Ok(Some(FoundItem {
-            id:      row.get(0).unwrap_or_default(),
-            name:    row.get(1).unwrap_or_default(),
-            price:   row.get(2).unwrap_or(0.0),
-            sku:     row.get(3).ok(),
+            id: row.get(0).unwrap_or_default(),
+            name: row.get(1).unwrap_or_default(),
+            price: row.get(2).unwrap_or(0.0),
+            sku: row.get(3).ok(),
             barcode: row.get(4).unwrap_or_default(),
         }))
     } else {
@@ -594,21 +651,21 @@ pub async fn shop_find_item_by_barcode(
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LedgerEntry {
-    pub id:             String,
-    pub item_id:        String,
-    pub item_name:      String,
-    pub sku:            Option<String>,
-    pub warehouse_id:   String,
+    pub id: String,
+    pub item_id: String,
+    pub item_name: String,
+    pub sku: Option<String>,
+    pub warehouse_id: String,
     pub warehouse_name: String,
-    pub movement_type:  String,  // purchase | sale | adjustment | transfer_in | transfer_out | opening
-    pub qty_in:         f64,
-    pub qty_out:        f64,
-    pub unit_cost:      f64,
-    pub total_cost:     f64,     // qty_in * unit_cost (or qty_out * unit_cost)
-    pub balance_after:  f64,
-    pub notes:          Option<String>,
-    pub document_id:    Option<String>,
-    pub created_at:     i64,     // unix timestamp (seconds)
+    pub movement_type: String, // purchase | sale | adjustment | transfer_in | transfer_out | opening
+    pub qty_in: f64,
+    pub qty_out: f64,
+    pub unit_cost: f64,
+    pub total_cost: f64, // qty_in * unit_cost (or qty_out * unit_cost)
+    pub balance_after: f64,
+    pub notes: Option<String>,
+    pub document_id: Option<String>,
+    pub created_at: i64, // unix timestamp (seconds)
 }
 
 /// Return the stock ledger for the active profile.
@@ -617,10 +674,10 @@ pub struct LedgerEntry {
 /// Ordered newest-first.
 #[tauri::command]
 pub async fn shop_get_stock_ledger(
-    item_id:      Option<String>,
+    item_id: Option<String>,
     warehouse_id: Option<String>,
-    limit:        Option<i64>,
-    offset:       Option<i64>,
+    limit: Option<i64>,
+    offset: Option<i64>,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<LedgerEntry>, String> {
     let profile_id = state.require_profile().await?;
@@ -631,10 +688,14 @@ pub async fn shop_get_stock_ledger(
     let off = offset.unwrap_or(0).max(0);
 
     // Build dynamic WHERE clause (profile is always required)
-    let (extra_filter, params_extra): (String, Vec<libsql::Value>) = match (&item_id, &warehouse_id) {
+    let (extra_filter, params_extra): (String, Vec<libsql::Value>) = match (&item_id, &warehouse_id)
+    {
         (Some(iid), Some(wid)) => (
             " AND l.item_id = ? AND l.warehouse_id = ?".into(),
-            vec![libsql::Value::Text(iid.clone()), libsql::Value::Text(wid.clone())],
+            vec![
+                libsql::Value::Text(iid.clone()),
+                libsql::Value::Text(wid.clone()),
+            ],
         ),
         (Some(iid), None) => (
             " AND l.item_id = ?".into(),
@@ -672,26 +733,26 @@ pub async fn shop_get_stock_ledger(
 
     let mut entries = Vec::new();
     while let Ok(Some(row)) = rows.next().await {
-        let qty_in:    f64 = row.get(7).unwrap_or(0.0);
-        let qty_out:   f64 = row.get(8).unwrap_or(0.0);
+        let qty_in: f64 = row.get(7).unwrap_or(0.0);
+        let qty_out: f64 = row.get(8).unwrap_or(0.0);
         let unit_cost: f64 = row.get(9).unwrap_or(0.0);
         let total_cost = (qty_in + qty_out) * unit_cost;
         entries.push(LedgerEntry {
-            id:             row.get(0).unwrap_or_default(),
-            item_id:        row.get(1).unwrap_or_default(),
-            item_name:      row.get(2).unwrap_or_default(),
-            sku:            row.get(3).ok(),
-            warehouse_id:   row.get(4).unwrap_or_default(),
+            id: row.get(0).unwrap_or_default(),
+            item_id: row.get(1).unwrap_or_default(),
+            item_name: row.get(2).unwrap_or_default(),
+            sku: row.get(3).ok(),
+            warehouse_id: row.get(4).unwrap_or_default(),
             warehouse_name: row.get(5).unwrap_or_default(),
-            movement_type:  row.get(6).unwrap_or_else(|_| "unknown".into()),
+            movement_type: row.get(6).unwrap_or_else(|_| "unknown".into()),
             qty_in,
             qty_out,
             unit_cost,
             total_cost,
-            balance_after:  row.get(10).unwrap_or(0.0),
-            notes:          row.get(11).ok(),
-            document_id:    row.get(12).ok(),
-            created_at:     row.get(13).unwrap_or(0),
+            balance_after: row.get(10).unwrap_or(0.0),
+            notes: row.get(11).ok(),
+            document_id: row.get(12).ok(),
+            created_at: row.get(13).unwrap_or(0),
         });
     }
     Ok(entries)

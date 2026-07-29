@@ -28,17 +28,17 @@ fn new_id(prefix: &str) -> String {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Vendor {
-    pub id:            String,
-    pub contact_id:    Option<String>,
-    pub name:          String,
-    pub phone:         Option<String>,
-    pub email:         Option<String>,
-    pub gstin:         Option<String>,
+    pub id: String,
+    pub contact_id: Option<String>,
+    pub name: String,
+    pub phone: Option<String>,
+    pub email: Option<String>,
+    pub gstin: Option<String>,
     pub payment_terms: String,
     pub lead_time_days: i64,
-    pub credit_used:   f64,
-    pub is_active:     i64,
-    pub created_at:    i64,
+    pub credit_used: f64,
+    pub is_active: i64,
+    pub created_at: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -51,45 +51,45 @@ pub struct VendorDetail {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VendorItem {
-    pub item_id:        String,
-    pub item_name:      String,
+    pub item_id: String,
+    pub item_name: String,
     pub purchase_price: f64,
-    pub is_preferred:   i64,
+    pub is_preferred: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RecentReceipt {
-    pub id:         String,
+    pub id: String,
     pub doc_number: String,
-    pub doc_date:   i64,
-    pub notes:      Option<String>,
+    pub doc_date: i64,
+    pub notes: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
 pub struct CreateVendorData {
-    pub name:          String,
-    pub phone:         Option<String>,
-    pub email:         Option<String>,
-    pub gstin:         Option<String>,
+    pub name: String,
+    pub phone: Option<String>,
+    pub email: Option<String>,
+    pub gstin: Option<String>,
     pub payment_terms: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
 pub struct UpdateVendorData {
-    pub id:            String,
-    pub name:          String,
-    pub phone:         Option<String>,
-    pub email:         Option<String>,
-    pub gstin:         Option<String>,
+    pub id: String,
+    pub name: String,
+    pub phone: Option<String>,
+    pub email: Option<String>,
+    pub gstin: Option<String>,
     pub payment_terms: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
 pub struct LinkVendorItemData {
-    pub vendor_id:      String,
-    pub item_id:        String,
+    pub vendor_id: String,
+    pub item_id: String,
     pub purchase_price: f64,
-    pub is_preferred:   Option<bool>,
+    pub is_preferred: Option<bool>,
 }
 
 // ── Commands ──────────────────────────────────────────────────────────────────
@@ -108,21 +108,28 @@ pub async fn shop_create_vendor(
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let contact_id = new_id("ctc");
-    let vendor_id  = new_id("vnd");
-    let terms = data.payment_terms.as_deref().unwrap_or("immediate").to_string();
+    let vendor_id = new_id("vnd");
+    let terms = data
+        .payment_terms
+        .as_deref()
+        .unwrap_or("immediate")
+        .to_string();
 
     // 1. crm_contacts row (best-effort)
-    let _ = conn.execute(
-        "INSERT OR IGNORE INTO crm_contacts \
+    let _ = conn
+        .execute(
+            "INSERT OR IGNORE INTO crm_contacts \
          (id, profile_id, name, phone, email, contact_type) \
          VALUES (?, ?, ?, ?, ?, 'vendor')",
-        libsql::params![
-            contact_id.clone(), profile_id.clone(),
-            data.name.trim().to_string(),
-            data.phone.clone().unwrap_or_default(),
-            data.email.clone().unwrap_or_default()
-        ],
-    ).await;
+            libsql::params![
+                contact_id.clone(),
+                profile_id.clone(),
+                data.name.trim().to_string(),
+                data.phone.clone().unwrap_or_default(),
+                data.email.clone().unwrap_or_default()
+            ],
+        )
+        .await;
 
     // 2. shop_vendors
     conn.execute(
@@ -130,7 +137,8 @@ pub async fn shop_create_vendor(
          (id, profile_id, contact_id, name, phone, email, gstin, payment_terms, is_active) \
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)",
         libsql::params![
-            vendor_id.clone(), profile_id.clone(),
+            vendor_id.clone(),
+            profile_id.clone(),
             contact_id,
             data.name.trim().to_string(),
             data.phone.clone().unwrap_or_default(),
@@ -138,7 +146,9 @@ pub async fn shop_create_vendor(
             data.gstin.clone().unwrap_or_default(),
             terms.clone()
         ],
-    ).await.map_err(|e| e.to_string())?;
+    )
+    .await
+    .map_err(|e| e.to_string())?;
 
     Ok(Vendor {
         id: vendor_id,
@@ -160,36 +170,37 @@ pub async fn shop_create_vendor(
 
 /// List all active vendors.
 #[tauri::command]
-pub async fn shop_list_vendors(
-    state: State<'_, Arc<AppState>>,
-) -> Result<Vec<Vendor>, String> {
+pub async fn shop_list_vendors(state: State<'_, Arc<AppState>>) -> Result<Vec<Vendor>, String> {
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let mut rows = conn.query(
-        "SELECT id, contact_id, name, phone, email, gstin, \
+    let mut rows = conn
+        .query(
+            "SELECT id, contact_id, name, phone, email, gstin, \
                 payment_terms, lead_time_days, credit_used, is_active, created_at \
          FROM shop_vendors \
          WHERE profile_id = ? AND is_active = 1 \
          ORDER BY name ASC",
-        libsql::params![profile_id],
-    ).await.map_err(|e| e.to_string())?;
+            libsql::params![profile_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
     let mut out = Vec::new();
     while let Ok(Some(row)) = rows.next().await {
         out.push(Vendor {
-            id:             row.get(0).unwrap_or_default(),
-            contact_id:     row.get(1).ok(),
-            name:           row.get(2).unwrap_or_default(),
-            phone:          row.get::<String>(3).ok().filter(|s| !s.is_empty()),
-            email:          row.get::<String>(4).ok().filter(|s| !s.is_empty()),
-            gstin:          row.get::<String>(5).ok().filter(|s| !s.is_empty()),
-            payment_terms:  row.get(6).unwrap_or_else(|_| "immediate".into()),
+            id: row.get(0).unwrap_or_default(),
+            contact_id: row.get(1).ok(),
+            name: row.get(2).unwrap_or_default(),
+            phone: row.get::<String>(3).ok().filter(|s| !s.is_empty()),
+            email: row.get::<String>(4).ok().filter(|s| !s.is_empty()),
+            gstin: row.get::<String>(5).ok().filter(|s| !s.is_empty()),
+            payment_terms: row.get(6).unwrap_or_else(|_| "immediate".into()),
             lead_time_days: row.get(7).unwrap_or(3),
-            credit_used:    row.get(8).unwrap_or(0.0),
-            is_active:      row.get(9).unwrap_or(1),
-            created_at:     row.get(10).unwrap_or(0),
+            credit_used: row.get(8).unwrap_or(0.0),
+            is_active: row.get(9).unwrap_or(1),
+            created_at: row.get(10).unwrap_or(0),
         });
     }
     Ok(out)
@@ -205,72 +216,85 @@ pub async fn shop_get_vendor_detail(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let mut rows = conn.query(
-        "SELECT id, contact_id, name, phone, email, gstin, \
+    let mut rows = conn
+        .query(
+            "SELECT id, contact_id, name, phone, email, gstin, \
                 payment_terms, lead_time_days, credit_used, is_active, created_at \
          FROM shop_vendors WHERE id = ? AND profile_id = ? LIMIT 1",
-        libsql::params![vendor_id.clone(), profile_id.clone()],
-    ).await.map_err(|e| e.to_string())?;
+            libsql::params![vendor_id.clone(), profile_id.clone()],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
     let vendor = if let Ok(Some(row)) = rows.next().await {
         Vendor {
-            id:             row.get(0).unwrap_or_default(),
-            contact_id:     row.get(1).ok(),
-            name:           row.get(2).unwrap_or_default(),
-            phone:          row.get::<String>(3).ok().filter(|s| !s.is_empty()),
-            email:          row.get::<String>(4).ok().filter(|s| !s.is_empty()),
-            gstin:          row.get::<String>(5).ok().filter(|s| !s.is_empty()),
-            payment_terms:  row.get(6).unwrap_or_else(|_| "immediate".into()),
+            id: row.get(0).unwrap_or_default(),
+            contact_id: row.get(1).ok(),
+            name: row.get(2).unwrap_or_default(),
+            phone: row.get::<String>(3).ok().filter(|s| !s.is_empty()),
+            email: row.get::<String>(4).ok().filter(|s| !s.is_empty()),
+            gstin: row.get::<String>(5).ok().filter(|s| !s.is_empty()),
+            payment_terms: row.get(6).unwrap_or_else(|_| "immediate".into()),
             lead_time_days: row.get(7).unwrap_or(3),
-            credit_used:    row.get(8).unwrap_or(0.0),
-            is_active:      row.get(9).unwrap_or(1),
-            created_at:     row.get(10).unwrap_or(0),
+            credit_used: row.get(8).unwrap_or(0.0),
+            is_active: row.get(9).unwrap_or(1),
+            created_at: row.get(10).unwrap_or(0),
         }
     } else {
         return Err("Vendor not found".into());
     };
 
     // Items this vendor supplies
-    let mut vi_rows = conn.query(
-        "SELECT vi.item_id, i.name, vi.purchase_price, vi.is_preferred \
+    let mut vi_rows = conn
+        .query(
+            "SELECT vi.item_id, i.name, vi.purchase_price, vi.is_preferred \
          FROM shop_vendor_items vi \
          JOIN shop_items i ON i.id = vi.item_id \
          WHERE vi.vendor_id = ? AND vi.profile_id = ? \
          ORDER BY i.name ASC",
-        libsql::params![vendor_id.clone(), profile_id.clone()],
-    ).await.map_err(|e| e.to_string())?;
+            libsql::params![vendor_id.clone(), profile_id.clone()],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
     let mut supplied_items = Vec::new();
     while let Ok(Some(row)) = vi_rows.next().await {
         supplied_items.push(VendorItem {
-            item_id:        row.get(0).unwrap_or_default(),
-            item_name:      row.get(1).unwrap_or_default(),
+            item_id: row.get(0).unwrap_or_default(),
+            item_name: row.get(1).unwrap_or_default(),
             purchase_price: row.get(2).unwrap_or(0.0),
-            is_preferred:   row.get(3).unwrap_or(0),
+            is_preferred: row.get(3).unwrap_or(0),
         });
     }
 
     // Recent goods receipts mentioning this vendor (stored in notes as "Vendor: NAME")
     let vendor_note = format!("Vendor: {}%", vendor.name);
-    let mut rec_rows = conn.query(
-        "SELECT id, doc_number, doc_date, notes \
+    let mut rec_rows = conn
+        .query(
+            "SELECT id, doc_number, doc_date, notes \
          FROM shop_documents \
          WHERE profile_id = ? AND doc_type = 'goods_receipt' AND notes LIKE ? \
          ORDER BY doc_date DESC LIMIT 10",
-        libsql::params![profile_id, vendor_note],
-    ).await.map_err(|e| e.to_string())?;
+            libsql::params![profile_id, vendor_note],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
     let mut recent_receipts = Vec::new();
     while let Ok(Some(row)) = rec_rows.next().await {
         recent_receipts.push(RecentReceipt {
-            id:         row.get(0).unwrap_or_default(),
+            id: row.get(0).unwrap_or_default(),
             doc_number: row.get(1).unwrap_or_default(),
-            doc_date:   row.get(2).unwrap_or(0),
-            notes:      row.get::<String>(3).ok(),
+            doc_date: row.get(2).unwrap_or(0),
+            notes: row.get::<String>(3).ok(),
         });
     }
 
-    Ok(VendorDetail { vendor, supplied_items, recent_receipts })
+    Ok(VendorDetail {
+        vendor,
+        supplied_items,
+        recent_receipts,
+    })
 }
 
 /// Update vendor fields.
@@ -325,11 +349,16 @@ pub async fn shop_link_vendor_item(
            purchase_price = excluded.purchase_price, \
            is_preferred = excluded.is_preferred",
         libsql::params![
-            vi_id, profile_id,
-            data.vendor_id, data.item_id,
-            data.purchase_price, is_preferred
+            vi_id,
+            profile_id,
+            data.vendor_id,
+            data.item_id,
+            data.purchase_price,
+            is_preferred
         ],
-    ).await.map_err(|e| e.to_string())?;
+    )
+    .await
+    .map_err(|e| e.to_string())?;
 
     Ok(())
 }
@@ -344,22 +373,25 @@ pub async fn shop_list_vendors_for_item(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let mut rows = conn.query(
-        "SELECT vi.item_id, v.name, vi.purchase_price, vi.is_preferred \
+    let mut rows = conn
+        .query(
+            "SELECT vi.item_id, v.name, vi.purchase_price, vi.is_preferred \
          FROM shop_vendor_items vi \
          JOIN shop_vendors v ON v.id = vi.vendor_id \
          WHERE vi.item_id = ? AND vi.profile_id = ? \
          ORDER BY vi.is_preferred DESC, v.name ASC",
-        libsql::params![item_id, profile_id],
-    ).await.map_err(|e| e.to_string())?;
+            libsql::params![item_id, profile_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
     let mut out = Vec::new();
     while let Ok(Some(row)) = rows.next().await {
         out.push(VendorItem {
-            item_id:        row.get(0).unwrap_or_default(),
-            item_name:      row.get(1).unwrap_or_default(),
+            item_id: row.get(0).unwrap_or_default(),
+            item_name: row.get(1).unwrap_or_default(),
             purchase_price: row.get(2).unwrap_or(0.0),
-            is_preferred:   row.get(3).unwrap_or(0),
+            is_preferred: row.get(3).unwrap_or(0),
         });
     }
     Ok(out)

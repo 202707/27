@@ -15,13 +15,13 @@
 //   eway.rs      — fin_generate_eway_bill
 //   tds.rs       — fin_log_tds_entry, fin_log_tcs_entry
 
-pub mod tax;
 pub mod accounts;
-pub mod journal;
 pub mod bank;
-pub mod expenses;
-pub mod reports;
-pub mod gst;
 pub mod einvoice;
 pub mod eway;
+pub mod expenses;
+pub mod gst;
+pub mod journal;
+pub mod reports;
+pub mod tax;
 pub mod tds;

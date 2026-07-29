@@ -19,7 +19,10 @@ use tauri::State;
 
 fn new_id() -> String {
     use std::time::{SystemTime, UNIX_EPOCH};
-    let ts = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().subsec_nanos() as u64;
+    let ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .subsec_nanos() as u64;
     format!("fin-{:x}", ts ^ (rand_u32() as u64))
 }
 
@@ -36,30 +39,30 @@ fn rand_u32() -> u32 {
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct TaxConfig {
-    pub id:               String,
-    pub profile_id:       String,
-    pub regime:           String,
-    pub country:          String,
-    pub currency:         String,
-    pub gstin:            Option<String>,
-    pub legal_name:       Option<String>,
-    pub dl_no:            Option<String>,
-    pub address:          Option<String>,
-    pub invoice_terms:    Option<String>,
+    pub id: String,
+    pub profile_id: String,
+    pub regime: String,
+    pub country: String,
+    pub currency: String,
+    pub gstin: Option<String>,
+    pub legal_name: Option<String>,
+    pub dl_no: Option<String>,
+    pub address: Option<String>,
+    pub invoice_terms: Option<String>,
     pub einvoice_enabled: i64,
-    pub eway_enabled:     i64,
-    pub created_at:       i64,
-    pub updated_at:       i64,
+    pub eway_enabled: i64,
+    pub created_at: i64,
+    pub updated_at: i64,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct TaxRate {
-    pub id:         String,
+    pub id: String,
     pub profile_id: String,
-    pub name:       String,
-    pub rate_pct:   f64,
+    pub name: String,
+    pub rate_pct: f64,
     pub components: String, // JSON: {"cgst":9,"sgst":9}
-    pub is_active:  i64,
+    pub is_active: i64,
     pub created_at: i64,
 }
 
@@ -83,24 +86,27 @@ pub async fn fin_get_tax_config(
         .await
         .map_err(|e| e.to_string())?;
 
-    let mut rows = stmt.query(libsql::params![profile_id]).await.map_err(|e| e.to_string())?;
+    let mut rows = stmt
+        .query(libsql::params![profile_id])
+        .await
+        .map_err(|e| e.to_string())?;
 
     match rows.next().await {
         Ok(Some(row)) => Ok(Some(TaxConfig {
-            id:               row.get::<String>(0).unwrap_or_default(),
-            profile_id:       row.get::<String>(1).unwrap_or_default(),
-            regime:           row.get::<String>(2).unwrap_or_else(|_| "None".into()),
-            country:          row.get::<String>(3).unwrap_or_else(|_| "IN".into()),
-            currency:         row.get::<String>(4).unwrap_or_else(|_| "INR".into()),
-            gstin:            row.get::<String>(5).ok(),
-            legal_name:       row.get::<String>(6).ok(),
-            dl_no:            row.get::<String>(7).ok(),
-            address:          row.get::<String>(8).ok(),
-            invoice_terms:    row.get::<String>(9).ok(),
+            id: row.get::<String>(0).unwrap_or_default(),
+            profile_id: row.get::<String>(1).unwrap_or_default(),
+            regime: row.get::<String>(2).unwrap_or_else(|_| "None".into()),
+            country: row.get::<String>(3).unwrap_or_else(|_| "IN".into()),
+            currency: row.get::<String>(4).unwrap_or_else(|_| "INR".into()),
+            gstin: row.get::<String>(5).ok(),
+            legal_name: row.get::<String>(6).ok(),
+            dl_no: row.get::<String>(7).ok(),
+            address: row.get::<String>(8).ok(),
+            invoice_terms: row.get::<String>(9).ok(),
             einvoice_enabled: row.get::<i64>(10).unwrap_or(0),
-            eway_enabled:     row.get::<i64>(11).unwrap_or(0),
-            created_at:       row.get::<i64>(12).unwrap_or(0),
-            updated_at:       row.get::<i64>(13).unwrap_or(0),
+            eway_enabled: row.get::<i64>(11).unwrap_or(0),
+            created_at: row.get::<i64>(12).unwrap_or(0),
+            updated_at: row.get::<i64>(13).unwrap_or(0),
         })),
         _ => Ok(None),
     }
@@ -110,16 +116,16 @@ pub async fn fin_get_tax_config(
 
 #[derive(Debug, Deserialize)]
 pub struct SetTaxRegimeArgs {
-    pub regime:           String,
-    pub country:          String,
-    pub currency:         String,
-    pub gstin:            Option<String>,
-    pub legal_name:       Option<String>,
-    pub dl_no:            Option<String>,
-    pub address:          Option<String>,
-    pub invoice_terms:    Option<String>,
+    pub regime: String,
+    pub country: String,
+    pub currency: String,
+    pub gstin: Option<String>,
+    pub legal_name: Option<String>,
+    pub dl_no: Option<String>,
+    pub address: Option<String>,
+    pub invoice_terms: Option<String>,
     pub einvoice_enabled: Option<bool>,
-    pub eway_enabled:     Option<bool>,
+    pub eway_enabled: Option<bool>,
 }
 
 #[tauri::command]
@@ -196,15 +202,19 @@ async fn seed_gst_rates_internal(
     now: i64,
 ) -> Result<(), String> {
     let presets = [
-        ("Exempt / Nil", 0.0,  r#"{"cgst":0,"sgst":0}"#),
-        ("GST 5%",       5.0,  r#"{"cgst":2.5,"sgst":2.5}"#),
-        ("GST 12%",     12.0,  r#"{"cgst":6,"sgst":6}"#),
-        ("GST 18%",     18.0,  r#"{"cgst":9,"sgst":9}"#),
-        ("GST 28%",     28.0,  r#"{"cgst":14,"sgst":14}"#),
+        ("Exempt / Nil", 0.0, r#"{"cgst":0,"sgst":0}"#),
+        ("GST 5%", 5.0, r#"{"cgst":2.5,"sgst":2.5}"#),
+        ("GST 12%", 12.0, r#"{"cgst":6,"sgst":6}"#),
+        ("GST 18%", 18.0, r#"{"cgst":9,"sgst":9}"#),
+        ("GST 28%", 28.0, r#"{"cgst":14,"sgst":14}"#),
     ];
 
     for (name, rate, components) in presets {
-        let rate_id = format!("tr-gst-{}-{}", (rate * 10.0) as u32, &profile_id[..8.min(profile_id.len())]);
+        let rate_id = format!(
+            "tr-gst-{}-{}",
+            (rate * 10.0) as u32,
+            &profile_id[..8.min(profile_id.len())]
+        );
         conn.execute(
             "INSERT OR IGNORE INTO fin_tax_rates (id, profile_id, name, rate_pct, components, is_active, created_at)
              VALUES (?1,?2,?3,?4,?5,1,?6)",
@@ -220,9 +230,7 @@ async fn seed_gst_rates_internal(
 // Public command — reseed GST rates (useful if user deleted them)
 
 #[tauri::command]
-pub async fn fin_seed_gst_rates(
-    state: State<'_, Arc<AppState>>,
-) -> Result<(), String> {
+pub async fn fin_seed_gst_rates(state: State<'_, Arc<AppState>>) -> Result<(), String> {
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
@@ -247,13 +255,17 @@ pub async fn fin_set_default_tax_rate(
     conn.execute(
         "UPDATE fin_tax_rates SET is_default = 0 WHERE profile_id = ?1",
         libsql::params![profile_id.clone()],
-    ).await.map_err(|e| e.to_string())?;
+    )
+    .await
+    .map_err(|e| e.to_string())?;
 
     // Set the chosen one
     conn.execute(
         "UPDATE fin_tax_rates SET is_default = 1 WHERE id = ?1 AND profile_id = ?2",
         libsql::params![rate_id, profile_id],
-    ).await.map_err(|e| e.to_string())?;
+    )
+    .await
+    .map_err(|e| e.to_string())?;
 
     Ok(())
 }
@@ -269,10 +281,13 @@ pub async fn fin_get_default_tax_rate(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let mut rows = conn.query(
-        "SELECT id FROM fin_tax_rates WHERE profile_id = ?1 AND is_default = 1 LIMIT 1",
-        libsql::params![profile_id],
-    ).await.map_err(|e| e.to_string())?;
+    let mut rows = conn
+        .query(
+            "SELECT id FROM fin_tax_rates WHERE profile_id = ?1 AND is_default = 1 LIMIT 1",
+            libsql::params![profile_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
     if let Ok(Some(row)) = rows.next().await {
         Ok(row.get::<String>(0).ok())
@@ -284,9 +299,7 @@ pub async fn fin_get_default_tax_rate(
 // ── fin_list_tax_rates ────────────────────────────────────────────────────────
 
 #[tauri::command]
-pub async fn fin_list_tax_rates(
-    state: State<'_, Arc<AppState>>,
-) -> Result<Vec<TaxRate>, String> {
+pub async fn fin_list_tax_rates(state: State<'_, Arc<AppState>>) -> Result<Vec<TaxRate>, String> {
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
@@ -300,17 +313,20 @@ pub async fn fin_list_tax_rates(
         .await
         .map_err(|e| e.to_string())?;
 
-    let mut rows = stmt.query(libsql::params![profile_id]).await.map_err(|e| e.to_string())?;
+    let mut rows = stmt
+        .query(libsql::params![profile_id])
+        .await
+        .map_err(|e| e.to_string())?;
     let mut out = Vec::new();
 
     while let Ok(Some(row)) = rows.next().await {
         out.push(TaxRate {
-            id:         row.get::<String>(0).unwrap_or_default(),
+            id: row.get::<String>(0).unwrap_or_default(),
             profile_id: row.get::<String>(1).unwrap_or_default(),
-            name:       row.get::<String>(2).unwrap_or_default(),
-            rate_pct:   row.get::<f64>(3).unwrap_or(0.0),
+            name: row.get::<String>(2).unwrap_or_default(),
+            rate_pct: row.get::<f64>(3).unwrap_or(0.0),
             components: row.get::<String>(4).unwrap_or_else(|_| "{}".into()),
-            is_active:  row.get::<i64>(5).unwrap_or(1),
+            is_active: row.get::<i64>(5).unwrap_or(1),
             created_at: row.get::<i64>(6).unwrap_or(0),
         });
     }
@@ -322,8 +338,8 @@ pub async fn fin_list_tax_rates(
 
 #[derive(Debug, Deserialize)]
 pub struct CreateTaxRateArgs {
-    pub name:       String,
-    pub rate_pct:   f64,
+    pub name: String,
+    pub rate_pct: f64,
     pub components: Option<String>, // JSON {"cgst":9,"sgst":9}
 }
 
@@ -347,7 +363,15 @@ pub async fn fin_create_tax_rate(
     .await
     .map_err(|e| e.to_string())?;
 
-    Ok(TaxRate { id, profile_id, name: args.name, rate_pct: args.rate_pct, components, is_active: 1, created_at: now })
+    Ok(TaxRate {
+        id,
+        profile_id,
+        name: args.name,
+        rate_pct: args.rate_pct,
+        components,
+        is_active: 1,
+        created_at: now,
+    })
 }
 
 // ── fin_delete_tax_rate (soft) ────────────────────────────────────────────────
@@ -398,8 +422,8 @@ pub async fn fin_assign_tax_rate_to_item(
 #[derive(Debug, Serialize)]
 pub struct ItemTaxRate {
     pub tax_rate_id: String,
-    pub name:        String,
-    pub rate_pct:    f64,
+    pub name: String,
+    pub rate_pct: f64,
 }
 
 /// Returns the tax rate currently assigned to a shop item, or null if none.
@@ -412,20 +436,23 @@ pub async fn fin_get_item_tax_rate(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let mut rows = conn.query(
-        "SELECT tr.id, tr.name, tr.rate_pct \
+    let mut rows = conn
+        .query(
+            "SELECT tr.id, tr.name, tr.rate_pct \
          FROM shop_items si \
          JOIN fin_tax_rates tr ON tr.id = si.tax_rate_id \
          WHERE si.id = ?1 AND si.profile_id = ?2 \
          LIMIT 1",
-        libsql::params![item_id, profile_id],
-    ).await.map_err(|e| e.to_string())?;
+            libsql::params![item_id, profile_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
     if let Ok(Some(row)) = rows.next().await {
         Ok(Some(ItemTaxRate {
             tax_rate_id: row.get::<String>(0).unwrap_or_default(),
-            name:        row.get::<String>(1).unwrap_or_default(),
-            rate_pct:    row.get::<f64>(2).unwrap_or(0.0),
+            name: row.get::<String>(1).unwrap_or_default(),
+            rate_pct: row.get::<f64>(2).unwrap_or(0.0),
         }))
     } else {
         Ok(None)

@@ -10,6 +10,11 @@
     "beforeBuildCommand": "npm run build"
   },
   "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": ["businesskit"]
+      }
+    },
     "updater": {
       "endpoints": [
         "https://github.com/businesskitai/businesskit/releases/latest/download/latest.json"

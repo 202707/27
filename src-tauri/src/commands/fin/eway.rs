@@ -8,23 +8,23 @@ use tauri::State;
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct EWayBill {
-    pub id:             String,
-    pub document_id:    String,
-    pub ewb_number:     String,
+    pub id: String,
+    pub document_id: String,
+    pub ewb_number: String,
     pub vehicle_number: Option<String>,
     pub transport_mode: String,
-    pub distance_km:    f64,
-    pub valid_upto:     i64,
-    pub status:         String,
-    pub created_at:     i64,
+    pub distance_km: f64,
+    pub valid_upto: i64,
+    pub status: String,
+    pub created_at: i64,
 }
 
 #[derive(Debug, Deserialize)]
 pub struct GenerateEwayBillArgs {
-    pub document_id:    String,
+    pub document_id: String,
     pub vehicle_number: Option<String>,
     pub transport_mode: Option<String>,
-    pub distance_km:    Option<f64>,
+    pub distance_km: Option<f64>,
 }
 
 #[tauri::command]
@@ -51,17 +51,29 @@ pub async fn fin_generate_eway_bill(
           distance_km, valid_upto, status, created_at)
          VALUES (?1,?2,?3,?4,?5,?6,?7,?8,'generated',?9)",
         libsql::params![
-            id.clone(), profile_id, args.document_id.clone(),
-            ewb_number.clone(), args.vehicle_number.clone(),
-            mode.clone(), distance, valid_upto, now
+            id.clone(),
+            profile_id,
+            args.document_id.clone(),
+            ewb_number.clone(),
+            args.vehicle_number.clone(),
+            mode.clone(),
+            distance,
+            valid_upto,
+            now
         ],
     )
     .await
     .map_err(|e| e.to_string())?;
 
     Ok(EWayBill {
-        id, document_id: args.document_id, ewb_number,
-        vehicle_number: args.vehicle_number, transport_mode: mode,
-        distance_km: distance, valid_upto, status: "generated".into(), created_at: now,
+        id,
+        document_id: args.document_id,
+        ewb_number,
+        vehicle_number: args.vehicle_number,
+        transport_mode: mode,
+        distance_km: distance,
+        valid_upto,
+        status: "generated".into(),
+        created_at: now,
     })
 }

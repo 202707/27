@@ -48,15 +48,15 @@ pub mod shop;
 #[path = "shop-ops.rs"]
 pub mod shop_ops;
 
-pub mod tax;
 pub mod accounts;
 pub mod payroll;
+pub mod tax;
 
+use accounts::ACCOUNTS_SCHEMA;
+use payroll::PAYROLL_SCHEMA;
 use shop::SHOP_SCHEMA;
 use shop_ops::SHOP_OPS_SCHEMA;
 use tax::TAX_SCHEMA;
-use accounts::ACCOUNTS_SCHEMA;
-use payroll::PAYROLL_SCHEMA;
 
 #[derive(Clone, Copy)]
 pub struct Migration {
@@ -80,7 +80,11 @@ pub async fn provision_all(conn: &libsql::Connection) -> Result<(), libsql::Erro
     for group in all {
         for stmt in *group {
             conn.execute(stmt, ()).await.map_err(|e| {
-                eprintln!("[schema] provision failed:\n  stmt: {}...\n  err:  {}", &stmt[..60.min(stmt.len())], e);
+                eprintln!(
+                    "[schema] provision failed:\n  stmt: {}...\n  err:  {}",
+                    &stmt[..60.min(stmt.len())],
+                    e
+                );
                 e
             })?;
         }

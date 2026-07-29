@@ -16,22 +16,22 @@ use tauri::State;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BillingAnalytics {
-    pub id:                 String,
-    pub total_invoices:     i64,
-    pub total_revenue:      f64,
-    pub total_profit:       f64,
-    pub revenue_7d:         String,
-    pub revenue_30d:        String,
-    pub revenue_12m:        String,
-    pub profit_7d:          String,
-    pub profit_30d:         String,
-    pub profit_12m:         String,
-    pub revenue_lifetime:   String,
-    pub profit_lifetime:    String,
-    pub invoices_lifetime:  String,
-    pub city_breakdown:     String,
-    pub state_breakdown:    String,
-    pub country_breakdown:  String,
+    pub id: String,
+    pub total_invoices: i64,
+    pub total_revenue: f64,
+    pub total_profit: f64,
+    pub revenue_7d: String,
+    pub revenue_30d: String,
+    pub revenue_12m: String,
+    pub profit_7d: String,
+    pub profit_30d: String,
+    pub profit_12m: String,
+    pub revenue_lifetime: String,
+    pub profit_lifetime: String,
+    pub invoices_lifetime: String,
+    pub city_breakdown: String,
+    pub state_breakdown: String,
+    pub country_breakdown: String,
     pub last_aggregated_at: String,
 }
 
@@ -50,7 +50,9 @@ pub async fn shop_get_billing_analytics(
     conn.execute(
         "INSERT OR IGNORE INTO shop_billing_analytics (id, profile_id) VALUES (?1, ?2)",
         libsql::params![analytics_id.clone(), profile_id.clone()],
-    ).await.map_err(|e| e.to_string())?;
+    )
+    .await
+    .map_err(|e| e.to_string())?;
 
     let mut stmt = conn
         .prepare(
@@ -72,33 +74,40 @@ pub async fn shop_get_billing_analytics(
 
     match rows.next().await {
         Ok(Some(row)) => Ok(BillingAnalytics {
-            id:                 row.get::<String>(0).unwrap_or(analytics_id),
-            total_invoices:     row.get::<i64>(1).unwrap_or(0),
-            total_revenue:      row.get::<f64>(2).unwrap_or(0.0),
-            total_profit:       row.get::<f64>(3).unwrap_or(0.0),
-            revenue_7d:         row.get::<String>(4).unwrap_or_else(|_| "[]".into()),
-            profit_7d:          row.get::<String>(5).unwrap_or_else(|_| "[]".into()),
-            revenue_30d:        row.get::<String>(6).unwrap_or_else(|_| "[]".into()),
-            profit_30d:         row.get::<String>(7).unwrap_or_else(|_| "[]".into()),
-            revenue_12m:        row.get::<String>(8).unwrap_or_else(|_| "[]".into()),
-            profit_12m:         row.get::<String>(9).unwrap_or_else(|_| "[]".into()),
-            revenue_lifetime:   row.get::<String>(10).unwrap_or_else(|_| "{}".into()),
-            profit_lifetime:    row.get::<String>(11).unwrap_or_else(|_| "{}".into()),
-            invoices_lifetime:  row.get::<String>(12).unwrap_or_else(|_| "{}".into()),
-            city_breakdown:     row.get::<String>(13).unwrap_or_else(|_| "{}".into()),
-            state_breakdown:    row.get::<String>(14).unwrap_or_else(|_| "{}".into()),
-            country_breakdown:  row.get::<String>(15).unwrap_or_else(|_| "{}".into()),
+            id: row.get::<String>(0).unwrap_or(analytics_id),
+            total_invoices: row.get::<i64>(1).unwrap_or(0),
+            total_revenue: row.get::<f64>(2).unwrap_or(0.0),
+            total_profit: row.get::<f64>(3).unwrap_or(0.0),
+            revenue_7d: row.get::<String>(4).unwrap_or_else(|_| "[]".into()),
+            profit_7d: row.get::<String>(5).unwrap_or_else(|_| "[]".into()),
+            revenue_30d: row.get::<String>(6).unwrap_or_else(|_| "[]".into()),
+            profit_30d: row.get::<String>(7).unwrap_or_else(|_| "[]".into()),
+            revenue_12m: row.get::<String>(8).unwrap_or_else(|_| "[]".into()),
+            profit_12m: row.get::<String>(9).unwrap_or_else(|_| "[]".into()),
+            revenue_lifetime: row.get::<String>(10).unwrap_or_else(|_| "{}".into()),
+            profit_lifetime: row.get::<String>(11).unwrap_or_else(|_| "{}".into()),
+            invoices_lifetime: row.get::<String>(12).unwrap_or_else(|_| "{}".into()),
+            city_breakdown: row.get::<String>(13).unwrap_or_else(|_| "{}".into()),
+            state_breakdown: row.get::<String>(14).unwrap_or_else(|_| "{}".into()),
+            country_breakdown: row.get::<String>(15).unwrap_or_else(|_| "{}".into()),
             last_aggregated_at: row.get::<String>(16).unwrap_or_default(),
         }),
         Ok(None) => Ok(BillingAnalytics {
             id: analytics_id,
-            total_invoices: 0, total_revenue: 0.0, total_profit: 0.0,
-            revenue_7d: "[]".into(), profit_7d: "[]".into(),
-            revenue_30d: "[]".into(), profit_30d: "[]".into(),
-            revenue_12m: "[]".into(), profit_12m: "[]".into(),
-            revenue_lifetime: "{}".into(), profit_lifetime: "{}".into(),
+            total_invoices: 0,
+            total_revenue: 0.0,
+            total_profit: 0.0,
+            revenue_7d: "[]".into(),
+            profit_7d: "[]".into(),
+            revenue_30d: "[]".into(),
+            profit_30d: "[]".into(),
+            revenue_12m: "[]".into(),
+            profit_12m: "[]".into(),
+            revenue_lifetime: "{}".into(),
+            profit_lifetime: "{}".into(),
             invoices_lifetime: "{}".into(),
-            city_breakdown: "{}".into(), state_breakdown: "{}".into(),
+            city_breakdown: "{}".into(),
+            state_breakdown: "{}".into(),
             country_breakdown: "{}".into(),
             last_aggregated_at: "never".into(),
         }),
@@ -121,11 +130,11 @@ pub async fn shop_aggregate_billing_analytics(
     let db = state.require_user_db().await?;
     eprintln!("[BA-AGG] db ok");
 
-    let now     = Utc::now().timestamp();
+    let now = Utc::now().timestamp();
     let now_iso = Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string();
-    let ts_7d   = now - 7   * 86_400_i64;
-    let ts_30d  = now - 30  * 86_400_i64;
-    let ts_12m  = now - 365 * 86_400_i64;
+    let ts_7d = now - 7 * 86_400_i64;
+    let ts_30d = now - 30 * 86_400_i64;
+    let ts_12m = now - 365 * 86_400_i64;
 
     let conn = db.conn().map_err(|e| e.to_string())?;
     eprintln!("[BA-AGG] conn ok — sending single CTE UPDATE");
@@ -196,11 +205,25 @@ WHERE profile_id = ?1
 
     match tokio::time::timeout(
         std::time::Duration::from_secs(30),
-        conn.execute(sql, libsql::params![profile_id, ts_7d, ts_30d, ts_12m, now_iso]),
-    ).await {
-        Ok(Ok(_))  => { eprintln!("[BA-AGG] UPDATE ok — done"); Ok(()) }
-        Ok(Err(e)) => { eprintln!("[BA-AGG] UPDATE FAILED: {e}"); Err(e.to_string()) }
-        Err(_)     => { eprintln!("[BA-AGG] TIMEOUT >30s"); Err("Aggregate timed out".into()) }
+        conn.execute(
+            sql,
+            libsql::params![profile_id, ts_7d, ts_30d, ts_12m, now_iso],
+        ),
+    )
+    .await
+    {
+        Ok(Ok(_)) => {
+            eprintln!("[BA-AGG] UPDATE ok — done");
+            Ok(())
+        }
+        Ok(Err(e)) => {
+            eprintln!("[BA-AGG] UPDATE FAILED: {e}");
+            Err(e.to_string())
+        }
+        Err(_) => {
+            eprintln!("[BA-AGG] TIMEOUT >30s");
+            Err("Aggregate timed out".into())
+        }
     }
 }
 
@@ -208,28 +231,28 @@ WHERE profile_id = ?1
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ItemBillingAnalytics {
-    pub id:                String,
-    pub item_id:           String,
-    pub item_name:         String,
-    pub total_invoices:    i64,
-    pub total_units:       f64,
-    pub total_revenue:     f64,
-    pub total_profit:      f64,
-    pub total_cost:        f64,
-    pub total_discount:    f64,
-    pub revenue_7d:        String,
-    pub revenue_30d:       String,
-    pub revenue_12m:       String,
-    pub profit_7d:         String,
-    pub profit_30d:        String,
-    pub profit_12m:        String,
-    pub city_breakdown:    String,
-    pub state_breakdown:   String,
+    pub id: String,
+    pub item_id: String,
+    pub item_name: String,
+    pub total_invoices: i64,
+    pub total_units: f64,
+    pub total_revenue: f64,
+    pub total_profit: f64,
+    pub total_cost: f64,
+    pub total_discount: f64,
+    pub revenue_7d: String,
+    pub revenue_30d: String,
+    pub revenue_12m: String,
+    pub profit_7d: String,
+    pub profit_30d: String,
+    pub profit_12m: String,
+    pub city_breakdown: String,
+    pub state_breakdown: String,
     pub country_breakdown: String,
-    pub revenue_lifetime:  String,
-    pub profit_lifetime:   String,
+    pub revenue_lifetime: String,
+    pub profit_lifetime: String,
     pub invoices_lifetime: String,
-    pub units_lifetime:    String,
+    pub units_lifetime: String,
     pub last_aggregated_at: String,
 }
 
@@ -244,7 +267,11 @@ pub async fn shop_get_item_billing_analytics(
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
-    let row_id = format!("iba-{}-{}", &profile_id[..profile_id.len().min(16)], &item_id[..item_id.len().min(16)]);
+    let row_id = format!(
+        "iba-{}-{}",
+        &profile_id[..profile_id.len().min(16)],
+        &item_id[..item_id.len().min(16)]
+    );
 
     // Bootstrap row if not yet aggregated
     conn.execute(
@@ -265,32 +292,35 @@ pub async fn shop_get_item_billing_analytics(
          WHERE profile_id = ?1 AND item_id = ?2 LIMIT 1",
     ).await.map_err(|e| e.to_string())?;
 
-    let mut rows = stmt.query(libsql::params![profile_id, item_id.clone()]).await.map_err(|e| e.to_string())?;
+    let mut rows = stmt
+        .query(libsql::params![profile_id, item_id.clone()])
+        .await
+        .map_err(|e| e.to_string())?;
 
     match rows.next().await {
         Ok(Some(row)) => Ok(ItemBillingAnalytics {
-            id:                row.get::<String>(0).unwrap_or(row_id),
-            item_id:           row.get::<String>(1).unwrap_or(item_id),
-            item_name:         row.get::<String>(2).unwrap_or_default(),
-            total_invoices:    row.get::<i64>(3).unwrap_or(0),
-            total_units:       row.get::<f64>(4).unwrap_or(0.0),
-            total_revenue:     row.get::<f64>(5).unwrap_or(0.0),
-            total_profit:      row.get::<f64>(6).unwrap_or(0.0),
-            total_cost:        row.get::<f64>(7).unwrap_or(0.0),
-            total_discount:    row.get::<f64>(8).unwrap_or(0.0),
-            revenue_7d:        row.get::<String>(9).unwrap_or_else(|_|  "[]".into()),
-            revenue_30d:       row.get::<String>(10).unwrap_or_else(|_| "[]".into()),
-            revenue_12m:       row.get::<String>(11).unwrap_or_else(|_| "[]".into()),
-            profit_7d:         row.get::<String>(12).unwrap_or_else(|_| "[]".into()),
-            profit_30d:        row.get::<String>(13).unwrap_or_else(|_| "[]".into()),
-            profit_12m:        row.get::<String>(14).unwrap_or_else(|_| "[]".into()),
-            city_breakdown:    row.get::<String>(15).unwrap_or_else(|_| "{}".into()),
-            state_breakdown:   row.get::<String>(16).unwrap_or_else(|_| "{}".into()),
+            id: row.get::<String>(0).unwrap_or(row_id),
+            item_id: row.get::<String>(1).unwrap_or(item_id),
+            item_name: row.get::<String>(2).unwrap_or_default(),
+            total_invoices: row.get::<i64>(3).unwrap_or(0),
+            total_units: row.get::<f64>(4).unwrap_or(0.0),
+            total_revenue: row.get::<f64>(5).unwrap_or(0.0),
+            total_profit: row.get::<f64>(6).unwrap_or(0.0),
+            total_cost: row.get::<f64>(7).unwrap_or(0.0),
+            total_discount: row.get::<f64>(8).unwrap_or(0.0),
+            revenue_7d: row.get::<String>(9).unwrap_or_else(|_| "[]".into()),
+            revenue_30d: row.get::<String>(10).unwrap_or_else(|_| "[]".into()),
+            revenue_12m: row.get::<String>(11).unwrap_or_else(|_| "[]".into()),
+            profit_7d: row.get::<String>(12).unwrap_or_else(|_| "[]".into()),
+            profit_30d: row.get::<String>(13).unwrap_or_else(|_| "[]".into()),
+            profit_12m: row.get::<String>(14).unwrap_or_else(|_| "[]".into()),
+            city_breakdown: row.get::<String>(15).unwrap_or_else(|_| "{}".into()),
+            state_breakdown: row.get::<String>(16).unwrap_or_else(|_| "{}".into()),
             country_breakdown: row.get::<String>(17).unwrap_or_else(|_| "{}".into()),
-            revenue_lifetime:  row.get::<String>(18).unwrap_or_else(|_| "{}".into()),
-            profit_lifetime:   row.get::<String>(19).unwrap_or_else(|_| "{}".into()),
+            revenue_lifetime: row.get::<String>(18).unwrap_or_else(|_| "{}".into()),
+            profit_lifetime: row.get::<String>(19).unwrap_or_else(|_| "{}".into()),
             invoices_lifetime: row.get::<String>(20).unwrap_or_else(|_| "{}".into()),
-            units_lifetime:    row.get::<String>(21).unwrap_or_else(|_| "{}".into()),
+            units_lifetime: row.get::<String>(21).unwrap_or_else(|_| "{}".into()),
             last_aggregated_at: row.get::<String>(22).unwrap_or_else(|_| "never".into()),
         }),
         _ => Err("Item analytics row not found".into()),
@@ -309,11 +339,11 @@ pub async fn shop_aggregate_item_billing_analytics(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let now     = Utc::now().timestamp();
+    let now = Utc::now().timestamp();
     let now_iso = Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string();
-    let ts_7d   = now - 7   * 86_400_i64;
-    let ts_30d  = now - 30  * 86_400_i64;
-    let ts_12m  = now - 365 * 86_400_i64;
+    let ts_7d = now - 7 * 86_400_i64;
+    let ts_30d = now - 30 * 86_400_i64;
+    let ts_12m = now - 365 * 86_400_i64;
 
     // Step 1: Upsert one row per item that appears in invoices
     let upsert_sql = r#"
@@ -331,7 +361,9 @@ WHERE d.profile_id = ?1
   AND d.status IN ('confirmed','paid','partial')
 GROUP BY l.item_id
     "#;
-    conn.execute(upsert_sql, libsql::params![profile_id.clone()]).await.map_err(|e| e.to_string())?;
+    conn.execute(upsert_sql, libsql::params![profile_id.clone()])
+        .await
+        .map_err(|e| e.to_string())?;
 
     // Step 2: CTE UPDATE — recompute all columns for every item in one statement
     // ?1=profile_id  ?2=ts_7d  ?3=ts_30d  ?4=ts_12m  ?5=now_iso
@@ -425,10 +457,21 @@ WHERE profile_id = ?1
 
     match tokio::time::timeout(
         std::time::Duration::from_secs(60),
-        conn.execute(sql, libsql::params![profile_id, ts_7d, ts_30d, ts_12m, now_iso]),
-    ).await {
-        Ok(Ok(_))  => { eprintln!("[IBA-AGG] UPDATE ok"); Ok(()) }
-        Ok(Err(e)) => { eprintln!("[IBA-AGG] UPDATE FAILED: {e}"); Err(e.to_string()) }
-        Err(_)     => Err("Item aggregate timed out".into()),
+        conn.execute(
+            sql,
+            libsql::params![profile_id, ts_7d, ts_30d, ts_12m, now_iso],
+        ),
+    )
+    .await
+    {
+        Ok(Ok(_)) => {
+            eprintln!("[IBA-AGG] UPDATE ok");
+            Ok(())
+        }
+        Ok(Err(e)) => {
+            eprintln!("[IBA-AGG] UPDATE FAILED: {e}");
+            Err(e.to_string())
+        }
+        Err(_) => Err("Item aggregate timed out".into()),
     }
 }

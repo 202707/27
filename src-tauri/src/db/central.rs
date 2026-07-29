@@ -155,7 +155,7 @@ impl CentralDb {
     ) -> Result<Organization> {
         let conn = self.conn()?;
         let now = chrono::Utc::now().timestamp();
-        
+
         conn.execute(
             "INSERT INTO organizations (
                 id, name, slug, owner_user_id, created_at, updated_at
@@ -167,14 +167,16 @@ impl CentralDb {
         // Automatically provision a 7-day trial subscription for the new user
         let sub_id = uuid::Uuid::new_v4().to_string();
         let expires_at = now + (7 * 24 * 60 * 60); // 7 Days Trial
-        let _ = conn.execute(
-            "INSERT INTO subscriptions (
+        let _ = conn
+            .execute(
+                "INSERT INTO subscriptions (
                 id, user_id, status, current_period_end, provider, created_at, updated_at
             ) 
             SELECT ?1, ?2, 'trial', ?3, 'stripe', ?4, ?5
             WHERE NOT EXISTS (SELECT 1 FROM subscriptions WHERE user_id = ?2)",
-            libsql::params![sub_id, owner_id, expires_at, now, now],
-        ).await;
+                libsql::params![sub_id, owner_id, expires_at, now, now],
+            )
+            .await;
 
         self.get_organization_by_id(id).await
     }
@@ -195,22 +197,23 @@ impl CentralDb {
             )
             .await?;
 
-        let (mut sub_status, mut current_period_end, mut plan_name, sub_id) = if let Some(row) = rows.next().await? {
-            let s: String = row.get(0)?;
-            let end: Option<i64> = row.get(1).ok().flatten();
-            let p: String = row.get(2).unwrap_or_else(|_| "FREE".to_string());
-            let sid: String = row.get(3)?;
-            (s, end, p, sid)
-        } else {
-            // Default to FREE if no subscription found
-            return Ok(LicenseStatus {
-                status: "active".to_string(),
-                plan: "FREE".to_string(),
-                expires_at: None,
-                checked_at: now,
-                grace_until: None,
-            });
-        };
+        let (mut sub_status, mut current_period_end, mut plan_name, sub_id) =
+            if let Some(row) = rows.next().await? {
+                let s: String = row.get(0)?;
+                let end: Option<i64> = row.get(1).ok().flatten();
+                let p: String = row.get(2).unwrap_or_else(|_| "FREE".to_string());
+                let sid: String = row.get(3)?;
+                (s, end, p, sid)
+            } else {
+                // Default to FREE if no subscription found
+                return Ok(LicenseStatus {
+                    status: "active".to_string(),
+                    plan: "FREE".to_string(),
+                    expires_at: None,
+                    checked_at: now,
+                    grace_until: None,
+                });
+            };
 
         // 7-Day Trial Fallback Engine
         if sub_status == "trial" {
@@ -901,8 +904,6 @@ fn row_to_team_invite(row: &libsql::Row) -> crate::Result<crate::TeamInvite> {
         updated_at: row.get(9)?,
     })
 }
-
-
 
 #[allow(dead_code)]
 fn row_to_payout_account(row: &libsql::Row) -> crate::Result<crate::PayoutAccount> {

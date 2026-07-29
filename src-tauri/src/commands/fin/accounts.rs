@@ -18,17 +18,17 @@ use tauri::State;
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct Account {
-    pub id:              String,
-    pub profile_id:      String,
-    pub parent_id:       Option<String>,
-    pub name:            String,
-    pub account_code:    Option<String>,
-    pub account_type:    String,  // asset|liability|equity|income|expense
+    pub id: String,
+    pub profile_id: String,
+    pub parent_id: Option<String>,
+    pub name: String,
+    pub account_code: Option<String>,
+    pub account_type: String, // asset|liability|equity|income|expense
     pub account_subtype: Option<String>,
-    pub description:     Option<String>,
-    pub is_system:       i64,
-    pub is_active:       i64,
-    pub sort_order:      i64,
+    pub description: Option<String>,
+    pub is_system: i64,
+    pub is_active: i64,
+    pub sort_order: i64,
 }
 
 // ── fin_seed_default_accounts ─────────────────────────────────────────────────
@@ -45,24 +45,168 @@ pub async fn fin_seed_default_accounts(
     // Default chart of accounts — any profession can use these
     let defaults: &[(&str, &str, &str, &str, Option<&str>, &str, i64)] = &[
         // (id_suffix, code, name, type, subtype, description, sort)
-        ("cash",  "1001", "Cash",                 "asset",     Some("cash"),       "Physical cash on hand",                    10),
-        ("bank",  "1002", "Bank Account",          "asset",     Some("bank"),       "Business bank account balance",            20),
-        ("ar",    "1100", "Accounts Receivable",   "asset",     Some("receivable"), "Money customers owe you",                  30),
-        ("inv",   "1200", "Inventory",             "asset",     Some("inventory"),  "Value of stock held",                      40),
-        ("ap",    "2001", "Accounts Payable",      "liability", Some("payable"),    "Money you owe suppliers",                  50),
-        ("gstpy", "2100", "GST / Tax Payable",     "liability", Some("tax_payable"), "Tax collected on sales, owed to govt",    60),
-        ("loan",  "2200", "Loans Payable",         "liability", Some("loan"),       "Bank loans and borrowings",                70),
-        ("cap",   "3001", "Owner's Capital",       "equity",    None,               "Capital invested by owner",                80),
-        ("re",    "3100", "Retained Earnings",     "equity",    None,               "Accumulated profits / losses",             90),
-        ("sales", "4001", "Sales Revenue",         "income",    Some("revenue"),    "Revenue from sales and services",         100),
-        ("oinc",  "4100", "Other Income",          "income",    Some("other_income"), "Interest, commissions, misc income",   110),
-        ("cogs",  "5001", "Cost of Goods Sold",    "expense",   Some("cogs"),       "Direct cost of items sold",               120),
-        ("rent",  "5100", "Rent Expense",          "expense",   Some("operating"),  "Office / shop rent",                      130),
-        ("sal",   "5200", "Salary & Wages",        "expense",   Some("operating"),  "Staff salaries",                          140),
-        ("util",  "5300", "Utilities",             "expense",   Some("operating"),  "Electricity, water, internet",            150),
-        ("mktg",  "5400", "Marketing & Ads",       "expense",   Some("operating"),  "Advertising and promotion",               160),
-        ("travel","5500", "Travel & Transport",    "expense",   Some("operating"),  "Fuel, fares, travel costs",               170),
-        ("misc",  "5900", "Miscellaneous Expense", "expense",   Some("admin"),      "Other business expenses",                 180),
+        (
+            "cash",
+            "1001",
+            "Cash",
+            "asset",
+            Some("cash"),
+            "Physical cash on hand",
+            10,
+        ),
+        (
+            "bank",
+            "1002",
+            "Bank Account",
+            "asset",
+            Some("bank"),
+            "Business bank account balance",
+            20,
+        ),
+        (
+            "ar",
+            "1100",
+            "Accounts Receivable",
+            "asset",
+            Some("receivable"),
+            "Money customers owe you",
+            30,
+        ),
+        (
+            "inv",
+            "1200",
+            "Inventory",
+            "asset",
+            Some("inventory"),
+            "Value of stock held",
+            40,
+        ),
+        (
+            "ap",
+            "2001",
+            "Accounts Payable",
+            "liability",
+            Some("payable"),
+            "Money you owe suppliers",
+            50,
+        ),
+        (
+            "gstpy",
+            "2100",
+            "GST / Tax Payable",
+            "liability",
+            Some("tax_payable"),
+            "Tax collected on sales, owed to govt",
+            60,
+        ),
+        (
+            "loan",
+            "2200",
+            "Loans Payable",
+            "liability",
+            Some("loan"),
+            "Bank loans and borrowings",
+            70,
+        ),
+        (
+            "cap",
+            "3001",
+            "Owner's Capital",
+            "equity",
+            None,
+            "Capital invested by owner",
+            80,
+        ),
+        (
+            "re",
+            "3100",
+            "Retained Earnings",
+            "equity",
+            None,
+            "Accumulated profits / losses",
+            90,
+        ),
+        (
+            "sales",
+            "4001",
+            "Sales Revenue",
+            "income",
+            Some("revenue"),
+            "Revenue from sales and services",
+            100,
+        ),
+        (
+            "oinc",
+            "4100",
+            "Other Income",
+            "income",
+            Some("other_income"),
+            "Interest, commissions, misc income",
+            110,
+        ),
+        (
+            "cogs",
+            "5001",
+            "Cost of Goods Sold",
+            "expense",
+            Some("cogs"),
+            "Direct cost of items sold",
+            120,
+        ),
+        (
+            "rent",
+            "5100",
+            "Rent Expense",
+            "expense",
+            Some("operating"),
+            "Office / shop rent",
+            130,
+        ),
+        (
+            "sal",
+            "5200",
+            "Salary & Wages",
+            "expense",
+            Some("operating"),
+            "Staff salaries",
+            140,
+        ),
+        (
+            "util",
+            "5300",
+            "Utilities",
+            "expense",
+            Some("operating"),
+            "Electricity, water, internet",
+            150,
+        ),
+        (
+            "mktg",
+            "5400",
+            "Marketing & Ads",
+            "expense",
+            Some("operating"),
+            "Advertising and promotion",
+            160,
+        ),
+        (
+            "travel",
+            "5500",
+            "Travel & Transport",
+            "expense",
+            Some("operating"),
+            "Fuel, fares, travel costs",
+            170,
+        ),
+        (
+            "misc",
+            "5900",
+            "Miscellaneous Expense",
+            "expense",
+            Some("admin"),
+            "Other business expenses",
+            180,
+        ),
     ];
 
     let mut created = Vec::new();
@@ -111,9 +255,7 @@ pub async fn fin_seed_default_accounts(
 // ── fin_list_accounts ─────────────────────────────────────────────────────────
 
 #[tauri::command]
-pub async fn fin_list_accounts(
-    state: State<'_, Arc<AppState>>,
-) -> Result<Vec<Account>, String> {
+pub async fn fin_list_accounts(state: State<'_, Arc<AppState>>) -> Result<Vec<Account>, String> {
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
@@ -128,22 +270,25 @@ pub async fn fin_list_accounts(
         .await
         .map_err(|e| e.to_string())?;
 
-    let mut rows = stmt.query(libsql::params![profile_id]).await.map_err(|e| e.to_string())?;
+    let mut rows = stmt
+        .query(libsql::params![profile_id])
+        .await
+        .map_err(|e| e.to_string())?;
     let mut out = Vec::new();
 
     while let Ok(Some(row)) = rows.next().await {
         out.push(Account {
-            id:              row.get::<String>(0).unwrap_or_default(),
-            profile_id:      row.get::<String>(1).unwrap_or_default(),
-            parent_id:       row.get::<String>(2).ok(),
-            name:            row.get::<String>(3).unwrap_or_default(),
-            account_code:    row.get::<String>(4).ok(),
-            account_type:    row.get::<String>(5).unwrap_or_default(),
+            id: row.get::<String>(0).unwrap_or_default(),
+            profile_id: row.get::<String>(1).unwrap_or_default(),
+            parent_id: row.get::<String>(2).ok(),
+            name: row.get::<String>(3).unwrap_or_default(),
+            account_code: row.get::<String>(4).ok(),
+            account_type: row.get::<String>(5).unwrap_or_default(),
             account_subtype: row.get::<String>(6).ok(),
-            description:     row.get::<String>(7).ok(),
-            is_system:       row.get::<i64>(8).unwrap_or(0),
-            is_active:       row.get::<i64>(9).unwrap_or(1),
-            sort_order:      row.get::<i64>(10).unwrap_or(0),
+            description: row.get::<String>(7).ok(),
+            is_system: row.get::<i64>(8).unwrap_or(0),
+            is_active: row.get::<i64>(9).unwrap_or(1),
+            sort_order: row.get::<i64>(10).unwrap_or(0),
         });
     }
 
@@ -154,12 +299,12 @@ pub async fn fin_list_accounts(
 
 #[derive(Debug, Deserialize)]
 pub struct CreateAccountArgs {
-    pub name:            String,
-    pub account_type:    String,
+    pub name: String,
+    pub account_type: String,
     pub account_subtype: Option<String>,
-    pub account_code:    Option<String>,
-    pub parent_id:       Option<String>,
-    pub description:     Option<String>,
+    pub account_code: Option<String>,
+    pub parent_id: Option<String>,
+    pub description: Option<String>,
 }
 
 #[tauri::command]

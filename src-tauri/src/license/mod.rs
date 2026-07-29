@@ -176,7 +176,7 @@ fn save_license_cache(user_id: &str, status: &LicenseStatus) {
         if let Some(parent) = path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-    if let Ok(json) = serde_json::to_string(&cached) {
+        if let Ok(json) = serde_json::to_string(&cached) {
             let _ = std::fs::write(path, json);
         }
     }

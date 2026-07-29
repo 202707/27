@@ -270,7 +270,7 @@ export default component$(() => {
                                   }}
                                   disabled={isAssigning || (planAllocations.value?.available_slots === 0)}
                                   style={{
-                                    padding:"0.375rem 0.75rem", font_size:"0.75rem", fontWeight:"500", borderRadius:"0.375rem",
+                                    padding:"0.375rem 0.75rem", fontSize:"0.75rem", fontWeight:"500", borderRadius:"0.375rem",
                                     border:"none", cursor:"pointer",
                                     background: planAllocations.value?.available_slots ? planDetails.color : "var(--bg-card-hover)",
                                     color: planAllocations.value?.available_slots ? "white" : "var(--text-secondary)",

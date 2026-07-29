@@ -18,18 +18,18 @@ use tauri::State;
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct GstReturnSummary {
-    pub period:           String,  // "MM-YYYY"
-    pub return_type:      String,  // "GSTR-1" | "GSTR-3B"
-    pub total_sales:      f64,
-    pub total_tax:        f64,
-    pub cgst_collected:   f64,
-    pub sgst_collected:   f64,
-    pub igst_collected:   f64,
-    pub itc_claimed:      f64,
-    pub net_liability:    f64,
-    pub status:           String,  // "draft" | "filed" | "late_filed"
-    pub return_id:        Option<String>,
-    pub arn:              Option<String>,
+    pub period: String,      // "MM-YYYY"
+    pub return_type: String, // "GSTR-1" | "GSTR-3B"
+    pub total_sales: f64,
+    pub total_tax: f64,
+    pub cgst_collected: f64,
+    pub sgst_collected: f64,
+    pub igst_collected: f64,
+    pub itc_claimed: f64,
+    pub net_liability: f64,
+    pub status: String, // "draft" | "filed" | "late_filed"
+    pub return_id: Option<String>,
+    pub arn: Option<String>,
 }
 
 // ── fin_get_gst_return_summary ────────────────────────────────────────────────
@@ -37,7 +37,7 @@ pub struct GstReturnSummary {
 #[tauri::command]
 pub async fn fin_get_gst_return_summary(
     state: State<'_, Arc<AppState>>,
-    period: String,   // "MM-YYYY" e.g. "07-2026"
+    period: String, // "MM-YYYY" e.g. "07-2026"
     return_type: Option<String>,
 ) -> Result<GstReturnSummary, String> {
     let profile_id = state.require_profile().await?;
@@ -48,15 +48,18 @@ pub async fn fin_get_gst_return_summary(
 
     // Parse period MM-YYYY → start/end timestamps
     let parts: Vec<&str> = period.split('-').collect();
-    if parts.len() != 2 { return Err("Period must be MM-YYYY".into()); }
+    if parts.len() != 2 {
+        return Err("Period must be MM-YYYY".into());
+    }
     let month: u32 = parts[0].parse().map_err(|_| "Invalid month")?;
-    let year: i32  = parts[1].parse().map_err(|_| "Invalid year")?;
+    let year: i32 = parts[1].parse().map_err(|_| "Invalid year")?;
 
     // Start of month (approximate unix ts)
-    let days_before: i64 = (year as i64 - 1970) * 365 + (year as i64 - 1969) / 4
-        + [0i64,0,31,59,90,120,151,181,212,243,273,304,334][(month as usize).min(12)];
+    let days_before: i64 = (year as i64 - 1970) * 365
+        + (year as i64 - 1969) / 4
+        + [0i64, 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334][(month as usize).min(12)];
     let from_ts = days_before * 86400;
-    let to_ts   = from_ts + 31 * 86400; // ~1 month
+    let to_ts = from_ts + 31 * 86400; // ~1 month
 
     // Sum from confirmed invoices
     let mut stmt = conn
@@ -76,7 +79,10 @@ pub async fn fin_get_gst_return_summary(
         .await
         .map_err(|e| e.to_string())?;
 
-    let mut rows = stmt.query(libsql::params![profile_id.clone(), from_ts, to_ts]).await.map_err(|e| e.to_string())?;
+    let mut rows = stmt
+        .query(libsql::params![profile_id.clone(), from_ts, to_ts])
+        .await
+        .map_err(|e| e.to_string())?;
 
     let (total_sales, total_tax, cgst, sgst, igst) = if let Ok(Some(row)) = rows.next().await {
         (
@@ -99,8 +105,14 @@ pub async fn fin_get_gst_return_summary(
         .await
         .map_err(|e| e.to_string())?;
 
-    let mut ret_rows = ret_stmt.query(libsql::params![profile_id.clone(), period.clone(), rtype.clone()])
-        .await.map_err(|e| e.to_string())?;
+    let mut ret_rows = ret_stmt
+        .query(libsql::params![
+            profile_id.clone(),
+            period.clone(),
+            rtype.clone()
+        ])
+        .await
+        .map_err(|e| e.to_string())?;
 
     let (return_id, status, arn) = if let Ok(Some(r)) = ret_rows.next().await {
         (
@@ -132,10 +144,10 @@ pub async fn fin_get_gst_return_summary(
 
 #[derive(Debug, Deserialize)]
 pub struct MarkReturnFiledArgs {
-    pub period:      String,
+    pub period: String,
     pub return_type: String,
-    pub arn:         Option<String>,
-    pub filed_at:    Option<i64>,
+    pub arn: Option<String>,
+    pub filed_at: Option<i64>,
 }
 
 #[tauri::command]
@@ -148,7 +160,11 @@ pub async fn fin_mark_return_filed(
     let conn = db.conn().map_err(|e| e.to_string())?;
     let now = Utc::now().timestamp();
     let filed_at = args.filed_at.unwrap_or(now);
-    let id = format!("gstr-{}-{}", args.period.replace('-', ""), &args.return_type.replace('-', "").to_lowercase());
+    let id = format!(
+        "gstr-{}-{}",
+        args.period.replace('-', ""),
+        &args.return_type.replace('-', "").to_lowercase()
+    );
 
     conn.execute(
         "INSERT INTO fin_gst_returns (id, profile_id, return_type, period, status, arn, filed_at, created_at, updated_at)

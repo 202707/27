@@ -20,43 +20,43 @@ use tauri::State;
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct BankAccount {
-    pub id:              String,
-    pub profile_id:      String,
-    pub account_id:      String,
-    pub bank_name:       String,
-    pub account_number:  Option<String>,
-    pub ifsc_code:       Option<String>,
-    pub account_type:    String,
+    pub id: String,
+    pub profile_id: String,
+    pub account_id: String,
+    pub bank_name: String,
+    pub account_number: Option<String>,
+    pub ifsc_code: Option<String>,
+    pub account_type: String,
     pub opening_balance: f64,
-    pub currency:        String,
-    pub is_active:       i64,
+    pub currency: String,
+    pub is_active: i64,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct BankTransaction {
-    pub id:               String,
-    pub bank_account_id:  String,
-    pub txn_date:         i64,
-    pub description:      Option<String>,
-    pub debit:            f64,
-    pub credit:           f64,
-    pub balance:          f64,
-    pub reference:        Option<String>,
+    pub id: String,
+    pub bank_account_id: String,
+    pub txn_date: i64,
+    pub description: Option<String>,
+    pub debit: f64,
+    pub credit: f64,
+    pub balance: f64,
+    pub reference: Option<String>,
     pub journal_entry_id: Option<String>,
-    pub is_reconciled:    i64,
+    pub is_reconciled: i64,
 }
 
 // ── fin_create_bank_account ───────────────────────────────────────────────────
 
 #[derive(Debug, Deserialize)]
 pub struct CreateBankAccountArgs {
-    pub bank_name:       String,
-    pub account_number:  Option<String>,
-    pub ifsc_code:       Option<String>,
-    pub account_type:    Option<String>,
+    pub bank_name: String,
+    pub account_number: Option<String>,
+    pub ifsc_code: Option<String>,
+    pub account_type: Option<String>,
     pub opening_balance: Option<f64>,
-    pub currency:        Option<String>,
-    pub fin_account_id:  Option<String>, // link to fin_accounts chart entry
+    pub currency: Option<String>,
+    pub fin_account_id: Option<String>, // link to fin_accounts chart entry
 }
 
 #[tauri::command]
@@ -71,9 +71,10 @@ pub async fn fin_create_bank_account(
     let id = format!("ba-{:x}", now as u32 ^ profile_id.len() as u32);
 
     // Default fin_account_id: look up the "Bank Account" (code 1002) if not provided
-    let acc_id = args.fin_account_id.clone().unwrap_or_else(|| {
-        format!("acc-bank-{}", &profile_id[..8.min(profile_id.len())])
-    });
+    let acc_id = args
+        .fin_account_id
+        .clone()
+        .unwrap_or_else(|| format!("acc-bank-{}", &profile_id[..8.min(profile_id.len())]));
 
     conn.execute(
         "INSERT INTO fin_bank_accounts
@@ -129,21 +130,24 @@ pub async fn fin_list_bank_accounts(
         .await
         .map_err(|e| e.to_string())?;
 
-    let mut rows = stmt.query(libsql::params![profile_id]).await.map_err(|e| e.to_string())?;
+    let mut rows = stmt
+        .query(libsql::params![profile_id])
+        .await
+        .map_err(|e| e.to_string())?;
     let mut out = Vec::new();
 
     while let Ok(Some(row)) = rows.next().await {
         out.push(BankAccount {
-            id:              row.get::<String>(0).unwrap_or_default(),
-            profile_id:      row.get::<String>(1).unwrap_or_default(),
-            account_id:      row.get::<String>(2).unwrap_or_default(),
-            bank_name:       row.get::<String>(3).unwrap_or_default(),
-            account_number:  row.get::<String>(4).ok(),
-            ifsc_code:       row.get::<String>(5).ok(),
-            account_type:    row.get::<String>(6).unwrap_or_else(|_| "current".into()),
+            id: row.get::<String>(0).unwrap_or_default(),
+            profile_id: row.get::<String>(1).unwrap_or_default(),
+            account_id: row.get::<String>(2).unwrap_or_default(),
+            bank_name: row.get::<String>(3).unwrap_or_default(),
+            account_number: row.get::<String>(4).ok(),
+            ifsc_code: row.get::<String>(5).ok(),
+            account_type: row.get::<String>(6).unwrap_or_else(|_| "current".into()),
             opening_balance: row.get::<f64>(7).unwrap_or(0.0),
-            currency:        row.get::<String>(8).unwrap_or_else(|_| "INR".into()),
-            is_active:       row.get::<i64>(9).unwrap_or(1),
+            currency: row.get::<String>(8).unwrap_or_else(|_| "INR".into()),
+            is_active: row.get::<i64>(9).unwrap_or(1),
         });
     }
 
@@ -203,35 +207,48 @@ pub async fn fin_import_bank_statement(
         None
     };
 
-    let date_i   = idx(&["date", "txn"]).ok_or("No date column found")?;
-    let desc_i   = idx(&["description", "narration", "particular"]);
-    let debit_i  = idx(&["debit", "dr", "withdrawal"]);
+    let date_i = idx(&["date", "txn"]).ok_or("No date column found")?;
+    let desc_i = idx(&["description", "narration", "particular"]);
+    let debit_i = idx(&["debit", "dr", "withdrawal"]);
     let credit_i = idx(&["credit", "cr", "deposit"]);
-    let bal_i    = idx(&["balance", "bal"]);
+    let bal_i = idx(&["balance", "bal"]);
 
     for line in lines {
         let line = line.trim();
-        if line.is_empty() { continue; }
+        if line.is_empty() {
+            continue;
+        }
         let parts: Vec<&str> = line.split(',').collect();
 
         let parse_f = |i: Option<usize>| -> f64 {
             i.and_then(|idx| parts.get(idx))
-             .map(|s| s.trim().replace([' ', '"', ','], "").parse::<f64>().unwrap_or(0.0))
-             .unwrap_or(0.0)
+                .map(|s| {
+                    s.trim()
+                        .replace([' ', '"', ','], "")
+                        .parse::<f64>()
+                        .unwrap_or(0.0)
+                })
+                .unwrap_or(0.0)
         };
 
         let date_str = parts.get(date_i).map(|s| s.trim()).unwrap_or("");
-        if date_str.is_empty() { continue; }
+        if date_str.is_empty() {
+            continue;
+        }
 
         // Parse date — try YYYY-MM-DD, DD-MM-YYYY, DD/MM/YYYY
         let txn_ts = parse_date_to_ts(date_str).unwrap_or(now);
 
-        let description = desc_i.and_then(|i| parts.get(i)).map(|s| s.trim().trim_matches('"').to_string());
-        let debit   = parse_f(debit_i);
-        let credit  = parse_f(credit_i);
+        let description = desc_i
+            .and_then(|i| parts.get(i))
+            .map(|s| s.trim().trim_matches('"').to_string());
+        let debit = parse_f(debit_i);
+        let credit = parse_f(credit_i);
         let balance = parse_f(bal_i);
 
-        if debit == 0.0 && credit == 0.0 { continue; }
+        if debit == 0.0 && credit == 0.0 {
+            continue;
+        }
 
         let txn_id = format!("bt-{:x}-{}", txn_ts as u32, inserted);
 
@@ -277,8 +294,13 @@ fn date_to_ts(y: i32, m: u32, d: u32) -> Option<i64> {
     // Days since epoch — simplified
     use std::convert::TryFrom;
     let days_y = (y - 1970) as i64 * 365 + (y - 1969) as i64 / 4;
-    let days_m: i64 = [0,31,59,90,120,151,181,212,243,273,304,334][usize::try_from(m - 1).ok()?];
-    let leap = if m > 2 && (y % 4 == 0 && (y % 100 != 0 || y % 400 == 0)) { 1 } else { 0 };
+    let days_m: i64 =
+        [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334][usize::try_from(m - 1).ok()?];
+    let leap = if m > 2 && (y % 4 == 0 && (y % 100 != 0 || y % 400 == 0)) {
+        1
+    } else {
+        0
+    };
     Some((days_y + days_m + d as i64 + leap - 1) * 86400)
 }
 
@@ -294,31 +316,39 @@ pub async fn fin_list_bank_transactions(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let filter = if unmatched_only.unwrap_or(false) { "AND is_reconciled = 0" } else { "" };
+    let filter = if unmatched_only.unwrap_or(false) {
+        "AND is_reconciled = 0"
+    } else {
+        ""
+    };
 
     let sql = format!(
         "SELECT id, bank_account_id, txn_date, description, debit, credit, balance,
                 reference, journal_entry_id, is_reconciled
          FROM fin_bank_transactions WHERE profile_id = ?1 AND bank_account_id = ?2 {}
-         ORDER BY txn_date DESC LIMIT 200", filter
+         ORDER BY txn_date DESC LIMIT 200",
+        filter
     );
 
     let mut stmt = conn.prepare(&sql).await.map_err(|e| e.to_string())?;
-    let mut rows = stmt.query(libsql::params![profile_id, bank_account_id]).await.map_err(|e| e.to_string())?;
+    let mut rows = stmt
+        .query(libsql::params![profile_id, bank_account_id])
+        .await
+        .map_err(|e| e.to_string())?;
     let mut out = Vec::new();
 
     while let Ok(Some(row)) = rows.next().await {
         out.push(BankTransaction {
-            id:               row.get::<String>(0).unwrap_or_default(),
-            bank_account_id:  row.get::<String>(1).unwrap_or_default(),
-            txn_date:         row.get::<i64>(2).unwrap_or(0),
-            description:      row.get::<String>(3).ok(),
-            debit:            row.get::<f64>(4).unwrap_or(0.0),
-            credit:           row.get::<f64>(5).unwrap_or(0.0),
-            balance:          row.get::<f64>(6).unwrap_or(0.0),
-            reference:        row.get::<String>(7).ok(),
+            id: row.get::<String>(0).unwrap_or_default(),
+            bank_account_id: row.get::<String>(1).unwrap_or_default(),
+            txn_date: row.get::<i64>(2).unwrap_or(0),
+            description: row.get::<String>(3).ok(),
+            debit: row.get::<f64>(4).unwrap_or(0.0),
+            credit: row.get::<f64>(5).unwrap_or(0.0),
+            balance: row.get::<f64>(6).unwrap_or(0.0),
+            reference: row.get::<String>(7).ok(),
             journal_entry_id: row.get::<String>(8).ok(),
-            is_reconciled:    row.get::<i64>(9).unwrap_or(0),
+            is_reconciled: row.get::<i64>(9).unwrap_or(0),
         });
     }
 

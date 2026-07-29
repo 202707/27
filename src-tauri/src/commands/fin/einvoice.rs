@@ -9,16 +9,16 @@ use tauri::State;
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct EInvoice {
-    pub id:             String,
-    pub document_id:    String,
-    pub irn:            String,
-    pub ack_number:     Option<String>,
-    pub ack_date:       Option<i64>,
-    pub qr_code:        Option<String>,
+    pub id: String,
+    pub document_id: String,
+    pub irn: String,
+    pub ack_number: Option<String>,
+    pub ack_date: Option<i64>,
+    pub qr_code: Option<String>,
     pub signed_invoice: Option<String>,
-    pub status:         String,
-    pub error_msg:      Option<String>,
-    pub created_at:     i64,
+    pub status: String,
+    pub error_msg: Option<String>,
+    pub created_at: i64,
 }
 
 #[tauri::command]
@@ -41,15 +41,30 @@ pub async fn fin_generate_einvoice(
         "INSERT OR IGNORE INTO fin_einvoice_log
          (id, profile_id, document_id, irn, ack_number, ack_date, qr_code, status, created_at)
          VALUES (?1,?2,?3,?4,?5,?6,?7,'generated',?6)",
-        libsql::params![id.clone(), profile_id, document_id.clone(), irn.clone(), ack_no.clone(), now, qr.clone()],
+        libsql::params![
+            id.clone(),
+            profile_id,
+            document_id.clone(),
+            irn.clone(),
+            ack_no.clone(),
+            now,
+            qr.clone()
+        ],
     )
     .await
     .map_err(|e| e.to_string())?;
 
     Ok(EInvoice {
-        id, document_id, irn, ack_number: Some(ack_no), ack_date: Some(now),
-        qr_code: Some(qr), signed_invoice: None,
-        status: "generated".into(), error_msg: None, created_at: now,
+        id,
+        document_id,
+        irn,
+        ack_number: Some(ack_no),
+        ack_date: Some(now),
+        qr_code: Some(qr),
+        signed_invoice: None,
+        status: "generated".into(),
+        error_msg: None,
+        created_at: now,
     })
 }
 
@@ -69,20 +84,23 @@ pub async fn fin_get_einvoice_status(
         )
         .await.map_err(|e| e.to_string())?;
 
-    let mut rows = stmt.query(libsql::params![profile_id, document_id]).await.map_err(|e| e.to_string())?;
+    let mut rows = stmt
+        .query(libsql::params![profile_id, document_id])
+        .await
+        .map_err(|e| e.to_string())?;
 
     match rows.next().await {
         Ok(Some(r)) => Ok(Some(EInvoice {
-            id:             r.get::<String>(0).unwrap_or_default(),
-            document_id:    r.get::<String>(1).unwrap_or_default(),
-            irn:            r.get::<String>(2).unwrap_or_default(),
-            ack_number:     r.get::<String>(3).ok(),
-            ack_date:       r.get::<i64>(4).ok(),
-            qr_code:        r.get::<String>(5).ok(),
+            id: r.get::<String>(0).unwrap_or_default(),
+            document_id: r.get::<String>(1).unwrap_or_default(),
+            irn: r.get::<String>(2).unwrap_or_default(),
+            ack_number: r.get::<String>(3).ok(),
+            ack_date: r.get::<i64>(4).ok(),
+            qr_code: r.get::<String>(5).ok(),
             signed_invoice: r.get::<String>(6).ok(),
-            status:         r.get::<String>(7).unwrap_or_else(|_| "pending".into()),
-            error_msg:      r.get::<String>(8).ok(),
-            created_at:     r.get::<i64>(9).unwrap_or(0),
+            status: r.get::<String>(7).unwrap_or_else(|_| "pending".into()),
+            error_msg: r.get::<String>(8).ok(),
+            created_at: r.get::<i64>(9).unwrap_or(0),
         })),
         _ => Ok(None),
     }

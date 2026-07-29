@@ -22,27 +22,26 @@
 //!   fin_expenses         — direct costs not tied to a vendor invoice
 
 pub const ACCOUNTS_SCHEMA: &[&str] = &[
-
-  // ── fin_accounts ────────────────────────────────────────────────────────
-  // Chart of accounts — the tree of all financial buckets.
-  // parent_id = NULL for root accounts. Nested via parent_id for grouping.
-  //
-  // account_type:
-  //   asset     → things you own (cash, bank, inventory, receivables)
-  //   liability → things you owe (payables, loans, tax payable)
-  //   equity    → owner's stake (capital, retained earnings)
-  //   income    → money earned (sales, service revenue, interest)
-  //   expense   → money spent (rent, salary, cost of goods)
-  //
-  // account_subtype helps group reports:
-  //   asset:    bank | cash | receivable | inventory | fixed_asset
-  //   liability: payable | loan | tax_payable
-  //   income:   revenue | other_income
-  //   expense:  cogs | operating | admin | finance
-  //
-  // is_system = 1 → auto-created on setup, cannot be deleted
-  // account_code = optional numeric code (1001=Cash, 4001=Sales Revenue)
-  r#"CREATE TABLE IF NOT EXISTS fin_accounts (
+    // ── fin_accounts ────────────────────────────────────────────────────────
+    // Chart of accounts — the tree of all financial buckets.
+    // parent_id = NULL for root accounts. Nested via parent_id for grouping.
+    //
+    // account_type:
+    //   asset     → things you own (cash, bank, inventory, receivables)
+    //   liability → things you owe (payables, loans, tax payable)
+    //   equity    → owner's stake (capital, retained earnings)
+    //   income    → money earned (sales, service revenue, interest)
+    //   expense   → money spent (rent, salary, cost of goods)
+    //
+    // account_subtype helps group reports:
+    //   asset:    bank | cash | receivable | inventory | fixed_asset
+    //   liability: payable | loan | tax_payable
+    //   income:   revenue | other_income
+    //   expense:  cogs | operating | admin | finance
+    //
+    // is_system = 1 → auto-created on setup, cannot be deleted
+    // account_code = optional numeric code (1001=Cash, 4001=Sales Revenue)
+    r#"CREATE TABLE IF NOT EXISTS fin_accounts (
     id              TEXT PRIMARY KEY,
     profile_id      TEXT NOT NULL,
     parent_id       TEXT,
@@ -56,27 +55,26 @@ pub const ACCOUNTS_SCHEMA: &[&str] = &[
     sort_order      INTEGER NOT NULL DEFAULT 0,
     created_at      INTEGER NOT NULL DEFAULT (strftime('%s','now'))
   )"#,
-  r#"CREATE INDEX IF NOT EXISTS idx_fin_accounts_profile
+    r#"CREATE INDEX IF NOT EXISTS idx_fin_accounts_profile
      ON fin_accounts (profile_id, account_type)"#,
-  r#"CREATE INDEX IF NOT EXISTS idx_fin_accounts_parent
+    r#"CREATE INDEX IF NOT EXISTS idx_fin_accounts_parent
      ON fin_accounts (parent_id)"#,
-
-  // ── fin_journal_entries ─────────────────────────────────────────────────
-  // Every financial event in the business. Created automatically when a
-  // shop_document is confirmed. Can also be created manually.
-  //
-  // What auto-posting looks like:
-  //   Confirm invoice INV-001 for ₹10,000 + 18% GST (₹1,800):
-  //     Entry: "Invoice INV-001 — Customer ABC"
-  //     Lines:
-  //       DR  Accounts Receivable     11,800
-  //       CR  Sales Revenue           10,000
-  //       CR  GST Payable (CGST)         900
-  //       CR  GST Payable (SGST)         900
-  //
-  // entry_type: auto (from document) | manual
-  // is_reconciled = 1 when matched against bank statement
-  r#"CREATE TABLE IF NOT EXISTS fin_journal_entries (
+    // ── fin_journal_entries ─────────────────────────────────────────────────
+    // Every financial event in the business. Created automatically when a
+    // shop_document is confirmed. Can also be created manually.
+    //
+    // What auto-posting looks like:
+    //   Confirm invoice INV-001 for ₹10,000 + 18% GST (₹1,800):
+    //     Entry: "Invoice INV-001 — Customer ABC"
+    //     Lines:
+    //       DR  Accounts Receivable     11,800
+    //       CR  Sales Revenue           10,000
+    //       CR  GST Payable (CGST)         900
+    //       CR  GST Payable (SGST)         900
+    //
+    // entry_type: auto (from document) | manual
+    // is_reconciled = 1 when matched against bank statement
+    r#"CREATE TABLE IF NOT EXISTS fin_journal_entries (
     id             TEXT PRIMARY KEY,
     profile_id     TEXT NOT NULL,
     entry_date     INTEGER NOT NULL DEFAULT (strftime('%s','now')),
@@ -86,24 +84,23 @@ pub const ACCOUNTS_SCHEMA: &[&str] = &[
     is_reconciled  INTEGER NOT NULL DEFAULT 0,
     created_at     INTEGER NOT NULL DEFAULT (strftime('%s','now'))
   )"#,
-  r#"CREATE INDEX IF NOT EXISTS idx_fin_journal_entries_profile
+    r#"CREATE INDEX IF NOT EXISTS idx_fin_journal_entries_profile
      ON fin_journal_entries (profile_id, entry_date)"#,
-  r#"CREATE INDEX IF NOT EXISTS idx_fin_journal_entries_doc
+    r#"CREATE INDEX IF NOT EXISTS idx_fin_journal_entries_doc
      ON fin_journal_entries (document_id)"#,
-
-  // ── fin_journal_lines ───────────────────────────────────────────────────
-  // The actual debit and credit lines per journal entry.
-  // Rule: SUM(debit) must equal SUM(credit) for every entry_id. Always.
-  // Every line maps to one account in the chart of accounts.
-  //
-  // Example from invoice above (entry_id = JE-001):
-  //   id  entry_id  account_id          debit    credit
-  //   1   JE-001    Accounts Receivable  11800    0
-  //   2   JE-001    Sales Revenue        0        10000
-  //   3   JE-001    GST Payable CGST     0        900
-  //   4   JE-001    GST Payable SGST     0        900
-  //   Total:                             11800    11800  ✓
-  r#"CREATE TABLE IF NOT EXISTS fin_journal_lines (
+    // ── fin_journal_lines ───────────────────────────────────────────────────
+    // The actual debit and credit lines per journal entry.
+    // Rule: SUM(debit) must equal SUM(credit) for every entry_id. Always.
+    // Every line maps to one account in the chart of accounts.
+    //
+    // Example from invoice above (entry_id = JE-001):
+    //   id  entry_id  account_id          debit    credit
+    //   1   JE-001    Accounts Receivable  11800    0
+    //   2   JE-001    Sales Revenue        0        10000
+    //   3   JE-001    GST Payable CGST     0        900
+    //   4   JE-001    GST Payable SGST     0        900
+    //   Total:                             11800    11800  ✓
+    r#"CREATE TABLE IF NOT EXISTS fin_journal_lines (
     id         TEXT PRIMARY KEY,
     profile_id TEXT NOT NULL,
     entry_id   TEXT NOT NULL,
@@ -113,20 +110,19 @@ pub const ACCOUNTS_SCHEMA: &[&str] = &[
     description TEXT,
     created_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
   )"#,
-  r#"CREATE INDEX IF NOT EXISTS idx_fin_journal_lines_entry
+    r#"CREATE INDEX IF NOT EXISTS idx_fin_journal_lines_entry
      ON fin_journal_lines (entry_id)"#,
-  r#"CREATE INDEX IF NOT EXISTS idx_fin_journal_lines_account
+    r#"CREATE INDEX IF NOT EXISTS idx_fin_journal_lines_account
      ON fin_journal_lines (account_id)"#,
-
-  // ── fin_bank_accounts ───────────────────────────────────────────────────
-  // Business bank accounts registered in the system.
-  // account_id links to a bank-type entry in fin_accounts (chart of accounts).
-  // opening_balance = starting balance when account was added to the system.
-  //
-  // account_type: current | savings | overdraft | credit_card
-  // ifsc_code = India bank branch code (11 chars)
-  // swift_code = International wire transfer code
-  r#"CREATE TABLE IF NOT EXISTS fin_bank_accounts (
+    // ── fin_bank_accounts ───────────────────────────────────────────────────
+    // Business bank accounts registered in the system.
+    // account_id links to a bank-type entry in fin_accounts (chart of accounts).
+    // opening_balance = starting balance when account was added to the system.
+    //
+    // account_type: current | savings | overdraft | credit_card
+    // ifsc_code = India bank branch code (11 chars)
+    // swift_code = International wire transfer code
+    r#"CREATE TABLE IF NOT EXISTS fin_bank_accounts (
     id              TEXT PRIMARY KEY,
     profile_id      TEXT NOT NULL,
     account_id      TEXT NOT NULL,
@@ -140,21 +136,20 @@ pub const ACCOUNTS_SCHEMA: &[&str] = &[
     is_active       INTEGER NOT NULL DEFAULT 1,
     created_at      INTEGER NOT NULL DEFAULT (strftime('%s','now'))
   )"#,
-  r#"CREATE INDEX IF NOT EXISTS idx_fin_bank_accounts_profile
+    r#"CREATE INDEX IF NOT EXISTS idx_fin_bank_accounts_profile
      ON fin_bank_accounts (profile_id)"#,
-
-  // ── fin_bank_transactions ───────────────────────────────────────────────
-  // Imported bank statement rows — used for reconciliation.
-  // You import your bank CSV/PDF → rows land here.
-  // Then you match each row to a journal_entry to confirm nothing is missing.
-  //
-  // is_reconciled = 0 → unmatched (needs attention)
-  // is_reconciled = 1 → matched to a journal_entry_id
-  //
-  // debit  = money leaving your account (payment sent)
-  // credit = money entering your account (payment received)
-  // balance = running balance as shown in bank statement
-  r#"CREATE TABLE IF NOT EXISTS fin_bank_transactions (
+    // ── fin_bank_transactions ───────────────────────────────────────────────
+    // Imported bank statement rows — used for reconciliation.
+    // You import your bank CSV/PDF → rows land here.
+    // Then you match each row to a journal_entry to confirm nothing is missing.
+    //
+    // is_reconciled = 0 → unmatched (needs attention)
+    // is_reconciled = 1 → matched to a journal_entry_id
+    //
+    // debit  = money leaving your account (payment sent)
+    // credit = money entering your account (payment received)
+    // balance = running balance as shown in bank statement
+    r#"CREATE TABLE IF NOT EXISTS fin_bank_transactions (
     id               TEXT PRIMARY KEY,
     profile_id       TEXT NOT NULL,
     bank_account_id  TEXT NOT NULL,
@@ -168,24 +163,23 @@ pub const ACCOUNTS_SCHEMA: &[&str] = &[
     is_reconciled    INTEGER NOT NULL DEFAULT 0,
     created_at       INTEGER NOT NULL DEFAULT (strftime('%s','now'))
   )"#,
-  r#"CREATE INDEX IF NOT EXISTS idx_fin_bank_transactions_account
+    r#"CREATE INDEX IF NOT EXISTS idx_fin_bank_transactions_account
      ON fin_bank_transactions (bank_account_id, txn_date)"#,
-  r#"CREATE INDEX IF NOT EXISTS idx_fin_bank_transactions_reconciled
+    r#"CREATE INDEX IF NOT EXISTS idx_fin_bank_transactions_reconciled
      ON fin_bank_transactions (profile_id, is_reconciled)"#,
-
-  // ── fin_expenses ────────────────────────────────────────────────────────
-  // Direct business costs not linked to a vendor invoice or purchase order.
-  // Examples: cash rent paid, petrol receipt, office supplies bought at a shop.
-  //
-  // These are expenses you paid directly — not through a vendor credit cycle.
-  // On save: auto-posts a journal entry (DR Expense Account, CR Bank/Cash).
-  //
-  // category: Rent | Travel | Marketing | Utilities | Salary | Maintenance | Other
-  // account_id → fin_accounts.id (which expense account to debit)
-  // paid_by = name of person who paid (cash reimbursement tracking)
-  // receipt_media_id → media.id (photo of physical receipt)
-  // is_reimbursable = 1 means employee paid and needs to be paid back
-  r#"CREATE TABLE IF NOT EXISTS fin_expenses (
+    // ── fin_expenses ────────────────────────────────────────────────────────
+    // Direct business costs not linked to a vendor invoice or purchase order.
+    // Examples: cash rent paid, petrol receipt, office supplies bought at a shop.
+    //
+    // These are expenses you paid directly — not through a vendor credit cycle.
+    // On save: auto-posts a journal entry (DR Expense Account, CR Bank/Cash).
+    //
+    // category: Rent | Travel | Marketing | Utilities | Salary | Maintenance | Other
+    // account_id → fin_accounts.id (which expense account to debit)
+    // paid_by = name of person who paid (cash reimbursement tracking)
+    // receipt_media_id → media.id (photo of physical receipt)
+    // is_reimbursable = 1 means employee paid and needs to be paid back
+    r#"CREATE TABLE IF NOT EXISTS fin_expenses (
     id               TEXT PRIMARY KEY,
     profile_id       TEXT NOT NULL,
     expense_date     INTEGER NOT NULL DEFAULT (strftime('%s','now')),
@@ -203,9 +197,8 @@ pub const ACCOUNTS_SCHEMA: &[&str] = &[
     journal_entry_id TEXT,
     created_at       INTEGER NOT NULL DEFAULT (strftime('%s','now'))
   )"#,
-  r#"CREATE INDEX IF NOT EXISTS idx_fin_expenses_profile
+    r#"CREATE INDEX IF NOT EXISTS idx_fin_expenses_profile
      ON fin_expenses (profile_id, expense_date)"#,
-
 ];
 use super::Migration;
 

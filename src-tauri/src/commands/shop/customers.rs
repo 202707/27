@@ -27,19 +27,19 @@ fn new_id(prefix: &str) -> String {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Customer {
-    pub id:           String,
-    pub contact_id:   Option<String>,
-    pub name:         String,
-    pub phone:        Option<String>,
-    pub email:        Option<String>,
-    pub gstin:        Option<String>,
+    pub id: String,
+    pub contact_id: Option<String>,
+    pub name: String,
+    pub phone: Option<String>,
+    pub email: Option<String>,
+    pub gstin: Option<String>,
     pub credit_limit: f64,
-    pub credit_used:  f64,
-    pub loyalty_pts:  f64,
+    pub credit_used: f64,
+    pub loyalty_pts: f64,
     pub total_orders: i64,
-    pub total_spent:  f64,
-    pub is_active:    i64,
-    pub created_at:   i64,
+    pub total_spent: f64,
+    pub is_active: i64,
+    pub created_at: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -51,29 +51,29 @@ pub struct CustomerDetail {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RecentInvoice {
-    pub id:          String,
-    pub doc_number:  String,
-    pub doc_date:    i64,
+    pub id: String,
+    pub doc_number: String,
+    pub doc_date: i64,
     pub grand_total: f64,
-    pub status:      String,
+    pub status: String,
 }
 
 #[derive(Debug, Deserialize)]
 pub struct CreateCustomerData {
-    pub name:         String,
-    pub phone:        Option<String>,
-    pub email:        Option<String>,
-    pub gstin:        Option<String>,
+    pub name: String,
+    pub phone: Option<String>,
+    pub email: Option<String>,
+    pub gstin: Option<String>,
     pub credit_limit: Option<f64>,
 }
 
 #[derive(Debug, Deserialize)]
 pub struct UpdateCustomerData {
-    pub id:           String,
-    pub name:         String,
-    pub phone:        Option<String>,
-    pub email:        Option<String>,
-    pub gstin:        Option<String>,
+    pub id: String,
+    pub name: String,
+    pub phone: Option<String>,
+    pub email: Option<String>,
+    pub gstin: Option<String>,
     pub credit_limit: Option<f64>,
 }
 
@@ -96,17 +96,20 @@ pub async fn shop_create_customer(
     let customer_id = new_id("cust");
 
     // 1. Insert crm_contacts (best-effort — table might not exist in all profiles)
-    let _ = conn.execute(
-        "INSERT OR IGNORE INTO crm_contacts \
+    let _ = conn
+        .execute(
+            "INSERT OR IGNORE INTO crm_contacts \
          (id, profile_id, name, phone, email, contact_type) \
          VALUES (?, ?, ?, ?, ?, 'customer')",
-        libsql::params![
-            contact_id.clone(), profile_id.clone(),
-            data.name.trim().to_string(),
-            data.phone.clone().unwrap_or_default(),
-            data.email.clone().unwrap_or_default()
-        ],
-    ).await;
+            libsql::params![
+                contact_id.clone(),
+                profile_id.clone(),
+                data.name.trim().to_string(),
+                data.phone.clone().unwrap_or_default(),
+                data.email.clone().unwrap_or_default()
+            ],
+        )
+        .await;
 
     // 2. Insert shop_customers
     conn.execute(
@@ -114,7 +117,8 @@ pub async fn shop_create_customer(
          (id, profile_id, contact_id, name, phone, email, gstin, credit_limit, is_active) \
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)",
         libsql::params![
-            customer_id.clone(), profile_id.clone(),
+            customer_id.clone(),
+            profile_id.clone(),
             contact_id,
             data.name.trim().to_string(),
             data.phone.clone().unwrap_or_default(),
@@ -122,7 +126,9 @@ pub async fn shop_create_customer(
             data.gstin.clone().unwrap_or_default(),
             data.credit_limit.unwrap_or(0.0)
         ],
-    ).await.map_err(|e| e.to_string())?;
+    )
+    .await
+    .map_err(|e| e.to_string())?;
 
     Ok(Customer {
         id: customer_id,
@@ -146,39 +152,40 @@ pub async fn shop_create_customer(
 
 /// List all active customers.
 #[tauri::command]
-pub async fn shop_list_customers(
-    state: State<'_, Arc<AppState>>,
-) -> Result<Vec<Customer>, String> {
+pub async fn shop_list_customers(state: State<'_, Arc<AppState>>) -> Result<Vec<Customer>, String> {
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let mut rows = conn.query(
-        "SELECT id, contact_id, name, phone, email, gstin, \
+    let mut rows = conn
+        .query(
+            "SELECT id, contact_id, name, phone, email, gstin, \
                 credit_limit, credit_used, loyalty_pts, total_orders, total_spent, \
                 is_active, created_at \
          FROM shop_customers \
          WHERE profile_id = ? AND is_active = 1 \
          ORDER BY name ASC",
-        libsql::params![profile_id],
-    ).await.map_err(|e| e.to_string())?;
+            libsql::params![profile_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
     let mut out = Vec::new();
     while let Ok(Some(row)) = rows.next().await {
         out.push(Customer {
-            id:           row.get(0).unwrap_or_default(),
-            contact_id:   row.get(1).ok(),
-            name:         row.get(2).unwrap_or_default(),
-            phone:        row.get::<String>(3).ok().filter(|s| !s.is_empty()),
-            email:        row.get::<String>(4).ok().filter(|s| !s.is_empty()),
-            gstin:        row.get::<String>(5).ok().filter(|s| !s.is_empty()),
+            id: row.get(0).unwrap_or_default(),
+            contact_id: row.get(1).ok(),
+            name: row.get(2).unwrap_or_default(),
+            phone: row.get::<String>(3).ok().filter(|s| !s.is_empty()),
+            email: row.get::<String>(4).ok().filter(|s| !s.is_empty()),
+            gstin: row.get::<String>(5).ok().filter(|s| !s.is_empty()),
             credit_limit: row.get(6).unwrap_or(0.0),
-            credit_used:  row.get(7).unwrap_or(0.0),
-            loyalty_pts:  row.get(8).unwrap_or(0.0),
+            credit_used: row.get(7).unwrap_or(0.0),
+            loyalty_pts: row.get(8).unwrap_or(0.0),
             total_orders: row.get(9).unwrap_or(0),
-            total_spent:  row.get(10).unwrap_or(0.0),
-            is_active:    row.get(11).unwrap_or(1),
-            created_at:   row.get(12).unwrap_or(0),
+            total_spent: row.get(10).unwrap_or(0.0),
+            is_active: row.get(11).unwrap_or(1),
+            created_at: row.get(12).unwrap_or(0),
         });
     }
     Ok(out)
@@ -195,33 +202,36 @@ pub async fn shop_search_customers(
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let pattern = format!("%{}%", query.to_lowercase());
-    let mut rows = conn.query(
-        "SELECT id, contact_id, name, phone, email, gstin, \
+    let mut rows = conn
+        .query(
+            "SELECT id, contact_id, name, phone, email, gstin, \
                 credit_limit, credit_used, loyalty_pts, total_orders, total_spent, \
                 is_active, created_at \
          FROM shop_customers \
          WHERE profile_id = ? AND is_active = 1 \
            AND (LOWER(name) LIKE ? OR phone LIKE ?) \
          ORDER BY name ASC LIMIT 10",
-        libsql::params![profile_id, pattern.clone(), pattern],
-    ).await.map_err(|e| e.to_string())?;
+            libsql::params![profile_id, pattern.clone(), pattern],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
     let mut out = Vec::new();
     while let Ok(Some(row)) = rows.next().await {
         out.push(Customer {
-            id:           row.get(0).unwrap_or_default(),
-            contact_id:   row.get(1).ok(),
-            name:         row.get(2).unwrap_or_default(),
-            phone:        row.get::<String>(3).ok().filter(|s| !s.is_empty()),
-            email:        row.get::<String>(4).ok().filter(|s| !s.is_empty()),
-            gstin:        row.get::<String>(5).ok().filter(|s| !s.is_empty()),
+            id: row.get(0).unwrap_or_default(),
+            contact_id: row.get(1).ok(),
+            name: row.get(2).unwrap_or_default(),
+            phone: row.get::<String>(3).ok().filter(|s| !s.is_empty()),
+            email: row.get::<String>(4).ok().filter(|s| !s.is_empty()),
+            gstin: row.get::<String>(5).ok().filter(|s| !s.is_empty()),
             credit_limit: row.get(6).unwrap_or(0.0),
-            credit_used:  row.get(7).unwrap_or(0.0),
-            loyalty_pts:  row.get(8).unwrap_or(0.0),
+            credit_used: row.get(7).unwrap_or(0.0),
+            loyalty_pts: row.get(8).unwrap_or(0.0),
             total_orders: row.get(9).unwrap_or(0),
-            total_spent:  row.get(10).unwrap_or(0.0),
-            is_active:    row.get(11).unwrap_or(1),
-            created_at:   row.get(12).unwrap_or(0),
+            total_spent: row.get(10).unwrap_or(0.0),
+            is_active: row.get(11).unwrap_or(1),
+            created_at: row.get(12).unwrap_or(0),
         });
     }
     Ok(out)
@@ -237,55 +247,64 @@ pub async fn shop_get_customer_detail(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let mut rows = conn.query(
-        "SELECT id, contact_id, name, phone, email, gstin, \
+    let mut rows = conn
+        .query(
+            "SELECT id, contact_id, name, phone, email, gstin, \
                 credit_limit, credit_used, loyalty_pts, total_orders, total_spent, \
                 is_active, created_at \
          FROM shop_customers WHERE id = ? AND profile_id = ? LIMIT 1",
-        libsql::params![customer_id.clone(), profile_id.clone()],
-    ).await.map_err(|e| e.to_string())?;
+            libsql::params![customer_id.clone(), profile_id.clone()],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
     let customer = if let Ok(Some(row)) = rows.next().await {
         Customer {
-            id:           row.get(0).unwrap_or_default(),
-            contact_id:   row.get(1).ok(),
-            name:         row.get(2).unwrap_or_default(),
-            phone:        row.get::<String>(3).ok().filter(|s| !s.is_empty()),
-            email:        row.get::<String>(4).ok().filter(|s| !s.is_empty()),
-            gstin:        row.get::<String>(5).ok().filter(|s| !s.is_empty()),
+            id: row.get(0).unwrap_or_default(),
+            contact_id: row.get(1).ok(),
+            name: row.get(2).unwrap_or_default(),
+            phone: row.get::<String>(3).ok().filter(|s| !s.is_empty()),
+            email: row.get::<String>(4).ok().filter(|s| !s.is_empty()),
+            gstin: row.get::<String>(5).ok().filter(|s| !s.is_empty()),
             credit_limit: row.get(6).unwrap_or(0.0),
-            credit_used:  row.get(7).unwrap_or(0.0),
-            loyalty_pts:  row.get(8).unwrap_or(0.0),
+            credit_used: row.get(7).unwrap_or(0.0),
+            loyalty_pts: row.get(8).unwrap_or(0.0),
             total_orders: row.get(9).unwrap_or(0),
-            total_spent:  row.get(10).unwrap_or(0.0),
-            is_active:    row.get(11).unwrap_or(1),
-            created_at:   row.get(12).unwrap_or(0),
+            total_spent: row.get(10).unwrap_or(0.0),
+            is_active: row.get(11).unwrap_or(1),
+            created_at: row.get(12).unwrap_or(0),
         }
     } else {
         return Err("Customer not found".into());
     };
 
     // Recent invoices (last 20)
-    let mut inv_rows = conn.query(
-        "SELECT id, doc_number, doc_date, grand_total, status \
+    let mut inv_rows = conn
+        .query(
+            "SELECT id, doc_number, doc_date, grand_total, status \
          FROM shop_documents \
          WHERE profile_id = ? AND customer_id = ? AND doc_type = 'invoice' \
          ORDER BY doc_date DESC LIMIT 20",
-        libsql::params![profile_id, customer_id],
-    ).await.map_err(|e| e.to_string())?;
+            libsql::params![profile_id, customer_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
     let mut recent_invoices = Vec::new();
     while let Ok(Some(row)) = inv_rows.next().await {
         recent_invoices.push(RecentInvoice {
-            id:          row.get(0).unwrap_or_default(),
-            doc_number:  row.get(1).unwrap_or_default(),
-            doc_date:    row.get(2).unwrap_or(0),
+            id: row.get(0).unwrap_or_default(),
+            doc_number: row.get(1).unwrap_or_default(),
+            doc_date: row.get(2).unwrap_or(0),
             grand_total: row.get(3).unwrap_or(0.0),
-            status:      row.get(4).unwrap_or_default(),
+            status: row.get(4).unwrap_or_default(),
         });
     }
 
-    Ok(CustomerDetail { customer, recent_invoices })
+    Ok(CustomerDetail {
+        customer,
+        recent_invoices,
+    })
 }
 
 /// Update customer fields.

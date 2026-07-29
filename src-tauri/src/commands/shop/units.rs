@@ -32,31 +32,32 @@ pub struct ShopUnit {
 
 /// List all active units for the active profile.
 #[tauri::command]
-pub async fn shop_list_units(
-    state: State<'_, Arc<AppState>>,
-) -> Result<Vec<ShopUnit>, String> {
+pub async fn shop_list_units(state: State<'_, Arc<AppState>>) -> Result<Vec<ShopUnit>, String> {
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let mut rows = conn.query(
-        "SELECT id, profile_id, name, symbol, unit_type, is_decimal, is_active \
+    let mut rows = conn
+        .query(
+            "SELECT id, profile_id, name, symbol, unit_type, is_decimal, is_active \
          FROM shop_units \
          WHERE profile_id = ? AND is_active = 1 \
          ORDER BY name ASC",
-        libsql::params![profile_id],
-    ).await.map_err(|e| e.to_string())?;
+            libsql::params![profile_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
     let mut units = Vec::new();
     while let Ok(Some(row)) = rows.next().await {
         units.push(ShopUnit {
-            id:         row.get(0).unwrap_or_default(),
+            id: row.get(0).unwrap_or_default(),
             profile_id: row.get(1).unwrap_or_default(),
-            name:       row.get(2).unwrap_or_default(),
-            symbol:     row.get(3).unwrap_or_default(),
-            unit_type:  row.get(4).unwrap_or_else(|_| "count".to_string()),
+            name: row.get(2).unwrap_or_default(),
+            symbol: row.get(3).unwrap_or_default(),
+            unit_type: row.get(4).unwrap_or_else(|_| "count".to_string()),
             is_decimal: row.get(5).unwrap_or(0),
-            is_active:  row.get(6).unwrap_or(1),
+            is_active: row.get(6).unwrap_or(1),
         });
     }
 

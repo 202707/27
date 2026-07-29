@@ -40,6 +40,7 @@ import { invoke } from "@tauri-apps/api/core";
 import AppSidebar from "~/components/app/AppSidebar";
 import AppTopbar from "~/components/app/AppTopbar";
 import TitleBar from "~/components/app/TitleBar";
+import { PendingInvitesModal } from "~/components/PendingInvitesModal";
 import type { LicenseStatus, Organization, Profile } from "~/lib/types";
 import type { SettingsRow } from "~/lib/types";
 import { FormsBuilderCtx } from "~/lib/forms-builder-context";
@@ -93,6 +94,7 @@ export default component$(() => {
   const profiles = useSignal<Profile[]>([]);
   const activeProfileId = useSignal<string | null>(null);
   const installedApps = useSignal<string[] | null>(null);
+  const pendingInvites = useSignal<any[]>([]);
   const theme = useSignal<"light" | "dark">("light");
   const loading = useSignal(true);
   const viewMode = useSignal<"grid" | "list">("list");
@@ -176,6 +178,49 @@ export default component$(() => {
       }
     };
     document.addEventListener("keydown", onKey);
+
+    // ── Listen for deep links (e.g. businesskit://invite?token=...) ─────────
+    import("@tauri-apps/plugin-deep-link").then(({ onOpenUrl }) => {
+      onOpenUrl(async (urls) => {
+        console.log("Deep link received (onOpenUrl):", urls);
+        try {
+          const { getCurrentWindow } = await import("@tauri-apps/api/window");
+          const win = getCurrentWindow();
+          await win.unminimize();
+          await win.show();
+          await win.setFocus();
+          const { invoke } = await import("@tauri-apps/api/core");
+          const fetchedInvites = await invoke<any[]>("get_my_pending_invites");
+          if (fetchedInvites && fetchedInvites.length > 0) {
+            pendingInvites.value = fetchedInvites;
+          }
+        } catch (e) {
+          console.error("Failed to fetch invites on deep link:", e);
+        }
+      });
+    });
+
+    // Fallback trap from single-instance
+    import("@tauri-apps/api/event").then(({ listen }) => {
+      listen<string>("scheme-request-received", async (event) => {
+        console.log("Deep link received (scheme-request-received):", event.payload);
+        try {
+          const { getCurrentWindow } = await import("@tauri-apps/api/window");
+          const win = getCurrentWindow();
+          await win.unminimize();
+          await win.show();
+          await win.setFocus();
+          const { invoke } = await import("@tauri-apps/api/core");
+          const fetchedInvites = await invoke<any[]>("get_my_pending_invites");
+          if (fetchedInvites && fetchedInvites.length > 0) {
+            pendingInvites.value = fetchedInvites;
+          }
+        } catch (e) {
+          console.error("Failed to process fallback deep link:", e);
+        }
+      });
+    });
+
     return () => document.removeEventListener("keydown", onKey);
   });
 
@@ -228,13 +273,17 @@ export default component$(() => {
       }
       if (!dbReady) console.warn("Central DB readiness timeout — proceeding anyway");
 
-      // ── Step 3: Load license + org + profiles + apps ─────────────────────────
-      const [lic, fetchedOrg, fetchedProfiles, fetchedOrganizations] = await Promise.all([
+      // ── Step 3: Load license + org + profiles + apps + invites ─────────────────────────
+      const [lic, fetchedOrg, fetchedProfiles, fetchedOrganizations, fetchedInvites] = await Promise.all([
         getLicenseStatus().catch(() => null),
         getOrganization().catch(() => null),
         getProjects().catch(() => [] as Profile[]),
         getUserOrganizations().catch(() => [] as Organization[]),
-      ]) as [LicenseStatus | null, Organization | null, Profile[], Organization[]];
+        import("@tauri-apps/api/core").then(m => m.invoke("get_my_pending_invites")).catch(() => [] as any[]),
+      ]) as [LicenseStatus | null, Organization | null, Profile[], Organization[], any[]];
+
+      // Save invites to a new signal
+      pendingInvites.value = fetchedInvites;
 
       let activeOrg = fetchedOrg;
       let finalProfiles = fetchedProfiles;
@@ -416,6 +465,18 @@ export default component$(() => {
         saving={catSeoSaving}
         onSave$={async (data) => { if (catOnSeoSave.value) await catOnSeoSave.value(data); }}
       />
+      
+      {pendingInvites.value.length > 0 && (
+        <PendingInvitesModal
+          invites={pendingInvites.value}
+          onComplete$={$(() => {
+            // Remove the completed invite locally
+            pendingInvites.value = [];
+            // Immediately reload the window to fetch the new workspace
+            window.location.reload();
+          })}
+        />
+      )}
     </div>
   );
 });

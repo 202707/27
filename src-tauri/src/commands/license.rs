@@ -32,8 +32,8 @@ pub async fn get_license_status(state: State<'_, Arc<AppState>>) -> Result<Licen
 /// Updates in-memory state and cache.
 #[tauri::command]
 pub async fn refresh_license(state: State<'_, Arc<AppState>>) -> Result<LicenseStatus, String> {
-    let user_id = crate::license::load_cached_user_id()
-        .ok_or_else(|| "No user configured".to_string())?;
+    let user_id =
+        crate::license::load_cached_user_id().ok_or_else(|| "No user configured".to_string())?;
 
     let status = crate::license::check_license(&state, &user_id)
         .await

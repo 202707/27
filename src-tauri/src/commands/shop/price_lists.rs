@@ -15,11 +15,11 @@
 //   discount_pct     = global % off for any item NOT in price_list_items
 //   customer has price_list_id → resolved at billing time
 
-use std::sync::Arc;
+use crate::AppState;
 use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
+use std::sync::Arc;
 use tauri::State;
-use crate::AppState;
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -36,30 +36,30 @@ fn new_id(prefix: &str) -> String {
 
 #[derive(Debug, Serialize)]
 pub struct PriceList {
-    pub id:               String,
-    pub name:             String,
-    pub description:      Option<String>,
-    pub discount_pct:     f64,
-    pub price_list_items: String,  // raw JSON map
-    pub is_active:        bool,
-    pub created_at:       i64,
+    pub id: String,
+    pub name: String,
+    pub description: Option<String>,
+    pub discount_pct: f64,
+    pub price_list_items: String, // raw JSON map
+    pub is_active: bool,
+    pub created_at: i64,
 }
 
 #[derive(Debug, Deserialize)]
 pub struct CreatePriceListData {
-    pub name:             String,
-    pub description:      Option<String>,
-    pub discount_pct:     Option<f64>,
-    pub price_list_items: Option<String>,  // JSON map { item_id: price }
+    pub name: String,
+    pub description: Option<String>,
+    pub discount_pct: Option<f64>,
+    pub price_list_items: Option<String>, // JSON map { item_id: price }
 }
 
 #[derive(Debug, Deserialize)]
 pub struct UpdatePriceListData {
-    pub name:             Option<String>,
-    pub description:      Option<String>,
-    pub discount_pct:     Option<f64>,
+    pub name: Option<String>,
+    pub description: Option<String>,
+    pub discount_pct: Option<f64>,
     pub price_list_items: Option<String>,
-    pub is_active:        Option<bool>,
+    pub is_active: Option<bool>,
 }
 
 // ── Commands ──────────────────────────────────────────────────────────────────
@@ -77,9 +77,9 @@ pub async fn shop_create_price_list(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let id          = new_id("pl");
-    let disc        = data.discount_pct.unwrap_or(0.0);
-    let items_json  = data.price_list_items.unwrap_or_else(|| "{}".into());
+    let id = new_id("pl");
+    let disc = data.discount_pct.unwrap_or(0.0);
+    let items_json = data.price_list_items.unwrap_or_else(|| "{}".into());
     let description = data.description.clone();
 
     conn.execute(
@@ -87,19 +87,25 @@ pub async fn shop_create_price_list(
          (id, profile_id, name, description, discount_pct, price_list_items) \
          VALUES (?, ?, ?, ?, ?, ?)",
         libsql::params![
-            id.clone(), profile_id, data.name.trim().to_string(),
-            description, disc, items_json.clone()
+            id.clone(),
+            profile_id,
+            data.name.trim().to_string(),
+            description,
+            disc,
+            items_json.clone()
         ],
-    ).await.map_err(|e| e.to_string())?;
+    )
+    .await
+    .map_err(|e| e.to_string())?;
 
     Ok(PriceList {
         id,
-        name:             data.name.trim().to_string(),
-        description:      data.description,
-        discount_pct:     disc,
+        name: data.name.trim().to_string(),
+        description: data.description,
+        discount_pct: disc,
         price_list_items: items_json,
-        is_active:        true,
-        created_at:       0,
+        is_active: true,
+        created_at: 0,
     })
 }
 
@@ -112,24 +118,27 @@ pub async fn shop_list_price_lists(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let mut rows = conn.query(
-        "SELECT id, name, description, discount_pct, price_list_items, is_active, created_at \
+    let mut rows = conn
+        .query(
+            "SELECT id, name, description, discount_pct, price_list_items, is_active, created_at \
          FROM shop_price_lists \
          WHERE profile_id = ? AND is_active = 1 \
          ORDER BY name ASC",
-        libsql::params![profile_id],
-    ).await.map_err(|e| e.to_string())?;
+            libsql::params![profile_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
     let mut lists = Vec::new();
     while let Ok(Some(row)) = rows.next().await {
         lists.push(PriceList {
-            id:               row.get(0).unwrap_or_default(),
-            name:             row.get(1).unwrap_or_default(),
-            description:      row.get(2).ok(),
-            discount_pct:     row.get(3).unwrap_or(0.0),
+            id: row.get(0).unwrap_or_default(),
+            name: row.get(1).unwrap_or_default(),
+            description: row.get(2).ok(),
+            discount_pct: row.get(3).unwrap_or(0.0),
             price_list_items: row.get(4).unwrap_or_else(|_| "{}".into()),
-            is_active:        row.get::<i64>(5).unwrap_or(1) != 0,
-            created_at:       row.get(6).unwrap_or(0),
+            is_active: row.get::<i64>(5).unwrap_or(1) != 0,
+            created_at: row.get(6).unwrap_or(0),
         });
     }
     Ok(lists)
@@ -138,7 +147,7 @@ pub async fn shop_list_price_lists(
 /// Update a price list's name, discount, or item overrides.
 #[tauri::command]
 pub async fn shop_update_price_list(
-    id:   String,
+    id: String,
     data: UpdatePriceListData,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
@@ -171,7 +180,9 @@ pub async fn shop_update_price_list(
         params.push(libsql::Value::Integer(if active { 1 } else { 0 }));
     }
 
-    if sets.is_empty() { return Ok(()); }
+    if sets.is_empty() {
+        return Ok(());
+    }
 
     params.push(libsql::Value::Text(id));
     params.push(libsql::Value::Text(profile_id));
@@ -189,8 +200,8 @@ pub async fn shop_update_price_list(
 /// Assign (or clear) a price list on a customer contact.
 #[tauri::command]
 pub async fn shop_assign_customer_price_list(
-    customer_id:   String,
-    price_list_id: Option<String>,   // None = clear the assignment
+    customer_id: String,
+    price_list_id: Option<String>, // None = clear the assignment
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
     let profile_id = state.require_profile().await?;
@@ -200,7 +211,9 @@ pub async fn shop_assign_customer_price_list(
     conn.execute(
         "UPDATE crm_contacts SET price_list_id = ? WHERE id = ? AND profile_id = ?",
         libsql::params![price_list_id, customer_id, profile_id],
-    ).await.map_err(|e| e.to_string())?;
+    )
+    .await
+    .map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -210,9 +223,9 @@ pub async fn shop_assign_customer_price_list(
 ///        if not found there, apply discount_pct to base_price.
 #[tauri::command]
 pub async fn shop_resolve_item_price(
-    item_id:     String,
+    item_id: String,
     customer_id: String,
-    base_price:  f64,
+    base_price: f64,
     state: State<'_, Arc<AppState>>,
 ) -> Result<f64, String> {
     let profile_id = state.require_profile().await?;
@@ -221,10 +234,13 @@ pub async fn shop_resolve_item_price(
 
     // Step 1: get customer's price_list_id (scoped Rows)
     let price_list_id: Option<String> = {
-        let mut rows = conn.query(
-            "SELECT price_list_id FROM crm_contacts WHERE id = ? AND profile_id = ?",
-            libsql::params![customer_id.clone(), profile_id.clone()],
-        ).await.map_err(|e| e.to_string())?;
+        let mut rows = conn
+            .query(
+                "SELECT price_list_id FROM crm_contacts WHERE id = ? AND profile_id = ?",
+                libsql::params![customer_id.clone(), profile_id.clone()],
+            )
+            .await
+            .map_err(|e| e.to_string())?;
         let pl = if let Ok(Some(row)) = rows.next().await {
             row.get::<String>(0).ok()
         } else {
@@ -240,14 +256,17 @@ pub async fn shop_resolve_item_price(
 
     // Step 2: get price list (scoped Rows)
     let (items_json, discount_pct): (String, f64) = {
-        let mut rows = conn.query(
-            "SELECT price_list_items, discount_pct \
+        let mut rows = conn
+            .query(
+                "SELECT price_list_items, discount_pct \
              FROM shop_price_lists WHERE id = ? AND profile_id = ? AND is_active = 1",
-            libsql::params![pl_id, profile_id.clone()],
-        ).await.map_err(|e| e.to_string())?;
+                libsql::params![pl_id, profile_id.clone()],
+            )
+            .await
+            .map_err(|e| e.to_string())?;
         let result = if let Ok(Some(row)) = rows.next().await {
             let items: String = row.get(0).unwrap_or_else(|_| "{}".into());
-            let disc: f64     = row.get(1).unwrap_or(0.0);
+            let disc: f64 = row.get(1).unwrap_or(0.0);
             (items, disc)
         } else {
             return Ok(base_price); // price list deleted or inactive

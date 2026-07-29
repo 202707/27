@@ -4,6 +4,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { LuPlus, LuTrash2, LuMail, LuLoader, LuSend, LuCopy, LuCheck } from "@qwikest/icons/lucide";
 import { SettingsContext } from "../layout";
 import { SlideOver } from "~/components/SlideOver";
+import { useAppContext } from "~/lib/app-context";
+import { useNavigate } from "@builder.io/qwik-city";
 
 import styles from "./teams.css?inline";
 
@@ -57,6 +59,12 @@ export default component$(() => {
   const installedApps = useSignal<string[]>([]);
   const loading = useSignal(true);
   const copiedId = useSignal<string | null>(null);
+
+  const appCtx = useAppContext();
+  const nav = useNavigate();
+  const isLicensed = !!appCtx.license.value && ["active", "grace"].includes(appCtx.license.value.status);
+  const globalPlan = isLicensed ? (appCtx.license.value?.plan || "FREE").toUpperCase() : "FREE";
+  const canInvite = globalPlan === "BUSINESS" || globalPlan === "PRO";
 
   const showModal = useSignal(false);
   const inviteEmail = useSignal("");
@@ -174,9 +182,15 @@ export default component$(() => {
         <div class="form-card">
           <h2 class="section-title" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.5rem;">
             <span style="display:flex; align-items:center; gap:0.5rem;"><LuMail class="w-5 h-5" /> Pending Invites</span>
-            <button class="button-primary" style="height:2rem; padding:0 1rem;" onClick$={() => showModal.value = true}>
-              <LuPlus class="w-4 h-4" /> Invite
-            </button>
+            {canInvite ? (
+              <button class="button-primary" style="height:2rem; padding:0 1rem;" onClick$={() => showModal.value = true}>
+                <LuPlus class="w-4 h-4" /> Invite
+              </button>
+            ) : (
+              <button class="button-primary" style="height:2rem; padding:0 1rem; background: var(--border);" onClick$={() => nav("/dashboard/settings?tab=plan")}>
+                Upgrade to Invite
+              </button>
+            )}
           </h2>
           {invites.value.length === 0 ? (
             <p style="margin:0; color:var(--text-secondary);">No pending invites.</p>
