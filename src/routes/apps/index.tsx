@@ -15,7 +15,7 @@
 //
 // IPC commands used: get_installed_apps, install_app
 
-import { component$, useSignal, useVisibleTask$, useStylesScoped$, $, type QRL } from "@builder.io/qwik";
+import { component$, useSignal, useVisibleTask$, useStylesScoped$, $, type QRL, useComputed$ } from "@builder.io/qwik";
 import { useNavigate } from "@builder.io/qwik-city";
 import type { DocumentHead } from "@builder.io/qwik-city";
 import type { AppsDashboardCardIconId } from "~/components/AppsDashboardCard";
@@ -304,25 +304,8 @@ export default component$(() => {
   const nav = useNavigate();
 
   // ── Installed apps state ──────────────────────────────────────────────────
-  const installedApps = useSignal<string[]>([]);
   const installingApp = useSignal<string | null>(null);
-  const orgPlan = useSignal<string>("FREE");
-
-  // Load installed apps from Rust on mount
-  // eslint-disable-next-line qwik/no-use-visible-task
-  useVisibleTask$(async () => {
-    try {
-      const [result, org] = await Promise.all([
-        invoke<string[]>("get_installed_apps", {}),
-        invoke<any>("get_organization", {})
-      ]);
-      installedApps.value = result;
-      orgPlan.value = org?.plan || "FREE";
-    } catch (e) {
-      // Not yet connected — ignore; defaults to empty (all show Install)
-      console.warn("[apps] get_installed_apps failed:", e);
-    }
-  });
+  const installedAppsList = useComputed$(() => ctx.installedApps.value || []);
 
   // ── Install handler factory ───────────────────────────────────────────────
   const makeInstallHandler = (appId: string, href: string): QRL<() => void> =>
@@ -331,7 +314,7 @@ export default component$(() => {
       installingApp.value = appId;
       try {
         const updated = await invoke<string[]>("install_app", { appId });
-        installedApps.value = updated;
+        ctx.installedApps.value = updated;
         // Navigate to the app after install
         nav(href);
       } catch (e) {
@@ -341,6 +324,13 @@ export default component$(() => {
       }
     });
 
+  const activeProfile = ctx.profiles.value.find(p => p.id === ctx.activeProfileId.value);
+  const profileAllocatedPlan = activeProfile?.allocated_plan || "FREE";
+  
+  const effectivePlan = (!ctx.license.value || !["active", "grace"].includes(ctx.license.value.status))
+    ? "FREE"
+    : profileAllocatedPlan;
+
   return (
     <>
       {/* ── Business & POS — Installable apps ─────────────────────────────── */}
@@ -348,25 +338,27 @@ export default component$(() => {
         <div class="section-title">Business &amp; POS</div>
         <div class="apps-grid">
           {INSTALLABLE_APPS.map((app) => {
-            const isInstalled = installedApps.value.includes(app.id);
+            const isInstalled = installedAppsList.value.includes(app.id);
             const isInstalling = installingApp.value === app.id;
+            const showUpgrade = effectivePlan.toUpperCase() === "FREE";
             return (
               <AppsDashboardCard
                 key={app.id}
-                href={orgPlan.value.toUpperCase() === "FREE" ? "/dashboard/settings" : app.href}
+                href={showUpgrade ? "/dashboard/settings?tab=plan" : app.href}
                 backgroundImageUrl=""
-                label={orgPlan.value.toUpperCase() === "FREE" ? "PREMIUM" : (isInstalled ? "INSTALLED" : "INSTALL")}
+                label={showUpgrade ? "PREMIUM" : (isInstalled ? "INSTALLED" : "INSTALL")}
                 title={app.name}
                 subtitle={app.description}
                 appName={app.name}
-                appDescription={orgPlan.value.toUpperCase() === "FREE" ? "Upgrade required" : (isInstalled ? "Tap to open" : app.tagline)}
+                appDescription={showUpgrade ? "Upgrade required" : (isInstalled ? "Tap to open" : app.tagline)}
                 footerColor={app.color}
                 iconId={app.iconId}
-                ctaLabel={orgPlan.value.toUpperCase() === "FREE" ? "Upgrade" : "Open"}
-                installable={orgPlan.value.toUpperCase() !== "FREE"}
-                isInstalled={isInstalled && orgPlan.value.toUpperCase() !== "FREE"}
+                ctaLabel={showUpgrade ? "Upgrade" : "Open"}
+                installable={!showUpgrade}
+                isInstalled={isInstalled && !showUpgrade}
                 installing={isInstalling}
-                onInstall$={orgPlan.value.toUpperCase() === "FREE" ? $(() => { nav("/dashboard/settings") }) : makeInstallHandler(app.id, app.href)}
+                upgradeRequired={showUpgrade}
+                onInstall$={showUpgrade ? $(() => { nav("/dashboard/settings?tab=plan") }) : makeInstallHandler(app.id, app.href)}
                 layout={viewMode === "grid" ? "grid" : "list"}
               />
             );
@@ -383,17 +375,17 @@ export default component$(() => {
             return (
               <AppsDashboardCard
                 key={app.name}
-                href={orgPlan.value.toUpperCase() === "FREE" ? "/dashboard/settings" : app.href}
-                disabled={!isLive && orgPlan.value.toUpperCase() !== "FREE"}
+                href={app.href}
+                disabled={!isLive}
                 backgroundImageUrl="https://cdn.prod.website-files.com/5b964cdb39ac8923aa9f2207/697a6a8b867df1eb08ad63fb_app-bg-1.avif"
-                label={orgPlan.value.toUpperCase() === "FREE" ? "PREMIUM" : (isLive ? liveLabel : "COMING SOON")}
+                label={isLive ? liveLabel : "COMING SOON"}
                 title={app.name}
                 subtitle={app.description}
                 appName={app.name}
-                appDescription={orgPlan.value.toUpperCase() === "FREE" ? "Upgrade required" : (isLive ? (app.liveCaption ?? "Open") : "Coming soon")}
+                appDescription={isLive ? (app.liveCaption ?? "Open") : "Coming soon"}
                 footerColor={app.color}
                 iconId={app.iconId}
-                ctaLabel={orgPlan.value.toUpperCase() === "FREE" ? "Upgrade" : (isLive ? "Open" : "Soon")}
+                ctaLabel={isLive ? "Open" : "Soon"}
                 layout="grid"
               />
             );
@@ -414,17 +406,17 @@ export default component$(() => {
                     return (
                       <AppsDashboardCard
                         key={app.name}
-                        href={orgPlan.value.toUpperCase() === "FREE" ? "/dashboard/settings" : app.href}
-                        disabled={!isLive && orgPlan.value.toUpperCase() !== "FREE"}
+                        href={app.href}
+                        disabled={!isLive}
                         backgroundImageUrl=""
-                        label={orgPlan.value.toUpperCase() === "FREE" ? "PREMIUM" : (isLive ? liveLabel : "COMING SOON")}
+                        label={isLive ? liveLabel : "COMING SOON"}
                         title={app.name}
                         subtitle={app.description}
                         appName={app.name}
-                        appDescription={orgPlan.value.toUpperCase() === "FREE" ? "Upgrade required" : (isLive ? (app.liveCaption ?? "Open") : "Coming soon")}
+                        appDescription={isLive ? (app.liveCaption ?? "Open") : "Coming soon"}
                         footerColor={app.color}
                         iconId={app.iconId}
-                        ctaLabel={orgPlan.value.toUpperCase() === "FREE" ? "Upgrade" : (isLive ? "Open" : "Soon")}
+                        ctaLabel={isLive ? "Open" : "Soon"}
                         layout="list"
                       />
                     );

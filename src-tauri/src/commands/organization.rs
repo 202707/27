@@ -497,10 +497,14 @@ pub async fn switch_organization(
         crate::commands::auth::auth_status()?.ok_or_else(|| "Not authenticated".to_string())?;
 
     // Verify org belongs to user
-    let orgs = state
-        .cdb()
-        .await?
-        .get_user_organizations(&auth_info.user.workos_id)
+    let db = state.cdb().await?;
+    let user_id = db
+        .get_user_id_by_workos_id(&auth_info.user.workos_id)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let orgs = db
+        .get_user_organizations(&user_id)
         .await
         .map_err(|e| e.to_string())?;
 
@@ -609,22 +613,32 @@ pub async fn create_project(
         lic.plan.clone()
     };
 
-    let max_profiles = match plan.to_uppercase().as_str() {
+    let current_plan = plan.to_uppercase();
+    let max_premium_slots = match current_plan.as_str() {
         "BUSINESS" => 10,
         "PRO" => 2,
-        _ => 1, // FREE and Basic default to 1
+        _ => 1,
     };
 
-    if profiles.len() >= max_profiles {
-        return Err(format!(
-            "Plan limit reached: You can only create up to {} workspace(s) on your current plan. Please upgrade to create more.",
-            max_profiles
-        ));
-    }
+    let used_premium_slots = profiles
+        .iter()
+        .filter(|p| p.allocated_plan.as_deref().unwrap_or("FREE").to_uppercase() == current_plan)
+        .count();
+
+    let allocated_plan = if used_premium_slots < max_premium_slots {
+        &current_plan
+    } else {
+        "FREE"
+    };
+    
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
 
     let id = Uuid::new_v4().to_string();
     let profile = cdb
-        .create_profile(&id, &org.owner_user_id, &slug, &name, &org.id)
+        .create_profile(&id, &org.owner_user_id, &slug, &name, &org.id, allocated_plan, now)
         .await
         .map_err(|e| e.to_string())?;
 
@@ -886,14 +900,16 @@ async fn connect_from_keychain(state: &Arc<AppState>, profile_id: &str) -> anyho
                 // 3. Upsert Profile
                 let _ = conn
                     .execute(
-                        "INSERT INTO profiles (id, user_id, slug, title, bio, avatar_url)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                        "INSERT INTO profiles (id, user_id, slug, title, bio, avatar_url, allocated_plan, plan_allocated_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
                      ON CONFLICT(id) DO UPDATE SET 
                         user_id = excluded.user_id,
                         slug = excluded.slug,
                         title = excluded.title,
                         bio = excluded.bio,
-                        avatar_url = excluded.avatar_url",
+                        avatar_url = excluded.avatar_url,
+                        allocated_plan = excluded.allocated_plan,
+                        plan_allocated_at = excluded.plan_allocated_at",
                         libsql::params![
                             p.id,
                             p.user_id,
@@ -901,6 +917,8 @@ async fn connect_from_keychain(state: &Arc<AppState>, profile_id: &str) -> anyho
                             p.title,
                             p.bio.unwrap_or_default(),
                             p.avatar_url.unwrap_or_default(),
+                            p.allocated_plan.clone().unwrap_or_else(|| "FREE".to_string()),
+                            p.plan_allocated_at.unwrap_or(0),
                         ],
                     )
                     .await;
@@ -921,4 +939,176 @@ async fn connect_from_keychain(state: &Arc<AppState>, profile_id: &str) -> anyho
 
     *state.user_db.write().await = Some(user_db);
     Ok(())
+}
+
+#[tauri::command]
+pub async fn create_new_organization(
+    name: String,
+    state: State<'_, Arc<AppState>>,
+) -> Result<crate::Organization, String> {
+    let auth = crate::commands::auth::auth_status()?.ok_or("Not logged in")?;
+    let workos_id = auth.user.workos_id;
+    
+    let cdb = state.cdb().await?;
+    let user_id = cdb
+        .get_user_id_by_workos_id(&workos_id)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    // Check plan limits
+    let orgs = cdb
+        .get_user_organizations(&user_id)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let plan = state.license.read().await.plan.to_uppercase();
+    let max_orgs = match plan.as_str() {
+        "BUSINESS" => 10,
+        "PRO" => 2,
+        _ => 1,
+    };
+
+    if orgs.len() >= max_orgs {
+        return Err(format!(
+            "Plan limit reached! You can only have up to {} organization(s) on your current plan.",
+            max_orgs
+        ));
+    }
+
+    let new_org_id = uuid::Uuid::new_v4().to_string();
+    
+    let org = cdb
+        .create_organization(&new_org_id, &name, &user_id)
+        .await
+        .map_err(|e| format!("Failed to create organization: {}", e))?;
+        
+    Ok(org)
+}
+
+#[derive(serde::Serialize)]
+pub struct PlanAllocations {
+    pub total_slots: usize,
+    pub used_slots: usize,
+    pub available_slots: usize,
+    pub current_plan: String,
+}
+
+#[tauri::command]
+pub async fn get_plan_allocations(state: State<'_, Arc<AppState>>) -> Result<PlanAllocations, String> {
+    let org = state
+        .organization
+        .read()
+        .await
+        .clone()
+        .ok_or_else(|| "No organization loaded".to_string())?;
+
+    let cdb = state.cdb().await?;
+    let profiles = cdb
+        .get_profiles_for_user(&org.owner_user_id)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let plan = {
+        let lic = state.license.read().await;
+        lic.plan.clone()
+    };
+    
+    let current_plan = plan.to_uppercase();
+    let max_premium_slots = match current_plan.as_str() {
+        "BUSINESS" => 10,
+        "PRO" => 2,
+        _ => 1,
+    };
+
+    let used_premium_slots = profiles
+        .iter()
+        .filter(|p| p.allocated_plan.as_deref().unwrap_or("FREE").to_uppercase() == current_plan)
+        .count();
+
+    Ok(PlanAllocations {
+        total_slots: max_premium_slots,
+        used_slots: used_premium_slots,
+        available_slots: max_premium_slots.saturating_sub(used_premium_slots),
+        current_plan,
+    })
+}
+
+#[tauri::command]
+pub async fn assign_profile_plan(
+    profile_id: String,
+    target_plan: String,
+    state: State<'_, Arc<AppState>>,
+) -> Result<crate::Profile, String> {
+    let org = state
+        .organization
+        .read()
+        .await
+        .clone()
+        .ok_or_else(|| "No organization loaded".to_string())?;
+
+    let cdb = state.cdb().await?;
+    let profiles = cdb
+        .get_profiles_for_user(&org.owner_user_id)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let target = target_plan.to_uppercase();
+    
+    // Find the profile
+    let profile = profiles
+        .iter()
+        .find(|p| p.id == profile_id)
+        .ok_or_else(|| "Profile not found".to_string())?;
+
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+        
+    // 30 days = 2592000 seconds
+    if let Some(allocated_at) = profile.plan_allocated_at {
+        if now - allocated_at < 2592000 {
+            return Err("You can only change a profile's plan once every 30 days.".to_string());
+        }
+    }
+
+    if target != "FREE" {
+        // Enforce slot limits
+        let plan_from_lic = state.license.read().await.plan.to_uppercase();
+        if target != plan_from_lic {
+            return Err("You can only allocate slots for your current active subscription.".to_string());
+        }
+
+        let max_slots = match target.as_str() {
+            "BUSINESS" => 10,
+            "PRO" => 2,
+            _ => 1,
+        };
+
+        let used_slots = profiles
+            .iter()
+            .filter(|p| p.id != profile_id && p.allocated_plan.as_deref().unwrap_or("FREE").to_uppercase() == target)
+            .count();
+
+        if used_slots >= max_slots {
+            return Err(format!("No {} slots available. You are using {} of {}.", target, used_slots, max_slots));
+        }
+    }
+
+    let conn = cdb.conn().map_err(|e| e.to_string())?;
+    conn.execute(
+        "UPDATE profiles SET allocated_plan = ?1, plan_allocated_at = ?2 WHERE id = ?3",
+        libsql::params![target.clone(), now, profile_id.clone()],
+    ).await.map_err(|e| e.to_string())?;
+
+    if let Ok(user_db) = state.require_user_db().await {
+        if let Ok(uconn) = user_db.conn() {
+            let _ = uconn.execute(
+                "UPDATE profiles SET allocated_plan = ?1, plan_allocated_at = ?2 WHERE id = ?3",
+                libsql::params![target.clone(), now, profile_id.clone()],
+            ).await;
+        }
+    }
+
+    cdb.get_profile_by_id(&profile_id).await.map_err(|e| e.to_string())
 }

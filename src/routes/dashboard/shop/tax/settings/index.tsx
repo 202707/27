@@ -58,6 +58,7 @@ export default component$(() => {
   });
 
   // Load existing config + country from settings
+  // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async () => {
     try {
       const [cfg, settings] = await Promise.all([

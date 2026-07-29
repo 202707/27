@@ -36,6 +36,7 @@ export default component$(() => {
     }
   });
 
+  // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async () => {
     await loadSummary(selectedPeriod.value, returnType.value);
   });

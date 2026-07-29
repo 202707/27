@@ -82,6 +82,8 @@ export interface AppsDashboardCardProps {
   onInstall$?: QRL<() => void>;
   /** True while install is in-flight */
   installing?: boolean;
+  /** True if app requires an upgrade */
+  upgradeRequired?: boolean;
 }
 
 function IconForId(props: { id: AppsDashboardCardIconId; style?: string }) {
@@ -180,15 +182,18 @@ export const AppsDashboardCard = component$<AppsDashboardCardProps>((props) => {
   const isInstallable = props.installable ?? false;
   const isInstalled = props.isInstalled ?? false;
   const installing = props.installing ?? false;
+  const upgradeRequired = props.upgradeRequired ?? false;
 
   // For installable apps: show Install/Installing/Open based on state
-  const cta = isInstallable
-    ? installing
-      ? "Installing…"
-      : isInstalled
-        ? (props.ctaLabel ?? "Open")
-        : "Install"
-    : (props.ctaLabel ?? "Open");
+  const cta = upgradeRequired
+    ? "Upgrade"
+    : isInstallable
+      ? installing
+        ? "Installing…"
+        : isInstalled
+          ? (props.ctaLabel ?? "Open")
+          : "Install"
+      : (props.ctaLabel ?? "Open");
 
   const overlay = hexToRgba(props.footerColor, 0.68);
 

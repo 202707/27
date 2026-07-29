@@ -94,7 +94,7 @@ async fn apply_cached_or_grace(state: &Arc<AppState>) {
             );
             *state.license.write().await = LicenseStatus {
                 status: "inactive".to_string(),
-                plan: "starter".to_string(),
+                plan: "free".to_string(),
                 expires_at: None,
                 checked_at: now,
                 grace_until: None,

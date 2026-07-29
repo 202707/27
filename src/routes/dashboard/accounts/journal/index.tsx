@@ -10,6 +10,7 @@ export default component$(() => {
   const loading  = useSignal(true);
   const expanded = useSignal<string | null>(null);
 
+  // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async () => {
     try {
       const data = await invoke("fin_list_journal_entries", { fromTs: null, toTs: null, limit: 100 }) as any[];

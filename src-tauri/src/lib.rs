@@ -81,6 +81,8 @@ pub struct Profile {
     pub organization_id: Option<String>,
     pub created_at: Option<i64>,
     pub updated_at: Option<i64>,
+    pub allocated_plan: Option<String>,
+    pub plan_allocated_at: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -148,7 +150,7 @@ impl AppState {
             active_profile_id: Arc::new(RwLock::new(None)),
             license: Arc::new(RwLock::new(LicenseStatus {
                 status: "inactive".to_string(),
-                plan: "starter".to_string(),
+                plan: "free".to_string(),
                 expires_at: None,
                 checked_at: now,
                 grace_until: None,
@@ -298,6 +300,9 @@ pub fn run() {
             commands::organization::get_projects,
             commands::organization::switch_project,
             commands::organization::create_project,
+            commands::organization::create_new_organization,
+            commands::organization::get_plan_allocations,
+            commands::organization::assign_profile_plan,
             commands::organization::connect_user_db,
             // Phase 2 — Profile
             commands::profile::get_profile,

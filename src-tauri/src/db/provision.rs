@@ -397,7 +397,9 @@ const SCHEMA_SQL: &[&str] = &[
     avatar_agent_show_circle INTEGER NOT NULL DEFAULT 0,
     avatar_agent_personality TEXT,
     form_id TEXT,
-    is_hiring INTEGER NOT NULL DEFAULT 0
+    is_hiring INTEGER NOT NULL DEFAULT 0,
+    allocated_plan TEXT DEFAULT 'FREE',
+    plan_allocated_at INTEGER DEFAULT 0
   )"#,
     r#"CREATE INDEX IF NOT EXISTS idx_profiles_user_id ON profiles (user_id)"#,
     // Links, analytics, and clicks extracted to `schema/links.rs`

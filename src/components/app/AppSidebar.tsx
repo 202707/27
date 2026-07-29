@@ -96,19 +96,16 @@ const NAV_ITEMS = [
   { id: "apps",        icon: "apps",     href: "/apps",                label: "Apps" },
   { id: "links",       icon: "db",       href: "/dashboard/c/links",   label: "Links" },
   { id: "store",       icon: "store",    href: "/dashboard/store",      label: "Store" },
-  { id: "sales",       icon: "wallet",   href: "/dashboard/crm",        label: "Sales / CRM" },
+  { id: "crm",         icon: "crm",      href: "/dashboard/crm",        label: "CRM" },
   { id: "subscribers", icon: "mail",     href: "/dashboard/newsletter", label: "Subscribers" },
-  { id: "analytics",   icon: "chart",    href: "/dashboard/analytics",  label: "Analytics" },
   { id: "affiliate",   icon: "dollar",   href: "/dashboard/affiliate",  label: "Affiliate" },
-  { id: "tax",         icon: "tax",      href: "/dashboard/tax",        label: "Tax" },
-  { id: "accounts",    icon: "accounts", href: "/dashboard/accounts",   label: "Accounts" },
 ];
 
 // ── Bottom 3 (before the ··· button) ───────────────────────────────────────────────────
 const BOTTOM_ITEMS = [
   { id: "profile", Icon: LuPalette, href: "/dashboard/settings/profile", label: "Profile" },
-  { id: "settings", Icon: LuSettings, href: "/dashboard/settings", label: "Settings" },
   { id: "deploy", Icon: LuRocket, href: "/dashboard/deploy", label: "Deploy" },
+  { id: "settings", Icon: LuSettings, href: "/dashboard/settings", label: "Settings" },
 ];
 
 const BTN = `width:2rem;height:2rem;display:flex;align-items:center;justify-content:center;cursor:pointer;border-radius:0.5rem;transition:background-color 0.15s ease;border:none;padding:0;text-decoration:none;background:transparent;`;
@@ -215,7 +212,6 @@ export default component$(() => {
       ctx.activeProfileId.value = id;
       localStorage.setItem("bk-active-profile", id);
       profileOpen.value = false;
-
       // Check provision status — use localStorage cache to avoid Turso query on every switch
       const cacheKey = `bk-provisioned-${id}`;
       const cached = localStorage.getItem(cacheKey);
@@ -227,9 +223,9 @@ export default component$(() => {
             return;
           }
           localStorage.setItem(cacheKey, String(dbStatus.last_provisioned_at));
-        } catch { /* proceed to dashboard if check fails */ }
+        } catch { /* proceed to reload if check fails */ }
       }
-      nav("/dashboard");
+      window.location.reload();
     } catch (err) { console.error(err); }
     finally { switching.value = false; }
   });
@@ -245,7 +241,7 @@ export default component$(() => {
       await switchOrganization(id);
       profileOpen.value = false;
       orgMenuOpen.value = false;
-      nav("/dashboard");
+      window.location.href = "/dashboard";
     } catch (err) { console.error(err); }
     finally { switchingOrg.value = false; }
   });
@@ -261,6 +257,22 @@ export default component$(() => {
   // Active profile for avatar display
   const activeProfile = ctx.profiles.value.find(pr => pr.id === ctx.activeProfileId.value);
   const profileInitials = activeProfile?.title?.slice(0, 2).toUpperCase() ?? userInitials.value;
+  
+  // Check license (Global license must be active for ANY premium plan to work)
+  const isLicensed = !!ctx.license.value && ["active", "grace"].includes(ctx.license.value.status);
+  
+  // Enforce per-profile soft restriction
+  const profileAllocatedPlan = activeProfile?.allocated_plan || "FREE";
+  const effectivePlan = isLicensed ? profileAllocatedPlan.toUpperCase() : "FREE";
+  
+  // Total number of profiles is restricted by the GLOBAL license plan
+  const globalPlan = isLicensed ? (ctx.license.value?.plan || "FREE").toUpperCase() : "FREE";
+  const maxProfiles = globalPlan === "BUSINESS" ? 10 : globalPlan === "PRO" ? 2 : 1;
+  const canCreateProfile = ctx.profiles.value.length < maxProfiles;
+  
+  // Total number of organizations uses the same global license limits
+  const maxOrgs = maxProfiles;
+  const canCreateOrg = ctx.organizations.value.length < maxOrgs;
 
   return (
     <aside style={`position:fixed;left:0;top:2rem;height:calc(100% - 2rem);width:var(--sidebar-width);max-width:var(--sidebar-width);display:flex;flex-direction:column;align-items:center;background-color:${p.surface};border-right:1px solid ${p.border};border-top:0px solid ${p.border};z-index:30;box-sizing:border-box;`}>
@@ -283,6 +295,7 @@ export default component$(() => {
         <button
           ref={profileBtnRef}
           onClick$={() => { profileOpen.value = !profileOpen.value; }}
+          
           title={activeProfile?.title ?? "Switch profile"}
           style={`${BTN} overflow:hidden; border-radius:1rem;`}
         >
@@ -309,11 +322,13 @@ export default component$(() => {
             {/* Profiles List */}
             <div style="max-height:15rem; overflow-y:auto; padding:0.25rem 0;">
               {ctx.profiles.value.map(profile => (
-                <a
+                <button
                   key={profile.id}
-                  href={`/dashboard?switch=${profile.id}`}
-                  onClick$={() => { profileOpen.value = false; }}
-                  style={`display:flex;align-items:center;gap:0.75rem;padding:0.5rem 1rem;color:var(--text-primary);font-size:0.875rem;text-decoration:none;transition:background-color 0.15s;${ctx.activeProfileId.value === profile.id ? 'background-color:var(--muted);' : ''}`}
+                  onClick$={(e) => {
+                    e.stopPropagation();
+                    handleSwitchProfile(profile.id);
+                  }}
+                  style={`display:flex;align-items:center;gap:0.75rem;padding:0.5rem 1rem;color:var(--text-primary);font-size:0.875rem;text-decoration:none;transition:background-color 0.15s;border:none;background:none;width:100%;cursor:pointer;font-family:inherit;text-align:left;${ctx.activeProfileId.value === profile.id ? 'background-color:var(--muted);' : ''}`}
                   onMouseOver$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "var(--muted)"; }}
                   onMouseOut$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = ctx.activeProfileId.value === profile.id ? "var(--muted)" : "transparent"; }}
                 >
@@ -328,22 +343,29 @@ export default component$(() => {
                       <polyline points="20 6 9 17 4 12" />
                     </svg>
                   )}
-                </a>
+                </button>
               ))}
             </div>
 
             {/* Add project */}
             <div style="border-top:1px solid var(--border);">
-              <Link
-                href="/onboarding"
-                onClick$={() => { profileOpen.value = false; }}
+              <button
+                onClick$={() => {
+                  profileOpen.value = false;
+                  if (canCreateProfile) {
+                    nav("/onboarding");
+                  } else {
+                    alert(`Plan limit reached! You can only have up to ${maxProfiles} workspace(s) on your current plan. Please upgrade your plan in settings.`);
+                    nav("/dashboard/settings?tab=plan");
+                  }
+                }}
                 style="display:flex;align-items:center;gap:0.75rem;padding:0.75rem 1rem;color:var(--text-primary);font-size:0.875rem;font-weight:500;border:none;background:none;width:100%;cursor:pointer;font-family:inherit;text-align:left;transition:background-color 0.15s;text-decoration:none;"
                 onMouseOver$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "var(--muted)"; }}
                 onMouseOut$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"; }}
               >
                 <LuPlus style="width:1rem;height:1rem;flex-shrink:0;" />
                 <span>Create New Profile</span>
-              </Link>
+              </button>
             </div>
 
             {/* Switch org trigger */}
@@ -380,24 +402,9 @@ export default component$(() => {
                       <button
                         key={organization.id}
                         data-org-id={organization.id}
-                        onClick$={async (e) => {
-                          const id = (e.currentTarget as HTMLElement).dataset.orgId!;
-                          if (!id || ctx.org.value?.id === id) {
-                            profileOpen.value = false;
-                            orgMenuOpen.value = false;
-                            return;
-                          }
-                          switchingOrg.value = true;
-                          try {
-                            await switchOrganization(id);
-                            profileOpen.value = false;
-                            orgMenuOpen.value = false;
-                            nav("/dashboard");
-                          } catch (err) {
-                            console.error("switch org failed:", err);
-                          } finally {
-                            switchingOrg.value = false;
-                          }
+                        onClick$={(e) => {
+                          e.stopPropagation();
+                          handleSwitchOrg(organization.id);
                         }}
                         disabled={switchingOrg.value}
                         style={`display:flex;align-items:center;justify-content:space-between;gap:0.75rem;padding:0.5rem 1rem;color:var(--text-primary);font-size:0.875rem;text-decoration:none;transition:background-color 0.15s;border:none;background:none;width:100%;cursor:pointer;font-family:inherit;text-align:left;${ctx.org.value?.id === organization.id ? 'background-color:var(--muted);' : ''}`}
@@ -421,16 +428,24 @@ export default component$(() => {
 
                   {/* Create organization */}
                   <div style="border-top:1px solid var(--border);">
-                    <Link
-                      href="/onboarding"
-                      onClick$={() => { profileOpen.value = false; orgMenuOpen.value = false; }}
+                    <button
+                      onClick$={() => {
+                        profileOpen.value = false;
+                        orgMenuOpen.value = false;
+                        if (canCreateOrg) {
+                          nav("/create-org");
+                        } else {
+                          alert(`Plan limit reached! You can only have up to ${maxOrgs} organization(s) on your current plan. Please upgrade your plan in settings.`);
+                          nav("/dashboard/settings?tab=plan");
+                        }
+                      }}
                       style="display:flex;align-items:center;gap:0.75rem;padding:0.75rem 1rem;color:var(--text-primary);font-size:0.875rem;font-weight:500;border:none;background:none;width:100%;cursor:pointer;font-family:inherit;text-align:left;transition:background-color 0.15s;text-decoration:none;"
                       onMouseOver$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "var(--muted)"; }}
                       onMouseOut$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"; }}
                     >
                       <LuPlus style="width:1rem;height:1rem;flex-shrink:0;" />
                       <span>Create organization</span>
-                    </Link>
+                    </button>
                   </div>
                 </div>
               )}
@@ -469,12 +484,9 @@ export default component$(() => {
             if (icon === "apps")     return <AppsIcon style="width:1rem;height:1rem;" />;
             if (icon === "db")       return <DatabaseLinkIcon style="width:1rem;height:1rem;" />;
             if (icon === "store")    return <LuShoppingBag style={ICON} />;
-            if (icon === "wallet")   return <LuWallet style={ICON} />;
+            if (icon === "crm")      return <LuUsers style={ICON} />;
             if (icon === "mail")     return <LuMailCheck style={ICON} />;
-            if (icon === "chart")    return <LuBarChart2 style={ICON} />;
             if (icon === "dollar")   return <LuDollarSign style={ICON} />;
-            if (icon === "tax")      return <LuFileText style={ICON} />;
-            if (icon === "accounts") return <LuLandmark style={ICON} />;
             return <LuShoppingBag style={ICON} />;
           })();
 

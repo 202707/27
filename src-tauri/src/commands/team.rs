@@ -22,7 +22,7 @@ pub async fn invite_member(
     state: State<'_, Arc<AppState>>,
     email: String,
     role: String,
-    app_access: String, // JSON array string
+    _app_access: String, // JSON array string
 ) -> Result<(), String> {
     let profile_id = state.require_profile().await?;
     

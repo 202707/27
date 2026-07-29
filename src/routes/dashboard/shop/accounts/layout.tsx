@@ -19,6 +19,7 @@ export default component$(() => {
   const store = useStore<AccountsCtxState>({ accounts: [], loading: true, error: null });
   useContextProvider(AccountsCtx, store);
 
+  // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async () => {
     try {
       const data = await invoke("fin_list_accounts") as any[];

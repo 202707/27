@@ -36,6 +36,7 @@ import {
   getActiveProfileId,
   getProvisionStatus,
 } from "~/lib/ipc";
+import { invoke } from "@tauri-apps/api/core";
 import AppSidebar from "~/components/app/AppSidebar";
 import AppTopbar from "~/components/app/AppTopbar";
 import TitleBar from "~/components/app/TitleBar";
@@ -91,13 +92,14 @@ export default component$(() => {
   const organizations = useSignal<Organization[]>([]);
   const profiles = useSignal<Profile[]>([]);
   const activeProfileId = useSignal<string | null>(null);
+  const installedApps = useSignal<string[] | null>(null);
   const theme = useSignal<"light" | "dark">("light");
   const loading = useSignal(true);
   const viewMode = useSignal<"grid" | "list">("list");
 
   // Provide AppContext to all children
   useContextProvider(AppContext, {
-    license, org, organizations, profiles, activeProfileId, theme, loading, viewMode,
+    license, org, organizations, profiles, activeProfileId, installedApps, theme, loading, viewMode,
   } satisfies AppContextState);
 
   // ── CategoryCtx — shared between category pages and AppTopbar ────────────
@@ -226,7 +228,7 @@ export default component$(() => {
       }
       if (!dbReady) console.warn("Central DB readiness timeout — proceeding anyway");
 
-      // ── Step 3: Load license + org + profiles ────────────────────────────────
+      // ── Step 3: Load license + org + profiles + apps ─────────────────────────
       const [lic, fetchedOrg, fetchedProfiles, fetchedOrganizations] = await Promise.all([
         getLicenseStatus().catch(() => null),
         getOrganization().catch(() => null),
@@ -284,13 +286,23 @@ export default component$(() => {
         : activeOrg ? [activeOrg] : [];
       activeProfileId.value = resolvedId;
 
-      // Sync Rust state to the resolved profile
+      // Sync Rust state to the resolved profile and fetch apps
       if (resolvedId) {
         try {
           await switchProject(resolvedId);
           console.log("[boot] switchProject OK for:", resolvedId);
+          // Fetch installed apps ONLY AFTER Rust state has the correct profile!
+          try {
+            const { invoke } = await import("@tauri-apps/api/core");
+            const apps = await invoke<string[]>("get_installed_apps");
+            installedApps.value = apps;
+          } catch (e) {
+            console.error("[boot] get_installed_apps FAILED:", e);
+            installedApps.value = [];
+          }
         } catch (e) {
           console.error("[boot] switchProject FAILED:", e);
+          installedApps.value = [];
         }
         // Log full Rust state so we can diagnose which guard is None
         try {

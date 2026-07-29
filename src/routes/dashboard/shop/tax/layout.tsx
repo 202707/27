@@ -21,6 +21,7 @@ export default component$(() => {
   const store = useStore<TaxCtxState>({ config: null, rates: [], loading: true, error: null });
   useContextProvider(TaxCtx, store);
 
+  // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async () => {
     try {
       const [config, rates] = await Promise.all([

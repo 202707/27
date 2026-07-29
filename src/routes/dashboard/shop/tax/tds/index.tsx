@@ -66,6 +66,7 @@ export default component$(() => {
     entries.value = data;
   });
 
+  // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async () => {
     await loadEntries();
     loading.value = false;

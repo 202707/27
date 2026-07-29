@@ -85,7 +85,6 @@ pub struct CentralCredentialsResponse {
 /// Get profile settings (auto-creates defaults if missing).
 #[tauri::command]
 pub async fn get_settings(state: State<'_, Arc<AppState>>) -> Result<ProfileSettings, String> {
-    state.require_license().await?;
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
@@ -113,19 +112,19 @@ pub async fn get_settings(state: State<'_, Arc<AppState>>) -> Result<ProfileSett
 
     if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
         Ok(ProfileSettings {
-            id: row.get(0).map_err(|e| e.to_string())?,
-            profile_id: row.get(1).map_err(|e| e.to_string())?,
-            site_title: row.get(2).map_err(|e| e.to_string())?,
-            tagline: row.get(3).map_err(|e| e.to_string())?,
-            site_description: row.get(4).map_err(|e| e.to_string())?,
-            logo_url: row.get(5).map_err(|e| e.to_string())?,
-            favicon: row.get(6).map_err(|e| e.to_string())?,
-            timezone: row.get(7).map_err(|e| e.to_string())?,
-            location: row.get(8).map_err(|e| e.to_string())?,
-            country: row.get(9).map_err(|e| e.to_string())?,
-            currency: row.get(10).map_err(|e| e.to_string())?,
-            industry: row.get(11).map_err(|e| e.to_string())?,
-            language: row.get(12).map_err(|e| e.to_string())?,
+            id: row.get::<String>(0).unwrap_or_default(),
+            profile_id: row.get::<String>(1).unwrap_or_default(),
+            site_title: row.get::<Option<String>>(2).unwrap_or(None),
+            tagline: row.get::<Option<String>>(3).unwrap_or(None),
+            site_description: row.get::<Option<String>>(4).unwrap_or(None),
+            logo_url: row.get::<Option<String>>(5).unwrap_or(None),
+            favicon: row.get::<Option<String>>(6).unwrap_or(None),
+            timezone: row.get::<Option<String>>(7).unwrap_or(None),
+            location: row.get::<Option<String>>(8).unwrap_or(None),
+            country: row.get::<Option<String>>(9).unwrap_or(None),
+            currency: row.get::<Option<String>>(10).unwrap_or(None),
+            industry: row.get::<Option<String>>(11).unwrap_or(None),
+            language: row.get::<Option<String>>(12).unwrap_or(None),
             theme: row.get::<String>(13).unwrap_or_else(|_| "system".into()),
             updated_at: row.get::<i64>(14).unwrap_or(0),
         })
@@ -140,7 +139,6 @@ pub async fn update_settings(
     data: UpdateSettingsData,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ProfileSettings, String> {
-    state.require_license().await?;
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
@@ -247,7 +245,6 @@ pub async fn delete_api_key(
 /// Actual portal is hosted on businesskit.io / Paddle — we just retrieve the URL.
 #[tauri::command]
 pub async fn get_billing_portal_url(state: State<'_, Arc<AppState>>) -> Result<String, String> {
-    state.require_license().await?;
     let org_id = {
         let org = state.organization.read().await;
         org.as_ref()

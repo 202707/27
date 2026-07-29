@@ -36,6 +36,7 @@ export default component$(() => {
     transactions.value = data;
   });
 
+  // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async () => {
     await loadBankAccounts();
     loading.value = false;

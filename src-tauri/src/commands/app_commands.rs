@@ -86,7 +86,8 @@ pub async fn install_app(
         lic.plan.clone()
     };
 
-    if plan.to_uppercase() == "FREE" {
+    let is_default_app = matches!(app_id.as_str(), "shop" | "tax" | "accounts" | "payroll");
+    if plan.to_uppercase() == "FREE" && !is_default_app {
         return Err("Plan limit reached: The FREE plan only includes default apps. Please upgrade to install additional apps.".to_string());
     }
 

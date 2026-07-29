@@ -241,7 +241,7 @@ CREATE TABLE `subscriptions` (
 	`paddle_transaction_id` text,
 	CONSTRAINT `subscriptions_pk` PRIMARY KEY(`id`, `user_id`, `plan_id`, `stripe_subscription_id`, `stripe_user_id`, `status`, `current_period_start`, `current_period_end`, `cancel_at_period_end`, `created_at`, `updated_at`, `profile_id`, `provider`, `external_customer_id`, `external_subscription_id`, `paddle_customer_id`, `paddle_subscription_id`, `paddle_transaction_id`),
 	CONSTRAINT `fk_subscriptions_plan_id_plans_id_fk` FOREIGN KEY (`plan_id`) REFERENCES `plans`(`id`),
-	CONSTRAINT `fk_subscriptions_user_id_users_new_id_fk` FOREIGN KEY (`user_id`) REFERENCES `users_new`(`id`)
+	CONSTRAINT `fk_subscriptions_user_id_users_id_fk` FOREIGN KEY (`user_id`) REFERENCES `users`(`id`)
 );
 CREATE TABLE `affiliate_profiles` (
 	`id` text,

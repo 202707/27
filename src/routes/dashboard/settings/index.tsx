@@ -1,16 +1,21 @@
-import { component$, useSignal, useTask$, useStylesScoped$, useContext } from "@builder.io/qwik";
+import { component$, useSignal, useVisibleTask$, useStylesScoped$, useContext, $ } from "@builder.io/qwik";
 import type { DocumentHead } from "@builder.io/qwik-city";
+import { useLocation } from "@builder.io/qwik-city";
 import { invoke } from "@tauri-apps/api/core";
 import { LuCreditCard, LuBuilding, LuCheckCircle2, LuAlertCircle, LuRocket, LuUsers, LuFolderOpen, LuCalendarClock } from "@qwikest/icons/lucide";
 
 import { SettingsContext } from "./layout";
 import styles from "./settings.css?inline";
 import { TimezoneSelect } from "~/components/TimezoneSelect";
+import { useAppContext } from "~/lib/app-context";
 
 export default component$(() => {
   useStylesScoped$(styles);
+  const ctx = useAppContext();
 
-  const activeTab = useSignal<"general" | "plan" | "workspace">("general");
+  const loc = useLocation();
+  const initialTab = loc.url.searchParams.get("tab") as "general" | "plan" | "workspace" || "general";
+  const activeTab = useSignal<"general" | "plan" | "workspace">(initialTab);
 
   const settingsCtx = useContext(SettingsContext);
   const loading = settingsCtx.loading;
@@ -18,6 +23,8 @@ export default component$(() => {
   const org = useSignal<any>(null);
   const settings = useSignal<any>(null);
   const isSaving = useSignal(false);
+  const planAllocations = useSignal<{ total_slots: number; used_slots: number; available_slots: number; current_plan: string } | null>(null);
+  const assigningProfile = useSignal<string | null>(null);
 
   // Form signals
   const siteTitle = useSignal("");
@@ -33,16 +40,22 @@ export default component$(() => {
   const language = useSignal("");
   const saveMessage = useSignal<{ type: "success" | "error"; text: string } | null>(null);
 
-  useTask$(async ({ track }) => {
+  const fetchError = useSignal<string | null>(null);
+
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(async ({ track }) => {
     track(() => settingsCtx.profile);
 
     try {
-      const [fetchedOrg, fetchedSettings] = await Promise.all([
-        invoke("get_organization"),
-        invoke("get_settings")
+      fetchError.value = null;
+      const [fetchedOrg, fetchedSettings, fetchedAllocations] = await Promise.all([
+        invoke("get_organization").catch(e => { throw new Error(`get_organization failed: ${e}`) }),
+        invoke("get_settings").catch(e => { throw new Error(`get_settings failed: ${e}`) }),
+        invoke("get_plan_allocations").catch(e => { console.warn("plan allocations failed:", e); return null; })
       ]);
       org.value = fetchedOrg;
       settings.value = fetchedSettings;
+      planAllocations.value = fetchedAllocations as any;
 
       // Populate form
       if (fetchedSettings) {
@@ -59,8 +72,9 @@ export default component$(() => {
         favicon.value = s.favicon || "";
         language.value = s.language || "en";
       }
-    } catch (e) {
+    } catch (e: any) {
       console.error("Failed to load settings data", e);
+      fetchError.value = e.message || String(e);
     }
   });
 
@@ -75,13 +89,36 @@ export default component$(() => {
     }
   };
 
-  const planDetails = getPlanDetails(org.value?.plan);
-  const isTrial = org.value?.subscription_status === "trial";
+  // If status is not active, fallback to FREE effective plan
+  const effectivePlan = (!ctx.license.value || !["active", "grace"].includes(ctx.license.value.status))
+    ? "FREE"
+    : (ctx.license.value.plan || "FREE");
+
+  const planDetails = getPlanDetails(effectivePlan);
+  const isTrial = ctx.license.value?.status === "trial";
 
   const formatDate = (timestamp: number) => {
     if (!timestamp) return "N/A";
     return new Date(timestamp * 1000).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
   };
+
+  const handleAssignPlan = $(async (profileId: string, targetPlan: string) => {
+    assigningProfile.value = profileId;
+    try {
+      await invoke("assign_profile_plan", { profileId, targetPlan });
+      // Refresh allocations and profiles
+      const updatedAllocations = await invoke("get_plan_allocations");
+      planAllocations.value = updatedAllocations as any;
+      const updatedProfiles = await invoke("get_projects");
+      ctx.profiles.value = updatedProfiles as any;
+      saveMessage.value = { type: "success", text: "Workspace plan updated." };
+    } catch (e: any) {
+      saveMessage.value = { type: "error", text: e.toString() };
+    } finally {
+      assigningProfile.value = null;
+      setTimeout(() => { saveMessage.value = null; }, 3000);
+    }
+  });
 
   return (
     <>
@@ -174,32 +211,121 @@ export default component$(() => {
                     )}
                   </div>
 
+                  {/* Workspace Allocations */}
+                  <div style="margin-bottom: 2.5rem;">
+                    <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:1rem;">
+                      <h3 style="font-size:1.125rem; font-weight:600; color:var(--text-primary); margin:0;">Workspace Plan Allocation</h3>
+                      {planAllocations.value && (
+                        <div style="font-size:0.875rem; color:var(--text-secondary); background:var(--bg-card-hover); padding:0.25rem 0.75rem; border-radius:1rem;">
+                          {planAllocations.value.used_slots} of {planAllocations.value.total_slots} {planAllocations.value.current_plan} slots used
+                        </div>
+                      )}
+                    </div>
+                    
+                    <div style="background:var(--bg-card); border:1px solid var(--border-color); border-radius:0.75rem; overflow:hidden;">
+                      {ctx.profiles.value.map(p => {
+                        const isPro = (p.allocated_plan || "FREE").toUpperCase() !== "FREE";
+                        const now = Date.now() / 1000;
+                        const locked = p.plan_allocated_at && (now - p.plan_allocated_at < 2592000);
+                        const daysLeft = locked ? Math.ceil((2592000 - (now - p.plan_allocated_at!)) / 86400) : 0;
+                        const isAssigning = assigningProfile.value === p.id;
+                        
+                        return (
+                          <div key={p.id} style={{ display:"flex", alignItems:"center", justifyContent:"space-between", padding:"1rem 1.25rem", borderBottom:"1px solid var(--border-color)" }}>
+                            <div style="display:flex; align-items:center; gap:0.75rem;">
+                              <div style="width:2.5rem; height:2.5rem; border-radius:0.5rem; background:var(--bg-card-hover); display:flex; align-items:center; justify-content:center; font-weight:600; color:var(--text-primary);">
+                                {p.title.charAt(0).toUpperCase()}
+                              </div>
+                              <div>
+                                <div style="font-weight:500; color:var(--text-primary);">{p.title}</div>
+                                <div style="font-size:0.75rem; color:var(--text-secondary); margin-top:0.125rem;">
+                                  Currently: <span style={{ fontWeight: 600, color: isPro ? planDetails.color : "var(--text-secondary)" }}>{(p.allocated_plan || "FREE").toUpperCase()}</span>
+                                </div>
+                              </div>
+                            </div>
+                            <div>
+                              {locked ? (
+                                <div style="font-size:0.75rem; color:var(--text-secondary); display:flex; align-items:center; gap:0.375rem;" title="Plan was changed recently.">
+                                  <LuCalendarClock class="w-3.5 h-3.5" />
+                                  Locked ({daysLeft}d)
+                                </div>
+                              ) : isPro ? (
+                                <button
+                                  type="button"
+                                  onClick$={() => handleAssignPlan(p.id, "FREE")}
+                                  disabled={isAssigning}
+                                  style="padding:0.375rem 0.75rem; font-size:0.75rem; font-weight:500; border-radius:0.375rem; border:1px solid var(--border-color); background:transparent; color:var(--text-primary); cursor:pointer;"
+                                >
+                                  {isAssigning ? "..." : "Downgrade to FREE"}
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick$={() => {
+                                    if (planAllocations.value && planAllocations.value.available_slots > 0) {
+                                      handleAssignPlan(p.id, planAllocations.value.current_plan);
+                                    } else {
+                                      alert("No available premium slots.");
+                                    }
+                                  }}
+                                  disabled={isAssigning || (planAllocations.value?.available_slots === 0)}
+                                  style={{
+                                    padding:"0.375rem 0.75rem", font_size:"0.75rem", fontWeight:"500", borderRadius:"0.375rem",
+                                    border:"none", cursor:"pointer",
+                                    background: planAllocations.value?.available_slots ? planDetails.color : "var(--bg-card-hover)",
+                                    color: planAllocations.value?.available_slots ? "white" : "var(--text-secondary)",
+                                    opacity: planAllocations.value?.available_slots ? 1 : 0.5
+                                  }}
+                                >
+                                  {isAssigning ? "..." : `Upgrade to ${planDetails.name}`}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                    {saveMessage.value && (
+                      <div class={`save-message ${saveMessage.value.type}`} style="margin-top:1rem;">
+                        {saveMessage.value.type === "success" ? <LuCheckCircle2 class="w-4 h-4" /> : <LuAlertCircle class="w-4 h-4" />}
+                        {saveMessage.value.text}
+                      </div>
+                    )}
+                  </div>
+
                   {/* Limits Grid */}
                   <h3 style="font-size:1.125rem; font-weight:600; margin-bottom:1rem; color:var(--text-primary);">Plan Limits</h3>
                   <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:1.25rem; margin-bottom:2.5rem;">
-
                     <div class="stat-card">
-                      <div class="stat-icon"><LuFolderOpen class="w-5 h-5" /></div>
-                      <div style="font-size:0.875rem; color:var(--text-secondary);">Workspaces Allowed</div>
+                      <div style="display: flex; align-items: center; gap: 0.75rem; margin-bottom: 0.25rem;">
+                        <div class="stat-icon" style="margin-bottom: 0;"><LuFolderOpen class="w-5 h-5" /></div>
+                        <div style="font-size:0.875rem; font-weight:500; color:var(--text-secondary);">Workspaces Allowed</div>
+                      </div>
                       <div style="font-size:1.5rem; font-weight:600; color:var(--text-primary);">{planDetails.profiles}</div>
                     </div>
 
                     <div class="stat-card">
-                      <div class="stat-icon"><LuUsers class="w-5 h-5" /></div>
-                      <div style="font-size:0.875rem; color:var(--text-secondary);">Team Members</div>
+                      <div style="display: flex; align-items: center; gap: 0.75rem; margin-bottom: 0.25rem;">
+                        <div class="stat-icon" style="margin-bottom: 0;"><LuUsers class="w-5 h-5" /></div>
+                        <div style="font-size:0.875rem; font-weight:500; color:var(--text-secondary);">Team Members</div>
+                      </div>
                       <div style="font-size:1.5rem; font-weight:600; color:var(--text-primary);">{planDetails.team}</div>
                     </div>
 
                     <div class="stat-card">
-                      <div class="stat-icon"><LuCreditCard class="w-5 h-5" /></div>
-                      <div style="font-size:0.875rem; color:var(--text-secondary);">App Installs</div>
+                      <div style="display: flex; align-items: center; gap: 0.75rem; margin-bottom: 0.25rem;">
+                        <div class="stat-icon" style="margin-bottom: 0;"><LuCreditCard class="w-5 h-5" /></div>
+                        <div style="font-size:0.875rem; font-weight:500; color:var(--text-secondary);">App Installs</div>
+                      </div>
                       <div style="font-size:1.5rem; font-weight:600; color:var(--text-primary);">{planDetails.apps}</div>
                     </div>
 
                     <div class="stat-card">
-                      <div class="stat-icon"><LuRocket class="w-5 h-5" /></div>
-                      <div style="font-size:0.875rem; color:var(--text-secondary);">Deployment</div>
-                      <div style="font-size:1.125rem; font-weight:600; display:flex; align-items:center; gap:0.5rem; margin-top:0.25rem; color:var(--text-primary);">
+                      <div style="display: flex; align-items: center; gap: 0.75rem; margin-bottom: 0.25rem;">
+                        <div class="stat-icon" style="margin-bottom: 0;"><LuRocket class="w-5 h-5" /></div>
+                        <div style="font-size:0.875rem; font-weight:500; color:var(--text-secondary);">Deployment</div>
+                      </div>
+                      <div style="font-size:1.125rem; font-weight:600; display:flex; align-items:center; gap:0.5rem; color:var(--text-primary);">
                         {planDetails.deploy ? <><LuCheckCircle2 style="color:var(--success)" class="w-5 h-5" /> Enabled</> : <><LuAlertCircle style="color:var(--error)" class="w-5 h-5" /> Disabled</>}
                       </div>
                     </div>

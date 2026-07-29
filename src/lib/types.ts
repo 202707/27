@@ -62,6 +62,8 @@ export interface Profile {
   organization_id: string | null;
   created_at: number | null;
   updated_at: number | null;
+  allocated_plan: string | null;
+  plan_allocated_at: number | null;
 }
 
 // ── Deployment ─────────────────────────────────────────────────────────────────

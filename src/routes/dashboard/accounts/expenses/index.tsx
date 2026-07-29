@@ -40,6 +40,7 @@ export default component$(() => {
     expenses.value = data;
   });
 
+  // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async () => {
     await loadExpenses();
     loading.value = false;

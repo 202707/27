@@ -24,6 +24,7 @@ export default component$(() => {
     distance_km:    "",
   });
 
+  // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async () => {
     try {
       const inv = await invoke("shop_list_invoices", { filters: { limit: 100 } }) as any[];

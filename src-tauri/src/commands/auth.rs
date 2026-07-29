@@ -377,7 +377,7 @@ pub fn sign_out(state: State<'_, Arc<AppState>>) -> Result<(), String> {
     tauri::async_runtime::block_on(async {
         *state.license.write().await = crate::LicenseStatus {
             status: "inactive".to_string(),
-            plan: "starter".to_string(),
+            plan: "free".to_string(),
             expires_at: None,
             checked_at: now,
             grace_until: None,

@@ -19,6 +19,7 @@ export interface AppContextState {
   organizations: Signal<Organization[]>;
   profiles: Signal<Profile[]>;
   activeProfileId: Signal<string | null>;
+  installedApps: Signal<string[] | null>;
   theme: Signal<"light" | "dark">;
   loading: Signal<boolean>;
   viewMode: Signal<"grid" | "list">;

@@ -53,8 +53,17 @@ export const switchOrganization = (orgId: string) =>
 export const getProjects = () =>
   invoke<Profile[]>("get_projects");
 
+export const createOrganization = (name: string) =>
+  invoke<Organization>("create_new_organization", { name });
+
 export const createProject = (name: string, slug: string) =>
   invoke<Profile>("create_project", { name, slug });
+
+export const getPlanAllocations = () =>
+  invoke<{ total_slots: number; used_slots: number; available_slots: number; current_plan: string }>("get_plan_allocations");
+
+export const assignProfilePlan = (profileId: string, targetPlan: string) =>
+  invoke<Profile>("assign_profile_plan", { profileId, targetPlan });
 
 // Tauri v2: profile_id → profileId
 export const switchProject = (profileId: string) =>

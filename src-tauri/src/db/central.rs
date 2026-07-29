@@ -158,9 +158,9 @@ impl CentralDb {
         
         conn.execute(
             "INSERT INTO organizations (
-                id, name, owner_user_id, created_at, updated_at
-            ) VALUES (?1, ?2, ?3, ?4, ?5)",
-            libsql::params![id, name, owner_id, now, now],
+                id, name, slug, owner_user_id, created_at, updated_at
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            libsql::params![id, name, id, owner_id, now, now],
         )
         .await?;
 
@@ -544,7 +544,7 @@ impl CentralDb {
         let mut rows = conn
             .query(
                 "SELECT id, user_id, slug, title, bio, avatar_url, organization_id,
-                        created_at, updated_at
+                        created_at, updated_at, allocated_plan, plan_allocated_at
                  FROM profiles WHERE user_id = ?1 ORDER BY created_at ASC",
                 libsql::params![user_id],
             )
@@ -565,7 +565,7 @@ impl CentralDb {
         let mut rows = conn
             .query(
                 "SELECT id, user_id, slug, title, bio, avatar_url, organization_id,
-                        created_at, updated_at
+                        created_at, updated_at, allocated_plan, plan_allocated_at
                  FROM profiles WHERE organization_id = ?1 ORDER BY created_at ASC",
                 libsql::params![org_id],
             )
@@ -587,12 +587,14 @@ impl CentralDb {
         slug: &str,
         title: &str,
         org_id: &str,
+        allocated_plan: &str,
+        plan_allocated_at: i64,
     ) -> Result<crate::Profile> {
         let conn = self.conn()?;
         conn.execute(
-            "INSERT INTO profiles (id, user_id, slug, title, organization_id, created_at, updated_at)
-             VALUES (?1,?2,?3,?4,?5, unixepoch(), unixepoch())",
-            libsql::params![id, user_id, slug, title, org_id],
+            "INSERT INTO profiles (id, user_id, slug, title, organization_id, created_at, updated_at, allocated_plan, plan_allocated_at)
+             VALUES (?1,?2,?3,?4,?5, unixepoch(), unixepoch(), ?6, ?7)",
+            libsql::params![id, user_id, slug, title, org_id, allocated_plan, plan_allocated_at],
         )
         .await?;
         self.get_profile_by_id(id).await
@@ -603,7 +605,7 @@ impl CentralDb {
         let mut rows = conn
             .query(
                 "SELECT id, user_id, slug, title, bio, avatar_url, organization_id,
-                        created_at, updated_at
+                        created_at, updated_at, allocated_plan, plan_allocated_at
                  FROM profiles WHERE id = ?1",
                 libsql::params![profile_id],
             )
@@ -737,6 +739,8 @@ fn row_to_profile(row: &libsql::Row) -> Result<crate::Profile> {
         organization_id: row.get(6).ok().flatten(),
         created_at: row.get(7)?,
         updated_at: row.get(8)?,
+        allocated_plan: row.get(9).ok().flatten(),
+        plan_allocated_at: row.get(10).ok().flatten(),
     })
 }
 
