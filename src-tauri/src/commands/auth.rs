@@ -210,7 +210,6 @@ async fn complete_login(
         avatar_url: avatar,
     };
 
-    // Store full session in keychain
     let stored = StoredSession {
         user: user.clone(),
         access_token,
@@ -218,6 +217,25 @@ async fn complete_login(
         has_org,
         org_id: org_id.clone(),
     };
+    
+    // Forcefully update the cached user ID on disk immediately so subsequent queries use the correct ID!
+    crate::license::save_user_id(&user.id);
+    
+    // Purge any existing duplicate entries on macOS before saving the new one
+    #[cfg(target_os = "macos")]
+    {
+        loop {
+            let status = std::process::Command::new("security")
+                .args(["delete-generic-password", "-s", KEYRING_SERVICE, "-a", KEYRING_ACCOUNT])
+                .output()
+                .map(|o| o.status.success())
+                .unwrap_or(false);
+            if !status {
+                break;
+            }
+        }
+    }
+
     keyring_entry()?
         .set_password(&serde_json::to_string(&stored).map_err(|e| e.to_string())?)
         .map_err(|e| format!("Keychain write failed: {}", e))?;
@@ -373,6 +391,26 @@ pub fn sign_out(state: State<'_, Arc<AppState>>) -> Result<(), String> {
     if let Ok(entry) = keyring_entry() {
         let _ = entry.delete_credential();
     }
+    
+    // Wipe the cached user ID so that get_projects() doesn't fetch the previous user's profiles!
+    crate::license::clear_user_id();
+    
+    // macOS DEV ENVIRONMENT HACK: Unsigned apps can sometimes accumulate multiple duplicate keychain items
+    // which keyring::Entry only deletes the first of. We forcefully purge all of them!
+    #[cfg(target_os = "macos")]
+    {
+        loop {
+            let status = std::process::Command::new("security")
+                .args(["delete-generic-password", "-s", KEYRING_SERVICE, "-a", KEYRING_ACCOUNT])
+                .output()
+                .map(|o| o.status.success())
+                .unwrap_or(false);
+            if !status {
+                break; // No more duplicates found
+            }
+        }
+    }
+
     let now = chrono::Utc::now().timestamp();
     tauri::async_runtime::block_on(async {
         *state.license.write().await = crate::LicenseStatus {

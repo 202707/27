@@ -111,62 +111,7 @@ use super::Migration;
 // ─────────────────────────────────────────────────────────────────────────────
 
 pub const SCHEMA_SQL: &[&str] = &[
-    // ── connections (integration tokens, e.g. Zernio API keys) ──
-    r#"CREATE TABLE IF NOT EXISTS connections (
-    id TEXT PRIMARY KEY,
-    profile_id TEXT NOT NULL,
 
-    name TEXT NOT NULL,
-    -- Human label: "Main Twitter App", "SES Production", "OpenAI GPT-4o"
-    label TEXT,
-    -- UI grouping: "Social", "Email", "AI", "Payments", "Automation"
-    service TEXT NOT NULL,
-    -- 'zernio' | 'twitter_direct' | 'instagram_direct' | 'facebook_direct'
-    -- | 'linkedin_direct' | 'tiktok_direct' | 'youtube_direct'
-    -- | 'openai' | 'anthropic' | 'resend' | 'ses' | 'stripe' | 'paddle' | 'n8n'
-
-    -- All encrypted at rest via vault.ts
-    client_id TEXT,          -- API Key / Access Key ID / Consumer Key / Publishable Key
-    client_secret TEXT,      -- API Secret / Secret Key / Consumer Secret
-    access_token TEXT,       -- OAuth Access Token / Bearer Token / Secret Key
-    refresh_token TEXT,      -- OAuth Refresh Token / OAuth Token Secret (OAuth 1.0a)
-    token_expires_at INTEGER,-- Unix timestamp (NULL = non-expiring key)
-
-    -- For services that use a workspace/profile concept (e.g. Zernio profile _id)
-    external_profile_id TEXT,
-
-    url TEXT,
-    username TEXT,
-    password TEXT,
-
-    -- For webhook-based services (n8n, Zapier, custom)
-    webhook_url TEXT,
-
-    -- For MCP server integrations
-    mcp_server_url TEXT,
-
-    -- OAuth specific fields
-    provider TEXT,           -- Identifies the OAuth provider if different from service
-    scopes TEXT,             -- Granted OAuth scopes space-separated
-    email TEXT,              -- Associated email address from the provider
-
-    -- Extra fields (JSON) for anything not covered above
-    -- ses:    {"region":"us-east-1","from_email":"hello@example.com"}
-    -- stripe: {"webhook_secret":"whsec_xxx"}
-    extra TEXT NOT NULL DEFAULT '{}',
-
-    is_active INTEGER NOT NULL DEFAULT 1,
-    is_verified INTEGER NOT NULL DEFAULT 0,  -- passed a test-ping
-    last_verified_at INTEGER,
-    last_error TEXT,
-    error_count INTEGER NOT NULL DEFAULT 0,
-
-    created_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
-    updated_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
-  )"#,
-    r#"CREATE INDEX IF NOT EXISTS idx_connections_profile     ON connections (profile_id)"#,
-    r#"CREATE INDEX IF NOT EXISTS idx_connections_service     ON connections (profile_id, service)"#,
-    r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_connections_name ON connections (profile_id, name)"#,
     // ── social_accounts (linked profiles via Zernio or native) ──
     r#"CREATE TABLE IF NOT EXISTS social_accounts (
     id TEXT PRIMARY KEY,

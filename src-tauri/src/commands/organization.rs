@@ -461,7 +461,10 @@ pub async fn get_projects(state: State<'_, Arc<AppState>>) -> Result<Vec<Profile
         id
     };
 
-    db.get_profiles_for_org(&org_id)
+    let auth_info = crate::commands::auth::auth_status().unwrap_or(None);
+    let workos_id = auth_info.map(|i| i.user.workos_id).unwrap_or_default();
+
+    db.get_profiles_for_org_and_invites(&org_id, &workos_id)
         .await
         .map_err(|e| e.to_string())
 }
@@ -482,7 +485,7 @@ pub async fn get_user_organizations(
         .await
         .map_err(|e| e.to_string())?;
 
-    db.get_user_organizations(&user_id)
+    db.get_user_and_invited_organizations(&user_id, &auth_info.user.workos_id)
         .await
         .map_err(|e| e.to_string())
 }
@@ -504,7 +507,7 @@ pub async fn switch_organization(
         .map_err(|e| e.to_string())?;
 
     let orgs = db
-        .get_user_organizations(&user_id)
+        .get_user_and_invited_organizations(&user_id, &auth_info.user.workos_id)
         .await
         .map_err(|e| e.to_string())?;
 
@@ -522,8 +525,6 @@ pub async fn switch_organization(
 
     *state.organization.write().await = Some(org.clone());
     *state.license.write().await = license;
-
-    crate::license::save_user_id(&org.owner_user_id);
 
     // Disconnect UserDB since we switched orgs (they need to connect to new DB)
     *state.user_db.write().await = None;

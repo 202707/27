@@ -7,6 +7,8 @@ export interface SettingsState {
   centralCredentials: any | null;
   connections: any[];
   profile: any | null;
+  teamMembers: any[];
+  teamInvites: any[];
   loading: boolean;
   error: string;
   refresh: QRL<() => Promise<void>>;
@@ -21,6 +23,8 @@ export default component$(() => {
     centralCredentials: null,
     connections: [],
     profile: null,
+    teamMembers: [],
+    teamInvites: [],
     loading: true,
     error: "",
     refresh: $(async () => {}),
@@ -32,7 +36,7 @@ export default component$(() => {
 
     state.loading = true;
     try {
-      const [credsRes, connsRes, profileRes] = await Promise.all([
+      const [credsRes, connsRes, profileRes, membersRes, invitesRes] = await Promise.all([
         invoke("get_central_credentials").catch((e) => {
           console.error("[settings/layout] get_central_credentials error:", e);
           return null;
@@ -45,10 +49,23 @@ export default component$(() => {
           console.error("[settings/layout] getProfile error:", e);
           return null;
         }),
+        invoke("get_team_members").catch((e) => {
+          console.error("[settings/layout] get_team_members error:", e);
+          return [];
+        }),
+        invoke("get_pending_invites").catch((e) => {
+          console.error("[settings/layout] get_pending_invites error:", e);
+          return [];
+        }),
       ]);
       state.centralCredentials = credsRes;
       state.connections = (connsRes || []) as any[];
       state.profile = profileRes;
+      state.teamMembers = [
+        { id: "owner-1", user_id: "owner", email: "Workspace Owner", role: "owner", app_access: '["*"]', created_at: 0 },
+        ...(membersRes as any[] || [])
+      ];
+      state.teamInvites = (invitesRes || []) as any[];
     } catch (e: any) {
       console.error("[settings/layout] Failed to load settings data:", e);
       state.error = e.message || "An error occurred";

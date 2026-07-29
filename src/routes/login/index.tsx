@@ -43,7 +43,7 @@ export default component$(() => {
     // Listen for auth-changed event (Rust fires after successful login)
     const unlisten = await listen<AuthInfo>("auth-changed", () => {
       unlisten();
-      nav("/dashboard");
+      window.location.href = "/dashboard";
     });
 
     // Listen for auth errors from Rust

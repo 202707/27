@@ -154,6 +154,12 @@ pub fn save_user_id(user_id: &str) {
     }
 }
 
+pub fn clear_user_id() {
+    if let Some(path) = user_id_path() {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
 pub fn load_cached_user_id() -> Option<String> {
     if let Some(path) = user_id_path() {
         if let Ok(content) = std::fs::read_to_string(path) {

@@ -53,7 +53,7 @@ pub async fn invite_member(
 
     let max_members = match plan.to_uppercase().as_str() {
         "BUSINESS" => 10,
-        "PRO" => 2,
+        "PRO" => 3,
         _ => 0, // FREE and Basic allow 0 extra team members
     };
 
@@ -211,6 +211,138 @@ pub async fn invite_member(
         .send()
         .await
         .map_err(|e| format!("Failed to send email via SES: {:?}", e))?;
+
+    Ok(())
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct TeamMemberRow {
+    pub id: String,
+    pub user_id: String,
+    pub email: String,
+    pub role: String,
+    pub app_access: String,
+    pub created_at: i64,
+}
+
+#[tauri::command]
+pub async fn get_team_members(
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<TeamMemberRow>, String> {
+    let profile_id = state.require_profile().await?;
+
+    let central = state.cdb().await?;
+    let conn = central.conn().map_err(|e| e.to_string())?;
+
+    let mut rows = conn.query(
+        "SELECT m.id, m.user_id, u.email, m.role, m.app_access, m.created_at 
+         FROM team_members m
+         JOIN users u ON u.id = m.user_id
+         WHERE m.team_id = ?1 AND m.status = 'accepted'
+         ORDER BY m.created_at ASC",
+        libsql::params![profile_id.clone()]
+    ).await.map_err(|e| e.to_string())?;
+
+    let mut members = Vec::new();
+    while let Ok(Some(row)) = rows.next().await {
+        members.push(TeamMemberRow {
+            id: row.get(0).unwrap_or_default(),
+            user_id: row.get(1).unwrap_or_default(),
+            email: row.get(2).unwrap_or_default(),
+            role: row.get(3).unwrap_or_default(),
+            app_access: row.get(4).unwrap_or_default(),
+            created_at: row.get(5).unwrap_or_default(),
+        });
+    }
+
+    Ok(members)
+}
+
+#[tauri::command]
+pub async fn update_team_member(
+    state: State<'_, Arc<AppState>>,
+    member_id: String,
+    role: String,
+    app_access: String,
+) -> Result<(), String> {
+    let profile_id = state.require_profile().await?;
+
+    let rbac = crate::rbac::get_user_access(&state, &profile_id).await?;
+    if rbac.role != "owner" && rbac.role != "admin" {
+        return Err("Only owners and admins can update members.".to_string());
+    }
+
+    let central = state.cdb().await?;
+    let conn = central.conn().map_err(|e| e.to_string())?;
+    
+    let now = chrono::Utc::now().timestamp();
+
+    conn.execute(
+        "UPDATE team_members SET role = ?1, app_access = ?2, updated_at = ?3 WHERE id = ?4 AND team_id = ?5",
+        libsql::params![role.clone(), app_access.clone(), now, member_id.clone(), profile_id.clone()]
+    ).await.map_err(|e| e.to_string())?;
+
+    // Also update local UserDB
+    if let Ok(db) = state.require_user_db().await {
+        if let Ok(uconn) = db.conn() {
+            // First get the user_id for this member_id
+            if let Ok(mut rows) = conn.query("SELECT user_id FROM team_members WHERE id = ?1", libsql::params![member_id]).await {
+                if let Ok(Some(row)) = rows.next().await {
+                    if let Ok(user_id) = row.get::<String>(0) {
+                        let _ = uconn.execute(
+                            "UPDATE team_access SET role = ?1, app_access = ?2 WHERE user_id = ?3",
+                            libsql::params![role, app_access, user_id]
+                        ).await;
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn remove_team_member(
+    state: State<'_, Arc<AppState>>,
+    member_id: String,
+) -> Result<(), String> {
+    let profile_id = state.require_profile().await?;
+
+    let rbac = crate::rbac::get_user_access(&state, &profile_id).await?;
+    if rbac.role != "owner" && rbac.role != "admin" {
+        return Err("Only owners and admins can remove members.".to_string());
+    }
+
+    let central = state.cdb().await?;
+    let conn = central.conn().map_err(|e| e.to_string())?;
+    
+    // First get the user_id
+    let mut target_user_id = None;
+    if let Ok(mut rows) = conn.query("SELECT user_id FROM team_members WHERE id = ?1 AND team_id = ?2", libsql::params![member_id.clone(), profile_id.clone()]).await {
+        if let Ok(Some(row)) = rows.next().await {
+            if let Ok(uid) = row.get::<String>(0) {
+                target_user_id = Some(uid);
+            }
+        }
+    }
+
+    conn.execute(
+        "DELETE FROM team_members WHERE id = ?1 AND team_id = ?2",
+        libsql::params![member_id, profile_id]
+    ).await.map_err(|e| e.to_string())?;
+
+    // Also remove from local UserDB
+    if let Some(uid) = target_user_id {
+        if let Ok(db) = state.require_user_db().await {
+            if let Ok(uconn) = db.conn() {
+                let _ = uconn.execute(
+                    "DELETE FROM team_access WHERE user_id = ?1",
+                    libsql::params![uid]
+                ).await;
+            }
+        }
+    }
 
     Ok(())
 }

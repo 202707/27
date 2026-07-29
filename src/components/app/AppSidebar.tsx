@@ -125,6 +125,7 @@ export default component$(() => {
   const orgMenuRef = useSignal<Element>();
 
   const userEmail = useSignal<string | null>(null);
+  const userId = useSignal<string | null>(null);
   const userInitials = useSignal("BK");
   const profileOpen = useSignal(false);
   const orgMenuOpen = useSignal(false);
@@ -147,10 +148,13 @@ export default component$(() => {
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async () => {
     try {
-      const info = await authStatus();
-      if (info?.email) {
-        userEmail.value = info.email;
-        userInitials.value = info.email.slice(0, 2).toUpperCase();
+      const info: any = await authStatus();
+      if (info?.email || info?.user?.email) {
+        const email = info?.email || info?.user?.email;
+        userEmail.value = email;
+        userInitials.value = email.slice(0, 2).toUpperCase();
+        if (info?.user?.id) userId.value = info.user.id;
+        else if (info?.user_id) userId.value = info.user_id;
       }
       // Load RBAC
       const access: { role: string; app_access: string[] } = await invoke("get_my_access");
@@ -209,6 +213,12 @@ export default component$(() => {
     switching.value = true;
     try {
       await switchProject(id);
+      
+      const targetProfile = ctx.profiles.value.find(p => p.id === id);
+      if (targetProfile && targetProfile.organization_id && targetProfile.organization_id !== ctx.org.value?.id) {
+        await switchOrganization(targetProfile.organization_id);
+      }
+
       ctx.activeProfileId.value = id;
       localStorage.setItem("bk-active-profile", id);
       profileOpen.value = false;
@@ -321,30 +331,33 @@ export default component$(() => {
 
             {/* Profiles List */}
             <div style="max-height:15rem; overflow-y:auto; padding:0.25rem 0;">
-              {ctx.profiles.value.map(profile => (
-                <button
-                  key={profile.id}
-                  onClick$={(e) => {
-                    e.stopPropagation();
-                    handleSwitchProfile(profile.id);
-                  }}
-                  style={`display:flex;align-items:center;gap:0.75rem;padding:0.5rem 1rem;color:var(--text-primary);font-size:0.875rem;text-decoration:none;transition:background-color 0.15s;border:none;background:none;width:100%;cursor:pointer;font-family:inherit;text-align:left;${ctx.activeProfileId.value === profile.id ? 'background-color:var(--muted);' : ''}`}
-                  onMouseOver$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "var(--muted)"; }}
-                  onMouseOut$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = ctx.activeProfileId.value === profile.id ? "var(--muted)" : "transparent"; }}
-                >
-                  <div style={`width:1.5rem;height:1.5rem;border-radius:1.5rem;background:${p.iconActive};color:${p.surface};display:flex;align-items:center;justify-content:center;font-size:0.6rem;font-weight:700;flex-shrink:0;overflow:hidden;`}>
-                    {profile.avatar_url ? <img src={profile.avatar_url} width="24" height="24" style="width:100%;height:100%;object-fit:cover;" /> : (profile.title?.slice(0, 2).toUpperCase() ?? "PR")}
-                  </div>
-                  <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;">
-                    {profile.title}
-                  </span>
-                  {ctx.activeProfileId.value === profile.id && (
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--success)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;">
-                      <polyline points="20 6 9 17 4 12" />
-                    </svg>
-                  )}
-                </button>
-              ))}
+              {/* Own Profiles (Current Org) */}
+              {ctx.profiles.value
+                .filter(p => p.organization_id === ctx.org.value?.id)
+                .map(profile => (
+                  <button
+                    key={profile.id}
+                    onClick$={(e) => {
+                      e.stopPropagation();
+                      handleSwitchProfile(profile.id);
+                    }}
+                    style={`display:flex;align-items:center;gap:0.75rem;padding:0.5rem 1rem;color:var(--text-primary);font-size:0.875rem;text-decoration:none;transition:background-color 0.15s;border:none;background:none;width:100%;cursor:pointer;font-family:inherit;text-align:left;${ctx.activeProfileId.value === profile.id ? 'background-color:var(--muted);' : ''}`}
+                    onMouseOver$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "var(--muted)"; }}
+                    onMouseOut$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = ctx.activeProfileId.value === profile.id ? "var(--muted)" : "transparent"; }}
+                  >
+                    <div style={`width:1.5rem;height:1.5rem;border-radius:1.5rem;background:${p.iconActive};color:${p.surface};display:flex;align-items:center;justify-content:center;font-size:0.6rem;font-weight:700;flex-shrink:0;overflow:hidden;`}>
+                      {profile.avatar_url ? <img src={profile.avatar_url} width="24" height="24" style="width:100%;height:100%;object-fit:cover;" /> : (profile.title?.slice(0, 2).toUpperCase() ?? "PR")}
+                    </div>
+                    <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;">
+                      {profile.title}
+                    </span>
+                    {ctx.activeProfileId.value === profile.id && (
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--success)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;">
+                        <polyline points="20 6 9 17 4 12" />
+                      </svg>
+                    )}
+                  </button>
+                ))}
             </div>
 
             {/* Add project */}
@@ -378,7 +391,7 @@ export default component$(() => {
                 onMouseOut$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"; }}
               >
                 <span>Switch organization</span>
-                <LuArrowRight style="width:1rem;height:1rem;" />
+                <LuArrowRight style="width:1rem;height:1rem;flex-shrink:0;" />
               </button>
 
               {/* Nested Org Menu */}
@@ -398,7 +411,9 @@ export default component$(() => {
 
                   {/* Orgs List */}
                   <div style="max-height:15rem; overflow-y:auto; padding:0.25rem 0;">
-                    {ctx.organizations.value.map(organization => (
+                    {ctx.organizations.value
+                      .filter(org => !userId.value || org.owner_user_id === userId.value)
+                      .map(organization => (
                       <button
                         key={organization.id}
                         data-org-id={organization.id}
@@ -447,9 +462,93 @@ export default component$(() => {
                       <span>Create organization</span>
                     </button>
                   </div>
+
+                  {/* Team Orgs */}
+                  {userId.value && ctx.organizations.value.some(org => org.owner_user_id !== userId.value) && (
+                    <div style="border-top:1px solid var(--border);">
+                      <div style="padding:0.75rem 1rem 0.25rem 1rem;font-size:0.75rem;font-weight:600;color:var(--text-secondary);text-transform:uppercase;letter-spacing:0.05em;margin-top:0.25rem;">
+                        Team Orgs
+                      </div>
+                      <div style="max-height:10rem; overflow-y:auto; padding:0.25rem 0;">
+                        {ctx.organizations.value
+                          .filter(org => org.owner_user_id !== userId.value)
+                          .map(organization => (
+                            <button
+                              key={organization.id}
+                              data-org-id={organization.id}
+                              onClick$={(e) => {
+                                e.stopPropagation();
+                                handleSwitchOrg(organization.id);
+                              }}
+                              disabled={switchingOrg.value}
+                              style={`display:flex;align-items:center;justify-content:space-between;gap:0.75rem;padding:0.5rem 1rem;color:var(--text-primary);font-size:0.875rem;text-decoration:none;transition:background-color 0.15s;border:none;background:none;width:100%;cursor:pointer;font-family:inherit;text-align:left;${ctx.org.value?.id === organization.id ? 'background-color:var(--muted);' : ''}`}
+                              onMouseOver$={(e) => { if (ctx.org.value?.id !== (e.currentTarget as HTMLElement).dataset.orgId) (e.currentTarget as HTMLElement).style.backgroundColor = "var(--surface-overlay)"; }}
+                              onMouseOut$={(e) => { if (ctx.org.value?.id !== (e.currentTarget as HTMLElement).dataset.orgId) (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"; }}
+                            >
+                              <div style="display:flex;align-items:center;gap:0.75rem;">
+                                <div style={`width:1.5rem;height:1.5rem;border-radius:0.25rem;background:${p.iconActive};color:${p.surface};display:flex;align-items:center;justify-content:center;font-size:0.6rem;font-weight:700;flex-shrink:0;`}>
+                                  {organization.name.slice(0, 2).toUpperCase()}
+                                </div>
+                                <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;">
+                                  {organization.name}
+                                </span>
+                              </div>
+                              {ctx.org.value?.id === organization.id && (
+                                <LuCheck style="width:1rem;height:1rem;color:var(--success);flex-shrink:0;" />
+                              )}
+                            </button>
+                          ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
+
+            {/* Team Projects (Profiles from other orgs) */}
+            {ctx.profiles.value.some(p => p.organization_id !== ctx.org.value?.id) && (
+              <div style="border-top:1px solid var(--border);">
+                <div style="padding:0.75rem 1rem 0.25rem 1rem;font-size:0.75rem;font-weight:600;color:var(--text-secondary);text-transform:uppercase;letter-spacing:0.05em;margin-top:0.25rem;">
+                  Team Projects
+                </div>
+                <div style="max-height:10rem; overflow-y:auto; padding:0.25rem 0;">
+                  {ctx.profiles.value
+                    .filter(p => p.organization_id !== ctx.org.value?.id)
+                    .map(profile => {
+                      const orgName = ctx.organizations.value.find(o => o.id === profile.organization_id)?.name || "Unknown Organization";
+                      return (
+                        <button
+                          key={profile.id}
+                          onClick$={(e) => {
+                            e.stopPropagation();
+                            handleSwitchProfile(profile.id);
+                          }}
+                          style={`display:flex;align-items:center;gap:0.75rem;padding:0.5rem 1rem;color:var(--text-primary);font-size:0.875rem;text-decoration:none;transition:background-color 0.15s;border:none;background:none;width:100%;cursor:pointer;font-family:inherit;text-align:left;${ctx.activeProfileId.value === profile.id ? 'background-color:var(--muted);' : ''}`}
+                          onMouseOver$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "var(--muted)"; }}
+                          onMouseOut$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = ctx.activeProfileId.value === profile.id ? "var(--muted)" : "transparent"; }}
+                        >
+                          <div style={`width:1.5rem;height:1.5rem;border-radius:1.5rem;background:${p.iconActive};color:${p.surface};display:flex;align-items:center;justify-content:center;font-size:0.6rem;font-weight:700;flex-shrink:0;overflow:hidden;`}>
+                            {profile.avatar_url ? <img src={profile.avatar_url} width="24" height="24" style="width:100%;height:100%;object-fit:cover;" /> : (profile.title?.slice(0, 2).toUpperCase() ?? "PR")}
+                          </div>
+                          <div style="flex:1;overflow:hidden;display:flex;flex-direction:column;">
+                            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;">
+                              {profile.title}
+                            </span>
+                            <span style="font-size:0.7rem;color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                              {orgName}
+                            </span>
+                          </div>
+                          {ctx.activeProfileId.value === profile.id && (
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--success)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;">
+                              <polyline points="20 6 9 17 4 12" />
+                            </svg>
+                          )}
+                        </button>
+                      );
+                    })}
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>

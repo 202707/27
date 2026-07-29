@@ -147,6 +147,31 @@ impl CentralDb {
         Ok(orgs)
     }
 
+    pub async fn get_user_and_invited_organizations(&self, owner_id: &str, workos_id: &str) -> Result<Vec<Organization>> {
+        let conn = self.conn()?;
+        let mut rows = conn
+            .query(
+                "SELECT DISTINCT o.id, o.name, o.owner_user_id, o.cf_account_id, o.cf_api_token,
+                        o.created_at, o.updated_at
+                 FROM organizations o
+                 LEFT JOIN profiles p ON p.organization_id = o.id
+                 LEFT JOIN team_members tm ON tm.team_id = p.id
+                 WHERE o.owner_user_id = ?1 
+                    OR (tm.user_id = ?2 AND tm.status = 'accepted')
+                 ORDER BY o.created_at ASC",
+                libsql::params![owner_id, workos_id],
+            )
+            .await?;
+
+        let mut orgs = Vec::new();
+        while let Some(row) = rows.next().await? {
+            if let Ok(org) = row_to_org(&row) {
+                orgs.push(org);
+            }
+        }
+        Ok(orgs)
+    }
+
     pub async fn create_organization(
         &self,
         id: &str,
@@ -571,6 +596,31 @@ impl CentralDb {
                         created_at, updated_at, allocated_plan, plan_allocated_at
                  FROM profiles WHERE organization_id = ?1 ORDER BY created_at ASC",
                 libsql::params![org_id],
+            )
+            .await?;
+
+        let mut profiles = Vec::new();
+        while let Some(row) = rows.next().await? {
+            if let Ok(p) = row_to_profile(&row) {
+                profiles.push(p);
+            }
+        }
+        Ok(profiles)
+    }
+
+    pub async fn get_profiles_for_org_and_invites(&self, org_id: &str, workos_id: &str) -> Result<Vec<crate::Profile>> {
+        let conn = self.conn()?;
+        let mut rows = conn
+            .query(
+                "SELECT DISTINCT p.id, p.user_id, p.slug, p.title, p.bio, p.avatar_url, p.organization_id,
+                        p.created_at, p.updated_at, p.allocated_plan, p.plan_allocated_at
+                 FROM profiles p
+                 JOIN organizations o ON o.id = p.organization_id
+                 LEFT JOIN team_members tm ON tm.team_id = p.id
+                 WHERE (o.id = ?1 AND o.owner_user_id = (SELECT id FROM users WHERE workos_id = ?2))
+                    OR (tm.user_id = ?2 AND tm.status = 'accepted')
+                 ORDER BY p.created_at ASC",
+                libsql::params![org_id, workos_id],
             )
             .await?;
 

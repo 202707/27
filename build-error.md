@@ -1,71 +1,42 @@
+   Compiling businesskit v0.0.5 (/Users/2.o/businesskit/src-tauri)
+error[E0382]: use of moved value: `role`
+   --> src/commands/team.rs:294:45
+    |
+265 |     role: String,
+    |     ---- move occurs because `role` has type `std::string::String`, which does not implement the `Copy` trait
+...
+282 |         libsql::params![role, app_access, now, member_id.clone(), profile_id.clone()]
+    |         ----------------------------------------------------------------------------- `role` moved due to this method call
+...
+294 |                             libsql::params![role, app_access, user_id]
+    |                                             ^^^^ value used here after move
+    |
+note: `into_value` takes ownership of the receiver `self`, which moves `role`
+   --> /Users/2.o/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/libsql-0.6.0/src/params.rs:257:19
+    |
+257 |     fn into_value(self) -> Result<Value>;
+    |                   ^^^^
+help: you can `clone` the value and consume it, but this might not be your desired behavior
+    |
+282 |         libsql::params![role.clone(), app_access, now, member_id.clone(), profile_id.clone()]
+    |                             ++++++++
 
-/Users/2.o/businesskit/src/routes/dashboard/accounts/bank/index.tsx
-  39:3  warning  useVisibleTask$() runs eagerly and blocks the main thread, preventing user interaction until the task is finished. Consider using useTask$(), useOn(), useOnDocument(), or useOnWindow() instead. If you have to use a useVisibleTask$(), you can disable the warning with a '// eslint-disable-next-line qwik/no-use-visible-task' comment  qwik/no-use-visible-task
+error[E0382]: use of moved value: `app_access`
+   --> src/commands/team.rs:294:51
+    |
+266 |     app_access: String,
+    |     ---------- move occurs because `app_access` has type `std::string::String`, which does not implement the `Copy` trait
+...
+282 |         libsql::params![role, app_access, now, member_id.clone(), profile_id.clone()]
+    |         ----------------------------------------------------------------------------- `app_access` moved due to this method call
+...
+294 |                             libsql::params![role, app_access, user_id]
+    |                                                   ^^^^^^^^^^ value used here after move
+    |
+help: you can `clone` the value and consume it, but this might not be your desired behavior
+    |
+282 |         libsql::params![role, app_access.clone(), now, member_id.clone(), profile_id.clone()]
+    |                                         ++++++++
 
-/Users/2.o/businesskit/src/routes/dashboard/accounts/expenses/index.tsx
-  43:3  warning  useVisibleTask$() runs eagerly and blocks the main thread, preventing user interaction until the task is finished. Consider using useTask$(), useOn(), useOnDocument(), or useOnWindow() instead. If you have to use a useVisibleTask$(), you can disable the warning with a '// eslint-disable-next-line qwik/no-use-visible-task' comment  qwik/no-use-visible-task
-
-/Users/2.o/businesskit/src/routes/dashboard/accounts/journal/index.tsx
-  13:3  warning  useVisibleTask$() runs eagerly and blocks the main thread, preventing user interaction until the task is finished. Consider using useTask$(), useOn(), useOnDocument(), or useOnWindow() instead. If you have to use a useVisibleTask$(), you can disable the warning with a '// eslint-disable-next-line qwik/no-use-visible-task' comment  qwik/no-use-visible-task
-
-/Users/2.o/businesskit/src/routes/dashboard/accounts/layout.tsx
-  20:3  warning  useVisibleTask$() runs eagerly and blocks the main thread, preventing user interaction until the task is finished. Consider using useTask$(), useOn(), useOnDocument(), or useOnWindow() instead. If you have to use a useVisibleTask$(), you can disable the warning with a '// eslint-disable-next-line qwik/no-use-visible-task' comment  qwik/no-use-visible-task
-
-/Users/2.o/businesskit/src/routes/dashboard/accounts/reports/index.tsx
-  58:3  warning  useVisibleTask$() runs eagerly and blocks the main thread, preventing user interaction until the task is finished. Consider using useTask$(), useOn(), useOnDocument(), or useOnWindow() instead. If you have to use a useVisibleTask$(), you can disable the warning with a '// eslint-disable-next-line qwik/no-use-visible-task' comment  qwik/no-use-visible-task
-
-/Users/2.o/businesskit/src/routes/dashboard/settings/teams/index.tsx
-  216:88  error  '_err' is defined but never used  @typescript-eslint/no-unused-vars
-
-/Users/2.o/businesskit/src/routes/dashboard/shop/accounts/bank/index.tsx
-  39:3  warning  useVisibleTask$() runs eagerly and blocks the main thread, preventing user interaction until the task is finished. Consider using useTask$(), useOn(), useOnDocument(), or useOnWindow() instead. If you have to use a useVisibleTask$(), you can disable the warning with a '// eslint-disable-next-line qwik/no-use-visible-task' comment  qwik/no-use-visible-task
-
-/Users/2.o/businesskit/src/routes/dashboard/shop/accounts/expenses/index.tsx
-  43:3  warning  useVisibleTask$() runs eagerly and blocks the main thread, preventing user interaction until the task is finished. Consider using useTask$(), useOn(), useOnDocument(), or useOnWindow() instead. If you have to use a useVisibleTask$(), you can disable the warning with a '// eslint-disable-next-line qwik/no-use-visible-task' comment  qwik/no-use-visible-task
-
-/Users/2.o/businesskit/src/routes/dashboard/shop/accounts/journal/index.tsx
-  13:3  warning  useVisibleTask$() runs eagerly and blocks the main thread, preventing user interaction until the task is finished. Consider using useTask$(), useOn(), useOnDocument(), or useOnWindow() instead. If you have to use a useVisibleTask$(), you can disable the warning with a '// eslint-disable-next-line qwik/no-use-visible-task' comment  qwik/no-use-visible-task
-
-/Users/2.o/businesskit/src/routes/dashboard/shop/accounts/layout.tsx
-  22:3  warning  useVisibleTask$() runs eagerly and blocks the main thread, preventing user interaction until the task is finished. Consider using useTask$(), useOn(), useOnDocument(), or useOnWindow() instead. If you have to use a useVisibleTask$(), you can disable the warning with a '// eslint-disable-next-line qwik/no-use-visible-task' comment  qwik/no-use-visible-task
-
-/Users/2.o/businesskit/src/routes/dashboard/shop/accounts/reports/index.tsx
-  58:3  warning  useVisibleTask$() runs eagerly and blocks the main thread, preventing user interaction until the task is finished. Consider using useTask$(), useOn(), useOnDocument(), or useOnWindow() instead. If you have to use a useVisibleTask$(), you can disable the warning with a '// eslint-disable-next-line qwik/no-use-visible-task' comment  qwik/no-use-visible-task
-
-/Users/2.o/businesskit/src/routes/dashboard/shop/tax/einvoice/index.tsx
-  14:3  warning  useVisibleTask$() runs eagerly and blocks the main thread, preventing user interaction until the task is finished. Consider using useTask$(), useOn(), useOnDocument(), or useOnWindow() instead. If you have to use a useVisibleTask$(), you can disable the warning with a '// eslint-disable-next-line qwik/no-use-visible-task' comment  qwik/no-use-visible-task
-
-/Users/2.o/businesskit/src/routes/dashboard/shop/tax/eway/index.tsx
-  27:3  warning  useVisibleTask$() runs eagerly and blocks the main thread, preventing user interaction until the task is finished. Consider using useTask$(), useOn(), useOnDocument(), or useOnWindow() instead. If you have to use a useVisibleTask$(), you can disable the warning with a '// eslint-disable-next-line qwik/no-use-visible-task' comment  qwik/no-use-visible-task
-
-/Users/2.o/businesskit/src/routes/dashboard/shop/tax/gst/index.tsx
-  39:3  warning  useVisibleTask$() runs eagerly and blocks the main thread, preventing user interaction until the task is finished. Consider using useTask$(), useOn(), useOnDocument(), or useOnWindow() instead. If you have to use a useVisibleTask$(), you can disable the warning with a '// eslint-disable-next-line qwik/no-use-visible-task' comment  qwik/no-use-visible-task
-
-/Users/2.o/businesskit/src/routes/dashboard/shop/tax/layout.tsx
-  24:3  warning  useVisibleTask$() runs eagerly and blocks the main thread, preventing user interaction until the task is finished. Consider using useTask$(), useOn(), useOnDocument(), or useOnWindow() instead. If you have to use a useVisibleTask$(), you can disable the warning with a '// eslint-disable-next-line qwik/no-use-visible-task' comment  qwik/no-use-visible-task
-
-/Users/2.o/businesskit/src/routes/dashboard/shop/tax/settings/index.tsx
-  61:3  warning  useVisibleTask$() runs eagerly and blocks the main thread, preventing user interaction until the task is finished. Consider using useTask$(), useOn(), useOnDocument(), or useOnWindow() instead. If you have to use a useVisibleTask$(), you can disable the warning with a '// eslint-disable-next-line qwik/no-use-visible-task' comment  qwik/no-use-visible-task
-
-/Users/2.o/businesskit/src/routes/dashboard/shop/tax/tds/index.tsx
-  69:3  warning  useVisibleTask$() runs eagerly and blocks the main thread, preventing user interaction until the task is finished. Consider using useTask$(), useOn(), useOnDocument(), or useOnWindow() instead. If you have to use a useVisibleTask$(), you can disable the warning with a '// eslint-disable-next-line qwik/no-use-visible-task' comment  qwik/no-use-visible-task
-
-/Users/2.o/businesskit/src/routes/dashboard/tax/einvoice/index.tsx
-  14:3  warning  useVisibleTask$() runs eagerly and blocks the main thread, preventing user interaction until the task is finished. Consider using useTask$(), useOn(), useOnDocument(), or useOnWindow() instead. If you have to use a useVisibleTask$(), you can disable the warning with a '// eslint-disable-next-line qwik/no-use-visible-task' comment  qwik/no-use-visible-task
-
-/Users/2.o/businesskit/src/routes/dashboard/tax/eway/index.tsx
-  27:3  warning  useVisibleTask$() runs eagerly and blocks the main thread, preventing user interaction until the task is finished. Consider using useTask$(), useOn(), useOnDocument(), or useOnWindow() instead. If you have to use a useVisibleTask$(), you can disable the warning with a '// eslint-disable-next-line qwik/no-use-visible-task' comment  qwik/no-use-visible-task
-
-/Users/2.o/businesskit/src/routes/dashboard/tax/gst/index.tsx
-  39:3  warning  useVisibleTask$() runs eagerly and blocks the main thread, preventing user interaction until the task is finished. Consider using useTask$(), useOn(), useOnDocument(), or useOnWindow() instead. If you have to use a useVisibleTask$(), you can disable the warning with a '// eslint-disable-next-line qwik/no-use-visible-task' comment  qwik/no-use-visible-task
-
-/Users/2.o/businesskit/src/routes/dashboard/tax/layout.tsx
-  23:3  warning  useVisibleTask$() runs eagerly and blocks the main thread, preventing user interaction until the task is finished. Consider using useTask$(), useOn(), useOnDocument(), or useOnWindow() instead. If you have to use a useVisibleTask$(), you can disable the warning with a '// eslint-disable-next-line qwik/no-use-visible-task' comment  qwik/no-use-visible-task
-
-/Users/2.o/businesskit/src/routes/dashboard/tax/settings/index.tsx
-  85:3  warning  useVisibleTask$() runs eagerly and blocks the main thread, preventing user interaction until the task is finished. Consider using useTask$(), useOn(), useOnDocument(), or useOnWindow() instead. If you have to use a useVisibleTask$(), you can disable the warning with a '// eslint-disable-next-line qwik/no-use-visible-task' comment  qwik/no-use-visible-task
-
-/Users/2.o/businesskit/src/routes/dashboard/tax/tds/index.tsx
-  69:3  warning  useVisibleTask$() runs eagerly and blocks the main thread, preventing user interaction until the task is finished. Consider using useTask$(), useOn(), useOnDocument(), or useOnWindow() instead. If you have to use a useVisibleTask$(), you can disable the warning with a '// eslint-disable-next-line qwik/no-use-visible-task' comment  qwik/no-use-visible-task
-
-✖ 23 problems (1 error, 22 warnings)
+For more information about this error, try `rustc --explain E0382`.
+error: could not compile `businesskit` (lib) due to 2 previous errors

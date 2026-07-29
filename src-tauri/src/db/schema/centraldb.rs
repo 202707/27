@@ -80,6 +80,7 @@ CREATE TABLE `teams` (
 );
 CREATE TABLE `team_members` (
 	`id` text,
+	`org_id` text,
 	`team_id` text,
 	`user_id` text,
 	`role` text,
@@ -96,6 +97,7 @@ CREATE TABLE `team_members` (
 );
 CREATE TABLE `team_invites` (
 	`id` text,
+	`org_id` text,
 	`team_id` text,
 	`email` text,
 	`role` text,

@@ -291,22 +291,62 @@ const SCHEMA_SQL: &[&str] = &[
   )"#,
     r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_custom_domains_domain ON custom_domains (domain)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_custom_domains_profile ON custom_domains (profile_id)"#,
-    // ── credentials (userDB-only) ─────────────────────────────────────────────
-    r#"CREATE TABLE IF NOT EXISTS credentials (
+    // ── connections (integration tokens, e.g. Zernio API keys) ──
+    r#"CREATE TABLE IF NOT EXISTS connections (
     id TEXT PRIMARY KEY,
-    profile_id TEXT,
-    ses_access_key TEXT,
-    ses_secret_key TEXT,
-    ses_region TEXT,
-    ses_from_email TEXT,
-    openai_api_key TEXT,
-    anthropic_api_key TEXT,
-    resend_api_key TEXT,
-    n8n_webhook_url TEXT,
+    profile_id TEXT NOT NULL,
+
+    name TEXT NOT NULL,
+    -- Human label: "Main Twitter App", "SES Production", "OpenAI GPT-4o"
+    label TEXT,
+    -- UI grouping: "Social", "Email", "AI", "Payments", "Automation"
+    service TEXT NOT NULL,
+    -- 'zernio' | 'twitter_direct' | 'instagram_direct' | 'facebook_direct'
+    -- | 'linkedin_direct' | 'tiktok_direct' | 'youtube_direct'
+    -- | 'openai' | 'anthropic' | 'resend' | 'ses' | 'stripe' | 'paddle' | 'n8n'
+
+    -- All encrypted at rest via vault.ts
+    client_id TEXT,          -- API Key / Access Key ID / Consumer Key / Publishable Key
+    client_secret TEXT,      -- API Secret / Secret Key / Consumer Secret
+    access_token TEXT,       -- OAuth Access Token / Bearer Token / Secret Key
+    refresh_token TEXT,      -- OAuth Refresh Token / OAuth Token Secret (OAuth 1.0a)
+    token_expires_at INTEGER,-- Unix timestamp (NULL = non-expiring key)
+
+    -- For services that use a workspace/profile concept (e.g. Zernio profile _id)
+    external_profile_id TEXT,
+
+    url TEXT,
+    username TEXT,
+    password TEXT,
+
+    -- For webhook-based services (n8n, Zapier, custom)
+    webhook_url TEXT,
+
+    -- For MCP server integrations
+    mcp_server_url TEXT,
+
+    -- OAuth specific fields
+    provider TEXT,           -- Identifies the OAuth provider if different from service
+    scopes TEXT,             -- Granted OAuth scopes space-separated
+    email TEXT,              -- Associated email address from the provider
+
+    -- Extra fields (JSON) for anything not covered above
+    -- ses:    {"region":"us-east-1","from_email":"hello@example.com"}
+    -- stripe: {"webhook_secret":"whsec_xxx"}
+    extra TEXT NOT NULL DEFAULT '{}',
+
+    is_active INTEGER NOT NULL DEFAULT 1,
+    is_verified INTEGER NOT NULL DEFAULT 0,  -- passed a test-ping
+    last_verified_at INTEGER,
+    last_error TEXT,
+    error_count INTEGER NOT NULL DEFAULT 0,
+
     created_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
     updated_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
   )"#,
-    r#"CREATE INDEX IF NOT EXISTS idx_credentials_profile ON credentials (profile_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_connections_profile     ON connections (profile_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_connections_service     ON connections (profile_id, service)"#,
+    r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_connections_name ON connections (profile_id, name)"#,
     // ── settings (userDB-only) ────────────────────────────────────────────────
     r#"CREATE TABLE IF NOT EXISTS settings (
     id TEXT PRIMARY KEY,
@@ -616,68 +656,7 @@ const SCHEMA_SQL: &[&str] = &[
     created_at INTEGER DEFAULT (strftime('%s','now'))
   )"#,
     r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_newsletter_topics_profile_slug ON newsletter_topics (profile_id, slug)"#,
-    // ── gateways ──────────────────────────────────────────────────────────────
-    r#"CREATE TABLE IF NOT EXISTS gateways (
-    id TEXT PRIMARY KEY,
-    profile_id TEXT NOT NULL,
-    provider TEXT NOT NULL,
-    is_active INTEGER NOT NULL DEFAULT 0,
-    is_test_mode INTEGER NOT NULL DEFAULT 1,
-    credentials TEXT NOT NULL DEFAULT '{}',
-    created_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
-  )"#,
-    r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_gateways_profile_provider ON gateways (profile_id, provider)"#,
-    r#"CREATE INDEX IF NOT EXISTS idx_gateways_profile_id ON gateways (profile_id)"#,
-    // ── /jobs — CockroachDB mirror ────────────────────────────────────────────
-    // ── /forms — TigerDB mirror ───────────────────────────────────────────────
-    // ── /blog, /newsletter, /notes, /guides, /skills, /prompt, /compare, /alternative, /docs ──
-    // ── cms_tables (userDB only) ────────────────────────────────────────────
-    r#"CREATE TABLE IF NOT EXISTS cms_tables (
-    id TEXT PRIMARY KEY,
-    profile_id TEXT NOT NULL,
-    user_id TEXT NOT NULL,
-    slug TEXT NOT NULL,
-    title TEXT NOT NULL,
-    subtitle TEXT,
-    content TEXT,
-    excerpt TEXT,
-    hero_image_url TEXT,
-    cta_button_url TEXT,
-    cta_button_text TEXT,
-    faqs TEXT DEFAULT '{}',
-    additional_details TEXT DEFAULT '[]',
-    published INTEGER NOT NULL DEFAULT 0,
-    hidden INTEGER NOT NULL DEFAULT 0,
-    date TEXT,
-    collection_id TEXT,
-    hide_author INTEGER NOT NULL DEFAULT 0,
-    image_ads TEXT DEFAULT NULL,
-    ai_summary TEXT,
-    custom_design TEXT,
-    seo_title TEXT,
-    seo_description TEXT,
-    seo_keywords TEXT,
-    word_count INTEGER,
-    reading_time_mins INTEGER,
-    internal_links INTEGER,
-    external_links INTEGER,
-    sources TEXT,
-    social_links TEXT DEFAULT '[]',
-    website TEXT,
-    logo_url TEXT,
-    name TEXT,
-    tagline TEXT,
-    highlights TEXT DEFAULT '[]',
-    hide_info INTEGER NOT NULL DEFAULT 0,
-    cms_id TEXT,
-    location TEXT,
-    created_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
-    updated_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
-  )"#,
-    r#"CREATE INDEX IF NOT EXISTS idx_cms_tables_profile ON cms_tables (profile_id, created_at DESC)"#,
-    r#"CREATE INDEX IF NOT EXISTS idx_cms_tables_collection ON cms_tables (collection_id)"#,
-    r#"CREATE INDEX IF NOT EXISTS idx_cms_tables_cms_id ON cms_tables (cms_id)"#,
-    r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_cms_tables_cms_id_slug ON cms_tables (profile_id, cms_id, slug)"#,
+
     // ── reviews and testimonials (userDB only) ────────────────────────────────
     // ── CRM (7 tables: crm_contacts, crm_deals, crm_activities, crm_tasks, crm_notes, crm_analytics, crm_groups)
     // Also includes: crm_proposals, crm_invoices (from crm-left-schema.md)
@@ -793,6 +772,7 @@ const SCHEMA_SQL: &[&str] = &[
     r#"INSERT OR IGNORE INTO categories (id, name, slug, description, order_index) VALUES ('cat_47', 'Pages', 'page', 'Custom pages', 47)"#,
     r#"INSERT OR IGNORE INTO categories (id, name, slug, description, order_index) VALUES ('cat_48', 'Podcast', 'podcast', 'Podcast episodes and shows', 48)"#,
     r#"INSERT OR IGNORE INTO categories (id, name, slug, description, order_index) VALUES ('cat_49', 'Membership', 'membership', 'Membership groups and tiers', 49)"#,
+    r#"INSERT OR IGNORE INTO categories (id, name, slug, description, order_index) VALUES ('cat_50', 'Subscription', 'subscription', 'Subscription groups and tiers', 50)"#,
     r#"INSERT OR IGNORE INTO categories (id, name, slug, description, order_index) VALUES ('cat_all_001', 'All', 'all', 'Home page section', 0)"#,
     r#"INSERT OR IGNORE INTO categories (id, name, slug, description, order_index) VALUES ('cat_landing_001', 'Landing', 'landing', 'Landing page section', 0)"#,
     r#"INSERT OR IGNORE INTO categories (id, name, slug, description, order_index) VALUES ('cat_about_001', 'About', 'about', 'About page section', 0)"#,
