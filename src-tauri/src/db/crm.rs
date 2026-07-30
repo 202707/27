@@ -4,7 +4,7 @@
 
 use crate::db::user::UserDb;
 use anyhow::{anyhow, Result};
-use libsql::Connection;
+use crate::db::turso::TursoConn;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -282,7 +282,7 @@ impl<'a> CrmDb<'a> {
         Self { user_db }
     }
 
-    fn conn(&self) -> Result<Connection> {
+    fn conn(&self) -> Result<crate::db::turso::TursoConn> {
         self.user_db.conn()
     }
 
@@ -345,8 +345,8 @@ impl<'a> CrmDb<'a> {
             param_idx + 1
         );
 
-        // Build params dynamically — libsql needs a Vec<libsql::Value>
-        let mut params: Vec<libsql::Value> = vec![profile_id.into()];
+        // Build params dynamically — libsql needs a Vec<crate::db::turso::TursoParam>
+        let mut params: Vec<crate::db::turso::TursoParam> = vec![profile_id.into()];
         for p in extra_params {
             params.push(p.into());
         }
@@ -374,7 +374,7 @@ impl<'a> CrmDb<'a> {
                     total_spent_cents, total_purchases, agent_status, archived,
                     created_at, updated_at
              FROM crm_contacts WHERE id = ?1 AND profile_id = ?2",
-                libsql::params![id, profile_id],
+                crate::turso_params![id, profile_id],
             )
             .await?;
 
@@ -403,7 +403,7 @@ impl<'a> CrmDb<'a> {
                      COALESCE(?11,'professional'),?12,?13,?14,?15,?16,
                      COALESCE(?17,'[]'),?18,?19,COALESCE(?20,'[]'),?21,?22,
                      unixepoch(), unixepoch())",
-            libsql::params![
+            crate::turso_params![
                 id.clone(),
                 profile_id,
                 data.first_name.clone(),
@@ -465,7 +465,7 @@ impl<'a> CrmDb<'a> {
                last_activity_at = unixepoch(),
                updated_at       = unixepoch()
              WHERE id = ?22 AND profile_id = ?23",
-            libsql::params![
+            crate::turso_params![
                 data.first_name.clone(),
                 data.last_name.clone(),
                 data.email.clone(),
@@ -500,7 +500,7 @@ impl<'a> CrmDb<'a> {
         conn.execute(
             "UPDATE crm_contacts SET archived = 1, updated_at = unixepoch()
              WHERE id = ?1 AND profile_id = ?2",
-            libsql::params![id, profile_id],
+            crate::turso_params![id, profile_id],
         )
         .await?;
         Ok(())
@@ -521,7 +521,7 @@ impl<'a> CrmDb<'a> {
                         notes, product_id, line_items, created_at, updated_at
                  FROM crm_deals WHERE profile_id = ?1 AND contact_id = ?2
                  ORDER BY created_at DESC",
-                libsql::params![profile_id, cid],
+                crate::turso_params![profile_id, cid],
             )
             .await?
         } else {
@@ -531,7 +531,7 @@ impl<'a> CrmDb<'a> {
                         notes, product_id, line_items, created_at, updated_at
                  FROM crm_deals WHERE profile_id = ?1
                  ORDER BY created_at DESC",
-                libsql::params![profile_id],
+                crate::turso_params![profile_id],
             )
             .await?
         };
@@ -553,7 +553,7 @@ impl<'a> CrmDb<'a> {
              VALUES (?1,?2,?3,?4,COALESCE(?5,0),COALESCE(?6,'usd'),
                      COALESCE(?7,'new'),COALESCE(?8,0),?9,?10,?11,
                      unixepoch(), unixepoch())",
-            libsql::params![
+            crate::turso_params![
                 id.clone(),
                 profile_id,
                 data.contact_id.clone(),
@@ -573,7 +573,7 @@ impl<'a> CrmDb<'a> {
         conn.execute(
             "UPDATE crm_contacts SET last_activity_at = unixepoch()
              WHERE id = ?1",
-            libsql::params![data.contact_id.clone()],
+            crate::turso_params![data.contact_id.clone()],
         )
         .await
         .ok();
@@ -584,7 +584,7 @@ impl<'a> CrmDb<'a> {
                     stage, probability, expected_close_at, closed_at, lost_reason,
                     notes, product_id, line_items, created_at, updated_at
              FROM crm_deals WHERE id = ?1",
-                libsql::params![id],
+                crate::turso_params![id],
             )
             .await?;
         if let Some(row) = rows.next().await? {
@@ -614,7 +614,7 @@ impl<'a> CrmDb<'a> {
                closed_at = COALESCE(?3, closed_at),
                updated_at = unixepoch()
              WHERE id = ?4 AND profile_id = ?5",
-            libsql::params![stage, lost_reason, closed_at, id, profile_id],
+            crate::turso_params![stage, lost_reason, closed_at, id, profile_id],
         )
         .await?;
         Ok(())
@@ -638,7 +638,7 @@ impl<'a> CrmDb<'a> {
              VALUES (?1,?2,?3,?4,?5,COALESCE(?6,'outbound'),COALESCE(?7,'you'),
                      ?8,?9,?10,COALESCE(?11,'{}'),COALESCE(?12,'auto_sent'),
                      COALESCE(?13,?14),?14,?15)",
-            libsql::params![
+            crate::turso_params![
                 id.clone(),
                 profile_id,
                 data.contact_id.clone(),
@@ -663,7 +663,7 @@ impl<'a> CrmDb<'a> {
             "UPDATE crm_contacts SET last_activity_at = unixepoch(),
                     outreach_attempts = outreach_attempts + 1
              WHERE id = ?1",
-            libsql::params![data.contact_id.clone()],
+            crate::turso_params![data.contact_id.clone()],
         )
         .await
         .ok();
@@ -674,7 +674,7 @@ impl<'a> CrmDb<'a> {
                     subject, body, outcome, metadata, approval_status,
                     read_at, occurred_at, created_at, idempotency_key
              FROM crm_activities WHERE id = ?1",
-                libsql::params![id],
+                crate::turso_params![id],
             )
             .await?;
         if let Some(row) = rows.next().await? {
@@ -697,7 +697,7 @@ impl<'a> CrmDb<'a> {
                     read_at, occurred_at, created_at, idempotency_key
              FROM crm_activities WHERE contact_id = ?1
              ORDER BY occurred_at DESC LIMIT ?2",
-                libsql::params![contact_id, limit.unwrap_or(50)],
+                crate::turso_params![contact_id, limit.unwrap_or(50)],
             )
             .await?;
         let mut acts = Vec::new();
@@ -717,7 +717,7 @@ impl<'a> CrmDb<'a> {
              FROM crm_activities
              WHERE profile_id = ?1 AND approval_status = 'pending_approval'
              ORDER BY created_at ASC",
-                libsql::params![profile_id],
+                crate::turso_params![profile_id],
             )
             .await?;
         let mut acts = Vec::new();
@@ -733,7 +733,7 @@ impl<'a> CrmDb<'a> {
             "UPDATE crm_activities SET
                approval_status = 'approved', approved_at = unixepoch()
              WHERE id = ?1 AND profile_id = ?2",
-            libsql::params![id, profile_id],
+            crate::turso_params![id, profile_id],
         )
         .await?;
         Ok(())
@@ -744,7 +744,7 @@ impl<'a> CrmDb<'a> {
         conn.execute(
             "UPDATE crm_activities SET approval_status = 'rejected'
              WHERE id = ?1 AND profile_id = ?2",
-            libsql::params![id, profile_id],
+            crate::turso_params![id, profile_id],
         )
         .await?;
         Ok(())
@@ -755,7 +755,7 @@ impl<'a> CrmDb<'a> {
         conn.execute(
             "UPDATE crm_activities SET read_at = unixepoch()
              WHERE id = ?1 AND profile_id = ?2 AND read_at IS NULL",
-            libsql::params![id, profile_id],
+            crate::turso_params![id, profile_id],
         )
         .await?;
         Ok(())
@@ -779,7 +779,7 @@ impl<'a> CrmDb<'a> {
                AND (?2 IS NULL OR contact_id = ?2)
                AND (?3 IS NULL OR status = ?3)
              ORDER BY due_at ASC, created_at ASC",
-                libsql::params![profile_id, contact_id, status],
+                crate::turso_params![profile_id, contact_id, status],
             )
             .await?;
         let mut tasks = Vec::new();
@@ -798,7 +798,7 @@ impl<'a> CrmDb<'a> {
                 due_at, priority, idempotency_key, created_at, updated_at)
              VALUES (?1,?2,?3,?4,?5,?6,?7,COALESCE(?8,'medium'),?9,
                      unixepoch(), unixepoch())",
-            libsql::params![
+            crate::turso_params![
                 id.clone(),
                 profile_id,
                 data.contact_id.clone(),
@@ -816,7 +816,7 @@ impl<'a> CrmDb<'a> {
                 "SELECT id, profile_id, contact_id, deal_id, title, description,
                     due_at, priority, status, completed_at, created_at, updated_at
              FROM crm_tasks WHERE id = ?1",
-                libsql::params![id],
+                crate::turso_params![id],
             )
             .await?;
         if let Some(row) = rows.next().await? {
@@ -832,7 +832,7 @@ impl<'a> CrmDb<'a> {
             "UPDATE crm_tasks SET
                status = 'done', completed_at = unixepoch(), updated_at = unixepoch()
              WHERE id = ?1 AND profile_id = ?2",
-            libsql::params![id, profile_id],
+            crate::turso_params![id, profile_id],
         )
         .await?;
         Ok(())
@@ -848,7 +848,7 @@ impl<'a> CrmDb<'a> {
                     created_at, updated_at
              FROM crm_notes WHERE contact_id = ?1
              ORDER BY pinned DESC, created_at DESC",
-                libsql::params![contact_id],
+                crate::turso_params![contact_id],
             )
             .await?;
         let mut notes = Vec::new();
@@ -880,7 +880,7 @@ impl<'a> CrmDb<'a> {
             "INSERT INTO crm_notes
                (id, profile_id, contact_id, deal_id, body, created_at, updated_at)
              VALUES (?1,?2,?3,?4,?5, unixepoch(), unixepoch())",
-            libsql::params![id.clone(), profile_id, contact_id, deal_id, body],
+            crate::turso_params![id.clone(), profile_id, contact_id, deal_id, body],
         )
         .await?;
         Ok(id)
@@ -890,7 +890,7 @@ impl<'a> CrmDb<'a> {
         let conn = self.conn()?;
         conn.execute(
             "DELETE FROM crm_notes WHERE id = ?1 AND profile_id = ?2",
-            libsql::params![id, profile_id],
+            crate::turso_params![id, profile_id],
         )
         .await?;
         Ok(())
@@ -904,7 +904,7 @@ impl<'a> CrmDb<'a> {
             .query(
                 "SELECT id, profile_id, name, icon, color, contact_count, created_at
              FROM crm_groups WHERE profile_id = ?1 ORDER BY name ASC",
-                libsql::params![profile_id],
+                crate::turso_params![profile_id],
             )
             .await?;
         let mut groups = Vec::new();
@@ -935,14 +935,14 @@ impl<'a> CrmDb<'a> {
             "INSERT OR IGNORE INTO crm_groups
                (id, profile_id, name, icon, color, created_at)
              VALUES (?1,?2,?3,?4,?5, unixepoch())",
-            libsql::params![id.clone(), profile_id, name, icon, color],
+            crate::turso_params![id.clone(), profile_id, name, icon, color],
         )
         .await?;
         let mut rows = conn
             .query(
                 "SELECT id, profile_id, name, icon, color, contact_count, created_at
              FROM crm_groups WHERE id = ?1",
-                libsql::params![id],
+                crate::turso_params![id],
             )
             .await?;
         if let Some(row) = rows.next().await? {
@@ -975,7 +975,7 @@ impl<'a> CrmDb<'a> {
              FROM crm_templates
              WHERE profile_id = ?1 AND (?2 IS NULL OR type = ?2)
              ORDER BY reply_rate_pct DESC, use_count DESC",
-                libsql::params![profile_id, template_type],
+                crate::turso_params![profile_id, template_type],
             )
             .await?;
         let mut templates = Vec::new();
@@ -1011,7 +1011,7 @@ impl<'a> CrmDb<'a> {
                 created_at, updated_at)
              VALUES (?1,?2,?3,?4,?5,?6,?7,COALESCE(?8,'[]'),
                      unixepoch(), unixepoch())",
-            libsql::params![
+            crate::turso_params![
                 id.clone(),
                 profile_id,
                 data.name.clone(),
@@ -1028,7 +1028,7 @@ impl<'a> CrmDb<'a> {
                 "SELECT id, profile_id, name, type, subject, body, platform,
                     tags, use_count, reply_rate_pct, created_at, updated_at
              FROM crm_templates WHERE id = ?1",
-                libsql::params![id],
+                crate::turso_params![id],
             )
             .await?;
         if let Some(row) = rows.next().await? {
@@ -1056,7 +1056,7 @@ impl<'a> CrmDb<'a> {
         conn.execute(
             "UPDATE crm_templates SET use_count = use_count + 1,
              updated_at = unixepoch() WHERE id = ?1",
-            libsql::params![id],
+            crate::turso_params![id],
         )
         .await?;
         Ok(())
@@ -1065,7 +1065,7 @@ impl<'a> CrmDb<'a> {
 
 // ── Row extractors ────────────────────────────────────────────────────────────
 
-fn contact_from_row(row: &libsql::Row) -> Result<ContactRow> {
+fn contact_from_row(row: &crate::db::turso::TursoRow) -> Result<ContactRow> {
     Ok(ContactRow {
         id: row.get(0)?,
         profile_id: row.get(1)?,
@@ -1119,7 +1119,7 @@ fn contact_from_row(row: &libsql::Row) -> Result<ContactRow> {
     })
 }
 
-fn deal_from_row(row: &libsql::Row) -> Result<DealRow> {
+fn deal_from_row(row: &crate::db::turso::TursoRow) -> Result<DealRow> {
     Ok(DealRow {
         id: row.get(0)?,
         profile_id: row.get(1)?,
@@ -1140,7 +1140,7 @@ fn deal_from_row(row: &libsql::Row) -> Result<DealRow> {
     })
 }
 
-fn activity_from_row(row: &libsql::Row) -> Result<ActivityRow> {
+fn activity_from_row(row: &crate::db::turso::TursoRow) -> Result<ActivityRow> {
     Ok(ActivityRow {
         id: row.get(0)?,
         profile_id: row.get(1)?,
@@ -1163,7 +1163,7 @@ fn activity_from_row(row: &libsql::Row) -> Result<ActivityRow> {
     })
 }
 
-fn task_from_row(row: &libsql::Row) -> Result<TaskRow> {
+fn task_from_row(row: &crate::db::turso::TursoRow) -> Result<TaskRow> {
     Ok(TaskRow {
         id: row.get(0)?,
         profile_id: row.get(1)?,
@@ -1190,17 +1190,17 @@ impl<'a> CrmDb<'a> {
         let mut stmt = conn
             .prepare("SELECT * FROM crm_analytics WHERE profile_id = ? LIMIT 1")
             .await?;
-        let mut rows = stmt.query([profile_id]).await?;
+        let mut rows = stmt.query(crate::turso_params![profile_id]).await?;
 
         if let Some(row) = rows.next().await? {
             let mut map = serde_json::Map::new();
             for i in 0..row.column_count() {
-                let name = row.column_name(i).unwrap_or("").to_string();
-                let val: serde_json::Value = match row.column_type(i) {
-                    Ok(libsql::ValueType::Integer) => row.get::<i64>(i).unwrap_or(0).into(),
-                    Ok(libsql::ValueType::Real) => row.get::<f64>(i).unwrap_or(0.0).into(),
-                    Ok(libsql::ValueType::Text) => row.get::<String>(i).unwrap_or_default().into(),
-                    _ => serde_json::Value::Null,
+                let name = row.column_name(i as i32).unwrap_or("").to_string();
+                let val: serde_json::Value = match row.get_cell(i as usize) {
+                    crate::db::turso::CellValue::Integer(n) => serde_json::json!(n),
+                    crate::db::turso::CellValue::Float(f) => serde_json::json!(f),
+                    crate::db::turso::CellValue::Text(s) => serde_json::json!(s),
+                    crate::db::turso::CellValue::Null => serde_json::Value::Null,
                 };
                 map.insert(name, val);
             }

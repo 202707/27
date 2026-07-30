@@ -95,7 +95,7 @@ pub async fn get_settings(state: State<'_, Arc<AppState>>) -> Result<ProfileSett
         "INSERT OR IGNORE INTO settings
            (id, profile_id, timezone, language, theme, updated_at)
          VALUES (?1, ?2, 'UTC', 'en', 'system', unixepoch())",
-        libsql::params![id, profile_id.clone()],
+        crate::turso_params![id, profile_id.clone()],
     )
     .await
     .map_err(|e| e.to_string())?;
@@ -105,7 +105,7 @@ pub async fn get_settings(state: State<'_, Arc<AppState>>) -> Result<ProfileSett
             "SELECT id, profile_id, site_title, tagline, site_description,
                 logo_url, favicon, timezone, location, country, currency, industry, language, theme, updated_at
          FROM settings WHERE profile_id=?1 LIMIT 1",
-            libsql::params![profile_id],
+            crate::turso_params![profile_id],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -159,7 +159,7 @@ pub async fn update_settings(
            theme                = COALESCE(?12, theme),
            updated_at           = unixepoch()
          WHERE profile_id=?13",
-        libsql::params![
+        crate::turso_params![
             data.site_title,
             data.tagline,
             data.site_description,
@@ -335,17 +335,11 @@ pub async fn update_turso_creds(
 
     let secret = option_env!("ENCRYPTION_SECRET").ok_or("ENCRYPTION_SECRET not set")?;
 
-    // Test the connection
-    let db = libsql::Builder::new_remote(turso_url.clone(), turso_token.clone())
-        .build()
-        .await
-        .map_err(|e| format!("Failed to build connection: {}", e))?;
-    let conn = db
-        .connect()
-        .map_err(|e| format!("Connection error: {}", e))?;
+    // Test the connection — use TursoConn (reqwest HTTP, no TLS issues on iOS)
+    let conn = crate::db::turso::TursoConn::new(&turso_url, &turso_token);
 
-    // Verify write permissions explicitly since read-only tokens cause errors later
-    conn.execute("CREATE TABLE IF NOT EXISTS _bk_write_test (id INTEGER)", ())
+    // Verify write permissions
+    conn.execute("CREATE TABLE IF NOT EXISTS _bk_write_test (id INTEGER)", vec![])
         .await
         .map_err(|e| {
             format!(
@@ -354,7 +348,7 @@ pub async fn update_turso_creds(
             )
         })?;
 
-    conn.execute("DROP TABLE IF EXISTS _bk_write_test", ())
+    conn.execute("DROP TABLE IF EXISTS _bk_write_test", vec![])
         .await
         .ok(); // Ignore drop errors
 

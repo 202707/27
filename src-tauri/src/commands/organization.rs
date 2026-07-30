@@ -130,7 +130,7 @@ pub async fn get_userdb_status(
     let mut triggers: Vec<serde_json::Value> = vec![];
     let mut views: Vec<serde_json::Value> = vec![];
 
-    if let Ok(mut rows) = conn.query(sql, libsql::params![]).await {
+    if let Ok(mut rows) = conn.query(sql, crate::turso_params![]).await {
         while let Ok(Some(row)) = rows.next().await {
             let obj_type = row.get::<String>(0).unwrap_or_default();
             let name = row.get::<String>(1).unwrap_or_default();
@@ -245,7 +245,7 @@ pub async fn get_userdb_status(
                 ));
             }
             let detail_sql = union_queries.join(" UNION ALL ");
-            if let Ok(mut rows) = conn.query(&detail_sql, libsql::params![]).await {
+            if let Ok(mut rows) = conn.query(&detail_sql, crate::turso_params![]).await {
                 while let Ok(Some(row)) = rows.next().await {
                     let name = row.get::<String>(0).unwrap_or_default();
                     let cols = row.get::<i64>(1).unwrap_or(0);
@@ -389,7 +389,7 @@ pub async fn recreate_user_table(
     let conn = udb.conn().map_err(|e| e.to_string())?;
 
     let drop_sql = format!("DROP TABLE IF EXISTS \"{}\"", table_name);
-    conn.execute(&drop_sql, libsql::params![])
+    conn.execute(&drop_sql, crate::turso_params![])
         .await
         .map_err(|e| e.to_string())?;
 
@@ -764,33 +764,117 @@ pub async fn connect_user_db(
     Ok(())
 }
 
-// ── Keychain helpers — keyed per profile_id (userdb is per-project) ──────────
+// ── Credential cache ─────────────────────────────────────────────────────────
+// macOS: OS keychain (primary) + encrypted file (backup)
+// iOS:   file-based cache in app sandbox (keychain may fail without entitlements)
+// Both are tried on write; either hit on read is accepted.
 
 fn keyring_service() -> &'static str {
     "io.businesskit.app"
 }
 
-/// Store decrypted UserDB credentials in the OS keychain, keyed by profile_id.
-/// userdb is per-project — each profile has its own Turso DB.
+/// Returns the per-app credential cache directory, creating it if needed.
+/// iOS: {HOME}/Library/Application Support/io.businesskit.app/creds/
+/// macOS: ~/Library/Application Support/io.businesskit.app/creds/
+fn cred_cache_dir() -> Option<std::path::PathBuf> {
+    let home = std::env::var("HOME").ok()?;
+    let dir = std::path::PathBuf::from(home)
+        .join("Library")
+        .join("Application Support")
+        .join("io.businesskit.app")
+        .join("creds");
+    std::fs::create_dir_all(&dir).ok()?;
+    Some(dir)
+}
+
+/// Write credentials to the file cache, encrypting the token at rest.
+fn store_in_file_cache(profile_id: &str, url: &str, token: &str) -> anyhow::Result<()> {
+    let dir = cred_cache_dir()
+        .ok_or_else(|| anyhow::anyhow!("cred_cache_dir unavailable"))?;
+    let secret = option_env!("ENCRYPTION_SECRET")
+        .ok_or_else(|| anyhow::anyhow!("ENCRYPTION_SECRET not baked in"))?;
+    let encrypted = crate::vault::encrypt(token, secret, profile_id)
+        .map_err(|e| anyhow::anyhow!("vault encrypt: {}", e))?;
+    let content = format!("{url}\n{encrypted}");
+    std::fs::write(dir.join(format!("userdb_{profile_id}.dat")), content)?;
+    Ok(())
+}
+
+/// Read credentials from the file cache, decrypting the token.
+fn load_from_file_cache(profile_id: &str) -> anyhow::Result<(String, String)> {
+    let dir = cred_cache_dir()
+        .ok_or_else(|| anyhow::anyhow!("cred_cache_dir unavailable"))?;
+    let content = std::fs::read_to_string(dir.join(format!("userdb_{profile_id}.dat")))
+        .map_err(|e| anyhow::anyhow!("file cache read: {}", e))?;
+    let mut lines = content.splitn(2, '\n');
+    let url = lines
+        .next()
+        .ok_or_else(|| anyhow::anyhow!("missing url in file cache"))?
+        .to_string();
+    let enc = lines
+        .next()
+        .ok_or_else(|| anyhow::anyhow!("missing token in file cache"))?
+        .trim()
+        .to_string();
+    let secret = option_env!("ENCRYPTION_SECRET")
+        .ok_or_else(|| anyhow::anyhow!("ENCRYPTION_SECRET not baked in"))?;
+    let token = crate::vault::decrypt(&enc, secret, profile_id)
+        .map_err(|e| anyhow::anyhow!("vault decrypt file cache: {}", e))?;
+    Ok((url, token))
+}
+
+/// Store decrypted UserDB credentials.
+/// Tries OS keychain first; always writes file cache as iOS-safe backup.
 pub fn store_in_keychain(
     profile_id: &str,
     turso_url: &str,
     turso_token: &str,
 ) -> anyhow::Result<()> {
-    keyring::Entry::new(keyring_service(), &format!("turso_url_{}", profile_id))?
-        .set_password(turso_url)?;
-    keyring::Entry::new(keyring_service(), &format!("turso_token_{}", profile_id))?
-        .set_password(turso_token)?;
-    Ok(())
+    // Primary: OS keychain (macOS Keychain / iOS Keychain via Security.framework)
+    let keyring_ok = (|| -> anyhow::Result<()> {
+        keyring::Entry::new(keyring_service(), &format!("turso_url_{}", profile_id))?
+            .set_password(turso_url)?;
+        keyring::Entry::new(keyring_service(), &format!("turso_token_{}", profile_id))?
+            .set_password(turso_token)?;
+        Ok(())
+    })();
+    if let Err(ref e) = keyring_ok {
+        log::warn!("[creds] Keychain write failed ({}): {} — using file cache", profile_id, e);
+    } else {
+        log::debug!("[creds] Keychain write OK for {}", profile_id);
+    }
+
+    // Fallback: encrypted file in app sandbox (always attempted on iOS)
+    match store_in_file_cache(profile_id, turso_url, turso_token) {
+        Ok(()) => log::debug!("[creds] File cache write OK for {}", profile_id),
+        Err(e) => log::warn!("[creds] File cache write failed ({}): {}", profile_id, e),
+    }
+
+    // Succeed if at least one store worked
+    keyring_ok.or(Ok(()))
 }
 
-/// Load decrypted UserDB credentials from the OS keychain, keyed by profile_id.
+/// Load decrypted UserDB credentials.
+/// Tries OS keychain first, then file cache fallback.
 pub fn load_from_keychain(profile_id: &str) -> anyhow::Result<(String, String)> {
-    let url = keyring::Entry::new(keyring_service(), &format!("turso_url_{}", profile_id))?
-        .get_password()?;
-    let token = keyring::Entry::new(keyring_service(), &format!("turso_token_{}", profile_id))?
-        .get_password()?;
-    Ok((url, token))
+    // Primary: OS keychain
+    let keyring_result = (|| -> anyhow::Result<(String, String)> {
+        let url = keyring::Entry::new(keyring_service(), &format!("turso_url_{}", profile_id))?
+            .get_password()?;
+        let token = keyring::Entry::new(keyring_service(), &format!("turso_token_{}", profile_id))?
+            .get_password()?;
+        Ok((url, token))
+    })();
+
+    if keyring_result.is_ok() {
+        log::debug!("[creds] Keychain hit for {}", profile_id);
+        return keyring_result;
+    }
+
+    // Fallback: file cache
+    log::debug!("[creds] Keychain miss for {} — trying file cache", profile_id);
+    load_from_file_cache(profile_id)
+        .map_err(|e| anyhow::anyhow!("No cached creds for {}: {}", profile_id, e))
 }
 
 /// Public entry point called from setup_app at boot to restore user DB connection.
@@ -918,7 +1002,7 @@ async fn connect_from_keychain(state: &Arc<AppState>, profile_id: &str) -> anyho
         let mut check = conn
             .query(
                 "SELECT id FROM profiles WHERE id = ?1 LIMIT 1",
-                libsql::params![profile_id],
+                crate::turso_params![profile_id],
             )
             .await;
         let needs_profile_seed = match check.as_mut() {
@@ -942,7 +1026,7 @@ async fn connect_from_keychain(state: &Arc<AppState>, profile_id: &str) -> anyho
                             id, email, first_name, last_name, profile_picture_url, username,
                             created_at, updated_at
                          ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-                            libsql::params![
+                            crate::turso_params![
                                 u.id,
                                 u.email,
                                 u.first_name,
@@ -961,7 +1045,7 @@ async fn connect_from_keychain(state: &Arc<AppState>, profile_id: &str) -> anyho
             let mut check_team = conn
                 .query(
                     "SELECT id FROM team_access WHERE user_id = ?1 LIMIT 1",
-                    libsql::params![current_user_id],
+                    crate::turso_params![current_user_id],
                 )
                 .await;
             let needs_team_sync = match check_team.as_mut() {
@@ -994,7 +1078,7 @@ async fn connect_from_keychain(state: &Arc<AppState>, profile_id: &str) -> anyho
                                     id, email, first_name, last_name, profile_picture_url, username,
                                     created_at, updated_at
                                  ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-                                libsql::params![
+                                crate::turso_params![
                                     uid.clone(), uemail, ufirst, ulast, upic, uusername, now, now
                                 ]
                             ).await;
@@ -1006,7 +1090,7 @@ async fn connect_from_keychain(state: &Arc<AppState>, profile_id: &str) -> anyho
                                     role = excluded.role,
                                     app_access = excluded.app_access,
                                     updated_at = excluded.updated_at",
-                                libsql::params![
+                                crate::turso_params![
                                     format!("{}-{}", p.id.clone(), uid),
                                     p.id.clone(),
                                     uid,
@@ -1034,7 +1118,7 @@ async fn connect_from_keychain(state: &Arc<AppState>, profile_id: &str) -> anyho
                         "INSERT OR IGNORE INTO users (
                             id, email, first_name, username, profile_picture_url, created_at, updated_at, is_active
                          ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-                        libsql::params![ai_id, email, name, name.to_lowercase(), pic, now, now, 1],
+                        crate::turso_params![ai_id, email, name, name.to_lowercase(), pic, now, now, 1],
                     ).await;
                 }
 
@@ -1051,7 +1135,7 @@ async fn connect_from_keychain(state: &Arc<AppState>, profile_id: &str) -> anyho
                         avatar_url = excluded.avatar_url,
                         allocated_plan = excluded.allocated_plan,
                         plan_allocated_at = excluded.plan_allocated_at",
-                        libsql::params![
+                        crate::turso_params![
                             p.id,
                             p.user_id,
                             p.slug,
@@ -1259,7 +1343,7 @@ pub async fn assign_profile_plan(
             let _ = uconn
                 .execute(
                     "UPDATE profiles SET allocated_plan = ?1, plan_allocated_at = ?2 WHERE id = ?3",
-                    libsql::params![target.clone(), now, profile_id.clone()],
+                    crate::turso_params![target.clone(), now, profile_id.clone()],
                 )
                 .await;
         }

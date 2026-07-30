@@ -90,7 +90,7 @@ pub struct PayoutRow {
 
 // ── Row extractors ────────────────────────────────────────────────────────────
 
-fn program_from_row(row: &libsql::Row) -> Result<AffiliateProgramRow, String> {
+fn program_from_row(row: &crate::db::turso::TursoRow) -> Result<AffiliateProgramRow, String> {
     Ok(AffiliateProgramRow {
         id: row.get(0).map_err(|e| e.to_string())?,
         profile_id: row.get(1).map_err(|e| e.to_string())?,
@@ -105,7 +105,7 @@ fn program_from_row(row: &libsql::Row) -> Result<AffiliateProgramRow, String> {
     })
 }
 
-fn referrer_from_row(row: &libsql::Row) -> Result<ReferrerRow, String> {
+fn referrer_from_row(row: &crate::db::turso::TursoRow) -> Result<ReferrerRow, String> {
     Ok(ReferrerRow {
         id: row.get(0).map_err(|e| e.to_string())?,
         profile_id: row.get(1).map_err(|e| e.to_string())?,
@@ -122,7 +122,7 @@ fn referrer_from_row(row: &libsql::Row) -> Result<ReferrerRow, String> {
     })
 }
 
-fn commission_from_row(row: &libsql::Row) -> Result<CommissionRow, String> {
+fn commission_from_row(row: &crate::db::turso::TursoRow) -> Result<CommissionRow, String> {
     Ok(CommissionRow {
         id: row.get(0).map_err(|e| e.to_string())?,
         profile_id: row.get(1).map_err(|e| e.to_string())?,
@@ -135,7 +135,7 @@ fn commission_from_row(row: &libsql::Row) -> Result<CommissionRow, String> {
     })
 }
 
-fn payout_from_row(row: &libsql::Row) -> Result<PayoutRow, String> {
+fn payout_from_row(row: &crate::db::turso::TursoRow) -> Result<PayoutRow, String> {
     Ok(PayoutRow {
         id: row.get(0).map_err(|e| e.to_string())?,
         profile_id: row.get(1).map_err(|e| e.to_string())?,
@@ -168,7 +168,7 @@ pub async fn get_affiliate_program(
            (id, profile_id, is_active, commission_type, commission_rate,
             cookie_days, payout_threshold, created_at, updated_at)
          VALUES (?1,?2,0,'percent',2000,30,5000, unixepoch(), unixepoch())",
-        libsql::params![id, profile_id.clone()],
+        crate::turso_params![id, profile_id.clone()],
     )
     .await
     .map_err(|e| e.to_string())?;
@@ -178,7 +178,7 @@ pub async fn get_affiliate_program(
             "SELECT id, profile_id, is_active, commission_type, commission_rate,
                 cookie_days, payout_threshold, terms, created_at, updated_at
          FROM affiliate_programs WHERE profile_id = ?1 LIMIT 1",
-            libsql::params![profile_id],
+            crate::turso_params![profile_id],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -216,7 +216,7 @@ pub async fn update_affiliate_program(
            terms             = COALESCE(?6, terms),
            updated_at        = unixepoch()
          WHERE profile_id = ?7",
-        libsql::params![
+        crate::turso_params![
             is_active.map(|v| v as i64),
             commission_type,
             commission_rate,
@@ -250,7 +250,7 @@ pub async fn list_referrers(
          FROM affiliate_referrers
          WHERE profile_id = ?1 AND (?2 IS NULL OR status = ?2)
          ORDER BY total_earned DESC",
-            libsql::params![profile_id, status],
+            crate::turso_params![profile_id, status],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -283,7 +283,7 @@ pub async fn list_commissions(
            AND (?2 IS NULL OR status = ?2)
            AND (?3 IS NULL OR referrer_id = ?3)
          ORDER BY created_at DESC",
-            libsql::params![profile_id, status, referrer_id],
+            crate::turso_params![profile_id, status, referrer_id],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -308,7 +308,7 @@ pub async fn approve_commission(
     conn.execute(
         "UPDATE affiliate_commissions SET status='approved', updated_at=unixepoch()
          WHERE id=?1 AND profile_id=?2 AND status='pending'",
-        libsql::params![commission_id, profile_id],
+        crate::turso_params![commission_id, profile_id],
     )
     .await
     .map_err(|e| e.to_string())?;
@@ -328,7 +328,7 @@ pub async fn reject_commission(
     conn.execute(
         "UPDATE affiliate_commissions SET status='rejected', updated_at=unixepoch()
          WHERE id=?1 AND profile_id=?2 AND status='pending'",
-        libsql::params![commission_id, profile_id],
+        crate::turso_params![commission_id, profile_id],
     )
     .await
     .map_err(|e| e.to_string())?;
@@ -353,7 +353,7 @@ pub async fn list_payouts(
          FROM affiliate_payouts
          WHERE profile_id=?1 AND (?2 IS NULL OR referrer_id=?2)
          ORDER BY created_at DESC",
-            libsql::params![profile_id, referrer_id],
+            crate::turso_params![profile_id, referrer_id],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -384,7 +384,7 @@ pub async fn create_payout(
            (id, profile_id, referrer_id, amount, status, payout_method,
             created_at, updated_at)
          VALUES (?1,?2,?3,?4,'pending',?5, unixepoch(), unixepoch())",
-        libsql::params![
+        crate::turso_params![
             id.clone(),
             profile_id.clone(),
             referrer_id.clone(),
@@ -399,7 +399,7 @@ pub async fn create_payout(
     conn.execute(
         "UPDATE affiliate_commissions SET status='paid', updated_at=unixepoch()
          WHERE profile_id=?1 AND referrer_id=?2 AND status='approved'",
-        libsql::params![profile_id.clone(), referrer_id],
+        crate::turso_params![profile_id.clone(), referrer_id],
     )
     .await
     .map_err(|e| e.to_string())?;
@@ -409,7 +409,7 @@ pub async fn create_payout(
             "SELECT id, profile_id, referrer_id, amount, status,
                 payout_method, payout_reference, created_at, updated_at
          FROM affiliate_payouts WHERE id=?1",
-            libsql::params![id],
+            crate::turso_params![id],
         )
         .await
         .map_err(|e| e.to_string())?;

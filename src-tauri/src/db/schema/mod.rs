@@ -68,7 +68,7 @@ pub struct Migration {
 /// Run all CREATE TABLE + CREATE INDEX statements.
 /// Every statement is idempotent (IF NOT EXISTS) — safe to call on every launch.
 /// Order matters: shop.rs first (items referenced by ops tables).
-pub async fn provision_all(conn: &libsql::Connection) -> Result<(), libsql::Error> {
+pub async fn provision_all(conn: &crate::db::turso::TursoConn) -> anyhow::Result<()> {
     let all: &[&[&str]] = &[
         SHOP_SCHEMA,
         SHOP_OPS_SCHEMA,
@@ -79,7 +79,7 @@ pub async fn provision_all(conn: &libsql::Connection) -> Result<(), libsql::Erro
 
     for group in all {
         for stmt in *group {
-            conn.execute(stmt, ()).await.map_err(|e| {
+            conn.execute(stmt, vec![]).await.map_err(|e| {
                 eprintln!(
                     "[schema] provision failed:\n  stmt: {}...\n  err:  {}",
                     &stmt[..60.min(stmt.len())],

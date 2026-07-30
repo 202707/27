@@ -226,7 +226,7 @@ pub async fn get_profile_analytics(
     // Ensure a row exists so the UI can always display last_aggregated_at
     conn.execute(
         "INSERT OR IGNORE INTO profile_analytics (id, profile_id) VALUES (hex(randomblob(16)), ?1)",
-        libsql::params![profile_id.clone()],
+        crate::turso_params![profile_id.clone()],
     )
     .await
     .map_err(|e| e.to_string())?;
@@ -242,7 +242,7 @@ pub async fn get_profile_analytics(
                 device_clicks, os_clicks, browser_clicks, country_clicks, city_clicks, referrer_clicks,
                 updated_at, last_aggregated_at
          FROM profile_analytics WHERE profile_id = ?1 LIMIT 1",
-        libsql::params![profile_id],
+        crate::turso_params![profile_id],
     ).await.map_err(|e| e.to_string())?;
 
     if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
@@ -294,7 +294,7 @@ pub async fn get_link_analytics(
             "SELECT link_id, profile_id, total_clicks, updated_at
          FROM link_analytics WHERE profile_id = ?1
          ORDER BY total_clicks DESC",
-            libsql::params![profile_id],
+            crate::turso_params![profile_id],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -338,7 +338,7 @@ pub async fn get_single_link_analytics(
                 clicks_lifetime, clicks_7d, clicks_30d, clicks_12m, updated_at
          FROM link_analytics
          WHERE link_id = ?1 AND profile_id = ?2",
-        libsql::params![link_id, profile_id],
+        crate::turso_params![link_id, profile_id],
     ).await.map_err(|e| e.to_string())?;
 
     if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
@@ -381,7 +381,7 @@ pub async fn get_category_analytics(
          LEFT JOIN categories c ON c.id = a.category_id
          WHERE a.profile_id = ?1
          ORDER BY a.total_clicks DESC",
-            libsql::params![profile_id],
+            crate::turso_params![profile_id],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -452,7 +452,7 @@ pub async fn get_single_category_analytics(
          FROM link_analytics_by_category a
          LEFT JOIN categories c ON c.id = a.category_id
          WHERE a.profile_id = ?1 AND c.slug = ?2",
-            libsql::params![profile_id, slug],
+            crate::turso_params![profile_id, slug],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -518,7 +518,7 @@ pub async fn get_cms_analytics(
          FROM cms_analytics a
          JOIN cms c ON c.id = a.cms_id
          WHERE c.slug = ?1 AND a.profile_id = ?2 LIMIT 1",
-            libsql::params![slug.clone(), profile_id],
+            crate::turso_params![slug.clone(), profile_id],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -564,7 +564,7 @@ pub async fn get_all_cms_analytics(
          FROM cms_analytics a
          JOIN cms c ON c.id = a.cms_id
          WHERE a.profile_id = ?1",
-        libsql::params![profile_id],
+        crate::turso_params![profile_id],
     ).await.map_err(|e| e.to_string())?;
 
     let mut items = Vec::new();
@@ -605,7 +605,7 @@ pub async fn get_all_content_analytics(
                 device_breakdown, os_breakdown, browser_breakdown, country_breakdown, city_breakdown, referrer_breakdown,
                 views_7d, views_30d, views_12m
          FROM content_analytics WHERE profile_id = ?1",
-        libsql::params![profile_id],
+        crate::turso_params![profile_id],
     ).await.map_err(|e| e.to_string())?;
 
     let mut items = Vec::new();
@@ -655,7 +655,7 @@ pub async fn get_job_analytics(
     "#;
 
     let mut rows = conn
-        .query(sql, libsql::params![profile_id])
+        .query(sql, crate::turso_params![profile_id])
         .await
         .map_err(|e| e.to_string())?;
 
@@ -718,7 +718,7 @@ pub async fn get_product_analytics(
                 visits_7d, visits_30d, visits_12m
          FROM product_analytics WHERE profile_id = ?1
          ORDER BY total_revenue_cents DESC",
-        libsql::params![profile_id],
+        crate::turso_params![profile_id],
     ).await.map_err(|e| e.to_string())?;
 
     let mut items = Vec::new();
@@ -771,7 +771,7 @@ pub async fn get_page_analytics(
             "SELECT page_id, profile_id, views, unique_views, bot_views, updated_at
          FROM page_analytics WHERE profile_id = ?1
          ORDER BY views DESC",
-            libsql::params![profile_id],
+            crate::turso_params![profile_id],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -810,7 +810,7 @@ pub async fn aggregate_analytics(
             .await
             .map_err(|e| e.to_string())?;
         let mut rows = throttle_stmt
-            .query(libsql::params![profile_id.clone()])
+            .query(crate::turso_params![profile_id.clone()])
             .await
             .map_err(|e| e.to_string())?;
         if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
@@ -834,7 +834,7 @@ pub async fn aggregate_analytics(
             total_revenue_cents = EXCLUDED.total_revenue_cents,
             updated_at = strftime('%s','now');
     "#;
-    conn.execute(heal_sales_sql, libsql::params![profile_id.clone()])
+    conn.execute(heal_sales_sql, crate::turso_params![profile_id.clone()])
         .await
         .map_err(|e| e.to_string())?;
 
@@ -865,7 +865,7 @@ pub async fn aggregate_analytics(
     "#;
 
     if let Err(e) = conn
-        .execute(sql, libsql::params![profile_id.clone(), now])
+        .execute(sql, crate::turso_params![profile_id.clone(), now])
         .await
     {
         log::error!("product_analytics sql failed: {}", e);
@@ -910,7 +910,7 @@ pub async fn aggregate_analytics(
     "#;
 
     if let Err(e) = conn
-        .execute(link_sql, libsql::params![profile_id.clone(), now])
+        .execute(link_sql, crate::turso_params![profile_id.clone(), now])
         .await
     {
         log::error!("link_analytics sql failed: {}", e);
@@ -958,7 +958,7 @@ pub async fn aggregate_analytics(
     if let Err(e) = conn
         .execute(
             link_cat_clicks_sql,
-            libsql::params![profile_id.clone(), now],
+            crate::turso_params![profile_id.clone(), now],
         )
         .await
     {
@@ -1004,7 +1004,7 @@ pub async fn aggregate_analytics(
         WHERE profile_id = ?1;
     "#;
     if let Err(e) = conn
-        .execute(link_cat_views_sql, libsql::params![profile_id.clone()])
+        .execute(link_cat_views_sql, crate::turso_params![profile_id.clone()])
         .await
     {
         log::error!("link_cat_views_sql failed: {}", e);
@@ -1049,7 +1049,7 @@ pub async fn aggregate_analytics(
         WHERE profile_id = ?1;
     "#;
     if let Err(e) = conn
-        .execute(link_cat_visits_sql, libsql::params![profile_id.clone()])
+        .execute(link_cat_visits_sql, crate::turso_params![profile_id.clone()])
         .await
     {
         log::error!("link_cat_visits_sql failed: {}", e);
@@ -1094,7 +1094,7 @@ pub async fn aggregate_analytics(
     "#;
 
     if let Err(e) = conn
-        .execute(cms_sql, libsql::params![profile_id.clone(), now])
+        .execute(cms_sql, crate::turso_params![profile_id.clone(), now])
         .await
     {
         log::error!("cms_sql failed: {}", e);
@@ -1138,7 +1138,7 @@ pub async fn aggregate_analytics(
     "#;
 
     if let Err(e) = conn
-        .execute(cms_visits_sql, libsql::params![profile_id.clone()])
+        .execute(cms_visits_sql, crate::turso_params![profile_id.clone()])
         .await
     {
         log::error!("cms_visits_sql failed: {}", e);
@@ -1199,7 +1199,7 @@ pub async fn aggregate_analytics(
     "#;
 
     if let Err(e) = conn
-        .execute(cms_sales_sql, libsql::params![profile_id.clone()])
+        .execute(cms_sales_sql, crate::turso_params![profile_id.clone()])
         .await
     {
         log::error!("cms_sales_sql failed: {}", e);
@@ -1243,7 +1243,7 @@ pub async fn aggregate_analytics(
         WHERE profile_id = ?1;
     "#;
     if let Err(e) = conn
-        .execute(profile_clicks_sql, libsql::params![profile_id.clone()])
+        .execute(profile_clicks_sql, crate::turso_params![profile_id.clone()])
         .await
     {
         log::error!("profile_clicks_sql failed: {}", e);
@@ -1253,14 +1253,14 @@ pub async fn aggregate_analytics(
     // Ensure a row exists first
     conn.execute(
         "INSERT OR IGNORE INTO profile_analytics (id, profile_id) VALUES (hex(randomblob(16)), ?1)",
-        libsql::params![profile_id.clone()],
+        crate::turso_params![profile_id.clone()],
     )
     .await
     .map_err(|e| e.to_string())?;
 
     conn.execute(
         "UPDATE profile_analytics SET last_aggregated_at = ?2 WHERE profile_id = ?1",
-        libsql::params![profile_id, now],
+        crate::turso_params![profile_id, now],
     )
     .await
     .map_err(|e| e.to_string())?;
@@ -1287,7 +1287,7 @@ pub async fn aggregate_content_analytics(
             .await
             .map_err(|e| e.to_string())?;
         let mut rows = throttle_stmt
-            .query(libsql::params![profile_id.clone()])
+            .query(crate::turso_params![profile_id.clone()])
             .await
             .map_err(|e| e.to_string())?;
         if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
@@ -1333,7 +1333,7 @@ pub async fn aggregate_content_analytics(
     if let Err(e) = conn
         .execute(
             content_views_sql,
-            libsql::params![profile_id.clone(), now.to_string()],
+            crate::turso_params![profile_id.clone(), now.to_string()],
         )
         .await
     {
@@ -1352,7 +1352,7 @@ pub async fn aggregate_content_analytics(
     "#;
 
     if let Err(e) = conn
-        .execute(content_reactions_sql, libsql::params![profile_id.clone()])
+        .execute(content_reactions_sql, crate::turso_params![profile_id.clone()])
         .await
     {
         log::error!("content_analytics reactions sql failed: {}", e);
@@ -1367,7 +1367,7 @@ pub async fn aggregate_content_analytics(
     "#;
 
     if let Err(e) = conn
-        .execute(content_comments_sql, libsql::params![profile_id.clone()])
+        .execute(content_comments_sql, crate::turso_params![profile_id.clone()])
         .await
     {
         log::error!("content_analytics comments sql failed: {}", e);
@@ -1400,7 +1400,7 @@ pub async fn aggregate_content_analytics(
     if let Err(e) = conn
         .execute(
             cms_rollup_sql,
-            libsql::params![profile_id.clone(), now.to_string()],
+            crate::turso_params![profile_id.clone(), now.to_string()],
         )
         .await
     {
@@ -1429,7 +1429,7 @@ pub async fn aggregate_job_analytics(
             .await
             .map_err(|e| e.to_string())?;
         let mut rows = throttle_stmt
-            .query(libsql::params![profile_id.clone()])
+            .query(crate::turso_params![profile_id.clone()])
             .await
             .map_err(|e| e.to_string())?;
         if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
@@ -1470,7 +1470,7 @@ pub async fn aggregate_job_analytics(
     "#;
 
     if let Err(e) = conn
-        .execute(job_visits_sql, libsql::params![profile_id.clone()])
+        .execute(job_visits_sql, crate::turso_params![profile_id.clone()])
         .await
     {
         log::error!("job_analytics visits sql failed: {}", e);
@@ -1506,7 +1506,7 @@ pub async fn aggregate_job_analytics(
     "#;
 
     if let Err(e) = conn
-        .execute(job_views_sql, libsql::params![profile_id.clone()])
+        .execute(job_views_sql, crate::turso_params![profile_id.clone()])
         .await
     {
         log::error!("job_analytics views sql failed: {}", e);

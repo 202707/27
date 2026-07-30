@@ -60,7 +60,7 @@ pub async fn provision_single_table(db: &UserDb, target_table: &str) -> Result<(
                 target,
                 &sql[0..std::cmp::min(sql.len(), 50)]
             );
-            if let Err(e) = conn.execute(sql, libsql::params![]).await {
+            if let Err(e) = conn.execute(sql, crate::turso_params![]).await {
                 log::warn!("Single table provision stmt failed: {}", e);
             }
         }
@@ -88,7 +88,7 @@ pub async fn provision_user_database(db: &UserDb) -> Result<()> {
                 e
             );
             for sql in chunk {
-                if let Err(e) = conn.execute(*sql, libsql::params![]).await {
+                if let Err(e) = conn.execute(*sql, crate::turso_params![]).await {
                     log::warn!("Schema statement failed (may be safe to ignore): {}", e);
                 }
             }
@@ -113,7 +113,7 @@ pub async fn provision_user_database(db: &UserDb) -> Result<()> {
                 e
             );
             for sql in chunk {
-                if let Err(e) = conn.execute(*sql, libsql::params![]).await {
+                if let Err(e) = conn.execute(*sql, crate::turso_params![]).await {
                     log::warn!("Seed statement failed (may be safe to ignore): {}", e);
                 }
             }
@@ -148,13 +148,13 @@ pub async fn run_migrations(db: &UserDb) -> Result<()> {
             id         TEXT PRIMARY KEY,
             applied_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
         )",
-        libsql::params![],
+        crate::turso_params![],
     )
     .await?;
 
     let mut applied_ids = std::collections::HashSet::new();
     if let Ok(mut rows) = conn
-        .query("SELECT id FROM _schema_migrations", libsql::params![])
+        .query("SELECT id FROM _schema_migrations", crate::turso_params![])
         .await
     {
         while let Ok(Some(row)) = rows.next().await {
@@ -177,7 +177,7 @@ pub async fn run_migrations(db: &UserDb) -> Result<()> {
             // because the column already exists in the CREATE TABLE statement.
             // If the column already exists (duplicate column error), the migration
             // is still marked as applied so it won't retry next launch.
-            if let Err(e) = conn.execute(m.sql, libsql::params![]).await {
+            if let Err(e) = conn.execute(m.sql, crate::turso_params![]).await {
                 log::warn!("Migration {} failed (may be harmless): {}", m.id, e);
                 // Still mark as applied if the error is "duplicate column" —
                 // that means the schema is already correct.
@@ -189,7 +189,7 @@ pub async fn run_migrations(db: &UserDb) -> Result<()> {
             let _ = conn
                 .execute(
                     "INSERT OR IGNORE INTO _schema_migrations (id) VALUES (?)",
-                    libsql::params![m.id],
+                    crate::turso_params![m.id],
                 )
                 .await;
         }

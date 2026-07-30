@@ -50,7 +50,7 @@ pub async fn fin_generate_eway_bill(
          (id, profile_id, document_id, ewb_number, vehicle_number, transport_mode,
           distance_km, valid_upto, status, created_at)
          VALUES (?1,?2,?3,?4,?5,?6,?7,?8,'generated',?9)",
-        libsql::params![
+        crate::turso_params![
             id.clone(),
             profile_id,
             args.document_id.clone(),

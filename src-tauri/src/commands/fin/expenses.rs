@@ -137,7 +137,7 @@ pub async fn fin_create_expense(
          (id, profile_id, expense_date, category, amount, tax_amount, total_amount,
           payment_mode, paid_by, description, is_reimbursable, journal_entry_id, created_at)
          VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
-        libsql::params![
+        crate::turso_params![
             id.clone(),
             profile_id.clone(),
             expense_date,
@@ -209,11 +209,11 @@ pub async fn fin_list_expenses(
     let mut stmt = conn.prepare(sql).await.map_err(|e| e.to_string())?;
 
     let mut rows = if let Some(cat) = param_cat {
-        stmt.query(libsql::params![profile_id, from, to, cat])
+        stmt.query(crate::turso_params![profile_id, from, to, cat])
             .await
             .map_err(|e| e.to_string())?
     } else {
-        stmt.query(libsql::params![profile_id, from, to])
+        stmt.query(crate::turso_params![profile_id, from, to])
             .await
             .map_err(|e| e.to_string())?
     };

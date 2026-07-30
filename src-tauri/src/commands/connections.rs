@@ -41,7 +41,7 @@ pub struct ConnectionRow {
     pub updated_at: String,
 }
 
-fn connection_from_row(row: &libsql::Row) -> Result<ConnectionRow, String> {
+fn connection_from_row(row: &crate::db::turso::TursoRow) -> Result<ConnectionRow, String> {
     Ok(ConnectionRow {
         id: row.get(0).map_err(|e| e.to_string())?,
         profile_id: row.get(1).map_err(|e| e.to_string())?,
@@ -123,11 +123,11 @@ pub async fn list_connections(
     };
 
     let mut rows = if let Some(s) = service {
-        conn.query(sql, libsql::params![profile_id, s])
+        conn.query(sql, crate::turso_params![profile_id, s])
             .await
             .map_err(|e| e.to_string())?
     } else {
-        conn.query(sql, libsql::params![profile_id])
+        conn.query(sql, crate::turso_params![profile_id])
             .await
             .map_err(|e| e.to_string())?
     };
@@ -162,7 +162,7 @@ pub async fn create_connection(
             ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, 1, 0,
             strftime('%Y-%m-%dT%H:%M:%SZ','now'), strftime('%Y-%m-%dT%H:%M:%SZ','now')
         )",
-        libsql::params![
+        crate::turso_params![
             id.clone(),
             profile_id,
             data.name,
@@ -198,7 +198,7 @@ pub async fn delete_connection(id: String, state: State<'_, Arc<AppState>>) -> R
 
     conn.execute(
         "DELETE FROM connections WHERE id = ?1 AND profile_id = ?2",
-        libsql::params![id, profile_id],
+        crate::turso_params![id, profile_id],
     )
     .await
     .map_err(|e| e.to_string())?;

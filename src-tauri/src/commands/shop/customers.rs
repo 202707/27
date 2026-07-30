@@ -101,7 +101,7 @@ pub async fn shop_create_customer(
             "INSERT OR IGNORE INTO crm_contacts \
          (id, profile_id, name, phone, email, contact_type) \
          VALUES (?, ?, ?, ?, ?, 'customer')",
-            libsql::params![
+            crate::turso_params![
                 contact_id.clone(),
                 profile_id.clone(),
                 data.name.trim().to_string(),
@@ -116,7 +116,7 @@ pub async fn shop_create_customer(
         "INSERT INTO shop_customers \
          (id, profile_id, contact_id, name, phone, email, gstin, credit_limit, is_active) \
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)",
-        libsql::params![
+        crate::turso_params![
             customer_id.clone(),
             profile_id.clone(),
             contact_id,
@@ -165,7 +165,7 @@ pub async fn shop_list_customers(state: State<'_, Arc<AppState>>) -> Result<Vec<
          FROM shop_customers \
          WHERE profile_id = ? AND is_active = 1 \
          ORDER BY name ASC",
-            libsql::params![profile_id],
+            crate::turso_params![profile_id],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -211,7 +211,7 @@ pub async fn shop_search_customers(
          WHERE profile_id = ? AND is_active = 1 \
            AND (LOWER(name) LIKE ? OR phone LIKE ?) \
          ORDER BY name ASC LIMIT 10",
-            libsql::params![profile_id, pattern.clone(), pattern],
+            crate::turso_params![profile_id, pattern.clone(), pattern],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -253,7 +253,7 @@ pub async fn shop_get_customer_detail(
                 credit_limit, credit_used, loyalty_pts, total_orders, total_spent, \
                 is_active, created_at \
          FROM shop_customers WHERE id = ? AND profile_id = ? LIMIT 1",
-            libsql::params![customer_id.clone(), profile_id.clone()],
+            crate::turso_params![customer_id.clone(), profile_id.clone()],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -285,7 +285,7 @@ pub async fn shop_get_customer_detail(
          FROM shop_documents \
          WHERE profile_id = ? AND customer_id = ? AND doc_type = 'invoice' \
          ORDER BY doc_date DESC LIMIT 20",
-            libsql::params![profile_id, customer_id],
+            crate::turso_params![profile_id, customer_id],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -324,7 +324,7 @@ pub async fn shop_update_customer(
         "UPDATE shop_customers \
          SET name = ?, phone = ?, email = ?, gstin = ?, credit_limit = ?, updated_at = strftime('%s','now') \
          WHERE id = ? AND profile_id = ?",
-        libsql::params![
+        crate::turso_params![
             data.name.trim().to_string(),
             data.phone.unwrap_or_default(),
             data.email.unwrap_or_default(),

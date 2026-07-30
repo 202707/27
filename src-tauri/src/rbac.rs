@@ -56,7 +56,7 @@ pub async fn get_user_access(state: &AppState, profile_id: &str) -> Result<TeamA
     let mut urows = uconn
         .query(
             "SELECT role, app_access FROM team_access WHERE profile_id = ?1 AND user_id = ?2",
-            libsql::params![profile_id.to_string(), user_id.clone()],
+            crate::turso_params![profile_id.to_string(), user_id.clone()],
         )
         .await
         .map_err(|e| e.to_string())?;

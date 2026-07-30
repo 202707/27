@@ -83,7 +83,7 @@ pub struct CreateCampaignData {
 
 // ── Row extractors ────────────────────────────────────────────────────────────
 
-fn ad_account_from_row(row: &libsql::Row) -> Result<AdAccountRow, String> {
+fn ad_account_from_row(row: &crate::db::turso::TursoRow) -> Result<AdAccountRow, String> {
     Ok(AdAccountRow {
         id: row.get(0).map_err(|e| e.to_string())?,
         profile_id: row.get(1).map_err(|e| e.to_string())?,
@@ -101,7 +101,7 @@ fn ad_account_from_row(row: &libsql::Row) -> Result<AdAccountRow, String> {
     })
 }
 
-fn campaign_from_row(row: &libsql::Row) -> Result<CampaignRow, String> {
+fn campaign_from_row(row: &crate::db::turso::TursoRow) -> Result<CampaignRow, String> {
     Ok(CampaignRow {
         id: row.get(0).map_err(|e| e.to_string())?,
         profile_id: row.get(1).map_err(|e| e.to_string())?,
@@ -142,7 +142,7 @@ pub async fn list_ad_accounts(
                 access_token, refresh_token, token_expires_at, is_connected,
                 currency, timezone, created_at, updated_at
          FROM ad_accounts WHERE profile_id = ?1 ORDER BY platform ASC",
-            libsql::params![profile_id],
+            crate::turso_params![profile_id],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -189,7 +189,7 @@ pub async fn upsert_ad_account(
            currency           = COALESCE(?9,  currency),
            timezone           = COALESCE(?10, timezone),
            updated_at         = unixepoch()",
-        libsql::params![
+        crate::turso_params![
             id,
             profile_id.clone(),
             platform.clone(),
@@ -211,7 +211,7 @@ pub async fn upsert_ad_account(
                 access_token, refresh_token, token_expires_at, is_connected,
                 currency, timezone, created_at, updated_at
          FROM ad_accounts WHERE profile_id = ?1 AND platform = ?2 LIMIT 1",
-            libsql::params![profile_id, platform],
+            crate::turso_params![profile_id, platform],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -237,7 +237,7 @@ pub async fn disconnect_ad_account(
         "UPDATE ad_accounts SET is_connected=0, access_token=NULL,
          refresh_token=NULL, updated_at=unixepoch()
          WHERE id=?1 AND profile_id=?2",
-        libsql::params![account_id, profile_id],
+        crate::turso_params![account_id, profile_id],
     )
     .await
     .map_err(|e| e.to_string())?;
@@ -267,7 +267,7 @@ pub async fn list_campaigns(
            AND (?2 IS NULL OR account_id=?2)
            AND (?3 IS NULL OR status=?3)
          ORDER BY created_at DESC",
-            libsql::params![profile_id, account_id, status],
+            crate::turso_params![profile_id, account_id, status],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -299,7 +299,7 @@ pub async fn create_campaign(
             created_at, updated_at)
          VALUES (?1,?2,?3,?4,?5,'draft',?6,?7,?8,?9,?10,0,0,0,0,
                  unixepoch(), unixepoch())",
-        libsql::params![
+        crate::turso_params![
             id.clone(),
             profile_id,
             data.account_id,
@@ -322,7 +322,7 @@ pub async fn create_campaign(
                 start_date, end_date, spend_cents, impressions, clicks,
                 conversions, created_at, updated_at
          FROM ad_campaigns WHERE id=?1",
-            libsql::params![id],
+            crate::turso_params![id],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -347,7 +347,7 @@ pub async fn pause_campaign(
     conn.execute(
         "UPDATE ad_campaigns SET status='paused', updated_at=unixepoch()
          WHERE id=?1 AND profile_id=?2",
-        libsql::params![campaign_id, profile_id],
+        crate::turso_params![campaign_id, profile_id],
     )
     .await
     .map_err(|e| e.to_string())?;
@@ -367,7 +367,7 @@ pub async fn activate_campaign(
     conn.execute(
         "UPDATE ad_campaigns SET status='active', updated_at=unixepoch()
          WHERE id=?1 AND profile_id=?2",
-        libsql::params![campaign_id, profile_id],
+        crate::turso_params![campaign_id, profile_id],
     )
     .await
     .map_err(|e| e.to_string())?;
@@ -387,7 +387,7 @@ pub async fn archive_campaign(
     conn.execute(
         "UPDATE ad_campaigns SET status='archived', updated_at=unixepoch()
          WHERE id=?1 AND profile_id=?2",
-        libsql::params![campaign_id, profile_id],
+        crate::turso_params![campaign_id, profile_id],
     )
     .await
     .map_err(|e| e.to_string())?;

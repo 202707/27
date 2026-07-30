@@ -331,7 +331,7 @@ pub async fn deploy_frontend(
         };
 
         let now = chrono::Utc::now().timestamp();
-        conn.execute("INSERT OR REPLACE INTO userdb (id, profile_id, turso_database_url, turso_auth_token, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)", libsql::params![userdb_id, profile_id.clone(), new_url, reencrypted_token, created_at, now]).await.map_err(|e| e.to_string())?;
+        conn.execute("INSERT OR REPLACE INTO userdb (id, profile_id, turso_database_url, turso_auth_token, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)", crate::turso_params![userdb_id, profile_id.clone(), new_url, reencrypted_token, created_at, now]).await.map_err(|e| e.to_string())?;
 
         // 5. Try insert userauth if it exists in central
         if let Ok((client_id, api_key, redirect_uri)) =
@@ -343,7 +343,7 @@ pub async fn deploy_frontend(
                 crate::vault::encrypt(&new_api_key, &target.encryption_secret, &profile_id)
                     .unwrap_or_default();
 
-            conn.execute("INSERT OR REPLACE INTO userauth (id, profile_id, workos_client_id, workos_api_key, workos_redirect_uri, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)", libsql::params![uuid::Uuid::new_v4().to_string(), profile_id.clone(), client_id, reencrypted_api_key, redirect_uri, now, now]).await.map_err(|e| e.to_string())?;
+            conn.execute("INSERT OR REPLACE INTO userauth (id, profile_id, workos_client_id, workos_api_key, workos_redirect_uri, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)", crate::turso_params![uuid::Uuid::new_v4().to_string(), profile_id.clone(), client_id, reencrypted_api_key, redirect_uri, now, now]).await.map_err(|e| e.to_string())?;
         }
 
         // 6. Insert profile into parent DB
@@ -356,7 +356,7 @@ pub async fn deploy_frontend(
 
         conn.execute(
             "INSERT OR REPLACE INTO profiles (id, user_id, slug, title, bio, avatar_url) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            libsql::params![
+            crate::turso_params![
                 profile.id.clone(),
                 profile.user_id.clone(),
                 profile.slug.clone(),
@@ -624,7 +624,7 @@ pub async fn deploy_frontend(
                             )
                             .unwrap_or_default();
                             let now = chrono::Utc::now().timestamp();
-                            let _ = conn.execute("INSERT OR REPLACE INTO userauth (id, profile_id, workos_client_id, workos_api_key, workos_redirect_uri, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)", libsql::params![uuid::Uuid::new_v4().to_string(), profile_id.clone(), client_id, reencrypted_api_key, redirect_uri, now, now]).await;
+                            let _ = conn.execute("INSERT OR REPLACE INTO userauth (id, profile_id, workos_client_id, workos_api_key, workos_redirect_uri, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)", crate::turso_params![uuid::Uuid::new_v4().to_string(), profile_id.clone(), client_id, reencrypted_api_key, redirect_uri, now, now]).await;
                         }
                     }
                 }
@@ -777,24 +777,19 @@ pub async fn add_custom_domain(
         keyring::Entry::new("businesskit", &turso_url_key).and_then(|e| e.get_password()),
         keyring::Entry::new("businesskit", &turso_token_key).and_then(|e| e.get_password()),
     ) {
-        if let Ok(db) = libsql::Builder::new_remote(turso_url, turso_token)
-            .build()
-            .await
-        {
-            if let Ok(conn) = db.connect() {
-                let _ = conn.execute(
-                    "INSERT INTO custom_domains (id, profile_id, domain, is_verified, ssl_status) 
-                     VALUES (?1, ?2, ?3, 1, 'active')
-                     ON CONFLICT(profile_id) DO UPDATE SET 
-                        domain = excluded.domain,
-                        is_verified = 1,
-                        ssl_status = 'active',
-                        updated_at = strftime('%s','now')",
-                    libsql::params![domain_id.clone(), profile_id.clone(), domain.clone()]
-                ).await;
-            }
-        }
+        let conn = crate::db::turso::TursoConn::new(&turso_url, &turso_token);
+        let _ = conn.execute(
+            "INSERT INTO custom_domains (id, profile_id, domain, is_verified, ssl_status) 
+             VALUES (?1, ?2, ?3, 1, 'active')
+             ON CONFLICT(profile_id) DO UPDATE SET 
+                domain = excluded.domain,
+                is_verified = 1,
+                ssl_status = 'active',
+                updated_at = strftime('%s','now')",
+            crate::turso_params![domain_id.clone(), profile_id.clone(), domain.clone()]
+        ).await;
     }
+
 
     // 4. If this is an attached deployment, ALSO register in Parent's Turso DB
     if let Some(parent_id) = &dep.deployment_id {
@@ -823,12 +818,12 @@ pub async fn add_custom_domain(
                                     is_verified = 1,
                                     ssl_status = 'active',
                                     updated_at = strftime('%s','now')",
-                                libsql::params![domain_id.clone(), profile_id.clone(), domain.clone()]
+                                crate::turso_params![domain_id.clone(), profile_id.clone(), domain.clone()]
                             ).await;
 
                             let _ = conn.execute(
                                 "INSERT OR REPLACE INTO profiles (id, user_id, slug, title, bio, avatar_url) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                                libsql::params![
+                                crate::turso_params![
                                     profile.id.clone(),
                                     profile.user_id.clone(),
                                     profile.slug.clone(),
@@ -923,7 +918,7 @@ pub async fn delete_custom_domain(
                     let _ = conn
                         .execute(
                             "DELETE FROM custom_domains WHERE profile_id = ?1 AND domain = ?2",
-                            libsql::params![profile_id.clone(), domain.clone()],
+                            crate::turso_params![profile_id.clone(), domain.clone()],
                         )
                         .await;
                 }
@@ -948,7 +943,7 @@ pub async fn delete_custom_domain(
                         let _ = conn
                             .execute(
                                 "DELETE FROM custom_domains WHERE profile_id = ?1 AND domain = ?2",
-                                libsql::params![profile_id.clone(), domain.clone()],
+                                crate::turso_params![profile_id.clone(), domain.clone()],
                             )
                             .await;
                     }
@@ -1034,7 +1029,7 @@ pub async fn add_external_custom_domain(
                 if let Ok(conn) = user_db.conn() {
                     let _ = conn.execute(
                         "INSERT INTO custom_domains (id, profile_id, domain, is_verified, ssl_status) VALUES (?1, ?2, ?3, 0, 'pending')",
-                        libsql::params![id.clone(), profile_id.clone(), domain.clone()]
+                        crate::turso_params![id.clone(), profile_id.clone(), domain.clone()]
                     ).await;
                 }
             }
@@ -1057,7 +1052,7 @@ pub async fn add_external_custom_domain(
                     if let Ok(conn) = user_db.conn() {
                         let _ = conn.execute(
                             "INSERT INTO custom_domains (id, profile_id, domain, is_verified, ssl_status) VALUES (?1, ?2, ?3, 0, 'pending')",
-                            libsql::params![id.clone(), profile_id.clone(), domain.clone()]
+                            crate::turso_params![id.clone(), profile_id.clone(), domain.clone()]
                         ).await;
                     }
                 }
@@ -1143,7 +1138,7 @@ pub async fn get_parent_cf_connection(
         .map_err(|e| format!("Failed to connect to parent DB: {}", e))?;
     let conn = parent_db.conn().map_err(|e| e.to_string())?;
 
-    let mut rows = conn.query("SELECT extra, access_token FROM connections WHERE service = 'cloudflare' AND is_active = 1 LIMIT 1", libsql::params![]).await.map_err(|e| e.to_string())?;
+    let mut rows = conn.query("SELECT extra, access_token FROM connections WHERE service = 'cloudflare' AND is_active = 1 LIMIT 1", crate::turso_params![]).await.map_err(|e| e.to_string())?;
 
     if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
         let account_id: String = row.get(0).unwrap_or_default();
@@ -1206,25 +1201,25 @@ pub async fn delete_deployment(
                             let _ = conn
                                 .execute(
                                     "DELETE FROM profiles WHERE id = ?1",
-                                    libsql::params![profile_id.clone()],
+                                    crate::turso_params![profile_id.clone()],
                                 )
                                 .await;
                             let _ = conn
                                 .execute(
                                     "DELETE FROM userdb WHERE profile_id = ?1",
-                                    libsql::params![profile_id.clone()],
+                                    crate::turso_params![profile_id.clone()],
                                 )
                                 .await;
                             let _ = conn
                                 .execute(
                                     "DELETE FROM userauth WHERE profile_id = ?1",
-                                    libsql::params![profile_id.clone()],
+                                    crate::turso_params![profile_id.clone()],
                                 )
                                 .await;
                             let _ = conn
                                 .execute(
                                     "DELETE FROM custom_domains WHERE profile_id = ?1",
-                                    libsql::params![profile_id.clone()],
+                                    crate::turso_params![profile_id.clone()],
                                 )
                                 .await;
                         }
@@ -1244,7 +1239,7 @@ pub async fn delete_deployment(
                         let _ = conn
                             .execute(
                                 "DELETE FROM custom_domains WHERE profile_id = ?1",
-                                libsql::params![profile_id.clone()],
+                                crate::turso_params![profile_id.clone()],
                             )
                             .await;
                     }
@@ -1264,10 +1259,10 @@ pub async fn delete_deployment(
                         let _ = conn
                             .execute(
                                 "DELETE FROM custom_domains WHERE profile_id = ?1",
-                                libsql::params![profile_id.clone()],
+                                crate::turso_params![profile_id.clone()],
                             )
                             .await;
-                        if let Ok(mut rows) = conn.query("SELECT extra, access_token FROM connections WHERE service = 'cloudflare' AND is_active = 1 LIMIT 1", libsql::params![]).await {
+                        if let Ok(mut rows) = conn.query("SELECT extra, access_token FROM connections WHERE service = 'cloudflare' AND is_active = 1 LIMIT 1", crate::turso_params![]).await {
                             if let Ok(Some(row)) = rows.next().await {
                                 let account_id: String = row.get(0).unwrap_or_default();
                                 let api_token: String = row.get(1).unwrap_or_default();

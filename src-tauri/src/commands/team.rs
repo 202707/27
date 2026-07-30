@@ -66,7 +66,7 @@ pub async fn invite_member(
         if let Ok(mut rows) = uconn
             .query(
                 "SELECT COUNT(DISTINCT user_id) FROM team_access WHERE role != 'owner'",
-                libsql::params![],
+                crate::turso_params![],
             )
             .await
         {
@@ -78,7 +78,7 @@ pub async fn invite_member(
         // Get all profile IDs in this org to check central DB invites
         let mut profile_ids = vec![];
         if let Ok(mut rows) = uconn
-            .query("SELECT id FROM profiles", libsql::params![])
+            .query("SELECT id FROM profiles", crate::turso_params![])
             .await
         {
             while let Ok(Some(row)) = rows.next().await {
@@ -291,7 +291,7 @@ pub async fn update_team_member(
                     if let Ok(user_id) = row.get::<String>(0) {
                         let _ = uconn.execute(
                             "UPDATE team_access SET role = ?1, app_access = ?2 WHERE user_id = ?3",
-                            libsql::params![role, app_access, user_id]
+                            crate::turso_params![role, app_access, user_id]
                         ).await;
                     }
                 }
@@ -338,7 +338,7 @@ pub async fn remove_team_member(
             if let Ok(uconn) = db.conn() {
                 let _ = uconn.execute(
                     "DELETE FROM team_access WHERE user_id = ?1",
-                    libsql::params![uid]
+                    crate::turso_params![uid]
                 ).await;
             }
         }

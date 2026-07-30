@@ -151,7 +151,7 @@ pub async fn list_cms(state: State<'_, Arc<AppState>>) -> Result<Vec<CmsRow>, St
     let _ = conn
         .execute(
             "UPDATE cms SET profile_id = ?1",
-            libsql::params![profile_id.clone()],
+            crate::turso_params![profile_id.clone()],
         )
         .await;
 
@@ -163,7 +163,7 @@ pub async fn list_cms(state: State<'_, Arc<AppState>>) -> Result<Vec<CmsRow>, St
          FROM cms
          WHERE profile_id = ?1
          ORDER BY created_at ASC",
-            libsql::params![profile_id.clone()],
+            crate::turso_params![profile_id.clone()],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -373,7 +373,7 @@ pub async fn list_cms(state: State<'_, Arc<AppState>>) -> Result<Vec<CmsRow>, St
         for (id, title, slug, desc, cat_id) in cms_pages {
             let _ = conn.execute(
                 "INSERT OR IGNORE INTO cms (id, profile_id, title, slug, description, category_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                libsql::params![id.to_string(), profile_id.clone(), title.to_string(), slug.to_string(), desc.to_string(), cat_id.to_string()],
+                crate::turso_params![id.to_string(), profile_id.clone(), title.to_string(), slug.to_string(), desc.to_string(), cat_id.to_string()],
             ).await;
         }
 
@@ -386,7 +386,7 @@ pub async fn list_cms(state: State<'_, Arc<AppState>>) -> Result<Vec<CmsRow>, St
              FROM cms
              WHERE profile_id = ?1
              ORDER BY created_at ASC",
-                libsql::params![profile_id],
+                crate::turso_params![profile_id],
             )
             .await
             .map_err(|e| e.to_string())?;
@@ -421,7 +421,7 @@ pub async fn update_cms(
            subscribe_form = COALESCE(?6, subscribe_form),
            updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now')
          WHERE id = ?7 AND profile_id = ?8",
-        libsql::params![
+        crate::turso_params![
             data.title,
             data.description,
             data.nav_active,
@@ -442,7 +442,7 @@ pub async fn update_cms(
                 nav_active, menu_active, footer_active, subscribe_form,
                 settings, created_at, updated_at
          FROM cms WHERE id = ?1 AND profile_id = ?2",
-            libsql::params![cms_id, profile_id],
+            crate::turso_params![cms_id, profile_id],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -479,7 +479,7 @@ pub async fn list_content(
            AND (?2 IS NULL OR cms_id = ?2)
          ORDER BY updated_at DESC
          LIMIT ?3 OFFSET ?4",
-            libsql::params![profile_id, cms_id, limit.unwrap_or(50), offset.unwrap_or(0)],
+            crate::turso_params![profile_id, cms_id, limit.unwrap_or(50), offset.unwrap_or(0)],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -509,7 +509,7 @@ pub async fn get_content(
                 additional_details, published, hidden, collection_id, hide_author,
                 image_ads, ai_summary, created_at, updated_at
          FROM content WHERE id = ?1 AND profile_id = ?2",
-            libsql::params![content_id, profile_id],
+            crate::turso_params![content_id, profile_id],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -541,7 +541,7 @@ pub async fn create_content(
             additional_details, published, hidden, collection_id, hide_author,
             image_ads, ai_summary)
          VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19)",
-        libsql::params![
+        crate::turso_params![
             id.clone(),
             data.cms_id,
             data.category_id,
@@ -599,7 +599,7 @@ pub async fn update_content(
            ai_summary       = COALESCE(?14, ai_summary),
            updated_at       = strftime('%Y-%m-%dT%H:%M:%SZ','now')
          WHERE id = ?15 AND profile_id = ?16",
-        libsql::params![
+        crate::turso_params![
             data.title,
             data.slug,
             data.content,
@@ -637,7 +637,7 @@ pub async fn delete_content(
 
     conn.execute(
         "DELETE FROM content WHERE id = ?1 AND profile_id = ?2",
-        libsql::params![content_id, profile_id],
+        crate::turso_params![content_id, profile_id],
     )
     .await
     .map_err(|e| e.to_string())?;
@@ -661,7 +661,7 @@ pub async fn get_content_analytics(
                 device_breakdown, os_breakdown, browser_breakdown, country_breakdown, city_breakdown, referrer_breakdown,
                 views_7d, views_30d, views_12m
          FROM content_analytics WHERE content_id = ?1 AND profile_id = ?2 LIMIT 1",
-        libsql::params![content_id, profile_id],
+        crate::turso_params![content_id, profile_id],
     ).await.map_err(|e| e.to_string())?;
 
     if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
@@ -689,7 +689,7 @@ pub async fn get_content_analytics(
 
 // ── Row extractors ────────────────────────────────────────────────────────────
 
-fn cms_from_row(row: &libsql::Row) -> Result<CmsRow, String> {
+fn cms_from_row(row: &crate::db::turso::TursoRow) -> Result<CmsRow, String> {
     Ok(CmsRow {
         id: row
             .get::<Option<String>>(0)
@@ -728,7 +728,7 @@ fn cms_from_row(row: &libsql::Row) -> Result<CmsRow, String> {
     })
 }
 
-fn content_from_row(row: &libsql::Row) -> Result<ContentRow, String> {
+fn content_from_row(row: &crate::db::turso::TursoRow) -> Result<ContentRow, String> {
     Ok(ContentRow {
         id: row.get(0).map_err(|e| e.to_string())?,
         cms_id: row.get(1).map_err(|e| e.to_string())?,
@@ -767,7 +767,7 @@ pub async fn publish_content(
     conn.execute(
         "UPDATE content SET published = 1, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now')
          WHERE id = ?1 AND profile_id = ?2",
-        libsql::params![content_id, profile_id],
+        crate::turso_params![content_id, profile_id],
     )
     .await
     .map_err(|e| e.to_string())?;
@@ -787,7 +787,7 @@ pub async fn unpublish_content(
     conn.execute(
         "UPDATE content SET published = 0, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now')
          WHERE id = ?1 AND profile_id = ?2",
-        libsql::params![content_id, profile_id],
+        crate::turso_params![content_id, profile_id],
     )
     .await
     .map_err(|e| e.to_string())?;
@@ -807,7 +807,7 @@ pub async fn archive_content(
     conn.execute(
         "UPDATE content SET hidden = 1, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now')
          WHERE id = ?1 AND profile_id = ?2",
-        libsql::params![content_id, profile_id],
+        crate::turso_params![content_id, profile_id],
     )
     .await
     .map_err(|e| e.to_string())?;
@@ -854,7 +854,7 @@ pub async fn create_collection(
 
     conn.execute(
         "INSERT INTO collections (id, profile_id, title, slug, description, icon, category_id, parent_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-        libsql::params![
+        crate::turso_params![
             id.clone(),
             profile_id,
             data.title.clone(),
@@ -885,7 +885,7 @@ pub async fn list_collections(
 
     let mut stmt = conn.prepare("SELECT id, title, icon, description, parent_id, slug, type, category_id, is_default FROM collections WHERE profile_id = ?1 ORDER BY sort_order ASC, created_at DESC").await.map_err(|e| e.to_string())?;
     let mut rows = stmt
-        .query(libsql::params![profile_id])
+        .query(crate::turso_params![profile_id])
         .await
         .map_err(|e| e.to_string())?;
 
@@ -924,7 +924,7 @@ pub async fn list_categories(state: State<'_, Arc<AppState>>) -> Result<serde_js
         .prepare("SELECT id, name, slug, description FROM categories ORDER BY order_index ASC")
         .await
         .map_err(|e| e.to_string())?;
-    let mut rows = stmt.query(()).await.map_err(|e| e.to_string())?;
+    let mut rows = stmt.query(vec![]).await.map_err(|e| e.to_string())?;
 
     let mut categories = Vec::new();
     while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {

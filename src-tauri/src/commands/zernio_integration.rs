@@ -91,7 +91,7 @@ pub async fn create_social_post_impl(
     if mode != "draft" {
         // Fetch API key
         let mut api_key = None;
-        let mut api_key_rows = conn.query("SELECT COALESCE(access_token, client_id) FROM connections WHERE service = 'zernio' AND profile_id = ?1", libsql::params![profile_id.clone()]).await.map_err(|e| e.to_string())?;
+        let mut api_key_rows = conn.query("SELECT COALESCE(access_token, client_id) FROM connections WHERE service = 'zernio' AND profile_id = ?1", crate::turso_params![profile_id.clone()]).await.map_err(|e| e.to_string())?;
         if let Some(row) = api_key_rows.next().await.map_err(|e| e.to_string())? {
             api_key = row.get::<String>(0).ok();
         }
@@ -102,7 +102,7 @@ pub async fn create_social_post_impl(
 
         // Fetch Zernio account ID
         let acc_id = data.account_id.clone().ok_or_else(|| "No accountId provided".to_string())?;
-        let mut acc_rows = conn.query("SELECT external_account_id FROM social_accounts WHERE id = ?1", libsql::params![acc_id.clone()]).await.map_err(|e| e.to_string())?;
+        let mut acc_rows = conn.query("SELECT external_account_id FROM social_accounts WHERE id = ?1", crate::turso_params![acc_id.clone()]).await.map_err(|e| e.to_string())?;
         if let Some(row) = acc_rows.next().await.map_err(|e| e.to_string())? {
             external_account_id = row.get::<String>(0).ok();
         }
@@ -249,7 +249,7 @@ pub async fn create_social_post_impl(
             status, scheduled_for, created_at, updated_at, external_post_id, external_account_id,
             publish_now, use_queue, platform_post_id, platform_post_url)
          VALUES (?1,?2,?3,?4,?5,?6,COALESCE(?7,'[]'),?8,?9, unixepoch(), unixepoch(), ?10, ?11, ?12, ?13, ?14, ?15)",
-        libsql::params![
+        crate::turso_params![
             id.clone(), profile_id, data.group_id, data.account_id,
             data.platform, data.content, final_media, final_status, data.scheduled_for,
             external_post_id, external_account_id, is_publish_now, is_use_queue,
@@ -263,7 +263,7 @@ pub async fn create_social_post_impl(
                 platform_post_id, error,
                 0 as likes, 0 as comments, 0 as shares, 0 as impressions, created_at, updated_at
          FROM social_posts WHERE id = ?1",
-        libsql::params![id],
+        crate::turso_params![id],
     ).await.map_err(|e| e.to_string())?;
 
     if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {

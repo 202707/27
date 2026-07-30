@@ -219,7 +219,7 @@ pub async fn fin_seed_default_accounts(
              (id, profile_id, name, account_code, account_type, account_subtype,
               description, is_system, is_active, sort_order, created_at)
              VALUES (?1,?2,?3,?4,?5,?6,?7,1,1,?8,?9)",
-            libsql::params![
+            crate::turso_params![
                 id.clone(),
                 profile_id.clone(),
                 *name,
@@ -271,7 +271,7 @@ pub async fn fin_list_accounts(state: State<'_, Arc<AppState>>) -> Result<Vec<Ac
         .map_err(|e| e.to_string())?;
 
     let mut rows = stmt
-        .query(libsql::params![profile_id])
+        .query(crate::turso_params![profile_id])
         .await
         .map_err(|e| e.to_string())?;
     let mut out = Vec::new();
@@ -324,7 +324,7 @@ pub async fn fin_create_account(
         "INSERT INTO fin_accounts (id, profile_id, parent_id, name, account_code, account_type,
                                    account_subtype, description, is_system, is_active, sort_order, created_at)
          VALUES (?1,?2,?3,?4,?5,?6,?7,?8,0,1,999,?9)",
-        libsql::params![
+        crate::turso_params![
             id.clone(),
             profile_id.clone(),
             args.parent_id.clone(),

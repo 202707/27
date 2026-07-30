@@ -121,7 +121,7 @@ pub async fn shop_create_vendor(
             "INSERT OR IGNORE INTO crm_contacts \
          (id, profile_id, name, phone, email, contact_type) \
          VALUES (?, ?, ?, ?, ?, 'vendor')",
-            libsql::params![
+            crate::turso_params![
                 contact_id.clone(),
                 profile_id.clone(),
                 data.name.trim().to_string(),
@@ -136,7 +136,7 @@ pub async fn shop_create_vendor(
         "INSERT INTO shop_vendors \
          (id, profile_id, contact_id, name, phone, email, gstin, payment_terms, is_active) \
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)",
-        libsql::params![
+        crate::turso_params![
             vendor_id.clone(),
             profile_id.clone(),
             contact_id,
@@ -182,7 +182,7 @@ pub async fn shop_list_vendors(state: State<'_, Arc<AppState>>) -> Result<Vec<Ve
          FROM shop_vendors \
          WHERE profile_id = ? AND is_active = 1 \
          ORDER BY name ASC",
-            libsql::params![profile_id],
+            crate::turso_params![profile_id],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -221,7 +221,7 @@ pub async fn shop_get_vendor_detail(
             "SELECT id, contact_id, name, phone, email, gstin, \
                 payment_terms, lead_time_days, credit_used, is_active, created_at \
          FROM shop_vendors WHERE id = ? AND profile_id = ? LIMIT 1",
-            libsql::params![vendor_id.clone(), profile_id.clone()],
+            crate::turso_params![vendor_id.clone(), profile_id.clone()],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -252,7 +252,7 @@ pub async fn shop_get_vendor_detail(
          JOIN shop_items i ON i.id = vi.item_id \
          WHERE vi.vendor_id = ? AND vi.profile_id = ? \
          ORDER BY i.name ASC",
-            libsql::params![vendor_id.clone(), profile_id.clone()],
+            crate::turso_params![vendor_id.clone(), profile_id.clone()],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -275,7 +275,7 @@ pub async fn shop_get_vendor_detail(
          FROM shop_documents \
          WHERE profile_id = ? AND doc_type = 'goods_receipt' AND notes LIKE ? \
          ORDER BY doc_date DESC LIMIT 10",
-            libsql::params![profile_id, vendor_note],
+            crate::turso_params![profile_id, vendor_note],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -314,7 +314,7 @@ pub async fn shop_update_vendor(
         "UPDATE shop_vendors \
          SET name = ?, phone = ?, email = ?, gstin = ?, payment_terms = ?, updated_at = strftime('%s','now') \
          WHERE id = ? AND profile_id = ?",
-        libsql::params![
+        crate::turso_params![
             data.name.trim().to_string(),
             data.phone.unwrap_or_default(),
             data.email.unwrap_or_default(),
@@ -348,7 +348,7 @@ pub async fn shop_link_vendor_item(
          ON CONFLICT(vendor_id, item_id) DO UPDATE SET \
            purchase_price = excluded.purchase_price, \
            is_preferred = excluded.is_preferred",
-        libsql::params![
+        crate::turso_params![
             vi_id,
             profile_id,
             data.vendor_id,
@@ -380,7 +380,7 @@ pub async fn shop_list_vendors_for_item(
          JOIN shop_vendors v ON v.id = vi.vendor_id \
          WHERE vi.item_id = ? AND vi.profile_id = ? \
          ORDER BY vi.is_preferred DESC, v.name ASC",
-            libsql::params![item_id, profile_id],
+            crate::turso_params![item_id, profile_id],
         )
         .await
         .map_err(|e| e.to_string())?;

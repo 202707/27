@@ -156,7 +156,7 @@ pub struct QuestionData {
 
 // ── Row extractors ────────────────────────────────────────────────────────────
 
-fn form_from_row(row: &libsql::Row) -> Result<FormRow, String> {
+fn form_from_row(row: &crate::db::turso::TursoRow) -> Result<FormRow, String> {
     Ok(FormRow {
         id: row.get(0).map_err(|e| e.to_string())?,
         profile_id: row.get(1).map_err(|e| e.to_string())?,
@@ -178,7 +178,7 @@ fn form_from_row(row: &libsql::Row) -> Result<FormRow, String> {
     })
 }
 
-fn question_from_row(row: &libsql::Row) -> Result<QuestionRow, String> {
+fn question_from_row(row: &crate::db::turso::TursoRow) -> Result<QuestionRow, String> {
     Ok(QuestionRow {
         id: row.get(0).map_err(|e| e.to_string())?,
         form_id: row.get(1).map_err(|e| e.to_string())?,
@@ -198,7 +198,7 @@ fn question_from_row(row: &libsql::Row) -> Result<QuestionRow, String> {
     })
 }
 
-fn submission_from_row(row: &libsql::Row) -> Result<SubmissionRow, String> {
+fn submission_from_row(row: &crate::db::turso::TursoRow) -> Result<SubmissionRow, String> {
     Ok(SubmissionRow {
         id: row.get(0).map_err(|e| e.to_string())?,
         form_id: row.get(1).map_err(|e| e.to_string())?,
@@ -243,7 +243,7 @@ pub async fn list_forms(state: State<'_, Arc<AppState>>) -> Result<Vec<FormRow>,
          LEFT JOIN form_analytics fa ON fa.form_id = f.id
          WHERE f.profile_id = ?1
          ORDER BY f.updated_at DESC",
-            libsql::params![profile_id],
+            crate::turso_params![profile_id],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -272,7 +272,7 @@ pub async fn create_form(
     conn.execute(
         "INSERT INTO forms (id, profile_id, title, slug, description, layout, published)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0)",
-        libsql::params![
+        crate::turso_params![
             id.clone(),
             profile_id,
             data.title,
@@ -295,7 +295,7 @@ pub async fn create_form(
          FROM forms f
          LEFT JOIN form_analytics fa ON fa.form_id = f.id
          WHERE f.id = ?1",
-            libsql::params![id],
+            crate::turso_params![id],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -335,7 +335,7 @@ pub async fn update_form(
             collection_id       = COALESCE(?14, collection_id),
             updated_at          = strftime('%Y-%m-%dT%H:%M:%SZ','now')
          WHERE id = ?1 AND profile_id = ?2",
-        libsql::params![
+        crate::turso_params![
             form_id.clone(),
             profile_id,
             data.title,
@@ -366,7 +366,7 @@ pub async fn update_form(
          FROM forms f
          LEFT JOIN form_analytics fa ON fa.form_id = f.id
          WHERE f.id = ?1",
-            libsql::params![form_id],
+            crate::turso_params![form_id],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -389,7 +389,7 @@ pub async fn delete_form(form_id: String, state: State<'_, Arc<AppState>>) -> Re
     // Delete questions first (no FK cascade in SQLite)
     conn.execute(
         "DELETE FROM questions WHERE form_id = ?1",
-        libsql::params![form_id.clone()],
+        crate::turso_params![form_id.clone()],
     )
     .await
     .map_err(|e| e.to_string())?;
@@ -397,7 +397,7 @@ pub async fn delete_form(form_id: String, state: State<'_, Arc<AppState>>) -> Re
     // Delete form — triggers handle form_analytics + cms_analytics cleanup
     conn.execute(
         "DELETE FROM forms WHERE id = ?1 AND profile_id = ?2",
-        libsql::params![form_id, profile_id],
+        crate::turso_params![form_id, profile_id],
     )
     .await
     .map_err(|e| e.to_string())?;
@@ -420,7 +420,7 @@ pub async fn toggle_form_published(
     conn.execute(
         "UPDATE forms SET published = ?3, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now')
          WHERE id = ?1 AND profile_id = ?2",
-        libsql::params![form_id, profile_id, published as i64],
+        crate::turso_params![form_id, profile_id, published as i64],
     )
     .await
     .map_err(|e| e.to_string())?;
@@ -444,7 +444,7 @@ pub async fn list_form_questions(
                 COALESCE(options, '[]'), required, placeholder, button_text,
                 image_url, embed_url, settings, ai_follow_up
          FROM questions WHERE form_id = ?1 ORDER BY position ASC",
-            libsql::params![form_id],
+            crate::turso_params![form_id],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -472,7 +472,7 @@ pub async fn update_form_questions(
     // Delete existing questions
     conn.execute(
         "DELETE FROM questions WHERE form_id = ?1",
-        libsql::params![form_id.clone()],
+        crate::turso_params![form_id.clone()],
     )
     .await
     .map_err(|e| e.to_string())?;
@@ -496,7 +496,7 @@ pub async fn update_form_questions(
                (id, form_id, type, title, label, description, position,
                 options, required, placeholder, button_text, image_url, embed_url, settings)
              VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
-            libsql::params![
+            crate::turso_params![
                 qid,
                 form_id.clone(),
                 q.question_type.clone(),
@@ -520,7 +520,7 @@ pub async fn update_form_questions(
     // Bump form updated_at
     conn.execute(
         "UPDATE forms SET updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = ?1",
-        libsql::params![form_id],
+        crate::turso_params![form_id],
     )
     .await
     .map_err(|e| e.to_string())?;
@@ -548,7 +548,7 @@ pub async fn list_submissions(
                 started_at, submitted_at, duration_ms, created_at
          FROM submissions WHERE form_id = ?1
          ORDER BY created_at DESC LIMIT ?2",
-            libsql::params![form_id, limit.unwrap_or(100)],
+            crate::turso_params![form_id, limit.unwrap_or(100)],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -577,7 +577,7 @@ pub async fn get_form_analytics(
                 avg_completion_ms, trends_7d, trends_30d, trends_12m,
                 device, country, updated_at
          FROM form_analytics WHERE form_id = ?1 LIMIT 1",
-            libsql::params![form_id],
+            crate::turso_params![form_id],
         )
         .await
         .map_err(|e| e.to_string())?;

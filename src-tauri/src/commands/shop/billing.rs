@@ -138,7 +138,7 @@ pub async fn shop_create_invoice(
             "SELECT COALESCE(MAX(CAST(SUBSTR(doc_number,5) AS INTEGER)),0) \
          FROM shop_documents \
          WHERE profile_id = ? AND doc_type = 'invoice' AND doc_number LIKE 'INV-%'",
-            libsql::params![profile_id.clone()],
+            crate::turso_params![profile_id.clone()],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -180,7 +180,7 @@ pub async fn shop_create_invoice(
                  JOIN fin_tax_rates tr ON tr.id = si.tax_rate_id \
                  WHERE si.id = ?1 AND si.profile_id = ?2 \
                  LIMIT 1",
-                    libsql::params![line.item_id.clone(), profile_id.clone()],
+                    crate::turso_params![line.item_id.clone(), profile_id.clone()],
                 )
                 .await
                 .ok();
@@ -235,7 +235,7 @@ pub async fn shop_create_invoice(
           subtotal, discount_amt, taxable_amt, tax_amount, grand_total, \
           amount_paid, amount_due, profit, notes, customer_id) \
          VALUES (?, ?, 'invoice', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)",
-        libsql::params![
+        crate::turso_params![
             doc_id.clone(),
             profile_id.clone(),
             doc_number.clone(),
@@ -272,7 +272,7 @@ pub async fn shop_create_invoice(
             let mut cost_rows = conn
                 .query(
                     "SELECT cost_price FROM shop_items WHERE id = ? AND profile_id = ? LIMIT 1",
-                    libsql::params![line.item_id.clone(), profile_id.clone()],
+                    crate::turso_params![line.item_id.clone(), profile_id.clone()],
                 )
                 .await
                 .map_err(|e| e.to_string())?;
@@ -292,7 +292,7 @@ pub async fn shop_create_invoice(
               qty, unit_price, unit_cost, mrp, \
               discount_pct, discount_amt, taxable_amt, tax_amount, line_total, sort_order) \
              VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            libsql::params![
+            crate::turso_params![
                 line_id.clone(),
                 profile_id.clone(),
                 doc_id.clone(),
@@ -336,7 +336,7 @@ pub async fn shop_create_invoice(
     // Update profit on the document now that all costs are known
     conn.execute(
         "UPDATE shop_documents SET profit = ? WHERE id = ?",
-        libsql::params![profit, doc_id.clone()],
+        crate::turso_params![profit, doc_id.clone()],
     )
     .await
     .map_err(|e| e.to_string())?;
@@ -401,7 +401,7 @@ pub async fn shop_create_invoice(
     let mut wh_rows = conn
         .query(
             "SELECT id FROM shop_warehouses WHERE profile_id = ? AND is_default = 1 LIMIT 1",
-            libsql::params![profile_id_for_ledger.clone()],
+            crate::turso_params![profile_id_for_ledger.clone()],
         )
         .await
         .ok();
@@ -420,7 +420,7 @@ pub async fn shop_create_invoice(
             let mut ti_rows = conn
                 .query(
                     "SELECT track_inventory FROM shop_items WHERE id = ? LIMIT 1",
-                    libsql::params![line.item_id.clone()],
+                    crate::turso_params![line.item_id.clone()],
                 )
                 .await
                 .ok();
@@ -439,7 +439,7 @@ pub async fn shop_create_invoice(
                     .query(
                         "SELECT COALESCE(SUM(qty_in) - SUM(qty_out), 0) \
                      FROM shop_stock_ledger WHERE item_id = ? AND warehouse_id = ?",
-                        libsql::params![line.item_id.clone(), wh_id.clone()],
+                        crate::turso_params![line.item_id.clone(), wh_id.clone()],
                     )
                     .await;
                 let balance: f64 = if let Ok(ref mut r) = bal_rows {
@@ -459,7 +459,7 @@ pub async fn shop_create_invoice(
                      (id, profile_id, item_id, warehouse_id, movement_type, \
                       qty_in, qty_out, balance_after, unit_cost, document_id) \
                      VALUES (?, ?, ?, ?, 'sale', 0, ?, ?, 0, ?)",
-                        libsql::params![
+                        crate::turso_params![
                             sl_id,
                             profile_id_for_ledger.clone(),
                             line.item_id.clone(),
@@ -496,7 +496,7 @@ pub async fn shop_delete_invoice(
     let mut chk = conn
         .query(
             "SELECT status FROM shop_documents WHERE id = ? AND profile_id = ? LIMIT 1",
-            libsql::params![invoice_id.clone(), profile_id.clone()],
+            crate::turso_params![invoice_id.clone(), profile_id.clone()],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -517,14 +517,14 @@ pub async fn shop_delete_invoice(
     // Delete lines first (FK), then document
     conn.execute(
         "DELETE FROM shop_document_lines WHERE document_id = ? AND profile_id = ?",
-        libsql::params![invoice_id.clone(), profile_id.clone()],
+        crate::turso_params![invoice_id.clone(), profile_id.clone()],
     )
     .await
     .map_err(|e| e.to_string())?;
 
     conn.execute(
         "DELETE FROM shop_documents WHERE id = ? AND profile_id = ? AND status = 'draft'",
-        libsql::params![invoice_id.clone(), profile_id.clone()],
+        crate::turso_params![invoice_id.clone(), profile_id.clone()],
     )
     .await
     .map_err(|e| e.to_string())?;
@@ -552,7 +552,7 @@ pub async fn shop_get_invoice(
          FROM shop_documents d \
          LEFT JOIN shop_customers c ON c.id = d.customer_id AND c.profile_id = d.profile_id \
          WHERE d.id = ? AND d.profile_id = ? AND d.doc_type = 'invoice'",
-            libsql::params![invoice_id.clone(), profile_id.clone()],
+            crate::turso_params![invoice_id.clone(), profile_id.clone()],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -587,7 +587,7 @@ pub async fn shop_get_invoice(
          discount_pct, discount_amt, tax_amount, line_total, sort_order \
          FROM shop_document_lines WHERE document_id = ? \
          ORDER BY sort_order ASC",
-            libsql::params![invoice_id],
+            crate::turso_params![invoice_id],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -641,7 +641,7 @@ pub async fn shop_today_profit(state: State<'_, Arc<AppState>>) -> Result<f64, S
            AND d.status IN ('confirmed', 'paid', 'partial') \
            AND d.doc_date >= ? \
            AND l.unit_cost > 0",
-            libsql::params![profile_id, today_start],
+            crate::turso_params![profile_id, today_start],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -680,7 +680,7 @@ pub async fn shop_list_invoices(
          LEFT JOIN shop_customers c ON c.id = d.customer_id AND c.profile_id = d.profile_id \
          WHERE d.profile_id = ? AND d.doc_type = 'invoice' \
          ORDER BY d.created_at DESC LIMIT ? OFFSET ?",
-            libsql::params![profile_id, lim, off],
+            crate::turso_params![profile_id, lim, off],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -732,7 +732,7 @@ pub async fn shop_update_invoice(
         .query(
             "SELECT status, doc_number, grand_total, amount_paid FROM shop_documents \
          WHERE id = ? AND profile_id = ? AND doc_type = 'invoice'",
-            libsql::params![data.invoice_id.clone(), profile_id.clone()],
+            crate::turso_params![data.invoice_id.clone(), profile_id.clone()],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -783,7 +783,7 @@ pub async fn shop_update_invoice(
                  JOIN fin_tax_rates tr ON tr.id = si.tax_rate_id \
                  WHERE si.id = ? AND si.profile_id = ? \
                  LIMIT 1",
-                    libsql::params![line.item_id.clone(), profile_id.clone()],
+                    crate::turso_params![line.item_id.clone(), profile_id.clone()],
                 )
                 .await
                 .ok();
@@ -837,7 +837,7 @@ pub async fn shop_update_invoice(
     // 3. Delete old lines
     conn.execute(
         "DELETE FROM shop_document_lines WHERE document_id = ? AND profile_id = ?",
-        libsql::params![data.invoice_id.clone(), profile_id.clone()],
+        crate::turso_params![data.invoice_id.clone(), profile_id.clone()],
     )
     .await
     .map_err(|e| e.to_string())?;
@@ -858,7 +858,7 @@ pub async fn shop_update_invoice(
             let mut cost_rows = conn
                 .query(
                     "SELECT cost_price FROM shop_items WHERE id = ? AND profile_id = ? LIMIT 1",
-                    libsql::params![line.item_id.clone(), profile_id.clone()],
+                    crate::turso_params![line.item_id.clone(), profile_id.clone()],
                 )
                 .await
                 .map_err(|e| e.to_string())?;
@@ -875,7 +875,7 @@ pub async fn shop_update_invoice(
               qty, unit_price, unit_cost, mrp, \
               discount_pct, discount_amt, taxable_amt, tax_amount, line_total, sort_order) \
              VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            libsql::params![
+            crate::turso_params![
                 line_id.clone(),
                 profile_id.clone(),
                 data.invoice_id.clone(),
@@ -925,7 +925,7 @@ pub async fn shop_update_invoice(
              channel = ?, notes = ?, customer_id = ?, \
              updated_at = strftime('%s','now') \
          WHERE id = ? AND profile_id = ?",
-        libsql::params![
+        crate::turso_params![
             subtotal,
             total_discount,
             subtotal,
@@ -956,7 +956,7 @@ pub async fn shop_update_invoice(
          FROM shop_documents d \
          LEFT JOIN shop_customers c ON c.id = d.customer_id AND c.profile_id = d.profile_id \
          WHERE d.id = ? AND d.profile_id = ?",
-            libsql::params![data.invoice_id.clone(), profile_id],
+            crate::turso_params![data.invoice_id.clone(), profile_id],
         )
         .await
         .map_err(|e| e.to_string())?;

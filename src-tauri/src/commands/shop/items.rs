@@ -104,7 +104,7 @@ fn new_id() -> String {
 /// 11:price 12:cost_price 13:default_mrp 14:discount_pct 15:currency
 /// 16:is_taxable 17:is_active 18:published 19:sort_order
 /// 20:created_at 21:updated_at 22:track_inventory
-fn row_to_item(row: libsql::Row) -> ShopItem {
+fn row_to_item(row: crate::db::turso::TursoRow) -> ShopItem {
     ShopItem {
         id: row.get(0).unwrap_or_default(),
         profile_id: row.get(1).unwrap_or_default(),
@@ -155,7 +155,7 @@ pub async fn shop_list_items(
                       WHERE profile_id = ?1 AND item_type = ?2 AND is_active = 1 \
                       ORDER BY sort_order ASC, name ASC"
             ),
-            libsql::params![profile_id, t.clone()],
+            crate::turso_params![profile_id, t.clone()],
         )
         .await
         .map_err(|e| e.to_string())?
@@ -166,7 +166,7 @@ pub async fn shop_list_items(
                       WHERE profile_id = ?1 AND is_active = 1 \
                       ORDER BY sort_order ASC, name ASC"
             ),
-            libsql::params![profile_id],
+            crate::turso_params![profile_id],
         )
         .await
         .map_err(|e| e.to_string())?
@@ -192,7 +192,7 @@ pub async fn shop_get_item(
     let mut rows = conn
         .query(
             &format!("SELECT {SELECT_COLS} FROM shop_items WHERE id = ?1 AND profile_id = ?2"),
-            libsql::params![item_id, profile_id],
+            crate::turso_params![item_id, profile_id],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -241,7 +241,7 @@ pub async fn shop_create_item(
           hsn_sac_code, unit_id, price, cost_price, default_mrp, discount_pct, \
           currency, is_taxable, is_active, sort_order, track_inventory) \
          VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,'INR',?15,1,0,?16)",
-        libsql::params![
+        crate::turso_params![
             id.clone(),
             profile_id.clone(),
             item_type,
@@ -286,7 +286,7 @@ pub async fn shop_update_item(
                           WHERE id = ?2 AND profile_id = ?3",
                     $col
                 ),
-                libsql::params![$val, item_id.clone(), profile_id.clone()],
+                crate::turso_params![$val, item_id.clone(), profile_id.clone()],
             )
             .await
             .map_err(|e| e.to_string())?;
@@ -298,7 +298,7 @@ pub async fn shop_update_item(
         conn.execute(
             "UPDATE shop_items SET name = ?1, slug = ?2, updated_at = strftime('%s','now') \
              WHERE id = ?3 AND profile_id = ?4",
-            libsql::params![name.clone(), slug, item_id.clone(), profile_id.clone()],
+            crate::turso_params![name.clone(), slug, item_id.clone(), profile_id.clone()],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -362,7 +362,7 @@ pub async fn shop_delete_item(
     conn.execute(
         "UPDATE shop_items SET is_active = 0, updated_at = strftime('%s','now') \
          WHERE id = ?1 AND profile_id = ?2",
-        libsql::params![item_id, profile_id],
+        crate::turso_params![item_id, profile_id],
     )
     .await
     .map_err(|e| e.to_string())?;

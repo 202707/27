@@ -49,7 +49,7 @@ pub async fn shop_get_billing_analytics(
 
     conn.execute(
         "INSERT OR IGNORE INTO shop_billing_analytics (id, profile_id) VALUES (?1, ?2)",
-        libsql::params![analytics_id.clone(), profile_id.clone()],
+        crate::turso_params![analytics_id.clone(), profile_id.clone()],
     )
     .await
     .map_err(|e| e.to_string())?;
@@ -68,7 +68,7 @@ pub async fn shop_get_billing_analytics(
         .map_err(|e| e.to_string())?;
 
     let mut rows = stmt
-        .query(libsql::params![profile_id])
+        .query(crate::turso_params![profile_id])
         .await
         .map_err(|e| e.to_string())?;
 
@@ -207,7 +207,7 @@ WHERE profile_id = ?1
         std::time::Duration::from_secs(30),
         conn.execute(
             sql,
-            libsql::params![profile_id, ts_7d, ts_30d, ts_12m, now_iso],
+            crate::turso_params![profile_id, ts_7d, ts_30d, ts_12m, now_iso],
         ),
     )
     .await
@@ -276,7 +276,7 @@ pub async fn shop_get_item_billing_analytics(
     // Bootstrap row if not yet aggregated
     conn.execute(
         "INSERT OR IGNORE INTO shop_item_billing_analytics (id, profile_id, item_id) VALUES (?1, ?2, ?3)",
-        libsql::params![row_id.clone(), profile_id.clone(), item_id.clone()],
+        crate::turso_params![row_id.clone(), profile_id.clone(), item_id.clone()],
     ).await.map_err(|e| e.to_string())?;
 
     let mut stmt = conn.prepare(
@@ -293,7 +293,7 @@ pub async fn shop_get_item_billing_analytics(
     ).await.map_err(|e| e.to_string())?;
 
     let mut rows = stmt
-        .query(libsql::params![profile_id, item_id.clone()])
+        .query(crate::turso_params![profile_id, item_id.clone()])
         .await
         .map_err(|e| e.to_string())?;
 
@@ -361,7 +361,7 @@ WHERE d.profile_id = ?1
   AND d.status IN ('confirmed','paid','partial')
 GROUP BY l.item_id
     "#;
-    conn.execute(upsert_sql, libsql::params![profile_id.clone()])
+    conn.execute(upsert_sql, crate::turso_params![profile_id.clone()])
         .await
         .map_err(|e| e.to_string())?;
 
@@ -459,7 +459,7 @@ WHERE profile_id = ?1
         std::time::Duration::from_secs(60),
         conn.execute(
             sql,
-            libsql::params![profile_id, ts_7d, ts_30d, ts_12m, now_iso],
+            crate::turso_params![profile_id, ts_7d, ts_30d, ts_12m, now_iso],
         ),
     )
     .await

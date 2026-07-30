@@ -131,7 +131,7 @@ pub async fn get_gsc_sync_config(
                 access_token, refresh_token, token_expires_at,
                 last_synced_at, sync_enabled
          FROM gsc_ga4_sync WHERE profile_id=?1 LIMIT 1",
-            libsql::params![profile_id],
+            crate::turso_params![profile_id],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -182,7 +182,7 @@ pub async fn save_gsc_sync_config(
            refresh_token    = COALESCE(?6, refresh_token),
            token_expires_at = COALESCE(?7, token_expires_at),
            sync_enabled     = COALESCE(?8, sync_enabled)",
-        libsql::params![
+        crate::turso_params![
             id,
             profile_id,
             site_url,
@@ -214,7 +214,7 @@ pub async fn get_gsc_summary(
                 indexed_pages, created_at
          FROM gsc_snapshots WHERE profile_id=?1
          ORDER BY date DESC LIMIT 1",
-            libsql::params![profile_id],
+            crate::turso_params![profile_id],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -251,7 +251,7 @@ pub async fn list_gsc_queries(
     let mut snap_rows = conn
         .query(
             "SELECT id FROM gsc_snapshots WHERE profile_id=?1 ORDER BY date DESC LIMIT 1",
-            libsql::params![profile_id],
+            crate::turso_params![profile_id],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -267,7 +267,7 @@ pub async fn list_gsc_queries(
             "SELECT query, impressions, clicks, ctr, position, snapshot_id
          FROM gsc_queries WHERE snapshot_id=?1
          ORDER BY impressions DESC LIMIT ?2",
-            libsql::params![snapshot_id, limit.unwrap_or(50)],
+            crate::turso_params![snapshot_id, limit.unwrap_or(50)],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -300,7 +300,7 @@ pub async fn list_gsc_pages(
     let mut snap_rows = conn
         .query(
             "SELECT id FROM gsc_snapshots WHERE profile_id=?1 ORDER BY date DESC LIMIT 1",
-            libsql::params![profile_id],
+            crate::turso_params![profile_id],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -316,7 +316,7 @@ pub async fn list_gsc_pages(
             "SELECT page_url, impressions, clicks, ctr, position, snapshot_id
          FROM gsc_pages WHERE snapshot_id=?1
          ORDER BY impressions DESC LIMIT ?2",
-            libsql::params![snapshot_id, limit.unwrap_or(50)],
+            crate::turso_params![snapshot_id, limit.unwrap_or(50)],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -350,7 +350,7 @@ pub async fn get_ga4_summary(
             "SELECT id, profile_id, date, sessions, users, new_users, page_views,
                 bounce_rate, avg_session_duration, created_at
          FROM ga4_snapshots WHERE profile_id=?1 ORDER BY date DESC LIMIT 1",
-            libsql::params![profile_id],
+            crate::turso_params![profile_id],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -387,7 +387,7 @@ pub async fn list_ga4_sources(
     let mut snap_rows = conn
         .query(
             "SELECT id FROM ga4_snapshots WHERE profile_id=?1 ORDER BY date DESC LIMIT 1",
-            libsql::params![profile_id],
+            crate::turso_params![profile_id],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -403,7 +403,7 @@ pub async fn list_ga4_sources(
             "SELECT source, medium, sessions, users, snapshot_id
          FROM ga4_sources WHERE snapshot_id=?1
          ORDER BY sessions DESC LIMIT ?2",
-            libsql::params![snapshot_id, limit.unwrap_or(30)],
+            crate::turso_params![snapshot_id, limit.unwrap_or(30)],
         )
         .await
         .map_err(|e| e.to_string())?;

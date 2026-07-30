@@ -1,47 +1,38 @@
 // src-tauri/src/db/user.rs
-// UserDB client — per-project Turso connection via HTTP mode.
+// UserDB client — per-project Turso connection via HTTP API (TursoConn).
 // Credentials come from OS keychain (loaded from Central DB on first connect).
+// Uses the same reqwest-based HTTP shim as CentralDB — no TLS root CA issues on iOS.
 
 use anyhow::{anyhow, Result};
-use libsql::{Builder, Connection, Database};
+use crate::db::turso::{TursoConn, TursoRow};
 use serde::{Deserialize, Serialize};
-use std::sync::Arc;
 
 pub struct UserDb {
-    db: Arc<Database>, // Arc because Database doesn't impl Clone
+    conn: TursoConn,
     pub turso_url: String,
 }
 
-// Manual Clone using Arc
 impl Clone for UserDb {
     fn clone(&self) -> Self {
         Self {
-            db: Arc::clone(&self.db),
+            conn: self.conn.clone(),
             turso_url: self.turso_url.clone(),
         }
     }
 }
 
 impl UserDb {
-    /// Connect to user's Turso database via HTTP mode
+    /// Connect to user's Turso database via HTTP API (no TLS root CA issues on iOS).
     pub async fn connect(turso_url: &str, turso_token: &str) -> Result<Self> {
-        // Convert libsql:// to https:// for HTTP mode
         let url = turso_url.replace("libsql://", "https://");
-        let db = Builder::new_remote(url.clone(), turso_token.to_string())
-            .build()
-            .await
-            .map_err(|e| anyhow!("UserDB connect failed: {}", e))?;
-
         Ok(Self {
-            db: Arc::new(db),
+            conn: TursoConn::new(&url, turso_token),
             turso_url: url,
         })
     }
 
-    pub fn conn(&self) -> Result<Connection> {
-        self.db
-            .connect()
-            .map_err(|e| anyhow!("UserDB connection error: {}", e))
+    pub fn conn(&self) -> Result<TursoConn> {
+        Ok(self.conn.clone())
     }
 
     // ── Link Pages (Category SEO) ───────────────────────────────────────────────
@@ -57,7 +48,7 @@ impl UserDb {
                 "SELECT id, profile_id, category_id, category_slug, seo_title, seo_description,
                         seo_og_image, seo_robots, seo_block_indexing
                  FROM link_pages WHERE profile_id = ?1 AND category_slug = ?2",
-                libsql::params![profile_id, category_slug],
+                crate::turso_params![profile_id, category_slug],
             )
             .await?;
 
@@ -87,7 +78,7 @@ impl UserDb {
             let mut rows = conn
                 .query(
                     "SELECT id FROM categories WHERE slug = ?1",
-                    libsql::params![data.category_slug.clone()],
+                    crate::turso_params![data.category_slug.clone()],
                 )
                 .await?;
             if let Some(r) = rows.next().await? {
@@ -107,7 +98,7 @@ impl UserDb {
                seo_robots = excluded.seo_robots,
                seo_block_indexing = excluded.seo_block_indexing,
                updated_at = (strftime('%s','now'))",
-            libsql::params![
+            crate::turso_params![
                 id,
                 data.profile_id.clone(),
                 cat_id,
@@ -139,7 +130,7 @@ impl UserDb {
                         cover_images, support_email, is_primary, welcome_video_url, form_id,
                         about_visibility, landing_visibility, info_visibility
                  FROM profiles WHERE id = ?1",
-                libsql::params![profile_id],
+                crate::turso_params![profile_id],
             )
             .await?;
 
@@ -193,7 +184,7 @@ impl UserDb {
                info_visibility = COALESCE(?13, info_visibility),
                updated_at = unixepoch()
              WHERE id = ?14",
-            libsql::params![
+            crate::turso_params![
                 data.title.clone(),
                 data.bio.clone(),
                 data.avatar_url.clone(),
@@ -225,7 +216,7 @@ impl UserDb {
                         canonical_url, robots, timezone, location, industry,
                         theme, language
                  FROM settings WHERE profile_id = ?1",
-                libsql::params![profile_id],
+                crate::turso_params![profile_id],
             )
             .await?;
 
@@ -282,7 +273,7 @@ impl UserDb {
                theme           = COALESCE(?16, theme),
                language        = COALESCE(?17, language),
                updated_at      = unixepoch()",
-            libsql::params![
+            crate::turso_params![
                 id,
                 data.profile_id.clone(),
                 data.site_title.clone(),
@@ -322,7 +313,7 @@ impl UserDb {
                         is_featured, order_index, created_at, updated_at, published_at
                  FROM products WHERE profile_id = ?1 AND type = ?2
                  ORDER BY order_index ASC, created_at DESC",
-                libsql::params![profile_id, t],
+                crate::turso_params![profile_id, t],
             )
             .await?
         } else {
@@ -333,7 +324,7 @@ impl UserDb {
                         is_featured, order_index, created_at, updated_at, published_at
                  FROM products WHERE profile_id = ?1
                  ORDER BY order_index ASC, created_at DESC",
-                libsql::params![profile_id],
+                crate::turso_params![profile_id],
             )
             .await?
         };
@@ -354,7 +345,7 @@ impl UserDb {
                         hero_image_url, visibility, tags, category_id, collection_id,
                         is_featured, order_index, created_at, updated_at, published_at
                  FROM products WHERE id = ?1",
-                libsql::params![product_id],
+                crate::turso_params![product_id],
             )
             .await?;
 
@@ -376,7 +367,7 @@ impl UserDb {
                 order_index, created_at, updated_at)
              VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,1,?12,?13,
                      COALESCE(?14,'published'),?15,?16,0,?17, unixepoch(), unixepoch())",
-            libsql::params![
+            crate::turso_params![
                 id.clone(),
                 data.profile_id.clone(),
                 data.user_id.clone(),
@@ -424,7 +415,7 @@ impl UserDb {
                order_index    = COALESCE(?14, order_index),
                updated_at     = unixepoch()
              WHERE id = ?15",
-            libsql::params![
+            crate::turso_params![
                 data.title.clone(),
                 data.slug.clone(),
                 data.excerpt.clone(),
@@ -457,7 +448,7 @@ impl UserDb {
                 "SELECT total_views, total_clicks, total_sales, total_earnings,
                     views_7d, views_30d, clicks_7d, clicks_30d
              FROM profile_analytics WHERE profile_id = ?1",
-                libsql::params![profile_id],
+                crate::turso_params![profile_id],
             )
             .await?;
 
@@ -489,7 +480,7 @@ impl UserDb {
         let mut link_rows = conn
             .query(
                 "SELECT COUNT(*) FROM links WHERE profile_id = ?1 AND is_active = 1",
-                libsql::params![profile_id],
+                crate::turso_params![profile_id],
             )
             .await?;
         let active_links = if let Some(r) = link_rows.next().await? {
@@ -502,7 +493,7 @@ impl UserDb {
         let mut prod_rows = conn
             .query(
                 "SELECT COUNT(*) FROM products WHERE profile_id = ?1 AND published = 1",
-                libsql::params![profile_id],
+                crate::turso_params![profile_id],
             )
             .await?;
         let active_products = if let Some(r) = prod_rows.next().await? {
@@ -746,7 +737,7 @@ pub struct AnalyticsSummary {
     pub clicks_30d: String,
 }
 
-fn product_from_row(row: &libsql::Row) -> Result<ProductRow> {
+fn product_from_row(row: &crate::db::turso::TursoRow) -> Result<ProductRow> {
     Ok(ProductRow {
         id: row.get(0)?,
         profile_id: row.get(1)?,

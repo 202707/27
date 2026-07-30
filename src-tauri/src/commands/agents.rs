@@ -94,7 +94,7 @@ pub struct AgentKbRow {
 
 // ── Row extractors ────────────────────────────────────────────────────────────
 
-fn agent_from_row(row: &libsql::Row) -> Result<AgentRow, String> {
+fn agent_from_row(row: &crate::db::turso::TursoRow) -> Result<AgentRow, String> {
     Ok(AgentRow {
         id: row.get(0).map_err(|e| e.to_string())?,
         profile_id: row.get(1).map_err(|e| e.to_string())?,
@@ -109,7 +109,7 @@ fn agent_from_row(row: &libsql::Row) -> Result<AgentRow, String> {
     })
 }
 
-fn task_from_row(row: &libsql::Row) -> Result<AgentTaskRow, String> {
+fn task_from_row(row: &crate::db::turso::TursoRow) -> Result<AgentTaskRow, String> {
     Ok(AgentTaskRow {
         id: row.get(0).map_err(|e| e.to_string())?,
         agent_id: row.get(1).map_err(|e| e.to_string())?,
@@ -142,7 +142,7 @@ pub async fn list_agents(state: State<'_, Arc<AppState>>) -> Result<Vec<AgentRow
             "SELECT id, profile_id, name, role, model, system_prompt,
                 temperature, is_active, created_at, updated_at
          FROM agents WHERE profile_id = ?1 ORDER BY name ASC",
-            libsql::params![profile_id],
+            crate::turso_params![profile_id],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -173,7 +173,7 @@ pub async fn create_agent(
         "INSERT INTO agents (id, profile_id, name, role, model, system_prompt,
           temperature, is_active, created_at, updated_at)
          VALUES (?1,?2,?3,?4,?5,?6,0.7,1, unixepoch(), unixepoch())",
-        libsql::params![id.clone(), profile_id, name, role, model, system_prompt],
+        crate::turso_params![id.clone(), profile_id, name, role, model, system_prompt],
     )
     .await
     .map_err(|e| e.to_string())?;
@@ -183,7 +183,7 @@ pub async fn create_agent(
             "SELECT id, profile_id, name, role, model, system_prompt,
                 temperature, is_active, created_at, updated_at
          FROM agents WHERE id = ?1",
-            libsql::params![id],
+            crate::turso_params![id],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -217,7 +217,7 @@ pub async fn list_agent_tasks(
            AND (?2 IS NULL OR agent_id = ?2)
            AND (?3 IS NULL OR status = ?3)
          ORDER BY created_at DESC LIMIT ?4",
-            libsql::params![profile_id, agent_id, status, limit.unwrap_or(50)],
+            crate::turso_params![profile_id, agent_id, status, limit.unwrap_or(50)],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -245,7 +245,7 @@ pub async fn create_agent_task(
         "INSERT INTO agent_tasks
            (id, agent_id, profile_id, title, input, status, created_at, updated_at)
          VALUES (?1,?2,?3,?4,?5,'pending', unixepoch(), unixepoch())",
-        libsql::params![
+        crate::turso_params![
             id.clone(),
             data.agent_id,
             profile_id,
@@ -261,7 +261,7 @@ pub async fn create_agent_task(
             "SELECT id, agent_id, profile_id, title, input, output, status,
                 model_used, tokens_in, tokens_out, error, created_at, updated_at
          FROM agent_tasks WHERE id = ?1",
-            libsql::params![id],
+            crate::turso_params![id],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -300,7 +300,7 @@ pub async fn update_task_result(
            error      = COALESCE(?6, error),
            updated_at = unixepoch()
          WHERE id = ?7 AND profile_id = ?8",
-        libsql::params![
+        crate::turso_params![
             status, output, model_used, tokens_in, tokens_out, error, task_id, profile_id
         ],
     )
@@ -324,7 +324,7 @@ pub async fn get_agent_memory(
         .query(
             "SELECT id, agent_id, key, value, updated_at
          FROM agent_memory WHERE agent_id = ?1 ORDER BY key ASC",
-            libsql::params![agent_id],
+            crate::turso_params![agent_id],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -359,7 +359,7 @@ pub async fn list_agent_kb(
                 COALESCE(tags,'[]'), created_at, updated_at
          FROM agent_kb WHERE agent_id = ?1 AND profile_id = ?2
          ORDER BY updated_at DESC",
-            libsql::params![agent_id, profile_id],
+            crate::turso_params![agent_id, profile_id],
         )
         .await
         .map_err(|e| e.to_string())?;

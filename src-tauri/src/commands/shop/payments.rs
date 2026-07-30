@@ -58,7 +58,7 @@ pub async fn shop_record_payment(
         .query(
             "SELECT grand_total, amount_paid, amount_due, doc_number, status \
          FROM shop_documents WHERE id = ? AND profile_id = ? AND doc_type = 'invoice'",
-            libsql::params![data.invoice_id.clone(), profile_id.clone()],
+            crate::turso_params![data.invoice_id.clone(), profile_id.clone()],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -101,7 +101,7 @@ pub async fn shop_record_payment(
         "INSERT INTO shop_document_payments \
          (id, profile_id, document_id, amount, currency, payment_mode, reference, notes) \
          VALUES (?, ?, ?, ?, 'INR', ?, ?, ?)",
-        libsql::params![
+        crate::turso_params![
             payment_id,
             profile_id.clone(),
             data.invoice_id.clone(),
@@ -119,7 +119,7 @@ pub async fn shop_record_payment(
         "UPDATE shop_documents \
          SET amount_paid = ?, amount_due = ?, status = ?, updated_at = strftime('%s','now') \
          WHERE id = ? AND profile_id = ?",
-        libsql::params![
+        crate::turso_params![
             new_paid,
             new_due,
             new_status,
@@ -184,7 +184,7 @@ pub async fn shop_get_payment_status(
         .query(
             "SELECT grand_total, amount_paid, amount_due, doc_number, status \
          FROM shop_documents WHERE id = ? AND profile_id = ?",
-            libsql::params![invoice_id.clone(), profile_id],
+            crate::turso_params![invoice_id.clone(), profile_id],
         )
         .await
         .map_err(|e| e.to_string())?;

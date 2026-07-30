@@ -43,7 +43,7 @@ pub async fn shop_list_units(state: State<'_, Arc<AppState>>) -> Result<Vec<Shop
          FROM shop_units \
          WHERE profile_id = ? AND is_active = 1 \
          ORDER BY name ASC",
-            libsql::params![profile_id],
+            crate::turso_params![profile_id],
         )
         .await
         .map_err(|e| e.to_string())?;

@@ -86,7 +86,7 @@ pub async fn shop_create_price_list(
         "INSERT INTO shop_price_lists \
          (id, profile_id, name, description, discount_pct, price_list_items) \
          VALUES (?, ?, ?, ?, ?, ?)",
-        libsql::params![
+        crate::turso_params![
             id.clone(),
             profile_id,
             data.name.trim().to_string(),
@@ -124,7 +124,7 @@ pub async fn shop_list_price_lists(
          FROM shop_price_lists \
          WHERE profile_id = ? AND is_active = 1 \
          ORDER BY name ASC",
-            libsql::params![profile_id],
+            crate::turso_params![profile_id],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -157,41 +157,41 @@ pub async fn shop_update_price_list(
 
     // Build SET clause dynamically
     let mut sets: Vec<String> = Vec::new();
-    let mut params: Vec<libsql::Value> = Vec::new();
+    let mut params: Vec<crate::db::turso::TursoParam> = Vec::new();
 
     if let Some(name) = &data.name {
         sets.push("name = ?".into());
-        params.push(libsql::Value::Text(name.trim().to_string()));
+        params.push(crate::db::turso::TursoParam::Text(name.trim().to_string()));
     }
     if let Some(desc) = &data.description {
         sets.push("description = ?".into());
-        params.push(libsql::Value::Text(desc.clone()));
+        params.push(crate::db::turso::TursoParam::Text(desc.clone()));
     }
     if let Some(disc) = data.discount_pct {
         sets.push("discount_pct = ?".into());
-        params.push(libsql::Value::Real(disc));
+        params.push(crate::db::turso::TursoParam::Float(disc));
     }
     if let Some(items) = &data.price_list_items {
         sets.push("price_list_items = ?".into());
-        params.push(libsql::Value::Text(items.clone()));
+        params.push(crate::db::turso::TursoParam::Text(items.clone()));
     }
     if let Some(active) = data.is_active {
         sets.push("is_active = ?".into());
-        params.push(libsql::Value::Integer(if active { 1 } else { 0 }));
+        params.push(crate::db::turso::TursoParam::Integer(if active { 1 } else { 0 }));
     }
 
     if sets.is_empty() {
         return Ok(());
     }
 
-    params.push(libsql::Value::Text(id));
-    params.push(libsql::Value::Text(profile_id));
+    params.push(crate::db::turso::TursoParam::Text(id));
+    params.push(crate::db::turso::TursoParam::Text(profile_id));
 
     let sql = format!(
         "UPDATE shop_price_lists SET {} WHERE id = ? AND profile_id = ?",
         sets.join(", ")
     );
-    conn.execute(&sql, libsql::params_from_iter(params))
+    conn.execute(&sql, params)
         .await
         .map_err(|e| e.to_string())?;
     Ok(())
@@ -210,7 +210,7 @@ pub async fn shop_assign_customer_price_list(
 
     conn.execute(
         "UPDATE crm_contacts SET price_list_id = ? WHERE id = ? AND profile_id = ?",
-        libsql::params![price_list_id, customer_id, profile_id],
+        crate::turso_params![price_list_id, customer_id, profile_id],
     )
     .await
     .map_err(|e| e.to_string())?;
@@ -237,7 +237,7 @@ pub async fn shop_resolve_item_price(
         let mut rows = conn
             .query(
                 "SELECT price_list_id FROM crm_contacts WHERE id = ? AND profile_id = ?",
-                libsql::params![customer_id.clone(), profile_id.clone()],
+                crate::turso_params![customer_id.clone(), profile_id.clone()],
             )
             .await
             .map_err(|e| e.to_string())?;
@@ -260,7 +260,7 @@ pub async fn shop_resolve_item_price(
             .query(
                 "SELECT price_list_items, discount_pct \
              FROM shop_price_lists WHERE id = ? AND profile_id = ? AND is_active = 1",
-                libsql::params![pl_id, profile_id.clone()],
+                crate::turso_params![pl_id, profile_id.clone()],
             )
             .await
             .map_err(|e| e.to_string())?;

@@ -141,7 +141,7 @@ pub struct CommunityEventRow {
 
 // ── Row extractors (return String error — compatible with command return type) ─
 
-fn community_from_row(row: &libsql::Row) -> Result<CommunityRow, String> {
+fn community_from_row(row: &crate::db::turso::TursoRow) -> Result<CommunityRow, String> {
     Ok(CommunityRow {
         id: row.get(0).map_err(|e| e.to_string())?,
         profile_id: row.get(1).map_err(|e| e.to_string())?,
@@ -159,7 +159,7 @@ fn community_from_row(row: &libsql::Row) -> Result<CommunityRow, String> {
     })
 }
 
-fn member_from_row(row: &libsql::Row) -> Result<CommunityMemberRow, String> {
+fn member_from_row(row: &crate::db::turso::TursoRow) -> Result<CommunityMemberRow, String> {
     Ok(CommunityMemberRow {
         id: row.get(0).map_err(|e| e.to_string())?,
         community_id: row.get(1).map_err(|e| e.to_string())?,
@@ -176,7 +176,7 @@ fn member_from_row(row: &libsql::Row) -> Result<CommunityMemberRow, String> {
     })
 }
 
-fn community_post_from_row(row: &libsql::Row) -> Result<CommunityPostRow, String> {
+fn community_post_from_row(row: &crate::db::turso::TursoRow) -> Result<CommunityPostRow, String> {
     Ok(CommunityPostRow {
         id: row.get(0).map_err(|e| e.to_string())?,
         community_id: row.get(1).map_err(|e| e.to_string())?,
@@ -201,7 +201,7 @@ fn community_post_from_row(row: &libsql::Row) -> Result<CommunityPostRow, String
     })
 }
 
-fn leaderboard_from_row(row: &libsql::Row) -> Result<LeaderboardRow, String> {
+fn leaderboard_from_row(row: &crate::db::turso::TursoRow) -> Result<LeaderboardRow, String> {
     Ok(LeaderboardRow {
         id: row.get(0).map_err(|e| e.to_string())?,
         community_id: row.get(1).map_err(|e| e.to_string())?,
@@ -216,7 +216,7 @@ fn leaderboard_from_row(row: &libsql::Row) -> Result<LeaderboardRow, String> {
     })
 }
 
-fn event_from_row(row: &libsql::Row) -> Result<CommunityEventRow, String> {
+fn event_from_row(row: &crate::db::turso::TursoRow) -> Result<CommunityEventRow, String> {
     Ok(CommunityEventRow {
         id: row.get(0).map_err(|e| e.to_string())?,
         community_id: row.get(1).map_err(|e| e.to_string())?,
@@ -253,7 +253,7 @@ pub async fn list_communities(
                 (SELECT COUNT(*) FROM community_posts WHERE community_id = communities.id) as post_count,
                 created_at, updated_at
          FROM communities WHERE profile_id = ?1 ORDER BY created_at DESC",
-        libsql::params![profile_id],
+        crate::turso_params![profile_id],
     ).await.map_err(|e| e.to_string())?;
 
     let mut items = Vec::new();
@@ -280,7 +280,7 @@ pub async fn create_community(
            (id, profile_id, title, slug, description, logo_url, cover_image_url,
             access_type, is_public)
          VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
-        libsql::params![
+        crate::turso_params![
             id.clone(),
             profile_id.clone(),
             data.name,
@@ -317,7 +317,7 @@ pub async fn create_community(
         let cat_id = Uuid::new_v4().to_string();
         conn.execute(
             "INSERT INTO community_categories (id, community_id, profile_id, name, slug, icon, sort_order, allow_member_posts, is_default) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-            libsql::params![cat_id, id.clone(), profile_id.clone(), name, slug, icon, sort_order, allow_member_posts, is_default]
+            crate::turso_params![cat_id, id.clone(), profile_id.clone(), name, slug, icon, sort_order, allow_member_posts, is_default]
         ).await.ok();
     }
 
@@ -353,7 +353,7 @@ pub async fn create_community(
         let b_id = Uuid::new_v4().to_string();
         conn.execute(
             "INSERT INTO community_badges (id, community_id, profile_id, name, icon, color, is_auto_award, auto_award_condition) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-            libsql::params![b_id, id.clone(), profile_id.clone(), name, icon, color, is_auto, cond]
+            crate::turso_params![b_id, id.clone(), profile_id.clone(), name, icon, color, is_auto, cond]
         ).await.ok();
     }
 
@@ -368,7 +368,7 @@ pub async fn create_community(
     if let Ok(mut urows) = conn
         .query(
             "SELECT email FROM users WHERE id = ?1",
-            libsql::params![owner_user_id.clone()],
+            crate::turso_params![owner_user_id.clone()],
         )
         .await
     {
@@ -382,7 +382,7 @@ pub async fn create_community(
     let owner_access_token = Uuid::new_v4().to_string();
     conn.execute(
         "INSERT INTO community_members (id, community_id, profile_id, user_id, email, role, status, access_token) VALUES (?1, ?2, ?3, ?4, ?5, 'owner', 'active', ?6)",
-        libsql::params![owner_member_id.clone(), id.clone(), profile_id.clone(), owner_user_id.clone(), owner_email, owner_access_token]
+        crate::turso_params![owner_member_id.clone(), id.clone(), profile_id.clone(), owner_user_id.clone(), owner_email, owner_access_token]
     ).await.map_err(|e| format!("DB ERROR (members owner): {}", e))?;
 
     // If the creator is different from the owner, add them as admin
@@ -392,7 +392,7 @@ pub async fn create_community(
             let admin_access_token = Uuid::new_v4().to_string();
             conn.execute(
                 "INSERT INTO community_members (id, community_id, profile_id, user_id, email, role, status, access_token) VALUES (?1, ?2, ?3, ?4, ?5, 'admin', 'active', ?6)",
-                libsql::params![admin_member_id.clone(), id.clone(), profile_id.clone(), creator_user_id.clone(), data.user_email.clone(), admin_access_token]
+                crate::turso_params![admin_member_id.clone(), id.clone(), profile_id.clone(), creator_user_id.clone(), data.user_email.clone(), admin_access_token]
             ).await.map_err(|e| format!("DB ERROR (members admin): {}", e))?;
         }
     }
@@ -405,7 +405,7 @@ pub async fn create_community(
                 (SELECT COUNT(*) FROM community_posts WHERE community_id = communities.id) as post_count,
                 created_at, updated_at
          FROM communities WHERE id = ?1",
-        libsql::params![id],
+        crate::turso_params![id],
     ).await.map_err(|e| e.to_string())?;
 
     if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
@@ -440,7 +440,7 @@ pub async fn get_community_members(
          LEFT JOIN community_leaderboard cl ON cm.id = cl.member_id
          WHERE cm.community_id = ?1 AND (?2 IS NULL OR cm.status = ?2)
          ORDER BY points DESC LIMIT ?3",
-            libsql::params![community_id, status, limit.unwrap_or(100)],
+            crate::turso_params![community_id, status, limit.unwrap_or(100)],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -467,7 +467,7 @@ pub async fn update_community_member_profile(
 
     conn.execute(
         "UPDATE community_leaderboard SET display_name = ?1, avatar_url = ?2 WHERE member_id = ?3",
-        libsql::params![display_name, avatar_url, member_id],
+        crate::turso_params![display_name, avatar_url, member_id],
     )
     .await
     .map_err(|e| e.to_string())?;
@@ -487,7 +487,7 @@ pub async fn approve_member(
     let conn = db.conn().map_err(|e| e.to_string())?;
     conn.execute(
         "UPDATE community_members SET status = 'active' WHERE id = ?1",
-        libsql::params![member_id],
+        crate::turso_params![member_id],
     )
     .await
     .map_err(|e| e.to_string())?;
@@ -503,7 +503,7 @@ pub async fn ban_member(member_id: String, state: State<'_, Arc<AppState>>) -> R
     let conn = db.conn().map_err(|e| e.to_string())?;
     conn.execute(
         "UPDATE community_members SET status = 'banned' WHERE id = ?1",
-        libsql::params![member_id],
+        crate::turso_params![member_id],
     )
     .await
     .map_err(|e| e.to_string())?;
@@ -545,7 +545,7 @@ pub async fn list_community_posts(
     let mut rows = conn
         .query(
             &sql,
-            libsql::params![community_id, post_type, limit.unwrap_or(50)],
+            crate::turso_params![community_id, post_type, limit.unwrap_or(50)],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -582,7 +582,7 @@ pub async fn get_community_leaderboard(
          FROM community_leaderboard l
          WHERE l.community_id = ?1
          ORDER BY rank_overall ASC LIMIT ?2",
-            libsql::params![community_id, limit.unwrap_or(15)],
+            crate::turso_params![community_id, limit.unwrap_or(15)],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -621,7 +621,7 @@ pub async fn list_community_events(
         time_filter
     );
     let mut rows = conn
-        .query(&sql, libsql::params![community_id])
+        .query(&sql, crate::turso_params![community_id])
         .await
         .map_err(|e| e.to_string())?;
 
@@ -651,7 +651,7 @@ pub struct CommunityCategoryRow {
     pub post_count: i64,
 }
 
-fn category_from_row(row: &libsql::Row) -> Result<CommunityCategoryRow, String> {
+fn category_from_row(row: &crate::db::turso::TursoRow) -> Result<CommunityCategoryRow, String> {
     Ok(CommunityCategoryRow {
         id: row.get(0).map_err(|e| e.to_string())?,
         community_id: row.get(1).map_err(|e| e.to_string())?,
@@ -698,7 +698,7 @@ pub struct CommunityAnalyticsRow {
     pub updated_at: String,
 }
 
-fn analytics_from_row(row: &libsql::Row) -> Result<CommunityAnalyticsRow, String> {
+fn analytics_from_row(row: &crate::db::turso::TursoRow) -> Result<CommunityAnalyticsRow, String> {
     Ok(CommunityAnalyticsRow {
         id: row.get(0).map_err(|e| e.to_string())?,
         community_id: row.get(1).map_err(|e| e.to_string())?,
@@ -747,7 +747,7 @@ pub async fn get_community(
                 (SELECT COUNT(*) FROM community_posts WHERE community_id = communities.id) as post_count,
                 created_at, updated_at
          FROM communities WHERE id = ?1 AND profile_id = ?2",
-        libsql::params![community_id, profile_id],
+        crate::turso_params![community_id, profile_id],
     ).await.map_err(|e| e.to_string())?;
 
     if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
@@ -782,39 +782,39 @@ pub async fn update_community(
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut updates = Vec::new();
-    let mut params: Vec<libsql::Value> = Vec::new();
+    let mut params: Vec<crate::db::turso::TursoParam> = Vec::new();
 
     if let Some(name) = data.name {
         updates.push(format!("name = ?{}", params.len() + 1));
-        params.push(libsql::Value::Text(name));
+        params.push(crate::db::turso::TursoParam::Text(name));
     }
     if let Some(slug) = data.slug {
         updates.push(format!("slug = ?{}", params.len() + 1));
-        params.push(libsql::Value::Text(slug));
+        params.push(crate::db::turso::TursoParam::Text(slug));
     }
     if let Some(description) = data.description {
         updates.push(format!("description = ?{}", params.len() + 1));
-        params.push(libsql::Value::Text(description));
+        params.push(crate::db::turso::TursoParam::Text(description));
     }
     if let Some(icon) = data.icon {
         updates.push(format!("icon = ?{}", params.len() + 1));
-        params.push(libsql::Value::Text(icon));
+        params.push(crate::db::turso::TursoParam::Text(icon));
     }
     if let Some(cover_image) = data.cover_image {
         updates.push(format!("cover_image = ?{}", params.len() + 1));
-        params.push(libsql::Value::Text(cover_image));
+        params.push(crate::db::turso::TursoParam::Text(cover_image));
     }
     if let Some(is_private) = data.is_private {
         updates.push(format!("is_private = ?{}", params.len() + 1));
-        params.push(libsql::Value::Integer(is_private as i64));
+        params.push(crate::db::turso::TursoParam::Integer(is_private as i64));
     }
     if let Some(requires_approval) = data.requires_approval {
         updates.push(format!("requires_approval = ?{}", params.len() + 1));
-        params.push(libsql::Value::Integer(requires_approval as i64));
+        params.push(crate::db::turso::TursoParam::Integer(requires_approval as i64));
     }
     if let Some(published) = data.published {
         updates.push(format!("published = ?{}", params.len() + 1));
-        params.push(libsql::Value::Integer(published as i64));
+        params.push(crate::db::turso::TursoParam::Integer(published as i64));
     }
 
     if updates.is_empty() {
@@ -828,10 +828,10 @@ pub async fn update_community(
         params.len() + 1,
         params.len() + 2
     );
-    params.push(libsql::Value::Text(community_id));
-    params.push(libsql::Value::Text(profile_id));
+    params.push(crate::db::turso::TursoParam::Text(community_id));
+    params.push(crate::db::turso::TursoParam::Text(profile_id));
 
-    conn.execute(&sql, libsql::params_from_iter(params))
+    conn.execute(&sql, params)
         .await
         .map_err(|e| e.to_string())?;
     Ok(())
@@ -850,7 +850,7 @@ pub async fn delete_community(
 
     conn.execute(
         "UPDATE communities SET hidden = 1, is_active = 0, updated_at = unixepoch() WHERE id = ?1 AND profile_id = ?2",
-        libsql::params![community_id, profile_id],
+        crate::turso_params![community_id, profile_id],
     ).await.map_err(|e| e.to_string())?;
     Ok(())
 }
@@ -868,7 +868,7 @@ pub async fn publish_community(
 
     conn.execute(
         "UPDATE communities SET published = 1, updated_at = unixepoch() WHERE id = ?1 AND profile_id = ?2",
-        libsql::params![community_id, profile_id],
+        crate::turso_params![community_id, profile_id],
     ).await.map_err(|e| e.to_string())?;
     Ok(())
 }
@@ -890,7 +890,7 @@ pub async fn get_community_analytics(
                 total_revenue_cents, mrr_cents, arr_cents, avg_posts_per_member, avg_comments_per_post,
                 avg_completion_rate_pct, bot_views, total_views, online_count, updated_at
          FROM community_analytics WHERE community_id = ?1",
-        libsql::params![community_id],
+        crate::turso_params![community_id],
     ).await.map_err(|e| e.to_string())?;
 
     if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
@@ -922,7 +922,7 @@ pub async fn aggregate_community_analytics(
          online_count = (SELECT COALESCE(online_count, 0) FROM community_online_view WHERE community_id = ?2),
          last_aggregated_at = unixepoch(),
          updated_at = unixepoch()",
-        libsql::params![id, community_id.clone(), profile_id],
+        crate::turso_params![id, community_id.clone(), profile_id],
     ).await.map_err(|e| e.to_string())?;
 
     Ok(())
@@ -951,7 +951,7 @@ pub async fn create_community_category(
             sort_order, is_active, is_default, allow_member_posts, post_count,
             created_at)
          VALUES (?1,?2,?3,?4,?5,?6,?7,?8,0,1,0,1,0, unixepoch())",
-        libsql::params![
+        crate::turso_params![
             id.clone(),
             community_id,
             profile_id,
@@ -984,7 +984,7 @@ pub async fn list_community_categories(
                 sort_order, is_active, is_default, allow_member_posts, color, post_count
          FROM community_categories WHERE community_id = ?1 AND is_active = 1
          ORDER BY sort_order ASC",
-            libsql::params![community_id],
+            crate::turso_params![community_id],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -1026,7 +1026,7 @@ pub async fn create_post(
             media_items, post_type, status, is_pinned, is_featured, is_announcement,
             hidden, like_count, comment_count, view_count, created_at, updated_at)
          VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,0,0,0,0,0,0,0, strftime('%Y-%m-%dT%H:%M:%SZ','now'), strftime('%Y-%m-%dT%H:%M:%SZ','now'))",
-        libsql::params![
+        crate::turso_params![
             id.clone(), data.community_id, profile_id, data.member_id, data.category_id,
             data.title, data.body, data.media_items.unwrap_or("[]".to_string()),
             data.post_type.unwrap_or("post".to_string()), data.status.unwrap_or("published".to_string())
@@ -1049,7 +1049,7 @@ pub async fn delete_post(
 
     conn.execute(
         "UPDATE community_posts SET hidden = 1, status = 'removed', updated_at = unixepoch() WHERE id = ?1 AND community_id = ?2",
-        libsql::params![post_id, community_id],
+        crate::turso_params![post_id, community_id],
     ).await.map_err(|e| e.to_string())?;
     Ok(())
 }
@@ -1068,7 +1068,7 @@ pub async fn pin_post(
 
     conn.execute(
         "UPDATE community_posts SET is_pinned = ?1, updated_at = unixepoch() WHERE id = ?2 AND community_id = ?3",
-        libsql::params![pinned as i64, post_id, community_id],
+        crate::turso_params![pinned as i64, post_id, community_id],
     ).await.map_err(|e| e.to_string())?;
     Ok(())
 }

@@ -80,7 +80,7 @@ pub struct UpdateLinkData {
 
 // ── Row Helper ───────────────────────────────────────────────────────────────
 
-pub fn link_from_row(row: &libsql::Row) -> Result<LinkRow> {
+pub fn link_from_row(row: &crate::db::turso::TursoRow) -> Result<LinkRow> {
     Ok(LinkRow {
         id: row.get(0)?,
         profile_id: row.get(1)?,
@@ -127,7 +127,7 @@ impl UserDb {
                  FROM links l
                  LEFT JOIN categories c ON l.category_id = c.id
                  WHERE l.profile_id = ?1 ORDER BY l.order_index ASC",
-                libsql::params![profile_id],
+                crate::turso_params![profile_id],
             )
             .await?;
 
@@ -152,7 +152,7 @@ impl UserDb {
                 button_text, location, date, collection_name,
                 created_at, updated_at)
              VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,1,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20, unixepoch(), unixepoch())",
-            libsql::params![
+            crate::turso_params![
                 id.clone(),
                 data.profile_id.clone(),
                 data.category_id.clone(),
@@ -191,7 +191,7 @@ impl UserDb {
                  FROM links l
                  LEFT JOIN categories c ON l.category_id = c.id
                  WHERE l.id = ?1",
-                libsql::params![link_id],
+                crate::turso_params![link_id],
             )
             .await?;
 
@@ -230,7 +230,7 @@ impl UserDb {
                collection_name = COALESCE(?18, collection_name),
                updated_at = unixepoch()
              WHERE id = ?19",
-            libsql::params![
+            crate::turso_params![
                 data.title.clone(),
                 data.url.clone(),
                 data.description.clone(),
@@ -258,7 +258,7 @@ impl UserDb {
 
     pub async fn delete_link(&self, link_id: &str) -> Result<()> {
         let conn = self.conn()?;
-        conn.execute("DELETE FROM links WHERE id = ?1", libsql::params![link_id])
+        conn.execute("DELETE FROM links WHERE id = ?1", crate::turso_params![link_id])
             .await?;
         Ok(())
     }

@@ -179,7 +179,7 @@ pub struct SocialMessageRow {
 
 // ── Row extractors ────────────────────────────────────────────────────────────
 
-fn account_from_row(row: &libsql::Row) -> Result<SocialAccountRow, String> {
+fn account_from_row(row: &crate::db::turso::TursoRow) -> Result<SocialAccountRow, String> {
     Ok(SocialAccountRow {
         id: row.get(0).map_err(|e| e.to_string())?,
         profile_id: row.get(1).map_err(|e| e.to_string())?,
@@ -203,7 +203,7 @@ fn account_from_row(row: &libsql::Row) -> Result<SocialAccountRow, String> {
     })
 }
 
-fn post_from_row(row: &libsql::Row) -> Result<SocialPostRow, String> {
+fn post_from_row(row: &crate::db::turso::TursoRow) -> Result<SocialPostRow, String> {
     Ok(SocialPostRow {
         id: row.get::<String>(0).map_err(|e| e.to_string())?,
         profile_id: row.get::<String>(1).map_err(|e| e.to_string())?,
@@ -236,7 +236,7 @@ fn post_from_row(row: &libsql::Row) -> Result<SocialPostRow, String> {
     })
 }
 
-fn conversation_from_row(row: &libsql::Row) -> Result<SocialConversationRow, String> {
+fn conversation_from_row(row: &crate::db::turso::TursoRow) -> Result<SocialConversationRow, String> {
     Ok(SocialConversationRow {
         id: row.get(0).map_err(|e| e.to_string())?,
         profile_id: row.get(1).map_err(|e| e.to_string())?,
@@ -267,7 +267,7 @@ fn conversation_from_row(row: &libsql::Row) -> Result<SocialConversationRow, Str
     })
 }
 
-fn message_from_row(row: &libsql::Row) -> Result<SocialMessageRow, String> {
+fn message_from_row(row: &crate::db::turso::TursoRow) -> Result<SocialMessageRow, String> {
     Ok(SocialMessageRow {
         id: row.get(0).unwrap_or_default(),
         profile_id: row.get(1).unwrap_or_default(),
@@ -338,7 +338,7 @@ pub async fn list_social_accounts(
          FROM social_accounts a
          LEFT JOIN social_account_connections c ON a.id = c.social_account_id AND c.is_primary = 1
          WHERE a.profile_id = ?1 ORDER BY a.platform ASC",
-        libsql::params![profile_id],
+        crate::turso_params![profile_id],
     ).await.map_err(|e| e.to_string())?;
 
     let mut accounts = Vec::new();
@@ -389,7 +389,7 @@ pub async fn upsert_social_account(
                 (a.platform_username IS NOT NULL AND a.platform_username != '' AND a.platform_username = ?5)
             ))
         ) LIMIT 1",
-        libsql::params![profile_id.clone(), z_id, platform.clone(), platform_user_id.clone(), username.clone().unwrap_or_default()],
+        crate::turso_params![profile_id.clone(), z_id, platform.clone(), platform_user_id.clone(), username.clone().unwrap_or_default()],
     ).await.map_err(|e| e.to_string())?;
 
     let final_account_id;
@@ -412,7 +412,7 @@ pub async fn upsert_social_account(
                is_connected = 1,
                updated_at = unixepoch()
              WHERE id = ?11",
-            libsql::params![
+            crate::turso_params![
                 platform_user_id.clone(),
                 username.clone(),
                 display_name.clone(),
@@ -439,7 +439,7 @@ pub async fn upsert_social_account(
                     external_profile_id = excluded.external_profile_id,
                     external_account_id = excluded.external_account_id,
                     external_user_id = excluded.external_user_id",
-                 libsql::params![
+                 crate::turso_params![
                      final_account_id.clone(), conn_id, external_profile_id.clone(), external_account_id.clone(), external_user_id.clone()
                  ]
             ).await.map_err(|e| e.to_string())?;
@@ -453,7 +453,7 @@ pub async fn upsert_social_account(
              FROM social_accounts a
              LEFT JOIN social_account_connections c ON a.id = c.social_account_id AND c.is_primary = 1
              WHERE a.id = ?1 LIMIT 1",
-            libsql::params![final_account_id],
+            crate::turso_params![final_account_id],
         ).await.map_err(|e| e.to_string())?;
 
         if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
@@ -468,7 +468,7 @@ pub async fn upsert_social_account(
                 follower_count, following_count, platform_post_count,
                 token_expires_at, is_connected, created_at, updated_at)
              VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,1, unixepoch(), unixepoch())",
-            libsql::params![
+            crate::turso_params![
                 id, profile_id.clone(), platform.clone(), platform_user_id.clone(),
                 username.clone(), display_name.clone(), avatar_url.clone(),
                 platform_bio.clone(), platform_verified.unwrap_or(0), platform_data.unwrap_or_else(|| "{}".to_string()),
@@ -486,7 +486,7 @@ pub async fn upsert_social_account(
                     external_profile_id = excluded.external_profile_id,
                     external_account_id = excluded.external_account_id,
                     external_user_id = excluded.external_user_id",
-                 libsql::params![
+                 crate::turso_params![
                      final_account_id.clone(), conn_id, external_profile_id.clone(), external_account_id.clone(), external_user_id.clone()
                  ]
             ).await.map_err(|e| e.to_string())?;
@@ -500,7 +500,7 @@ pub async fn upsert_social_account(
              FROM social_accounts a
              LEFT JOIN social_account_connections c ON a.id = c.social_account_id AND c.is_primary = 1
              WHERE a.id = ?1 LIMIT 1",
-            libsql::params![final_account_id],
+            crate::turso_params![final_account_id],
         ).await.map_err(|e| e.to_string())?;
 
         if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
@@ -526,7 +526,7 @@ pub async fn disconnect_social_account(
            is_connected = 0,
            updated_at = unixepoch()
          WHERE id = ?1 AND profile_id = ?2",
-        libsql::params![account_id, profile_id],
+        crate::turso_params![account_id, profile_id],
     )
     .await
     .map_err(|e| e.to_string())?;
@@ -557,7 +557,7 @@ pub async fn list_social_posts(
            AND (?3 IS NULL OR platform = ?3)
          ORDER BY COALESCE(scheduled_for, created_at) DESC
          LIMIT ?4",
-        libsql::params![profile_id, status, platform, limit.unwrap_or(100)],
+        crate::turso_params![profile_id, status, platform, limit.unwrap_or(100)],
     ).await.map_err(|e| {
         let err_str = format!("SQL ERROR in list_social_posts: {}", e);
         std::fs::write("/tmp/sql_error.txt", &err_str).ok();
@@ -675,13 +675,13 @@ pub async fn create_social_post(
 
         if let Some(cid) = &connection_id {
             // Fetch specific connection
-            let mut acc_rows = conn.query("SELECT c.external_account_id FROM social_account_connections c WHERE c.social_account_id = ?1 AND c.connection_id = ?2 LIMIT 1", libsql::params![acc_id.clone(), cid.clone()]).await.map_err(|e| e.to_string())?;
+            let mut acc_rows = conn.query("SELECT c.external_account_id FROM social_account_connections c WHERE c.social_account_id = ?1 AND c.connection_id = ?2 LIMIT 1", crate::turso_params![acc_id.clone(), cid.clone()]).await.map_err(|e| e.to_string())?;
             if let Some(row) = acc_rows.next().await.map_err(|e| e.to_string())? {
                 external_account_id = row.get::<String>(0).ok();
             }
         } else {
             // Fallback to first primary connection
-            let mut acc_rows = conn.query("SELECT c.external_account_id, c.connection_id FROM social_accounts a LEFT JOIN social_account_connections c ON a.id = c.social_account_id AND c.is_primary = 1 WHERE a.id = ?1 LIMIT 1", libsql::params![acc_id.clone()]).await.map_err(|e| e.to_string())?;
+            let mut acc_rows = conn.query("SELECT c.external_account_id, c.connection_id FROM social_accounts a LEFT JOIN social_account_connections c ON a.id = c.social_account_id AND c.is_primary = 1 WHERE a.id = ?1 LIMIT 1", crate::turso_params![acc_id.clone()]).await.map_err(|e| e.to_string())?;
             if let Some(row) = acc_rows.next().await.map_err(|e| e.to_string())? {
                 external_account_id = row.get::<String>(0).ok();
                 connection_id = row.get::<String>(1).ok();
@@ -692,7 +692,7 @@ pub async fn create_social_post(
             if let Ok(mut c_rows) = conn
                 .query(
                     "SELECT service FROM connections WHERE id = ?1",
-                    libsql::params![c_id],
+                    crate::turso_params![c_id],
                 )
                 .await
             {
@@ -714,7 +714,7 @@ pub async fn create_social_post(
             let mut api_key_rows = conn
                 .query(
                     "SELECT COALESCE(access_token, client_id) FROM connections WHERE id = ?1",
-                    libsql::params![c_id],
+                    crate::turso_params![c_id],
                 )
                 .await
                 .map_err(|e| e.to_string())?;
@@ -945,7 +945,7 @@ pub async fn create_social_post(
             status, scheduled_for, created_at, updated_at, external_post_id, external_account_id,
             publish_now, use_queue, platform_post_id, platform_post_url, error, scheduled_via)
          VALUES (?1,?2,?3,?4,?5,?6,COALESCE(?7,'[]'),?8,?9, unixepoch(), unixepoch(), ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
-        libsql::params![
+        crate::turso_params![
             id.clone(), profile_id, data.group_id, data.account_id,
             data.platform, data.content, final_media, final_status, data.scheduled_for,
             external_post_id, external_account_id, is_publish_now, is_use_queue,
@@ -959,7 +959,7 @@ pub async fn create_social_post(
                 CAST(platform_post_id AS TEXT), CAST(platform_post_url AS TEXT), CAST(error AS TEXT),
                 CAST(0 AS TEXT) as likes, CAST(0 AS TEXT) as comments, CAST(0 AS TEXT) as shares, CAST(0 AS TEXT) as impressions, CAST(scheduled_via AS TEXT), CAST(created_at AS TEXT), CAST(updated_at AS TEXT)
          FROM social_posts WHERE id = ?1",
-        libsql::params![id],
+        crate::turso_params![id],
     ).await.map_err(|e| e.to_string())?;
 
     if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
@@ -983,7 +983,7 @@ pub async fn schedule_post(
     conn.execute(
         "UPDATE social_posts SET status = 'scheduled', scheduled_for = ?1,
          updated_at = unixepoch() WHERE id = ?2 AND profile_id = ?3",
-        libsql::params![scheduled_for, post_id, profile_id],
+        crate::turso_params![scheduled_for, post_id, profile_id],
     )
     .await
     .map_err(|e| e.to_string())?;
@@ -1002,7 +1002,7 @@ pub async fn sync_social_posts(
     let mut count_rows = conn
         .query(
             "SELECT COUNT(*) FROM social_posts WHERE profile_id = ?1",
-            libsql::params![profile_id.clone()],
+            crate::turso_params![profile_id.clone()],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -1019,7 +1019,7 @@ pub async fn sync_social_posts(
         // ONE-TIME HISTORICAL FETCH
         let mut api_key = std::env::var("ZERNIO_API_KEY").ok();
         if api_key.is_none() {
-            if let Ok(mut key_rows) = conn.query("SELECT COALESCE(access_token, client_id) FROM connections WHERE service = 'zernio' LIMIT 1", ()).await {
+            if let Ok(mut key_rows) = conn.query("SELECT COALESCE(access_token, client_id) FROM connections WHERE service = 'zernio' LIMIT 1", vec![]).await {
                 if let Ok(Some(row)) = key_rows.next().await {
                     api_key = row.get::<String>(0).ok();
                 }
@@ -1078,7 +1078,7 @@ pub async fn sync_social_posts(
                                             .unwrap_or(status);
 
                                         // Need to match with local account_id somehow. Let's find an account ID for this platform
-                                        let acc_id = if let Ok(mut acc_id_query) = conn.query("SELECT id FROM social_accounts WHERE profile_id = ?1 AND platform = ?2 LIMIT 1", libsql::params![profile_id.clone(), platform]).await {
+                                        let acc_id = if let Ok(mut acc_id_query) = conn.query("SELECT id FROM social_accounts WHERE profile_id = ?1 AND platform = ?2 LIMIT 1", crate::turso_params![profile_id.clone(), platform]).await {
                                             if let Ok(Some(row)) = acc_id_query.next().await {
                                                 row.get::<String>(0).unwrap_or_default()
                                             } else {
@@ -1101,7 +1101,7 @@ pub async fn sync_social_posts(
                                             "INSERT OR IGNORE INTO social_posts 
                                              (id, profile_id, account_id, platform, content, media_items, status, external_post_id, platform_post_id, platform_post_url, published_at, scheduled_for, created_at, updated_at) 
                                              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, unixepoch(), unixepoch())",
-                                            libsql::params![id, profile_id.clone(), acc_id, platform, content, media_items_json, p_status, unique_ext_post_id, platform_id, platform_url, published_at, scheduled_for]
+                                            crate::turso_params![id, profile_id.clone(), acc_id, platform, content, media_items_json, p_status, unique_ext_post_id, platform_id, platform_url, published_at, scheduled_for]
                                         ).await;
                                         updated_count += 1;
                                     }
@@ -1121,7 +1121,7 @@ pub async fn sync_social_posts(
          JOIN social_account_connections sac ON sa.id = sac.social_account_id AND sac.is_primary = 1
          JOIN connections c ON sac.connection_id = c.id
          WHERE sp.profile_id = ?1 AND (sp.status IN ('publishing', 'scheduled') OR (sp.status = 'published' AND sp.platform_post_url IS NULL)) AND sp.external_post_id IS NOT NULL",
-        libsql::params![profile_id],
+        crate::turso_params![profile_id],
     ).await.map_err(|e| e.to_string())?;
 
     let mut pending_syncs = Vec::new();
@@ -1203,7 +1203,7 @@ pub async fn sync_social_posts(
                                  platform_post_url = COALESCE(?3, platform_post_url), error = ?4,
                                  published_at = COALESCE(?5, published_at), updated_at = unixepoch()
                              WHERE id = ?6",
-                            libsql::params![
+                            crate::turso_params![
                                 p_status,
                                 platform_id,
                                 platform_url,
@@ -1237,7 +1237,7 @@ pub async fn delete_social_post(
     let mut rows = conn
         .query(
             "SELECT external_post_id FROM social_posts WHERE id = ?1",
-            libsql::params![id.clone()],
+            crate::turso_params![id.clone()],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -1258,7 +1258,7 @@ pub async fn delete_social_post(
 
     conn.execute(
         "DELETE FROM social_posts WHERE id = ?1",
-        libsql::params![id],
+        crate::turso_params![id],
     )
     .await
     .map_err(|e| e.to_string())?;
@@ -1276,7 +1276,7 @@ pub async fn zernio_list_inbox_conversations(
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     // Find all Zernio connections
-    let mut rows = conn.query("SELECT id, name, COALESCE(access_token, client_id) FROM connections WHERE service LIKE '%zernio%' AND profile_id = ?1", libsql::params![profile_id.clone()]).await.map_err(|e| e.to_string())?;
+    let mut rows = conn.query("SELECT id, name, COALESCE(access_token, client_id) FROM connections WHERE service LIKE '%zernio%' AND profile_id = ?1", crate::turso_params![profile_id.clone()]).await.map_err(|e| e.to_string())?;
 
     let client = reqwest::Client::new();
     let mut all_fetched_convs = Vec::new();
@@ -1320,7 +1320,7 @@ pub async fn zernio_list_inbox_conversations(
         // Query local social_accounts table for external_account_id linked to THIS connection
         if let Ok(mut acc_rows) = conn.query(
             "SELECT c.external_account_id FROM social_accounts a JOIN social_account_connections c ON a.id = c.social_account_id WHERE a.profile_id = ?1 AND c.connection_id = ?2 AND c.external_account_id IS NOT NULL AND a.platform IN ('instagram', 'facebook', 'googlebusiness')", 
-            libsql::params![profile_id.clone(), conn_id.clone()]
+            crate::turso_params![profile_id.clone(), conn_id.clone()]
         ).await {
             while let Ok(Some(row)) = acc_rows.next().await {
                 if let Ok(z_acc_id) = row.get::<String>(0) {
@@ -1434,7 +1434,7 @@ pub async fn zernio_list_inbox_conversations(
             .unwrap_or(0);
 
         let mut row_id = uuid::Uuid::new_v4().to_string();
-        let mut existing_rows = conn.query("SELECT id FROM social_conversations WHERE profile_id = ?1 AND external_conversation_id = ?2", libsql::params![profile_id.clone(), z_id]).await.map_err(|e| e.to_string())?;
+        let mut existing_rows = conn.query("SELECT id FROM social_conversations WHERE profile_id = ?1 AND external_conversation_id = ?2", crate::turso_params![profile_id.clone(), z_id]).await.map_err(|e| e.to_string())?;
         let is_existing = if let Some(er) = existing_rows.next().await.map_err(|e| e.to_string())? {
             row_id = er.get::<String>(0).unwrap();
             true
@@ -1454,7 +1454,7 @@ pub async fn zernio_list_inbox_conversations(
                  last_message_at = COALESCE(?6, last_message_at),
                  status = ?7, unread_count = ?8, inbox_source = ?9, updated_at = unixepoch()
                  WHERE id = ?10",
-                libsql::params![
+                crate::turso_params![
                     participant_id,
                     participant_username,
                     participant_name,
@@ -1475,7 +1475,7 @@ pub async fn zernio_list_inbox_conversations(
                 if !username.is_empty() {
                     if let Ok(mut crm_row) = conn.query(
                         "SELECT id FROM crm_contacts WHERE profile_id = ?1 AND platform = ?2 AND platform_username = ?3 LIMIT 1", 
-                        libsql::params![profile_id.clone(), platform, username]
+                        crate::turso_params![profile_id.clone(), platform, username]
                     ).await {
                         if let Ok(Some(row)) = crm_row.next().await {
                             if let Ok(id) = row.get::<String>(0) {
@@ -1493,7 +1493,7 @@ pub async fn zernio_list_inbox_conversations(
                 let first_name = participant_name.unwrap_or("Unknown");
                 let _ = conn.execute(
                     "INSERT INTO crm_contacts (id, profile_id, first_name, avatar_url, platform, platform_username, source, status) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-                    libsql::params![new_id.clone(), profile_id.clone(), first_name, participant_picture, platform, participant_username, "social_inbox", "lead"]
+                    crate::turso_params![new_id.clone(), profile_id.clone(), first_name, participant_picture, platform, participant_username, "social_inbox", "lead"]
                 ).await;
                 new_id
             };
@@ -1504,7 +1504,7 @@ pub async fn zernio_list_inbox_conversations(
                     participant_platform_id, participant_username, participant_name, participant_picture,
                     status, unread_count, last_message_preview, last_message_at, crm_contact_id
                  ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
-                libsql::params![row_id, profile_id.clone(), z_acc_id, conn_name, platform, z_id, participant_id, participant_username, participant_name, participant_picture, status, unread_count, last_message, updated_time, final_crm_id]
+                crate::turso_params![row_id, profile_id.clone(), z_acc_id, conn_name, platform, z_id, participant_id, participant_username, participant_name, participant_picture, status, unread_count, last_message, updated_time, final_crm_id]
             ).await.map_err(|e| e.to_string())?;
         }
     }
@@ -1520,7 +1520,7 @@ pub async fn zernio_list_inbox_conversations(
          FROM social_conversations
          WHERE profile_id = ?1
          ORDER BY last_message_at DESC",
-        libsql::params![profile_id]
+        crate::turso_params![profile_id]
     ).await.map_err(|e| e.to_string())?;
 
     let mut items = Vec::new();
@@ -1555,7 +1555,7 @@ pub async fn zernio_get_inbox_messages(
          FROM social_messages
          WHERE profile_id = ?1 AND conversation_id = ?2
          ORDER BY received_at ASC",
-            libsql::params![profile_id, conversation_id],
+            crate::turso_params![profile_id, conversation_id],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -1587,7 +1587,7 @@ pub async fn zernio_sync_inbox_messages(
     let client = reqwest::Client::new();
     let mut zernio_conv_id = String::new();
     let mut platform_val = String::new();
-    let mut rows = conn.query("SELECT external_conversation_id, platform FROM social_conversations WHERE id = ?1 AND profile_id = ?2", libsql::params![conversation_id.clone(), profile_id.clone()]).await.map_err(|e| e.to_string())?;
+    let mut rows = conn.query("SELECT external_conversation_id, platform FROM social_conversations WHERE id = ?1 AND profile_id = ?2", crate::turso_params![conversation_id.clone(), profile_id.clone()]).await.map_err(|e| e.to_string())?;
     if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
         zernio_conv_id = row.get::<String>(0).unwrap_or_default();
         platform_val = row
@@ -1608,7 +1608,7 @@ pub async fn zernio_sync_inbox_messages(
              FROM connections c 
              JOIN social_account_connections sac ON c.id = sac.connection_id 
              WHERE sac.external_account_id = ?1 OR sac.social_account_id = ?1",
-                libsql::params![account_id.clone()],
+                crate::turso_params![account_id.clone()],
             )
             .await
         {
@@ -1659,7 +1659,7 @@ pub async fn zernio_sync_inbox_messages(
                         .unwrap_or_else(|| chrono::Utc::now().timestamp());
 
                     let mut row_id = uuid::Uuid::new_v4().to_string();
-                    let mut existing_rows = conn.query("SELECT id FROM social_messages WHERE profile_id = ?1 AND external_message_id = ?2", libsql::params![profile_id.clone(), z_msg_id]).await.map_err(|e| e.to_string())?;
+                    let mut existing_rows = conn.query("SELECT id FROM social_messages WHERE profile_id = ?1 AND external_message_id = ?2", crate::turso_params![profile_id.clone(), z_msg_id]).await.map_err(|e| e.to_string())?;
                     let is_existing =
                         if let Some(er) = existing_rows.next().await.map_err(|e| e.to_string())? {
                             row_id = er.get::<String>(0).unwrap();
@@ -1677,7 +1677,7 @@ pub async fn zernio_sync_inbox_messages(
                              received_at = ?3,
                              updated_at = unixepoch()
                              WHERE id = ?4",
-                            libsql::params![text, if is_own { 1 } else { 0 }, received_at, row_id],
+                            crate::turso_params![text, if is_own { 1 } else { 0 }, received_at, row_id],
                         )
                         .await
                         .map_err(|e| e.to_string())?;
@@ -1687,7 +1687,7 @@ pub async fn zernio_sync_inbox_messages(
                                 id, profile_id, conversation_id, account_id, inbox_source, external_message_id,
                                 type, platform, sender_platform_id, sender_username, is_own, content, received_at
                              ) VALUES (?1, ?2, ?3, ?4, 'zernio', ?5, 'dm', ?6, ?7, ?8, ?9, ?10, ?11)",
-                            libsql::params![row_id, profile_id.clone(), conversation_id.clone(), account_id.clone(), z_msg_id, platform_val.clone(), sender_id, sender_username, if is_own { 1 } else { 0 }, text, received_at]
+                            crate::turso_params![row_id, profile_id.clone(), conversation_id.clone(), account_id.clone(), z_msg_id, platform_val.clone(), sender_id, sender_username, if is_own { 1 } else { 0 }, text, received_at]
                         ).await.map_err(|e| e.to_string())?;
                     }
                 }
@@ -1710,7 +1710,7 @@ pub async fn zernio_sync_inbox_messages(
          FROM social_messages
          WHERE profile_id = ?1 AND conversation_id = ?2
          ORDER BY received_at ASC",
-            libsql::params![profile_id, conversation_id],
+            crate::turso_params![profile_id, conversation_id],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -1745,7 +1745,7 @@ pub async fn zernio_send_inbox_message(
              FROM connections c 
              JOIN social_account_connections sac ON c.id = sac.connection_id 
              WHERE sac.external_account_id = ?1 OR sac.social_account_id = ?1",
-                libsql::params![account_id.clone()],
+                crate::turso_params![account_id.clone()],
             )
             .await
         {
@@ -1763,7 +1763,7 @@ pub async fn zernio_send_inbox_message(
     if let Ok(mut rows) = conn
         .query(
             "SELECT external_conversation_id FROM social_conversations WHERE id = ?1",
-            libsql::params![conversation_id.clone()],
+            crate::turso_params![conversation_id.clone()],
         )
         .await
     {
@@ -1804,7 +1804,7 @@ pub async fn list_inbox_conversations(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let mut rows = conn.query("SELECT * FROM social_conversations WHERE profile_id = ?1 ORDER BY last_message_at DESC LIMIT 50", libsql::params![profile_id.clone()]).await.map_err(|e| e.to_string())?;
+    let mut rows = conn.query("SELECT * FROM social_conversations WHERE profile_id = ?1 ORDER BY last_message_at DESC LIMIT 50", crate::turso_params![profile_id.clone()]).await.map_err(|e| e.to_string())?;
 
     let mut convs = Vec::new();
     while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
@@ -1850,7 +1850,7 @@ pub async fn get_social_analytics_view(
     let mut rows = conn
         .query(
             "SELECT * FROM social_analytics_view WHERE profile_id = ?1",
-            libsql::params![profile_id],
+            crate::turso_params![profile_id],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -1858,12 +1858,12 @@ pub async fn get_social_analytics_view(
     if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
         let mut map = serde_json::Map::new();
         for i in 0..row.column_count() {
-            let name = row.column_name(i).unwrap_or("").to_string();
-            let val = match row.get_value(i).unwrap_or(libsql::Value::Null) {
-                libsql::Value::Null => serde_json::Value::Null,
-                libsql::Value::Integer(i) => serde_json::json!(i),
-                libsql::Value::Real(f) => serde_json::json!(f),
-                libsql::Value::Text(t) => {
+            let name = row.column_name(i as i32).unwrap_or("").to_string();
+            let val = match row.get_value(i) {
+                crate::db::turso::CellValue::Null => serde_json::Value::Null,
+                crate::db::turso::CellValue::Integer(n) => serde_json::json!(n),
+                crate::db::turso::CellValue::Float(f) => serde_json::json!(f),
+                crate::db::turso::CellValue::Text(t) => {
                     // Try to parse as JSON if it looks like an object or array
                     if (t.starts_with('{') && t.ends_with('}'))
                         || (t.starts_with('[') && t.ends_with(']'))
@@ -1873,7 +1873,7 @@ pub async fn get_social_analytics_view(
                         serde_json::json!(t)
                     }
                 }
-                libsql::Value::Blob(_) => serde_json::Value::Null,
+                crate::db::turso::CellValue::Null /*blob*/ => serde_json::Value::Null,
             };
             map.insert(name, val);
         }
@@ -1902,7 +1902,7 @@ pub async fn get_social_post_analytics(
         LIMIT 50
     ";
     let mut rows = conn
-        .query(query, libsql::params![profile_id])
+        .query(query, crate::turso_params![profile_id])
         .await
         .map_err(|e| e.to_string())?;
 
@@ -1910,12 +1910,12 @@ pub async fn get_social_post_analytics(
     while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
         let mut map = serde_json::Map::new();
         for i in 0..row.column_count() {
-            let name = row.column_name(i).unwrap_or("").to_string();
-            let val = match row.get_value(i).unwrap_or(libsql::Value::Null) {
-                libsql::Value::Null => serde_json::Value::Null,
-                libsql::Value::Integer(v) => serde_json::json!(v),
-                libsql::Value::Real(f) => serde_json::json!(f),
-                libsql::Value::Text(t) => {
+            let name = row.column_name(i as i32).unwrap_or("").to_string();
+            let val = match row.get_value(i) {
+                crate::db::turso::CellValue::Null => serde_json::Value::Null,
+                crate::db::turso::CellValue::Integer(n) => serde_json::json!(n),
+                crate::db::turso::CellValue::Float(f) => serde_json::json!(f),
+                crate::db::turso::CellValue::Text(t) => {
                     if (t.starts_with('{') && t.ends_with('}'))
                         || (t.starts_with('[') && t.ends_with(']'))
                     {
@@ -1924,7 +1924,7 @@ pub async fn get_social_post_analytics(
                         serde_json::json!(t)
                     }
                 }
-                libsql::Value::Blob(_) => serde_json::Value::Null,
+                crate::db::turso::CellValue::Null /*blob*/ => serde_json::Value::Null,
             };
             map.insert(name, val);
         }
@@ -1951,19 +1951,19 @@ pub async fn get_single_post_analytics(
         WHERE p.id = ?1
     ";
     let mut rows = conn
-        .query(query, libsql::params![post_id])
+        .query(query, crate::turso_params![post_id])
         .await
         .map_err(|e| e.to_string())?;
 
     if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
         let mut map = serde_json::Map::new();
         for i in 0..row.column_count() {
-            let name = row.column_name(i).unwrap_or("").to_string();
-            let val = match row.get_value(i).unwrap_or(libsql::Value::Null) {
-                libsql::Value::Null => serde_json::Value::Null,
-                libsql::Value::Integer(v) => serde_json::json!(v),
-                libsql::Value::Real(f) => serde_json::json!(f),
-                libsql::Value::Text(t) => {
+            let name = row.column_name(i as i32).unwrap_or("").to_string();
+            let val = match row.get_value(i) {
+                crate::db::turso::CellValue::Null => serde_json::Value::Null,
+                crate::db::turso::CellValue::Integer(n) => serde_json::json!(n),
+                crate::db::turso::CellValue::Float(f) => serde_json::json!(f),
+                crate::db::turso::CellValue::Text(t) => {
                     if (t.starts_with('{') && t.ends_with('}'))
                         || (t.starts_with('[') && t.ends_with(']'))
                     {
@@ -1972,7 +1972,7 @@ pub async fn get_single_post_analytics(
                         serde_json::json!(t)
                     }
                 }
-                libsql::Value::Blob(_) => serde_json::Value::Null,
+                crate::db::turso::CellValue::Null /*blob*/ => serde_json::Value::Null,
             };
             map.insert(name, val);
         }
@@ -1992,7 +1992,7 @@ pub async fn sync_social_analytics(
     let conn = db.conn().map_err(|e| e.to_string())?;
     conn.execute(
         "UPDATE social_analytics SET metrics_synced_at = unixepoch() WHERE profile_id = ?1",
-        libsql::params![profile_id],
+        crate::turso_params![profile_id],
     )
     .await
     .map_err(|e| e.to_string())?;
@@ -2009,7 +2009,7 @@ pub async fn sync_social_posts_analytics(
     let conn = db.conn().map_err(|e| e.to_string())?;
     conn.execute(
         "UPDATE social_post_analytics SET analytics_synced_at = unixepoch() WHERE profile_id = ?1",
-        libsql::params![profile_id],
+        crate::turso_params![profile_id],
     )
     .await
     .map_err(|e| e.to_string())?;

@@ -76,7 +76,7 @@ pub async fn shop_list_collections(
          FROM collections \
          WHERE profile_id = ? AND is_active = 1 \
          ORDER BY sort_order ASC, title ASC",
-        libsql::params![profile_id],
+        crate::turso_params![profile_id],
     ).await.map_err(|e| e.to_string())?;
 
     let mut cols = Vec::new();
@@ -121,7 +121,7 @@ pub async fn shop_create_collection(
         "INSERT INTO collections \
          (id, profile_id, parent_id, title, slug, description, item_ids, sort_order, is_active) \
          VALUES (?, ?, ?, ?, ?, ?, '[]', 0, 1)",
-        libsql::params![
+        crate::turso_params![
             id.clone(),
             profile_id.clone(),
             data.parent_id.clone(),
@@ -166,7 +166,7 @@ pub async fn shop_update_collection(
         "UPDATE collections \
          SET title = ?, slug = ?, parent_id = ?, description = ? \
          WHERE id = ? AND profile_id = ?",
-        libsql::params![
+        crate::turso_params![
             data.name.clone(),
             slug.clone(),
             data.parent_id.clone(),
@@ -203,7 +203,7 @@ pub async fn shop_delete_collection(
 
     conn.execute(
         "UPDATE collections SET is_active = 0 WHERE id = ? AND profile_id = ?",
-        libsql::params![collection_id, profile_id],
+        crate::turso_params![collection_id, profile_id],
     )
     .await
     .map_err(|e| e.to_string())?;

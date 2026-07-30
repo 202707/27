@@ -42,17 +42,53 @@ export default component$(() => {
 
   const fetchError = useSignal<string | null>(null);
 
+  // ── Debug ──────────────────────────────────────────────────────────────────
+  const debugOpen = useSignal(false);
+  const debugInfo = useSignal<Record<string, any>>({});
+
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async ({ track }) => {
     track(() => settingsCtx.profile);
 
+    debugInfo.value = { status: "fetching...", profile: settingsCtx.profile };
+
+    const results: Record<string, any> = {
+      profile: settingsCtx.profile,
+      timestamp: new Date().toISOString(),
+    };
+
     try {
       fetchError.value = null;
-      const [fetchedOrg, fetchedSettings, fetchedAllocations] = await Promise.all([
-        invoke("get_organization").catch(e => { throw new Error(`get_organization failed: ${e}`) }),
-        invoke("get_settings").catch(e => { throw new Error(`get_settings failed: ${e}`) }),
-        invoke("get_plan_allocations").catch(e => { console.warn("plan allocations failed:", e); return null; })
-      ]);
+
+      // Invoke each separately so we can pin the exact failure
+      let fetchedOrg: any = null;
+      let fetchedSettings: any = null;
+      let fetchedAllocations: any = null;
+
+      try {
+        fetchedOrg = await invoke("get_organization");
+        results.get_organization = { ok: true, data: fetchedOrg };
+      } catch (e: any) {
+        results.get_organization = { ok: false, error: String(e) };
+        throw new Error(`get_organization failed: ${e}`);
+      }
+
+      try {
+        fetchedSettings = await invoke("get_settings");
+        results.get_settings = { ok: true, data: fetchedSettings };
+      } catch (e: any) {
+        results.get_settings = { ok: false, error: String(e) };
+        throw new Error(`get_settings failed: ${e}`);
+      }
+
+      try {
+        fetchedAllocations = await invoke("get_plan_allocations");
+        results.get_plan_allocations = { ok: true, data: fetchedAllocations };
+      } catch (e: any) {
+        results.get_plan_allocations = { ok: false, error: String(e) };
+        // non-fatal
+      }
+
       org.value = fetchedOrg;
       settings.value = fetchedSettings;
       planAllocations.value = fetchedAllocations as any;
@@ -72,11 +108,25 @@ export default component$(() => {
         favicon.value = s.favicon || "";
         language.value = s.language || "en";
       }
+
+      results.status = "ok";
+      results.form = {
+        siteTitle: siteTitle.value,
+        tagline: tagline.value,
+        timezone: timezone.value,
+        country: country.value,
+        currency: currency.value,
+      };
     } catch (e: any) {
       console.error("Failed to load settings data", e);
       fetchError.value = e.message || String(e);
+      results.status = "error";
+      results.caught = String(e);
     }
+
+    debugInfo.value = results;
   });
+
 
   const getPlanDetails = (plan: string) => {
     switch (plan?.toUpperCase()) {
@@ -518,6 +568,76 @@ export default component$(() => {
           </div>
         </section>
       )}
+      {/* ── Settings Debug Panel (remove after fix) ─────────────────────── */}
+      <div style={{
+        position: "fixed", bottom: "1rem", right: "1rem", zIndex: 9999,
+        fontFamily: "monospace", fontSize: "11px",
+      }}>
+        {/* Toggle badge */}
+        <button
+          type="button"
+          onClick$={() => { debugOpen.value = !debugOpen.value; }}
+          style={{
+            background: debugInfo.value.status === "error" ? "#ef4444"
+              : debugInfo.value.status === "ok" ? "#22c55e" : "#f59e0b",
+            color: "white", border: "none", borderRadius: "1rem",
+            padding: "0.35rem 0.75rem", cursor: "pointer", fontWeight: 600,
+            fontSize: "11px", boxShadow: "0 2px 8px rgba(0,0,0,0.3)",
+          }}
+        >
+          ⚙ settings debug [{debugInfo.value.status ?? "idle"}]
+        </button>
+
+        {/* Expanded overlay */}
+        {debugOpen.value && (
+          <div style={{
+            position: "fixed", inset: 0, background: "rgba(0,0,0,0.85)",
+            zIndex: 10000, overflow: "auto", padding: "1rem",
+          }}>
+            <div style={{
+              background: "#1e1e1e", border: "1px solid #333", borderRadius: "0.75rem",
+              padding: "1rem", maxWidth: "600px", margin: "0 auto",
+            }}>
+              <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "0.75rem" }}>
+                <strong style={{ color: "#fff", fontSize: "13px" }}>Settings Debug</strong>
+                <button
+                  type="button"
+                  onClick$={() => { debugOpen.value = false; }}
+                  style={{ background: "transparent", border: "none", color: "#aaa", cursor: "pointer", fontSize: "16px" }}
+                >✕</button>
+              </div>
+
+              {/* Quick summary row */}
+              <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", marginBottom: "0.75rem" }}>
+                {["get_organization","get_settings","get_plan_allocations"].map(cmd => {
+                  const r = (debugInfo.value as any)[cmd];
+                  const color = !r ? "#666" : r.ok ? "#22c55e" : "#ef4444";
+                  const label = !r ? "?" : r.ok ? "✓" : "✗";
+                  return (
+                    <span key={cmd} style={{
+                      background: "#2a2a2a", border: `1px solid ${color}`,
+                      color, padding: "0.2rem 0.5rem", borderRadius: "0.375rem",
+                    }}>
+                      {label} {cmd.replace("get_","").replace("_"," ")}
+                    </span>
+                  );
+                })}
+              </div>
+
+              {/* Full JSON dump */}
+              <pre style={{
+                color: "#d4d4d4", background: "#111", padding: "0.75rem",
+                borderRadius: "0.5rem", overflow: "auto", maxHeight: "60vh",
+                fontSize: "10px", whiteSpace: "pre-wrap", wordBreak: "break-all",
+                margin: 0,
+              }}>
+                {JSON.stringify(debugInfo.value, null, 2)}
+              </pre>
+            </div>
+          </div>
+        )}
+      </div>
+      {/* ── end Settings Debug Panel ─────────────────────────────────────── */}
     </>
   );
 });

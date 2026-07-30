@@ -80,7 +80,7 @@ pub async fn fin_get_gst_return_summary(
         .map_err(|e| e.to_string())?;
 
     let mut rows = stmt
-        .query(libsql::params![profile_id.clone(), from_ts, to_ts])
+        .query(crate::turso_params![profile_id.clone(), from_ts, to_ts])
         .await
         .map_err(|e| e.to_string())?;
 
@@ -106,7 +106,7 @@ pub async fn fin_get_gst_return_summary(
         .map_err(|e| e.to_string())?;
 
     let mut ret_rows = ret_stmt
-        .query(libsql::params![
+        .query(crate::turso_params![
             profile_id.clone(),
             period.clone(),
             rtype.clone()
@@ -170,7 +170,7 @@ pub async fn fin_mark_return_filed(
         "INSERT INTO fin_gst_returns (id, profile_id, return_type, period, status, arn, filed_at, created_at, updated_at)
          VALUES (?1,?2,?3,?4,'filed',?5,?6,?7,?7)
          ON CONFLICT(id) DO UPDATE SET status='filed', arn=excluded.arn, filed_at=excluded.filed_at, updated_at=excluded.updated_at",
-        libsql::params![id, profile_id, args.return_type, args.period, args.arn, filed_at, now],
+        crate::turso_params![id, profile_id, args.return_type, args.period, args.arn, filed_at, now],
     )
     .await
     .map_err(|e| e.to_string())?;

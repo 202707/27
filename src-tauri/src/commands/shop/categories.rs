@@ -68,7 +68,7 @@ pub async fn shop_list_categories(
          FROM shop_categories \
          WHERE profile_id = ? AND is_active = 1 \
          ORDER BY sort_order ASC, name ASC",
-            libsql::params![profile_id],
+            crate::turso_params![profile_id],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -113,7 +113,7 @@ pub async fn shop_create_category(
         "INSERT INTO shop_categories \
          (id, profile_id, parent_id, name, slug, sort_order, is_active) \
          VALUES (?, ?, ?, ?, ?, 0, 1)",
-        libsql::params![
+        crate::turso_params![
             id.clone(),
             profile_id.clone(),
             data.parent_id.clone(),
@@ -155,7 +155,7 @@ pub async fn shop_update_category(
         "UPDATE shop_categories \
          SET name = ?, slug = ?, parent_id = ? \
          WHERE id = ? AND profile_id = ?",
-        libsql::params![
+        crate::turso_params![
             data.name.clone(),
             slug.clone(),
             data.parent_id.clone(),
@@ -189,7 +189,7 @@ pub async fn shop_delete_category(
 
     conn.execute(
         "UPDATE shop_categories SET is_active = 0 WHERE id = ? AND profile_id = ?",
-        libsql::params![category_id, profile_id],
+        crate::turso_params![category_id, profile_id],
     )
     .await
     .map_err(|e| e.to_string())?;

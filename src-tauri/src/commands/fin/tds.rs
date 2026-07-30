@@ -48,7 +48,7 @@ pub async fn fin_log_tds_entry(
         "INSERT INTO fin_tds_tcs_entries
          (id, profile_id, entry_type, section_code, party_id, base_amount, rate_pct, tds_tcs_amount, challan_no, period, created_at)
          VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
-        libsql::params![
+        crate::turso_params![
             id.clone(), profile_id.clone(), args.entry_type.clone(), args.section_code.clone(),
             args.party_id.clone(), args.base_amount, args.rate_pct, amount,
             args.challan_no.clone(), args.period.clone(), now
@@ -101,11 +101,11 @@ pub async fn fin_list_tds_entries(
 
     let mut stmt = conn.prepare(sql).await.map_err(|e| e.to_string())?;
     let mut rows = if let Some(p) = param {
-        stmt.query(libsql::params![profile_id, p])
+        stmt.query(crate::turso_params![profile_id, p])
             .await
             .map_err(|e| e.to_string())?
     } else {
-        stmt.query(libsql::params![profile_id])
+        stmt.query(crate::turso_params![profile_id])
             .await
             .map_err(|e| e.to_string())?
     };

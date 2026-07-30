@@ -87,7 +87,7 @@ pub async fn fin_get_tax_config(
         .map_err(|e| e.to_string())?;
 
     let mut rows = stmt
-        .query(libsql::params![profile_id])
+        .query(crate::turso_params![profile_id])
         .await
         .map_err(|e| e.to_string())?;
 
@@ -152,7 +152,7 @@ pub async fn fin_set_tax_regime(
            invoice_terms=excluded.invoice_terms,
            einvoice_enabled=excluded.einvoice_enabled, eway_enabled=excluded.eway_enabled,
            updated_at=excluded.updated_at",
-        libsql::params![
+        crate::turso_params![
             id.clone(),
             profile_id.clone(),
             args.regime.clone(),
@@ -197,7 +197,7 @@ pub async fn fin_set_tax_regime(
 // ── seed GST rates (internal, called from fin_set_tax_regime) ────────────────
 
 async fn seed_gst_rates_internal(
-    conn: &libsql::Connection,
+    conn: &crate::db::turso::TursoConn,
     profile_id: &str,
     now: i64,
 ) -> Result<(), String> {
@@ -218,7 +218,7 @@ async fn seed_gst_rates_internal(
         conn.execute(
             "INSERT OR IGNORE INTO fin_tax_rates (id, profile_id, name, rate_pct, components, is_active, created_at)
              VALUES (?1,?2,?3,?4,?5,1,?6)",
-            libsql::params![rate_id, profile_id, name, rate, components, now],
+            crate::turso_params![rate_id, profile_id, name, rate, components, now],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -254,7 +254,7 @@ pub async fn fin_set_default_tax_rate(
     // Clear all defaults first
     conn.execute(
         "UPDATE fin_tax_rates SET is_default = 0 WHERE profile_id = ?1",
-        libsql::params![profile_id.clone()],
+        crate::turso_params![profile_id.clone()],
     )
     .await
     .map_err(|e| e.to_string())?;
@@ -262,7 +262,7 @@ pub async fn fin_set_default_tax_rate(
     // Set the chosen one
     conn.execute(
         "UPDATE fin_tax_rates SET is_default = 1 WHERE id = ?1 AND profile_id = ?2",
-        libsql::params![rate_id, profile_id],
+        crate::turso_params![rate_id, profile_id],
     )
     .await
     .map_err(|e| e.to_string())?;
@@ -284,7 +284,7 @@ pub async fn fin_get_default_tax_rate(
     let mut rows = conn
         .query(
             "SELECT id FROM fin_tax_rates WHERE profile_id = ?1 AND is_default = 1 LIMIT 1",
-            libsql::params![profile_id],
+            crate::turso_params![profile_id],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -314,7 +314,7 @@ pub async fn fin_list_tax_rates(state: State<'_, Arc<AppState>>) -> Result<Vec<T
         .map_err(|e| e.to_string())?;
 
     let mut rows = stmt
-        .query(libsql::params![profile_id])
+        .query(crate::turso_params![profile_id])
         .await
         .map_err(|e| e.to_string())?;
     let mut out = Vec::new();
@@ -358,7 +358,7 @@ pub async fn fin_create_tax_rate(
     conn.execute(
         "INSERT INTO fin_tax_rates (id, profile_id, name, rate_pct, components, is_active, created_at)
          VALUES (?1,?2,?3,?4,?5,1,?6)",
-        libsql::params![id.clone(), profile_id.clone(), args.name.clone(), args.rate_pct, components.clone(), now],
+        crate::turso_params![id.clone(), profile_id.clone(), args.name.clone(), args.rate_pct, components.clone(), now],
     )
     .await
     .map_err(|e| e.to_string())?;
@@ -387,7 +387,7 @@ pub async fn fin_delete_tax_rate(
 
     conn.execute(
         "UPDATE fin_tax_rates SET is_active = 0 WHERE id = ?1 AND profile_id = ?2",
-        libsql::params![rate_id, profile_id],
+        crate::turso_params![rate_id, profile_id],
     )
     .await
     .map_err(|e| e.to_string())?;
@@ -409,7 +409,7 @@ pub async fn fin_assign_tax_rate_to_item(
 
     conn.execute(
         "UPDATE shop_items SET tax_rate_id = ?1 WHERE id = ?2 AND profile_id = ?3",
-        libsql::params![rate_id, item_id, profile_id],
+        crate::turso_params![rate_id, item_id, profile_id],
     )
     .await
     .map_err(|e| e.to_string())?;
@@ -443,7 +443,7 @@ pub async fn fin_get_item_tax_rate(
          JOIN fin_tax_rates tr ON tr.id = si.tax_rate_id \
          WHERE si.id = ?1 AND si.profile_id = ?2 \
          LIMIT 1",
-            libsql::params![item_id, profile_id],
+            crate::turso_params![item_id, profile_id],
         )
         .await
         .map_err(|e| e.to_string())?;

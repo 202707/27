@@ -121,14 +121,14 @@ fn new_id(prefix: &str) -> String {
 /// Get the default warehouse id, falling back to any active one.
 /// IMPORTANT: returns immediately after consuming all rows so the
 /// connection is free for the next query.
-async fn get_default_warehouse(conn: &libsql::Connection, profile_id: &str) -> Option<String> {
+async fn get_default_warehouse(conn: &crate::db::turso::TursoConn, profile_id: &str) -> Option<String> {
     // Scope ensures `rows` is dropped before caller does its next query.
     let id = {
         let mut rows = conn
             .query(
                 "SELECT id FROM shop_warehouses \
              WHERE profile_id = ? AND is_default = 1 AND is_active = 1 LIMIT 1",
-                libsql::params![profile_id.to_string()],
+                crate::turso_params![profile_id.to_string()],
             )
             .await
             .ok()?;
@@ -151,7 +151,7 @@ async fn get_default_warehouse(conn: &libsql::Connection, profile_id: &str) -> O
             .query(
                 "SELECT id FROM shop_warehouses \
              WHERE profile_id = ? AND is_active = 1 ORDER BY name ASC LIMIT 1",
-                libsql::params![profile_id.to_string()],
+                crate::turso_params![profile_id.to_string()],
             )
             .await
             .ok()?;
@@ -167,12 +167,12 @@ async fn get_default_warehouse(conn: &libsql::Connection, profile_id: &str) -> O
 
 /// Get current balance for item+warehouse from the ledger.
 /// Always scopes `rows` so the connection is freed immediately.
-async fn get_balance(conn: &libsql::Connection, item_id: &str, warehouse_id: &str) -> f64 {
+async fn get_balance(conn: &crate::db::turso::TursoConn, item_id: &str, warehouse_id: &str) -> f64 {
     let Ok(mut rows) = conn
         .query(
             "SELECT COALESCE(SUM(qty_in) - SUM(qty_out), 0.0) \
          FROM shop_stock_ledger WHERE item_id = ? AND warehouse_id = ?",
-            libsql::params![item_id.to_string(), warehouse_id.to_string()],
+            crate::turso_params![item_id.to_string(), warehouse_id.to_string()],
         )
         .await
     else {
@@ -203,7 +203,7 @@ pub async fn shop_list_warehouses(
     let mut rows = conn.query(
         "SELECT id, profile_id, name, warehouse_type, is_default, is_active \
          FROM shop_warehouses WHERE profile_id = ? AND is_active = 1 ORDER BY is_default DESC, name ASC",
-        libsql::params![profile_id],
+        crate::turso_params![profile_id],
     ).await.map_err(|e| e.to_string())?;
 
     let mut out = Vec::new();
@@ -244,7 +244,7 @@ pub async fn shop_get_stock_position(
              WHERE l.profile_id = ? \
              GROUP BY l.item_id, l.warehouse_id \
              ORDER BY COALESCE(i.name, l.item_id) ASC",
-            libsql::params![profile_id.clone()],
+            crate::turso_params![profile_id.clone()],
         ).await.map_err(|e| e.to_string())?;
 
         let mut v = Vec::new();
@@ -289,7 +289,7 @@ pub async fn shop_get_stock_position(
                  WHERE l.item_id = i.id AND l.profile_id = i.profile_id \
              ) \
              ORDER BY i.name ASC",
-            libsql::params![
+            crate::turso_params![
                 profile_id.clone(), profile_id.clone(),
                 profile_id.clone(), profile_id.clone(),
                 profile_id.clone()
@@ -342,7 +342,7 @@ pub async fn shop_receive_stock(
     let seq: i64 = {
         let mut seq_rows = conn.query(
             "SELECT COUNT(*) FROM shop_documents WHERE profile_id = ? AND doc_type = 'goods_receipt'",
-            libsql::params![profile_id.clone()],
+            crate::turso_params![profile_id.clone()],
         ).await.map_err(|e| format!("seq query: {}", e))?;
         let n = if let Ok(Some(row)) = seq_rows.next().await {
             row.get::<i64>(0).unwrap_or(0)
@@ -367,7 +367,7 @@ pub async fn shop_receive_stock(
          (id, profile_id, doc_type, doc_number, warehouse_id, channel, status, vendor_id, \
           subtotal, discount_amt, taxable_amt, tax_amount, grand_total, amount_paid, amount_due, notes) \
          VALUES (?, ?, 'goods_receipt', ?, ?, 'dashboard', 'confirmed', ?, 0, 0, 0, 0, 0, 0, 0, ?)",
-        libsql::params![
+        crate::turso_params![
             doc_id.clone(), profile_id.clone(),
             doc_number, warehouse_id.clone(),
             data.vendor_id.clone(),
@@ -388,7 +388,7 @@ pub async fn shop_receive_stock(
              (id, profile_id, item_id, warehouse_id, movement_type, qty_in, qty_out, \
               balance_after, unit_cost, document_id) \
              VALUES (?, ?, ?, ?, 'purchase', ?, 0, ?, ?, ?)",
-            libsql::params![
+            crate::turso_params![
                 ledger_id,
                 profile_id.clone(),
                 line.item_id.clone(),
@@ -429,7 +429,7 @@ pub async fn shop_adjust_stock(
         "INSERT INTO shop_stock_adjustments \
          (id, profile_id, item_id, warehouse_id, adjustment_type, qty_change, reason) \
          VALUES (?, ?, ?, ?, ?, ?, ?)",
-        libsql::params![
+        crate::turso_params![
             adj_id.clone(),
             profile_id.clone(),
             data.item_id.clone(),
@@ -457,7 +457,7 @@ pub async fn shop_adjust_stock(
          (id, profile_id, item_id, warehouse_id, movement_type, qty_in, qty_out, \
           balance_after, unit_cost, notes) \
          VALUES (?, ?, ?, ?, 'adjustment', ?, ?, ?, 0, ?)",
-        libsql::params![
+        crate::turso_params![
             ledger_id,
             profile_id,
             data.item_id,
@@ -492,7 +492,7 @@ pub async fn shop_transfer_stock(
         "INSERT INTO shop_stock_transfers \
          (id, profile_id, from_warehouse_id, to_warehouse_id, item_id, qty, status, notes) \
          VALUES (?, ?, ?, ?, ?, ?, 'received', ?)",
-        libsql::params![
+        crate::turso_params![
             transfer_id.clone(),
             profile_id.clone(),
             data.from_warehouse_id.clone(),
@@ -511,7 +511,7 @@ pub async fn shop_transfer_stock(
         "INSERT INTO shop_stock_ledger \
          (id, profile_id, item_id, warehouse_id, movement_type, qty_in, qty_out, balance_after, unit_cost) \
          VALUES (?, ?, ?, ?, 'transfer_out', 0, ?, ?, 0)",
-        libsql::params![
+        crate::turso_params![
             new_id("sl"), profile_id.clone(), data.item_id.clone(),
             data.from_warehouse_id.clone(), data.qty, from_balance - data.qty
         ],
@@ -523,7 +523,7 @@ pub async fn shop_transfer_stock(
         "INSERT INTO shop_stock_ledger \
          (id, profile_id, item_id, warehouse_id, movement_type, qty_in, qty_out, balance_after, unit_cost) \
          VALUES (?, ?, ?, ?, 'transfer_in', ?, 0, ?, 0)",
-        libsql::params![
+        crate::turso_params![
             new_id("sl"), profile_id, data.item_id,
             data.to_warehouse_id, data.qty, to_balance + data.qty
         ],
@@ -553,7 +553,7 @@ pub async fn shop_get_low_stock_items(
          GROUP BY r.item_id, r.warehouse_id
          HAVING qty_on_hand <= r.min_qty
          ORDER BY qty_on_hand ASC",
-            libsql::params![profile_id],
+            crate::turso_params![profile_id],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -598,7 +598,7 @@ pub async fn shop_set_reorder_rule(
          VALUES (?, ?, ?, ?, ?, ?, 1) \
          ON CONFLICT(item_id, warehouse_id) DO UPDATE SET \
            min_qty = excluded.min_qty, reorder_qty = excluded.reorder_qty, is_active = 1",
-        libsql::params![
+        crate::turso_params![
             rule_id,
             profile_id,
             data.item_id,
@@ -629,7 +629,7 @@ pub async fn shop_find_item_by_barcode(
          FROM shop_barcodes b \
          JOIN shop_items i ON i.id = b.item_id \
          WHERE b.profile_id = ? AND b.barcode = ? AND i.is_active = 1 LIMIT 1",
-            libsql::params![profile_id, barcode],
+            crate::turso_params![profile_id, barcode],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -688,22 +688,22 @@ pub async fn shop_get_stock_ledger(
     let off = offset.unwrap_or(0).max(0);
 
     // Build dynamic WHERE clause (profile is always required)
-    let (extra_filter, params_extra): (String, Vec<libsql::Value>) = match (&item_id, &warehouse_id)
+    let (extra_filter, params_extra): (String, Vec<crate::db::turso::TursoParam>) = match (&item_id, &warehouse_id)
     {
         (Some(iid), Some(wid)) => (
             " AND l.item_id = ? AND l.warehouse_id = ?".into(),
             vec![
-                libsql::Value::Text(iid.clone()),
-                libsql::Value::Text(wid.clone()),
+                crate::db::turso::TursoParam::Text(iid.clone()),
+                crate::db::turso::TursoParam::Text(wid.clone()),
             ],
         ),
         (Some(iid), None) => (
             " AND l.item_id = ?".into(),
-            vec![libsql::Value::Text(iid.clone())],
+            vec![crate::db::turso::TursoParam::Text(iid.clone())],
         ),
         (None, Some(wid)) => (
             " AND l.warehouse_id = ?".into(),
-            vec![libsql::Value::Text(wid.clone())],
+            vec![crate::db::turso::TursoParam::Text(wid.clone())],
         ),
         (None, None) => ("".into(), vec![]),
     };
@@ -723,11 +723,11 @@ pub async fn shop_get_stock_ledger(
     );
 
     // Build params: start with profile_id, append any extras
-    let mut all_params: Vec<libsql::Value> = vec![libsql::Value::Text(profile_id)];
+    let mut all_params: Vec<crate::db::turso::TursoParam> = vec![crate::db::turso::TursoParam::Text(profile_id)];
     all_params.extend(params_extra);
 
     let mut rows = conn
-        .query(&sql, libsql::params_from_iter(all_params))
+        .query(&sql, all_params)
         .await
         .map_err(|e| e.to_string())?;
 

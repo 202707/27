@@ -81,7 +81,7 @@ pub async fn fin_create_bank_account(
          (id, profile_id, account_id, bank_name, account_number, ifsc_code,
           account_type, opening_balance, currency, is_active, created_at)
          VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,1,?10)",
-        libsql::params![
+        crate::turso_params![
             id.clone(),
             profile_id.clone(),
             acc_id.clone(),
@@ -131,7 +131,7 @@ pub async fn fin_list_bank_accounts(
         .map_err(|e| e.to_string())?;
 
     let mut rows = stmt
-        .query(libsql::params![profile_id])
+        .query(crate::turso_params![profile_id])
         .await
         .map_err(|e| e.to_string())?;
     let mut out = Vec::new();
@@ -256,7 +256,7 @@ pub async fn fin_import_bank_statement(
             "INSERT OR IGNORE INTO fin_bank_transactions
              (id, profile_id, bank_account_id, txn_date, description, debit, credit, balance, is_reconciled, created_at)
              VALUES (?1,?2,?3,?4,?5,?6,?7,?8,0,?9)",
-            libsql::params![txn_id, profile_id.clone(), bank_account_id.clone(), txn_ts, description, debit, credit, balance, now],
+            crate::turso_params![txn_id, profile_id.clone(), bank_account_id.clone(), txn_ts, description, debit, credit, balance, now],
         )
         .await;
 
@@ -332,7 +332,7 @@ pub async fn fin_list_bank_transactions(
 
     let mut stmt = conn.prepare(&sql).await.map_err(|e| e.to_string())?;
     let mut rows = stmt
-        .query(libsql::params![profile_id, bank_account_id])
+        .query(crate::turso_params![profile_id, bank_account_id])
         .await
         .map_err(|e| e.to_string())?;
     let mut out = Vec::new();
@@ -370,14 +370,14 @@ pub async fn fin_match_transaction(
     conn.execute(
         "UPDATE fin_bank_transactions SET journal_entry_id = ?1, is_reconciled = 1
          WHERE id = ?2 AND profile_id = ?3",
-        libsql::params![journal_entry_id.clone(), transaction_id, profile_id.clone()],
+        crate::turso_params![journal_entry_id.clone(), transaction_id, profile_id.clone()],
     )
     .await
     .map_err(|e| e.to_string())?;
 
     conn.execute(
         "UPDATE fin_journal_entries SET is_reconciled = 1 WHERE id = ?1 AND profile_id = ?2",
-        libsql::params![journal_entry_id, profile_id],
+        crate::turso_params![journal_entry_id, profile_id],
     )
     .await
     .map_err(|e| e.to_string())?;
@@ -399,7 +399,7 @@ pub async fn fin_unmatch_transaction(
     conn.execute(
         "UPDATE fin_bank_transactions SET journal_entry_id = NULL, is_reconciled = 0
          WHERE id = ?1 AND profile_id = ?2",
-        libsql::params![transaction_id, profile_id],
+        crate::turso_params![transaction_id, profile_id],
     )
     .await
     .map_err(|e| e.to_string())?;

@@ -86,7 +86,7 @@ pub struct CreateBoardData {
 
 // ── Row extractors ────────────────────────────────────────────────────────────
 
-fn board_from_row(row: &libsql::Row) -> Result<FeedbackBoardRow, String> {
+fn board_from_row(row: &crate::db::turso::TursoRow) -> Result<FeedbackBoardRow, String> {
     Ok(FeedbackBoardRow {
         id: row.get(0).map_err(|e| e.to_string())?,
         profile_id: row.get(1).map_err(|e| e.to_string())?,
@@ -100,7 +100,7 @@ fn board_from_row(row: &libsql::Row) -> Result<FeedbackBoardRow, String> {
     })
 }
 
-fn post_from_row(row: &libsql::Row) -> Result<FeedbackPostRow, String> {
+fn post_from_row(row: &crate::db::turso::TursoRow) -> Result<FeedbackPostRow, String> {
     Ok(FeedbackPostRow {
         id: row.get(0).map_err(|e| e.to_string())?,
         board_id: row.get(1).map_err(|e| e.to_string())?,
@@ -119,7 +119,7 @@ fn post_from_row(row: &libsql::Row) -> Result<FeedbackPostRow, String> {
     })
 }
 
-fn changelog_from_row(row: &libsql::Row) -> Result<ChangelogRow, String> {
+fn changelog_from_row(row: &crate::db::turso::TursoRow) -> Result<ChangelogRow, String> {
     Ok(ChangelogRow {
         id: row.get(0).map_err(|e| e.to_string())?,
         profile_id: row.get(1).map_err(|e| e.to_string())?,
@@ -150,7 +150,7 @@ pub async fn list_feedback_boards(
             "SELECT id, profile_id, name, slug, description, is_public, post_count,
                 created_at, updated_at
          FROM feedback_boards WHERE profile_id=?1 ORDER BY created_at ASC",
-            libsql::params![profile_id],
+            crate::turso_params![profile_id],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -179,7 +179,7 @@ pub async fn create_feedback_board(
            (id, profile_id, name, slug, description, is_public, post_count,
             created_at, updated_at)
          VALUES (?1,?2,?3,?4,?5,?6,0, unixepoch(), unixepoch())",
-        libsql::params![
+        crate::turso_params![
             id.clone(),
             profile_id,
             data.name,
@@ -196,7 +196,7 @@ pub async fn create_feedback_board(
             "SELECT id, profile_id, name, slug, description, is_public, post_count,
                 created_at, updated_at
          FROM feedback_boards WHERE id=?1",
-            libsql::params![id],
+            crate::turso_params![id],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -234,7 +234,7 @@ pub async fn list_feedback_posts(
            AND (?4 IS NULL OR type=?4)
          ORDER BY is_pinned DESC, vote_count DESC, created_at DESC
          LIMIT ?5",
-            libsql::params![
+            crate::turso_params![
                 board_id,
                 profile_id,
                 status,
@@ -267,7 +267,7 @@ pub async fn change_post_status(
     conn.execute(
         "UPDATE feedback_posts SET status=?1, updated_at=unixepoch()
          WHERE id=?2 AND profile_id=?3",
-        libsql::params![status, post_id, profile_id],
+        crate::turso_params![status, post_id, profile_id],
     )
     .await
     .map_err(|e| e.to_string())?;
@@ -287,7 +287,7 @@ pub async fn toggle_pin_post(
     conn.execute(
         "UPDATE feedback_posts SET is_pinned = NOT is_pinned, updated_at=unixepoch()
          WHERE id=?1 AND profile_id=?2",
-        libsql::params![post_id, profile_id],
+        crate::turso_params![post_id, profile_id],
     )
     .await
     .map_err(|e| e.to_string())?;
@@ -309,7 +309,7 @@ pub async fn add_to_roadmap(
     conn.execute(
         "UPDATE feedback_posts SET roadmap_status=?1, updated_at=unixepoch()
          WHERE id=?2 AND profile_id=?3",
-        libsql::params![roadmap_status, post_id, profile_id],
+        crate::turso_params![roadmap_status, post_id, profile_id],
     )
     .await
     .map_err(|e| e.to_string())?;
@@ -336,7 +336,7 @@ pub async fn get_roadmap_posts(
          WHERE profile_id=?1 AND roadmap_status IS NOT NULL
            AND (?2 IS NULL OR board_id=?2)
          ORDER BY roadmap_status ASC, vote_count DESC",
-            libsql::params![profile_id, board_id],
+            crate::turso_params![profile_id, board_id],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -372,7 +372,7 @@ pub async fn list_changelog(
         pub_filter
     );
     let mut rows = conn
-        .query(&sql, libsql::params![profile_id])
+        .query(&sql, crate::turso_params![profile_id])
         .await
         .map_err(|e| e.to_string())?;
 

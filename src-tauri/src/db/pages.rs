@@ -68,7 +68,7 @@ pub struct UpdatePageData {
 
 // ── Row Helper ───────────────────────────────────────────────────────────────
 
-pub fn page_from_row(row: &libsql::Row) -> Result<PageRecord> {
+pub fn page_from_row(row: &crate::db::turso::TursoRow) -> Result<PageRecord> {
     Ok(PageRecord {
         id: row.get(0)?,
         profile_id: row.get(1)?,
@@ -106,7 +106,7 @@ impl UserDb {
                         seo_title, seo_description, seo_og_image, created_at, updated_at
                  FROM pages
                  WHERE profile_id = ?1 ORDER BY updated_at DESC",
-                libsql::params![profile_id.to_string()],
+                crate::turso_params![profile_id.to_string()],
             )
             .await?;
 
@@ -126,7 +126,7 @@ impl UserDb {
                         seo_title, seo_description, seo_og_image, created_at, updated_at
                  FROM pages
                  WHERE profile_id = ?1 AND id = ?2 LIMIT 1",
-                libsql::params![profile_id.to_string(), id.to_string()],
+                crate::turso_params![profile_id.to_string(), id.to_string()],
             )
             .await?;
 
@@ -146,7 +146,7 @@ impl UserDb {
                         seo_title, seo_description, seo_og_image, created_at, updated_at
                  FROM pages
                  WHERE profile_id = ?1 AND slug = ?2 LIMIT 1",
-                libsql::params![profile_id.to_string(), slug.to_string()],
+                crate::turso_params![profile_id.to_string(), slug.to_string()],
             )
             .await?;
 
@@ -174,7 +174,7 @@ impl UserDb {
                 published, nav_active, menu_active, footer_active,
                 seo_title, seo_description, seo_og_image, created_at, updated_at)
              VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18)",
-            libsql::params![
+            crate::turso_params![
                 id.clone(),
                 data.profile_id.clone(),
                 data.media_id.clone(),
@@ -229,7 +229,7 @@ impl UserDb {
             .as_secs() as i64;
 
         let mut updates = vec!["updated_at = ?".to_string()];
-        let mut args: Vec<libsql::Value> = vec![now.into()];
+        let mut args: Vec<crate::db::turso::TursoParam> = vec![now.into()];
 
         if let Some(v) = &data.title {
             updates.push("title = ?".to_string());
@@ -296,7 +296,7 @@ impl UserDb {
             updates.join(", ")
         );
 
-        conn.execute(&sql, libsql::params_from_iter(args)).await?;
+        conn.execute(&sql, args).await?;
         Ok(())
     }
 
@@ -304,7 +304,7 @@ impl UserDb {
         let conn = self.conn()?;
         conn.execute(
             "DELETE FROM pages WHERE profile_id = ?1 AND id = ?2",
-            libsql::params![profile_id.to_string(), id.to_string()],
+            crate::turso_params![profile_id.to_string(), id.to_string()],
         )
         .await?;
         Ok(())

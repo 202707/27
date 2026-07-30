@@ -67,7 +67,7 @@ pub struct TrialBalanceRow {
 // ── Helper: sum journal lines by account type in a date range ────────────────
 
 async fn sum_by_account_type(
-    conn: &libsql::Connection,
+    conn: &crate::db::turso::TursoConn,
     profile_id: &str,
     account_types: &str, // e.g. "'income'" or "'asset','liability'"
     from_ts: i64,
@@ -87,7 +87,7 @@ async fn sum_by_account_type(
 
     let mut stmt = conn.prepare(&sql).await.map_err(|e| e.to_string())?;
     let mut rows = stmt
-        .query(libsql::params![profile_id, from_ts, to_ts])
+        .query(crate::turso_params![profile_id, from_ts, to_ts])
         .await
         .map_err(|e| e.to_string())?;
     let mut out = Vec::new();
@@ -109,7 +109,7 @@ async fn sum_by_account_type(
 }
 
 async fn sum_asset_liability(
-    conn: &libsql::Connection,
+    conn: &crate::db::turso::TursoConn,
     profile_id: &str,
     account_type: &str,
     as_of: i64,
@@ -128,7 +128,7 @@ async fn sum_asset_liability(
 
     let mut stmt = conn.prepare(&sql).await.map_err(|e| e.to_string())?;
     let mut rows = stmt
-        .query(libsql::params![profile_id, as_of])
+        .query(crate::turso_params![profile_id, as_of])
         .await
         .map_err(|e| e.to_string())?;
     let mut out = Vec::new();
@@ -236,7 +236,7 @@ pub async fn fin_get_trial_balance(
         .map_err(|e| e.to_string())?;
 
     let mut rows = stmt
-        .query(libsql::params![profile_id, as_of_ts])
+        .query(crate::turso_params![profile_id, as_of_ts])
         .await
         .map_err(|e| e.to_string())?;
     let mut tb_rows = Vec::new();

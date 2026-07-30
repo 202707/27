@@ -107,7 +107,7 @@ pub async fn get_email_health_stats(
                 END AS health_score,
                 updated_at
          FROM email_tracking_stats WHERE profile_id=?1 LIMIT 1",
-            libsql::params![profile_id],
+            crate::turso_params![profile_id],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -154,7 +154,7 @@ pub async fn get_newsletter_stats(
                 CAST(click_count AS REAL)/MAX(open_count,1)      AS click_rate,
                 sent_at
          FROM newsletter_sends WHERE campaign_id=?1 AND profile_id=?2 LIMIT 1",
-            libsql::params![campaign_id, profile_id],
+            crate::turso_params![campaign_id, profile_id],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -187,7 +187,7 @@ pub async fn list_newsletter_stats(
                 sent_at
          FROM newsletter_sends WHERE profile_id=?1
          ORDER BY sent_at DESC LIMIT ?2",
-            libsql::params![profile_id, limit.unwrap_or(50)],
+            crate::turso_params![profile_id, limit.unwrap_or(50)],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -218,7 +218,7 @@ pub async fn get_subscriber_analytics(
                 CAST(total_subscribers - unsubscribes AS REAL) / MAX(total_subscribers,1) AS active_rate
          FROM subscriber_analytics WHERE profile_id=?1
          ORDER BY date DESC LIMIT ?2",
-        libsql::params![profile_id, days.unwrap_or(30)],
+        crate::turso_params![profile_id, days.unwrap_or(30)],
     ).await.map_err(|e| e.to_string())?;
 
     let mut items = Vec::new();
@@ -238,7 +238,7 @@ pub async fn get_subscriber_analytics(
 
 // ── Row extractor ─────────────────────────────────────────────────────────────
 
-fn newsletter_row_from(row: &libsql::Row) -> Result<NewsletterStatsRow, String> {
+fn newsletter_row_from(row: &crate::db::turso::TursoRow) -> Result<NewsletterStatsRow, String> {
     Ok(NewsletterStatsRow {
         id: row.get(0).map_err(|e| e.to_string())?,
         profile_id: row.get(1).map_err(|e| e.to_string())?,

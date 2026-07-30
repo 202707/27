@@ -52,7 +52,7 @@ pub struct PostLine {
 // ── post_journal_entry (internal) ─────────────────────────────────────────────
 
 pub async fn post_journal_entry(
-    conn: &libsql::Connection,
+    conn: &crate::db::turso::TursoConn,
     profile_id: &str,
     narration: &str,
     document_id: Option<&str>,
@@ -80,7 +80,7 @@ pub async fn post_journal_entry(
     conn.execute(
         "INSERT INTO fin_journal_entries (id, profile_id, entry_date, narration, document_id, entry_type, created_at)
          VALUES (?1,?2,?3,?4,?5,'auto',?3)",
-        libsql::params![entry_id.clone(), profile_id, now, narration, document_id],
+        crate::turso_params![entry_id.clone(), profile_id, now, narration, document_id],
     )
     .await
     .map_err(|e| e.to_string())?;
@@ -90,7 +90,7 @@ pub async fn post_journal_entry(
         conn.execute(
             "INSERT INTO fin_journal_lines (id, profile_id, entry_id, account_id, debit, credit, description, created_at)
              VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
-            libsql::params![
+            crate::turso_params![
                 line_id, profile_id, entry_id.clone(),
                 account_id.clone(), *debit, *credit, desc.as_deref(), now
             ],
@@ -105,7 +105,7 @@ pub async fn post_journal_entry(
 // ── Helper: look up account_id by account_code for this profile ───────────────
 
 pub async fn account_id_by_code(
-    conn: &libsql::Connection,
+    conn: &crate::db::turso::TursoConn,
     profile_id: &str,
     code: &str,
 ) -> Option<String> {
@@ -113,7 +113,7 @@ pub async fn account_id_by_code(
         .prepare("SELECT id FROM fin_accounts WHERE profile_id = ?1 AND account_code = ?2 LIMIT 1")
         .await
         .ok()?;
-    let mut rows = stmt.query(libsql::params![profile_id, code]).await.ok()?;
+    let mut rows = stmt.query(crate::turso_params![profile_id, code]).await.ok()?;
     let row = rows.next().await.ok()??;
     row.get::<String>(0).ok()
 }
@@ -150,7 +150,7 @@ pub async fn fin_list_journal_entries(
         .map_err(|e| e.to_string())?;
 
     let mut rows = stmt
-        .query(libsql::params![profile_id, from, to, lim])
+        .query(crate::turso_params![profile_id, from, to, lim])
         .await
         .map_err(|e| e.to_string())?;
     let mut out: Vec<JournalEntry> = Vec::new();
@@ -183,7 +183,7 @@ pub async fn fin_list_journal_entries(
             .map_err(|e| e.to_string())?;
 
         let mut lrows = lstmt
-            .query(libsql::params![entry.id.clone()])
+            .query(crate::turso_params![entry.id.clone()])
             .await
             .map_err(|e| e.to_string())?;
 

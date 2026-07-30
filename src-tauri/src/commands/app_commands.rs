@@ -52,7 +52,7 @@ pub async fn get_installed_apps(state: State<'_, Arc<AppState>>) -> Result<Vec<S
     let mut rows = conn
         .query(
             "SELECT installed FROM profile_apps WHERE profile_id = ?",
-            libsql::params![profile_id.clone()],
+            crate::turso_params![profile_id.clone()],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -111,7 +111,7 @@ pub async fn install_app(
     log::info!("[app_install] provisioning schema for '{}'", app_id);
     for group in schema_slices {
         for stmt in *group {
-            if let Err(e) = conn.execute(stmt, libsql::params![]).await {
+            if let Err(e) = conn.execute(stmt, crate::turso_params![]).await {
                 log::warn!("[app_install] schema stmt failed (safe to ignore): {}", e);
             }
         }
@@ -124,7 +124,7 @@ pub async fn install_app(
         let _ = conn
             .execute(
                 "ALTER TABLE shop_items ADD COLUMN published INTEGER NOT NULL DEFAULT 0",
-                libsql::params![],
+                crate::turso_params![],
             )
             .await;
     }
@@ -133,7 +133,7 @@ pub async fn install_app(
     let mut rows = conn
         .query(
             "SELECT installed FROM profile_apps WHERE profile_id = ?",
-            libsql::params![profile_id.clone()],
+            crate::turso_params![profile_id.clone()],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -159,7 +159,7 @@ pub async fn install_app(
          ON CONFLICT(profile_id) DO UPDATE SET
            installed  = excluded.installed,
            updated_at = excluded.updated_at",
-        libsql::params![row_id, profile_id, installed_json],
+        crate::turso_params![row_id, profile_id, installed_json],
     )
     .await
     .map_err(|e| e.to_string())?;
@@ -186,7 +186,7 @@ pub async fn uninstall_app(
     let mut rows = conn
         .query(
             "SELECT installed FROM profile_apps WHERE profile_id = ?",
-            libsql::params![profile_id.clone()],
+            crate::turso_params![profile_id.clone()],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -209,7 +209,7 @@ pub async fn uninstall_app(
          ON CONFLICT(profile_id) DO UPDATE SET
            installed  = excluded.installed,
            updated_at = excluded.updated_at",
-        libsql::params![row_id, profile_id, installed_json],
+        crate::turso_params![row_id, profile_id, installed_json],
     )
     .await
     .map_err(|e| e.to_string())?;
@@ -221,7 +221,7 @@ pub async fn uninstall_app(
 
 /// Seed units and default categories for Shop.
 /// All INSERT OR IGNORE — safe to call on re-install or upgrade.
-async fn seed_shop_defaults(conn: &libsql::Connection, profile_id: &str) {
+async fn seed_shop_defaults(conn: &crate::db::turso::TursoConn, profile_id: &str) {
     // ── Units ─────────────────────────────────────────────────────────────────
     // suffix, display name, symbol, is_decimal (1 = allow fractions)
     let units: &[(&str, &str, &str, i64)] = &[
@@ -278,7 +278,7 @@ async fn seed_shop_defaults(conn: &libsql::Connection, profile_id: &str) {
                 "INSERT OR IGNORE INTO shop_units \
                  (id, profile_id, name, symbol, unit_type, is_decimal, is_active) \
                  VALUES (?, ?, ?, ?, 'count', ?, 1)",
-                libsql::params![
+                crate::turso_params![
                     unit_id,
                     profile_id.to_string(),
                     name.to_string(),
@@ -316,7 +316,7 @@ async fn seed_shop_defaults(conn: &libsql::Connection, profile_id: &str) {
                 "INSERT OR IGNORE INTO shop_categories \
                  (id, profile_id, name, slug, sort_order, is_active) \
                  VALUES (?, ?, ?, ?, ?, 1)",
-                libsql::params![
+                crate::turso_params![
                     cat_id,
                     profile_id.to_string(),
                     name.to_string(),
@@ -341,7 +341,7 @@ async fn seed_shop_defaults(conn: &libsql::Connection, profile_id: &str) {
             "INSERT OR IGNORE INTO shop_warehouses \
              (id, profile_id, name, warehouse_type, ownership_type, is_default, is_active) \
              VALUES (?, ?, 'Main Store', 'store', 'own', 1, 1)",
-            libsql::params![wh_id, profile_id.to_string()],
+            crate::turso_params![wh_id, profile_id.to_string()],
         )
         .await;
 }

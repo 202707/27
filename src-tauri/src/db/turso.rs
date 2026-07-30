@@ -1,10 +1,7 @@
 // src/db/turso.rs
-// Turso HTTP API client — replaces libsql for the CentralDB remote connection.
-//
-// WHY: libsql's internal HTTP client uses rustls-native-certs which fails on iOS
-// ("no valid native root CA certificates found"). reqwest with rustls-tls uses
-// bundled webpki-roots (Mozilla CA bundle) and works everywhere including iOS.
-//
+// Turso HTTP API client — replaces libsql for ALL remote DB connections.
+// WHY: libsql uses rustls-native-certs which fails on iOS sandbox.
+// reqwest with rustls-tls bundles Mozilla CA (webpki-roots) — works everywhere.
 // API: https://docs.turso.tech/sdk/http/reference
 
 use anyhow::{anyhow, Result};
@@ -32,10 +29,7 @@ impl TursoConn {
         let args: Vec<Value> = params.iter().map(|p| p.to_json()).collect();
         let body = json!({
             "requests": [
-                {
-                    "type": "execute",
-                    "stmt": { "sql": sql, "args": args }
-                },
+                { "type": "execute", "stmt": { "sql": sql, "args": args } },
                 { "type": "close" }
             ]
         });
@@ -52,24 +46,28 @@ impl TursoConn {
             .await
             .map_err(|e| anyhow!("Turso response parse failed: {}", e))?;
 
-        // Check for error
         let first = &resp["results"][0];
         if first["type"] == "error" {
-            let msg = first["error"]["message"]
-                .as_str()
-                .unwrap_or("unknown Turso error");
+            let msg = first["error"]["message"].as_str().unwrap_or("unknown Turso error");
             return Err(anyhow!("Turso query error: {}", msg));
         }
 
         let result = &first["response"]["result"];
-        let raw_rows = result["rows"].as_array().cloned().unwrap_or_default();
 
+        // Capture column names from response
+        let col_names: Vec<String> = result["cols"]
+            .as_array()
+            .map(|cols| cols.iter().map(|c| c["name"].as_str().unwrap_or("").to_string()).collect())
+            .unwrap_or_default();
+
+        let raw_rows = result["rows"].as_array().cloned().unwrap_or_default();
         let rows: Vec<TursoRow> = raw_rows
             .iter()
             .map(|row| {
                 let cells = row.as_array().map(|a| a.as_slice()).unwrap_or(&[]);
                 TursoRow {
                     cells: cells.iter().map(parse_cell).collect(),
+                    col_names: col_names.clone(),
                 }
             })
             .collect();
@@ -78,9 +76,64 @@ impl TursoConn {
     }
 
     pub async fn execute(&self, sql: &str, params: Vec<TursoParam>) -> Result<u64> {
-        // Reuse query — we don't need the rows
         let _ = self.query(sql, params).await?;
         Ok(0)
+    }
+
+    /// Prepared-statement shim — returns a TursoStmt that sends the query at call time.
+    pub async fn prepare(&self, sql: &str) -> Result<TursoStmt> {
+        Ok(TursoStmt { conn: self.clone(), sql: sql.to_string() })
+    }
+
+    /// Execute multiple semicolon-separated statements (DDL batches, seeds, etc.)
+    pub async fn execute_batch(&self, sql: &str) -> Result<()> {
+        let stmts: Vec<Value> = sql
+            .split(';')
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .map(|s| json!({ "type": "execute", "stmt": { "sql": s } }))
+            .chain(std::iter::once(json!({ "type": "close" })))
+            .collect();
+
+        if stmts.len() <= 1 { return Ok(()); }
+
+        let body = json!({ "requests": stmts });
+        let resp: Value = self
+            .client
+            .post(&self.pipeline_url)
+            .header("Authorization", &self.auth_header)
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| anyhow!("Turso batch HTTP failed: {}", e))?
+            .json()
+            .await
+            .map_err(|e| anyhow!("Turso batch parse failed: {}", e))?;
+
+        if let Some(results) = resp["results"].as_array() {
+            for r in results {
+                if r["type"] == "error" {
+                    log::warn!("execute_batch stmt error: {}", r["error"]["message"].as_str().unwrap_or("?"));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+// ── Prepared Statement ────────────────────────────────────────────────────────
+
+pub struct TursoStmt {
+    conn: TursoConn,
+    sql: String,
+}
+
+impl TursoStmt {
+    pub async fn query(&self, params: Vec<TursoParam>) -> Result<TursoRows> {
+        self.conn.query(&self.sql, params).await
+    }
+    pub async fn execute(&self, params: Vec<TursoParam>) -> Result<u64> {
+        self.conn.execute(&self.sql, params).await
     }
 }
 
@@ -96,17 +149,14 @@ pub enum CellValue {
 
 fn parse_cell(cell: &Value) -> CellValue {
     match cell["type"].as_str() {
-        Some("text") => cell["value"]
-            .as_str()
+        Some("text") => cell["value"].as_str()
             .map(|s| CellValue::Text(s.to_string()))
             .unwrap_or(CellValue::Null),
-        Some("integer") => cell["value"]
-            .as_str()
+        Some("integer") => cell["value"].as_str()
             .and_then(|s| s.parse::<i64>().ok())
             .map(CellValue::Integer)
             .unwrap_or(CellValue::Null),
-        Some("float") => cell["value"]
-            .as_f64()
+        Some("float") => cell["value"].as_f64()
             .map(CellValue::Float)
             .unwrap_or(CellValue::Null),
         _ => CellValue::Null,
@@ -136,18 +186,36 @@ impl TursoRows {
 
 #[derive(Debug, Clone)]
 pub struct TursoRow {
-    cells: Vec<CellValue>,
+    pub(crate) cells: Vec<CellValue>,
+    pub(crate) col_names: Vec<String>,
 }
 
 impl TursoRow {
-    /// Get the value at column index as type T.
-    /// Compatible with libsql's Row::get::<T>(idx) call pattern.
+    /// Get column value as type T. Same ergonomics as libsql Row::get::<T>(idx).
     pub fn get<T: FromCell>(&self, idx: i32) -> Result<T> {
-        let cell = self
-            .cells
-            .get(idx as usize)
+        let cell = self.cells.get(idx as usize)
             .ok_or_else(|| anyhow!("column index {} out of range", idx))?;
         T::from_cell(cell)
+    }
+
+    /// Raw cell value — replaces libsql row.get_value(i).
+    pub fn get_value(&self, idx: usize) -> &CellValue {
+        self.cells.get(idx).unwrap_or(&CellValue::Null)
+    }
+
+    /// Alias of get_value for dynamic access patterns.
+    pub fn get_cell(&self, idx: usize) -> &CellValue {
+        self.get_value(idx)
+    }
+
+    /// Number of columns — replaces libsql row.column_count().
+    pub fn column_count(&self) -> usize {
+        self.cells.len()
+    }
+
+    /// Column name at index — replaces libsql row.column_name(i).
+    pub fn column_name(&self, idx: i32) -> Option<&str> {
+        self.col_names.get(idx as usize).map(|s| s.as_str())
     }
 }
 
@@ -167,7 +235,6 @@ impl FromCell for String {
         }
     }
 }
-
 impl FromCell for Option<String> {
     fn from_cell(c: &CellValue) -> Result<Self> {
         match c {
@@ -178,7 +245,6 @@ impl FromCell for Option<String> {
         }
     }
 }
-
 impl FromCell for i64 {
     fn from_cell(c: &CellValue) -> Result<Self> {
         match c {
@@ -189,7 +255,6 @@ impl FromCell for i64 {
         }
     }
 }
-
 impl FromCell for Option<i64> {
     fn from_cell(c: &CellValue) -> Result<Self> {
         match c {
@@ -200,7 +265,26 @@ impl FromCell for Option<i64> {
         }
     }
 }
-
+impl FromCell for i32 {
+    fn from_cell(c: &CellValue) -> Result<Self> {
+        match c {
+            CellValue::Integer(i) => Ok(*i as i32),
+            CellValue::Text(s) => s.parse::<i32>().map_err(|e| anyhow!("parse i32: {}", e)),
+            CellValue::Float(f) => Ok(*f as i32),
+            CellValue::Null => Err(anyhow!("expected i32, got null")),
+        }
+    }
+}
+impl FromCell for Option<i32> {
+    fn from_cell(c: &CellValue) -> Result<Self> {
+        match c {
+            CellValue::Null => Ok(None),
+            CellValue::Integer(i) => Ok(Some(*i as i32)),
+            CellValue::Text(s) => Ok(s.parse::<i32>().ok()),
+            CellValue::Float(f) => Ok(Some(*f as i32)),
+        }
+    }
+}
 impl FromCell for f64 {
     fn from_cell(c: &CellValue) -> Result<Self> {
         match c {
@@ -211,7 +295,16 @@ impl FromCell for f64 {
         }
     }
 }
-
+impl FromCell for Option<f64> {
+    fn from_cell(c: &CellValue) -> Result<Self> {
+        match c {
+            CellValue::Null => Ok(None),
+            CellValue::Float(f) => Ok(Some(*f)),
+            CellValue::Integer(i) => Ok(Some(*i as f64)),
+            CellValue::Text(s) => Ok(s.parse::<f64>().ok()),
+        }
+    }
+}
 impl FromCell for u64 {
     fn from_cell(c: &CellValue) -> Result<Self> {
         match c {
@@ -222,13 +315,22 @@ impl FromCell for u64 {
         }
     }
 }
-
 impl FromCell for bool {
     fn from_cell(c: &CellValue) -> Result<Self> {
         match c {
             CellValue::Integer(i) => Ok(*i != 0),
             CellValue::Text(s) => Ok(s == "1" || s == "true"),
             _ => Ok(false),
+        }
+    }
+}
+impl FromCell for Option<bool> {
+    fn from_cell(c: &CellValue) -> Result<Self> {
+        match c {
+            CellValue::Null => Ok(None),
+            CellValue::Integer(i) => Ok(Some(*i != 0)),
+            CellValue::Text(s) => Ok(Some(s == "1" || s == "true")),
+            _ => Ok(None),
         }
     }
 }
@@ -245,47 +347,43 @@ pub enum TursoParam {
 impl TursoParam {
     fn to_json(&self) -> Value {
         match self {
-            TursoParam::Text(s) => json!({ "type": "text", "value": s }),
+            TursoParam::Text(s)    => json!({ "type": "text",    "value": s }),
             TursoParam::Integer(i) => json!({ "type": "integer", "value": i.to_string() }),
-            TursoParam::Float(f) => json!({ "type": "float", "value": f }),
-            TursoParam::Null => json!({ "type": "null" }),
+            TursoParam::Float(f)   => json!({ "type": "float",   "value": f }),
+            TursoParam::Null       => json!({ "type": "null" }),
         }
     }
 }
 
-impl From<String> for TursoParam {
-    fn from(s: String) -> Self { TursoParam::Text(s) }
-}
-impl From<&str> for TursoParam {
-    fn from(s: &str) -> Self { TursoParam::Text(s.to_string()) }
-}
-impl From<i64> for TursoParam {
-    fn from(i: i64) -> Self { TursoParam::Integer(i) }
-}
-impl From<i32> for TursoParam {
-    fn from(i: i32) -> Self { TursoParam::Integer(i as i64) }
-}
-impl From<u64> for TursoParam {
-    fn from(i: u64) -> Self { TursoParam::Integer(i as i64) }
-}
-impl From<f64> for TursoParam {
-    fn from(f: f64) -> Self { TursoParam::Float(f) }
-}
+impl From<String>        for TursoParam { fn from(s: String)  -> Self { TursoParam::Text(s) } }
+impl From<&str>          for TursoParam { fn from(s: &str)    -> Self { TursoParam::Text(s.to_string()) } }
+impl From<&String>       for TursoParam { fn from(s: &String) -> Self { TursoParam::Text(s.clone()) } }
+impl From<i64>           for TursoParam { fn from(i: i64)     -> Self { TursoParam::Integer(i) } }
+impl From<i32>           for TursoParam { fn from(i: i32)     -> Self { TursoParam::Integer(i as i64) } }
+impl From<u64>           for TursoParam { fn from(i: u64)     -> Self { TursoParam::Integer(i as i64) } }
+impl From<f64>           for TursoParam { fn from(f: f64)     -> Self { TursoParam::Float(f) } }
+impl From<bool>          for TursoParam { fn from(b: bool)    -> Self { TursoParam::Integer(b as i64) } }
+
 impl From<Option<String>> for TursoParam {
-    fn from(o: Option<String>) -> Self {
-        match o {
-            Some(s) => TursoParam::Text(s),
-            None => TursoParam::Null,
-        }
-    }
+    fn from(o: Option<String>) -> Self { o.map_or(TursoParam::Null, TursoParam::Text) }
+}
+impl From<Option<&str>> for TursoParam {
+    fn from(o: Option<&str>) -> Self { o.map_or(TursoParam::Null, |s| TursoParam::Text(s.to_string())) }
+}
+impl From<Option<&String>> for TursoParam {
+    fn from(o: Option<&String>) -> Self { o.map_or(TursoParam::Null, |s| TursoParam::Text(s.clone())) }
 }
 impl From<Option<i64>> for TursoParam {
-    fn from(o: Option<i64>) -> Self {
-        match o {
-            Some(i) => TursoParam::Integer(i),
-            None => TursoParam::Null,
-        }
-    }
+    fn from(o: Option<i64>) -> Self { o.map_or(TursoParam::Null, TursoParam::Integer) }
+}
+impl From<Option<i32>> for TursoParam {
+    fn from(o: Option<i32>) -> Self { o.map_or(TursoParam::Null, |i| TursoParam::Integer(i as i64)) }
+}
+impl From<Option<f64>> for TursoParam {
+    fn from(o: Option<f64>) -> Self { o.map_or(TursoParam::Null, TursoParam::Float) }
+}
+impl From<Option<bool>> for TursoParam {
+    fn from(o: Option<bool>) -> Self { o.map_or(TursoParam::Null, |b| TursoParam::Integer(b as i64)) }
 }
 
 /// Drop-in replacement for libsql::params![...]
@@ -296,5 +394,3 @@ macro_rules! turso_params {
         vec![$($crate::db::turso::TursoParam::from($x)),*]
     };
 }
-
-

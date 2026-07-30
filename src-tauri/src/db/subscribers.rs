@@ -28,7 +28,7 @@
 
 use crate::db::user::UserDb;
 use anyhow::{anyhow, Result};
-use libsql::Connection;
+use crate::db::turso::TursoConn;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -159,7 +159,7 @@ impl<'a> SubscribersDb<'a> {
         Self { user_db }
     }
 
-    fn conn(&self) -> Result<Connection> {
+    fn conn(&self) -> Result<crate::db::turso::TursoConn> {
         self.user_db.conn()
     }
 
@@ -203,7 +203,7 @@ impl<'a> SubscribersDb<'a> {
             if opts.search.is_some() { 5 } else { 4 }
         );
 
-        let mut params: Vec<libsql::Value> = vec![profile_id.into()];
+        let mut params: Vec<crate::db::turso::TursoParam> = vec![profile_id.into()];
         if let Some(s) = &opts.search {
             // pad dummy for ?2 slot (unused — search is ?3)
             params.push(profile_id.into()); // placeholder ?2
@@ -229,7 +229,7 @@ impl<'a> SubscribersDb<'a> {
                     is_blocked, is_unsubscribed, blocked_at, unsubscribed_at, block_reason,
                     topics, signup_timestamp
              FROM subscribers WHERE id = ?1 AND profile_id = ?2",
-                libsql::params![id, profile_id],
+                crate::turso_params![id, profile_id],
             )
             .await?;
         if let Some(row) = rows.next().await? {
@@ -257,7 +257,7 @@ impl<'a> SubscribersDb<'a> {
                     "INSERT OR IGNORE INTO subscribers
                    (id, profile_id, email, name, phone, topics, signup_timestamp)
                  VALUES (?1,?2,?3,?4,?5,COALESCE(?6,'[]'), unixepoch())",
-                    libsql::params![
+                    crate::turso_params![
                         id,
                         profile_id,
                         item.email.clone(),
@@ -292,7 +292,7 @@ impl<'a> SubscribersDb<'a> {
                is_blocked = 1, blocked_at = unixepoch(),
                block_reason = COALESCE(?1, block_reason)
              WHERE id = ?2 AND profile_id = ?3",
-            libsql::params![reason, id, profile_id],
+            crate::turso_params![reason, id, profile_id],
         )
         .await?;
         Ok(())
@@ -305,7 +305,7 @@ impl<'a> SubscribersDb<'a> {
             "UPDATE subscribers SET
                is_unsubscribed = 1, unsubscribed_at = unixepoch()
              WHERE id = ?1 AND profile_id = ?2",
-            libsql::params![id, profile_id],
+            crate::turso_params![id, profile_id],
         )
         .await?;
         Ok(())
@@ -318,7 +318,7 @@ impl<'a> SubscribersDb<'a> {
             .query(
                 "SELECT COUNT(*) FROM subscribers
              WHERE profile_id = ?1 AND is_blocked = 0 AND is_unsubscribed = 0",
-                libsql::params![profile_id],
+                crate::turso_params![profile_id],
             )
             .await?;
         if let Some(row) = rows.next().await? {
@@ -341,7 +341,7 @@ impl<'a> SubscribersDb<'a> {
                     newsletter_id, click_url, country, created_at
              FROM email_events WHERE subscriber_id = ?1
              ORDER BY created_at DESC LIMIT ?2",
-                libsql::params![subscriber_id, limit.unwrap_or(50)],
+                crate::turso_params![subscriber_id, limit.unwrap_or(50)],
             )
             .await?;
         let mut events = Vec::new();
@@ -371,7 +371,7 @@ impl<'a> SubscribersDb<'a> {
         // Ensure the row exists (first send or fresh DB)
         conn.execute(
             "INSERT OR IGNORE INTO email_tracking_stats (profile_id) VALUES (?1)",
-            libsql::params![profile_id],
+            crate::turso_params![profile_id],
         )
         .await
         .ok();
@@ -383,7 +383,7 @@ impl<'a> SubscribersDb<'a> {
                     total_subscribers, total_blocked, total_unsubscribed,
                     subscriber_7d, subscriber_30d, subscriber_12m
              FROM email_tracking_stats WHERE profile_id = ?1",
-                libsql::params![profile_id],
+                crate::turso_params![profile_id],
             )
             .await?;
 
@@ -417,7 +417,7 @@ impl<'a> SubscribersDb<'a> {
                 "SELECT id, profile_id, name, slug, description, is_active, created_at
              FROM newsletter_topics WHERE profile_id = ?1
              ORDER BY name ASC",
-                libsql::params![profile_id],
+                crate::turso_params![profile_id],
             )
             .await?;
         let mut topics = Vec::new();
@@ -448,14 +448,14 @@ impl<'a> SubscribersDb<'a> {
             "INSERT OR IGNORE INTO newsletter_topics
                (id, profile_id, name, slug, description, created_at)
              VALUES (?1,?2,?3,?4,?5, unixepoch())",
-            libsql::params![id.clone(), profile_id, name, slug, description],
+            crate::turso_params![id.clone(), profile_id, name, slug, description],
         )
         .await?;
         let mut rows = conn
             .query(
                 "SELECT id, profile_id, name, slug, description, is_active, created_at
              FROM newsletter_topics WHERE id = ?1",
-                libsql::params![id],
+                crate::turso_params![id],
             )
             .await?;
         if let Some(row) = rows.next().await? {
@@ -488,7 +488,7 @@ impl<'a> SubscribersDb<'a> {
                     ses_from_email, openai_api_key, anthropic_api_key,
                     resend_api_key, n8n_webhook_url
              FROM credentials WHERE profile_id = ?1 LIMIT 1",
-                libsql::params![profile_id],
+                crate::turso_params![profile_id],
             )
             .await?;
         if let Some(row) = rows.next().await? {
@@ -534,7 +534,7 @@ impl<'a> SubscribersDb<'a> {
                resend_api_key    = COALESCE(?9,  resend_api_key),
                n8n_webhook_url   = COALESCE(?10, n8n_webhook_url),
                updated_at        = unixepoch()",
-            libsql::params![
+            crate::turso_params![
                 id,
                 profile_id,
                 data.ses_access_key.clone(),
@@ -554,7 +554,7 @@ impl<'a> SubscribersDb<'a> {
 
 // ── Row extractor ─────────────────────────────────────────────────────────────
 
-fn sub_from_row(row: &libsql::Row) -> Result<SubscriberRow> {
+fn sub_from_row(row: &crate::db::turso::TursoRow) -> Result<SubscriberRow> {
     Ok(SubscriberRow {
         id: row.get(0)?,
         profile_id: row.get(1)?,

@@ -41,7 +41,7 @@ pub async fn fin_generate_einvoice(
         "INSERT OR IGNORE INTO fin_einvoice_log
          (id, profile_id, document_id, irn, ack_number, ack_date, qr_code, status, created_at)
          VALUES (?1,?2,?3,?4,?5,?6,?7,'generated',?6)",
-        libsql::params![
+        crate::turso_params![
             id.clone(),
             profile_id,
             document_id.clone(),
@@ -85,7 +85,7 @@ pub async fn fin_get_einvoice_status(
         .await.map_err(|e| e.to_string())?;
 
     let mut rows = stmt
-        .query(libsql::params![profile_id, document_id])
+        .query(crate::turso_params![profile_id, document_id])
         .await
         .map_err(|e| e.to_string())?;
 

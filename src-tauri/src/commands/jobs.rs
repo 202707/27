@@ -139,7 +139,7 @@ pub struct UpdateJobData {
 
 // ── Row extractors ────────────────────────────────────────────────────────────
 
-fn listing_from_row(row: &libsql::Row) -> Result<JobListingRow, String> {
+fn listing_from_row(row: &crate::db::turso::TursoRow) -> Result<JobListingRow, String> {
     let get_str = |idx: i32| -> Result<String, String> {
         if row.column_name(idx).is_none() {
             return Ok("".into());
@@ -214,7 +214,7 @@ pub async fn get_job_listings(
         .map_err(|e| e.to_string())?;
 
     let mut rows = stmt
-        .query(libsql::params![profile_id])
+        .query(crate::turso_params![profile_id])
         .await
         .map_err(|e| e.to_string())?;
 
@@ -259,7 +259,7 @@ pub async fn create_job_listing(
         ) RETURNING *
     "#;
 
-    let params = libsql::params![
+    let params = crate::turso_params![
         id,
         profile_id,
         data.user_id,
@@ -303,7 +303,7 @@ pub async fn delete_job_listing(
 
     conn.execute(
         "DELETE FROM job_listings WHERE id = ?1 AND profile_id = ?2",
-        libsql::params![id, profile_id],
+        crate::turso_params![id, profile_id],
     )
     .await
     .map_err(|e| e.to_string())?;
@@ -323,7 +323,7 @@ pub async fn update_job_listing(
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut sets = Vec::new();
-    let mut args: Vec<libsql::Value> = Vec::new();
+    let mut args: Vec<crate::db::turso::TursoParam> = Vec::new();
 
     // To prevent SQL injection, we build the SET clause dynamically but safely
     // using positional parameters.
@@ -394,7 +394,7 @@ pub async fn update_job_listing(
     listing_from_row(&row)
 }
 
-fn application_from_row(row: &libsql::Row) -> Result<JobApplicationRow, String> {
+fn application_from_row(row: &crate::db::turso::TursoRow) -> Result<JobApplicationRow, String> {
     let get_str =
         |idx: i32| -> Result<String, String> { row.get::<String>(idx).map_err(|e| e.to_string()) };
     let get_opt_str = |idx: i32| -> Result<Option<String>, String> {
@@ -478,7 +478,7 @@ pub async fn get_job_applications(
 
     let sql = "SELECT * FROM job_applications WHERE profile_id = ? ORDER BY created_at DESC";
     let mut rows = conn
-        .query(sql, [profile_id])
+        .query(sql, crate::turso_params![profile_id])
         .await
         .map_err(|e| e.to_string())?;
 
@@ -505,7 +505,7 @@ pub async fn update_job_application_status(
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut sets = Vec::new();
-    let mut args: Vec<libsql::Value> = Vec::new();
+    let mut args: Vec<crate::db::turso::TursoParam> = Vec::new();
 
     if let Some(d) = decision {
         sets.push(format!("decision = ?{}", args.len() + 1));
