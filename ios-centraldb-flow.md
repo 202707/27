@@ -142,3 +142,100 @@ After  (iOS): get_settings → { plan, features, branding, … } ✓
 ```
 
 Commits: `4874ed3` (CentralDB fix) → `18b2bcf` (UserDB + full migration)
+
+---
+
+## Debug Code Used to Find the Problems
+
+### Debug Panel 1 — Dashboard (found CentralDB + profile loading issue)
+
+Added to `src/routes/dashboard/index.tsx` — showed raw Rust app state on every page load:
+
+```tsx
+// Signal
+const debugInfo = useSignal<string>("loading...");
+
+// In useVisibleTask$:
+try {
+  const { invoke } = await import("@tauri-apps/api/core");
+  debugInfo.value = await invoke<string>("get_app_debug");
+} catch (e) { debugInfo.value = `debug_err: ${e}`; }
+
+// In JSX (fixed red bar at top of dashboard):
+<div style="background:#1a1a2e;border:1px solid #ff6b6b;border-radius:8px;
+            padding:12px;margin-bottom:16px;font-family:monospace;font-size:10px;
+            color:#ff6b6b;word-break:break-all;white-space:pre-wrap;">
+  <strong style="color:#ffd93d">🔍 iOS Debug (remove after fix)</strong>{"\n"}
+  {debugInfo.value}{"\n"}
+  profiles_in_ctx: {ctx.profiles.value.length} | org: {ctx.org.value?.name ?? "null"}
+</div>
+```
+
+Backed by `get_app_debug` Tauri command in Rust (returns a one-line status string):
+```
+central_db=true | user_db=false | license=active | profiles: 3
+```
+
+**What it revealed:** `central_db=false` on iOS → traced to TLS error in libsql.
+
+---
+
+### Debug Panel 2 — Settings Page (found UserDB "not connected" issue)
+
+Added to `src/routes/dashboard/settings/index.tsx` — showed each invoke call result individually:
+
+```tsx
+// Signals
+const debugOpen = useSignal(false);
+const debugInfo = useSignal<Record<string, any>>({});
+
+// In useVisibleTask$ — invoke each command separately and capture result/error:
+const results: Record<string, any> = { profile: settingsCtx.profile, timestamp: new Date().toISOString() };
+try {
+  try {
+    fetchedOrg = await invoke("get_organization");
+    results.get_organization = { ok: true, data: fetchedOrg };
+  } catch (e: any) {
+    results.get_organization = { ok: false, error: String(e) };
+    throw new Error(`get_organization failed: ${e}`);
+  }
+  try {
+    fetchedSettings = await invoke("get_settings");
+    results.get_settings = { ok: true, data: fetchedSettings };
+  } catch (e: any) {
+    results.get_settings = { ok: false, error: String(e) };
+    throw new Error(`get_settings failed: ${e}`);
+  }
+  // ...
+} catch (e: any) {
+  results.status = "error";
+  results.caught = String(e);
+}
+debugInfo.value = results;
+
+// Floating badge + overlay in JSX:
+<div style={{ position: "fixed", bottom: "1rem", right: "1rem", zIndex: 9999 }}>
+  <button onClick$={() => { debugOpen.value = !debugOpen.value; }}
+    style={{ background: debugInfo.value.status === "error" ? "#ef4444" : "#22c55e", ... }}>
+    ⚙ settings debug [{debugInfo.value.status ?? "idle"}]
+  </button>
+  {debugOpen.value && (
+    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.85)", ... }}>
+      <pre>{JSON.stringify(debugInfo.value, null, 2)}</pre>
+    </div>
+  )}
+</div>
+```
+
+**What it revealed:**
+```json
+"get_organization": { "ok": true, "data": { "id": "org_..." } },
+"get_settings":     { "ok": false, "error": "Not connected to project database." }
+```
+
+`get_organization` (CentralDB) worked. `get_settings` (UserDB) failed → UserDB never connected → traced to `libsql::Builder::new_remote()` TLS error in `UserDb::connect()`.
+
+---
+
+> Both panels are now removed from the codebase (commit `2de734b`).
+> Re-add them if you need to debug iOS DB connectivity issues again.
