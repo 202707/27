@@ -72,10 +72,10 @@ pub async fn shop_list_collections(
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let mut rows = conn.query(
-        "SELECT id, profile_id, parent_id, name, slug, description, item_ids, sort_order, is_active \
-         FROM shop_collections \
+        "SELECT id, profile_id, parent_id, title, slug, description, item_ids, sort_order, is_active \
+         FROM collections \
          WHERE profile_id = ? AND is_active = 1 \
-         ORDER BY sort_order ASC, name ASC",
+         ORDER BY sort_order ASC, title ASC",
         libsql::params![profile_id],
     ).await.map_err(|e| e.to_string())?;
 
@@ -118,8 +118,8 @@ pub async fn shop_create_collection(
         .unwrap_or_else(|| make_slug(&data.name));
 
     conn.execute(
-        "INSERT INTO shop_collections \
-         (id, profile_id, parent_id, name, slug, description, item_ids, sort_order, is_active) \
+        "INSERT INTO collections \
+         (id, profile_id, parent_id, title, slug, description, item_ids, sort_order, is_active) \
          VALUES (?, ?, ?, ?, ?, ?, '[]', 0, 1)",
         libsql::params![
             id.clone(),
@@ -163,8 +163,8 @@ pub async fn shop_update_collection(
         .unwrap_or_else(|| make_slug(&data.name));
 
     conn.execute(
-        "UPDATE shop_collections \
-         SET name = ?, slug = ?, parent_id = ?, description = ? \
+        "UPDATE collections \
+         SET title = ?, slug = ?, parent_id = ?, description = ? \
          WHERE id = ? AND profile_id = ?",
         libsql::params![
             data.name.clone(),
@@ -202,7 +202,7 @@ pub async fn shop_delete_collection(
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     conn.execute(
-        "UPDATE shop_collections SET is_active = 0 WHERE id = ? AND profile_id = ?",
+        "UPDATE collections SET is_active = 0 WHERE id = ? AND profile_id = ?",
         libsql::params![collection_id, profile_id],
     )
     .await

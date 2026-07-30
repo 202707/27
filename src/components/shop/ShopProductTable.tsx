@@ -38,6 +38,7 @@ export interface ShopItem {
   slug: string;
   item_type: string;
   category_id: string;
+  collection_id?: string;
   unit_id?: string;
   hsn_sac_code?: string;
   price: number;

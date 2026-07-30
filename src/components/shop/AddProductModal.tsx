@@ -30,6 +30,7 @@ import {
 import { LuSave, LuLoader } from "@qwikest/icons/lucide";
 import { SlideOver } from "~/components/SlideOver";
 import { CategorySelect } from "~/components/shop/CategorySelect";
+import { CollectionSelect } from "~/components/shop/CollectionSelect";
 import { invoke } from "@tauri-apps/api/core";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -37,6 +38,8 @@ import { invoke } from "@tauri-apps/api/core";
 // We import and re-export it here so callers of AddProductModal.ShopItem keep working.
 export type { ShopItem } from "~/components/shop/ShopProductTable";
 import type { ShopItem } from "~/components/shop/ShopProductTable";
+export type { ShopCollection } from "~/components/shop/CollectionSelect";
+import type { ShopCollection } from "~/components/shop/CollectionSelect";
 
 export interface ShopCategory {
   id: string;
@@ -57,6 +60,7 @@ export interface AddProductModalProps {
   open: Signal<boolean>;
   editingItem: Signal<ShopItem | null>;
   categories: Signal<ShopCategory[]>;
+  collections: Signal<ShopCollection[]>;
   units: Signal<ShopUnit[]>;
   onSaved$: PropFunction<(item: ShopItem) => void>;
 }
@@ -67,6 +71,7 @@ interface FormState {
   name: string;
   slug: string;
   category_id: string;
+  collection_id: string;
   unit_id: string;
   sku: string;
   hsn_sac_code: string;
@@ -84,6 +89,7 @@ const EMPTY: FormState = {
   name: "",
   slug: "",
   category_id: "cat_6",
+  collection_id: "",
   unit_id: "",
   sku: "",
   hsn_sac_code: "",
@@ -187,7 +193,7 @@ function SectionTitle({ children }: { children: string }) {
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export const AddProductModal = component$<AddProductModalProps>(
-  ({ open, editingItem, categories, units, onSaved$ }) => {
+  ({ open, editingItem, categories, collections, units, onSaved$ }) => {
     const form     = useStore<FormState>({ ...EMPTY });
     const saving   = useSignal(false);
     const error    = useSignal<string | null>(null);
@@ -231,6 +237,7 @@ export const AddProductModal = component$<AddProductModalProps>(
         form.name         = item.name;
         form.slug         = item.slug;
         form.category_id  = item.category_id;
+        form.collection_id = item.collection_id ?? "";
         form.unit_id      = item.unit_id ?? defaultUnit;
         form.track_inventory = item.track_inventory === 1;
         form.sku          = item.sku ?? "";
@@ -281,6 +288,7 @@ export const AddProductModal = component$<AddProductModalProps>(
           default_mrp:     form.default_mrp ? parseFloat(form.default_mrp) : 0,
           discount_pct:    form.discount_pct ? parseFloat(form.discount_pct) : 0,
           category_id:     form.category_id,
+          collection_id:   form.collection_id || undefined,
           unit_id:         form.unit_id || undefined,
           description:     form.description.trim() || undefined,
           sku:             form.sku.trim() || undefined,
@@ -391,6 +399,16 @@ export const AddProductModal = component$<AddProductModalProps>(
                   value={form.category_id}
                   onChange$={$((id: string) => { form.category_id = id; })}
                   categories={categories}
+                />
+              </div>
+
+              {/* Collection */}
+              <div>
+                <label style={labelStyle}>Collection</label>
+                <CollectionSelect
+                  value={form.collection_id}
+                  onChange$={$((id: string) => { form.collection_id = id; })}
+                  collections={collections}
                 />
               </div>
 

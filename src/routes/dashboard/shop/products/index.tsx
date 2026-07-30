@@ -12,7 +12,7 @@ import type { DocumentHead } from "@builder.io/qwik-city";
 import { invoke } from "@tauri-apps/api/core";
 import { LuPlus, LuPackage } from "@qwikest/icons/lucide";
 import { AddProductModal } from "~/components/shop/AddProductModal";
-import type { ShopCategory, ShopUnit } from "~/components/shop/AddProductModal";
+import type { ShopCategory, ShopUnit, ShopCollection } from "~/components/shop/AddProductModal";
 import { ShopProductTable } from "~/components/shop/ShopProductTable";
 import type { ShopItem } from "~/components/shop/ShopProductTable";
 import { SingleItemBillingAnalytics } from "~/components/shop/SingleItemBillingAnalytics";
@@ -20,6 +20,7 @@ import { SingleItemBillingAnalytics } from "~/components/shop/SingleItemBillingA
 export default component$(() => {
   const items      = useSignal<ShopItem[]>([]);
   const categories = useSignal<ShopCategory[]>([]);
+  const collections = useSignal<ShopCollection[]>([]);
   const units      = useSignal<ShopUnit[]>([]);
   const loading    = useSignal(true);
   const search     = useSignal("");
@@ -32,14 +33,16 @@ export default component$(() => {
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async () => {
     try {
-      const [itemsRes, catsRes, unitsRes] = await Promise.all([
+      const [itemsRes, catsRes, unitsRes, colsRes] = await Promise.all([
         invoke<ShopItem[]>("shop_list_items", {}),
         invoke<ShopCategory[]>("shop_list_categories", {}),
         invoke<ShopUnit[]>("shop_list_units", {}),
+        invoke<ShopCollection[]>("shop_list_collections", {}),
       ]);
       items.value      = itemsRes;
       categories.value = catsRes;
       units.value      = unitsRes;
+      collections.value = colsRes;
     } catch (e) {
       console.error("[shop/products] load failed:", e);
     } finally {
@@ -102,6 +105,7 @@ export default component$(() => {
         open={showModal}
         editingItem={editing}
         categories={categories}
+        collections={collections}
         units={units}
         onSaved$={handleSaved}
       />

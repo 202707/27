@@ -229,22 +229,32 @@ export default component$(() => {
                         const locked = p.plan_allocated_at && (now - p.plan_allocated_at < 2592000);
                         const daysLeft = locked ? Math.ceil((2592000 - (now - p.plan_allocated_at!)) / 86400) : 0;
                         const isAssigning = assigningProfile.value === p.id;
+                        const isActive = ctx.activeProfileId.value === p.id;
                         
                         return (
-                          <div key={p.id} style={{ display:"flex", alignItems:"center", justifyContent:"space-between", padding:"1rem 1.25rem", borderBottom:"1px solid var(--border-color)" }}>
+                          <div key={p.id} style={{ display:"flex", alignItems:"center", justifyContent:"space-between", padding:"1rem 1.25rem", borderBottom:"1px solid var(--border-color)", opacity: isActive ? 1 : 0.5 }}>
                             <div style="display:flex; align-items:center; gap:0.75rem;">
-                              <div style="width:2.5rem; height:2.5rem; border-radius:0.5rem; background:var(--bg-card-hover); display:flex; align-items:center; justify-content:center; font-weight:600; color:var(--text-primary);">
-                                {p.title.charAt(0).toUpperCase()}
+                              <div style="width:2.5rem; height:2.5rem; border-radius:0.5rem; background:var(--bg-card-hover); display:flex; align-items:center; justify-content:center; font-weight:600; color:var(--text-primary); overflow:hidden;">
+                                {p.avatar_url ? (
+                                  <img src={p.avatar_url} alt={p.title} style="width:100%; height:100%; object-fit:cover;" />
+                                ) : (
+                                  p.title.charAt(0).toUpperCase()
+                                )}
                               </div>
                               <div>
-                                <div style="font-weight:500; color:var(--text-primary);">{p.title}</div>
+                                <div style="font-weight:500; color:var(--text-primary); display:flex; align-items:center; gap:0.5rem;">
+                                  {p.title}
+                                  {isActive && <span style="font-size:0.65rem; background:var(--muted); padding:0.125rem 0.375rem; border-radius:1rem; text-transform:uppercase;">Active</span>}
+                                </div>
                                 <div style="font-size:0.75rem; color:var(--text-secondary); margin-top:0.125rem;">
                                   Currently: <span style={{ fontWeight: 600, color: isPro ? planDetails.color : "var(--text-secondary)" }}>{(p.allocated_plan || "FREE").toUpperCase()}</span>
                                 </div>
                               </div>
                             </div>
                             <div>
-                              {locked ? (
+                              {!isActive ? (
+                                <div style="font-size:0.75rem; color:var(--text-secondary);">Switch workspace to manage plan</div>
+                              ) : locked ? (
                                 <div style="font-size:0.75rem; color:var(--text-secondary); display:flex; align-items:center; gap:0.375rem;" title="Plan was changed recently.">
                                   <LuCalendarClock class="w-3.5 h-3.5" />
                                   Locked ({daysLeft}d)

@@ -856,17 +856,18 @@ async fn connect_from_keychain(state: &Arc<AppState>, profile_id: &str) -> anyho
                 libsql::params![profile_id],
             )
             .await;
-        let needs_seed = match check.as_mut() {
+        let needs_profile_seed = match check.as_mut() {
             Ok(r) => r.next().await.ok().flatten().is_none(),
             Err(_) => true,
         };
 
-        if needs_seed || last_provisioned_at.is_none() {
-            if let Ok(p) = db.get_profile_by_id(profile_id).await {
-                let now = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap()
-                    .as_secs() as i64;
+        if let Ok(p) = db.get_profile_by_id(profile_id).await {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_secs() as i64;
+
+            if needs_profile_seed || last_provisioned_at.is_none() {
 
                 // 1. Seed Owner User
                 if let Ok(u) = db.get_user_by_id(&p.user_id).await {
@@ -889,8 +890,22 @@ async fn connect_from_keychain(state: &Arc<AppState>, profile_id: &str) -> anyho
                         )
                         .await;
                 }
+                }
 
-                // 1.5 Seed all Team Members
+            let current_user_id = crate::license::load_cached_user_id().unwrap_or_default();
+            let mut check_team = conn
+                .query(
+                    "SELECT id FROM team_access WHERE user_id = ?1 LIMIT 1",
+                    libsql::params![current_user_id],
+                )
+                .await;
+            let needs_team_sync = match check_team.as_mut() {
+                Ok(r) => r.next().await.ok().flatten().is_none(),
+                Err(_) => true,
+            };
+
+            // 1.5 Seed all Team Members (Only sync if missing from local UserDB)
+            if needs_team_sync {
                 if let Ok(cconn) = db.conn() {
                     if let Ok(mut rows) = cconn.query(
                         "SELECT u.id, u.email, u.first_name, u.last_name, u.profile_picture_url, u.username, tm.role, tm.app_access
@@ -939,7 +954,9 @@ async fn connect_from_keychain(state: &Arc<AppState>, profile_id: &str) -> anyho
                         }
                     }
                 }
+            }
 
+            if needs_profile_seed || last_provisioned_at.is_none() {
                 // 2. Seed AI Agent Users
                 let ai_users = vec![
                     ("a1b2c3d4-0001-4000-8000-000000000001", "Claude", "claude@businesskit.io", "https://pbs.twimg.com/profile_images/1950950107937185792/QOfEjFoJ_400x400.jpg"),

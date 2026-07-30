@@ -395,27 +395,7 @@ pub const SHOP_OPS_SCHEMA: &[&str] = &[
     // STOREFRONT — online shop layer (Qwik web deployed to user's CF account)
     // ══════════════════════════════════════════════════════════════════════════
 
-    // ── shop_collections ─────────────────────────────────────────────────────
-    // Curated item groups shown on public storefront.
-    // Examples: Best Sellers, New Arrivals, Summer Sale, Featured Services.
-    // item_ids JSON array for manual curation.
-    // auto_rules JSON for dynamic: { "type": "tag", "value": "sale" }
-    r#"CREATE TABLE IF NOT EXISTS shop_collections (
-    id          TEXT PRIMARY KEY,
-    profile_id  TEXT NOT NULL,
-    parent_id   TEXT,
-    name        TEXT NOT NULL,
-    slug        TEXT NOT NULL,
-    description TEXT,
-    media_id    TEXT,
-    item_ids    TEXT NOT NULL DEFAULT '[]',
-    auto_rules  TEXT NOT NULL DEFAULT '{}',
-    sort_order  INTEGER NOT NULL DEFAULT 0,
-    is_active   INTEGER NOT NULL DEFAULT 1,
-    created_at  INTEGER NOT NULL DEFAULT (strftime('%s','now'))
-  )"#,
-    r#"CREATE INDEX IF NOT EXISTS idx_shop_collections_profile
-     ON shop_collections (profile_id)"#,
+
     // ── shop_orders ──────────────────────────────────────────────────────────
     // Customer-placed online orders from public storefront.
     // Separate from internal shop_documents — this is the customer-facing record.

@@ -68,16 +68,6 @@ CREATE TABLE `profiles` (
 	CONSTRAINT `profiles_pk` PRIMARY KEY(`id`, `user_id`, `slug`, `title`, `bio`, `navigation_menu`, `created_at`, `updated_at`, `enabled_categories`, `home_visibility`, `category_visibility`, `avatar_url`, `custom_domains`, `primary_domain`, `home_page`, `about`, `profile_theme`, `collect_emails`, `social_links`, `about_visibility`, `landing_visibility`, `cover_images`, `info_visibility`, `logo_url`, `site_title`, `tagline`, `site_icon`, `timezone`, `working_hours`, `location`, `support_email`, `chat_widget_tab`, `voice_agent_personality`, `page_visibility`, `collect_emails_enabled`, `from_email`, `type`, `niche`, `minimum_age`, `resume`, `avatar_agent_enabled`, `avatar_agent_show_circle`, `avatar_agent_personality`, `is_primary`, `support_video_url`, `welcome_video_url`, `form_id`, `footer_menu`, `chat_agent_enabled`, `chat_agent_model`, `chat_agent_greeting`, `chat_agent_personality`, `chat_agent_accent_color`, `voice_agent_enabled`, `voice_agent_show_circle`, `is_hiring`, `organization_id`),
 	CONSTRAINT `fk_profiles_organization_id_organizations_id_fk` FOREIGN KEY (`organization_id`) REFERENCES `organizations`(`id`)
 );
-CREATE TABLE `teams` (
-	`id` text,
-	`name` text,
-	`slug` text UNIQUE,
-	`description` text,
-	`profile_id` text,
-	`created_at` integer DEFAULT strftime('%s', 'now'),
-	`updated_at` integer DEFAULT strftime('%s', 'now'),
-	CONSTRAINT `teams_pk` PRIMARY KEY(`id`, `name`, `slug`, `description`, `profile_id`, `created_at`, `updated_at`)
-);
 CREATE TABLE `team_members` (
 	`id` text,
 	`org_id` text,

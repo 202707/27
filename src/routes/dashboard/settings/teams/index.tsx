@@ -314,16 +314,8 @@ export default component$(() => {
                   })}
                 </div>
               </div>
-          <div
-            style={{
-              position: "sticky",
-              bottom: "-1.5rem",
-              margin: "0 -1.5rem -1.5rem",
-              padding: "1rem 1.5rem",
-              background: "var(--surface-2)",
-              borderTop: "1px solid var(--border)",
-            }}
-          >
+        </div>
+        <div q:slot="footer" style={{ padding: "1rem 1.5rem", background: "var(--surface-2)", borderTop: "1px solid var(--border)" }}>
             <button
               onClick$={handleSave}
               disabled={saving.value || (!editingMember.value && !inviteEmail.value)}
@@ -356,7 +348,6 @@ export default component$(() => {
                 </>
               )}
             </button>
-          </div>
         </div>
       </SlideOver>
     </div>

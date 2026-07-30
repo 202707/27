@@ -656,6 +656,37 @@ const SCHEMA_SQL: &[&str] = &[
     created_at INTEGER DEFAULT (strftime('%s','now'))
   )"#,
     r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_newsletter_topics_profile_slug ON newsletter_topics (profile_id, slug)"#,
+    // ── collections (userDB-only) ───────────────────────────────────────────────
+    r#"CREATE TABLE IF NOT EXISTS collections (
+    id TEXT PRIMARY KEY,
+    profile_id TEXT,
+    parent_id TEXT,
+    media_id TEXT,
+    title TEXT NOT NULL DEFAULT '',
+    slug TEXT NOT NULL DEFAULT '',
+    description TEXT,
+    icon TEXT,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    type TEXT,
+    category_id TEXT,
+    category_slug TEXT,
+    seo_title TEXT,
+    seo_description TEXT,
+    seo_og_image TEXT,
+    seo_robots TEXT,
+    seo_block_indexing INTEGER NOT NULL DEFAULT 0,
+    is_default INTEGER NOT NULL DEFAULT 0,
+    item_ids TEXT DEFAULT '[]',
+    auto_rules TEXT DEFAULT '{}',
+    is_active INTEGER DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
+  )"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_collections_profile_id ON collections (profile_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_collections_profile_type ON collections (profile_id, type)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_collections_profile_slug ON collections (profile_id, slug)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_collections_category_id ON collections (category_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_collections_parent_id ON collections (parent_id)"#,
 
     // ── reviews and testimonials (userDB only) ────────────────────────────────
     // ── CRM (7 tables: crm_contacts, crm_deals, crm_activities, crm_tasks, crm_notes, crm_analytics, crm_groups)

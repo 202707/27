@@ -18,6 +18,7 @@ pub struct ShopItem {
     pub profile_id: String,
     pub item_type: String,
     pub category_id: String,
+    pub collection_id: Option<String>,
     pub name: String,
     pub slug: String,
     pub description: Option<String>,
@@ -46,6 +47,7 @@ pub struct CreateItemData {
     pub default_mrp: Option<f64>,
     pub discount_pct: Option<f64>,
     pub category_id: String,
+    pub collection_id: Option<String>,
     pub unit_id: Option<String>,
     pub item_type: Option<String>,
     pub description: Option<String>,
@@ -63,6 +65,7 @@ pub struct UpdateItemData {
     pub default_mrp: Option<f64>,
     pub discount_pct: Option<f64>,
     pub category_id: Option<String>,
+    pub collection_id: Option<String>,
     pub unit_id: Option<String>,
     pub description: Option<String>,
     pub sku: Option<String>,
@@ -96,39 +99,40 @@ fn new_id() -> String {
 }
 
 /// Row → ShopItem from a SELECT with columns in this order:
-/// 0:id 1:profile_id 2:item_type 3:category_id 4:name 5:slug
-/// 6:description 7:sku 8:unit_id 9:hsn_sac_code
-/// 10:price 11:cost_price 12:default_mrp 13:discount_pct 14:currency
-/// 15:is_taxable 16:is_active 17:published 18:sort_order
-/// 19:created_at 20:updated_at 21:track_inventory
+/// 0:id 1:profile_id 2:item_type 3:category_id 4:collection_id 5:name 6:slug
+/// 7:description 8:sku 9:unit_id 10:hsn_sac_code
+/// 11:price 12:cost_price 13:default_mrp 14:discount_pct 15:currency
+/// 16:is_taxable 17:is_active 18:published 19:sort_order
+/// 20:created_at 21:updated_at 22:track_inventory
 fn row_to_item(row: libsql::Row) -> ShopItem {
     ShopItem {
         id: row.get(0).unwrap_or_default(),
         profile_id: row.get(1).unwrap_or_default(),
         item_type: row.get(2).unwrap_or_else(|_| "physical".to_string()),
         category_id: row.get(3).unwrap_or_default(),
-        name: row.get(4).unwrap_or_default(),
-        slug: row.get(5).unwrap_or_default(),
-        description: row.get(6).ok(),
-        sku: row.get(7).ok(),
-        unit_id: row.get(8).ok(),
-        hsn_sac_code: row.get(9).ok(),
-        price: row.get(10).unwrap_or(0.0),
-        cost_price: row.get(11).unwrap_or(0.0),
-        default_mrp: row.get(12).unwrap_or(0.0),
-        discount_pct: row.get(13).unwrap_or(0.0),
-        currency: row.get(14).unwrap_or_else(|_| "INR".to_string()),
-        is_taxable: row.get(15).unwrap_or(1),
-        is_active: row.get(16).unwrap_or(1),
-        published: row.get(17).unwrap_or(0),
-        sort_order: row.get(18).unwrap_or(0),
-        created_at: row.get(19).unwrap_or(0),
-        updated_at: row.get(20).unwrap_or(0),
-        track_inventory: row.get(21).unwrap_or(0),
+        collection_id: row.get(4).ok(),
+        name: row.get(5).unwrap_or_default(),
+        slug: row.get(6).unwrap_or_default(),
+        description: row.get(7).ok(),
+        sku: row.get(8).ok(),
+        unit_id: row.get(9).ok(),
+        hsn_sac_code: row.get(10).ok(),
+        price: row.get(11).unwrap_or(0.0),
+        cost_price: row.get(12).unwrap_or(0.0),
+        default_mrp: row.get(13).unwrap_or(0.0),
+        discount_pct: row.get(14).unwrap_or(0.0),
+        currency: row.get(15).unwrap_or_else(|_| "INR".to_string()),
+        is_taxable: row.get(16).unwrap_or(1),
+        is_active: row.get(17).unwrap_or(1),
+        published: row.get(18).unwrap_or(0),
+        sort_order: row.get(19).unwrap_or(0),
+        created_at: row.get(20).unwrap_or(0),
+        updated_at: row.get(21).unwrap_or(0),
+        track_inventory: row.get(22).unwrap_or(0),
     }
 }
 
-const SELECT_COLS: &str = "id, profile_id, item_type, category_id, name, slug, description, sku, \
+const SELECT_COLS: &str = "id, profile_id, item_type, category_id, collection_id, name, slug, description, sku, \
      unit_id, hsn_sac_code, price, cost_price, default_mrp, discount_pct, currency, \
      is_taxable, is_active, published, sort_order, created_at, updated_at, track_inventory";
 
@@ -233,7 +237,7 @@ pub async fn shop_create_item(
 
     conn.execute(
         "INSERT INTO shop_items \
-         (id, profile_id, item_type, category_id, name, slug, description, sku, \
+         (id, profile_id, item_type, category_id, collection_id, name, slug, description, sku, \
           hsn_sac_code, unit_id, price, cost_price, default_mrp, discount_pct, \
           currency, is_taxable, is_active, sort_order, track_inventory) \
          VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,'INR',?15,1,0,?16)",
@@ -242,6 +246,7 @@ pub async fn shop_create_item(
             profile_id.clone(),
             item_type,
             data.category_id,
+            data.collection_id,
             data.name,
             slug,
             data.description,
@@ -312,6 +317,9 @@ pub async fn shop_update_item(
     }
     if let Some(ref v) = data.category_id {
         update_col!("category_id", v.clone());
+    }
+    if let Some(ref v) = data.collection_id {
+        update_col!("collection_id", v.clone());
     }
     if let Some(ref v) = data.unit_id {
         update_col!("unit_id", v.clone());

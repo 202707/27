@@ -251,33 +251,7 @@ pub const SCHEMA_SQL: &[&str] = &[
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
     updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
   )"#,
-    r#"CREATE TABLE IF NOT EXISTS collections (
-    id TEXT PRIMARY KEY,
-    profile_id TEXT,
-    parent_id TEXT,
-    media_id TEXT,
-    title TEXT NOT NULL DEFAULT '',
-    slug TEXT NOT NULL DEFAULT '',
-    description TEXT,
-    icon TEXT,
-    sort_order INTEGER NOT NULL DEFAULT 0,
-    type TEXT,
-    category_id TEXT,
-    category_slug TEXT,
-    seo_title TEXT,
-    seo_description TEXT,
-    seo_og_image TEXT,
-    seo_robots TEXT,
-    seo_block_indexing INTEGER NOT NULL DEFAULT 0,
-    is_default INTEGER NOT NULL DEFAULT 0,
-    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
-    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
-  )"#,
-    r#"CREATE INDEX IF NOT EXISTS idx_collections_profile_id ON collections (profile_id)"#,
-    r#"CREATE INDEX IF NOT EXISTS idx_collections_profile_type ON collections (profile_id, type)"#,
-    r#"CREATE INDEX IF NOT EXISTS idx_collections_profile_slug ON collections (profile_id, slug)"#,
-    r#"CREATE INDEX IF NOT EXISTS idx_collections_category_id ON collections (category_id)"#,
-    r#"CREATE INDEX IF NOT EXISTS idx_collections_parent_id ON collections (parent_id)"#,
+
     r#"CREATE TRIGGER IF NOT EXISTS trg_content_insert
    AFTER INSERT ON content
    WHEN NEW.cms_id IS NOT NULL

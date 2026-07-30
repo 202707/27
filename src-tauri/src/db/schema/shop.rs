@@ -87,6 +87,7 @@ pub const SHOP_SCHEMA: &[&str] = &[
     profile_id      TEXT NOT NULL,
     item_type       TEXT NOT NULL DEFAULT 'physical',
     category_id     TEXT NOT NULL,
+    collection_id   TEXT,
     name            TEXT NOT NULL,
     slug            TEXT NOT NULL,
     description     TEXT,
@@ -122,6 +123,8 @@ pub const SHOP_SCHEMA: &[&str] = &[
      ON shop_items (profile_id, category_id)"#,
     r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_shop_items_slug
      ON shop_items (profile_id, slug)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_shop_items_collection
+     ON shop_items (profile_id, collection_id)"#,
     // ── shop_item_variants ───────────────────────────────────────────────────
     // Colour/size/weight variants of a parent item.
     // Each variant is its own stockable unit with its own price delta and SKU.
