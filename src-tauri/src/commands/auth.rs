@@ -181,15 +181,31 @@ async fn complete_login(
     let mut org_id = None;
     let mut has_org = false;
 
+    // Resolve the internal users.id from the central DB.
+    // This is the UUID stored in organizations.owner_user_id and profiles.user_id.
+    // workos_id is only used for WorkOS auth — it is NOT stored in any app tables.
+    let mut internal_user_id = workos_id.clone(); // fallback if DB not ready
     if let Ok(db) = state.cdb().await {
-        if let Ok(org) = db.get_organization_by_owner(&workos_id).await {
+        // Resolve internal users.id from workos_id
+        match db.get_user_id_by_workos_id(&workos_id).await {
+            Ok(uid) => {
+                log::info!("Resolved users.id: {} for workos_id: {}", uid, workos_id);
+                internal_user_id = uid;
+            }
+            Err(e) => {
+                log::warn!("Could not resolve users.id from workos_id {}: {} — using workos_id as fallback", workos_id, e);
+            }
+        }
+
+        // Look up org by internal users.id
+        if let Ok(org) = db.get_organization_by_owner(&internal_user_id).await {
             org_id = Some(org.id.clone());
             has_org = true;
             *state.organization.write().await = Some(org);
         } else {
             let new_id = uuid::Uuid::new_v4().to_string();
             if let Ok(org) = db
-                .create_organization(&new_id, "Personal", &workos_id)
+                .create_organization(&new_id, "Personal", &internal_user_id)
                 .await
             {
                 org_id = Some(org.id.clone());
@@ -203,7 +219,7 @@ async fn complete_login(
     }
 
     let user = AuthUser {
-        id: workos_id.clone(),
+        id: internal_user_id.clone(), // users.id (internal UUID)
         workos_id,
         email,
         name,
@@ -217,9 +233,9 @@ async fn complete_login(
         has_org,
         org_id: org_id.clone(),
     };
-    
-    // Forcefully update the cached user ID on disk immediately so subsequent queries use the correct ID!
-    crate::license::save_user_id(&user.id);
+
+    // Save the internal users.id (NOT workos_id) so all subsequent queries use the right ID.
+    crate::license::save_user_id(&internal_user_id);
     
     // Purge any existing duplicate entries on macOS before saving the new one
     #[cfg(target_os = "macos")]
@@ -319,10 +335,14 @@ fn run_callback(
 /// Register in WorkOS dashboard: http://localhost:4666/callback
 #[tauri::command]
 pub fn sign_in(app: AppHandle, state: State<'_, Arc<AppState>>) -> Result<(), String> {
-    let client_id = std::env::var("WORKOS_CLIENT_ID")
-        .map_err(|_| "WORKOS_CLIENT_ID not set — check .env".to_string())?;
-    let api_key = std::env::var("WORKOS_API_KEY")
-        .map_err(|_| "WORKOS_API_KEY not set — check .env".to_string())?;
+    let client_id = option_env!("WORKOS_CLIENT_ID")
+        .map(String::from)
+        .or_else(|| std::env::var("WORKOS_CLIENT_ID").ok())
+        .ok_or_else(|| "WORKOS_CLIENT_ID not set — check .env".to_string())?;
+    let api_key = option_env!("WORKOS_API_KEY")
+        .map(String::from)
+        .or_else(|| std::env::var("WORKOS_API_KEY").ok())
+        .ok_or_else(|| "WORKOS_API_KEY not set — check .env".to_string())?;
 
     // ── Kill any stale process holding port 4666 (e.g., previous Tauri run) ──
     // This is safe: we own this port exclusively for the OAuth callback.
@@ -358,8 +378,10 @@ pub fn sign_in(app: AppHandle, state: State<'_, Arc<AppState>>) -> Result<(), St
     let state_param = uuid::Uuid::new_v4().to_string();
     let url = authorize_url(&client_id, &state_param);
 
-    // Open browser from Rust — no frontend shell plugin needed
-    open::that(&url).map_err(|e| format!("Failed to open browser: {}", e))?;
+    // Open browser from Rust — works on iOS via Tauri shell plugin
+    use tauri_plugin_shell::ShellExt;
+    #[allow(deprecated)]
+    app.shell().open(&url, None).map_err(|e| format!("Failed to open browser: {}", e))?;
     log::info!("Opened WorkOS AuthKit: {}", url);
 
     let state_inner = state.inner().clone();

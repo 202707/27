@@ -26,7 +26,7 @@ export default component$(() => {
   const signingIn = useSignal(false);
   const error = useSignal<string | null>(null);
   // eslint-disable-next-line qwik/no-use-visible-task
-  useVisibleTask$(async () => {
+  useVisibleTask$(async ({ cleanup }) => {
     try {
       // auth_status() reads keychain — instant, no network
       const info = await authStatus();
@@ -52,10 +52,10 @@ export default component$(() => {
       signingIn.value = false;
     });
 
-    return () => {
+    cleanup(() => {
       unlisten();
       unlistenErr();
-    };
+    });
   });
 
   const handleSignIn = $(async () => {

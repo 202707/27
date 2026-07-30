@@ -36,11 +36,29 @@ pub async fn get_app_debug(state: State<'_, Arc<AppState>>) -> Result<String, St
     let has_user_db = state.user_db.read().await.is_some();
     let has_central_db = state.central_db.read().await.is_some();
     let license_status = state.license.read().await.status.clone();
+    let license_plan = state.license.read().await.plan.clone();
+    let org_name = state.organization.read().await.as_ref().map(|o| o.name.clone());
+    let org_id = state.organization.read().await.as_ref().map(|o| o.id.clone());
+    let setup_err = state.setup_error.read().await.clone();
+    let db_url = option_env!("TURSO_DATABASE_URL").unwrap_or("MISSING");
+    let has_token = !option_env!("TURSO_AUTH_TOKEN").unwrap_or("").is_empty();
+    let cached_user_id = crate::license::load_cached_user_id().unwrap_or_else(|| "NONE".to_string());
+    let auth_session = crate::commands::auth::auth_status()
+        .ok()
+        .flatten()
+        .map(|s| format!("workos_id={} email={}", s.user.workos_id, s.user.email))
+        .unwrap_or_else(|| "NOT_LOGGED_IN".to_string());
+
     Ok(format!(
-        "active_profile_id={:?} | has_user_db={} | has_central_db={} | license={}",
-        profile_id, has_user_db, has_central_db, license_status
+        "db_url={} token={} | central_db={} | user_db={} | license={}/{} | org={:?} ({:?}) | profile={:?} | cached_uid={} | auth={} | setup_err={:?}",
+        if db_url.len() > 30 { &db_url[..30] } else { db_url },
+        has_token,
+        has_central_db, has_user_db, license_status, license_plan,
+        org_name, org_id, profile_id, cached_user_id, auth_session,
+        setup_err
     ))
 }
+
 
 /// Returns the current organization from in-memory state.
 
@@ -422,15 +440,44 @@ pub async fn get_projects(state: State<'_, Arc<AppState>>) -> Result<Vec<Profile
     let db = state.cdb().await?;
 
     // Tier 1: org already in memory
-    let org_id = if let Some(org) = state.organization.read().await.clone() {
-        org.id
+    let (org_id, users_id) = if let Some(org) = state.organization.read().await.clone() {
+        // Get the users.id from cache (saved correctly during auth)
+        let uid = crate::license::load_cached_user_id().unwrap_or_default();
+        (org.id, uid)
 
-    // Tier 2: cached on disk / in keychain
+    // Tier 2: cached users.id on disk
     } else if let Some(cached_user_id) = crate::license::load_cached_user_id() {
         if let Ok(org) = db.get_organization_by_owner(&cached_user_id).await {
-            org.id
+            let org_id = org.id.clone();
+            *state.organization.write().await = Some(org);
+            (org_id, cached_user_id)
         } else {
-            return Ok(vec![]);
+            // Fallback to Tier 3 if Tier 2 fails (cache could be stale or buggy)
+            log::warn!("Tier 2 cache failed to find org for user: {}", cached_user_id);
+            let auth_info = crate::commands::auth::auth_status()
+                .map_err(|e| e.to_string())?
+                .ok_or_else(|| "Not authenticated".to_string())?;
+
+            let user_id = db
+                .get_user_id_by_workos_id(&auth_info.user.workos_id)
+                .await
+                .map_err(|e| e.to_string())?;
+
+            let orgs = db
+                .get_user_organizations(&user_id)
+                .await
+                .map_err(|e| e.to_string())?;
+
+            match orgs.into_iter().next() {
+                Some(o) => {
+                    // Update cache with the correct users.id
+                    crate::license::save_user_id(&user_id);
+                    let org_id = o.id.clone();
+                    *state.organization.write().await = Some(o);
+                    (org_id, user_id)
+                },
+                None => return Ok(vec![]),
+            }
         }
 
     // Tier 3: resolve from DB via session workos_id
@@ -454,17 +501,15 @@ pub async fn get_projects(state: State<'_, Arc<AppState>>) -> Result<Vec<Profile
             None => return Ok(vec![]),
         };
 
-        // Persist so Tier 2 hits on next call
-        crate::license::save_user_id(&auth_info.user.id);
-        let id = org.id.clone();
+        // Persist the correct users.id so Tier 2 hits on next call
+        crate::license::save_user_id(&user_id);
+        let org_id = org.id.clone();
         *state.organization.write().await = Some(org);
-        id
+        (org_id, user_id)
     };
 
-    let auth_info = crate::commands::auth::auth_status().unwrap_or(None);
-    let workos_id = auth_info.map(|i| i.user.workos_id).unwrap_or_default();
-
-    db.get_profiles_for_org_and_invites(&org_id, &workos_id)
+    // Pass users.id (not workos_id) — organizations and profiles both use users.id as the key
+    db.get_profiles_for_org_and_invites(&org_id, &users_id)
         .await
         .map_err(|e| e.to_string())
 }
@@ -479,13 +524,17 @@ pub async fn get_user_organizations(
 
     let db = state.cdb().await?;
 
-    // Resolve users.id from workos_id — organizations.owner_user_id = users.id
-    let user_id = db
-        .get_user_id_by_workos_id(&auth_info.user.workos_id)
-        .await
-        .map_err(|e| e.to_string())?;
+    // Use cached users.id if available (set correctly during auth/get_projects).
+    // Fall back to resolving via workos_id only if cache is empty.
+    let user_id = if let Some(cached) = crate::license::load_cached_user_id() {
+        cached
+    } else {
+        db.get_user_id_by_workos_id(&auth_info.user.workos_id)
+            .await
+            .unwrap_or_else(|_| auth_info.user.workos_id.clone())
+    };
 
-    db.get_user_and_invited_organizations(&user_id, &auth_info.user.workos_id)
+    db.get_user_and_invited_organizations(&user_id)
         .await
         .map_err(|e| e.to_string())
 }
@@ -499,15 +548,18 @@ pub async fn switch_organization(
     let auth_info =
         crate::commands::auth::auth_status()?.ok_or_else(|| "Not authenticated".to_string())?;
 
-    // Verify org belongs to user
+    // Verify org belongs to user — use cached users.id (set during auth)
     let db = state.cdb().await?;
-    let user_id = db
-        .get_user_id_by_workos_id(&auth_info.user.workos_id)
-        .await
-        .map_err(|e| e.to_string())?;
+    let user_id = if let Some(cached) = crate::license::load_cached_user_id() {
+        cached
+    } else {
+        db.get_user_id_by_workos_id(&auth_info.user.workos_id)
+            .await
+            .unwrap_or_else(|_| auth_info.user.workos_id.clone())
+    };
 
     let orgs = db
-        .get_user_and_invited_organizations(&user_id, &auth_info.user.workos_id)
+        .get_user_and_invited_organizations(&user_id)
         .await
         .map_err(|e| e.to_string())?;
 
@@ -591,6 +643,19 @@ pub async fn create_project(
     slug: String,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Profile, String> {
+    // If license is still "inactive" (default cold-boot state), attempt a fresh check
+    // before rejecting. This handles the iOS race where setup_app() hasn't completed yet.
+    {
+        let current_status = state.license.read().await.status.clone();
+        if current_status == "inactive" {
+            log::info!("create_project: license still inactive, attempting refresh");
+            if let Some(uid) = crate::license::load_cached_user_id() {
+                if let Ok(fresh) = crate::license::check_license(&state, &uid).await {
+                    *state.license.write().await = fresh;
+                }
+            }
+        }
+    }
     state.require_license().await?;
 
     let org = state
@@ -912,7 +977,7 @@ async fn connect_from_keychain(state: &Arc<AppState>, profile_id: &str) -> anyho
                          FROM users u 
                          INNER JOIN team_members tm ON u.id = tm.user_id 
                          WHERE tm.team_id = ?1",
-                        libsql::params![p.id.clone()],
+                        crate::turso_params![p.id.clone()],
                     ).await {
                         while let Ok(Some(row)) = rows.next().await {
                             let uid: String = row.get(0).unwrap_or_default();
@@ -1184,7 +1249,7 @@ pub async fn assign_profile_plan(
     let conn = cdb.conn().map_err(|e| e.to_string())?;
     conn.execute(
         "UPDATE profiles SET allocated_plan = ?1, plan_allocated_at = ?2 WHERE id = ?3",
-        libsql::params![target.clone(), now, profile_id.clone()],
+        crate::turso_params![target.clone(), now, profile_id.clone()],
     )
     .await
     .map_err(|e| e.to_string())?;

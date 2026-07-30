@@ -26,7 +26,7 @@ static IN_SIMPLE_FULLSCREEN: AtomicBool = AtomicBool::new(false);
 /// macOS  → simple fullscreen (●●● traffic lights always visible, Chrome-like)
 /// Others → native fullscreen
 #[tauri::command]
-pub async fn toggle_fullscreen(window: WebviewWindow) -> Result<(), String> {
+pub async fn toggle_fullscreen(#[allow(unused_variables)] window: WebviewWindow) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
         let currently = IN_SIMPLE_FULLSCREEN.load(Ordering::Relaxed);
@@ -37,7 +37,7 @@ pub async fn toggle_fullscreen(window: WebviewWindow) -> Result<(), String> {
         IN_SIMPLE_FULLSCREEN.store(next, Ordering::Relaxed);
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(all(not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
     {
         let is_full = window.is_fullscreen().map_err(|e| e.to_string())?;
         window.set_fullscreen(!is_full).map_err(|e| e.to_string())?;

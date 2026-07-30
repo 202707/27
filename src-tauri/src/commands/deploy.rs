@@ -312,7 +312,7 @@ pub async fn deploy_frontend(
             let mut rows = central_conn
                 .query(
                     "SELECT id, created_at FROM userdb WHERE profile_id = ?1",
-                    libsql::params![profile_id.clone()],
+                    crate::turso_params![profile_id.clone()],
                 )
                 .await
                 .map_err(|e| e.to_string())?;
@@ -875,7 +875,7 @@ pub async fn delete_custom_domain(
     if let Ok(mut rows) = central_conn
         .query(
             "SELECT deployment_id FROM deployments WHERE profile_id = ?1",
-            libsql::params![profile_id.clone()],
+            crate::turso_params![profile_id.clone()],
         )
         .await
     {
@@ -884,7 +884,7 @@ pub async fn delete_custom_domain(
                 if let Ok(mut parent_rows) = central_conn
                     .query(
                         "SELECT profile_id FROM deployments WHERE id = ?1",
-                        libsql::params![parent_dep_id],
+                        crate::turso_params![parent_dep_id],
                     )
                     .await
                 {
@@ -902,13 +902,13 @@ pub async fn delete_custom_domain(
     let _ = central_conn
         .execute(
             "DELETE FROM custom_domains WHERE profile_id = ?1 AND domain = ?2",
-            libsql::params![profile_id.clone(), domain.clone()],
+            crate::turso_params![profile_id.clone(), domain.clone()],
         )
         .await;
     let _ = central_conn
         .execute(
             "UPDATE deployments SET custom_domain = NULL WHERE profile_id = ?1",
-            libsql::params![profile_id.clone()],
+            crate::turso_params![profile_id.clone()],
         )
         .await;
 
@@ -989,7 +989,7 @@ pub async fn add_external_custom_domain(
     if let Ok(mut rows) = central_conn
         .query(
             "SELECT deployment_id FROM deployments WHERE profile_id = ?1",
-            libsql::params![profile_id.clone()],
+            crate::turso_params![profile_id.clone()],
         )
         .await
     {
@@ -998,7 +998,7 @@ pub async fn add_external_custom_domain(
                 if let Ok(mut parent_rows) = central_conn
                     .query(
                         "SELECT profile_id FROM deployments WHERE id = ?1",
-                        libsql::params![parent_dep_id],
+                        crate::turso_params![parent_dep_id],
                     )
                     .await
                 {
@@ -1015,12 +1015,12 @@ pub async fn add_external_custom_domain(
 
     let _ = central_conn.execute(
         "INSERT INTO custom_domains (id, profile_id, domain, is_verified, ssl_status) VALUES (?1, ?2, ?3, 0, 'pending')",
-        libsql::params![id.clone(), profile_id.clone(), domain.clone()]
+        crate::turso_params![id.clone(), profile_id.clone(), domain.clone()]
     ).await;
     let _ = central_conn
         .execute(
             "UPDATE deployments SET custom_domain = ?1 WHERE profile_id = ?2",
-            libsql::params![domain.clone(), profile_id.clone()],
+            crate::turso_params![domain.clone(), profile_id.clone()],
         )
         .await;
 
@@ -1289,13 +1289,13 @@ pub async fn delete_deployment(
     let _ = central_conn
         .execute(
             "DELETE FROM custom_domains WHERE profile_id = ?1",
-            libsql::params![profile_id.clone()],
+            crate::turso_params![profile_id.clone()],
         )
         .await;
     central_conn
         .execute(
             "DELETE FROM deployments WHERE profile_id = ?1",
-            libsql::params![profile_id],
+            crate::turso_params![profile_id],
         )
         .await
         .map_err(|e| e.to_string())?;

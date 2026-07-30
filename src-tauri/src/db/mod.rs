@@ -7,4 +7,5 @@ pub mod provision;
 pub mod schema;
 pub mod schema_version;
 pub mod subscribers;
+pub mod turso;
 pub mod user;

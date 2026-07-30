@@ -449,6 +449,15 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
             >
               + Add Deal
             </button>
+          ) : (loc.url.pathname === "/dashboard" || loc.url.pathname === "/dashboard/") ? (
+            <button
+                type="button"
+                onClick$={() => window.location.reload()}
+                style="display:inline-flex;align-items:center;height:2rem;width:2rem;justify-content:center;border-radius:0.5rem;cursor:pointer;border:1px solid var(--border);background:var(--surface-1);color:var(--text-secondary);transition:all 0.2s;"
+                title="Refresh App"
+              >
+                <LuRefreshCw style="width:1rem;height:1rem;" />
+              </button>
           ) : (
             <Slot name="actions" />
           )}

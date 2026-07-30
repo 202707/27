@@ -1,13 +1,16 @@
 // src-tauri/src/db/central.rs
-// Central Turso DB client — read-only from the app except deployment registration.
-// Credentials loaded from env vars at runtime via AppState.cdb().
+// Central Turso DB client — uses reqwest + Turso HTTP API for iOS compatibility.
+//
+// WHY reqwest instead of libsql:
+//   libsql's HTTP client uses rustls-native-certs → "no valid native root CA certificates found"
+//   on iOS (physical device). reqwest with rustls-tls uses bundled webpki-roots → works everywhere.
 //
 // IMPORTANT: organizations.owner_user_id = users.id (NOT workos_id).
 // Always look up users.id via get_user_id_by_workos_id() before querying orgs.
 
 use crate::{Deployment, LicenseStatus, Organization};
+use crate::db::turso::{TursoConn, TursoRow};
 use anyhow::{anyhow, Result};
-use libsql::{Builder, Connection, Database};
 use std::ops::Deref;
 use tokio::sync::RwLockReadGuard;
 
@@ -25,27 +28,24 @@ impl<'a> Deref for CentralDbRef<'a> {
 }
 
 pub struct CentralDb {
-    db: Database,
+    inner: TursoConn,
 }
 
 impl CentralDb {
+    /// Create a new CentralDb connection.
+    /// Uses reqwest (webpki-roots bundled) — no network call until first query.
     pub async fn connect(url: &str, token: &str) -> Result<Self> {
         if url.is_empty() {
-            // Dev fallback — return a stub that errors on use
-            log::warn!("CentralDb: no URL configured, using stub");
-            // Still build so the type exists; queries will fail gracefully
+            return Err(anyhow!("CentralDb: TURSO_DATABASE_URL is not configured"));
         }
-        let db = Builder::new_remote(url.to_string(), token.to_string())
-            .build()
-            .await
-            .map_err(|e| anyhow!("Central DB connect failed: {}", e))?;
-        Ok(Self { db })
+        Ok(Self {
+            inner: TursoConn::new(url, token),
+        })
     }
 
-    pub fn conn(&self) -> Result<Connection> {
-        self.db
-            .connect()
-            .map_err(|e| anyhow!("Central DB connection error: {}", e))
+    /// Get a connection handle (cheap clone of Arc-backed reqwest client).
+    pub fn conn(&self) -> Result<TursoConn> {
+        Ok(self.inner.clone())
     }
 
     // ── Users ────────────────────────────────────────────────────────────────
@@ -58,7 +58,7 @@ impl CentralDb {
         let mut rows = conn
             .query(
                 "SELECT id FROM users WHERE workos_id = ?1 LIMIT 1",
-                libsql::params![workos_id],
+                crate::turso_params![workos_id],
             )
             .await?;
 
@@ -76,7 +76,7 @@ impl CentralDb {
         let mut rows = conn
             .query(
                 "SELECT id, workos_id, email, first_name, last_name, username, bio, social_links, profile_picture_url, created_at, updated_at, last_login, is_active FROM users WHERE id = ?1 LIMIT 1",
-                libsql::params![user_id],
+                crate::turso_params![user_id],
             )
             .await?;
 
@@ -96,7 +96,7 @@ impl CentralDb {
                 "SELECT id, name, owner_user_id, cf_account_id, cf_api_token,
                         created_at, updated_at
                  FROM organizations WHERE id = ?1",
-                libsql::params![org_id],
+                crate::turso_params![org_id],
             )
             .await?;
 
@@ -107,7 +107,7 @@ impl CentralDb {
         }
     }
 
-    /// Find org by owner. owner_id should be users.id (resolved via get_user_id_by_workos_id).
+    /// Find org by owner. owner_id must be users.id (internal UUID), NOT workos_id.
     pub async fn get_organization_by_owner(&self, owner_id: &str) -> Result<Organization> {
         let conn = self.conn()?;
         let mut rows = conn
@@ -115,7 +115,7 @@ impl CentralDb {
                 "SELECT id, name, owner_user_id, cf_account_id, cf_api_token,
                         created_at, updated_at
                  FROM organizations WHERE owner_user_id = ?1 LIMIT 1",
-                libsql::params![owner_id],
+                crate::turso_params![owner_id],
             )
             .await?;
 
@@ -126,7 +126,7 @@ impl CentralDb {
         }
     }
 
-    /// Get all orgs for a user. owner_id should be users.id (resolved via get_user_id_by_workos_id).
+    /// Get all orgs for a user. owner_id must be users.id (internal UUID), NOT workos_id.
     pub async fn get_user_organizations(&self, owner_id: &str) -> Result<Vec<Organization>> {
         let conn = self.conn()?;
         let mut rows = conn
@@ -134,7 +134,7 @@ impl CentralDb {
                 "SELECT id, name, owner_user_id, cf_account_id, cf_api_token,
                         created_at, updated_at
                  FROM organizations WHERE owner_user_id = ?1 ORDER BY created_at ASC",
-                libsql::params![owner_id],
+                crate::turso_params![owner_id],
             )
             .await?;
 
@@ -147,7 +147,8 @@ impl CentralDb {
         Ok(orgs)
     }
 
-    pub async fn get_user_and_invited_organizations(&self, owner_id: &str, workos_id: &str) -> Result<Vec<Organization>> {
+    /// Get all orgs a user owns or was invited to. user_id must be users.id (internal UUID).
+    pub async fn get_user_and_invited_organizations(&self, user_id: &str) -> Result<Vec<Organization>> {
         let conn = self.conn()?;
         let mut rows = conn
             .query(
@@ -156,10 +157,10 @@ impl CentralDb {
                  FROM organizations o
                  LEFT JOIN profiles p ON p.organization_id = o.id
                  LEFT JOIN team_members tm ON tm.team_id = p.id
-                 WHERE o.owner_user_id = ?1 
-                    OR (tm.user_id = ?2 AND tm.status = 'accepted')
+                 WHERE o.owner_user_id = ?1
+                    OR (tm.user_id = ?1 AND tm.status = 'accepted')
                  ORDER BY o.created_at ASC",
-                libsql::params![owner_id, workos_id],
+                crate::turso_params![user_id],
             )
             .await?;
 
@@ -185,7 +186,7 @@ impl CentralDb {
             "INSERT INTO organizations (
                 id, name, slug, owner_user_id, created_at, updated_at
             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            libsql::params![id, name, id, owner_id, now, now],
+            crate::turso_params![id, name, id, owner_id, now, now],
         )
         .await?;
 
@@ -199,7 +200,7 @@ impl CentralDb {
             ) 
             SELECT ?1, ?2, 'trial', ?3, 'stripe', ?4, ?5
             WHERE NOT EXISTS (SELECT 1 FROM subscriptions WHERE user_id = ?2)",
-                libsql::params![sub_id, owner_id, expires_at, now, now],
+                crate::turso_params![sub_id, owner_id, expires_at, now, now],
             )
             .await;
 
@@ -218,7 +219,7 @@ impl CentralDb {
                  FROM subscriptions s
                  LEFT JOIN plans p ON s.plan_id = p.id
                  WHERE s.user_id = ?1 LIMIT 1",
-                libsql::params![user_id],
+                crate::turso_params![user_id],
             )
             .await?;
 
@@ -245,10 +246,9 @@ impl CentralDb {
             if let Some(exp) = current_period_end {
                 if exp < now {
                     // Trial expired -> Fallback to FREE
-                    // We just change the plan_id to 'free' and status to 'active'
                     let _ = conn.execute(
                         "UPDATE subscriptions SET plan_id = 'free', status = 'active', current_period_end = NULL WHERE id = ?1",
-                        libsql::params![sub_id],
+                        crate::turso_params![sub_id],
                     ).await;
                     plan_name = "FREE".to_string();
                     sub_status = "active".to_string();
@@ -308,7 +308,7 @@ impl CentralDb {
                         latest_version, status, deployed_at, created_at, updated_at
                  FROM deployments WHERE organization_id = ?1
                  ORDER BY created_at DESC",
-                libsql::params![org_id],
+                crate::turso_params![org_id],
             )
             .await?;
 
@@ -326,7 +326,7 @@ impl CentralDb {
                (id, organization_id, profile_id, deployment_id, deploy_mode, custom_domain,
                 cf_deployment_url, cf_worker_name, encryption_secret, status, current_version, latest_version, deployed_at, created_at, updated_at)
              VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13, unixepoch(), unixepoch())",
-            libsql::params![
+            crate::turso_params![
                 d.id.clone(), d.organization_id.clone(), d.profile_id.clone(),
                 d.deployment_id.clone(), d.deploy_mode.clone(), d.custom_domain.clone(),
                 d.cf_deployment_url.clone(), d.cf_worker_name.clone(), d.encryption_secret.clone(), d.status.clone(),
@@ -350,7 +350,7 @@ impl CentralDb {
              SET current_version = ?1, status = ?2, cf_deployment_url = ?3,
                  deployed_at = unixepoch(), updated_at = unixepoch()
              WHERE id = ?4",
-            libsql::params![version, status, cf_deployment_url, deployment_id],
+            crate::turso_params![version, status, cf_deployment_url, deployment_id],
         )
         .await?;
         Ok(())
@@ -372,14 +372,14 @@ impl CentralDb {
                 is_verified = 1,
                 ssl_status = 'active',
                 updated_at = strftime('%s','now')",
-            libsql::params![domain_id, profile_id, domain],
+            crate::turso_params![domain_id, profile_id, domain],
         )
         .await?;
 
         // Also update the deployments table
         conn.execute(
             "UPDATE deployments SET custom_domain = ?1, updated_at = strftime('%s','now') WHERE profile_id = ?2",
-            libsql::params![domain, profile_id],
+            crate::turso_params![domain, profile_id],
         ).await?;
 
         Ok(())
@@ -401,11 +401,11 @@ impl CentralDb {
             .query(
                 "SELECT turso_database_url, turso_auth_token, last_provisioned_at, schema_version
                  FROM userdb WHERE profile_id = ?1",
-                libsql::params![profile_id],
+                crate::turso_params![profile_id],
             )
             .await?;
         if let Some(row) = rows.next().await? {
-            Ok((row.get(0)?, row.get(1)?, row.get(2).ok(), row.get(3).ok()))
+            Ok((row.get(0)?, row.get(1)?, row.get(2).ok().flatten(), row.get(3).ok().flatten()))
         } else {
             Err(anyhow!("No UserDB credentials for profile: {}", profile_id))
         }
@@ -421,7 +421,7 @@ impl CentralDb {
         let version = crate::db::schema_version::SCHEMA_VERSION;
         conn.execute(
             "UPDATE userdb SET last_provisioned_at = ?1, schema_version = ?2, updated_at = ?1 WHERE profile_id = ?3",
-            libsql::params![now, version, profile_id],
+            crate::turso_params![now, version, profile_id],
         )
         .await?;
         Ok(())
@@ -436,7 +436,7 @@ impl CentralDb {
             .as_secs() as i64;
         conn.execute(
             "UPDATE userdb SET schema_version = ?1, updated_at = ?2 WHERE profile_id = ?3",
-            libsql::params![version, now, profile_id],
+            crate::turso_params![version, now, profile_id],
         )
         .await?;
         Ok(())
@@ -455,7 +455,7 @@ impl CentralDb {
             .as_secs() as i64;
         conn.execute(
             "UPDATE userdb SET turso_database_url = ?1, turso_auth_token = ?2, updated_at = ?3 WHERE profile_id = ?4",
-            libsql::params![url, token, now, profile_id],
+            crate::turso_params![url, token, now, profile_id],
         )
         .await?;
         Ok(())
@@ -467,7 +467,7 @@ impl CentralDb {
             .query(
                 "SELECT workos_client_id, workos_api_key, workos_redirect_uri
                  FROM userauth WHERE profile_id = ?1",
-                libsql::params![profile_id],
+                crate::turso_params![profile_id],
             )
             .await?;
         if let Some(row) = rows.next().await? {
@@ -498,14 +498,12 @@ impl CentralDb {
                workos_api_key = excluded.workos_api_key,
                workos_redirect_uri = excluded.workos_redirect_uri,
                updated_at = excluded.updated_at",
-            libsql::params![id, profile_id, client_id, api_key, redirect_uri, now, now]
+            crate::turso_params![id, profile_id, client_id, api_key, redirect_uri, now, now]
         ).await?;
         Ok(())
     }
 
     /// Lightweight provision-status check — only fetches last_provisioned_at and schema_version.
-    /// Use this when keychain already has the URL+token to avoid transmitting
-    /// the large encrypted token (~500 bytes) on every profile switch.
     pub async fn get_provision_status_light(
         &self,
         profile_id: &str,
@@ -514,18 +512,17 @@ impl CentralDb {
         let mut rows = conn
             .query(
                 "SELECT last_provisioned_at, schema_version FROM userdb WHERE profile_id = ?1",
-                libsql::params![profile_id],
+                crate::turso_params![profile_id],
             )
             .await?;
         if let Some(row) = rows.next().await? {
-            Ok((row.get(0).ok(), row.get(1).ok()))
+            Ok((row.get(0).ok().flatten(), row.get(1).ok().flatten()))
         } else {
             Err(anyhow!("No userdb row for profile: {}", profile_id))
         }
     }
 
     /// Single round-trip: turso_database_url + last_provisioned_at together.
-    /// Used by get_userdb_status to avoid 2 sequential HTTP calls to Central DB.
     pub async fn get_url_and_provision_status(
         &self,
         profile_id: &str,
@@ -534,13 +531,13 @@ impl CentralDb {
         let mut rows = conn
             .query(
                 "SELECT turso_database_url, last_provisioned_at, schema_version FROM userdb WHERE profile_id = ?1",
-                libsql::params![profile_id],
+                crate::turso_params![profile_id],
             )
             .await?;
         if let Some(row) = rows.next().await? {
             let url: String = row.get(0).unwrap_or_default();
-            let lpa: Option<i64> = row.get(1).ok();
-            let sv: Option<String> = row.get(2).ok();
+            let lpa: Option<i64> = row.get(1).ok().flatten();
+            let sv: Option<String> = row.get(2).ok().flatten();
             Ok((url, lpa, sv))
         } else {
             Err(anyhow!("No userdb row for profile: {}", profile_id))
@@ -553,7 +550,7 @@ impl CentralDb {
         let mut rows = conn
             .query(
                 "SELECT turso_database_url FROM userdb WHERE profile_id = ?1",
-                libsql::params![profile_id],
+                crate::turso_params![profile_id],
             )
             .await?;
         if let Some(row) = rows.next().await? {
@@ -566,7 +563,7 @@ impl CentralDb {
     // ── Profiles list ─────────────────────────────────────────────────────────
 
     /// Primary: fetch all profiles for a user by user_id.
-    /// profiles.user_id references users.id — use get_user_id_by_workos_id() first.
+    /// profiles.user_id = users.id (internal UUID). Pass users.id, NOT workos_id.
     pub async fn get_profiles_for_user(&self, user_id: &str) -> Result<Vec<crate::Profile>> {
         let conn = self.conn()?;
         let mut rows = conn
@@ -574,7 +571,7 @@ impl CentralDb {
                 "SELECT id, user_id, slug, title, bio, avatar_url, organization_id,
                         created_at, updated_at, allocated_plan, plan_allocated_at
                  FROM profiles WHERE user_id = ?1 ORDER BY created_at ASC",
-                libsql::params![user_id],
+                crate::turso_params![user_id],
             )
             .await?;
 
@@ -595,7 +592,7 @@ impl CentralDb {
                 "SELECT id, user_id, slug, title, bio, avatar_url, organization_id,
                         created_at, updated_at, allocated_plan, plan_allocated_at
                  FROM profiles WHERE organization_id = ?1 ORDER BY created_at ASC",
-                libsql::params![org_id],
+                crate::turso_params![org_id],
             )
             .await?;
 
@@ -608,7 +605,9 @@ impl CentralDb {
         Ok(profiles)
     }
 
-    pub async fn get_profiles_for_org_and_invites(&self, org_id: &str, workos_id: &str) -> Result<Vec<crate::Profile>> {
+    /// Get profiles for an org plus any team-member profiles the user has access to.
+    /// org_id = organizations.id, user_id = users.id (internal UUID, NOT workos_id).
+    pub async fn get_profiles_for_org_and_invites(&self, org_id: &str, user_id: &str) -> Result<Vec<crate::Profile>> {
         let conn = self.conn()?;
         let mut rows = conn
             .query(
@@ -617,10 +616,10 @@ impl CentralDb {
                  FROM profiles p
                  JOIN organizations o ON o.id = p.organization_id
                  LEFT JOIN team_members tm ON tm.team_id = p.id
-                 WHERE (o.id = ?1 AND o.owner_user_id = (SELECT id FROM users WHERE workos_id = ?2))
+                 WHERE (o.id = ?1 AND o.owner_user_id = ?2)
                     OR (tm.user_id = ?2 AND tm.status = 'accepted')
                  ORDER BY p.created_at ASC",
-                libsql::params![org_id, workos_id],
+                crate::turso_params![org_id, user_id],
             )
             .await?;
 
@@ -647,7 +646,7 @@ impl CentralDb {
         conn.execute(
             "INSERT INTO profiles (id, user_id, slug, title, organization_id, created_at, updated_at, allocated_plan, plan_allocated_at)
              VALUES (?1,?2,?3,?4,?5, unixepoch(), unixepoch(), ?6, ?7)",
-            libsql::params![id, user_id, slug, title, org_id, allocated_plan, plan_allocated_at],
+            crate::turso_params![id, user_id, slug, title, org_id, allocated_plan, plan_allocated_at],
         )
         .await?;
         self.get_profile_by_id(id).await
@@ -660,7 +659,7 @@ impl CentralDb {
                 "SELECT id, user_id, slug, title, bio, avatar_url, organization_id,
                         created_at, updated_at, allocated_plan, plan_allocated_at
                  FROM profiles WHERE id = ?1",
-                libsql::params![profile_id],
+                crate::turso_params![profile_id],
             )
             .await?;
 
@@ -699,7 +698,7 @@ impl CentralDb {
                 form_id = ?20,
                 updated_at = unixepoch()
              WHERE id = ?21",
-            libsql::params![
+            crate::turso_params![
                 row.title.clone(),
                 row.bio.clone(),
                 row.about.clone(),
@@ -735,7 +734,7 @@ impl CentralDb {
                 row.social_links.clone().unwrap_or_else(|| "[]".to_string()),
                 row.footer_menu.clone().unwrap_or_else(|| "[]".to_string()),
                 row.support_email.clone(),
-                if row.is_primary { 1 } else { 0 },
+                if row.is_primary { 1i64 } else { 0i64 },
                 row.welcome_video_url.clone(),
                 row.form_id.clone(),
                 row.id.clone()
@@ -749,7 +748,7 @@ impl CentralDb {
 
 // ── Row mappers ───────────────────────────────────────────────────────────────
 
-fn row_to_org(row: &libsql::Row) -> Result<Organization> {
+fn row_to_org(row: &TursoRow) -> Result<Organization> {
     Ok(Organization {
         id: row.get(0)?,
         name: row.get(1)?,
@@ -761,7 +760,7 @@ fn row_to_org(row: &libsql::Row) -> Result<Organization> {
     })
 }
 
-fn row_to_deployment(row: &libsql::Row) -> Result<Deployment> {
+fn row_to_deployment(row: &TursoRow) -> Result<Deployment> {
     Ok(Deployment {
         id: row.get(0)?,
         organization_id: row.get(1)?,
@@ -781,7 +780,7 @@ fn row_to_deployment(row: &libsql::Row) -> Result<Deployment> {
     })
 }
 
-fn row_to_profile(row: &libsql::Row) -> Result<crate::Profile> {
+fn row_to_profile(row: &TursoRow) -> Result<crate::Profile> {
     Ok(crate::Profile {
         id: row.get(0)?,
         user_id: row.get(1)?,
@@ -800,7 +799,7 @@ fn row_to_profile(row: &libsql::Row) -> Result<crate::Profile> {
 // ── Generated Mappers ─────────────────────────────────────────────────────────
 
 #[allow(dead_code)]
-fn row_to_session(row: &libsql::Row) -> crate::Result<crate::Session> {
+fn row_to_session(row: &TursoRow) -> crate::Result<crate::Session> {
     Ok(crate::Session {
         id: row.get(0)?,
         user_id: row.get(1)?,
@@ -810,7 +809,7 @@ fn row_to_session(row: &libsql::Row) -> crate::Result<crate::Session> {
 }
 
 #[allow(dead_code)]
-fn row_to_category(row: &libsql::Row) -> crate::Result<crate::Category> {
+fn row_to_category(row: &TursoRow) -> crate::Result<crate::Category> {
     Ok(crate::Category {
         id: row.get(0)?,
         name: row.get(1)?,
@@ -822,7 +821,7 @@ fn row_to_category(row: &libsql::Row) -> crate::Result<crate::Category> {
 }
 
 #[allow(dead_code)]
-fn row_to_subscriber(row: &libsql::Row) -> crate::Result<crate::Subscriber> {
+fn row_to_subscriber(row: &TursoRow) -> crate::Result<crate::Subscriber> {
     Ok(crate::Subscriber {
         id: row.get(0)?,
         profile_id: row.get(1)?,
@@ -841,7 +840,7 @@ fn row_to_subscriber(row: &libsql::Row) -> crate::Result<crate::Subscriber> {
 }
 
 #[allow(dead_code)]
-fn row_to_plan(row: &libsql::Row) -> crate::Result<crate::Plan> {
+fn row_to_plan(row: &TursoRow) -> crate::Result<crate::Plan> {
     Ok(crate::Plan {
         id: row.get(0)?,
         name: row.get(1)?,
@@ -857,7 +856,7 @@ fn row_to_plan(row: &libsql::Row) -> crate::Result<crate::Plan> {
 }
 
 #[allow(dead_code)]
-fn row_to_subscription(row: &libsql::Row) -> crate::Result<crate::Subscription> {
+fn row_to_subscription(row: &TursoRow) -> crate::Result<crate::Subscription> {
     Ok(crate::Subscription {
         id: row.get(0)?,
         user_id: row.get(1)?,
@@ -876,7 +875,7 @@ fn row_to_subscription(row: &libsql::Row) -> crate::Result<crate::Subscription> 
 }
 
 #[allow(dead_code)]
-fn row_to_custom_domain(row: &libsql::Row) -> crate::Result<crate::CustomDomain> {
+fn row_to_custom_domain(row: &TursoRow) -> crate::Result<crate::CustomDomain> {
     Ok(crate::CustomDomain {
         id: row.get(0)?,
         profile_id: row.get(1)?,
@@ -892,7 +891,7 @@ fn row_to_custom_domain(row: &libsql::Row) -> crate::Result<crate::CustomDomain>
 }
 
 #[allow(dead_code)]
-fn row_to_user(row: &libsql::Row) -> crate::Result<crate::User> {
+fn row_to_user(row: &TursoRow) -> crate::Result<crate::User> {
     Ok(crate::User {
         id: row.get(0)?,
         workos_id: row.get(1)?,
@@ -911,7 +910,7 @@ fn row_to_user(row: &libsql::Row) -> crate::Result<crate::User> {
 }
 
 #[allow(dead_code)]
-fn row_to_team(row: &libsql::Row) -> crate::Result<crate::Team> {
+fn row_to_team(row: &TursoRow) -> crate::Result<crate::Team> {
     Ok(crate::Team {
         id: row.get(0)?,
         name: row.get(1)?,
@@ -924,7 +923,7 @@ fn row_to_team(row: &libsql::Row) -> crate::Result<crate::Team> {
 }
 
 #[allow(dead_code)]
-fn row_to_team_member(row: &libsql::Row) -> crate::Result<crate::TeamMember> {
+fn row_to_team_member(row: &TursoRow) -> crate::Result<crate::TeamMember> {
     Ok(crate::TeamMember {
         id: row.get(0)?,
         team_id: row.get(1)?,
@@ -940,7 +939,7 @@ fn row_to_team_member(row: &libsql::Row) -> crate::Result<crate::TeamMember> {
 }
 
 #[allow(dead_code)]
-fn row_to_team_invite(row: &libsql::Row) -> crate::Result<crate::TeamInvite> {
+fn row_to_team_invite(row: &TursoRow) -> crate::Result<crate::TeamInvite> {
     Ok(crate::TeamInvite {
         id: row.get(0)?,
         team_id: row.get(1)?,
@@ -956,7 +955,7 @@ fn row_to_team_invite(row: &libsql::Row) -> crate::Result<crate::TeamInvite> {
 }
 
 #[allow(dead_code)]
-fn row_to_payout_account(row: &libsql::Row) -> crate::Result<crate::PayoutAccount> {
+fn row_to_payout_account(row: &TursoRow) -> crate::Result<crate::PayoutAccount> {
     Ok(crate::PayoutAccount {
         id: row.get(0)?,
         user_id: row.get(1)?,

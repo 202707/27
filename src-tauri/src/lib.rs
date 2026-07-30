@@ -20,7 +20,7 @@ pub type Result<T> = std::result::Result<T, AppError>;
 #[derive(Debug, thiserror::Error)]
 pub enum AppError {
     #[error("Database error: {0}")]
-    Database(#[from] libsql::Error),
+    Database(String),
 
     #[error("License expired or inactive")]
     LicenseInactive,
@@ -139,6 +139,8 @@ pub struct AppState {
     /// Keyed by profile_id. Avoids re-querying Turso on every status page visit.
     pub schema_cache:
         Arc<RwLock<std::collections::HashMap<String, (serde_json::Value, std::time::Instant)>>>,
+    /// Last setup_app error — None if setup completed successfully
+    pub setup_error: Arc<RwLock<Option<String>>>,
 }
 
 impl AppState {
@@ -158,6 +160,7 @@ impl AppState {
             organization: Arc::new(RwLock::new(None)),
             ready_profiles: Arc::new(RwLock::new(std::collections::HashSet::new())),
             schema_cache: Arc::new(RwLock::new(std::collections::HashMap::new())),
+            setup_error: Arc::new(RwLock::new(None)),
         }
     }
 
@@ -222,7 +225,10 @@ pub fn run() {
     // ── Clear stale dev-bypass token when real WorkOS creds are now set ─────────
     // Without this: a previous dev-bypass run stores "dev-session-token" in
     // keychain → check_session() returns true → login screen is forever skipped.
-    let client_id = std::env::var("WORKOS_CLIENT_ID").unwrap_or_default();
+    let client_id = option_env!("WORKOS_CLIENT_ID")
+        .map(String::from)
+        .or_else(|| std::env::var("WORKOS_CLIENT_ID").ok())
+        .unwrap_or_default();
     if !client_id.is_empty() {
         // Real WorkOS configured — wipe any dev-bypass token
         if let Ok(entry) = keyring::Entry::new("io.businesskit.app", "workos_session") {
@@ -234,8 +240,12 @@ pub fn run() {
             }
         }
     }
-    tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+    #[allow(unused_mut)]
+    let mut builder = tauri::Builder::default();
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             use tauri::{Manager, Emitter};
             
             // Re-register links inside the single instance context
@@ -254,8 +264,11 @@ pub fn run() {
                 let _ = app.emit("scheme-request-received", url);
             }
         }))
+        .plugin(tauri_plugin_updater::Builder::new().build());
+    }
+
+    builder
         .plugin(tauri_plugin_deep_link::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_log::Builder::new().build())
@@ -266,7 +279,10 @@ pub fn run() {
             let app_handle = app.handle().clone();
             app_handle.clone().listen("deep-link://new-url", move |_| {
                 if let Some(window) = app_handle.get_webview_window("main") {
-                    let _ = window.unminimize();
+                    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                    {
+                        let _ = window.unminimize();
+                    }
                     let _ = window.show();
                     let _ = window.set_focus();
                 }
@@ -281,6 +297,12 @@ pub fn run() {
                 .or_else(|_| std::env::var("CENTRAL_TURSO_TOKEN"))
                 .unwrap_or_else(|_| option_env!("TURSO_AUTH_TOKEN").unwrap_or("").to_string());
 
+            if central_url.is_empty() {
+                log::warn!("TURSO_DATABASE_URL is empty at runtime and compile-time!");
+            } else {
+                log::info!("CentralDB URL is configured.");
+            }
+
             // Build empty AppState — manage() called SYNCHRONOUSLY before spawn
             let state = Arc::new(AppState::new_empty());
             app.manage(state.clone());
@@ -289,24 +311,31 @@ pub fn run() {
             let app_handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 // 1. Check for app updates in the background
-                use tauri_plugin_updater::UpdaterExt;
-                if let Ok(Some(update)) = app_handle
-                    .updater()
-                    .expect("Updater plugin missing")
-                    .check()
-                    .await
+                #[cfg(not(any(target_os = "android", target_os = "ios")))]
                 {
-                    log::info!("Update found: {}. Downloading...", update.version);
-                    if let Ok(_) = update.download_and_install(|_, _| {}, || {}).await {
-                        log::info!("Update installed. Restarting...");
-                        app_handle.restart();
+                    use tauri_plugin_updater::UpdaterExt;
+                    if let Ok(Some(update)) = app_handle
+                        .updater()
+                        .expect("Updater plugin missing")
+                        .check()
+                        .await
+                    {
+                        log::info!("Update found: {}. Downloading...", update.version);
+                        if let Ok(_) = update.download_and_install(|_, _| {}, || {}).await {
+                            log::info!("Update installed. Restarting...");
+                            app_handle.restart();
+                        }
                     }
                 }
 
                 // 2. Run standard setup
-                match setup_app(app_handle, state, central_url, central_token).await {
+                match setup_app(app_handle, state.clone(), central_url, central_token).await {
                     Ok(_) => log::info!("BusinessKit ready"),
-                    Err(e) => log::error!("Setup failed: {}", e),
+                    Err(e) => {
+                        let msg = format!("{}", e);
+                        log::error!("Setup failed: {}", msg);
+                        *state.setup_error.write().await = Some(msg);
+                    }
                 }
             });
             Ok(())
@@ -715,6 +744,27 @@ async fn setup_app(
     let central_db = db::central::CentralDb::connect(&central_url, &central_token).await?;
     *state.central_db.write().await = Some(central_db);
     log::info!("Central DB connected: {}", central_url);
+
+    // ── Migrate stale cached user_id if it is still a workos_id ─────────────
+    // Old sessions cached the WorkOS ID (e.g. "user_01K...") instead of the
+    // internal users.id UUID. Detect and fix this once so all subsequent queries
+    // (org lookup, license check, profile fetch) use the correct primary key.
+    if let Some(cached_id) = license::load_cached_user_id() {
+        // WorkOS IDs always start with "user_"; internal UUIDs contain hyphens.
+        if cached_id.starts_with("user_") {
+            log::info!("Stale workos_id detected in cache ({}), resolving to users.id", cached_id);
+            if let Ok(db) = state.cdb().await {
+                match db.get_user_id_by_workos_id(&cached_id).await {
+                    Ok(real_id) if real_id != cached_id => {
+                        log::info!("Cache migrated: workos_id {} → users.id {}", cached_id, real_id);
+                        license::save_user_id(&real_id);
+                    }
+                    Ok(_) => log::warn!("get_user_id_by_workos_id returned same id — no users row?"),
+                    Err(e) => log::warn!("Failed to resolve cached workos_id: {}", e),
+                }
+            }
+        }
+    }
 
     // Attempt initial license check (also loads license into state)
     license::check_on_launch(state.clone()).await;

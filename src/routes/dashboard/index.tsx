@@ -36,12 +36,20 @@ export default component$(() => {
   const updateInfo = useSignal<UpdateInfo | null>(null);
   const statsLoading = useSignal(true);
   const deployLoading = useSignal(true);
+  const debugInfo = useSignal<string>("loading...");
 
   // UpdateInfo type inline (matches ipc.ts return type)
   type UpdateInfo = { current: string; latest: string; update_available: boolean };
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async ({ track }) => {
     const profileId = track(() => ctx.activeProfileId.value);
+
+    // Always fetch debug info so we can see state on iOS
+    try {
+      const { invoke } = await import("@tauri-apps/api/core");
+      debugInfo.value = await invoke<string>("get_app_debug");
+    } catch (e) { debugInfo.value = `debug_err: ${e}`; }
+
     if (!profileId) return; // wait for layout boot to set profile
 
     // Analytics
@@ -73,6 +81,13 @@ export default component$(() => {
 
   return (
     <div>
+      {/* DEBUG PANEL — shows Rust state — remove after iOS is fixed */}
+      <div style="background:#1a1a2e;border:1px solid #ff6b6b;border-radius:8px;padding:12px;margin-bottom:16px;font-family:monospace;font-size:10px;color:#ff6b6b;word-break:break-all;white-space:pre-wrap;">
+        <strong style="color:#ffd93d">🔍 iOS Debug (remove after fix)</strong>{"\n"}
+        {debugInfo.value}{"\n"}
+        profiles_in_ctx: {ctx.profiles.value.length} | org: {ctx.org.value?.name ?? "null"} | orgs: {ctx.organizations.value.length}
+      </div>
+
       {/* Welcome card */}
       <div class="card" style="margin-bottom:var(--space-lg);display:flex;align-items:center;gap:var(--space-lg)">
         <div style="flex:1;min-width:0">

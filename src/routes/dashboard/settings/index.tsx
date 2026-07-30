@@ -236,7 +236,7 @@ export default component$(() => {
                             <div style="display:flex; align-items:center; gap:0.75rem;">
                               <div style="width:2.5rem; height:2.5rem; border-radius:0.5rem; background:var(--bg-card-hover); display:flex; align-items:center; justify-content:center; font-weight:600; color:var(--text-primary); overflow:hidden;">
                                 {p.avatar_url ? (
-                                  <img src={p.avatar_url} alt={p.title} style="width:100%; height:100%; object-fit:cover;" />
+                                  <img src={p.avatar_url} alt={p.title} width="40" height="40" style="width:100%; height:100%; object-fit:cover;" />
                                 ) : (
                                   p.title.charAt(0).toUpperCase()
                                 )}

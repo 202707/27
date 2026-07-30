@@ -19,13 +19,27 @@ fn main() {
         "ENCRYPTION_SECRET",
         "TURSO_DATABASE_URL",
         "TURSO_AUTH_TOKEN",
+        "WORKOS_CLIENT_ID",
+        "WORKOS_API_KEY",
     ];
 
     // Step 1: Load ../.env (workspace root) — local dev default
     let mut values: HashMap<String, String> = HashMap::new();
-    let env_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+    // Look for .env in the parent directory (project root), and fallback to current directory (src-tauri)
+    // because Xcode's User Script Sandboxing blocks reading files outside the target directory.
+    let root_env_path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("..")
         .join(".env");
+        
+    let local_env_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join(".env");
+
+    let env_path = if local_env_path.exists() {
+        local_env_path
+    } else {
+        root_env_path
+    };
+
     if let Ok(contents) = fs::read_to_string(&env_path) {
         for line in contents.lines() {
             let line = line.trim();

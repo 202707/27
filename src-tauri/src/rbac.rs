@@ -33,7 +33,7 @@ pub async fn get_user_access(state: &AppState, profile_id: &str) -> Result<TeamA
          FROM organizations o
          JOIN profiles p ON p.organization_id = o.id
          WHERE p.id = ?1",
-            libsql::params![profile_id.to_string()],
+            crate::turso_params![profile_id.to_string()],
         )
         .await
         .map_err(|e| e.to_string())?;

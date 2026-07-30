@@ -1,4 +1,4 @@
-import { component$, useSignal, useVisibleTask$, useStylesScoped$, $, useContext } from "@builder.io/qwik";
+import { component$, useSignal, useStylesScoped$, $, useContext } from "@builder.io/qwik";
 import type { DocumentHead } from "@builder.io/qwik-city";
 import { invoke } from "@tauri-apps/api/core";
 import { LuPlus, LuTrash2, LuMail, LuLoader, LuSend, LuCopy, LuCheck, LuSave } from "@qwikest/icons/lucide";
@@ -15,16 +15,6 @@ type TeamMember = {
   email: string;
   role: string;
   app_access: string;
-  created_at: number;
-};
-
-type TeamInvite = {
-  id: string;
-  email: string;
-  role: string;
-  app_access: string;
-  status: string;
-  token: string;
   created_at: number;
 };
 

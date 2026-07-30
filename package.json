@@ -22,7 +22,9 @@
     "preview": "qwik build preview && vite preview --open",
     "start": "vite --open --mode ssr",
     "qwik": "qwik",
-    "tauri": "cargo tauri"
+    "tauri": "cargo tauri",
+    "ios:dev": "cargo tauri ios dev -c src-tauri/tauri.ios.conf.json",
+    "ios:dev:device": "cargo tauri ios dev -c src-tauri/tauri.ios.conf.json --device"
   },
   "devDependencies": {
     "@builder.io/qwik": "^1.20.0",

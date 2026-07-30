@@ -1,42 +1,34 @@
-   Compiling businesskit v0.0.5 (/Users/2.o/businesskit/src-tauri)
-error[E0382]: use of moved value: `role`
-   --> src/commands/team.rs:294:45
+warning: variable does not need to be mutable
+   --> src/db/central.rs:118:13
     |
-265 |     role: String,
-    |     ---- move occurs because `role` has type `std::string::String`, which does not implement the `Copy` trait
-...
-282 |         libsql::params![role, app_access, now, member_id.clone(), profile_id.clone()]
-    |         ----------------------------------------------------------------------------- `role` moved due to this method call
-...
-294 |                             libsql::params![role, app_access, user_id]
-    |                                             ^^^^ value used here after move
+118 |         let mut workos_id = owner_id.to_string();
+    |             ----^^^^^^^^^
+    |             |
+    |             help: remove this `mut`
     |
-note: `into_value` takes ownership of the receiver `self`, which moves `role`
-   --> /Users/2.o/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/libsql-0.6.0/src/params.rs:257:19
-    |
-257 |     fn into_value(self) -> Result<Value>;
-    |                   ^^^^
-help: you can `clone` the value and consume it, but this might not be your desired behavior
-    |
-282 |         libsql::params![role.clone(), app_access, now, member_id.clone(), profile_id.clone()]
-    |                             ++++++++
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
 
-error[E0382]: use of moved value: `app_access`
-   --> src/commands/team.rs:294:51
+warning: variable does not need to be mutable
+   --> src/db/central.rs:119:13
     |
-266 |     app_access: String,
-    |     ---------- move occurs because `app_access` has type `std::string::String`, which does not implement the `Copy` trait
-...
-282 |         libsql::params![role, app_access, now, member_id.clone(), profile_id.clone()]
-    |         ----------------------------------------------------------------------------- `app_access` moved due to this method call
-...
-294 |                             libsql::params![role, app_access, user_id]
-    |                                                   ^^^^^^^^^^ value used here after move
-    |
-help: you can `clone` the value and consume it, but this might not be your desired behavior
-    |
-282 |         libsql::params![role, app_access.clone(), now, member_id.clone(), profile_id.clone()]
-    |                                         ++++++++
+119 |         let mut internal_id = owner_id.to_string();
+    |             ----^^^^^^^^^^^
+    |             |
+    |             help: remove this `mut`
 
-For more information about this error, try `rustc --explain E0382`.
-error: could not compile `businesskit` (lib) due to 2 previous errors
+warning: unused variable: `workos_id`
+   --> src/db/central.rs:118:13
+    |
+118 |         let mut workos_id = owner_id.to_string();
+    |             ^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_workos_id`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `internal_id`
+   --> src/db/central.rs:119:13
+    |
+119 |         let mut internal_id = owner_id.to_string();
+    |             ^^^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_internal_id`
+
+warning: `businesskit` (lib) generated 4 warnings (run `cargo fix --lib -p businesskit` to apply 4 suggestions)
+    Finished `release` profile [optimized] target(s) in 2m 32s

@@ -300,6 +300,30 @@ export default component$(() => {
         }
       }
 
+      // If still no profiles AND we have an active session, retry once after 1.5s.
+      // iOS can have a slight delay between DB connect completing and queries succeeding.
+      if (finalProfiles.length === 0 && session) {
+        console.warn("[boot] No profiles on first attempt — retrying in 1500ms...");
+        await new Promise((r) => setTimeout(r, 1500));
+        try {
+          const { getProjects: refetchProjects, getUserOrganizations: refetchOrgs } = await import("~/lib/ipc");
+          const [retryProfiles, retryOrgs] = await Promise.all([
+            refetchProjects().catch(() => [] as Profile[]),
+            refetchOrgs().catch(() => [] as Organization[]),
+          ]);
+          if (retryProfiles.length > 0) {
+            finalProfiles = retryProfiles;
+            console.log("[boot] Retry succeeded, got profiles:", retryProfiles.length);
+          }
+          if (retryOrgs.length > 0 && !activeOrg) {
+            activeOrg = retryOrgs[0];
+            fetchedOrganizations.push(...retryOrgs);
+          }
+        } catch (e) {
+          console.error("[boot] Retry failed:", e);
+        }
+      }
+
       // ── Step 4: Resolve active profile ───────────────────────────────────────
       // Priority:
       //   1. ?switch=profileId  — explicit sidebar navigation
@@ -387,8 +411,9 @@ export default component$(() => {
         window.history.replaceState({}, "", window.location.pathname);
       }
 
-      // Only redirect to /onboarding when truly no org exists
-      if (!activeOrg && fetchedOrganizations.length === 0 && !isPublic) {
+      // Only redirect to /onboarding when truly no org AND no profiles exist.
+      // If profiles loaded, the user has data — don't send them to onboarding.
+      if (!activeOrg && fetchedOrganizations.length === 0 && finalProfiles.length === 0 && !isPublic) {
         nav("/onboarding");
         return;
       }

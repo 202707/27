@@ -96,7 +96,7 @@ pub async fn invite_member(
                 .collect::<Vec<_>>()
                 .join(",");
             let invites_query = format!("SELECT COUNT(DISTINCT email) FROM team_invites WHERE team_id IN ({}) AND status = 'pending'", profile_ids_str);
-            if let Ok(mut rows) = conn.query(&invites_query, libsql::params![]).await {
+            if let Ok(mut rows) = conn.query(&invites_query, crate::turso_params![]).await {
                 if let Ok(Some(row)) = rows.next().await {
                     invites_count = row.get::<i64>(0).unwrap_or(0);
                 }
@@ -116,7 +116,7 @@ pub async fn invite_member(
     conn.execute(
         "INSERT INTO team_invites (id, team_id, email, role, app_access, status, token, invited_by, expires_at, created_at, updated_at) 
          VALUES (?1, ?2, ?3, ?4, ?5, 'pending', ?6, ?7, ?8, ?9, ?10)",
-        libsql::params![
+        crate::turso_params![
             Uuid::new_v4().to_string(),
             profile_id.clone(),
             email.clone(),
@@ -135,7 +135,7 @@ pub async fn invite_member(
     if let Ok(mut rows) = conn
         .query(
             "SELECT title FROM profiles WHERE id = ?1",
-            libsql::params![profile_id.clone()],
+            crate::turso_params![profile_id.clone()],
         )
         .await
     {
@@ -240,7 +240,7 @@ pub async fn get_team_members(
          JOIN users u ON u.id = m.user_id
          WHERE m.team_id = ?1 AND m.status = 'accepted'
          ORDER BY m.created_at ASC",
-        libsql::params![profile_id.clone()]
+        crate::turso_params![profile_id.clone()]
     ).await.map_err(|e| e.to_string())?;
 
     let mut members = Vec::new();
@@ -279,14 +279,14 @@ pub async fn update_team_member(
 
     conn.execute(
         "UPDATE team_members SET role = ?1, app_access = ?2, updated_at = ?3 WHERE id = ?4 AND team_id = ?5",
-        libsql::params![role.clone(), app_access.clone(), now, member_id.clone(), profile_id.clone()]
+        crate::turso_params![role.clone(), app_access.clone(), now, member_id.clone(), profile_id.clone()]
     ).await.map_err(|e| e.to_string())?;
 
     // Also update local UserDB
     if let Ok(db) = state.require_user_db().await {
         if let Ok(uconn) = db.conn() {
             // First get the user_id for this member_id
-            if let Ok(mut rows) = conn.query("SELECT user_id FROM team_members WHERE id = ?1", libsql::params![member_id]).await {
+            if let Ok(mut rows) = conn.query("SELECT user_id FROM team_members WHERE id = ?1", crate::turso_params![member_id]).await {
                 if let Ok(Some(row)) = rows.next().await {
                     if let Ok(user_id) = row.get::<String>(0) {
                         let _ = uconn.execute(
@@ -319,7 +319,7 @@ pub async fn remove_team_member(
     
     // First get the user_id
     let mut target_user_id = None;
-    if let Ok(mut rows) = conn.query("SELECT user_id FROM team_members WHERE id = ?1 AND team_id = ?2", libsql::params![member_id.clone(), profile_id.clone()]).await {
+    if let Ok(mut rows) = conn.query("SELECT user_id FROM team_members WHERE id = ?1 AND team_id = ?2", crate::turso_params![member_id.clone(), profile_id.clone()]).await {
         if let Ok(Some(row)) = rows.next().await {
             if let Ok(uid) = row.get::<String>(0) {
                 target_user_id = Some(uid);
@@ -329,7 +329,7 @@ pub async fn remove_team_member(
 
     conn.execute(
         "DELETE FROM team_members WHERE id = ?1 AND team_id = ?2",
-        libsql::params![member_id, profile_id]
+        crate::turso_params![member_id, profile_id]
     ).await.map_err(|e| e.to_string())?;
 
     // Also remove from local UserDB
@@ -375,7 +375,7 @@ pub async fn get_pending_invites(
 
     let mut rows = conn.query(
         "SELECT id, email, role, status, token, expires_at, created_at FROM team_invites WHERE team_id = ?1 AND status = 'pending' ORDER BY created_at DESC",
-        libsql::params![profile_id.clone()]
+        crate::turso_params![profile_id.clone()]
     ).await.map_err(|e| e.to_string())?;
 
     let mut invites = Vec::new();
@@ -412,7 +412,7 @@ pub async fn delete_invite(
 
     conn.execute(
         "DELETE FROM team_invites WHERE id = ?1 AND team_id = ?2",
-        libsql::params![invite_id, profile_id],
+        crate::turso_params![invite_id, profile_id],
     )
     .await
     .map_err(|e| e.to_string())?;
@@ -446,7 +446,7 @@ pub async fn get_my_pending_invites(
     let mut rows = conn
         .query(
             "SELECT email FROM users WHERE id = ?1",
-            libsql::params![user_id.clone()],
+            crate::turso_params![user_id.clone()],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -466,7 +466,7 @@ pub async fn get_my_pending_invites(
          FROM team_invites i
          LEFT JOIN profiles p ON p.id = i.team_id
          WHERE i.email = ?1 AND i.status = 'pending' ORDER BY i.created_at DESC",
-            libsql::params![email],
+            crate::turso_params![email],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -503,7 +503,7 @@ pub async fn accept_my_invite(
     let mut rows = conn
         .query(
             "SELECT email FROM users WHERE id = ?1",
-            libsql::params![user_id.clone()],
+            crate::turso_params![user_id.clone()],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -519,7 +519,7 @@ pub async fn accept_my_invite(
 
     let mut rows = conn.query(
         "SELECT team_id, role, app_access, invited_by FROM team_invites WHERE id = ?1 AND email = ?2 AND status = 'pending'",
-        libsql::params![invite_id.clone(), email]
+        crate::turso_params![invite_id.clone(), email]
     ).await.map_err(|e| e.to_string())?;
 
     let (team_id, role, app_access, invited_by) = if let Ok(Some(row)) = rows.next().await {
@@ -538,7 +538,7 @@ pub async fn accept_my_invite(
     // Mark as accepted
     conn.execute(
         "UPDATE team_invites SET status = 'accepted', updated_at = ?1 WHERE id = ?2",
-        libsql::params![now, invite_id],
+        crate::turso_params![now, invite_id],
     )
     .await
     .map_err(|e| e.to_string())?;
@@ -547,7 +547,7 @@ pub async fn accept_my_invite(
     conn.execute(
         "INSERT INTO team_members (id, team_id, user_id, role, app_access, invited_by, invited_at, joined_at, status, created_at, updated_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'accepted', ?8, ?8)",
-        libsql::params![
+        crate::turso_params![
             uuid::Uuid::new_v4().to_string(),
             team_id,
             user_id,
