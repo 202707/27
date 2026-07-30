@@ -99,7 +99,7 @@ pub async fn fin_list_tds_entries(
           FROM fin_tds_tcs_entries WHERE profile_id = ?1 ORDER BY created_at DESC LIMIT 200", None)
     };
 
-    let mut stmt = conn.prepare(sql).await.map_err(|e| e.to_string())?;
+    let stmt = conn.prepare(sql).await.map_err(|e| e.to_string())?;
     let mut rows = if let Some(p) = param {
         stmt.query(crate::turso_params![profile_id, p])
             .await

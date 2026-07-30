@@ -1186,7 +1186,7 @@ fn task_from_row(row: &crate::db::turso::TursoRow) -> Result<TaskRow> {
 impl<'a> CrmDb<'a> {
     pub async fn get_crm_analytics(&self, profile_id: &str) -> Result<serde_json::Value> {
         let conn = self.conn()?;
-        let mut stmt = conn
+        let stmt = conn
             .prepare("SELECT * FROM crm_analytics WHERE profile_id = ? LIMIT 1")
             .await?;
         let mut rows = stmt.query(crate::turso_params![profile_id]).await?;

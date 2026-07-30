@@ -76,7 +76,7 @@ pub async fn fin_get_tax_config(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let mut stmt = conn
+    let stmt = conn
         .prepare(
             "SELECT id, profile_id, regime, country, currency, gstin, legal_name,
                     dl_no, address, invoice_terms,
@@ -304,7 +304,7 @@ pub async fn fin_list_tax_rates(state: State<'_, Arc<AppState>>) -> Result<Vec<T
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let mut stmt = conn
+    let stmt = conn
         .prepare(
             "SELECT id, profile_id, name, rate_pct, components, is_active, created_at
              FROM fin_tax_rates WHERE profile_id = ?1 AND is_active = 1

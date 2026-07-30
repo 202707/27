@@ -62,7 +62,7 @@ pub async fn fin_get_gst_return_summary(
     let to_ts = from_ts + 31 * 86400; // ~1 month
 
     // Sum from confirmed invoices
-    let mut stmt = conn
+    let stmt = conn
         .prepare(
             "SELECT
                COALESCE(SUM(grand_total - tax_amount), 0),
@@ -97,7 +97,7 @@ pub async fn fin_get_gst_return_summary(
     };
 
     // Check if a return record exists for this period
-    let mut ret_stmt = conn
+    let ret_stmt = conn
         .prepare(
             "SELECT id, status, arn FROM fin_gst_returns
              WHERE profile_id = ?1 AND period = ?2 AND return_type = ?3 LIMIT 1",

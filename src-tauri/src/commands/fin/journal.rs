@@ -109,7 +109,7 @@ pub async fn account_id_by_code(
     profile_id: &str,
     code: &str,
 ) -> Option<String> {
-    let mut stmt = conn
+    let stmt = conn
         .prepare("SELECT id FROM fin_accounts WHERE profile_id = ?1 AND account_code = ?2 LIMIT 1")
         .await
         .ok()?;
@@ -135,7 +135,7 @@ pub async fn fin_list_journal_entries(
     let to = to_ts.unwrap_or(i64::MAX);
     let lim = limit.unwrap_or(100);
 
-    let mut stmt = conn
+    let stmt = conn
         .prepare(
             "SELECT e.id, e.profile_id, e.entry_date, e.narration, e.document_id,
                     e.entry_type, e.is_reconciled,
@@ -172,7 +172,7 @@ pub async fn fin_list_journal_entries(
 
     // Populate lines for each entry
     for entry in &mut out {
-        let mut lstmt = conn
+        let lstmt = conn
             .prepare(
                 "SELECT l.id, l.account_id, a.name, l.debit, l.credit, l.description
                  FROM fin_journal_lines l

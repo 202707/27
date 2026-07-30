@@ -121,7 +121,7 @@ pub async fn fin_list_bank_accounts(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let mut stmt = conn
+    let stmt = conn
         .prepare(
             "SELECT id, profile_id, account_id, bank_name, account_number, ifsc_code,
                     account_type, opening_balance, currency, is_active
@@ -330,7 +330,7 @@ pub async fn fin_list_bank_transactions(
         filter
     );
 
-    let mut stmt = conn.prepare(&sql).await.map_err(|e| e.to_string())?;
+    let stmt = conn.prepare(&sql).await.map_err(|e| e.to_string())?;
     let mut rows = stmt
         .query(crate::turso_params![profile_id, bank_account_id])
         .await

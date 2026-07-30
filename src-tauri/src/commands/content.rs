@@ -883,7 +883,7 @@ pub async fn list_collections(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let mut stmt = conn.prepare("SELECT id, title, icon, description, parent_id, slug, type, category_id, is_default FROM collections WHERE profile_id = ?1 ORDER BY sort_order ASC, created_at DESC").await.map_err(|e| e.to_string())?;
+    let stmt = conn.prepare("SELECT id, title, icon, description, parent_id, slug, type, category_id, is_default FROM collections WHERE profile_id = ?1 ORDER BY sort_order ASC, created_at DESC").await.map_err(|e| e.to_string())?;
     let mut rows = stmt
         .query(crate::turso_params![profile_id])
         .await
@@ -920,7 +920,7 @@ pub async fn list_categories(state: State<'_, Arc<AppState>>) -> Result<serde_js
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let mut stmt = conn
+    let stmt = conn
         .prepare("SELECT id, name, slug, description FROM categories ORDER BY order_index ASC")
         .await
         .map_err(|e| e.to_string())?;

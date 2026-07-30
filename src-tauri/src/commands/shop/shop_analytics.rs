@@ -54,7 +54,7 @@ pub async fn shop_get_billing_analytics(
     .await
     .map_err(|e| e.to_string())?;
 
-    let mut stmt = conn
+    let stmt = conn
         .prepare(
             "SELECT id, total_invoices, total_revenue, total_profit,
                     revenue_7d, profit_7d, revenue_30d, profit_30d,
@@ -279,7 +279,7 @@ pub async fn shop_get_item_billing_analytics(
         crate::turso_params![row_id.clone(), profile_id.clone(), item_id.clone()],
     ).await.map_err(|e| e.to_string())?;
 
-    let mut stmt = conn.prepare(
+    let stmt = conn.prepare(
         "SELECT id, item_id, COALESCE(item_name,''),
                 total_invoices, total_units, total_revenue, total_profit, total_cost, total_discount,
                 COALESCE(revenue_7d,'[]'), COALESCE(revenue_30d,'[]'), COALESCE(revenue_12m,'[]'),

@@ -805,7 +805,7 @@ pub async fn aggregate_analytics(
 
     if !force_refresh {
         // Throttle check (60 min = 3600s)
-        let mut throttle_stmt = conn
+        let throttle_stmt = conn
             .prepare("SELECT MAX(last_aggregated_at) FROM profile_analytics WHERE profile_id = ?1")
             .await
             .map_err(|e| e.to_string())?;
@@ -1282,7 +1282,7 @@ pub async fn aggregate_content_analytics(
 
     if !force_refresh {
         // Throttle check (60 min)
-        let mut throttle_stmt = conn
+        let throttle_stmt = conn
             .prepare("SELECT MAX(last_aggregated_at) FROM content_analytics WHERE profile_id = ?1")
             .await
             .map_err(|e| e.to_string())?;
@@ -1424,7 +1424,7 @@ pub async fn aggregate_job_analytics(
 
     if !force_refresh {
         // Throttle check (60 min)
-        let mut throttle_stmt = conn
+        let throttle_stmt = conn
             .prepare("SELECT MAX(last_aggregated_at) FROM job_analytics WHERE profile_id = ?1")
             .await
             .map_err(|e| e.to_string())?;

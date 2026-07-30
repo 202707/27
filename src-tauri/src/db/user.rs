@@ -4,7 +4,7 @@
 // Uses the same reqwest-based HTTP shim as CentralDB — no TLS root CA issues on iOS.
 
 use anyhow::{anyhow, Result};
-use crate::db::turso::{TursoConn, TursoRow};
+use crate::db::turso::TursoConn;
 use serde::{Deserialize, Serialize};
 
 pub struct UserDb {

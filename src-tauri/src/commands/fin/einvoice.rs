@@ -77,7 +77,7 @@ pub async fn fin_get_einvoice_status(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let mut stmt = conn
+    let stmt = conn
         .prepare(
             "SELECT id, document_id, irn, ack_number, ack_date, qr_code, signed_invoice, status, error_msg, created_at
              FROM fin_einvoice_log WHERE profile_id = ?1 AND document_id = ?2 LIMIT 1",

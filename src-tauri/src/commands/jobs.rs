@@ -208,7 +208,7 @@ pub async fn get_job_listings(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let mut stmt = conn
+    let stmt = conn
         .prepare("SELECT * FROM job_listings WHERE profile_id = ?1 ORDER BY created_at DESC")
         .await
         .map_err(|e| e.to_string())?;

@@ -260,7 +260,7 @@ pub async fn fin_list_accounts(state: State<'_, Arc<AppState>>) -> Result<Vec<Ac
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let mut stmt = conn
+    let stmt = conn
         .prepare(
             "SELECT id, profile_id, parent_id, name, account_code, account_type,
                     account_subtype, description, is_system, is_active, sort_order

@@ -206,7 +206,7 @@ pub async fn fin_list_expenses(
         )
     };
 
-    let mut stmt = conn.prepare(sql).await.map_err(|e| e.to_string())?;
+    let stmt = conn.prepare(sql).await.map_err(|e| e.to_string())?;
 
     let mut rows = if let Some(cat) = param_cat {
         stmt.query(crate::turso_params![profile_id, from, to, cat])

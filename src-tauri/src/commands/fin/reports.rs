@@ -85,7 +85,7 @@ async fn sum_by_account_type(
         account_types
     );
 
-    let mut stmt = conn.prepare(&sql).await.map_err(|e| e.to_string())?;
+    let stmt = conn.prepare(&sql).await.map_err(|e| e.to_string())?;
     let mut rows = stmt
         .query(crate::turso_params![profile_id, from_ts, to_ts])
         .await
@@ -126,7 +126,7 @@ async fn sum_asset_liability(
         account_type
     );
 
-    let mut stmt = conn.prepare(&sql).await.map_err(|e| e.to_string())?;
+    let stmt = conn.prepare(&sql).await.map_err(|e| e.to_string())?;
     let mut rows = stmt
         .query(crate::turso_params![profile_id, as_of])
         .await
@@ -222,7 +222,7 @@ pub async fn fin_get_trial_balance(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let mut stmt = conn
+    let stmt = conn
         .prepare(
             "SELECT a.id, a.name, a.account_code,
                     COALESCE(SUM(l.debit), 0), COALESCE(SUM(l.credit), 0)

@@ -70,7 +70,7 @@ pub async fn get_product_purchases(
         "#
     };
 
-    let mut stmt = conn.prepare(sql).await.map_err(|e| e.to_string())?;
+    let stmt = conn.prepare(sql).await.map_err(|e| e.to_string())?;
 
     let mut rows = if let Some(ref pt) = product_type {
         stmt.query(crate::turso_params![profile_id, pt.clone()])
