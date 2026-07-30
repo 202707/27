@@ -4,7 +4,6 @@
 
 use crate::db::user::UserDb;
 use anyhow::{anyhow, Result};
-use crate::db::turso::TursoConn;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 

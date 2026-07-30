@@ -1873,7 +1873,6 @@ pub async fn get_social_analytics_view(
                         serde_json::json!(t)
                     }
                 }
-                crate::db::turso::CellValue::Null /*blob*/ => serde_json::Value::Null,
             };
             map.insert(name, val);
         }
@@ -1924,7 +1923,6 @@ pub async fn get_social_post_analytics(
                         serde_json::json!(t)
                     }
                 }
-                crate::db::turso::CellValue::Null /*blob*/ => serde_json::Value::Null,
             };
             map.insert(name, val);
         }
@@ -1972,7 +1970,6 @@ pub async fn get_single_post_analytics(
                         serde_json::json!(t)
                     }
                 }
-                crate::db::turso::CellValue::Null /*blob*/ => serde_json::Value::Null,
             };
             map.insert(name, val);
         }
