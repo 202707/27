@@ -684,7 +684,7 @@ const SCHEMA_SQL: &[&str] = &[
   )"#,
     r#"CREATE INDEX IF NOT EXISTS idx_collections_profile_id ON collections (profile_id)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_collections_profile_type ON collections (profile_id, type)"#,
-    r#"CREATE INDEX IF NOT EXISTS idx_collections_profile_slug ON collections (profile_id, slug)"#,
+    r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_collections_profile_slug ON collections (profile_id, slug)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_collections_category_id ON collections (category_id)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_collections_parent_id ON collections (parent_id)"#,
 
