@@ -18,14 +18,38 @@ Hybrid desktop app with a "Bring Your Own Database" (BYODB) model via Turso. Two
 
 Central DB is read at boot (org, profiles, creds). UserDB is connected per active profile.
 
+### DB Connection — TursoConn HTTP Shim
+
+**All** database connections go through `TursoConn` — a custom HTTP client in `src-tauri/src/db/turso.rs`.
+`libsql`'s built-in client was removed because it uses `rustls-native-certs` which fails in the
+iOS/Android app sandbox (no access to system CA store).
+
+```rust
+pub struct TursoConn {
+    pipeline_url: String,     // {db_url}/v2/pipeline  (Turso HTTP API)
+    auth_header: String,      // Bearer {token}
+    client: reqwest::Client,  // rustls-tls + webpki-roots (Mozilla CAs bundled)
+}
+```
+
+`reqwest` with `webpki-roots` bundles Mozilla's root CA list — **no system keychain access needed**.
+Works identically on macOS, iOS, Android, and Windows. See `ios-centraldb-flow.md` for full details.
+
+**API surface** (drop-in replacement for libsql):
+- `conn.query(sql, turso_params![a, b])` → `TursoRows`
+- `conn.execute(sql, turso_params![a, b])` → `u64` (rows affected)
+- `conn.prepare(sql).await?.query(params)` → `TursoRows`
+- `row.get::<T>(idx)` — same ergonomics as libsql
+- `turso_params![]` macro — drop-in for `libsql::params![]`
+
 ### Profile Switch Flow
 
 ```
 switchProject(profileId)
   └── connect_from_keychain()
         ├── ready_profiles hit? → UserDb::connect only (0 extra HTTP)
-        ├── keychain hit?       → get_last_provisioned_at (1 Central DB query)
-        └── keychain miss?      → get_userdb_creds_full → vault::decrypt → store_in_keychain
+        ├── file cache hit?     → get_last_provisioned_at (1 Central DB query)
+        └── cache miss?         → get_userdb_creds_full → vault::decrypt → store_credentials
 ```
 
 After first connect per session: **zero extra HTTP calls** (in-memory `ready_profiles` cache).
@@ -39,14 +63,23 @@ After first connect per session: **zero extra HTTP calls** (in-memory `ready_pro
 
 Frontend caches in `localStorage["bk-provisioned-{profileId}"]` to avoid re-querying on every navigation.
 
-### Keychain Storage
+### Credential Storage
 
-UserDB credentials (URL + plaintext token) are stored per-profile in the OS keychain:
+UserDB credentials (URL + token) are stored in a **dual-layer cache** per profile:
 
-- Key format: `turso_url_{profile_id}` / `turso_token_{profile_id}`
-- Service name: `io.businesskit.app`
-- Fallback: Central DB has AES-256-GCM encrypted token, decrypted with `ENCRYPTION_SECRET:profile_id`
+1. **Primary — OS Keychain** (`keyring` crate):
+   - macOS: Data Protection Keychain, locked to app Team ID — **silent** in production builds
+   - iOS: Secure Enclave-backed — always silent
+   - Windows: Windows Credential Manager — always silent
+   - macOS dev builds: shows one-time "Allow" dialog (dev-only artifact, gone in notarized builds)
 
+2. **Fallback — Encrypted file** (always written alongside keychain):
+   - Path: `{app_data}/bk_creds_{profile_id}.dat`
+   - AES-256-GCM encrypted with `ENCRYPTION_SECRET:profile_id`
+   - Used if keychain is inaccessible (sandboxed contexts, CI, etc.)
+   - **Zero OS dialogs, works on all platforms**
+
+Source of truth for credentials: CentralDB `userdb` table (AES-256-GCM encrypted token).
 `ENCRYPTION_SECRET` is baked into the binary at build time from `.env` (or CI env var).
 
 ## Key Principles
@@ -89,9 +122,11 @@ Mac App Store · iOS · Android · Windows
 >
 > Do NOT use `"shell:all"` — App Store review will reject it.
 
-- Same Rust codebase builds for all targets — no platform-specific code
-- Keyring crate handles Mac Keychain / Windows Credential Store / Android Keystore automatically
-- No window.location.reload() anywhere — breaks mobile Tauri builds
+- Same Rust codebase builds for all targets — no platform-specific DB code
+- `TursoConn` (reqwest + bundled CAs) works on all platforms without system CA access
+- Keychain: Data Protection Keychain on macOS/iOS (Team ID-locked, silent after notarization)
+- Credential file fallback covers Android and any sandboxed context
+- No `window.location.reload()` anywhere — breaks mobile Tauri builds
 - No hardcoded localhost — Tauri custom protocol handles asset loading on all platforms
 
 ## Standards
