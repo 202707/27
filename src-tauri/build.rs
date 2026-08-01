@@ -37,13 +37,12 @@ fn main() {
         if let Ok(contents) = fs::read_to_string(path) {
             for line in contents.lines() {
                 let line = line.trim();
-                let line = line.trim_matches('\r').trim();
                 if line.is_empty() || line.starts_with('#') {
                     continue;
                 }
                 if let Some((key, val)) = line.split_once('=') {
                     let key = key.trim().to_string();
-                    let val = val.trim().trim_matches('"').trim_matches('\'').trim_matches('\r').trim().to_string();
+                    let val = val.trim().trim_matches('"').trim_matches('\'').to_string();
                     if !val.is_empty() {
                         values.insert(key, val);
                     }

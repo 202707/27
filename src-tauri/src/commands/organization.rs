@@ -801,10 +801,8 @@ fn cred_cache_dir() -> Option<std::path::PathBuf> {
 fn store_in_file_cache(profile_id: &str, url: &str, token: &str) -> anyhow::Result<()> {
     let dir = cred_cache_dir()
         .ok_or_else(|| anyhow::anyhow!("cred_cache_dir unavailable"))?;
-    let env_secret = std::env::var("ENCRYPTION_SECRET").ok();
     let secret = option_env!("ENCRYPTION_SECRET")
-        .or(env_secret.as_deref())
-        .unwrap_or("4def16e01e298d2a3cb2aec1da2622184af9b0430075bfa090b91bf6f3199598");
+        .ok_or_else(|| anyhow::anyhow!("ENCRYPTION_SECRET not baked in"))?;
     let encrypted = crate::vault::encrypt(token, secret, profile_id)
         .map_err(|e| anyhow::anyhow!("vault encrypt: {}", e))?;
     let content = format!("{url}\n{encrypted}");
@@ -828,10 +826,8 @@ fn load_from_file_cache(profile_id: &str) -> anyhow::Result<(String, String)> {
         .ok_or_else(|| anyhow::anyhow!("missing token in file cache"))?
         .trim()
         .to_string();
-    let env_secret = std::env::var("ENCRYPTION_SECRET").ok();
     let secret = option_env!("ENCRYPTION_SECRET")
-        .or(env_secret.as_deref())
-        .unwrap_or("4def16e01e298d2a3cb2aec1da2622184af9b0430075bfa090b91bf6f3199598");
+        .ok_or_else(|| anyhow::anyhow!("ENCRYPTION_SECRET not baked in"))?;
     let token = crate::vault::decrypt(&enc, secret, profile_id)
         .map_err(|e| anyhow::anyhow!("vault decrypt file cache: {}", e))?;
     Ok((url, token))
