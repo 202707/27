@@ -64,7 +64,7 @@
     },
     "iOS": {},
     "macOS": {
-      "entitlements": null,
+      "entitlements": "./entitlements.mac.plist",
       "exceptionDomain": "",
       "frameworks": [],
       "minimumSystemVersion": "12.0"

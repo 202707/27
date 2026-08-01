@@ -287,13 +287,19 @@ export default component$(() => {
 
       // ── Step 3: Load license + org + profiles + apps + invites ─────────────────────────
       bootStep.value = "Loading data...";
+      let bootErr = "";
       const [lic, fetchedOrg, fetchedProfiles, fetchedOrganizations, fetchedInvites] = await Promise.all([
-        getLicenseStatus().catch(() => null),
-        getOrganization().catch(() => null),
-        getProjects().catch(() => [] as Profile[]),
-        getUserOrganizations().catch(() => [] as Organization[]),
-        import("@tauri-apps/api/core").then(m => m.invoke("get_my_pending_invites")).catch(() => [] as any[]),
+        getLicenseStatus().catch((e) => { bootErr += `LicErr:${e} `; return null; }),
+        getOrganization().catch((e) => { bootErr += `OrgErr:${e} `; return null; }),
+        getProjects().catch((e) => { bootErr += `ProjErr:${e} `; return [] as Profile[]; }),
+        getUserOrganizations().catch((e) => { bootErr += `UserOrgErr:${e} `; return [] as Organization[]; }),
+        import("@tauri-apps/api/core").then(m => m.invoke("get_my_pending_invites")).catch((e) => { bootErr += `InvErr:${e} `; return [] as any[]; }),
       ]) as [LicenseStatus | null, Organization | null, Profile[], Organization[], any[]];
+
+      if (bootErr) {
+        bootStep.value = "Error: " + bootErr;
+        await new Promise(r => setTimeout(r, 10000)); // Pause to let user read it!
+      }
 
       // Save invites to a new signal
       pendingInvites.value = fetchedInvites;

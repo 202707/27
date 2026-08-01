@@ -43,7 +43,7 @@ pub async fn get_app_debug(state: State<'_, Arc<AppState>>) -> Result<String, St
     let db_url = option_env!("TURSO_DATABASE_URL").unwrap_or("MISSING");
     let has_token = !option_env!("TURSO_AUTH_TOKEN").unwrap_or("").is_empty();
     let cached_user_id = crate::license::load_cached_user_id().unwrap_or_else(|| "NONE".to_string());
-    let auth_session = crate::commands::auth::auth_status()
+    let auth_session = crate::commands::auth::auth_status_native(&state).await
         .ok()
         .flatten()
         .map(|s| format!("workos_id={} email={}", s.user.workos_id, s.user.email))
@@ -444,7 +444,7 @@ pub async fn get_projects(state: State<'_, Arc<AppState>>) -> Result<Vec<Profile
         // Get the users.id from cache (saved correctly during auth)
         let mut uid = crate::license::load_cached_user_id().unwrap_or_default();
         if uid.is_empty() {
-            if let Ok(Some(auth_info)) = crate::commands::auth::auth_status() {
+            if let Ok(Some(auth_info)) = crate::commands::auth::auth_status_native(&state).await {
                 if let Ok(resolved) = db.get_user_id_by_workos_id(&auth_info.user.workos_id).await {
                     uid = resolved.clone();
                     crate::license::save_user_id(&resolved);
@@ -462,7 +462,7 @@ pub async fn get_projects(state: State<'_, Arc<AppState>>) -> Result<Vec<Profile
         } else {
             // Fallback to Tier 3 if Tier 2 fails (cache could be stale or buggy)
             log::warn!("Tier 2 cache failed to find org for user: {}", cached_user_id);
-            let auth_info = crate::commands::auth::auth_status()
+            let auth_info = crate::commands::auth::auth_status_native(&state).await
                 .map_err(|e| e.to_string())?
                 .ok_or_else(|| "Not authenticated".to_string())?;
 
@@ -484,13 +484,13 @@ pub async fn get_projects(state: State<'_, Arc<AppState>>) -> Result<Vec<Profile
                     *state.organization.write().await = Some(o);
                     (org_id, user_id)
                 },
-                None => return Ok(vec![]),
+                None => return Err("User has no organizations in Tier 2".to_string()),
             }
         }
 
     // Tier 3: resolve from DB via session workos_id
     } else {
-        let auth_info = crate::commands::auth::auth_status()
+        let auth_info = crate::commands::auth::auth_status_native(&state).await
             .map_err(|e| e.to_string())?
             .ok_or_else(|| "Not authenticated".to_string())?;
 
@@ -506,7 +506,7 @@ pub async fn get_projects(state: State<'_, Arc<AppState>>) -> Result<Vec<Profile
 
         let org = match orgs.into_iter().next() {
             Some(o) => o,
-            None => return Ok(vec![]),
+            None => return Err("User has no organizations in Tier 3".to_string()),
         };
 
         // Persist the correct users.id so Tier 2 hits on next call
@@ -517,9 +517,10 @@ pub async fn get_projects(state: State<'_, Arc<AppState>>) -> Result<Vec<Profile
     };
 
     // Pass users.id (not workos_id) — organizations and profiles both use users.id as the key
-    db.get_profiles_for_org_and_invites(&org_id, &users_id)
-        .await
-        .map_err(|e| e.to_string())
+    match db.get_profiles_for_org_and_invites(&org_id, &users_id).await {
+        Ok(p) => Ok(p),
+        Err(e) => Err(format!("get_profiles_for_org_and_invites failed: {}", e)),
+    }
 }
 
 /// Returns all organizations for the current user.
@@ -528,7 +529,7 @@ pub async fn get_user_organizations(
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<Organization>, String> {
     let auth_info =
-        crate::commands::auth::auth_status()?.ok_or_else(|| "Not authenticated".to_string())?;
+        crate::commands::auth::auth_status_native(&state).await?.ok_or_else(|| "Not authenticated".to_string())?;
 
     let db = state.cdb().await?;
 
@@ -554,7 +555,7 @@ pub async fn switch_organization(
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
     let auth_info =
-        crate::commands::auth::auth_status()?.ok_or_else(|| "Not authenticated".to_string())?;
+        crate::commands::auth::auth_status_native(&state).await?.ok_or_else(|| "Not authenticated".to_string())?;
 
     // Verify org belongs to user — use cached users.id (set during auth)
     let db = state.cdb().await?;
@@ -777,9 +778,6 @@ pub async fn connect_user_db(
 // iOS:   file-based cache in app sandbox (keychain may fail without entitlements)
 // Both are tried on write; either hit on read is accepted.
 
-fn keyring_service() -> &'static str {
-    "io.businesskit.app"
-}
 
 /// Returns the per-app credential cache directory, creating it if needed.
 /// Cross-platform credential cache directory
@@ -811,7 +809,7 @@ fn store_in_file_cache(profile_id: &str, url: &str, token: &str) -> anyhow::Resu
 }
 
 /// Read credentials from the file cache, decrypting the token.
-fn load_from_file_cache(profile_id: &str) -> anyhow::Result<(String, String)> {
+pub fn load_from_file_cache(profile_id: &str) -> anyhow::Result<(String, String)> {
     let dir = cred_cache_dir()
         .ok_or_else(|| anyhow::anyhow!("cred_cache_dir unavailable"))?;
     let content = std::fs::read_to_string(dir.join(format!("userdb_{profile_id}.dat")))
@@ -841,47 +839,11 @@ pub fn store_in_keychain(
     turso_url: &str,
     turso_token: &str,
 ) -> anyhow::Result<()> {
-    // Primary: encrypted file in app sandbox (AES-256 encrypted at rest, instant <0.1ms)
-    let file_res = store_in_file_cache(profile_id, turso_url, turso_token);
-    if file_res.is_ok() {
-        log::debug!("[creds] Encrypted file cache stored OK for {}", profile_id);
-        return Ok(());
-    }
-
-    // Fallback: OS keychain only if file cache failed
-    log::warn!("[creds] File cache write failed for {} — using OS keychain fallback", profile_id);
-    keyring::Entry::new(keyring_service(), &format!("turso_url_{}", profile_id))?
-        .set_password(turso_url)?;
-    keyring::Entry::new(keyring_service(), &format!("turso_token_{}", profile_id))?
-        .set_password(turso_token)?;
-    Ok(())
+    store_in_file_cache(profile_id, turso_url, turso_token)
 }
 
-/// Load decrypted UserDB credentials.
-/// Tries encrypted file cache first (instant <1ms, zero OS Keychain prompts), then OS keychain.
 pub fn load_from_keychain(profile_id: &str) -> anyhow::Result<(String, String)> {
-    // Primary: encrypted file cache (instant, no OS Keychain popups)
-    if let Ok(creds) = load_from_file_cache(profile_id) {
-        log::debug!("[creds] File cache hit for {}", profile_id);
-        return Ok(creds);
-    }
-
-    // Fallback: OS keychain
-    let keyring_result = (|| -> anyhow::Result<(String, String)> {
-        let url = keyring::Entry::new(keyring_service(), &format!("turso_url_{}", profile_id))?
-            .get_password()?;
-        let token = keyring::Entry::new(keyring_service(), &format!("turso_token_{}", profile_id))?
-            .get_password()?;
-        Ok((url, token))
-    })();
-
-    if keyring_result.is_ok() {
-        log::debug!("[creds] Keychain hit for {}", profile_id);
-        return keyring_result;
-    }
-
     load_from_file_cache(profile_id)
-        .map_err(|e| anyhow::anyhow!("No cached creds for {}: {}", profile_id, e))
 }
 
 /// Public entry point called from setup_app at boot to restore user DB connection.
@@ -1178,7 +1140,7 @@ pub async fn create_new_organization(
     name: String,
     state: State<'_, Arc<AppState>>,
 ) -> Result<crate::Organization, String> {
-    let auth = crate::commands::auth::auth_status()?.ok_or("Not logged in")?;
+    let auth = crate::commands::auth::auth_status_native(&state).await?.ok_or("Not logged in")?;
     let workos_id = auth.user.workos_id;
 
     let cdb = state.cdb().await?;
