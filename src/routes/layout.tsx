@@ -248,6 +248,13 @@ export default component$(() => {
   // Boot sequence — runs once on mount
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async () => {
+    // Listen for auth state change from Rust (e.g. after login completes)
+    import("@tauri-apps/api/event").then(({ listen }) => {
+      listen("auth-changed", () => {
+        window.location.href = "/dashboard";
+      });
+    });
+
     const path = loc.url.pathname;
     const isPublic = PUBLIC_ROUTES.some((r) => path.startsWith(r));
 
@@ -261,15 +268,17 @@ export default component$(() => {
         return;
       }
 
-      // ── Step 2: Wait for Central DB to be ready (max 10s, 300ms polls) ──────
+      // ── Step 2: Wait for Central DB to be ready (max 3s, 150ms polls) ───────
       // Rust setup_app() connects Turso async — this eliminates the startup race.
-      const DB_READY_TIMEOUT = 10_000;
-      const DB_POLL_MS = 300;
+      // First check is instant (DB is usually ready by the time the frontend loads).
+      const DB_READY_TIMEOUT = 3_000;
+      const DB_POLL_MS = 150;
       const dbStart = Date.now();
       let dbReady = false;
+      try { dbReady = await isCentralDbReady(); } catch { /* not ready yet */ }
       while (!dbReady && Date.now() - dbStart < DB_READY_TIMEOUT) {
+        await new Promise((r) => setTimeout(r, DB_POLL_MS));
         try { dbReady = await isCentralDbReady(); } catch { /* not ready yet */ }
-        if (!dbReady) await new Promise((r) => setTimeout(r, DB_POLL_MS));
       }
       if (!dbReady) console.warn("Central DB readiness timeout — proceeding anyway");
 
@@ -300,11 +309,11 @@ export default component$(() => {
         }
       }
 
-      // If still no profiles AND we have an active session, retry once after 1.5s.
-      // iOS can have a slight delay between DB connect completing and queries succeeding.
+      // If still no profiles AND we have an active session, retry once after 400ms.
+      // Mobile can have a slight delay between DB connect completing and queries succeeding.
       if (finalProfiles.length === 0 && session) {
-        console.warn("[boot] No profiles on first attempt — retrying in 1500ms...");
-        await new Promise((r) => setTimeout(r, 1500));
+        console.warn("[boot] No profiles on first attempt — retrying in 400ms...");
+        await new Promise((r) => setTimeout(r, 400));
         try {
           const { getProjects: refetchProjects, getUserOrganizations: refetchOrgs } = await import("~/lib/ipc");
           const [retryProfiles, retryOrgs] = await Promise.all([

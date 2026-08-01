@@ -13,15 +13,14 @@
 // Register in WorkOS dashboard: http://localhost:4666/callback
 
 import { $, component$, useSignal, useVisibleTask$ } from "@builder.io/qwik";
-import { useNavigate } from "@builder.io/qwik-city";
 import type { DocumentHead } from "@builder.io/qwik-city";
 import { listen } from "@tauri-apps/api/event";
 import { authStatus, signIn } from "~/lib/ipc";
 import type { AuthInfo } from "~/lib/types";
 import { LuLoader2 } from "@qwikest/icons/lucide";
+import { version } from "../../../package.json";
 
 export default component$(() => {
-  const nav = useNavigate();
   const loading = useSignal(true);
   const signingIn = useSignal(false);
   const error = useSignal<string | null>(null);
@@ -31,7 +30,7 @@ export default component$(() => {
       // auth_status() reads keychain — instant, no network
       const info = await authStatus();
       if (info) {
-        nav("/dashboard");
+        window.location.href = "/dashboard";
         return;
       }
     } catch {
@@ -58,13 +57,11 @@ export default component$(() => {
     });
   });
 
-  const handleSignIn = $(async () => {
+  const handleAuth = $(async (hint: "sign-in" | "sign-up" = "sign-in") => {
     error.value = null;
     signingIn.value = true;
     try {
-      // Rust opens system browser + starts loopback server on port 4666
-      // We just wait for the 'auth-changed' event (listener set up in useVisibleTask$)
-      await signIn();
+      await signIn(hint);
     } catch (e) {
       error.value = String(e);
       signingIn.value = false;
@@ -109,7 +106,7 @@ export default component$(() => {
 
         <button
           class="btn btn-primary btn-lg w-full"
-          onClick$={handleSignIn}
+          onClick$={() => handleAuth("sign-in")}
           disabled={signingIn.value}
           style="font-size:0.9375rem;border-radius:var(--radius-sm)"
         >
@@ -123,6 +120,18 @@ export default component$(() => {
           )}
         </button>
 
+        <div style="margin-top:16px;text-align:center">
+          <span style="font-size:0.875rem;color:var(--text-secondary)">Don't have an account? </span>
+          <button
+            type="button"
+            style="background:none;border:none;color:var(--accent);font-size:0.875rem;font-weight:600;cursor:pointer;padding:0;text-decoration:underline"
+            onClick$={() => handleAuth("sign-up")}
+            disabled={signingIn.value}
+          >
+            Sign up
+          </button>
+        </div>
+
         <p style="margin-top:24px;text-align:center;font-size:0.75rem;color:var(--text-muted)">
           A browser window opens on port 4666 for authentication.
           <br />Return here after signing in.
@@ -130,7 +139,7 @@ export default component$(() => {
       </div>
 
       <div style="position:fixed;bottom:16px;left:0;right:0;text-align:center;font-size:0.75rem;color:var(--text-muted)">
-        BusinessKit v0.1.0
+        BusinessKit v{version}
       </div>
     </div>
   );

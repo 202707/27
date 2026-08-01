@@ -442,7 +442,15 @@ pub async fn get_projects(state: State<'_, Arc<AppState>>) -> Result<Vec<Profile
     // Tier 1: org already in memory
     let (org_id, users_id) = if let Some(org) = state.organization.read().await.clone() {
         // Get the users.id from cache (saved correctly during auth)
-        let uid = crate::license::load_cached_user_id().unwrap_or_default();
+        let mut uid = crate::license::load_cached_user_id().unwrap_or_default();
+        if uid.is_empty() {
+            if let Ok(Some(auth_info)) = crate::commands::auth::auth_status() {
+                if let Ok(resolved) = db.get_user_id_by_workos_id(&auth_info.user.workos_id).await {
+                    uid = resolved.clone();
+                    crate::license::save_user_id(&resolved);
+                }
+            }
+        }
         (org.id, uid)
 
     // Tier 2: cached users.id on disk
@@ -774,17 +782,19 @@ fn keyring_service() -> &'static str {
 }
 
 /// Returns the per-app credential cache directory, creating it if needed.
-/// iOS: {HOME}/Library/Application Support/io.businesskit.app/creds/
-/// macOS: ~/Library/Application Support/io.businesskit.app/creds/
+/// Cross-platform credential cache directory
 fn cred_cache_dir() -> Option<std::path::PathBuf> {
-    let home = std::env::var("HOME").ok()?;
-    let dir = std::path::PathBuf::from(home)
-        .join("Library")
-        .join("Application Support")
-        .join("io.businesskit.app")
-        .join("creds");
-    std::fs::create_dir_all(&dir).ok()?;
-    Some(dir)
+    if let Some(d) = dirs::data_local_dir() {
+        let dir = d.join("businesskit").join("creds");
+        let _ = std::fs::create_dir_all(&dir);
+        return Some(dir);
+    }
+    if let Ok(home) = std::env::var("HOME") {
+        let dir = std::path::PathBuf::from(home).join("files").join("creds");
+        let _ = std::fs::create_dir_all(&dir);
+        return Some(dir);
+    }
+    None
 }
 
 /// Write credentials to the file cache, encrypting the token at rest.
@@ -824,40 +834,39 @@ fn load_from_file_cache(profile_id: &str) -> anyhow::Result<(String, String)> {
 }
 
 /// Store decrypted UserDB credentials.
-/// Tries OS keychain first; always writes file cache as iOS-safe backup.
+/// Primary: Encrypted file cache (instant, zero macOS Keychain popups).
+/// Fallback: OS keychain.
 pub fn store_in_keychain(
     profile_id: &str,
     turso_url: &str,
     turso_token: &str,
 ) -> anyhow::Result<()> {
-    // Primary: OS keychain (macOS Keychain / iOS Keychain via Security.framework)
-    let keyring_ok = (|| -> anyhow::Result<()> {
-        keyring::Entry::new(keyring_service(), &format!("turso_url_{}", profile_id))?
-            .set_password(turso_url)?;
-        keyring::Entry::new(keyring_service(), &format!("turso_token_{}", profile_id))?
-            .set_password(turso_token)?;
-        Ok(())
-    })();
-    if let Err(ref e) = keyring_ok {
-        log::warn!("[creds] Keychain write failed ({}): {} — using file cache", profile_id, e);
-    } else {
-        log::debug!("[creds] Keychain write OK for {}", profile_id);
+    // Primary: encrypted file in app sandbox (AES-256 encrypted at rest, instant <0.1ms)
+    let file_res = store_in_file_cache(profile_id, turso_url, turso_token);
+    if file_res.is_ok() {
+        log::debug!("[creds] Encrypted file cache stored OK for {}", profile_id);
+        return Ok(());
     }
 
-    // Fallback: encrypted file in app sandbox (always attempted on iOS)
-    match store_in_file_cache(profile_id, turso_url, turso_token) {
-        Ok(()) => log::debug!("[creds] File cache write OK for {}", profile_id),
-        Err(e) => log::warn!("[creds] File cache write failed ({}): {}", profile_id, e),
-    }
-
-    // Succeed if at least one store worked
-    keyring_ok.or(Ok(()))
+    // Fallback: OS keychain only if file cache failed
+    log::warn!("[creds] File cache write failed for {} — using OS keychain fallback", profile_id);
+    keyring::Entry::new(keyring_service(), &format!("turso_url_{}", profile_id))?
+        .set_password(turso_url)?;
+    keyring::Entry::new(keyring_service(), &format!("turso_token_{}", profile_id))?
+        .set_password(turso_token)?;
+    Ok(())
 }
 
 /// Load decrypted UserDB credentials.
-/// Tries OS keychain first, then file cache fallback.
+/// Tries encrypted file cache first (instant <1ms, zero OS Keychain prompts), then OS keychain.
 pub fn load_from_keychain(profile_id: &str) -> anyhow::Result<(String, String)> {
-    // Primary: OS keychain
+    // Primary: encrypted file cache (instant, no OS Keychain popups)
+    if let Ok(creds) = load_from_file_cache(profile_id) {
+        log::debug!("[creds] File cache hit for {}", profile_id);
+        return Ok(creds);
+    }
+
+    // Fallback: OS keychain
     let keyring_result = (|| -> anyhow::Result<(String, String)> {
         let url = keyring::Entry::new(keyring_service(), &format!("turso_url_{}", profile_id))?
             .get_password()?;
@@ -871,8 +880,6 @@ pub fn load_from_keychain(profile_id: &str) -> anyhow::Result<(String, String)> 
         return keyring_result;
     }
 
-    // Fallback: file cache
-    log::debug!("[creds] Keychain miss for {} — trying file cache", profile_id);
     load_from_file_cache(profile_id)
         .map_err(|e| anyhow::anyhow!("No cached creds for {}: {}", profile_id, e))
 }

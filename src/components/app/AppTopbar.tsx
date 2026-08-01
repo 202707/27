@@ -232,6 +232,8 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
                 : isAccounts  ? "Accounts"
                 : isTax       ? "Tax"
                 : loc.url.pathname.startsWith("/dashboard/shop") ? "Shop"
+                : loc.url.pathname.startsWith("/dashboard/content/n") ? "Newsletter"
+                : title === "n" || title === "N" ? "Newsletter"
                 : title}
             </h1>
           )}

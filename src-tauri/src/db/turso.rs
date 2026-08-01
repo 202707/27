@@ -16,12 +16,61 @@ pub struct TursoConn {
     client: reqwest::Client,
 }
 
+use reqwest::dns::{Addrs, Name, Resolve};
+use std::net::SocketAddr;
+use std::sync::Arc;
+
+#[derive(Clone)]
+pub struct DynamicDnsResolver {
+    resolver: hickory_resolver::TokioAsyncResolver,
+}
+
+impl DynamicDnsResolver {
+    pub fn new() -> Self {
+        use hickory_resolver::config::*;
+        let resolver = hickory_resolver::TokioAsyncResolver::tokio(
+            ResolverConfig::google(),
+            ResolverOpts::default(),
+        );
+        Self { resolver }
+    }
+}
+
+impl Resolve for DynamicDnsResolver {
+    fn resolve(&self, name: Name) -> reqwest::dns::Resolving {
+        let domain = name.as_str().to_string();
+        let resolver = self.resolver.clone();
+        Box::pin(async move {
+            if let Ok(lookup) = resolver.lookup_ip(&domain).await {
+                let addrs: Vec<SocketAddr> = lookup.into_iter().map(|ip| SocketAddr::new(ip, 443)).collect();
+                if !addrs.is_empty() {
+                    return Ok(Box::new(addrs.into_iter()) as Addrs);
+                }
+            }
+            let std_addrs = tokio::net::lookup_host(format!("{}:443", domain))
+                .await
+                .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)?;
+            Ok(Box::new(std_addrs) as Addrs)
+        })
+    }
+}
+
+pub fn create_shared_http_client() -> reqwest::Client {
+    let resolver = Arc::new(DynamicDnsResolver::new());
+    reqwest::Client::builder()
+        .user_agent("BusinessKit/1.0")
+        .dns_resolver(resolver)
+        .timeout(std::time::Duration::from_secs(45))
+        .build()
+        .unwrap_or_else(|_| reqwest::Client::new())
+}
+
 impl TursoConn {
     pub fn new(url: &str, token: &str) -> Self {
         Self {
             pipeline_url: format!("{}/v2/pipeline", url),
             auth_header: format!("Bearer {}", token),
-            client: reqwest::Client::new(),
+            client: create_shared_http_client(),
         }
     }
 

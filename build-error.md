@@ -1,228 +1,135 @@
-  🚧 Please note that development mode is slower than production.
-warning: unused import: `crate::db::turso::TursoConn`
-  --> src/db/subscribers.rs:31:5
-   |
-31 | use crate::db::turso::TursoConn;
-   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
-   |
-   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
-
-warning: unused import: `TursoRow`
- --> src/db/user.rs:7:35
-  |
-7 | use crate::db::turso::{TursoConn, TursoRow};
-  |                                   ^^^^^^^^
-
-warning: variable does not need to be mutable
-   --> src/commands/analytics.rs:808:13
+However, if the use case is to inject component styleContent, use 'useStyles$()' instead, it will be a lot more efficient.
+See <https://qwik.dev/docs/core/styles/#usestyles> for more information.
+error[E0061]: this function takes 1 argument but 0 arguments were supplied
+   --> src/commands/organization.rs:46:24
     |
-808 |         let mut throttle_stmt = conn
-    |             ----^^^^^^^^^^^^^
-    |             |
-    |             help: remove this `mut`
+ 46 |     let auth_session = crate::commands::auth::auth_status()
+    |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^-- argument #1 of type `AppHandle` is missing
     |
-    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+note: function defined here
+   --> src/commands/auth.rs:501:8
+    |
+501 | pub fn auth_status(app: AppHandle) -> Result<Option<AuthInfo>, String> {
+    |        ^^^^^^^^^^^ --------------
+help: provide the argument
+    |
+ 46 |     let auth_session = crate::commands::auth::auth_status(/*AppHandle*/)
+    |                                                           +++++++++++++++
 
-warning: variable does not need to be mutable
-    --> src/commands/analytics.rs:1285:13
+error[E0061]: this function takes 1 argument but 0 arguments were supplied
+   --> src/commands/organization.rs:457:29
+    |
+457 |             let auth_info = crate::commands::auth::auth_status()
+    |                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^-- argument #1 of type `AppHandle` is missing
+    |
+note: function defined here
+   --> src/commands/auth.rs:501:8
+    |
+501 | pub fn auth_status(app: AppHandle) -> Result<Option<AuthInfo>, String> {
+    |        ^^^^^^^^^^^ --------------
+help: provide the argument
+    |
+457 |             let auth_info = crate::commands::auth::auth_status(/*AppHandle*/)
+    |                                                                +++++++++++++++
+
+error[E0061]: this function takes 1 argument but 0 arguments were supplied
+   --> src/commands/organization.rs:485:25
+    |
+485 |         let auth_info = crate::commands::auth::auth_status()
+    |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^-- argument #1 of type `AppHandle` is missing
+    |
+note: function defined here
+   --> src/commands/auth.rs:501:8
+    |
+501 | pub fn auth_status(app: AppHandle) -> Result<Option<AuthInfo>, String> {
+    |        ^^^^^^^^^^^ --------------
+help: provide the argument
+    |
+485 |         let auth_info = crate::commands::auth::auth_status(/*AppHandle*/)
+    |                                                            +++++++++++++++
+
+error[E0061]: this function takes 1 argument but 0 arguments were supplied
+   --> src/commands/organization.rs:523:9
+    |
+523 |         crate::commands::auth::auth_status()?.ok_or_else(|| "Not authenticated".to_string())?;
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^-- argument #1 of type `AppHandle` is missing
+    |
+note: function defined here
+   --> src/commands/auth.rs:501:8
+    |
+501 | pub fn auth_status(app: AppHandle) -> Result<Option<AuthInfo>, String> {
+    |        ^^^^^^^^^^^ --------------
+help: provide the argument
+    |
+523 |         crate::commands::auth::auth_status(/*AppHandle*/)?.ok_or_else(|| "Not authenticated".to_string())?;
+    |                                            +++++++++++++++
+
+error[E0061]: this function takes 1 argument but 0 arguments were supplied
+   --> src/commands/organization.rs:549:9
+    |
+549 |         crate::commands::auth::auth_status()?.ok_or_else(|| "Not authenticated".to_string())?;
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^-- argument #1 of type `AppHandle` is missing
+    |
+note: function defined here
+   --> src/commands/auth.rs:501:8
+    |
+501 | pub fn auth_status(app: AppHandle) -> Result<Option<AuthInfo>, String> {
+    |        ^^^^^^^^^^^ --------------
+help: provide the argument
+    |
+549 |         crate::commands::auth::auth_status(/*AppHandle*/)?.ok_or_else(|| "Not authenticated".to_string())?;
+    |                                            +++++++++++++++
+
+error[E0061]: this function takes 1 argument but 0 arguments were supplied
+    --> src/commands/organization.rs:1174:16
      |
-1285 |         let mut throttle_stmt = conn
-     |             ----^^^^^^^^^^^^^
-     |             |
-     |             help: remove this `mut`
-
-warning: variable does not need to be mutable
-    --> src/commands/analytics.rs:1427:13
+1174 |     let auth = crate::commands::auth::auth_status()?.ok_or("Not logged in")?;
+     |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^-- argument #1 of type `AppHandle` is missing
      |
-1427 |         let mut throttle_stmt = conn
-     |             ----^^^^^^^^^^^^^
-     |             |
-     |             help: remove this `mut`
-
-warning: variable does not need to be mutable
-   --> src/commands/content.rs:886:9
-    |
-886 |     let mut stmt = conn.prepare("SELECT id, title, icon, description, parent_id, slug, type, category_id, is_default FROM collections WHERE...
-    |         ----^^^^
-    |         |
-    |         help: remove this `mut`
-
-warning: variable does not need to be mutable
-   --> src/commands/content.rs:923:9
-    |
-923 |     let mut stmt = conn
-    |         ----^^^^
-    |         |
-    |         help: remove this `mut`
-
-warning: variable does not need to be mutable
-   --> src/commands/fin/accounts.rs:263:9
-    |
-263 |     let mut stmt = conn
-    |         ----^^^^
-    |         |
-    |         help: remove this `mut`
-
-warning: variable does not need to be mutable
-   --> src/commands/fin/bank.rs:124:9
-    |
-124 |     let mut stmt = conn
-    |         ----^^^^
-    |         |
-    |         help: remove this `mut`
-
-warning: variable does not need to be mutable
-   --> src/commands/fin/bank.rs:333:9
-    |
-333 |     let mut stmt = conn.prepare(&sql).await.map_err(|e| e.to_string())?;
-    |         ----^^^^
-    |         |
-    |         help: remove this `mut`
-
-warning: variable does not need to be mutable
-  --> src/commands/fin/einvoice.rs:80:9
-   |
-80 |     let mut stmt = conn
-   |         ----^^^^
-   |         |
-   |         help: remove this `mut`
-
-warning: variable does not need to be mutable
-   --> src/commands/fin/expenses.rs:209:9
-    |
-209 |     let mut stmt = conn.prepare(sql).await.map_err(|e| e.to_string())?;
-    |         ----^^^^
-    |         |
-    |         help: remove this `mut`
-
-warning: variable does not need to be mutable
-  --> src/commands/fin/gst.rs:65:9
-   |
-65 |     let mut stmt = conn
-   |         ----^^^^
-   |         |
-   |         help: remove this `mut`
-
-warning: variable does not need to be mutable
-   --> src/commands/fin/gst.rs:100:9
-    |
-100 |     let mut ret_stmt = conn
-    |         ----^^^^^^^^
-    |         |
-    |         help: remove this `mut`
-
-warning: variable does not need to be mutable
-   --> src/commands/fin/journal.rs:112:9
-    |
-112 |     let mut stmt = conn
-    |         ----^^^^
-    |         |
-    |         help: remove this `mut`
-
-warning: variable does not need to be mutable
-   --> src/commands/fin/journal.rs:138:9
-    |
-138 |     let mut stmt = conn
-    |         ----^^^^
-    |         |
-    |         help: remove this `mut`
-
-warning: variable does not need to be mutable
-   --> src/commands/fin/journal.rs:175:13
-    |
-175 |         let mut lstmt = conn
-    |             ----^^^^^
-    |             |
-    |             help: remove this `mut`
-
-warning: variable does not need to be mutable
-  --> src/commands/fin/reports.rs:88:9
-   |
-88 |     let mut stmt = conn.prepare(&sql).await.map_err(|e| e.to_string())?;
-   |         ----^^^^
-   |         |
-   |         help: remove this `mut`
-
-warning: variable does not need to be mutable
-   --> src/commands/fin/reports.rs:129:9
-    |
-129 |     let mut stmt = conn.prepare(&sql).await.map_err(|e| e.to_string())?;
-    |         ----^^^^
-    |         |
-    |         help: remove this `mut`
-
-warning: variable does not need to be mutable
-   --> src/commands/fin/reports.rs:225:9
-    |
-225 |     let mut stmt = conn
-    |         ----^^^^
-    |         |
-    |         help: remove this `mut`
-
-warning: variable does not need to be mutable
-  --> src/commands/fin/tax.rs:79:9
-   |
-79 |     let mut stmt = conn
-   |         ----^^^^
-   |         |
-   |         help: remove this `mut`
-
-warning: variable does not need to be mutable
-   --> src/commands/fin/tax.rs:307:9
-    |
-307 |     let mut stmt = conn
-    |         ----^^^^
-    |         |
-    |         help: remove this `mut`
-
-warning: variable does not need to be mutable
-   --> src/commands/fin/tds.rs:102:9
-    |
-102 |     let mut stmt = conn.prepare(sql).await.map_err(|e| e.to_string())?;
-    |         ----^^^^
-    |         |
-    |         help: remove this `mut`
-
-warning: variable does not need to be mutable
-   --> src/commands/jobs.rs:211:9
-    |
-211 |     let mut stmt = conn
-    |         ----^^^^
-    |         |
-    |         help: remove this `mut`
-
-warning: variable does not need to be mutable
-  --> src/commands/sales.rs:73:9
-   |
-73 |     let mut stmt = conn.prepare(sql).await.map_err(|e| e.to_string())?;
-   |         ----^^^^
-   |         |
-   |         help: remove this `mut`
-
-warning: variable does not need to be mutable
-  --> src/commands/shop/shop_analytics.rs:57:9
-   |
-57 |     let mut stmt = conn
-   |         ----^^^^
-   |         |
-   |         help: remove this `mut`
-
-warning: variable does not need to be mutable
-   --> src/commands/shop/shop_analytics.rs:282:9
-    |
-282 |     let mut stmt = conn.prepare(
-    |         ----^^^^
-    |         |
-    |         help: remove this `mut`
-
-warning: variable does not need to be mutable
-    --> src/db/crm.rs:1189:13
+note: function defined here
+    --> src/commands/auth.rs:501:8
      |
-1189 |         let mut stmt = conn
-     |             ----^^^^
-     |             |
-     |             help: remove this `mut`
+ 501 | pub fn auth_status(app: AppHandle) -> Result<Option<AuthInfo>, String> {
+     |        ^^^^^^^^^^^ --------------
+help: provide the argument
+     |
+1174 |     let auth = crate::commands::auth::auth_status(/*AppHandle*/)?.ok_or("Not logged in")?;
+     |                                                   +++++++++++++++
 
-warning: `businesskit` (lib) generated 28 warnings (run `cargo fix --lib -p businesskit` to apply 28 suggestions)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.99s
-     Running `target/debug/businesskit`
+error[E0061]: this function takes 1 argument but 0 arguments were supplied
+   --> src/commands/team.rs:42:21
+    |
+ 42 |     let auth_info = crate::commands::auth::auth_status()
+    |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^-- argument #1 of type `AppHandle` is missing
+    |
+note: function defined here
+   --> src/commands/auth.rs:501:8
+    |
+501 | pub fn auth_status(app: AppHandle) -> Result<Option<AuthInfo>, String> {
+    |        ^^^^^^^^^^^ --------------
+help: provide the argument
+    |
+ 42 |     let auth_info = crate::commands::auth::auth_status(/*AppHandle*/)
+    |                                                        +++++++++++++++
+
+error[E0061]: this function takes 1 argument but 0 arguments were supplied
+   --> src/rbac.rs:23:9
+    |
+ 23 |         crate::commands::auth::auth_status()?.ok_or_else(|| "Not authenticated".to_string())?;
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^-- argument #1 of type `AppHandle` is missing
+    |
+note: function defined here
+   --> src/commands/auth.rs:501:8
+    |
+501 | pub fn auth_status(app: AppHandle) -> Result<Option<AuthInfo>, String> {
+    |        ^^^^^^^^^^^ --------------
+help: provide the argument
+    |
+ 23 |         crate::commands::auth::auth_status(/*AppHandle*/)?.ok_or_else(|| "Not authenticated".to_string())?;
+    |                                            +++++++++++++++
+
+2:42:48 am [vite] (client) ✨ new dependencies optimized: @tauri-apps/api/core, @tauri-apps/plugin-dialog, @tauri-apps/api/window, @tauri-apps/plugin-deep-link, @tauri-apps/api/event, thesvg/x-formerly-twitter, thesvg/instagram, thesvg/facebook, thesvg/linkedin, thesvg/tiktok, thesvg/youtube, thesvg/pinterest, thesvg/threads, thesvg/reddit, thesvg/bluesky, thesvg/snapchat, @tauri-apps/plugin-shell, @tiptap/core, @tiptap/starter-kit, @tiptap/extension-image, @tiptap/extension-link, @tiptap/extension-underline, @tiptap/extension-youtube, @tiptap/extension-task-list, @tiptap/extension-task-item
+2:42:48 am [vite] (client) ✨ optimized dependencies changed. reloading
+For more information about this error, try `rustc --explain E0061`.
+error: could not compile `businesskit` (lib) due to 8 previous errors
+       Error failed to build Android app: `Failed to run`cargo build`: command ["cargo", "build", "--package", "businesskit", "--manifest-path", "/Users/2.o/businesskit/src-tauri/Cargo.toml", "--target", "aarch64-linux-android", "--features", "", "--lib"] exited with code 101

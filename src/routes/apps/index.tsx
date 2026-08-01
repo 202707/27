@@ -98,16 +98,6 @@ const INSTALLABLE_APPS: ReadonlyArray<{
       category: "Community",
     },
     {
-      id: "agents",
-      name: "Agents",
-      description: "Custom AI agents & automations",
-      tagline: "Build and deploy AI agents.",
-      iconId: "chat-agent",
-      href: "/dashboard/agents",
-      color: "#06B6D4",
-      category: "CRM & Tools",
-    },
-    {
       id: "gsc",
       name: "GSC",
       description: "Google Search Console analytics",
@@ -136,16 +126,6 @@ const INSTALLABLE_APPS: ReadonlyArray<{
       href: "/dashboard/testimonials",
       color: "#F43F5E",
       category: "CRM & Tools",
-    },
-    {
-      id: "ads",
-      name: "Ads",
-      description: "Manage ad campaigns",
-      tagline: "Track ad spend & ROI.",
-      iconId: "sponsorships",
-      href: "/dashboard/ads",
-      color: "#3B82F6",
-      category: "Marketing",
     },
     {
       id: "affiliate",
@@ -193,30 +173,28 @@ const SAAS_APPS: ReadonlyArray<{
 }> = [
     { category: "Marketing", name: "Link in Bio", description: "Your personal landing page", iconId: "link-in-bio", href: "/dashboard/c/links", color: "#3B82F6", status: "live", liveCaption: "Manage your links" },
     { category: "Marketing", name: "Website", description: "Publish your website in minutes", iconId: "website", href: "/dashboard/pages", color: "#0EA5E9", status: "live", liveCaption: "Edit your site" },
-    { category: "Marketing", name: "Blog", description: "Write posts and grow your audience", iconId: "blog", href: "/dashboard/content/blog", color: "#22C55E", status: "live", liveCaption: "Write a post" },
-    { category: "Marketing", name: "Newsletter", description: "Send updates to your subscribers", iconId: "newsletter", href: "/dashboard/newsletter", color: "#F43F5E", status: "live", liveCaption: "Open workspace" },
+    { category: "Marketing", name: "CRM", description: "Manage your customers and deals", iconId: "crm", href: "/dashboard/crm", color: "#14B8A6", status: "live", liveCaption: "Open CRM" },
+    { category: "Marketing", name: "Ads", description: "Manage ad campaigns", iconId: "sponsorships", href: "/dashboard/ads", color: "#3B82F6", status: "coming" },
 
-    { category: "CRM & Tools", name: "Directory", description: "Build a directory with listings", iconId: "directory", href: "/dashboard/store/listings", color: "#A855F7", status: "live", liveCaption: "Open directory" },
-    { category: "CRM & Tools", name: "Chat Agent", description: "AI-powered customer support", iconId: "chat-agent", href: "/dashboard/chat", color: "#06B6D4", status: "live", liveCaption: "Open inbox" },
-    { category: "CRM & Tools", name: "CRM", description: "Manage your customers and deals", iconId: "crm", href: "/dashboard/crm", color: "#14B8A6", status: "live", liveCaption: "Open CRM" },
+    { category: "Content / Blog", name: "Blog", description: "Write posts and grow your audience", iconId: "blog", href: "/dashboard/content/blog", color: "#22C55E", status: "live", liveCaption: "Write a post" },
+    { category: "Content / Blog", name: "Newsletter", description: "Send updates to your subscribers", iconId: "newsletter", href: "/dashboard/content/n", color: "#F43F5E", status: "live", liveCaption: "Open workspace" },
+    { category: "Content / Blog", name: "Notes", description: "Write and organize personal notes", iconId: "notes", href: "/dashboard/content/notes", color: "#EAB308", status: "live", liveCaption: "Open workspace" },
+    { category: "Content / Blog", name: "Docs", description: "Build public documentation", iconId: "docs", href: "/dashboard/content/docs", color: "#6366F1", status: "live", liveCaption: "Open workspace" },
 
-    { category: "Store & Commerce", name: "Digital downloads", description: "Sell eBooks, PDFs, templates, and more", iconId: "digital-download", href: "/dashboard/store/digital-download/", color: "#F59E0B", status: "live", liveCaption: "Open workspace" },
-    { category: "Store & Commerce", name: "Listings", description: "Run directories and marketplaces", iconId: "listings", href: "/dashboard/store/listing/", color: "#14B8A6", status: "live", liveCaption: "Open workspace" },
-    { category: "Store & Commerce", name: "Courses", description: "Publish multi-lesson learning paths", iconId: "store-courses", href: "/dashboard/store/course/", color: "#6366F1", status: "live", liveCaption: "Open workspace" },
-    { category: "Store & Commerce", name: "1:1 meetings", description: "Offer paid consultation calls", iconId: "meetings", href: "/dashboard/store/meeting/", color: "#EF4444", status: "live", liveCaption: "Open workspace" },
-    { category: "Store & Commerce", name: "Live webinars", description: "Host one-off live events", iconId: "webinars", href: "/dashboard/store/webinar/", color: "#0EA5E9", status: "live", liveCaption: "Open workspace" },
-    { category: "Store & Commerce", name: "Services", description: "Offer custom services and packages", iconId: "services", href: "/dashboard/store/service/", color: "#22C55E", status: "live", liveCaption: "Open workspace" },
-    { category: "Store & Commerce", name: "Sponsorships", description: "Sell sponsored posts and shoutouts", iconId: "sponsorships", href: "/dashboard/store/sponsorship/", color: "#A855F7", status: "live", liveCaption: "Open workspace" },
-    { category: "Store & Commerce", name: "Events", description: "Sell tickets and manage capacity", iconId: "events", href: "/dashboard/store/event/", color: "#F97316", status: "live", liveCaption: "Open workspace" },
-    { category: "Store & Commerce", name: "Bookings", description: "Schedule appointments and calls", iconId: "bookings", href: "/dashboard/store/booking/", color: "#8B5CF6", status: "live", liveCaption: "Open workspace" },
+    { category: "Tools", name: "Directory", description: "Build a directory with listings", iconId: "directory", href: "/dashboard/content", color: "#A855F7", status: "live", liveCaption: "Open directory" },
+    { category: "Tools", name: "Chat Agent", description: "AI-powered customer support", iconId: "chat-agent", href: "/dashboard/chat", color: "#06B6D4", status: "live", liveCaption: "Open inbox" },
+    { category: "Tools", name: "Agents", description: "Custom AI agents & automations", iconId: "chat-agent", href: "/dashboard/agents", color: "#06B6D4", status: "coming" },
 
-    { category: "Knowledge Base", name: "Notes", description: "Write and organize personal notes", iconId: "notes", href: "/dashboard/content/notes", color: "#EAB308", status: "live", liveCaption: "Open workspace" },
-    { category: "Knowledge Base", name: "Guides", description: "Create step-by-step tutorials", iconId: "guides", href: "/dashboard/content/guides", color: "#10B981", status: "live", liveCaption: "Open workspace" },
-    { category: "Knowledge Base", name: "Skills", description: "Track and showcase your skills", iconId: "skills", href: "/dashboard/content/skills", color: "#3B82F6", status: "live", liveCaption: "Open workspace" },
-    { category: "Knowledge Base", name: "Docs", description: "Build public documentation", iconId: "docs", href: "/dashboard/docs", color: "#6366F1", status: "live", liveCaption: "Open workspace" },
+    { category: "Store (Digital)", name: "Downloads", description: "Sell eBooks, PDFs, templates, and more", iconId: "digital-download", href: "/dashboard/store/digital-download/", color: "#F59E0B", status: "live", liveCaption: "Open workspace" },
+    { category: "Store (Digital)", name: "Courses", description: "Publish multi-lesson learning paths", iconId: "store-courses", href: "/dashboard/store/course/", color: "#6366F1", status: "live", liveCaption: "Open workspace" },
+    { category: "Store (Digital)", name: "1:1 meetings", description: "Offer paid consultation calls", iconId: "meetings", href: "/dashboard/store/meeting/", color: "#EF4444", status: "live", liveCaption: "Open workspace" },
+    { category: "Store (Digital)", name: "Live webinars", description: "Host one-off live events", iconId: "webinars", href: "/dashboard/store/webinar/", color: "#0EA5E9", status: "live", liveCaption: "Open workspace" },
+    { category: "Store (Digital)", name: "Services", description: "Offer custom services and packages", iconId: "services", href: "/dashboard/store/service/", color: "#22C55E", status: "live", liveCaption: "Open workspace" },
+    { category: "Store (Digital)", name: "Sponsorships", description: "Sell sponsored posts and shoutouts", iconId: "sponsorships", href: "/dashboard/store/sponsorship/", color: "#A855F7", status: "live", liveCaption: "Open workspace" },
+    { category: "Store (Digital)", name: "Events", description: "Sell tickets and manage capacity", iconId: "events", href: "/dashboard/store/event/", color: "#F97316", status: "live", liveCaption: "Open workspace" },
   ];
 
-const SAAS_CATEGORIES = ["Marketing", "Community", "Store & Commerce", "CRM & Tools", "Knowledge Base"];
+const SAAS_CATEGORIES = ["Marketing", "Content / Blog", "Community", "Store (Digital)", "Tools"];
 const LIVE_LABELS = ["LIVE NOW", "TRY NOW", "NEW EVENT"] as const;
 
 const PAGE_STYLE = `
@@ -326,7 +304,7 @@ export default component$(() => {
 
   const activeProfile = ctx.profiles.value.find(p => p.id === ctx.activeProfileId.value);
   const profileAllocatedPlan = activeProfile?.allocated_plan || "FREE";
-  
+
   const effectivePlan = (!ctx.license.value || !["active", "grace"].includes(ctx.license.value.status))
     ? "FREE"
     : profileAllocatedPlan;

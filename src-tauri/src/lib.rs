@@ -345,6 +345,7 @@ pub fn run() {
             commands::auth::sign_in,
             commands::auth::auth_status,
             commands::auth::sign_out,
+            commands::auth::complete_oauth_android,
             commands::team::invite_member,
             commands::team::get_pending_invites,
             commands::team::get_team_members,

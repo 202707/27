@@ -145,113 +145,83 @@ export default component$(() => {
         </div>
       )}
 
-      {/* Apps Grid */}
-      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1rem; margin-bottom: var(--space-xl);">
-        <AppsDashboardCard
-          href="/dashboard/agents/"
-          backgroundImageUrl=""
-          label="LIVE NOW"
-          title="AI"
-          subtitle="AI-powered automation"
-          appName="Agents"
-          appDescription="Get done by Talking"
-          footerColor="#06B6D4"
-          iconId="agents"
-          ctaLabel="Open"
-          layout="list"
-        />
-        <AppsDashboardCard
-          href="/dashboard/crm/"
-          backgroundImageUrl=""
-          label="LIVE NOW"
-          title="CRM"
-          subtitle="Manage your customers"
-          appName="CRM"
-          appDescription="Manage Your Leads"
-          footerColor="#14B8A6"
-          iconId="crm"
-          ctaLabel="Open"
-          layout="list"
-        />
-        <AppsDashboardCard
-          href="/dashboard/live-agent/"
-          backgroundImageUrl=""
-          label="LIVE NOW"
-          title="Live Agent"
-          subtitle="Live chat support"
-          appName="Live Agent"
-          appDescription="Open live agent"
-          footerColor="#3B82F6"
-          iconId="chat-agent"
-          ctaLabel="Open"
-          layout="list"
-        />
-        <AppsDashboardCard
-          href="/dashboard/newsletter/"
-          backgroundImageUrl=""
-          label="LIVE NOW"
-          title="Newsletter"
-          subtitle="Send updates to subscribers"
-          appName="Newsletter"
-          appDescription="Open workspace"
-          footerColor="#F43F5E"
-          iconId="newsletter"
-          ctaLabel="Open"
-          layout="list"
-        />
-        <AppsDashboardCard
-          href="/dashboard/store/"
-          backgroundImageUrl=""
-          label="LIVE NOW"
-          title="Store"
-          subtitle="Sell products & services"
-          appName="Store"
-          appDescription="Open workspace"
-          footerColor="#F59E0B"
-          iconId="digital-download"
-          ctaLabel="Open"
-          layout="list"
-        />
-        <AppsDashboardCard
-          href="/dashboard/content/"
-          backgroundImageUrl=""
-          label="LIVE NOW"
-          title="Content"
-          subtitle="Blog, guides, notes & more"
-          appName="Content"
-          appDescription="Open workspace"
-          footerColor="#22C55E"
-          iconId="blog"
-          ctaLabel="Open"
-          layout="list"
-        />
-        <AppsDashboardCard
-          href="/dashboard/docs/"
-          backgroundImageUrl=""
-          label="LIVE NOW"
-          title="Docs"
-          subtitle="Build public documentation"
-          appName="Docs"
-          appDescription="Open workspace"
-          footerColor="#6366F1"
-          iconId="docs"
-          ctaLabel="Open"
-          layout="list"
-        />
-        <AppsDashboardCard
-          href="/dashboard/c/links/"
-          backgroundImageUrl=""
-          label="LIVE NOW"
-          title="Link in Bio"
-          subtitle="Your personal landing page"
-          appName="Link in Bio"
-          appDescription="Manage your links"
-          footerColor="#3B82F6"
-          iconId="link-in-bio"
-          ctaLabel="Open"
-          layout="list"
-        />
-      </div>
+      {/* Apps Grid — 8 cards: installed installable apps first, filled by default/free SaaS apps */}
+      {(() => {
+        const installedAppsList = ctx.installedApps.value || [];
+        const activeProfile = ctx.profiles.value.find(p => p.id === ctx.activeProfileId.value);
+        const profileAllocatedPlan = activeProfile?.allocated_plan || "FREE";
+        const effectivePlan = (!ctx.license.value || !["active", "grace"].includes(ctx.license.value.status))
+          ? "FREE"
+          : profileAllocatedPlan;
+        const showUpgrade = effectivePlan.toUpperCase() === "FREE";
+
+        // Map of installable apps definitions
+        const installableAppsMap: Record<string, {
+          id: string; name: string; description: string; tagline: string;
+          iconId: any; href: string; color: string;
+        }> = {
+          shop: { id: "shop", name: "Shop", description: "POS, billing, products & inventory", tagline: "Sell anything. Print bills. Track stock.", iconId: "shop", href: "/dashboard/shop/products", color: "#F97316" },
+          tax: { id: "tax", name: "Tax", description: "GST/VAT, e-invoices, TDS & returns", tagline: "Indian GST, e-invoice & TDS filing.", iconId: "tax", href: "/dashboard/tax", color: "#14B8A6" },
+          accounts: { id: "accounts", name: "Accounts", description: "Double-entry books, bank & expenses", tagline: "P&L, bank reconciliation & journals.", iconId: "accounts", href: "/dashboard/accounts", color: "#6366F1" },
+          payroll: { id: "payroll", name: "Payroll", description: "Employees, attendance & payslips", tagline: "Monthly payroll runs & payslip PDFs.", iconId: "payroll", href: "/dashboard/payroll", color: "#EC4899" },
+          social: { id: "social", name: "Social", description: "Manage all your social media", tagline: "Post, schedule & analyze social.", iconId: "social", href: "/dashboard/social", color: "#8B5CF6" },
+          community: { id: "community", name: "Community", description: "Build a community around your brand", tagline: "Host discussions, events & members.", iconId: "community", href: "/dashboard/community", color: "#EC4899" },
+          gsc: { id: "gsc", name: "GSC", description: "Google Search Console analytics", tagline: "Track SEO performance.", iconId: "website", href: "/dashboard/gsc", color: "#10B981" },
+          feedback: { id: "feedback", name: "Feedback", description: "Collect user feedback & votes", tagline: "Feature requests & bug reports.", iconId: "form", href: "/dashboard/feedback", color: "#F59E0B" },
+          review: { id: "review", name: "Testimonials", description: "Collect and showcase reviews", tagline: "Gather customer reviews.", iconId: "testimonials", href: "/dashboard/testimonials", color: "#F43F5E" },
+          affiliate: { id: "affiliate", name: "Affiliate", description: "Manage affiliate programs", tagline: "Track referrals & payouts.", iconId: "link-in-bio", href: "/dashboard/affiliate", color: "#A855F7" },
+          forms: { id: "forms", name: "Form", description: "Create beautiful forms and surveys", tagline: "Build forms & surveys.", iconId: "form", href: "/dashboard/forms", color: "#F97316" },
+          jobs: { id: "jobs", name: "Jobs", description: "Post job listings and hire talent", tagline: "Manage job postings.", iconId: "jobs", href: "/dashboard/jobs", color: "#8B5CF6" },
+        };
+
+        // Free / Default always-open SaaS apps list
+        const defaultSaasApps: Array<{
+          id: string; name: string; description: string; tagline: string;
+          iconId: any; href: string; color: string;
+        }> = [
+          { id: "crm", name: "CRM", description: "Manage your customers and deals", tagline: "Manage Your Leads", iconId: "crm", href: "/dashboard/crm", color: "#14B8A6" },
+          { id: "chat", name: "Chat Agent", description: "AI-powered customer support", tagline: "Open inbox", iconId: "chat-agent", href: "/dashboard/chat", color: "#06B6D4" },
+          { id: "newsletter", name: "Newsletter", description: "Send updates to subscribers", tagline: "Open workspace", iconId: "newsletter", href: "/dashboard/content/n", color: "#F43F5E" },
+          { id: "blog", name: "Blog", description: "Write posts and grow your audience", tagline: "Write a post", iconId: "blog", href: "/dashboard/content/blog", color: "#22C55E" },
+          { id: "downloads", name: "Downloads", description: "Sell eBooks, PDFs & templates", tagline: "Open workspace", iconId: "digital-download", href: "/dashboard/store/digital-download/", color: "#F59E0B" },
+          { id: "docs", name: "Docs", description: "Build public documentation", tagline: "Open workspace", iconId: "docs", href: "/dashboard/content/docs", color: "#6366F1" },
+          { id: "links", name: "Link in Bio", description: "Your personal landing page", tagline: "Manage your links", iconId: "link-in-bio", href: "/dashboard/c/links", color: "#3B82F6" },
+          { id: "website", name: "Website", description: "Publish your website in minutes", tagline: "Edit your site", iconId: "website", href: "/dashboard/pages", color: "#0EA5E9" },
+          { id: "notes", name: "Notes", description: "Write and organize personal notes", tagline: "Open workspace", iconId: "notes", href: "/dashboard/content/notes", color: "#EAB308" },
+        ];
+
+        // 1. Gather installed installable cards
+        const installedCards = installedAppsList
+          .map(appId => installableAppsMap[appId])
+          .filter((item): item is NonNullable<typeof item> => Boolean(item));
+
+        // 2. Fill remaining slots up to 8 with default SaaS apps (filtering out any duplicates by href/id)
+        const installedHrefs = new Set(installedCards.map(c => c.href));
+        const fillCards = defaultSaasApps.filter(app => !installedHrefs.has(app.href));
+
+        const displayCards = [...installedCards, ...fillCards].slice(0, 8);
+
+        return (
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1rem; margin-bottom: var(--space-xl);">
+            {displayCards.map(app => (
+              <AppsDashboardCard
+                key={app.id}
+                href={app.href}
+                backgroundImageUrl=""
+                label="OPEN"
+                title={app.name}
+                subtitle={app.description}
+                appName={app.name}
+                appDescription={app.tagline}
+                footerColor={app.color}
+                iconId={app.iconId}
+                ctaLabel="Open"
+                layout="list"
+              />
+            ))}
+          </div>
+        );
+      })()}
     </div>
   );
 });

@@ -259,7 +259,7 @@ export default component$(() => {
   const handleSignOut = $(async () => {
     menuOpen.value = false;
     try { await signOut(); } catch { /* ignore */ }
-    nav("/login");
+    window.location.href = "/login";
   });
 
   const p = palette.value;

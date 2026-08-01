@@ -20,8 +20,8 @@ export interface AuthSession {
 export const authStatus = () =>
   invoke<AuthSession | null>("auth_status");
 
-export const signIn = () =>
-  invoke<string>("sign_in"); // returns WorkOS auth URL
+export const signIn = (screenHint?: "sign-in" | "sign-up") =>
+  invoke<string>("sign_in", { screenHint: screenHint ?? "sign-in" });
 
 export const signOut = () =>
   invoke<void>("sign_out");

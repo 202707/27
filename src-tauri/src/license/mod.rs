@@ -112,30 +112,30 @@ pub struct CachedLicense {
     pub checked_at: i64,
 }
 
-fn cache_path() -> Option<std::path::PathBuf> {
-    dirs::data_local_dir().map(|d| d.join("businesskit").join(CACHE_FILE))
-}
-
-fn user_id_path() -> Option<std::path::PathBuf> {
-    dirs::data_local_dir().map(|d| d.join("businesskit").join("user_id.txt"))
-}
-
-fn profile_id_path() -> Option<std::path::PathBuf> {
-    dirs::data_local_dir().map(|d| d.join("businesskit").join("profile_id.txt"))
+fn get_base_dirs() -> Vec<std::path::PathBuf> {
+    let mut dirs = Vec::new();
+    if let Ok(home) = std::env::var("HOME") {
+        dirs.push(std::path::PathBuf::from(&home).join("files"));
+        dirs.push(std::path::PathBuf::from(&home));
+    }
+    dirs.push(std::path::PathBuf::from("/data/data/io.businesskit.desktop/files"));
+    dirs.push(std::path::PathBuf::from("/data/data/io.businesskit.desktop.debug/files"));
+    if let Some(d) = dirs::data_local_dir() {
+        dirs.push(d.join("businesskit"));
+    }
+    dirs
 }
 
 pub fn save_profile_id(profile_id: &str) {
-    if let Some(path) = profile_id_path() {
-        if let Some(parent) = path.parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
-        let _ = std::fs::write(path, profile_id);
+    for dir in get_base_dirs() {
+        let _ = std::fs::create_dir_all(&dir);
+        let _ = std::fs::write(dir.join("profile_id.txt"), profile_id);
     }
 }
 
 pub fn load_cached_profile_id() -> Option<String> {
-    if let Some(path) = profile_id_path() {
-        if let Ok(content) = std::fs::read_to_string(path) {
+    for dir in get_base_dirs() {
+        if let Ok(content) = std::fs::read_to_string(dir.join("profile_id.txt")) {
             let trimmed = content.trim();
             if !trimmed.is_empty() {
                 return Some(trimmed.to_string());
@@ -146,23 +146,21 @@ pub fn load_cached_profile_id() -> Option<String> {
 }
 
 pub fn save_user_id(user_id: &str) {
-    if let Some(path) = user_id_path() {
-        if let Some(parent) = path.parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
-        let _ = std::fs::write(path, user_id);
+    for dir in get_base_dirs() {
+        let _ = std::fs::create_dir_all(&dir);
+        let _ = std::fs::write(dir.join("user_id.txt"), user_id);
     }
 }
 
 pub fn clear_user_id() {
-    if let Some(path) = user_id_path() {
-        let _ = std::fs::remove_file(path);
+    for dir in get_base_dirs() {
+        let _ = std::fs::remove_file(dir.join("user_id.txt"));
     }
 }
 
 pub fn load_cached_user_id() -> Option<String> {
-    if let Some(path) = user_id_path() {
-        if let Ok(content) = std::fs::read_to_string(path) {
+    for dir in get_base_dirs() {
+        if let Ok(content) = std::fs::read_to_string(dir.join("user_id.txt")) {
             let trimmed = content.trim();
             if !trimmed.is_empty() {
                 return Some(trimmed.to_string());
@@ -178,18 +176,21 @@ fn save_license_cache(user_id: &str, status: &LicenseStatus) {
         status: status.clone(),
         checked_at: chrono::Utc::now().timestamp(),
     };
-    if let Some(path) = cache_path() {
-        if let Some(parent) = path.parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
-        if let Ok(json) = serde_json::to_string(&cached) {
-            let _ = std::fs::write(path, json);
+    if let Ok(json) = serde_json::to_string(&cached) {
+        for dir in get_base_dirs() {
+            let _ = std::fs::create_dir_all(&dir);
+            let _ = std::fs::write(dir.join(CACHE_FILE), &json);
         }
     }
 }
 
 pub fn load_license_cache() -> Option<CachedLicense> {
-    let path = cache_path()?;
-    let json = std::fs::read_to_string(path).ok()?;
-    serde_json::from_str(&json).ok()
+    for dir in get_base_dirs() {
+        if let Ok(json) = std::fs::read_to_string(dir.join(CACHE_FILE)) {
+            if let Ok(cached) = serde_json::from_str(&json) {
+                return Some(cached);
+            }
+        }
+    }
+    None
 }

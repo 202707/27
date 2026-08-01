@@ -99,11 +99,13 @@ export const ContentTabs = component$(() => {
   const match = path.match(/^\/dashboard\/content\/([^/]+)\/?/);
   const currentSlug = match ? match[1] : null;
   if (currentSlug && !["collections", "analytics", "settings"].includes(currentSlug)) {
-    // Format slug to Title Case (e.g., 'blog' -> 'Blog', 'my-notes' -> 'My Notes')
-    const formattedLabel = currentSlug
-      .split('-')
-      .map(word => word.charAt(0).toUpperCase() + word.slice(1))
-      .join(' ');
+    // Format slug to Title Case (e.g., 'n' -> 'Newsletter', 'blog' -> 'Blog', 'my-notes' -> 'My Notes')
+    const formattedLabel = currentSlug === "n"
+      ? "Newsletter"
+      : currentSlug
+          .split('-')
+          .map(word => word.charAt(0).toUpperCase() + word.slice(1))
+          .join(' ');
       
     tabs.splice(1, 0, {
       label: formattedLabel,

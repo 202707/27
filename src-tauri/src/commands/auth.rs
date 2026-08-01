@@ -65,6 +65,50 @@ fn keyring_entry() -> Result<keyring::Entry, String> {
     keyring::Entry::new(KEYRING_SERVICE, KEYRING_ACCOUNT).map_err(|e| e.to_string())
 }
 
+fn session_file_paths() -> Vec<std::path::PathBuf> {
+    let mut paths = Vec::new();
+    if let Ok(home) = std::env::var("HOME") {
+        paths.push(std::path::PathBuf::from(&home).join("files").join("workos_session.json"));
+        paths.push(std::path::PathBuf::from(&home).join("workos_session.json"));
+    }
+    paths.push(std::path::PathBuf::from("/data/data/io.businesskit.desktop/files/workos_session.json"));
+    paths.push(std::path::PathBuf::from("/data/data/io.businesskit.desktop.debug/files/workos_session.json"));
+    if let Some(d) = dirs::data_dir() {
+        paths.push(d.join("businesskit").join("workos_session.json"));
+    }
+    paths
+}
+
+fn write_session_fallback(json: &str) {
+    for path in session_file_paths() {
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        if let Ok(_) = std::fs::write(&path, json) {
+            log::info!("Saved session to fallback file: {:?}", path);
+        }
+    }
+}
+
+fn read_session_fallback() -> Option<String> {
+    for path in session_file_paths() {
+        if let Ok(content) = std::fs::read_to_string(&path) {
+            if !content.trim().is_empty() {
+                log::info!("Read session from fallback file: {:?}", path);
+                return Some(content);
+            }
+        }
+    }
+    log::warn!("Could not read session file from any fallback path");
+    None
+}
+
+fn clear_session_fallback() {
+    for path in session_file_paths() {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
 fn urlencode(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {
@@ -90,8 +134,8 @@ fn parse_query(url: &str) -> std::collections::HashMap<String, String> {
     map
 }
 
-fn authorize_url(client_id: &str, state_param: &str) -> String {
-    format!(
+fn authorize_url(client_id: &str, state_param: &str, screen_hint: Option<&str>) -> String {
+    let mut url = format!(
         "https://api.workos.com/user_management/authorize\
          ?response_type=code\
          &provider=authkit\
@@ -101,7 +145,14 @@ fn authorize_url(client_id: &str, state_param: &str) -> String {
         urlencode(client_id),
         urlencode(REDIRECT_URI),
         urlencode(state_param),
-    )
+    );
+    if let Some(hint) = screen_hint {
+        if !hint.is_empty() {
+            url.push_str("&screen_hint=");
+            url.push_str(&urlencode(hint));
+        }
+    }
+    url
 }
 
 fn callback_html(message: &str) -> String {
@@ -129,7 +180,7 @@ async fn complete_login(
     api_key: &str,
     code: &str,
 ) -> Result<AuthInfo, String> {
-    let client = reqwest::Client::new();
+    let client = crate::db::turso::create_shared_http_client();
 
     let resp = client
         .post("https://api.workos.com/user_management/authenticate")
@@ -141,13 +192,15 @@ async fn complete_login(
         }))
         .send()
         .await
-        .map_err(|e| format!("WorkOS request failed: {}", e))?;
+        .map_err(|e| format!("WorkOS request failed: {} (details: {:?})", e, e))?;
 
     let status = resp.status();
-    let body: Value = resp
-        .json()
+    let text = resp
+        .text()
         .await
-        .map_err(|e| format!("WorkOS response parse failed: {}", e))?;
+        .map_err(|e| format!("Failed to read response body: {}", e))?;
+    let body: Value = serde_json::from_str(&text)
+        .map_err(|e| format!("WorkOS response parse failed: {}. Raw body: {}", e, text))?;
 
     if !status.is_success() {
         let msg = body["message"]
@@ -236,25 +289,15 @@ async fn complete_login(
 
     // Save the internal users.id (NOT workos_id) so all subsequent queries use the right ID.
     crate::license::save_user_id(&internal_user_id);
-    
-    // Purge any existing duplicate entries on macOS before saving the new one
-    #[cfg(target_os = "macos")]
-    {
-        loop {
-            let status = std::process::Command::new("security")
-                .args(["delete-generic-password", "-s", KEYRING_SERVICE, "-a", KEYRING_ACCOUNT])
-                .output()
-                .map(|o| o.status.success())
-                .unwrap_or(false);
-            if !status {
-                break;
-            }
-        }
-    }
 
-    keyring_entry()?
-        .set_password(&serde_json::to_string(&stored).map_err(|e| e.to_string())?)
-        .map_err(|e| format!("Keychain write failed: {}", e))?;
+    let json_str = serde_json::to_string(&stored).map_err(|e| e.to_string())?;
+    
+    // Primary: Keychain
+    let _ = keyring_entry()
+        .and_then(|e| e.set_password(&json_str).map_err(|e| e.to_string()));
+        
+    // Fallback: File (always do this on all platforms using HOME/XDG fallback)
+    write_session_fallback(&json_str);
 
     let info = AuthInfo {
         user,
@@ -268,21 +311,18 @@ async fn complete_login(
     Ok(info)
 }
 
-// ── Loopback callback server (runs in OS thread) ──────────────────────────────
-
-fn run_callback(
+// ── Loopback callback server (runs via tokio::task::spawn_blocking) ──────────
+// Returns (code, state_param) from the browser callback, or None on timeout/error.
+fn recv_callback(
     app: AppHandle,
-    state: Arc<AppState>,
     server: tiny_http::Server,
-    client_id: String,
-    api_key: String,
     expected_state: String,
-) {
+) -> Option<String> {
     let request = match server.recv_timeout(Duration::from_secs(300)) {
         Ok(Some(r)) => r,
         _ => {
             let _ = app.emit("auth-error", "Sign-in timed out".to_string());
-            return;
+            return None;
         }
     };
 
@@ -292,14 +332,13 @@ fn run_callback(
         let header =
             tiny_http::Header::from_bytes(&b"Content-Type"[..], &b"text/html; charset=utf-8"[..])
                 .unwrap();
-        let _ =
-            req.respond(tiny_http::Response::from_string(callback_html(msg)).with_header(header));
+        let _ = req.respond(tiny_http::Response::from_string(callback_html(msg)).with_header(header));
     };
 
     if let Some(err) = params.get("error") {
         respond(request, "Sign-in failed");
         let _ = app.emit("auth-error", err.clone());
-        return;
+        return None;
     }
 
     let state_param = params.get("state").cloned().unwrap_or_default();
@@ -308,33 +347,30 @@ fn run_callback(
     if state_param != expected_state {
         respond(request, "Sign-in failed");
         let _ = app.emit("auth-error", "State mismatch — possible CSRF".to_string());
-        return;
+        return None;
     }
     if code.is_empty() {
         respond(request, "Sign-in failed");
         let _ = app.emit("auth-error", "No authorization code returned".to_string());
-        return;
+        return None;
     }
 
     respond(request, "Signed in to BusinessKit");
-
-    match tauri::async_runtime::block_on(complete_login(&app, &state, &client_id, &api_key, &code))
-    {
-        Ok(_) => log::info!("Login complete"),
-        Err(e) => {
-            log::error!("Login failed: {}", e);
-            let _ = app.emit("auth-error", e);
-        }
-    }
+    Some(code)
 }
 
 // ── Tauri Commands ────────────────────────────────────────────────────────────
 
 /// Start loopback server on port 4666 + open browser. Returns immediately.
-/// Frontend listens for 'auth-changed' event, then navigates to /dashboard.
+/// complete_login runs on Tauri's Tokio runtime via spawn_blocking so Android
+/// DNS (getaddrinfo) is called from a JVM-attached Tokio worker thread.
 /// Register in WorkOS dashboard: http://localhost:4666/callback
 #[tauri::command]
-pub fn sign_in(app: AppHandle, state: State<'_, Arc<AppState>>) -> Result<(), String> {
+pub async fn sign_in(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    screen_hint: Option<String>,
+) -> Result<(), String> {
     let client_id = option_env!("WORKOS_CLIENT_ID")
         .map(String::from)
         .or_else(|| std::env::var("WORKOS_CLIENT_ID").ok())
@@ -344,9 +380,8 @@ pub fn sign_in(app: AppHandle, state: State<'_, Arc<AppState>>) -> Result<(), St
         .or_else(|| std::env::var("WORKOS_API_KEY").ok())
         .ok_or_else(|| "WORKOS_API_KEY not set — check .env".to_string())?;
 
-    // ── Kill any stale process holding port 4666 (e.g., previous Tauri run) ──
-    // This is safe: we own this port exclusively for the OAuth callback.
-    #[cfg(unix)]
+    // Kill any stale process holding port 4666 (unix only, not Android)
+    #[cfg(all(unix, not(target_os = "android")))]  
     {
         if let Ok(out) = std::process::Command::new("lsof")
             .args(["-ti", &format!(":{}", CALLBACK_PORT)])
@@ -355,12 +390,8 @@ pub fn sign_in(app: AppHandle, state: State<'_, Arc<AppState>>) -> Result<(), St
             let pids = String::from_utf8_lossy(&out.stdout);
             for pid in pids.split_whitespace() {
                 if let Ok(pid_num) = pid.parse::<u32>() {
-                    // Don't kill ourselves
                     if pid_num != std::process::id() {
-                        let _ = std::process::Command::new("kill")
-                            .args(["-9", pid])
-                            .output();
-                        log::info!("Killed stale process {} on port {}", pid, CALLBACK_PORT);
+                        let _ = std::process::Command::new("kill").args(["-9", pid]).output();
                         std::thread::sleep(std::time::Duration::from_millis(100));
                     }
                 }
@@ -368,37 +399,100 @@ pub fn sign_in(app: AppHandle, state: State<'_, Arc<AppState>>) -> Result<(), St
         }
     }
 
-    let server = tiny_http::Server::http(format!("127.0.0.1:{}", CALLBACK_PORT)).map_err(|e| {
-        format!(
-            "Failed to start callback server on port {} — try restarting the app. ({})",
-            CALLBACK_PORT, e
-        )
+    let mut server = tiny_http::Server::http(format!("127.0.0.1:{}", CALLBACK_PORT)).ok();
+    if server.is_none() {
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        server = tiny_http::Server::http(format!("127.0.0.1:{}", CALLBACK_PORT)).ok();
+    }
+    let server = server.ok_or_else(|| {
+        format!("Failed to start callback server on port {} — try restarting the app.", CALLBACK_PORT)
     })?;
 
     let state_param = uuid::Uuid::new_v4().to_string();
-    let url = authorize_url(&client_id, &state_param);
+    let url = authorize_url(&client_id, &state_param, screen_hint.as_deref());
 
-    // Open browser from Rust — works on iOS via Tauri shell plugin
     use tauri_plugin_shell::ShellExt;
     #[allow(deprecated)]
     app.shell().open(&url, None).map_err(|e| format!("Failed to open browser: {}", e))?;
     log::info!("Opened WorkOS AuthKit: {}", url);
 
+    // KEY FIX: spawn_blocking keeps us inside Tauri's Tokio runtime.
+    // The blocking tiny_http wait runs on Tokio's blocking thread pool.
+    // After it returns, complete_login runs as a normal async function on
+    // a Tokio worker thread — which on Android is JVM-attached, so
+    // reqwest's DNS resolver (getaddrinfo) works correctly.
+    let app2 = app.clone();
     let state_inner = state.inner().clone();
-    std::thread::spawn(move || {
-        run_callback(app, state_inner, server, client_id, api_key, state_param)
+    tauri::async_runtime::spawn(async move {
+        let app3 = app2.clone();
+        let code = tokio::task::spawn_blocking(move || {
+            recv_callback(app3, server, state_param)
+        }).await;
+
+        let code = match code {
+            Ok(Some(c)) => c,
+            Ok(None) => return, // error already emitted
+            Err(e) => {
+                log::error!("spawn_blocking join error: {}", e);
+                let _ = app2.emit("auth-error", "Internal error during sign-in".to_string());
+                return;
+            }
+        };
+
+        match complete_login(&app2, &state_inner, &client_id, &api_key, &code).await {
+            Ok(_) => log::info!("Login complete"),
+            Err(e) => {
+                log::error!("Login failed: {}", e);
+                let _ = app2.emit("auth-error", e);
+            }
+        }
     });
 
+    Ok(())
+}
+
+// ── Android: handle deep-link OAuth callback as a proper async Tauri command ──
+// On Android we redirect to businesskit://callback?code=...&state=...
+// The deep-link plugin fires a "deep-link://new-url" event; the frontend
+// calls this command to complete the login from the proper Tokio runtime.
+#[tauri::command]
+pub async fn complete_oauth_android(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    url: String,
+) -> Result<(), String> {
+    let params = parse_query(&url);
+    let code = params.get("code").cloned().unwrap_or_default();
+    if code.is_empty() {
+        return Err("No authorization code in callback URL".to_string());
+    }
+
+    let client_id = option_env!("WORKOS_CLIENT_ID")
+        .map(String::from)
+        .or_else(|| std::env::var("WORKOS_CLIENT_ID").ok())
+        .ok_or_else(|| "WORKOS_CLIENT_ID not set".to_string())?;
+    let api_key = option_env!("WORKOS_API_KEY")
+        .map(String::from)
+        .or_else(|| std::env::var("WORKOS_API_KEY").ok())
+        .ok_or_else(|| "WORKOS_API_KEY not set".to_string())?;
+
+    complete_login(&app, state.inner(), &client_id, &api_key, &code).await?;
+    log::info!("Android OAuth complete");
     Ok(())
 }
 
 /// Check if a session is stored — returns full AuthInfo or None.
 #[tauri::command]
 pub fn auth_status() -> Result<Option<AuthInfo>, String> {
-    let session = keyring_entry()
+    let mut session_str = keyring_entry()
         .ok()
-        .and_then(|e| e.get_password().ok())
-        .and_then(|p| serde_json::from_str::<StoredSession>(&p).ok());
+        .and_then(|e| e.get_password().ok());
+        
+    if session_str.is_none() {
+        session_str = read_session_fallback();
+    }
+
+    let session = session_str.and_then(|p| serde_json::from_str::<StoredSession>(&p).ok());
 
     Ok(session.map(|s| AuthInfo {
         user: s.user,
@@ -413,25 +507,10 @@ pub fn sign_out(state: State<'_, Arc<AppState>>) -> Result<(), String> {
     if let Ok(entry) = keyring_entry() {
         let _ = entry.delete_credential();
     }
+    clear_session_fallback();
     
     // Wipe the cached user ID so that get_projects() doesn't fetch the previous user's profiles!
     crate::license::clear_user_id();
-    
-    // macOS DEV ENVIRONMENT HACK: Unsigned apps can sometimes accumulate multiple duplicate keychain items
-    // which keyring::Entry only deletes the first of. We forcefully purge all of them!
-    #[cfg(target_os = "macos")]
-    {
-        loop {
-            let status = std::process::Command::new("security")
-                .args(["delete-generic-password", "-s", KEYRING_SERVICE, "-a", KEYRING_ACCOUNT])
-                .output()
-                .map(|o| o.status.success())
-                .unwrap_or(false);
-            if !status {
-                break; // No more duplicates found
-            }
-        }
-    }
 
     let now = chrono::Utc::now().timestamp();
     tauri::async_runtime::block_on(async {
