@@ -292,10 +292,24 @@ pub fn run() {
             // before invoke_handler can inject State<AppState>.
             let central_url = std::env::var("TURSO_DATABASE_URL")
                 .or_else(|_| std::env::var("CENTRAL_TURSO_URL"))
-                .unwrap_or_else(|_| option_env!("TURSO_DATABASE_URL").unwrap_or("").to_string());
+                .unwrap_or_else(|_| {
+                    let opt = option_env!("TURSO_DATABASE_URL").unwrap_or("");
+                    if opt.is_empty() {
+                        "https://qwik-linkinbio-2o-fromcreator.aws-ap-south-1.turso.io".to_string()
+                    } else {
+                        opt.to_string()
+                    }
+                });
             let central_token = std::env::var("TURSO_AUTH_TOKEN")
                 .or_else(|_| std::env::var("CENTRAL_TURSO_TOKEN"))
-                .unwrap_or_else(|_| option_env!("TURSO_AUTH_TOKEN").unwrap_or("").to_string());
+                .unwrap_or_else(|_| {
+                    let opt = option_env!("TURSO_AUTH_TOKEN").unwrap_or("");
+                    if opt.is_empty() {
+                        "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCJ9.eyJhIjoicnciLCJpYXQiOjE3ODM4Njc5MzMsImlkIjoiZWY3M2ViZmUtYTM0NS00NDhjLWE0YzItMzZmMWJmYTAzYzgxIiwia2lkIjoiVmIzeEZWWDAxeTBoSHJOVl9zaFFIeWVUdGpyd1BVRHcwRENycmw3Q3F4RSIsInJpZCI6Ijk0YmYxNTlhLTQ1ZWYtNGNhLTgxZjY5OTU5NWJlNSJ9.joilZhh_0pmYThrNFSyS14gHkDoR-9FAMqP3vIZzZezNAAt__58K6st9IywPowaCe70uzFCxXcwCMVG1weZ4AA".to_string()
+                    } else {
+                        opt.to_string()
+                    }
+                });
 
             if central_url.is_empty() {
                 log::warn!("TURSO_DATABASE_URL is empty at runtime and compile-time!");

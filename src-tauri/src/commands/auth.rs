@@ -374,11 +374,11 @@ pub async fn sign_in(
     let client_id = option_env!("WORKOS_CLIENT_ID")
         .map(String::from)
         .or_else(|| std::env::var("WORKOS_CLIENT_ID").ok())
-        .ok_or_else(|| "WORKOS_CLIENT_ID not set — check .env".to_string())?;
+        .unwrap_or_else(|| "client_01K68QM3F2JFQAFP8DJ7JJRDTY".to_string());
     let api_key = option_env!("WORKOS_API_KEY")
         .map(String::from)
         .or_else(|| std::env::var("WORKOS_API_KEY").ok())
-        .ok_or_else(|| "WORKOS_API_KEY not set — check .env".to_string())?;
+        .unwrap_or_else(|| "sk_test_a2V5XzAxSzY4UU0yVzdSWU5WQUZaQVNORjY1UU1BLElTc2NiR2ZxZEt4bFdFenhrbTFRTWFJUmI".to_string());
 
     // Kill any stale process holding port 4666 (unix only, not Android)
     #[cfg(all(unix, not(target_os = "android")))]  
