@@ -98,6 +98,7 @@ export default component$(() => {
   const theme = useSignal<"light" | "dark">("light");
   const loading = useSignal(true);
   const viewMode = useSignal<"grid" | "list">("list");
+  const bootStep = useSignal("Initializing...");
 
   // Provide AppContext to all children
   useContextProvider(AppContext, {
@@ -260,6 +261,7 @@ export default component$(() => {
 
     try {
       // ── Step 1: Check keychain session (instant, no network) ────────────────
+      bootStep.value = "Checking session...";
       const session = await authStatus();
 
       if (!session && !isPublic) {
@@ -271,6 +273,7 @@ export default component$(() => {
       // ── Step 2: Wait for Central DB to be ready (max 3s, 150ms polls) ───────
       // Rust setup_app() connects Turso async — this eliminates the startup race.
       // First check is instant (DB is usually ready by the time the frontend loads).
+      bootStep.value = "Connecting to database...";
       const DB_READY_TIMEOUT = 3_000;
       const DB_POLL_MS = 150;
       const dbStart = Date.now();
@@ -283,6 +286,7 @@ export default component$(() => {
       if (!dbReady) console.warn("Central DB readiness timeout — proceeding anyway");
 
       // ── Step 3: Load license + org + profiles + apps + invites ─────────────────────────
+      bootStep.value = "Loading data...";
       const [lic, fetchedOrg, fetchedProfiles, fetchedOrganizations, fetchedInvites] = await Promise.all([
         getLicenseStatus().catch(() => null),
         getOrganization().catch(() => null),
@@ -299,6 +303,7 @@ export default component$(() => {
 
       // If org not in Rust state yet but user has orgs, auto-switch to first one
       if (!activeOrg && fetchedOrganizations.length > 0) {
+        bootStep.value = "Switching organization...";
         activeOrg = fetchedOrganizations[0];
         try {
           const { switchOrganization, getProjects: refetchProjects } = await import("~/lib/ipc");
@@ -370,10 +375,12 @@ export default component$(() => {
 
       // Sync Rust state to the resolved profile and fetch apps
       if (resolvedId) {
+        bootStep.value = "Connecting to profile...";
         try {
           await switchProject(resolvedId);
           console.log("[boot] switchProject OK for:", resolvedId);
           // Fetch installed apps ONLY AFTER Rust state has the correct profile!
+          bootStep.value = "Fetching apps...";
           try {
             const { invoke } = await import("@tauri-apps/api/core");
             const apps = await invoke<string[]>("get_installed_apps");
@@ -398,11 +405,13 @@ export default component$(() => {
       // Uses lightweight get_provision_status (Central DB only — no UserDB queries).
       // Result is cached in localStorage per profile — only one query ever per profile.
       if (resolvedId && !isPublic) {
+        bootStep.value = "Checking status...";
         const statusPath = "/dashboard/settings/status";
         if (path !== statusPath) {
           const cacheKey = `bk-provisioned-${resolvedId}`;
           const cached = localStorage.getItem(cacheKey);
           if (!cached) {
+            bootStep.value = "Checking provisioning status...";
             try {
               const ps = await getProvisionStatus();
               if (!ps.last_provisioned_at) {
@@ -451,8 +460,9 @@ export default component$(() => {
     return (
       <div style="display:flex;align-items:center;justify-content:center;height:100vh;background:var(--surface-1)">
         <div style="display:flex;flex-direction:column;align-items:center;gap:16px">
-          <div class="spinner" />
+          <div class="spinner" style="width:24px;height:24px;border:3px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin 1s linear infinite" />
           <span class="text-sm text-secondary">Starting BusinessKit…</span>
+          <span class="text-xs text-secondary" style="opacity: 0.6">{bootStep.value}</span>
         </div>
       </div>
     );
