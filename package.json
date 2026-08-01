@@ -1,6 +1,6 @@
 {
   "name": "businesskit",
-  "version": "0.0.7",
+  "version": "0.0.8",
   "description": "Blank project with routing included",
   "engines": {
     "node": "^18.17.0 || ^20.3.0 || >=21.0.0"
