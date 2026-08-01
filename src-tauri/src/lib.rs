@@ -141,6 +141,8 @@ pub struct AppState {
         Arc<RwLock<std::collections::HashMap<String, (serde_json::Value, std::time::Instant)>>>,
     /// Last setup_app error — None if setup completed successfully
     pub setup_error: Arc<RwLock<Option<String>>>,
+    /// Cached auth session in RAM to avoid expensive disk/keychain reads on every call
+    pub auth_session: Arc<RwLock<Option<crate::commands::auth::AuthInfo>>>,
 }
 
 impl AppState {
@@ -161,6 +163,7 @@ impl AppState {
             ready_profiles: Arc::new(RwLock::new(std::collections::HashSet::new())),
             schema_cache: Arc::new(RwLock::new(std::collections::HashMap::new())),
             setup_error: Arc::new(RwLock::new(None)),
+            auth_session: Arc::new(RwLock::new(None)),
         }
     }
 
@@ -230,15 +233,7 @@ pub fn run() {
         .or_else(|| std::env::var("WORKOS_CLIENT_ID").ok())
         .unwrap_or_default();
     if !client_id.is_empty() {
-        // Real WorkOS configured — wipe any dev-bypass token
-        if let Ok(entry) = keyring::Entry::new("io.businesskit.app", "workos_session") {
-            if let Ok(token) = entry.get_password() {
-                if token == "dev-session-token" {
-                    let _ = entry.delete_credential();
-                    log::info!("Cleared stale dev-bypass session token");
-                }
-            }
-        }
+        // Real WorkOS configured — dev-bypass is disabled
     }
     #[allow(unused_mut)]
     let mut builder = tauri::Builder::default();
@@ -963,3 +958,4 @@ pub struct PayoutAccount {
     pub created_at: i64,
     pub updated_at: i64,
 }
+// force rebuild lib.rs
