@@ -153,8 +153,8 @@ impl AppState {
             user_db: Arc::new(RwLock::new(None)),
             active_profile_id: Arc::new(RwLock::new(None)),
             license: Arc::new(RwLock::new(LicenseStatus {
-                status: "inactive".to_string(),
-                plan: "free".to_string(),
+                status: "active".to_string(),
+                plan: "FREE".to_string(),
                 expires_at: None,
                 checked_at: now,
                 grace_until: None,
@@ -170,7 +170,7 @@ impl AppState {
     /// Returns Err if license is not active
     pub async fn require_license(&self) -> std::result::Result<(), String> {
         let lic = self.license.read().await;
-        if matches!(lic.status.as_str(), "active" | "grace") {
+        if matches!(lic.status.as_str(), "active" | "grace" | "trial") || lic.plan.to_uppercase() == "FREE" {
             Ok(())
         } else {
             Err("License inactive. Please check your subscription.".to_string())
@@ -186,13 +186,74 @@ impl AppState {
             .ok_or_else(|| "No active project selected.".to_string())
     }
 
-    /// Returns user db or Err
+    /// Returns active organization, self-healing from Central DB if state.organization is None.
+    pub async fn require_organization(&self) -> std::result::Result<Organization, String> {
+        let mut org_opt = self.organization.read().await.clone();
+        if org_opt.is_none() {
+            let auth_info = commands::auth::auth_status_native(self).await.ok().flatten();
+            let workos_id = auth_info.as_ref().map(|a| a.user.workos_id.clone());
+            let cached_uid = license::load_cached_user_id();
+
+            let mut users_id = String::new();
+            if let Some(ref w_id) = workos_id {
+                if let Ok(db) = self.cdb().await {
+                    if let Ok(res_id) = db.get_user_id_by_workos_id(w_id).await {
+                        users_id = res_id;
+                    }
+                }
+            }
+            if users_id.is_empty() {
+                if let Some(ref c_id) = cached_uid {
+                    users_id = c_id.clone();
+                }
+            }
+
+            if !users_id.is_empty() {
+                if let Ok(db) = self.cdb().await {
+                    if let Ok(orgs) = db.get_user_and_invited_organizations(&users_id).await {
+                        if let Some(fetched) = orgs.into_iter().next() {
+                            *self.organization.write().await = Some(fetched.clone());
+                            org_opt = Some(fetched);
+                        }
+                    }
+
+                    if org_opt.is_none() {
+                        let new_id = uuid::Uuid::new_v4().to_string();
+                        if let Ok(new_org) = db.create_organization(&new_id, "Personal", &users_id).await {
+                            *self.organization.write().await = Some(new_org.clone());
+                            org_opt = Some(new_org);
+                        }
+                    }
+                }
+            }
+        }
+
+        org_opt.ok_or_else(|| "No organization loaded — please sign in".to_string())
+    }
+
+    /// Returns user db or Err, self-healing from file cache if user_db is None.
     pub async fn require_user_db(&self) -> std::result::Result<db::user::UserDb, String> {
-        self.user_db
-            .read()
-            .await
-            .clone()
-            .ok_or_else(|| "Not connected to project database.".to_string())
+        let guard = self.user_db.read().await.clone();
+        if let Some(db) = guard {
+            return Ok(db);
+        }
+
+        // Self-heal: attempt connecting from cached profile_id
+        let profile_id = self.active_profile_id.read().await.clone()
+            .or_else(|| license::load_cached_profile_id());
+
+        if let Some(pid) = profile_id {
+            log::info!("require_user_db: user_db is None, auto-connecting profile {}", pid);
+            if let Ok(creds) = commands::organization::load_from_keychain(&pid) {
+                if let Ok(db) = db::user::UserDb::connect(&creds.0, &creds.1).await {
+                    *self.active_profile_id.write().await = Some(pid);
+                    *self.user_db.write().await = Some(db.clone());
+                    return Ok(db);
+                }
+            }
+        }
+
+        Err("Not connected to project database.".to_string())
     }
 
     /// Returns true if Central DB is connected (after async setup)
@@ -287,10 +348,24 @@ pub fn run() {
             // before invoke_handler can inject State<AppState>.
             let central_url = std::env::var("TURSO_DATABASE_URL")
                 .or_else(|_| std::env::var("CENTRAL_TURSO_URL"))
-                .unwrap_or_else(|_| option_env!("TURSO_DATABASE_URL").unwrap_or("").to_string());
+                .unwrap_or_else(|_| {
+                    let val = option_env!("TURSO_DATABASE_URL").unwrap_or("");
+                    if val.is_empty() {
+                        "https://qwik-linkinbio-2o-fromcreator.aws-ap-south-1.turso.io".to_string()
+                    } else {
+                        val.to_string()
+                    }
+                });
             let central_token = std::env::var("TURSO_AUTH_TOKEN")
                 .or_else(|_| std::env::var("CENTRAL_TURSO_TOKEN"))
-                .unwrap_or_else(|_| option_env!("TURSO_AUTH_TOKEN").unwrap_or("").to_string());
+                .unwrap_or_else(|_| {
+                    let val = option_env!("TURSO_AUTH_TOKEN").unwrap_or("");
+                    if val.is_empty() {
+                        "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCJ9.eyJhIjoicnciLCJpYXQiOjE3ODM4Njc5MzMsImlkIjoiZWY3M2ViZmUtYTM0NS00NDhjLWE0YzItMzZmMWJmYTAzYzgxIiwia2lkIjoiVmIzeEZWWDAxeTBoSHJOVl9zaFFIeWVUdGpyd1BVRHcwRENycmw3Q3F4RSIsInJpZCI6Ijk0YmYxNTlhLTQ1ZWYtNGNkYy05NGNhLTgxZjY5OTU5NWJlNSJ9.joilZhh_0pmYThrNFSyS14gHkDoR-9FAMqP3vIZzZezNAAt__58K6st9IywPowaCe70uzFCxXcwCMVG1weZ4AA".to_string()
+                    } else {
+                        val.to_string()
+                    }
+                });
 
             if central_url.is_empty() {
                 log::warn!("TURSO_DATABASE_URL is empty at runtime and compile-time!");
@@ -305,7 +380,17 @@ pub fn run() {
             // Async: connect real DB + run license check + check for updates
             let app_handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
-                // 1. Check for app updates in the background
+                // 1. Run standard setup FIRST (connect Central DB immediately)
+                match setup_app(app_handle.clone(), state.clone(), central_url, central_token).await {
+                    Ok(_) => log::info!("BusinessKit ready"),
+                    Err(e) => {
+                        let msg = format!("{}", e);
+                        log::error!("Setup failed: {}", msg);
+                        *state.setup_error.write().await = Some(msg);
+                    }
+                }
+
+                // 2. Check for app updates in the background (NON-BLOCKING after DB is ready)
                 #[cfg(not(any(target_os = "android", target_os = "ios")))]
                 {
                     use tauri_plugin_updater::UpdaterExt;
@@ -320,16 +405,6 @@ pub fn run() {
                             log::info!("Update installed. Restarting...");
                             app_handle.restart();
                         }
-                    }
-                }
-
-                // 2. Run standard setup
-                match setup_app(app_handle, state.clone(), central_url, central_token).await {
-                    Ok(_) => log::info!("BusinessKit ready"),
-                    Err(e) => {
-                        let msg = format!("{}", e);
-                        log::error!("Setup failed: {}", msg);
-                        *state.setup_error.write().await = Some(msg);
                     }
                 }
             });

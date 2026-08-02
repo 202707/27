@@ -1,5 +1,18 @@
 import { component$, useSignal, $, useContext, useComputed$ } from "@builder.io/qwik";
-import { useLocation } from "@builder.io/qwik-city";
+import { useLocation, type StaticGenerateHandler } from "@builder.io/qwik-city";
+
+export const onStaticGenerate: StaticGenerateHandler = () => {
+  return {
+    params: [
+      { "cms-slug": "blog" },
+      { "cms-slug": "n" },
+      { "cms-slug": "notes" },
+      { "cms-slug": "docs" },
+      { "cms-slug": "directory" },
+      { "cms-slug": "articles" },
+    ],
+  };
+};
 import { designSystem } from "~/lib/design-system";
 import { ProductTable, type ProductItem } from "~/components/ProductTable";
 import { publishContent, unpublishContent, deleteContent, createContent, updateContent, createCollection } from "~/lib/ipc";

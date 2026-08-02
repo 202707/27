@@ -40,11 +40,11 @@ export default component$(() => {
       invoke("aggregate_content_analytics", { forceRefresh: false }).catch(e => console.error("Content aggregation failed:", e));
 
       const [hubsRes, contentRes, collectionsRes, contentAnalytics, cmsAnalytics] = await Promise.all([
-        listCms(),
-        listContent(),
-        listCollections(),
-        getContentAnalytics(),
-        getAllCmsAnalytics(),
+        listCms().catch(e => { console.warn("listCms failed:", e); return []; }),
+        listContent().catch(e => { console.warn("listContent failed:", e); return []; }),
+        listCollections().catch(e => { console.warn("listCollections failed:", e); return []; }),
+        getContentAnalytics().catch(e => { console.warn("getContentAnalytics failed:", e); return []; }),
+        getAllCmsAnalytics().catch(e => { console.warn("getAllCmsAnalytics failed:", e); return []; }),
       ]);
       state.trace = "IPC_SUCCESS";
       state.hubs = hubsRes || [];

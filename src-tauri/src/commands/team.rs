@@ -39,7 +39,7 @@ pub async fn invite_member(
     let token = Uuid::new_v4().to_string();
     let now = chrono::Utc::now().timestamp();
 
-    let auth_info = crate::commands::auth::auth_status()
+    let auth_info = crate::commands::auth::auth_status_native(&state).await
         .map_err(|_| "Not authenticated".to_string())?
         .ok_or_else(|| "Not authenticated".to_string())?;
     let inviter_user_id = auth_info.user.id;

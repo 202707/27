@@ -393,14 +393,8 @@ pub async fn deploy_frontend(
     }
 
     // ── Step 2: Load Turso creds from keychain or Central DB ──────────
-    let turso_url_key = format!("businesskit.turso.url.{}", profile_id);
-    let turso_token_key = format!("businesskit.turso.token.{}", profile_id);
-
-    let (turso_url, turso_token) = match (
-        keyring::Entry::new("businesskit", &turso_url_key).and_then(|e| e.get_password()),
-        keyring::Entry::new("businesskit", &turso_token_key).and_then(|e| e.get_password()),
-    ) {
-        (Ok(url), Ok(token)) => (url, token),
+    let (turso_url, turso_token) = match crate::commands::organization::load_from_file_cache(&profile_id) {
+        Ok((url, token)) => (url, token),
         _ => {
             log::info!("Keychain miss during deploy — fetching full UserDB creds from Central DB for profile {}", profile_id);
             let (url, encrypted_token, _, _) = state
@@ -771,12 +765,7 @@ pub async fn add_custom_domain(
         .map_err(|e| e.to_string())?;
 
     // 3. Register in User's Turso DB
-    let turso_url_key = format!("businesskit.turso.url.{}", profile_id);
-    let turso_token_key = format!("businesskit.turso.token.{}", profile_id);
-    if let (Ok(turso_url), Ok(turso_token)) = (
-        keyring::Entry::new("businesskit", &turso_url_key).and_then(|e| e.get_password()),
-        keyring::Entry::new("businesskit", &turso_token_key).and_then(|e| e.get_password()),
-    ) {
+    if let Ok((turso_url, turso_token)) = crate::commands::organization::load_from_file_cache(&profile_id) {
         let conn = crate::db::turso::TursoConn::new(&turso_url, &turso_token);
         let _ = conn.execute(
             "INSERT INTO custom_domains (id, profile_id, domain, is_verified, ssl_status) 

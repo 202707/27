@@ -22,13 +22,14 @@
     "preview": "qwik build preview && vite preview --open",
     "start": "vite --open --mode ssr",
     "qwik": "qwik",
-    "tauri": "cargo tauri",
+    "tauri": "export $(grep -v '^#' .env 2>/dev/null | xargs) 2>/dev/null; cargo tauri",
     "ios:dev": "cargo tauri ios dev -c src-tauri/tauri.ios.conf.json",
     "ios:dev:device": "cargo tauri ios dev -c src-tauri/tauri.ios.conf.json --device",
     "android:dev": "/Users/2.o/Library/Android/sdk/platform-tools/adb reverse tcp:5175 tcp:5175 && cargo tauri android dev -c src-tauri/tauri.android.conf.json",
     "android:dev:device": "/Users/2.o/Library/Android/sdk/platform-tools/adb reverse tcp:5175 tcp:5175 && cargo tauri android dev -c src-tauri/tauri.android.conf.json",
     "android:build": "cargo tauri android build --target aarch64 --apk",
-    "android:build:aab": "cargo tauri android build --target aarch64 --aab"
+    "android:build:aab": "cargo tauri android build --target aarch64 --aab",
+    "build:desktop": "export $(grep -v '^#' .env | xargs) && cargo tauri build"
   },
   "devDependencies": {
     "@builder.io/qwik": "^1.20.0",

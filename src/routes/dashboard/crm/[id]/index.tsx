@@ -1,5 +1,17 @@
 import { component$, $, useSignal, useStylesScoped$, useVisibleTask$ } from "@builder.io/qwik";
-import { type DocumentHead, useLocation, useNavigate } from "@builder.io/qwik-city";
+import { type DocumentHead, useLocation, Link, type StaticGenerateHandler } from "@builder.io/qwik-city";
+
+export const onStaticGenerate: StaticGenerateHandler = () => {
+  return {
+    params: [
+      { id: "1" },
+      { id: "2" },
+      { id: "3" },
+      { id: "new" },
+      { id: "default" },
+    ],
+  };
+};
 import { invoke } from "@tauri-apps/api/core";
 
 import { AddDeals } from "~/components/crm/AddDeals";
@@ -7,7 +19,7 @@ import { AddTask } from "~/components/crm/AddTask";
 import { AddNote } from "~/components/crm/AddNote";
 import { AddActivity } from "~/components/crm/AddActivity";
 import { ContactDetails } from "~/components/crm/ContactDetails";
-import { LuClock, LuKanban, LuFileText, LuCheckSquare, LuPlus } from "@qwikest/icons/lucide";
+import { LuClock, LuKanban, LuFileText, LuCheckSquare, LuPlus, LuUser } from "@qwikest/icons/lucide";
 import type { ContactRow, ActivityRow, DealRow, TaskRow, NoteRow, GroupRow } from "~/lib/types";
 
 const TYPE_META: Record<string, { label: string; color: string; bg: string }> = {
@@ -313,8 +325,6 @@ export default component$(() => {
   useStylesScoped$(CONTACT_DETAIL_STYLES);
   
   const loc = useLocation();
-  const nav = useNavigate();
-  const contactId = loc.params.id;
 
   const contact = useSignal<ContactRow | null>(null);
   const activities = useSignal<ActivityRow[]>([]);
@@ -334,34 +344,45 @@ export default component$(() => {
   const editOpen = useSignal(false);
 
   // eslint-disable-next-line qwik/no-use-visible-task
-  useVisibleTask$(async () => {
+  useVisibleTask$(async ({ track }) => {
+    track(() => loc.url.searchParams.get("id"));
+    track(() => loc.params.id);
+
+    const sId = loc.url.searchParams.get("id");
+    const pId = loc.params.id && !["detail", "default", "1", "2", "3", "new"].includes(loc.params.id) ? loc.params.id : "";
+    const cid = sId || pId;
+
     loading.value = true;
     try {
-      const c = await invoke<ContactRow>('get_contact', { contactId });
+      let c = cid ? await invoke<ContactRow>('get_contact', { contactId: cid }).catch(() => null) : null;
       
+      // Fallback: if cid was a placeholder or missing, load first real contact
       if (!c) {
-        nav('/dashboard/crm');
-        return;
+        const allContacts = await invoke<ContactRow[]>('list_contacts', { opts: {} }).catch(() => []);
+        if (allContacts && allContacts.length > 0) {
+          c = allContacts[0];
+        }
       }
-      contact.value = c;
 
-      const [actRes, dealRes, taskRes, noteRes, groupRes] = await Promise.all([
-        invoke<ActivityRow[]>('list_activities', { contactId, limit: 50 }),
-        invoke<DealRow[]>('list_deals', { contactId }),
-        invoke<TaskRow[]>('list_tasks', { contactId }),
-        invoke<NoteRow[]>('list_notes', { contactId }),
-        invoke<GroupRow[]>('list_crm_groups')
-      ]);
+      if (c) {
+        contact.value = c;
+        const targetId = c.id;
+        const [actRes, dealRes, taskRes, noteRes, groupRes] = await Promise.all([
+          invoke<ActivityRow[]>('list_activities', { contactId: targetId, limit: 50 }).catch(() => []),
+          invoke<DealRow[]>('list_deals', { contactId: targetId }).catch(() => []),
+          invoke<TaskRow[]>('list_tasks', { contactId: targetId }).catch(() => []),
+          invoke<NoteRow[]>('list_notes', { contactId: targetId }).catch(() => []),
+          invoke<GroupRow[]>('list_crm_groups').catch(() => [])
+        ]);
 
-      activities.value = actRes || [];
-      deals.value = dealRes || [];
-      tasks.value = taskRes || [];
-      notes.value = noteRes || [];
-      groups.value = groupRes || [];
-
+        activities.value = actRes || [];
+        deals.value = dealRes || [];
+        tasks.value = taskRes || [];
+        notes.value = noteRes || [];
+        groups.value = groupRes || [];
+      }
     } catch (err) {
       console.error("Failed to load contact details:", err);
-      nav('/dashboard/crm');
     } finally {
       loading.value = false;
     }
@@ -372,7 +393,22 @@ export default component$(() => {
   }
 
   const c = contact.value;
-  if (!c) return null;
+  if (!c) {
+    return (
+      <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:60vh;gap:1.5rem;padding:2rem;color:var(--text-secondary);text-align:center;">
+        <div style="width:3.5rem;height:3.5rem;border-radius:50%;background:var(--surface-3);display:flex;align-items:center;justify-content:center;color:var(--text-primary);">
+          <LuUser style="width:1.75rem;height:1.75rem;" />
+        </div>
+        <div>
+          <h2 style="font-size:1.25rem;font-weight:600;color:var(--text-primary);margin:0 0 0.5rem 0;">No Contact Selected</h2>
+          <p style="font-size:0.875rem;margin:0;">Select a contact from your CRM list to view full timeline and details.</p>
+        </div>
+        <Link href="/dashboard/crm/" class="btn-primary" style="padding:0.625rem 1.25rem;border-radius:0.5rem;text-decoration:none;font-weight:500;display:inline-block;">
+          ← Back to Contacts
+        </Link>
+      </div>
+    );
+  }
 
   const fallbackInitial = (c.first_name || '?').charAt(0).toUpperCase();
 
@@ -614,7 +650,7 @@ export default component$(() => {
       <AddActivity
         isOpen={addActOpen.value}
         onClose$={$(() => addActOpen.value = false)}
-        contactId={contactId}
+        contactId={c.id}
       />
       <AddDeals
         isOpen={addDealOpen.value}
@@ -624,7 +660,7 @@ export default component$(() => {
       <AddNote
         isOpen={addNoteOpen.value}
         onClose$={$(() => addNoteOpen.value = false)}
-        contactId={contactId}
+        contactId={c.id}
       />
       <AddTask
         isOpen={addTaskOpen.value}

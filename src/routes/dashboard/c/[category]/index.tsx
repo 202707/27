@@ -18,10 +18,33 @@
 //   Cleanup (unmount) → clear CategoryCtx so AppTopbar reverts to default
 
 import {
-  $, component$, useComputed$, useSignal,
+  $, component$, useComputed$, useContext, useSignal,
   useStylesScoped$, useTask$, useVisibleTask$,
 } from "@builder.io/qwik";
-import { useLocation } from "@builder.io/qwik-city";
+import { useLocation, type StaticGenerateHandler } from "@builder.io/qwik-city";
+
+export const onStaticGenerate: StaticGenerateHandler = () => {
+  return {
+    params: [
+      { category: "links" }, { category: "all" }, { category: "about" }, { category: "feed" },
+      { category: "tools" }, { category: "startups" }, { category: "features" }, { category: "forms" },
+      { category: "compare" }, { category: "alternative" }, { category: "shorturl" }, { category: "page" },
+      { category: "featured" }, { category: "projects" }, { category: "testimonials" }, { category: "books" },
+      { category: "courses" }, { category: "downloads" }, { category: "news" }, { category: "newsletter" },
+      { category: "docs" }, { category: "blog" }, { category: "guides" }, { category: "notes" },
+      { category: "prompt" }, { category: "posts" }, { category: "store" }, { category: "shop" },
+      { category: "gears" }, { category: "wears" }, { category: "sponsorship" }, { category: "merch" },
+      { category: "services" }, { category: "listing" }, { category: "menu" }, { category: "booking" },
+      { category: "portfolio" }, { category: "movies" }, { category: "music" }, { category: "gallery" },
+      { category: "skills" }, { category: "videos" }, { category: "podcast" }, { category: "events" },
+      { category: "faqs" }, { category: "groups" }, { category: "meeting" }, { category: "jobs" },
+      { category: "community" }, { category: "webinar" }, { category: "marketing" }, { category: "directory" },
+      { category: "crm" }, { category: "chat" }, { category: "tax" }, { category: "accounts" },
+      { category: "payroll" }, { category: "social" }, { category: "feedback" }, { category: "review" },
+      { category: "affiliate" }, { category: "webinars" }, { category: "sponsorships" }, { category: "meetings" },
+    ],
+  };
+};
 import { LinkModal } from "~/components/LinkModal";
 import { CategorySidebar } from "~/components/CategorySidebar";
 import { PageTypesModal, CATEGORY_GROUPS } from "~/components/PageTypesModal";
@@ -30,6 +53,7 @@ import { deleteLink, updateLink, reorderLinks, updatePageSettings, updateProfile
 import { LinksAnalytics } from "~/components/LinksAnalytics";
 import { SingleLinksAnalytics } from "~/components/SingleLinksAnalytics";
 import { useCategoryCtx } from "~/lib/category-context";
+import { useAppContext } from "~/lib/app-context";
 import type { LinkRow, SettingsRow } from "~/lib/types";
 import { LuPencil, LuTrash2, LuExternalLink, LuBarChart2 } from "@qwikest/icons/lucide";
 import styles from "./category.css?inline";
@@ -54,6 +78,7 @@ export default component$(() => {
   useStylesScoped$(styles);
   const loc = useLocation();
   const catCtx = useCategoryCtx();
+  const appCtx = useAppContext();
 
   // ── Data ──────────────────────────────────────────────────────────────────
   const profileData = useSignal<any>(null);
@@ -97,30 +122,39 @@ export default component$(() => {
 
   // ── Load data on first paint ──────────────────────────────────────────────
   // eslint-disable-next-line qwik/no-use-visible-task
-  useVisibleTask$(async () => {
+  useVisibleTask$(async ({ track }) => {
+    track(() => appCtx.loading.value);
+    track(() => appCtx.activeProfileId.value);
+
+    if (appCtx.loading.value || !appCtx.activeProfileId.value) {
+      return;
+    }
+
     try {
       loading.value = true;
       loadError.value = null;
 
       const [profile, links, linkPageRow, analytics] = await Promise.all([
-        getProfile(), getLinks(), getLinkPage(loc.params.category), getCategoryAnalytics()
+        getProfile().catch((e) => { console.warn("[category] getProfile failed:", e); return null; }),
+        getLinks().catch((e) => { console.warn("[category] getLinks failed:", e); return [] as LinkRow[]; }),
+        getLinkPage(loc.params.category).catch((e) => { console.warn("[category] getLinkPage failed:", e); return null; }),
+        getCategoryAnalytics().catch((e) => { console.warn("[category] getCategoryAnalytics failed:", e); return []; }),
       ]);
 
-      profileData.value = profile;
-      profileIdSig.value = profile.id;
-      allLinks.value = links;
-      categoryAnalytics.value = analytics;
-      console.log("Fetched links:", links);
+      if (profile) {
+        profileData.value = profile;
+        profileIdSig.value = profile.id;
+        try {
+          const parsed = JSON.parse(profile.enabled_categories || "[]") as string[];
+          enabledCats.value = [...new Set(["links", ...parsed])];
+        } catch { /* keep default ["links"] */ }
+        catCtx.profileSlug.value = profile.slug;
+        catCtx.profileTitle.value = profile.title;
+      }
+
+      allLinks.value = links || [];
+      categoryAnalytics.value = analytics || [];
       seoSettings.value = linkPageRow;
-
-      try {
-        const parsed = JSON.parse(profile.enabled_categories || "[]") as string[];
-        enabledCats.value = [...new Set(["links", ...parsed])];
-      } catch { /* keep default ["links"] */ }
-
-      // Push profile info + SEO save handler into CategoryCtx for AppTopbar
-      catCtx.profileSlug.value = profile.slug;
-      catCtx.profileTitle.value = profile.title;
       catCtx.seoSettings.value = linkPageRow;
       catCtx.onSeoSave$.value = $(async (data: any) => {
         if (!profileData.value) return;
@@ -168,7 +202,8 @@ export default component$(() => {
 
   const currentCategory = useComputed$(() => loc.params.category);
 
-  useTask$(async ({ track }) => {
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(async ({ track }) => {
     const tab = track(() => activeTab.value);
     const cat = track(() => currentCategory.value);
     

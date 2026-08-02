@@ -184,6 +184,27 @@ pub async fn update_settings(
 /// Store a named API key in the OS keychain.
 /// key_name: "openai" | "anthropic" | "resend" | "google_oauth" | "paddle"
 #[tauri::command]
+fn settings_cache_dir() -> Option<std::path::PathBuf> {
+    if let Some(d) = dirs::data_local_dir() {
+        let dir = d.join("businesskit").join("settings");
+        let _ = std::fs::create_dir_all(&dir);
+        return Some(dir);
+    }
+    if let Ok(home) = std::env::var("HOME") {
+        let dir = std::path::PathBuf::from(home).join("files").join("settings");
+        let _ = std::fs::create_dir_all(&dir);
+        return Some(dir);
+    }
+    None
+}
+
+fn get_secret() -> String {
+    option_env!("ENCRYPTION_SECRET")
+        .unwrap_or("4def16e01e298d2a3cb2aec1da2622184af9b0430075bfa090b91bf6f3199598")
+        .to_string()
+}
+
+#[tauri::command]
 pub async fn save_api_key(
     key_name: String,
     key_value: String,
@@ -192,17 +213,20 @@ pub async fn save_api_key(
     state.require_license().await?;
     let profile_id = state.require_profile().await?;
 
+    let dir = settings_cache_dir().ok_or("Could not find cache dir")?;
     let keychain_key = format!("{}.{}", key_name, profile_id);
-    keyring::Entry::new("businesskit", &keychain_key)
-        .map_err(|e| e.to_string())?
-        .set_password(&key_value)
+    
+    let encrypted = crate::vault::encrypt(&key_value, &get_secret(), &keychain_key)
+        .map_err(|e| e.to_string())?;
+        
+    std::fs::write(dir.join(format!("{}.dat", keychain_key)), encrypted)
         .map_err(|e| e.to_string())?;
 
     log::info!("API key '{}' stored for profile {}", key_name, profile_id);
     Ok(())
 }
 
-/// Retrieve a named API key from the OS keychain.
+/// Retrieve a named API key from the encrypted file cache.
 /// Returns None if the key doesn't exist (instead of error).
 #[tauri::command]
 pub async fn get_api_key(
@@ -212,18 +236,23 @@ pub async fn get_api_key(
     state.require_license().await?;
     let profile_id = state.require_profile().await?;
 
+    let dir = settings_cache_dir().ok_or("Could not find cache dir")?;
     let keychain_key = format!("{}.{}", key_name, profile_id);
-    match keyring::Entry::new("businesskit", &keychain_key)
-        .map_err(|e| e.to_string())?
-        .get_password()
-    {
-        Ok(val) => Ok(Some(val)),
-        Err(keyring::Error::NoEntry) => Ok(None),
-        Err(e) => Err(e.to_string()),
+    
+    let path = dir.join(format!("{}.dat", keychain_key));
+    if !path.exists() {
+        return Ok(None);
     }
+    
+    let encrypted = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
+    
+    let decrypted = crate::vault::decrypt(&encrypted, &get_secret(), &keychain_key)
+        .map_err(|e| e.to_string())?;
+        
+    Ok(Some(decrypted))
 }
 
-/// Delete a named API key from the OS keychain.
+/// Delete a named API key from the encrypted file cache.
 #[tauri::command]
 pub async fn delete_api_key(
     key_name: String,
@@ -232,11 +261,10 @@ pub async fn delete_api_key(
     state.require_license().await?;
     let profile_id = state.require_profile().await?;
 
+    let dir = settings_cache_dir().ok_or("Could not find cache dir")?;
     let keychain_key = format!("{}.{}", key_name, profile_id);
-    keyring::Entry::new("businesskit", &keychain_key)
-        .map_err(|e| e.to_string())?
-        .delete_credential()
-        .map_err(|e| e.to_string())?;
+    
+    let _ = std::fs::remove_file(dir.join(format!("{}.dat", keychain_key)));
     Ok(())
 }
 

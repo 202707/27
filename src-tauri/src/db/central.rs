@@ -109,7 +109,7 @@ impl CentralDb {
 
     /// Find org by owner. Automatically resolves workos_id ("user_...") to users.id if needed.
     pub async fn get_organization_by_owner(&self, owner_id: &str) -> Result<Organization> {
-        let real_owner_id = if owner_id.starts_with("user_") {
+        let internal_id = if owner_id.starts_with("user_") {
             self.get_user_id_by_workos_id(owner_id).await.unwrap_or_else(|_| owner_id.to_string())
         } else {
             owner_id.to_string()
@@ -121,7 +121,7 @@ impl CentralDb {
                 "SELECT id, name, owner_user_id, cf_account_id, cf_api_token,
                         created_at, updated_at
                  FROM organizations WHERE owner_user_id = ?1 LIMIT 1",
-                crate::turso_params![real_owner_id],
+                crate::turso_params![internal_id],
             )
             .await?;
 
@@ -132,9 +132,8 @@ impl CentralDb {
         }
     }
 
-    /// Get all orgs for a user. Automatically resolves workos_id ("user_...") to users.id if needed.
     pub async fn get_user_organizations(&self, owner_id: &str) -> Result<Vec<Organization>> {
-        let real_owner_id = if owner_id.starts_with("user_") {
+        let internal_id = if owner_id.starts_with("user_") {
             self.get_user_id_by_workos_id(owner_id).await.unwrap_or_else(|_| owner_id.to_string())
         } else {
             owner_id.to_string()
@@ -146,7 +145,7 @@ impl CentralDb {
                 "SELECT id, name, owner_user_id, cf_account_id, cf_api_token,
                         created_at, updated_at
                  FROM organizations WHERE owner_user_id = ?1 ORDER BY created_at ASC",
-                crate::turso_params![real_owner_id],
+                crate::turso_params![internal_id],
             )
             .await?;
 
@@ -159,9 +158,8 @@ impl CentralDb {
         Ok(orgs)
     }
 
-    /// Get all orgs a user owns or was invited to. Automatically resolves workos_id ("user_...") to users.id if needed.
     pub async fn get_user_and_invited_organizations(&self, user_id: &str) -> Result<Vec<Organization>> {
-        let real_user_id = if user_id.starts_with("user_") {
+        let internal_id = if user_id.starts_with("user_") {
             self.get_user_id_by_workos_id(user_id).await.unwrap_or_else(|_| user_id.to_string())
         } else {
             user_id.to_string()
@@ -178,7 +176,7 @@ impl CentralDb {
                  WHERE o.owner_user_id = ?1
                     OR (tm.user_id = ?1 AND tm.status = 'accepted')
                  ORDER BY o.created_at ASC",
-                crate::turso_params![real_user_id],
+                crate::turso_params![internal_id],
             )
             .await?;
 

@@ -1,10 +1,11 @@
 import { component$, useStylesScoped$, useSignal, $ } from "@builder.io/qwik";
 import { invoke } from "@tauri-apps/api/core";
-import { useNavigate } from "@builder.io/qwik-city";
+
 
 export const AddContact = component$((props: { 
   isOpen: boolean; 
   onClose$: any;
+  onSave$?: any;
 }) => {
   useStylesScoped$(`
     .drawer-overlay {
@@ -45,7 +46,6 @@ export const AddContact = component$((props: {
     .btn-save { background: var(--text-primary); color: var(--surface-1); padding: 0.75rem 1.5rem; border: none; border-radius: 0.5rem; font-weight: 600; cursor: pointer; width: 100%; margin-top: 0.5rem; }
   `);
 
-  const nav = useNavigate();
   const isSaving = useSignal(false);
   const errorMessage = useSignal("");
 
@@ -67,8 +67,10 @@ export const AddContact = component$((props: {
           status: formData.get("status") as string || "lead",
         }
       });
+      if (props.onSave$) {
+        await props.onSave$();
+      }
       props.onClose$();
-      nav(); // Trigger a reload
     } catch (err: any) {
       errorMessage.value = String(err);
     } finally {

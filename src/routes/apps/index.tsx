@@ -171,22 +171,22 @@ const SAAS_APPS: ReadonlyArray<{
   liveCaption?: string;
   category: string;
 }> = [
-    { category: "Marketing", name: "Link in Bio", description: "Your personal landing page", iconId: "link-in-bio", href: "/dashboard/c/links", color: "#3B82F6", status: "live", liveCaption: "Manage your links" },
-    { category: "Marketing", name: "Website", description: "Publish your website in minutes", iconId: "website", href: "/dashboard/pages", color: "#0EA5E9", status: "live", liveCaption: "Edit your site" },
-    { category: "Marketing", name: "CRM", description: "Manage your customers and deals", iconId: "crm", href: "/dashboard/crm", color: "#14B8A6", status: "live", liveCaption: "Open CRM" },
-    { category: "Marketing", name: "Ads", description: "Manage ad campaigns", iconId: "sponsorships", href: "/dashboard/ads", color: "#3B82F6", status: "coming" },
+    { category: "Marketing", name: "Link in Bio", description: "Your personal landing page", iconId: "link-in-bio", href: "/dashboard/c/links/", color: "#3B82F6", status: "live", liveCaption: "Manage your links" },
+    { category: "Marketing", name: "Website", description: "Publish your website in minutes", iconId: "website", href: "/dashboard/pages/", color: "#0EA5E9", status: "live", liveCaption: "Edit your site" },
+    { category: "Marketing", name: "CRM", description: "Manage your customers and deals", iconId: "crm", href: "/dashboard/crm/", color: "#14B8A6", status: "live", liveCaption: "Open CRM" },
+    { category: "Marketing", name: "Ads", description: "Manage ad campaigns", iconId: "sponsorships", href: "/dashboard/ads/", color: "#3B82F6", status: "coming" },
 
-    { category: "Content / Blog", name: "Blog", description: "Write posts and grow your audience", iconId: "blog", href: "/dashboard/content/blog", color: "#22C55E", status: "live", liveCaption: "Write a post" },
-    { category: "Content / Blog", name: "Newsletter", description: "Send updates to your subscribers", iconId: "newsletter", href: "/dashboard/content/n", color: "#F43F5E", status: "live", liveCaption: "Open workspace" },
-    { category: "Content / Blog", name: "Notes", description: "Write and organize personal notes", iconId: "notes", href: "/dashboard/content/notes", color: "#EAB308", status: "live", liveCaption: "Open workspace" },
-    { category: "Content / Blog", name: "Docs", description: "Build public documentation", iconId: "docs", href: "/dashboard/content/docs", color: "#6366F1", status: "live", liveCaption: "Open workspace" },
+    { category: "Content / Blog", name: "Blog", description: "Write posts and grow your audience", iconId: "blog", href: "/dashboard/content/blog/", color: "#22C55E", status: "live", liveCaption: "Write a post" },
+    { category: "Content / Blog", name: "Newsletter", description: "Send updates to your subscribers", iconId: "newsletter", href: "/dashboard/content/n/", color: "#F43F5E", status: "live", liveCaption: "Open workspace" },
+    { category: "Content / Blog", name: "Notes", description: "Write and organize personal notes", iconId: "notes", href: "/dashboard/content/notes/", color: "#EAB308", status: "live", liveCaption: "Open workspace" },
+    { category: "Content / Blog", name: "Docs", description: "Build public documentation", iconId: "docs", href: "/dashboard/content/docs/", color: "#6366F1", status: "live", liveCaption: "Open workspace" },
 
-    { category: "Tools", name: "Directory", description: "Build a directory with listings", iconId: "directory", href: "/dashboard/content", color: "#A855F7", status: "live", liveCaption: "Open directory" },
-    { category: "Tools", name: "Chat Agent", description: "AI-powered customer support", iconId: "chat-agent", href: "/dashboard/chat", color: "#06B6D4", status: "live", liveCaption: "Open inbox" },
-    { category: "Tools", name: "Agents", description: "Custom AI agents & automations", iconId: "chat-agent", href: "/dashboard/agents", color: "#06B6D4", status: "coming" },
+    { category: "Tools", name: "Directory", description: "Build a directory with listings", iconId: "directory", href: "/dashboard/content/", color: "#A855F7", status: "live", liveCaption: "Open directory" },
+    { category: "Tools", name: "Chat Agent", description: "AI-powered customer support", iconId: "chat-agent", href: "/dashboard/chat/", color: "#06B6D4", status: "live", liveCaption: "Open inbox" },
+    { category: "Tools", name: "Agents", description: "Custom AI agents & automations", iconId: "chat-agent", href: "/dashboard/agents/", color: "#06B6D4", status: "coming" },
 
     { category: "Store (Digital)", name: "Downloads", description: "Sell eBooks, PDFs, templates, and more", iconId: "digital-download", href: "/dashboard/store/digital-download/", color: "#F59E0B", status: "live", liveCaption: "Open workspace" },
-    { category: "Store (Digital)", name: "Courses", description: "Publish multi-lesson learning paths", iconId: "store-courses", href: "/dashboard/store/course/", color: "#6366F1", status: "live", liveCaption: "Open workspace" },
+    { category: "Store (Digital)", name: "Courses", description: "Publish multi-lesson learning paths", iconId: "store-courses", href: "/dashboard/store/courses/", color: "#6366F1", status: "live", liveCaption: "Open workspace" },
     { category: "Store (Digital)", name: "1:1 meetings", description: "Offer paid consultation calls", iconId: "meetings", href: "/dashboard/store/meeting/", color: "#EF4444", status: "live", liveCaption: "Open workspace" },
     { category: "Store (Digital)", name: "Live webinars", description: "Host one-off live events", iconId: "webinars", href: "/dashboard/store/webinar/", color: "#0EA5E9", status: "live", liveCaption: "Open workspace" },
     { category: "Store (Digital)", name: "Services", description: "Offer custom services and packages", iconId: "services", href: "/dashboard/store/service/", color: "#22C55E", status: "live", liveCaption: "Open workspace" },

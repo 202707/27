@@ -1,7 +1,19 @@
 /* eslint-disable @typescript-eslint/ban-ts-comment */
 // @ts-nocheck
 import { $, component$, useSignal, useStylesScoped$, useVisibleTask$ } from "@builder.io/qwik";
-import { type DocumentHead, useLocation } from "@builder.io/qwik-city";
+import { type DocumentHead, useLocation, type StaticGenerateHandler } from "@builder.io/qwik-city";
+
+export const onStaticGenerate: StaticGenerateHandler = () => {
+  return {
+    params: [
+      { id: "1" },
+      { id: "2" },
+      { id: "3" },
+      { id: "new" },
+      { id: "default" },
+    ],
+  };
+};
 import { invoke } from "@tauri-apps/api/core";
 import { useAppContext } from "~/lib/app-context";
 import { designSystem } from "~/lib/design-system";
@@ -123,8 +135,6 @@ export default component$(() => {
 
   const appState = useAppContext();
   const loc = useLocation();
-  const pageId = loc.params.id;
-
   const loading = useSignal(true);
   const titleValue = useSignal("");
   const slugValue = useSignal("");
@@ -165,25 +175,45 @@ export default component$(() => {
 
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(({ track }) => {
-    track(() => appState.activeProfileId);
-    if (!appState.activeProfileId) return;
+    track(() => appState.loading.value);
+    track(() => appState.activeProfileId.value);
+    track(() => loc.url.searchParams.get("id"));
+    track(() => loc.params.id);
+
+    if (appState.loading.value || !appState.activeProfileId.value) return;
+
+    const sId = loc.url.searchParams.get("id");
+    const pId = loc.params.id && !["edit", "default", "1", "2", "3", "new"].includes(loc.params.id) ? loc.params.id : "";
+    const targetId = sId || pId;
 
     const fetchPage = async () => {
+      loading.value = true;
       try {
-        const page: any = await invoke("get_page_by_id", { id: pageId });
-        titleValue.value = page.title || "";
-        slugValue.value = page.slug || "";
-        excerptValue.value = page.excerpt || "";
-        pagePublished.value = page.published;
-        navActive.value = page.nav_active;
-        menuActive.value = page.menu_active;
-        footerActive.value = page.footer_active;
+        let page: any = targetId ? await invoke("get_page_by_id", { id: targetId }).catch(() => null) : null;
+        
+        // Fallback: if targetId was a placeholder or page not found, fetch first page from list_pages
+        if (!page) {
+          const pages: any = await invoke("list_pages", { profileId: appState.activeProfileId.value }).catch(() => []);
+          if (Array.isArray(pages) && pages.length > 0) {
+            page = pages[0];
+          }
+        }
 
-        if (page.sections) {
-          try {
-            visualPageContent.value = JSON.parse(page.sections);
-          } catch {
-            visualPageContent.value = [];
+        if (page) {
+          titleValue.value = page.title || "";
+          slugValue.value = page.slug || "";
+          excerptValue.value = page.excerpt || "";
+          pagePublished.value = page.published;
+          navActive.value = page.nav_active;
+          menuActive.value = page.menu_active;
+          footerActive.value = page.footer_active;
+
+          if (page.sections) {
+            try {
+              visualPageContent.value = JSON.parse(page.sections);
+            } catch {
+              visualPageContent.value = [];
+            }
           }
         }
       } catch (err) {

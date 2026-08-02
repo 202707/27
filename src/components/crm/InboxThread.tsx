@@ -94,7 +94,7 @@ export const InboxThread = component$((props: {
           </button>
           <button
             class="view-profile-btn"
-            onClick$={() => nav(`/dashboard/crm/${c.id}`)}
+            onClick$={() => nav(`/dashboard/crm/detail/?id=${c.id}`)}
             style="font-size:0.75rem;font-weight:600;color:var(--text-primary);text-decoration:none;white-space:nowrap;padding:0.4rem 0.875rem;border:1px solid var(--border);border-radius:2rem;background:var(--surface-3);transition:background 0.15s;cursor:pointer;"
           >
             View Profile

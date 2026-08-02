@@ -179,15 +179,15 @@ export default component$(() => {
           id: string; name: string; description: string; tagline: string;
           iconId: any; href: string; color: string;
         }> = [
-          { id: "crm", name: "CRM", description: "Manage your customers and deals", tagline: "Manage Your Leads", iconId: "crm", href: "/dashboard/crm", color: "#14B8A6" },
-          { id: "chat", name: "Chat Agent", description: "AI-powered customer support", tagline: "Open inbox", iconId: "chat-agent", href: "/dashboard/chat", color: "#06B6D4" },
-          { id: "newsletter", name: "Newsletter", description: "Send updates to subscribers", tagline: "Open workspace", iconId: "newsletter", href: "/dashboard/content/n", color: "#F43F5E" },
-          { id: "blog", name: "Blog", description: "Write posts and grow your audience", tagline: "Write a post", iconId: "blog", href: "/dashboard/content/blog", color: "#22C55E" },
+          { id: "crm", name: "CRM", description: "Manage your customers and deals", tagline: "Manage Your Leads", iconId: "crm", href: "/dashboard/crm/", color: "#14B8A6" },
+          { id: "chat", name: "Chat Agent", description: "AI-powered customer support", tagline: "Open inbox", iconId: "chat-agent", href: "/dashboard/chat/", color: "#06B6D4" },
+          { id: "newsletter", name: "Newsletter", description: "Send updates to subscribers", tagline: "Open workspace", iconId: "newsletter", href: "/dashboard/content/n/", color: "#F43F5E" },
+          { id: "blog", name: "Blog", description: "Write posts and grow your audience", tagline: "Write a post", iconId: "blog", href: "/dashboard/content/blog/", color: "#22C55E" },
           { id: "downloads", name: "Downloads", description: "Sell eBooks, PDFs & templates", tagline: "Open workspace", iconId: "digital-download", href: "/dashboard/store/digital-download/", color: "#F59E0B" },
-          { id: "docs", name: "Docs", description: "Build public documentation", tagline: "Open workspace", iconId: "docs", href: "/dashboard/content/docs", color: "#6366F1" },
-          { id: "links", name: "Link in Bio", description: "Your personal landing page", tagline: "Manage your links", iconId: "link-in-bio", href: "/dashboard/c/links", color: "#3B82F6" },
-          { id: "website", name: "Website", description: "Publish your website in minutes", tagline: "Edit your site", iconId: "website", href: "/dashboard/pages", color: "#0EA5E9" },
-          { id: "notes", name: "Notes", description: "Write and organize personal notes", tagline: "Open workspace", iconId: "notes", href: "/dashboard/content/notes", color: "#EAB308" },
+          { id: "docs", name: "Docs", description: "Build public documentation", tagline: "Open workspace", iconId: "docs", href: "/dashboard/content/docs/", color: "#6366F1" },
+          { id: "links", name: "Link in Bio", description: "Your personal landing page", tagline: "Manage your links", iconId: "link-in-bio", href: "/dashboard/c/links/", color: "#3B82F6" },
+          { id: "website", name: "Website", description: "Publish your website in minutes", tagline: "Edit your site", iconId: "website", href: "/dashboard/pages/", color: "#0EA5E9" },
+          { id: "notes", name: "Notes", description: "Write and organize personal notes", tagline: "Open workspace", iconId: "notes", href: "/dashboard/content/notes/", color: "#EAB308" },
         ];
 
         // 1. Gather installed installable cards

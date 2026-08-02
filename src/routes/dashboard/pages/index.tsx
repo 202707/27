@@ -167,7 +167,7 @@ export default component$(() => {
               profileSlug={appState.activeProfile?.slug ?? ""}
               pathPrefix="/"
               onEdit$={$((id: string) => {
-                nav(`/dashboard/pages/${id}/edit`);
+                nav(`/dashboard/pages/edit/?id=${id}`);
               })}
               onDelete$={deletePage}
               onToggleStatus$={toggleStatus}

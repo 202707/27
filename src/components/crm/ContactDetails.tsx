@@ -283,8 +283,8 @@ export const ContactDetails = component$((props: {
             )}
       </form>
 
-      {!loc.url.pathname.includes(`/dashboard/crm/${c.id}`) && (
-        <a href={`/dashboard/crm/${c.id}`} class="view-link" style="display: block; margin-top: 1rem;">
+      {!loc.url.pathname.includes(c.id) && (
+        <a href={`/dashboard/crm/detail/?id=${c.id}`} class="view-link" style="display: block; margin-top: 1rem;">
           View Full Profile (Timeline & Deals) →
         </a>
       )}

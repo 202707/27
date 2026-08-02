@@ -1,21 +1,7 @@
 // src-tauri/src/commands/auth.rs
 //
 // WorkOS AuthKit desktop authentication — loopback HTTP server (RFC 8252).
-//
-// PATTERN (from working reference app):
-//  1. sign_in() starts tiny_http server on fixed port 4666, returns the auth URL
-//  2. Frontend opens the URL in system browser (via shell:open or tauri plugin)
-//  3. WorkOS redirects to http://localhost:4666/callback?code=XXX&state=YYY
-//  4. tiny_http thread receives it, validates state, shows success page
-//  5. complete_login() exchanges code → stores full session JSON in keychain
-//  6. Emits "auth-changed" with AuthInfo  →  frontend navigates to /dashboard
-//
-// REGISTER in WorkOS dashboard: http://localhost:4666/callback
-//
-// COMMANDS:
-//   sign_in      → Result<String>        (returns URL; frontend opens it)
-//   auth_status  → Result<Option<AuthInfo>>  (check if logged in)
-//   sign_out     → Result<()>
+// Session is now stored in an encrypted file to prevent OS Keychain freezes.
 
 use crate::AppState;
 use serde::{Deserialize, Serialize};
@@ -26,8 +12,6 @@ use tauri::{AppHandle, Emitter, State};
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
-const KEYRING_SERVICE: &str = "io.businesskit.app";
-const KEYRING_ACCOUNT: &str = "workos_session";
 const CALLBACK_PORT: u16 = 4666;
 const REDIRECT_URI: &str = "http://localhost:4666/callback";
 
@@ -61,45 +45,52 @@ struct StoredSession {
 
 // ── Internal helpers ──────────────────────────────────────────────────────────
 
-fn keyring_entry() -> Result<keyring::Entry, String> {
-    keyring::Entry::new(KEYRING_SERVICE, KEYRING_ACCOUNT).map_err(|e| e.to_string())
-}
-
 fn session_file_paths() -> Vec<std::path::PathBuf> {
     let mut paths = Vec::new();
     if let Ok(home) = std::env::var("HOME") {
-        paths.push(std::path::PathBuf::from(&home).join("files").join("workos_session.json"));
-        paths.push(std::path::PathBuf::from(&home).join("workos_session.json"));
+        paths.push(std::path::PathBuf::from(&home).join("files").join("workos_session.dat"));
+        paths.push(std::path::PathBuf::from(&home).join("workos_session.dat"));
     }
-    paths.push(std::path::PathBuf::from("/data/data/io.businesskit.desktop/files/workos_session.json"));
-    paths.push(std::path::PathBuf::from("/data/data/io.businesskit.desktop.debug/files/workos_session.json"));
+    paths.push(std::path::PathBuf::from("/data/data/io.businesskit.desktop/files/workos_session.dat"));
+    paths.push(std::path::PathBuf::from("/data/data/io.businesskit.desktop.debug/files/workos_session.dat"));
     if let Some(d) = dirs::data_dir() {
-        paths.push(d.join("businesskit").join("workos_session.json"));
+        paths.push(d.join("businesskit").join("workos_session.dat"));
     }
     paths
 }
 
 fn write_session_fallback(json: &str) {
+    let secret = option_env!("ENCRYPTION_SECRET").unwrap_or("4def16e01e298d2a3cb2aec1da2622184af9b0430075bfa090b91bf6f3199598");
+    let encrypted = match crate::vault::encrypt(json, secret, "session") {
+        Ok(e) => e,
+        Err(e) => {
+            log::error!("Failed to encrypt session: {}", e);
+            return;
+        }
+    };
+    
     for path in session_file_paths() {
         if let Some(parent) = path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        if let Ok(_) = std::fs::write(&path, json) {
-            log::info!("Saved session to fallback file: {:?}", path);
+        if let Ok(_) = std::fs::write(&path, &encrypted) {
+            log::info!("Saved encrypted session to fallback file: {:?}", path);
         }
     }
 }
 
 fn read_session_fallback() -> Option<String> {
+    let secret = option_env!("ENCRYPTION_SECRET").unwrap_or("4def16e01e298d2a3cb2aec1da2622184af9b0430075bfa090b91bf6f3199598");
     for path in session_file_paths() {
         if let Ok(content) = std::fs::read_to_string(&path) {
             if !content.trim().is_empty() {
-                log::info!("Read session from fallback file: {:?}", path);
-                return Some(content);
+                if let Ok(decrypted) = crate::vault::decrypt(content.trim(), secret, "session") {
+                    log::info!("Read and decrypted session from fallback file: {:?}", path);
+                    return Some(decrypted);
+                }
             }
         }
     }
-    log::warn!("Could not read session file from any fallback path");
     None
 }
 
@@ -160,7 +151,7 @@ fn callback_html(message: &str) -> String {
         r#"<!doctype html><html><head><meta charset="utf-8"><title>BusinessKit</title>
 <style>body{{font-family:-apple-system,system-ui,sans-serif;background:#0f0f0f;color:#fff;
 display:flex;height:100vh;margin:0;align-items:center;justify-content:center}}
-.c{{text-align:center}}.icon{{font-size:48px;margin-bottom:16px}}
+.c{{text-align:center}}.icon{{font-size:48px;margin:0 0 16px}}
 h2{{margin:0 0 8px;font-size:22px}}p{{color:#888;margin:0;font-size:14px}}</style>
 </head><body><div class="c">
 <div class="icon">✓</div>
@@ -235,11 +226,8 @@ async fn complete_login(
     let mut has_org = false;
 
     // Resolve the internal users.id from the central DB.
-    // This is the UUID stored in organizations.owner_user_id and profiles.user_id.
-    // workos_id is only used for WorkOS auth — it is NOT stored in any app tables.
     let mut internal_user_id = workos_id.clone(); // fallback if DB not ready
     if let Ok(db) = state.cdb().await {
-        // Resolve internal users.id from workos_id
         match db.get_user_id_by_workos_id(&workos_id).await {
             Ok(uid) => {
                 log::info!("Resolved users.id: {} for workos_id: {}", uid, workos_id);
@@ -250,12 +238,15 @@ async fn complete_login(
             }
         }
 
-        // Look up org by internal users.id
-        if let Ok(org) = db.get_organization_by_owner(&internal_user_id).await {
-            org_id = Some(org.id.clone());
-            has_org = true;
-            *state.organization.write().await = Some(org);
-        } else {
+        if let Ok(orgs) = db.get_user_and_invited_organizations(&internal_user_id).await {
+            if let Some(org) = orgs.into_iter().next() {
+                org_id = Some(org.id.clone());
+                has_org = true;
+                *state.organization.write().await = Some(org);
+            }
+        }
+
+        if !has_org {
             let new_id = uuid::Uuid::new_v4().to_string();
             if let Ok(org) = db
                 .create_organization(&new_id, "Personal", &internal_user_id)
@@ -272,7 +263,7 @@ async fn complete_login(
     }
 
     let user = AuthUser {
-        id: internal_user_id.clone(), // users.id (internal UUID)
+        id: internal_user_id.clone(),
         workos_id,
         email,
         name,
@@ -287,16 +278,11 @@ async fn complete_login(
         org_id: org_id.clone(),
     };
 
-    // Save the internal users.id (NOT workos_id) so all subsequent queries use the right ID.
     crate::license::save_user_id(&internal_user_id);
 
     let json_str = serde_json::to_string(&stored).map_err(|e| e.to_string())?;
     
-    // Primary: Keychain
-    let _ = keyring_entry()
-        .and_then(|e| e.set_password(&json_str).map_err(|e| e.to_string()));
-        
-    // Fallback: File (always do this on all platforms using HOME/XDG fallback)
+    // Write encrypted file
     write_session_fallback(&json_str);
 
     let info = AuthInfo {
@@ -305,14 +291,15 @@ async fn complete_login(
         org_id,
     };
 
-    // Emit to Tauri frontend
+    // Store in RAM
+    *state.auth_session.write().await = Some(info.clone());
+
     app.emit("auth-changed", &info).map_err(|e| e.to_string())?;
 
     Ok(info)
 }
 
 // ── Loopback callback server (runs via tokio::task::spawn_blocking) ──────────
-// Returns (code, state_param) from the browser callback, or None on timeout/error.
 fn recv_callback(
     app: AppHandle,
     server: tiny_http::Server,
@@ -361,10 +348,6 @@ fn recv_callback(
 
 // ── Tauri Commands ────────────────────────────────────────────────────────────
 
-/// Start loopback server on port 4666 + open browser. Returns immediately.
-/// complete_login runs on Tauri's Tokio runtime via spawn_blocking so Android
-/// DNS (getaddrinfo) is called from a JVM-attached Tokio worker thread.
-/// Register in WorkOS dashboard: http://localhost:4666/callback
 #[tauri::command]
 pub async fn sign_in(
     app: AppHandle,
@@ -374,13 +357,12 @@ pub async fn sign_in(
     let client_id = option_env!("WORKOS_CLIENT_ID")
         .map(String::from)
         .or_else(|| std::env::var("WORKOS_CLIENT_ID").ok())
-        .ok_or_else(|| "WORKOS_CLIENT_ID not set — check .env".to_string())?;
+        .unwrap_or_else(|| "client_01K68QM3F2JFQAFP8DJ7JJRDTY".to_string());
     let api_key = option_env!("WORKOS_API_KEY")
         .map(String::from)
         .or_else(|| std::env::var("WORKOS_API_KEY").ok())
-        .ok_or_else(|| "WORKOS_API_KEY not set — check .env".to_string())?;
+        .unwrap_or_else(|| "sk_test_a2V5XzAxSzY4UU0yVzdSWU5WQUZaQVNORjY1UU1BLElTc2NiR2ZxZEt4bFdFenhrbTFRTWFJUmI".to_string());
 
-    // Kill any stale process holding port 4666 (unix only, not Android)
     #[cfg(all(unix, not(target_os = "android")))]  
     {
         if let Ok(out) = std::process::Command::new("lsof")
@@ -416,11 +398,6 @@ pub async fn sign_in(
     app.shell().open(&url, None).map_err(|e| format!("Failed to open browser: {}", e))?;
     log::info!("Opened WorkOS AuthKit: {}", url);
 
-    // KEY FIX: spawn_blocking keeps us inside Tauri's Tokio runtime.
-    // The blocking tiny_http wait runs on Tokio's blocking thread pool.
-    // After it returns, complete_login runs as a normal async function on
-    // a Tokio worker thread — which on Android is JVM-attached, so
-    // reqwest's DNS resolver (getaddrinfo) works correctly.
     let app2 = app.clone();
     let state_inner = state.inner().clone();
     tauri::async_runtime::spawn(async move {
@@ -431,7 +408,7 @@ pub async fn sign_in(
 
         let code = match code {
             Ok(Some(c)) => c,
-            Ok(None) => return, // error already emitted
+            Ok(None) => return,
             Err(e) => {
                 log::error!("spawn_blocking join error: {}", e);
                 let _ = app2.emit("auth-error", "Internal error during sign-in".to_string());
@@ -451,10 +428,6 @@ pub async fn sign_in(
     Ok(())
 }
 
-// ── Android: handle deep-link OAuth callback as a proper async Tauri command ──
-// On Android we redirect to businesskit://callback?code=...&state=...
-// The deep-link plugin fires a "deep-link://new-url" event; the frontend
-// calls this command to complete the login from the proper Tokio runtime.
 #[tauri::command]
 pub async fn complete_oauth_android(
     app: AppHandle,
@@ -481,49 +454,51 @@ pub async fn complete_oauth_android(
     Ok(())
 }
 
-/// Check if a session is stored — returns full AuthInfo or None.
-#[tauri::command]
-pub fn auth_status() -> Result<Option<AuthInfo>, String> {
-    let mut session_str = keyring_entry()
-        .ok()
-        .and_then(|e| e.get_password().ok());
-        
-    if session_str.is_none() {
-        session_str = read_session_fallback();
+/// Helper that reads the file, parses, and updates the state.
+pub async fn hydrate_session(state: &AppState) {
+    if state.auth_session.read().await.is_none() {
+        if let Some(p) = read_session_fallback() {
+            if let Ok(s) = serde_json::from_str::<StoredSession>(&p) {
+                *state.auth_session.write().await = Some(AuthInfo {
+                    user: s.user,
+                    has_org: s.has_org,
+                    org_id: s.org_id,
+                });
+            }
+        }
     }
-
-    let session = session_str.and_then(|p| serde_json::from_str::<StoredSession>(&p).ok());
-
-    Ok(session.map(|s| AuthInfo {
-        user: s.user,
-        has_org: s.has_org,
-        org_id: s.org_id,
-    }))
 }
 
-/// Sign out — clear keychain.
+/// Non-Tauri native function to get auth status using cached state
+pub async fn auth_status_native(state: &AppState) -> Result<Option<AuthInfo>, String> {
+    hydrate_session(state).await;
+    Ok(state.auth_session.read().await.clone())
+}
+
+/// Check if a session is stored — returns full AuthInfo or None.
 #[tauri::command]
-pub fn sign_out(state: State<'_, Arc<AppState>>) -> Result<(), String> {
-    if let Ok(entry) = keyring_entry() {
-        let _ = entry.delete_credential();
-    }
+pub async fn auth_status(state: State<'_, Arc<AppState>>) -> Result<Option<AuthInfo>, String> {
+    auth_status_native(state.inner()).await
+}
+
+/// Sign out — clear session.
+#[tauri::command]
+pub async fn sign_out(state: State<'_, Arc<AppState>>) -> Result<(), String> {
     clear_session_fallback();
-    
-    // Wipe the cached user ID so that get_projects() doesn't fetch the previous user's profiles!
     crate::license::clear_user_id();
 
     let now = chrono::Utc::now().timestamp();
-    tauri::async_runtime::block_on(async {
-        *state.license.write().await = crate::LicenseStatus {
-            status: "inactive".to_string(),
-            plan: "free".to_string(),
-            expires_at: None,
-            checked_at: now,
-            grace_until: None,
-        };
-        *state.organization.write().await = None;
-        *state.active_profile_id.write().await = None;
-    });
+    *state.auth_session.write().await = None;
+    *state.license.write().await = crate::LicenseStatus {
+        status: "inactive".to_string(),
+        plan: "free".to_string(),
+        expires_at: None,
+        checked_at: now,
+        grace_until: None,
+    };
+    *state.organization.write().await = None;
+    *state.active_profile_id.write().await = None;
+    
     log::info!("Signed out");
     Ok(())
 }

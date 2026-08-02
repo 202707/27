@@ -94,7 +94,7 @@ const PALETTE = {
 // ── 9 Nav items — apps, links, store, sales, subscribers, analytics, affiliate, tax, accounts ──
 const NAV_ITEMS = [
   { id: "apps", icon: "apps", href: "/apps", label: "Apps" },
-  { id: "links", icon: "db", href: "/dashboard/c/links", label: "Links" },
+  { id: "links", icon: "db", href: "/dashboard/c/links/", label: "Links" },
   { id: "store", icon: "store", href: "/dashboard/store", label: "Store (Digital)" },
   { id: "crm", icon: "crm", href: "/dashboard/crm", label: "CRM" },
   { id: "subscribers", icon: "mail", href: "/dashboard/newsletter", label: "Subscribers" },

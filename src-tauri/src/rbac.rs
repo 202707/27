@@ -20,7 +20,7 @@ pub async fn get_my_access(
 pub async fn get_user_access(state: &AppState, profile_id: &str) -> Result<TeamAccessRow, String> {
     // 1. Get authenticated user
     let auth_info =
-        crate::commands::auth::auth_status()?.ok_or_else(|| "Not authenticated".to_string())?;
+        crate::commands::auth::auth_status_native(&state).await?.ok_or_else(|| "Not authenticated".to_string())?;
     let user_id = auth_info.user.id;
 
     // 2. Check if user is the Owner in Central DB

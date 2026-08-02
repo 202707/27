@@ -297,8 +297,7 @@ export default component$(() => {
       ]) as [LicenseStatus | null, Organization | null, Profile[], Organization[], any[]];
 
       if (bootErr) {
-        bootStep.value = "Error: " + bootErr;
-        await new Promise(r => setTimeout(r, 10000)); // Pause to let user read it!
+        console.warn("[boot] Non-fatal boot warnings:", bootErr);
       }
 
       // Save invites to a new signal
@@ -438,8 +437,22 @@ export default component$(() => {
       // Only redirect to /onboarding when truly no org AND no profiles exist.
       // If profiles loaded, the user has data — don't send them to onboarding.
       if (!activeOrg && fetchedOrganizations.length === 0 && finalProfiles.length === 0 && !isPublic) {
-        nav("/onboarding");
-        return;
+        if (session) {
+          try {
+            const { getProjects: refetchProjects } = await import("~/lib/ipc");
+            const freshProjects = await refetchProjects();
+            if (freshProjects.length > 0) {
+              finalProfiles = freshProjects;
+            }
+          } catch (e) {
+            console.error("[boot] Org auto-init failed:", e);
+          }
+        }
+
+        if (!activeOrg && fetchedOrganizations.length === 0 && finalProfiles.length === 0) {
+          nav("/onboarding");
+          return;
+        }
       }
 
       // ── Step 5: Route ────────────────────────────────────────────────────────

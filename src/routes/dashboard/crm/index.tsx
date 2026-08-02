@@ -204,21 +204,24 @@ export default component$(() => {
   const isAddOpen = useSignal(false);
   const selectedContact = useSignal<ContactRow | null>(null);
 
-  // eslint-disable-next-line qwik/no-use-visible-task
-  useVisibleTask$(async () => {
-    loading.value = true;
+  const fetchContacts = $(async () => {
     try {
       const [contactsData, groupsData] = await Promise.all([
-        invoke<ContactRow[]>('list_contacts', { opts: { limit: 100 } }),
-        invoke<GroupRow[]>('list_crm_groups')
+        invoke<ContactRow[]>('list_contacts', { opts: { limit: 100 } }).catch(() => []),
+        invoke<GroupRow[]>('list_crm_groups').catch(() => [])
       ]);
       contacts.value = contactsData || [];
       groups.value = groupsData || [];
     } catch (err) {
       console.error("Failed to load contacts:", err);
-    } finally {
-      loading.value = false;
     }
+  });
+
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(async () => {
+    loading.value = true;
+    await fetchContacts();
+    loading.value = false;
   });
 
   const filteredContacts = contacts.value.filter((c: ContactRow) => {
@@ -336,7 +339,7 @@ export default component$(() => {
                         class="btn-view" 
                         onClick$={(e) => {
                           e.stopPropagation();
-                          nav(`/dashboard/crm/${contact.id}`);
+                          nav(`/dashboard/crm/detail/?id=${contact.id}`);
                         }}
                       >
                         View
@@ -353,6 +356,7 @@ export default component$(() => {
       <AddContact 
         isOpen={isAddOpen.value} 
         onClose$={$(() => isAddOpen.value = false)} 
+        onSave$={fetchContacts}
       />
       <ContactDetails 
         contact={selectedContact.value} 

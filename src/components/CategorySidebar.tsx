@@ -39,8 +39,8 @@ export const CATEGORY_ICONS: Record<string, any> = Object.fromEntries(
 
 const CATEGORY_ORDER = ALL_CATEGORIES.map((c) => c.slug);
 
-// /dashboard/c/[slug] for everything — matches web exactly
-const categoryRoute = (slug: string) => `/dashboard/c/${slug}`;
+// /dashboard/c/[slug]/ for everything — matches web static layout
+const categoryRoute = (slug: string) => `/dashboard/c/${slug}/`;
 
 // ── Width constants ───────────────────────────────────────────────────────────
 export const SIDEBAR_WIDTH = { expanded: "15rem", collapsed: "var(--sidebar-width)" } as const;
@@ -182,7 +182,7 @@ export const CategorySidebar = component$<Props>(
             <div style={`height:1px;background:var(--border);margin:${isCollapsed ? "0.5rem 0" : "0.5rem 0"};`} />
 
             {/* ── All page ── */}
-            <RouterLink href="/dashboard/c/all" style={muted} title="All">
+            <RouterLink href="/dashboard/c/all/" style={muted} title="All">
               {isCollapsed ? (
                 <div style="display:flex;align-items:center;justify-content:center;width:100%;">
                   <span style={isActive("/dashboard/c/all") ? iconActive : iconWrap}>
@@ -198,7 +198,7 @@ export const CategorySidebar = component$<Props>(
             </RouterLink>
 
             {/* ── About ── */}
-            <RouterLink href="/dashboard/c/about" style={muted} title="About">
+            <RouterLink href="/dashboard/c/about/" style={muted} title="About">
               {isCollapsed ? (
                 <div style="display:flex;align-items:center;justify-content:center;width:100%;">
                   <span style={isActive("/dashboard/c/about") ? iconActive : iconWrap}>

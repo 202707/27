@@ -53,7 +53,6 @@ aws-sdk-sesv2 = "1.51"
 chrono = { version = "0.4", features = ["serde"] }
 
 # OS Keychain — Turso creds + CF token, never plaintext on disk
-keyring = { version = "3", features = ["apple-native", "sync-secret-service"] }
 
 # Background scheduler — 24hr license recheck
 tokio-cron-scheduler = "0.13"
