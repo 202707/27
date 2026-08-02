@@ -52,6 +52,8 @@ export const CATEGORY_GROUPS: Record<string, { slug: string; name: string; descr
     { slug: "guides", name: "Guides", description: "Share guides to your subscribers", icon: LuMap },
     { slug: "notes", name: "Notes", description: "Share Notes with audience.", icon: LuFileSignature },
     { slug: "prompt", name: "Prompt", description: "Share AI Prompts", icon: LuTerminal },
+    { slug: "ai-tools", name: "AI Tools", description: "AI tools and software", icon: LuWrench },
+    { slug: "subscription", name: "Subscription", description: "Subscription products and plans", icon: LuBriefcase },
     { slug: "posts", name: "Posts", description: "Short posts and updates", icon: LuMessageCircle },
   ],
   Commerce: [

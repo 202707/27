@@ -1,7 +1,7 @@
 import { component$, useSignal, useStylesScoped$ } from "@builder.io/qwik";
 import { Link, useLocation } from "@builder.io/qwik-city";
 import { 
-  LuPenTool, LuFolder, LuBarChart3, LuChevronDown, LuFileText
+  LuPenTool, LuFolder, LuBarChart3, LuChevronDown, LuFileText, LuUsers
 } from "@qwikest/icons/lucide";
 
 const TAB_STYLES = `
@@ -98,7 +98,7 @@ export const ContentTabs = component$(() => {
 
   const match = path.match(/^\/dashboard\/content\/([^/]+)\/?/);
   const currentSlug = match ? match[1] : null;
-  if (currentSlug && !["collections", "analytics", "settings"].includes(currentSlug)) {
+  if (currentSlug && !["collections", "analytics", "settings", "subscribers"].includes(currentSlug)) {
     // Format slug to Title Case (e.g., 'n' -> 'Newsletter', 'blog' -> 'Blog', 'my-notes' -> 'My Notes')
     const formattedLabel = currentSlug === "n"
       ? "Newsletter"
@@ -112,6 +112,14 @@ export const ContentTabs = component$(() => {
       href: `/dashboard/content/${currentSlug}/`,
       icon: LuFileText
     });
+
+    // Subscribers tab
+    tabs.push({
+      label: "Subscribers",
+      href: "/dashboard/content/subscribers/",
+      icon: LuUsers
+    });
+
     // Dynamic Collections tab for this specific CMS
     tabs.push({
       label: "Collections",
@@ -125,7 +133,21 @@ export const ContentTabs = component$(() => {
       href: `/dashboard/content/${currentSlug}/analytics/`,
       icon: LuBarChart3
     });
-  } else if (path === "/dashboard/content/" || path === "/dashboard/content" || path === "/dashboard/content/analytics/" || path === "/dashboard/content/analytics" || path === "/dashboard/content/collections/" || path === "/dashboard/content/collections") {
+  } else if (path === "/dashboard/content/" || path === "/dashboard/content" || path.startsWith("/dashboard/content/subscribers") || path.startsWith("/dashboard/content/analytics") || path.startsWith("/dashboard/content/collections")) {
+    if (path !== "/dashboard/content/" && path !== "/dashboard/content") {
+      tabs.push({
+        label: "Newsletter",
+        href: "/dashboard/content/n/",
+        icon: LuFileText
+      });
+    }
+
+    tabs.push({
+      label: "Subscribers",
+      href: "/dashboard/content/subscribers/",
+      icon: LuUsers
+    });
+
     // Global Collections tab for root context
     tabs.push({
       label: "Collections",

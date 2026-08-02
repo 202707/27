@@ -13,7 +13,7 @@
 
 import { component$, Slot, $, useSignal, useVisibleTask$, useContext } from "@builder.io/qwik";
 import { useLocation, useNavigate, Link } from "@builder.io/qwik-city";
-import { LuLayoutGrid, LuList, LuEye, LuRefreshCw, LuBarChart2 } from "@qwikest/icons/lucide";
+import { LuLayoutGrid, LuList, LuEye, LuRefreshCw, LuBarChart2, LuPanelLeft } from "@qwikest/icons/lucide";
 import { useAppContext } from "~/lib/app-context";
 import { useCategoryCtx } from "~/lib/category-context";
 import { CommunityCtx } from "~/lib/community-context";
@@ -53,29 +53,29 @@ function categoryLabel(slug: string): string {
 }
 
 export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) => {
-  const ctx    = useAppContext();
+  const ctx = useAppContext();
   const catCtx = useCategoryCtx();
   const commCtx = useContext(CommunityCtx);
-  const loc    = useLocation();
-  const nav    = useNavigate();
+  const loc = useLocation();
+  const nav = useNavigate();
 
-  const isApps        = loc.url.pathname.startsWith("/apps");
-  const isCatPage     = loc.url.pathname.startsWith("/dashboard/c/");
-  const isAnalytics      = loc.url.pathname.includes("/analytics");
+  const isApps = loc.url.pathname.startsWith("/apps");
+  const isCatPage = loc.url.pathname.startsWith("/dashboard/c/");
+  const isAnalytics = loc.url.pathname.includes("/analytics");
   const isBillingAnalytics = loc.url.pathname.startsWith("/dashboard/shop/billing/analytics");
-  const isForms       = loc.url.pathname.startsWith("/dashboard/forms");
+  const isForms = loc.url.pathname.startsWith("/dashboard/forms");
   // Forms detail sub-routes
-  const isFormsDetail      = isForms && /\/dashboard\/forms\/[^/]+\/(edit|submissions|summary|analytics)/.test(loc.url.pathname);
-  const isFormsEdit        = isForms && loc.url.pathname.includes("/edit");
+  const isFormsDetail = isForms && /\/dashboard\/forms\/[^/]+\/(edit|submissions|summary|analytics)/.test(loc.url.pathname);
+  const isFormsEdit = isForms && loc.url.pathname.includes("/edit");
   const isFormsSubmissions = isForms && loc.url.pathname.includes("/submissions");
-  const isFormsSummary     = isForms && loc.url.pathname.includes("/summary");
-  const isCommunity        = loc.url.pathname.startsWith("/dashboard/community/");
-  const isSocial           = loc.url.pathname.startsWith("/dashboard/social");
-  const isCrm              = loc.url.pathname.startsWith("/dashboard/crm");
-  const isCrmDeals         = loc.url.pathname === "/dashboard/crm/deals" || loc.url.pathname === "/dashboard/crm/deals/";
-  const isPagesEdit        = loc.url.pathname.includes("/dashboard/pages/") && loc.url.pathname.includes("/edit");
+  const isFormsSummary = isForms && loc.url.pathname.includes("/summary");
+  const isCommunity = loc.url.pathname.startsWith("/dashboard/community/");
+  const isSocial = loc.url.pathname.startsWith("/dashboard/social");
+  const isCrm = loc.url.pathname.startsWith("/dashboard/crm");
+  const isCrmDeals = loc.url.pathname === "/dashboard/crm/deals" || loc.url.pathname === "/dashboard/crm/deals/";
+  const isPagesEdit = loc.url.pathname.includes("/dashboard/pages/") && loc.url.pathname.includes("/edit");
   const isAccounts = loc.url.pathname.startsWith("/dashboard/accounts");
-  const isTax      = loc.url.pathname.startsWith("/dashboard/tax");
+  const isTax = loc.url.pathname.startsWith("/dashboard/tax");
 
   // Safe: root layout always provides this context
   const rootBuilder = useFormsBuilderCtx();
@@ -85,7 +85,10 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
   const dynamicBreadcrumb = useSignal<string[] | null>(null);
 
   // eslint-disable-next-line qwik/no-use-visible-task
-  useVisibleTask$(() => {
+  useVisibleTask$(({ track }) => {
+    track(() => loc.url.pathname);
+    dynamicBreadcrumb.value = null;
+
     const handler = (e: any) => {
       if (e.detail && e.detail.pageTitle) {
         dynamicBreadcrumb.value = ["Pages", e.detail.pageTitle];
@@ -135,10 +138,10 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
 
 
   // Profile slug for preview — use context value (set by category page) or fall back
-  const activeProfile  = ctx.profiles.value.find((p) => p.id === ctx.activeProfileId.value);
-  const profileSlugFb  = activeProfile?.slug ?? "";
-  const profileSlug    = catCtx.profileSlug.value || profileSlugFb;
-  const categorySlug   = catCtx.categorySlug.value || loc.url.pathname.split("/").pop() || "links";
+  const activeProfile = ctx.profiles.value.find((p) => p.id === ctx.activeProfileId.value);
+  const profileSlugFb = activeProfile?.slug ?? "";
+  const profileSlug = catCtx.profileSlug.value || profileSlugFb;
+  const categorySlug = catCtx.categorySlug.value || loc.url.pathname.split("/").pop() || "links";
 
   const licenseExpired =
     ctx.license.value !== null &&
@@ -154,10 +157,12 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
     left: 0;
     right: 0;
     z-index: 30;
-    display: grid;
-    grid-template-columns: 1fr auto 1fr;
+    display: flex;
     align-items: center;
-    height: var(--sidebar-width);
+    justify-content: space-between;
+    height: var(--header-box-height, 3.4rem);
+    min-height: var(--header-box-height, 3.4rem);
+    max-height: var(--header-box-height, 3.4rem);
     padding: 0 1.5rem;
     background: var(--surface-2);
     border-bottom: 1px solid var(--border);
@@ -181,10 +186,30 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
         </div>
       )}
 
-      <div style={topbarStyle}>
+      <div class="app-topbar" style={topbarStyle}>
 
         {/* Left — page title or tabs */}
         <div style="display:flex;align-items:center;min-width:0;gap:0.75rem;">
+          {ctx.sidebarMode.value === "hidden" && (
+            <Link
+              href="/dashboard"
+              title="BusinessKit"
+              style="display:flex;align-items:center;justify-content:center;width:var(--header-box-height, 3.4rem);height:var(--header-box-height, 3.4rem);margin-left:-1.5rem;border-right:1px solid var(--border);color:var(--text-primary);text-decoration:none;flex-shrink:0;box-sizing:border-box;"
+            >
+              <div style="width:1.85rem;height:1.85rem;border-radius:0.55rem;overflow:hidden;display:flex;align-items:center;justify-content:center;">
+                <svg width="24" height="24" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:100%;">
+                  <rect width="512" height="512" fill="url(#bk_logo_grad_topbar)"/>
+                  <path d="M256 128C233.909 128 216 145.909 216 168C216 190.091 233.909 208 256 208C278.091 208 296 190.091 296 168C296 145.909 278.091 128 256 128ZM256 128V96M400 303C364.819 342.86 313.345 368 256 368C198.655 368 147.181 342.86 112 303M235.917 202.587L112 416M276.083 202.587L400 416" stroke="#F4F4F4" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/>
+                  <defs>
+                    <linearGradient id="bk_logo_grad_topbar" x1="256" y1="0" x2="256" y2="512" gradientUnits="userSpaceOnUse">
+                      <stop stop-color="#BF2F00"/>
+                      <stop offset="1" stop-color="#D97757"/>
+                    </linearGradient>
+                  </defs>
+                </svg>
+              </div>
+            </Link>
+          )}
           {isCatPage && !isAnalytics && categorySlug !== "all" && categorySlug !== "about" ? (
             <div style="display:flex;gap:0.25rem;background:var(--surface-3);padding:2px;border-radius:0.5rem;height:32px;align-items:center;box-sizing:border-box;">
               <button
@@ -227,14 +252,16 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
             <h1 style="font-size:1rem;font-weight:600;color:var(--text-primary);margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
               {isCommunity && commCtx.communityTitle.value
                 ? commCtx.communityTitle.value
-                : isSocial    ? "Social"
-                : isCrm       ? "CRM"
-                : isAccounts  ? "Accounts"
-                : isTax       ? "Tax"
-                : loc.url.pathname.startsWith("/dashboard/shop") ? "Shop"
-                : loc.url.pathname.startsWith("/dashboard/content/n") ? "Newsletter"
-                : title === "n" || title === "N" ? "Newsletter"
-                : title}
+                : isSocial ? "Social"
+                  : isCrm ? "CRM"
+                    : isAccounts ? "Accounts"
+                      : isTax ? "Tax"
+                        : loc.url.pathname.startsWith("/dashboard/shop") ? "Shop"
+                          : loc.url.pathname.startsWith("/dashboard/pages") ? "Pages"
+                            : loc.url.pathname.startsWith("/dashboard/content/subscribers") ? "Subscribers"
+                              : loc.url.pathname.startsWith("/dashboard/content/n") ? "Newsletter"
+                                : title === "n" || title === "N" ? "Newsletter"
+                                  : title}
             </h1>
           )}
         </div>
@@ -445,23 +472,34 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
           ) : isPagesEdit ? (
             <PagesEditActions />
           ) : isCrmDeals ? (
-            <button 
+            <button
               onClick$={() => window.dispatchEvent(new CustomEvent('open-add-deal'))}
-              style="background: var(--text-primary); color: var(--surface-1); height: 2rem; padding: 0 1rem; border-radius: 0.5rem; font-size: 0.875rem; font-weight: 500; border: none; cursor: pointer; display: flex; justify-content: center; align-items: center; box-sizing: border-box;" 
+              style="background: var(--text-primary); color: var(--surface-1); height: 2rem; padding: 0 1rem; border-radius: 0.5rem; font-size: 0.875rem; font-weight: 500; border: none; cursor: pointer; display: flex; justify-content: center; align-items: center; box-sizing: border-box;"
             >
               + Add Deal
             </button>
-          ) : (loc.url.pathname === "/dashboard" || loc.url.pathname === "/dashboard/") ? (
-            <button
-                type="button"
-                onClick$={() => window.location.reload()}
-                style="display:inline-flex;align-items:center;height:2rem;width:2rem;justify-content:center;border-radius:0.5rem;cursor:pointer;border:1px solid var(--border);background:var(--surface-1);color:var(--text-secondary);transition:all 0.2s;"
-                title="Refresh App"
-              >
-                <LuRefreshCw style="width:1rem;height:1rem;" />
-              </button>
           ) : (
             <Slot name="actions" />
+          )}
+
+          {/* Panel Left — 3-state sidebar toggle: Open (expanded) -> Collapse (icon-only) -> Hide. Shows ONLY on /dashboard */}
+          {(loc.url.pathname === "/dashboard" || loc.url.pathname === "/dashboard/") && (
+            <button
+              type="button"
+              onClick$={$(() => {
+                let next: "expanded" | "collapsed" | "hidden" = "expanded";
+                if (ctx.sidebarMode.value === "expanded") next = "collapsed";
+                else if (ctx.sidebarMode.value === "collapsed") next = "hidden";
+                else if (ctx.sidebarMode.value === "hidden") next = "expanded";
+
+                ctx.sidebarMode.value = next;
+                localStorage.setItem("bk-sidebar-mode", next);
+              })}
+              style="display:inline-flex;align-items:center;justify-content:center;width:2rem;height:2rem;border-radius:0.5rem;border:1px solid var(--border);background:var(--surface-1);color:var(--text-secondary);cursor:pointer;transition:all 0.15s ease;margin-left:0.5rem;flex-shrink:0;"
+              title={`Sidebar mode: ${ctx.sidebarMode.value} (click to toggle Open / Collapse / Hide)`}
+            >
+              <LuPanelLeft style="width:1rem;height:1rem;" />
+            </button>
           )}
         </div>
       </div>

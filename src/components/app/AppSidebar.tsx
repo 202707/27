@@ -45,6 +45,7 @@ import {
   LuLandmark,
   LuFileText,
   LuUsers,
+  LuRefreshCw,
 } from "@qwikest/icons/lucide";
 import { useAppContext } from "~/lib/app-context";
 import { authStatus, signOut, switchProject, switchOrganization, getUserdbStatus } from "~/lib/ipc";
@@ -97,14 +98,13 @@ const NAV_ITEMS = [
   { id: "links", icon: "db", href: "/dashboard/c/links/", label: "Links" },
   { id: "store", icon: "store", href: "/dashboard/store", label: "Store (Digital)" },
   { id: "crm", icon: "crm", href: "/dashboard/crm", label: "CRM" },
-  { id: "subscribers", icon: "mail", href: "/dashboard/newsletter", label: "Subscribers" },
-  { id: "affiliate", icon: "dollar", href: "/dashboard/affiliate", label: "Affiliate" },
+  { id: "subscribers", icon: "mail", href: "/dashboard/content/subscribers", label: "Subscribers" },
+  { id: "affiliate", icon: "dollar", href: "/affiliate", label: "Affiliate" },
 ];
 
-// ── Bottom 3 (before the ··· button) ───────────────────────────────────────────────────
+// ── Bottom items (Profile, Settings, etc.) ─────────────────────────────
 const BOTTOM_ITEMS = [
   { id: "profile", Icon: LuPalette, href: "/dashboard/settings/profile", label: "Profile" },
-  { id: "deploy", Icon: LuRocket, href: "/dashboard/deploy", label: "Deploy" },
   { id: "settings", Icon: LuSettings, href: "/dashboard/settings", label: "Settings" },
 ];
 
@@ -213,7 +213,7 @@ export default component$(() => {
     switching.value = true;
     try {
       await switchProject(id);
-      
+
       const targetProfile = ctx.profiles.value.find(p => p.id === id);
       if (targetProfile && targetProfile.organization_id && targetProfile.organization_id !== ctx.org.value?.id) {
         await switchOrganization(targetProfile.organization_id);
@@ -274,6 +274,10 @@ export default component$(() => {
   // Enforce per-profile soft restriction
   const profileAllocatedPlan = activeProfile?.allocated_plan || "FREE";
   const effectivePlan = isLicensed ? profileAllocatedPlan.toUpperCase() : "FREE";
+  const isExpanded = ctx.sidebarMode.value === "expanded";
+  const isHidden = ctx.sidebarMode.value === "hidden";
+
+  if (isHidden) return null;
 
   // Total number of profiles is restricted by the GLOBAL license plan
   const globalPlan = isLicensed ? (ctx.license.value?.plan || "FREE").toUpperCase() : "FREE";
@@ -285,42 +289,70 @@ export default component$(() => {
   const canCreateOrg = ctx.organizations.value.length < maxOrgs;
 
   return (
-    <aside style={`position:fixed;left:0;top:2rem;height:calc(100% - 2rem);width:var(--sidebar-width);max-width:var(--sidebar-width);display:flex;flex-direction:column;align-items:center;background-color:${p.surface};border-right:1px solid ${p.border};border-top:0px solid ${p.border};z-index:30;box-sizing:border-box;`}>
+    <aside style={`position:fixed;left:0;top:2rem;height:calc(100% - 2rem);width:var(--sidebar-width);max-width:var(--sidebar-width);display:flex;flex-direction:column;align-items:${isExpanded ? "stretch" : "center"};background-color:${p.surface};border-right:1px solid ${p.border};border-top:0px solid ${p.border};z-index:30;box-sizing:border-box;transition:width 0.2s ease;`}>
 
       {/* ── Logo header ────────────────────────────────────────────────── */}
-      <div style={`width:100%;height:var(--sidebar-width);flex-shrink:0;display:flex;align-items:center;justify-content:center;border-bottom:1px solid ${p.border};box-sizing:border-box;`}>
-        <Link href="/dashboard" style={`display:flex;align-items:center;justify-content:center;color:${p.iconActive};`}>
-          {/* Outlined BK logo — same as ThinSidebar header */}
-          <svg width="28" height="28" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg" style="width:1.125rem;height:1.125rem;">
-            <path
-              d="M14 4.66683C12.3892 4.66683 11.0833 5.97267 11.0833 7.5835C11.0833 9.19433 12.3892 10.5002 14 10.5002C15.6108 10.5002 16.9167 9.19433 16.9167 7.5835C16.9167 5.97267 15.6108 4.66683 14 4.66683ZM14 4.66683V2.3335M24.5 17.4272C21.9347 20.3337 18.1814 22.1668 14 22.1668C9.81858 22.1668 6.06531 20.3337 3.5 17.4272M12.5356 10.1055L3.5 25.6668M15.4644 10.1055L24.5 25.6668"
-              stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"
-            />
-          </svg>
+      <div style={`width:100%;height:var(--header-box-height, 3.4rem);min-height:var(--header-box-height, 3.4rem);max-height:var(--header-box-height, 3.4rem);flex-shrink:0;display:flex;align-items:center;justify-content:${isExpanded ? "flex-start" : "center"};padding:${isExpanded ? "0 1rem" : "0"};border-bottom:1px solid ${p.border};box-sizing:border-box;`}>
+        <Link href="/dashboard" style={`display:flex;align-items:center;gap:0.625rem;color:${p.iconActive};text-decoration:none;`}>
+          {isExpanded ? (
+            /* Apple-style icon (no glow) when open */
+            <div style="width:1.85rem;height:1.85rem;border-radius:0.55rem;overflow:hidden;flex-shrink:0;display:flex;align-items:center;justify-content:center;">
+              <svg width="28" height="28" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:100%;">
+                <rect width="512" height="512" fill="url(#bk_logo_grad_sidebar)"/>
+                <path d="M256 128C233.909 128 216 145.909 216 168C216 190.091 233.909 208 256 208C278.091 208 296 190.091 296 168C296 145.909 278.091 128 256 128ZM256 128V96M400 303C364.819 342.86 313.345 368 256 368C198.655 368 147.181 342.86 112 303M235.917 202.587L112 416M276.083 202.587L400 416" stroke="#F4F4F4" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/>
+                <defs>
+                  <linearGradient id="bk_logo_grad_sidebar" x1="256" y1="0" x2="256" y2="512" gradientUnits="userSpaceOnUse">
+                    <stop stop-color="#BF2F00"/>
+                    <stop offset="1" stop-color="#D97757"/>
+                  </linearGradient>
+                </defs>
+              </svg>
+            </div>
+          ) : (
+            /* Monotone outlined logo when collapsed */
+            <svg width="28" height="28" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg" style="width:1.5rem;height:1.5rem;flex-shrink:0;">
+              <path
+                d="M14 4.66683C12.3892 4.66683 11.0833 5.97267 11.0833 7.5835C11.0833 9.19433 12.3892 10.5002 14 10.5002C15.6108 10.5002 16.9167 9.19433 16.9167 7.5835C16.9167 5.97267 15.6108 4.66683 14 4.66683ZM14 4.66683V2.3335M24.5 17.4272C21.9347 20.3337 18.1814 22.1668 14 22.1668C9.81858 22.1668 6.06531 20.3337 3.5 17.4272M12.5356 10.1055L3.5 25.6668M15.4644 10.1055L24.5 25.6668"
+                stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"
+              />
+            </svg>
+          )}
+          {isExpanded && <span style="font-weight:700;font-size:0.9375rem;letter-spacing:-0.01em;white-space:nowrap;">BusinessKit</span>}
         </Link>
       </div>
 
       {/* ── Profile switcher (top of nav — mirrors ThinSidebar) ────────── */}
-      <div style="position:relative;margin-top:1rem;">
+      <div style={`position:relative;width:100%;margin-top:0.75rem;display:flex;justify-content:${isExpanded ? "stretch" : "center"};padding:${isExpanded ? "0 0.625rem" : "0"};box-sizing:border-box;`}>
         <button
           ref={profileBtnRef}
-          onClick$={() => { profileOpen.value = !profileOpen.value; }}
-
+          onClick$={(e) => {
+            e.stopPropagation();
+            profileOpen.value = !profileOpen.value;
+          }}
           title={activeProfile?.title ?? "Switch profile"}
-          style={`${BTN} overflow:hidden; border-radius:1rem;`}
+          style={isExpanded
+            ? "width:100%;display:flex;align-items:center;gap:0.5rem;padding:0.375rem 0.5rem;background:var(--surface-3);border:1px solid var(--border);border-radius:0.5rem;cursor:pointer;color:var(--text-primary);"
+            : `${BTN} overflow:hidden; border-radius:1rem;`}
         >
-          <div style={`width:2rem;height:2rem;border-radius:1rem;background:${p.iconActive};color:${p.surface};display:flex;align-items:center;justify-content:center;font-size:0.6rem;font-weight:700;overflow:hidden;`}>
+          <div style={`width:1.75rem;height:1.75rem;border-radius:1rem;background:${p.iconActive};color:${p.surface};display:flex;align-items:center;justify-content:center;font-size:0.6rem;font-weight:700;overflow:hidden;flex-shrink:0;`}>
             {activeProfile?.avatar_url
-              ? <img src={activeProfile.avatar_url} width="32" height="32" style="width:100%;height:100%;object-fit:cover;" />
+              ? <img src={activeProfile.avatar_url} width="28" height="28" style="width:100%;height:100%;object-fit:cover;" />
               : profileInitials}
           </div>
+          {isExpanded && (
+            <span style="font-size:0.8125rem;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;text-align:left;">
+              {activeProfile?.title ?? "Profile"}
+            </span>
+          )}
         </button>
 
         {/* Org switcher dropdown — matches screenshot pattern */}
         {profileOpen.value && (
           <div
             ref={profileRef}
-            style="position:absolute;top:0;left:100%;margin-left:0.5rem;min-width:13rem;background-color:var(--surface-2);border:1px solid var(--border);border-radius:0.5rem;box-shadow:var(--shadow-md);display:flex;flex-direction:column;z-index:50;"
+            style={isExpanded
+              ? "position:absolute;top:100%;left:0.625rem;right:0.625rem;margin-top:0.35rem;min-width:13rem;background-color:var(--surface-2);border:1px solid var(--border);border-radius:0.5rem;box-shadow:var(--shadow-md);display:flex;flex-direction:column;z-index:50;"
+              : "position:absolute;top:0;left:100%;margin-left:0.5rem;min-width:13rem;background-color:var(--surface-2);border:1px solid var(--border);border-radius:0.5rem;box-shadow:var(--shadow-md);display:flex;flex-direction:column;z-index:50;"}
           >
             {/* Organization Header */}
             {ctx.org.value && (
@@ -348,7 +380,7 @@ export default component$(() => {
                     <div style={`width:1.5rem;height:1.5rem;border-radius:1.5rem;background:${p.iconActive};color:${p.surface};display:flex;align-items:center;justify-content:center;font-size:0.6rem;font-weight:700;flex-shrink:0;overflow:hidden;`}>
                       {profile.avatar_url ? <img src={profile.avatar_url} width="24" height="24" style="width:100%;height:100%;object-fit:cover;" /> : (profile.title?.slice(0, 2).toUpperCase() ?? "PR")}
                     </div>
-                    <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;">
+                    <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;flex:1;">
                       {profile.title}
                     </span>
                     {ctx.activeProfileId.value === profile.id && (
@@ -414,31 +446,31 @@ export default component$(() => {
                     {ctx.organizations.value
                       .filter(org => !userId.value || org.owner_user_id === userId.value)
                       .map(organization => (
-                      <button
-                        key={organization.id}
-                        data-org-id={organization.id}
-                        onClick$={(e) => {
-                          e.stopPropagation();
-                          handleSwitchOrg(organization.id);
-                        }}
-                        disabled={switchingOrg.value}
-                        style={`display:flex;align-items:center;justify-content:space-between;gap:0.75rem;padding:0.5rem 1rem;color:var(--text-primary);font-size:0.875rem;text-decoration:none;transition:background-color 0.15s;border:none;background:none;width:100%;cursor:pointer;font-family:inherit;text-align:left;${ctx.org.value?.id === organization.id ? 'background-color:var(--muted);' : ''}`}
-                        onMouseOver$={(e) => { if (ctx.org.value?.id !== (e.currentTarget as HTMLElement).dataset.orgId) (e.currentTarget as HTMLElement).style.backgroundColor = "var(--surface-overlay)"; }}
-                        onMouseOut$={(e) => { if (ctx.org.value?.id !== (e.currentTarget as HTMLElement).dataset.orgId) (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"; }}
-                      >
-                        <div style="display:flex;align-items:center;gap:0.75rem;">
-                          <div style={`width:1.5rem;height:1.5rem;border-radius:0.25rem;background:${p.iconActive};color:${p.surface};display:flex;align-items:center;justify-content:center;font-size:0.6rem;font-weight:700;flex-shrink:0;`}>
-                            {organization.name.slice(0, 2).toUpperCase()}
+                        <button
+                          key={organization.id}
+                          data-org-id={organization.id}
+                          onClick$={(e) => {
+                            e.stopPropagation();
+                            handleSwitchOrg(organization.id);
+                          }}
+                          disabled={switchingOrg.value}
+                          style={`display:flex;align-items:center;justify-content:space-between;gap:0.75rem;padding:0.5rem 1rem;color:var(--text-primary);font-size:0.875rem;text-decoration:none;transition:background-color 0.15s;border:none;background:none;width:100%;cursor:pointer;font-family:inherit;text-align:left;${ctx.org.value?.id === organization.id ? 'background-color:var(--muted);' : ''}`}
+                          onMouseOver$={(e) => { if (ctx.org.value?.id !== (e.currentTarget as HTMLElement).dataset.orgId) (e.currentTarget as HTMLElement).style.backgroundColor = "var(--surface-overlay)"; }}
+                          onMouseOut$={(e) => { if (ctx.org.value?.id !== (e.currentTarget as HTMLElement).dataset.orgId) (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"; }}
+                        >
+                          <div style="display:flex;align-items:center;gap:0.75rem;">
+                            <div style={`width:1.5rem;height:1.5rem;border-radius:0.25rem;background:${p.iconActive};color:${p.surface};display:flex;align-items:center;justify-content:center;font-size:0.6rem;font-weight:700;flex-shrink:0;`}>
+                              {organization.name.slice(0, 2).toUpperCase()}
+                            </div>
+                            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;">
+                              {organization.name}
+                            </span>
                           </div>
-                          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;">
-                            {organization.name}
-                          </span>
-                        </div>
-                        {ctx.org.value?.id === organization.id && (
-                          <LuCheck style="width:1rem;height:1rem;color:var(--success);flex-shrink:0;" />
-                        )}
-                      </button>
-                    ))}
+                          {ctx.org.value?.id === organization.id && (
+                            <LuCheck style="width:1rem;height:1rem;color:var(--success);flex-shrink:0;" />
+                          )}
+                        </button>
+                      ))}
                   </div>
 
                   {/* Create organization */}
@@ -553,21 +585,18 @@ export default component$(() => {
         )}
       </div>
 
-      {/* ── Main nav (flex-1) — 7 items + theme toggle ─────────────────── */}
-      <nav style="flex:1;display:flex;flex-direction:column;align-items:center;width:100%;padding:1rem 0;overflow-y:auto;min-height:0;row-gap:0.25rem;">
+      {/* ── Main nav (flex-1) ─────────────────── */}
+      <nav style={`flex:1;display:flex;flex-direction:column;align-items:${isExpanded ? "stretch" : "center"};width:100%;padding:${isExpanded ? "0.75rem 0.625rem" : "1rem 0"};overflow-y:auto;min-height:0;row-gap:0.25rem;box-sizing:border-box;`}>
         {NAV_ITEMS.map(({ id, icon, href, label }) => {
           const isActive = id === activeId;
           const bg = isActive ? p.activeBackground : "transparent";
 
-          // Determine if user has access to this nav item
           let hasAccess = true;
           if (userAccess.value && userAccess.value.role !== "owner") {
             const apps = userAccess.value.app_access;
             if (!apps.includes("*")) {
-              // Default apps: apps, links (c), store (shop in backend? wait, store is default), content, crm
               const defaultApps = ["apps", "links", "store", "content", "crm"];
               if (!defaultApps.includes(id)) {
-                // For other apps, check if id (or mapped id) is in access list
                 const mappedId = id === "sales" ? "crm" : id;
                 if (!apps.includes(mappedId)) {
                   hasAccess = false;
@@ -578,64 +607,108 @@ export default component$(() => {
 
           const color = hasAccess ? (isActive ? p.iconActive : p.iconInactive) : "var(--muted-foreground, #a1a1aa)";
 
-          // Render the correct icon for each nav item
           const iconEl = (() => {
-            if (icon === "apps") return <AppsIcon style="width:1rem;height:1rem;" />;
-            if (icon === "db") return <DatabaseLinkIcon style="width:1rem;height:1rem;" />;
-            if (icon === "store") return <LuShoppingBag style={ICON} />;
-            if (icon === "crm") return <LuUsers style={ICON} />;
-            if (icon === "mail") return <LuMailCheck style={ICON} />;
-            if (icon === "dollar") return <LuDollarSign style={ICON} />;
-            return <LuShoppingBag style={ICON} />;
+            if (icon === "apps") return <AppsIcon style="width:1rem;height:1rem;flex-shrink:0;" />;
+            if (icon === "db") return <DatabaseLinkIcon style="width:1rem;height:1rem;flex-shrink:0;" />;
+            if (icon === "store") return <LuShoppingBag style="width:1rem;height:1rem;stroke-width:1.5px;flex-shrink:0;" />;
+            if (icon === "crm") return <LuUsers style="width:1rem;height:1rem;stroke-width:1.5px;flex-shrink:0;" />;
+            if (icon === "mail") return <LuMailCheck style="width:1rem;height:1rem;stroke-width:1.5px;flex-shrink:0;" />;
+            if (icon === "dollar") return <LuDollarSign style="width:1rem;height:1rem;stroke-width:1.5px;flex-shrink:0;" />;
+            return <LuShoppingBag style="width:1rem;height:1rem;stroke-width:1.5px;flex-shrink:0;" />;
           })();
 
-          return hasAccess ? (
-            <Link key={id} href={href} title={label}
-              style={`${BTN} color:${color}; background-color:${bg};`}>
+          if (!hasAccess) {
+            return (
+              <div
+                key={id}
+                title={`${label} (No Access)`}
+                style={isExpanded
+                  ? `display:flex;align-items:center;gap:0.625rem;width:100%;padding:0.45rem 0.625rem;border-radius:0.375rem;color:${color};background-color:transparent;opacity:0.5;cursor:not-allowed;box-sizing:border-box;`
+                  : `${BTN} color:${color}; background-color:transparent; opacity: 0.5; cursor: not-allowed;`}
+              >
+                {iconEl}
+                {isExpanded && <span style="font-size:0.8125rem;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{label}</span>}
+              </div>
+            );
+          }
+
+          return (
+            <Link
+              key={id}
+              href={href}
+              title={label}
+              style={isExpanded
+                ? `display:flex;align-items:center;gap:0.625rem;width:100%;padding:0.45rem 0.625rem;border-radius:0.375rem;color:${color};background-color:${bg};text-decoration:none;transition:background-color 0.15s;box-sizing:border-box;`
+                : `${BTN} color:${color}; background-color:${bg};`}
+            >
               {iconEl}
+              {isExpanded && <span style="font-size:0.8125rem;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{label}</span>}
             </Link>
-          ) : (
-            <div key={id} title={`${label} (No Access)`}
-              style={`${BTN} color:${color}; background-color:transparent; opacity: 0.5; cursor: not-allowed;`}>
-              {iconEl}
-            </div>
           );
         })}
 
-        {/* Theme toggle — bottom of flex-1, same as ThinSidebar */}
-        <div style="margin-top:1rem;">
-          <button onClick$={toggleTheme}
-            title={ctx.theme.value === "dark" ? "Switch to Light" : "Switch to Dark"}
-            style={`${BTN} color:${p.iconInactive}; cursor:pointer;`}>
-            {ctx.theme.value === "dark" ? <LuSun style={ICON} /> : <LuMoon style={ICON} />}
-          </button>
-        </div>
+        {/* Theme toggle — in top nav section */}
+        <button
+          onClick$={toggleTheme}
+          title={ctx.theme.value === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode"}
+          style={isExpanded
+            ? `display:flex;align-items:center;gap:0.625rem;width:100%;padding:0.45rem 0.625rem;border-radius:0.375rem;color:${p.iconInactive};background:transparent;border:none;cursor:pointer;font-size:0.8125rem;font-weight:500;transition:background-color 0.15s;box-sizing:border-box;`
+            : `${BTN} color:${p.iconInactive}; cursor:pointer;`}
+          onMouseOver$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "var(--muted)"; }}
+          onMouseOut$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"; }}
+        >
+          {ctx.theme.value === "dark" ? <LuSun style="width:1rem;height:1rem;stroke-width:1.5px;flex-shrink:0;" /> : <LuMoon style="width:1rem;height:1rem;stroke-width:1.5px;flex-shrink:0;" />}
+          {isExpanded && <span>{ctx.theme.value === "dark" ? "Light Mode" : "Dark Mode"}</span>}
+        </button>
       </nav>
 
-      {/* ── Bottom 4 icons (mt-auto) ────────────────────────────────────── */}
-      <div style="margin-top:auto;display:flex;flex-direction:column;align-items:center;flex-shrink:0;row-gap:0.25rem;padding:1rem 0 2.5rem;">
+      {/* ── Bottom controls ────────────────────────────────────── */}
+      <div style={`margin-top:auto;display:flex;flex-direction:column;align-items:${isExpanded ? "stretch" : "center"};width:100%;flex-shrink:0;row-gap:0.25rem;padding:${isExpanded ? "0.75rem 0.625rem 1.5rem" : "0.75rem 0 1.5rem"};box-sizing:border-box;border-top:1px solid ${p.border};`}>
+        {/* Refresh App button */}
+        <button
+          onClick$={$(() => window.location.reload())}
+          title="Refresh App"
+          style={isExpanded
+            ? `display:flex;align-items:center;gap:0.625rem;width:100%;padding:0.45rem 0.625rem;border-radius:0.375rem;color:${p.iconInactive};background:transparent;border:none;cursor:pointer;font-size:0.8125rem;font-weight:500;transition:background-color 0.15s;box-sizing:border-box;`
+            : `${BTN} color:${p.iconInactive}; cursor:pointer;`}
+          onMouseOver$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "var(--muted)"; }}
+          onMouseOut$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"; }}
+        >
+          <LuRefreshCw style="width:1rem;height:1rem;stroke-width:1.5px;flex-shrink:0;" />
+          {isExpanded && <span>Refresh</span>}
+        </button>
 
-        {/* 3 bottom nav icons */}
+        {/* Bottom items */}
         {BOTTOM_ITEMS.map(({ id, Icon, href, label }) => {
           const isActive = loc.url.pathname.startsWith(href);
           return (
-            <Link key={id} href={href} title={label}
-              style={`${BTN} color:${isActive ? p.iconActive : p.iconInactive}; background-color:${isActive ? p.activeBackground : "transparent"};`}>
-              <Icon style={ICON} />
+            <Link
+              key={id}
+              href={href}
+              title={label}
+              style={isExpanded
+                ? `display:flex;align-items:center;gap:0.625rem;width:100%;padding:0.45rem 0.625rem;border-radius:0.375rem;color:${isActive ? p.iconActive : p.iconInactive};background-color:${isActive ? p.activeBackground : "transparent"};text-decoration:none;transition:background-color 0.15s;box-sizing:border-box;`
+                : `${BTN} color:${isActive ? p.iconActive : p.iconInactive}; background-color:${isActive ? p.activeBackground : "transparent"};`}
+            >
+              <Icon style="width:1rem;height:1rem;stroke-width:1.5px;flex-shrink:0;" />
+              {isExpanded && <span style="font-size:0.8125rem;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{label}</span>}
             </Link>
           );
         })}
 
-        {/* ··· user menu — 5 items in submenu */}
+        {/* User menu button */}
         <div style="position:relative;">
           <button
             ref={menuBtnRef}
             type="button"
             onClick$={() => { menuOpen.value = !menuOpen.value; }}
             title="User menu"
-            style={`${BTN} color:${p.iconInactive}; cursor:pointer;`}
+            style={isExpanded
+              ? `display:flex;align-items:center;gap:0.625rem;width:100%;padding:0.45rem 0.625rem;border-radius:0.375rem;color:${p.iconInactive};background:transparent;border:none;cursor:pointer;font-size:0.8125rem;font-weight:500;transition:background-color 0.15s;box-sizing:border-box;`
+              : `${BTN} color:${p.iconInactive}; cursor:pointer;`}
           >
-            <LuMoreHorizontal style="width:1.125rem;height:1.125rem;" />
+            <LuMoreHorizontal style="width:1.125rem;height:1.125rem;flex-shrink:0;" />
+            {isExpanded && <span>More options</span>}
           </button>
 
           {menuOpen.value && (

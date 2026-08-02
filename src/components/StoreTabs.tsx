@@ -2,7 +2,7 @@ import { component$, useSignal, useStylesScoped$ } from "@builder.io/qwik";
 import { Link, useLocation } from "@builder.io/qwik-city";
 import { 
   LuDownload, LuBarChart3, LuDollarSign, LuChevronDown,
-  LuGraduationCap, LuCalendar, LuList, LuUsers, LuWrench, LuHeartHandshake, LuVideo, LuPackage
+  LuGraduationCap, LuCalendar, LuList, LuUsers, LuWrench, LuHeartHandshake, LuVideo, LuPackage, LuStore
 } from "@qwikest/icons/lucide";
 
 const TAB_STYLES = `
@@ -93,6 +93,7 @@ export const StoreTabs = component$(() => {
   const path = loc.url.pathname;
   const isDropdownOpen = useSignal(false);
 
+  const isStoreIndex = path === "/dashboard/store/" || path === "/dashboard/store";
   const productType = path.split("/")[3] || "digital-download";
 
   const getProductLabel = () => {
@@ -124,12 +125,22 @@ export const StoreTabs = component$(() => {
   };
 
   const tabs = [
-    { label: getProductLabel(), href: `/dashboard/store/${productType}/`, icon: getProductIcon() },
-    { label: "Analytics", href: `/dashboard/store/${productType}/analytics/`, icon: LuBarChart3 },
-    { label: "Sales", href: `/dashboard/store/${productType}/sales/`, icon: LuDollarSign },
+    { label: "Store (Digital)", href: "/dashboard/store/", icon: LuStore },
   ];
 
+  if (!isStoreIndex) {
+    tabs.push({ label: getProductLabel(), href: `/dashboard/store/${productType}/`, icon: getProductIcon() });
+  }
+
+  tabs.push(
+    { label: "Analytics", href: `/dashboard/store/${productType}/analytics/`, icon: LuBarChart3 },
+    { label: "Sales", href: `/dashboard/store/${productType}/sales/`, icon: LuDollarSign }
+  );
+
   const getIsActive = (href: string) => {
+    if (href === "/dashboard/store/") {
+      return path === "/dashboard/store/" || path === "/dashboard/store";
+    }
     const basePath = `/dashboard/store/${productType}/`;
     // If it's the base product tab, it should only be active on exactly that path, not sub-paths
     if (href === basePath) {

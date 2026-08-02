@@ -98,11 +98,20 @@ export default component$(() => {
   const theme = useSignal<"light" | "dark">("light");
   const loading = useSignal(true);
   const viewMode = useSignal<"grid" | "list">("list");
+  const sidebarMode = useSignal<"expanded" | "collapsed" | "hidden">("expanded");
   const bootStep = useSignal("Initializing...");
+
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(() => {
+    const saved = localStorage.getItem("bk-sidebar-mode") as "expanded" | "collapsed" | "hidden" | null;
+    if (saved && ["expanded", "collapsed", "hidden"].includes(saved)) {
+      sidebarMode.value = saved;
+    }
+  });
 
   // Provide AppContext to all children
   useContextProvider(AppContext, {
-    license, org, organizations, profiles, activeProfileId, installedApps, theme, loading, viewMode,
+    license, org, organizations, profiles, activeProfileId, installedApps, theme, loading, viewMode, sidebarMode,
   } satisfies AppContextState);
 
   // ── CategoryCtx — shared between category pages and AppTopbar ────────────
@@ -511,11 +520,18 @@ export default component$(() => {
     ? (catSidebarCollapsed.value ? "var(--sidebar-width)" : "15rem")
     : "0px";
 
+  const sidebarWidthVal =
+    sidebarMode.value === "hidden"
+      ? "0px"
+      : sidebarMode.value === "collapsed"
+      ? "var(--sidebar-collapsed-width, 3.5rem)"
+      : "14rem";
+
   return (
-    <div class="app-layout" style="padding-top: 2rem;">
+    <div class="app-layout" style={`padding-top: 2rem; --sidebar-width: ${sidebarWidthVal};`}>
       <TitleBar title={pageTitle} />
       <AppSidebar />
-      <div class="app-main" style={`padding-left: ${catWidth}; transition: padding-left 0.2s ease;`}>
+      <div class="app-main" style={`padding-left: ${catWidth}; transition: padding-left 0.2s ease, margin-left 0.2s ease;`}>
         <AppTopbar title={pageTitle} />
         <main class="app-content">
           <Slot />

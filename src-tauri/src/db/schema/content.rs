@@ -20,32 +20,59 @@ use super::Migration;
 
 pub const SCHEMA_SQL: &[&str] = &[
     r#"CREATE TABLE IF NOT EXISTS content (
+    -- Identifiers & Relations
     id TEXT PRIMARY KEY,
     cms_id TEXT,
     category_id TEXT,
+    collection_id TEXT,
+    product_id TEXT,
+    item_id TEXT,
     profile_id TEXT NOT NULL,
-    media_id TEXT,
     user_id TEXT NOT NULL,
+    media_id TEXT,
+
+    -- Core Content
     slug TEXT NOT NULL,
     title TEXT NOT NULL,
     subtitle TEXT,
-    content TEXT,
     excerpt TEXT,
+    content TEXT,
     hero_image_url TEXT,
-    cta_button_url TEXT,
+
+    -- CTA & Actions
     cta_button_text TEXT,
-    additional_details TEXT DEFAULT '[]',
+    cta_button_url TEXT,
+
+    -- Status & Visibility Flags
     published INTEGER NOT NULL DEFAULT 0,
     hidden INTEGER NOT NULL DEFAULT 0,
-    date TEXT,
-    collection_id TEXT,
     hide_author INTEGER NOT NULL DEFAULT 0,
-    image_ads TEXT DEFAULT NULL,
+    hide_info INTEGER NOT NULL DEFAULT 0,
+    is_featured INTEGER NOT NULL DEFAULT 0,
+
+    -- Dates & Scheduling
+    date TEXT,
+
+    -- Profile & Branding Metadata
+    name TEXT,
+    tagline TEXT,
+    logo_url TEXT,
+    website TEXT,
+    location TEXT,
+    social_links TEXT DEFAULT '[]',
+    highlights TEXT DEFAULT '[]',
+
+    -- Attachments & Media
     add_product TEXT DEFAULT '[]',
     add_people TEXT DEFAULT '[]',
     video_url TEXT,
     files_url TEXT DEFAULT '[]',
+    file_details TEXT DEFAULT '[]',
     faqs TEXT DEFAULT '{}',
+    additional_details TEXT DEFAULT '[]',
+    image_ads TEXT DEFAULT NULL,
+
+    -- SEO, AI & Analytics
     ai_summary TEXT,
     custom_design TEXT,
     seo_title TEXT,
@@ -57,21 +84,15 @@ pub const SCHEMA_SQL: &[&str] = &[
     external_links INTEGER,
     sources TEXT,
     sent_count INTEGER DEFAULT 0,
-    location TEXT,
-    social_links TEXT DEFAULT '[]',
-    website TEXT,
-    logo_url TEXT,
-    name TEXT,
-    tagline TEXT,
-    highlights TEXT DEFAULT '[]',
-    hide_info INTEGER NOT NULL DEFAULT 0,
-    file_details TEXT DEFAULT '[]',
-    is_featured INTEGER NOT NULL DEFAULT 0,
+
+    -- Timestamps
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
     updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
   )"#,
     r#"CREATE INDEX IF NOT EXISTS idx_content_profile ON content (profile_id, created_at DESC)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_content_collection ON content (collection_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_content_product ON content (product_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_content_item ON content (item_id)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_content_cms ON content (cms_id)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_content_category ON content (category_id)"#,
     r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_content_profile_category_slug ON content (profile_id, category_id, slug)"#,
@@ -451,6 +472,8 @@ pub const SCHEMA_SQL: &[&str] = &[
     r#"INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000046', 'Videos', 'Video content and library', 'videos', 'cat_46')"#,
     r#"INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000048', 'Podcast', 'Podcast episodes and shows', 'podcast', 'cat_48')"#,
     r#"INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000049', 'Membership', 'Membership groups and tiers', 'membership', 'cat_49')"#,
+    r#"INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000050', 'Subscription', 'Subscription products and plans', 'subscription', 'cat_50')"#,
+    r#"INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000051', 'AI Tools', 'AI tools and software', 'ai-tools', 'cat_51')"#,
     r#"INSERT OR IGNORE INTO cms (id, title, description, slug, category_id) VALUES ('cc55cc55-0001-4000-8000-000000000005', 'Store', 'Store List', 'store', 'cat_5')"#,
 ];
 
@@ -484,5 +507,25 @@ pub const MIGRATIONS_SQL: &[Migration] = &[
         id: "collections_add_idx_parent_id_v1",
         table: "collections",
         sql: "CREATE INDEX IF NOT EXISTS idx_collections_parent_id ON collections (parent_id)",
+    },
+    Migration {
+        id: "content_add_product_id_v1",
+        table: "content",
+        sql: "ALTER TABLE content ADD COLUMN product_id TEXT",
+    },
+    Migration {
+        id: "content_add_item_id_v1",
+        table: "content",
+        sql: "ALTER TABLE content ADD COLUMN item_id TEXT",
+    },
+    Migration {
+        id: "content_add_idx_product_id_v1",
+        table: "content",
+        sql: "CREATE INDEX IF NOT EXISTS idx_content_product ON content (product_id)",
+    },
+    Migration {
+        id: "content_add_idx_item_id_v1",
+        table: "content",
+        sql: "CREATE INDEX IF NOT EXISTS idx_content_item ON content (item_id)",
     },
 ];

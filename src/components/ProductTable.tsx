@@ -1,5 +1,5 @@
 import { type PropFunction, type Signal, $, component$, useSignal, useComputed$, Slot, useTask$ } from "@builder.io/qwik";
-import { LuPencil, LuExternalLink, LuTrash2, LuSearch, LuChevronLeft, LuChevronRight, LuTrendingUp } from "@qwikest/icons/lucide";
+import { LuPencil, LuExternalLink, LuTrash2, LuSearch, LuChevronLeft, LuChevronRight, LuTrendingUp, LuTableProperties } from "@qwikest/icons/lucide";
 import { SingleProductAnalytics } from "~/components/SingleProductAnalytics";
 
 export type ProductItem = {
@@ -10,6 +10,7 @@ export type ProductItem = {
   price_cents?: number;
   sale_price_cents?: number | null;
   hero_image_url?: string | null;
+  seo_og_image?: string | null;
   cover_video_url?: string | null;
   button_text?: string | null;
   published?: boolean;
@@ -40,6 +41,7 @@ type ProductTableProps = {
   /** Render extra icon links/buttons per row, inserted before the delete button */
   extraActions$?: PropFunction<(item: ProductItem) => any>;
   onRowClick$?: PropFunction<(item: ProductItem) => void>;
+  searchPlaceholder?: string;
 };
 
 
@@ -63,6 +65,7 @@ export const ProductTable = component$<ProductTableProps>(({
   renderStatus$,
   extraActions$,
   onRowClick$,
+  searchPlaceholder = "Search products...",
 }) => {
   const handleDelete$ = $(async (id: string) => {
     if (onDelete$) {
@@ -111,7 +114,7 @@ export const ProductTable = component$<ProductTableProps>(({
           </div>
           <input
             type="text"
-            placeholder="Search products..."
+            placeholder={searchPlaceholder}
             bind:value={searchQuery}
             style="width: 100%; padding: 0.5rem 1rem 0.5rem 2.25rem; background: var(--surface-1); border: 1px solid var(--divider, rgba(255, 255, 255, 0.1)); border-radius: 0.5rem; color: var(--text-primary); font-size: 0.875rem;"
           />
@@ -139,8 +142,8 @@ export const ProductTable = component$<ProductTableProps>(({
               </tr>
             ) : (
               paginatedProducts.value.map((product) => (
-                <tr 
-                  key={product.id} 
+                <tr
+                  key={product.id}
                   class="product-table-row"
                   onClick$={(e) => {
                     const target = e.target as HTMLElement;
@@ -150,8 +153,8 @@ export const ProductTable = component$<ProductTableProps>(({
                 >
                   <td style="padding: 0.75rem 0.5rem; padding-left: 1rem;">
                     <div style="display: flex; align-items: center; gap: 0.75rem;">
-                      {product.hero_image_url ? (
-                        <img src={product.hero_image_url} alt="" width={32} height={32} style="border-radius: 0.25rem; object-fit: cover;" />
+                      {product.hero_image_url || product.seo_og_image ? (
+                        <img src={(product.hero_image_url || product.seo_og_image)!} alt="" width={32} height={32} style="border-radius: 0.25rem; object-fit: cover;" />
                       ) : (
                         <div style="width: 2rem; height: 2rem; border-radius: 0.25rem; background: var(--accent-soft); color: var(--accent); display: flex; align-items: center; justify-content: center; font-weight: 600;">{product.title.charAt(0).toUpperCase()}</div>
                       )}

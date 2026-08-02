@@ -804,6 +804,7 @@ const SCHEMA_SQL: &[&str] = &[
     r#"INSERT OR IGNORE INTO categories (id, name, slug, description, order_index) VALUES ('cat_48', 'Podcast', 'podcast', 'Podcast episodes and shows', 48)"#,
     r#"INSERT OR IGNORE INTO categories (id, name, slug, description, order_index) VALUES ('cat_49', 'Membership', 'membership', 'Membership groups and tiers', 49)"#,
     r#"INSERT OR IGNORE INTO categories (id, name, slug, description, order_index) VALUES ('cat_50', 'Subscription', 'subscription', 'Subscription groups and tiers', 50)"#,
+    r#"INSERT OR IGNORE INTO categories (id, name, slug, description, order_index) VALUES ('cat_51', 'AI Tools', 'ai-tools', 'AI Tools and resources', 51)"#,
     r#"INSERT OR IGNORE INTO categories (id, name, slug, description, order_index) VALUES ('cat_all_001', 'All', 'all', 'Home page section', 0)"#,
     r#"INSERT OR IGNORE INTO categories (id, name, slug, description, order_index) VALUES ('cat_landing_001', 'Landing', 'landing', 'Landing page section', 0)"#,
     r#"INSERT OR IGNORE INTO categories (id, name, slug, description, order_index) VALUES ('cat_about_001', 'About', 'about', 'About page section', 0)"#,

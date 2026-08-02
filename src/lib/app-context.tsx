@@ -23,6 +23,7 @@ export interface AppContextState {
   theme: Signal<"light" | "dark">;
   loading: Signal<boolean>;
   viewMode: Signal<"grid" | "list">;
+  sidebarMode: Signal<"expanded" | "collapsed" | "hidden">;
 }
 
 export const AppContext = createContextId<AppContextState>("bk.app-context");

@@ -97,15 +97,15 @@ export default component$(() => {
               href={entry.route}
               style={`
                 width: fit-content;
-                height: 2rem;
-                padding: 0 16px;
-                border-radius: 0.5rem;
+                height: 1.75rem;
+                padding: 0 1.25rem;
+                border-radius: 0.375rem;
                 background: var(--surface-3);
                 display: flex;
                 align-items: center;
                 justify-content: center;
                 color: var(--text-primary);
-                font-size: 13px;
+                font-size: 0.75rem;
                 font-weight: 500;
                 text-decoration: none;
               `}

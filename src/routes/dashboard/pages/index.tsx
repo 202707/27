@@ -3,11 +3,11 @@
 import { $, component$, useComputed$, useSignal, useStylesScoped$, useVisibleTask$ } from "@builder.io/qwik";
 import { useNavigate } from "@builder.io/qwik-city";
 import { invoke } from "@tauri-apps/api/core";
-import AppSidebar from "~/components/app/AppSidebar";
-import AppTopbar from "~/components/app/AppTopbar";
+import { LuHighlighter } from "@qwikest/icons/lucide";
 import { useAppContext } from "~/lib/app-context";
 import { designSystem } from "~/lib/design-system";
 import { ProductTable, type ProductItem } from "~/components/ProductTable";
+import { PageModal } from "~/components/PageModal";
 import type { PageRecord } from "~/lib/types";
 
 const { spacing, borderRadius, typography } = designSystem;
@@ -15,25 +15,11 @@ const { spacing, borderRadius, typography } = designSystem;
 export default component$(() => {
   const nav = useNavigate();
   const appState = useAppContext();
-  const search = useSignal("");
   const pagesData = useSignal<PageRecord[]>([]);
   const loading = useSignal(true);
 
-  useStylesScoped$(
-    `
-      .pages-container {
-        padding: ${spacing.lg};
-      }
-
-      @media (max-width: 640px) {
-        .pages-container {
-          padding-left: 1rem;
-          padding-right: 1rem;
-          padding-bottom: 1rem;
-        }
-      }
-    `,
-  );
+  const isModalOpen = useSignal(false);
+  const editingPage = useSignal<PageRecord | null>(null);
 
   const fetchPages = $(async () => {
     loading.value = true;
@@ -62,19 +48,8 @@ export default component$(() => {
       slug: page.slug,
       excerpt: page.excerpt,
       published: page.published,
+      seo_og_image: page.seo_og_image,
     }));
-  });
-
-  const pages = useComputed$(() => {
-    const query = search.value.trim().toLowerCase();
-    if (!query) {
-      return pageRows.value;
-    }
-    return pageRows.value.filter((page) => {
-      const title = page.title?.toLowerCase() ?? "";
-      const slug = page.slug?.toLowerCase() ?? "";
-      return title.includes(query) || slug.includes(query);
-    });
   });
 
   const deletePage = $(async (id: string) => {
@@ -97,27 +72,26 @@ export default component$(() => {
     }
   });
 
-  return (
-    <div class="dashboard" style={{ background: "var(--surface-1)", minHeight: "100vh" }}>
-      <AppSidebar />
-      <div
-        class="dashboard-container"
-        style={{
-          display: "flex",
-          flexDirection: "column",
-          gap: spacing.lg,
-        }}
-      >
-        <AppTopbar
-          title="Pages"
-          previewUrl={`https://${appState.activeProfile?.slug}.businesskit.io`}
-          showSales={false}
-        />
+  const openEditModal = $((page: PageRecord) => {
+    editingPage.value = page;
+    isModalOpen.value = true;
+  });
 
-        <div class="pages-container" style={{ display: "flex", flexDirection: "column", gap: spacing.md }}>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: spacing.sm, alignItems: "center", justifyContent: "space-between" }}>
+  return (
+    <div>
+      {loading.value ? (
+        <div style={{ padding: spacing.lg, color: "var(--text-secondary)", textAlign: "center" }}>
+          Loading pages...
+        </div>
+      ) : pageRows.value.length === 0 ? (
+        <div style={{ display: "flex", flexDirection: "column", gap: spacing.md }}>
+          <div style={{ display: "flex", justifyContent: "flex-end" }}>
             <button
-              onClick$={() => nav("/dashboard/pages/new")}
+              type="button"
+              onClick$={() => {
+                editingPage.value = null;
+                isModalOpen.value = true;
+              }}
               style={{
                 display: "inline-flex",
                 alignItems: "center",
@@ -127,60 +101,88 @@ export default component$(() => {
                 background: "var(--button-primary-bg)",
                 color: "var(--button-primary-text)",
                 borderRadius: borderRadius.md,
-                textDecoration: "none",
                 fontSize: typography.sizes.sm,
                 fontWeight: typography.weights.medium,
+                cursor: "pointer",
+                border: "none",
               }}
             >
               New Page
             </button>
-            <div style={{ display: "flex", alignItems: "center", gap: spacing.xs }}>
-              <input
-                type="text"
-                placeholder="Search pages"
-                value={search.value}
-                onInput$={(event) => {
-                  search.value = (event.target as HTMLInputElement).value;
-                }}
-                style={{
-                  padding: `0.5rem ${spacing.sm}`,
-                  borderRadius: borderRadius.md,
-                  border: `1px solid var(--border)`,
-                  background: "var(--surface-2)",
-                  color: "var(--text-primary)",
-                  minWidth: "220px",
-                }}
-              />
-            </div>
           </div>
-          {loading.value ? (
-            <div style={{ padding: spacing.lg, color: "var(--text-secondary)", textAlign: "center" }}>
-              Loading pages...
-            </div>
-          ) : pages.value.length === 0 ? (
-            <div style={{ padding: spacing.lg, color: "var(--text-secondary)", border: "1px dashed var(--border)", borderRadius: borderRadius.lg, textAlign: "center" }}>
-              No pages yet. Create your first page.
-            </div>
-          ) : (
-            <ProductTable
-              products={pages}
-              profileSlug={appState.activeProfile?.slug ?? ""}
-              pathPrefix="/"
-              onEdit$={$((id: string) => {
-                nav(`/dashboard/pages/edit/?id=${id}`);
-              })}
-              onDelete$={deletePage}
-              onToggleStatus$={toggleStatus}
-              showPrice={false}
-              showSales={false}
-              showStatus={true}
-              showEdit={true}
-              showDelete={true}
-              showView={true}
-            />
-          )}
+          <div style={{ padding: spacing.lg, color: "var(--text-secondary)", border: "1px dashed var(--border)", borderRadius: borderRadius.lg, textAlign: "center" }}>
+            No pages yet. Create your first page.
+          </div>
         </div>
-      </div>
+      ) : (
+        <ProductTable
+          products={pageRows}
+          profileSlug={appState.activeProfile?.slug ?? ""}
+          pathPrefix="/"
+          searchPlaceholder="Search pages..."
+          onEdit$={$((id: string) => {
+            const match = pagesData.value.find((p) => p.id === id);
+            if (match) openEditModal(match);
+          })}
+          onRowClick$={$((item: ProductItem) => {
+            const match = pagesData.value.find((p) => p.id === item.id);
+            if (match) openEditModal(match);
+          })}
+          onDelete$={deletePage}
+          onToggleStatus$={toggleStatus}
+          extraActions$={$((item: ProductItem) => (
+            <button
+              type="button"
+              onClick$={() => nav(`/dashboard/pages/edit/?id=${item.id}`)}
+              title="Open Visual Builder"
+              style="padding: 0.375rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 0.5rem; cursor: pointer; display: flex; color: var(--text-secondary);"
+            >
+              <LuHighlighter style="width: 1rem; height: 1rem;" />
+            </button>
+          ))}
+          showPrice={false}
+          showSales={false}
+          showStatus={true}
+          showEdit={true}
+          showDelete={true}
+          showView={true}
+        >
+          <button
+            q:slot="headerActions"
+            type="button"
+            onClick$={() => {
+              editingPage.value = null;
+              isModalOpen.value = true;
+            }}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: spacing.xs,
+              height: "2rem",
+              padding: `0 ${spacing.md}`,
+              background: "var(--button-primary-bg)",
+              color: "var(--button-primary-text)",
+              borderRadius: borderRadius.md,
+              fontSize: typography.sizes.sm,
+              fontWeight: typography.weights.medium,
+              cursor: "pointer",
+              border: "none",
+              whiteSpace: "nowrap",
+            }}
+          >
+            New Page
+          </button>
+        </ProductTable>
+      )}
+
+      <PageModal
+        open={isModalOpen}
+        editingPage={editingPage}
+        profileId={appState.activeProfileId}
+        onSaved$={$(() => {
+          fetchPages();
+        })}
+      />
     </div>
   );
 });

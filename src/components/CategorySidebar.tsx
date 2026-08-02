@@ -43,7 +43,7 @@ const CATEGORY_ORDER = ALL_CATEGORIES.map((c) => c.slug);
 const categoryRoute = (slug: string) => `/dashboard/c/${slug}/`;
 
 // ── Width constants ───────────────────────────────────────────────────────────
-export const SIDEBAR_WIDTH = { expanded: "15rem", collapsed: "var(--sidebar-width)" } as const;
+export const SIDEBAR_WIDTH = { expanded: "14rem", collapsed: "var(--sidebar-width)" } as const;
 
 // Fixed layout offsets (must match TitleBar + AppTopbar heights)
 const TOP_OFFSET = "5rem"; // TitleBar(2rem) + AppTopbar(3rem)
@@ -116,7 +116,9 @@ export const CategorySidebar = component$<Props>(
           display: flex;
           align-items: center;
           justify-content: ${isCollapsed ? "center" : "space-between"};
-          height: var(--sidebar-width);
+          height: var(--header-box-height, 3.4rem);
+          min-height: var(--header-box-height, 3.4rem);
+          max-height: var(--header-box-height, 3.4rem);
           flex-shrink: 0;
           border-bottom: 1px solid var(--border);
           padding: ${isCollapsed ? "0 0.5rem" : "0 1.5rem"};

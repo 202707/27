@@ -284,53 +284,7 @@ export default component$(() => {
               </div>
             )}
 
-            <div style={{ 
-              background: "var(--surface-2)", 
-              padding: spacing.xl, 
-              borderRadius: borderRadius.lg, 
-              border: "1px solid var(--border)",
-              display: "grid", 
-              gridTemplateColumns: "1fr 1fr", 
-              gap: spacing.lg, 
-              marginBottom: spacing.xl 
-            }}>
-              <div>
-                <div class="form-group">
-                  <label>Page Title</label>
-                  <input type="text" bind:value={titleValue} placeholder="e.g. My Awesome Guide" required />
-                </div>
-                <div class="form-group">
-                  <label>URL Slug</label>
-                  <input type="text" bind:value={slugValue} placeholder="awesome-guide" required />
-                </div>
-              </div>
-              <div>
-                <div class="form-group">
-                  <label>Excerpt / SEO Description</label>
-                  <textarea bind:value={excerptValue} rows={3} placeholder="Brief description..." />
-                </div>
-                <div style={{ display: "flex", flexDirection: "row", flexWrap: "wrap", gap: spacing.lg, marginTop: spacing.md }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: spacing.sm }}>
-                    <span style={{ fontSize: typography.sizes.sm, color: "var(--text-primary)" }}>Nav</span>
-                    <button type="button" class="switch-track" style={getSwitchTrackStyle(navActive.value)} onClick$={() => navActive.value = !navActive.value}>
-                      <div class="switch-thumb" style={getSwitchThumbStyle(navActive.value)} />
-                    </button>
-                  </div>
-                  <div style={{ display: "flex", alignItems: "center", gap: spacing.sm }}>
-                    <span style={{ fontSize: typography.sizes.sm, color: "var(--text-primary)" }}>Menu</span>
-                    <button type="button" class="switch-track" style={getSwitchTrackStyle(menuActive.value)} onClick$={() => menuActive.value = !menuActive.value}>
-                      <div class="switch-thumb" style={getSwitchThumbStyle(menuActive.value)} />
-                    </button>
-                  </div>
-                  <div style={{ display: "flex", alignItems: "center", gap: spacing.sm }}>
-                    <span style={{ fontSize: typography.sizes.sm, color: "var(--text-primary)" }}>Footer</span>
-                    <button type="button" class="switch-track" style={getSwitchTrackStyle(footerActive.value)} onClick$={() => footerActive.value = !footerActive.value}>
-                      <div class="switch-thumb" style={getSwitchThumbStyle(footerActive.value)} />
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
+
 
             <PageComponents 
               visualPageContent={visualPageContent}

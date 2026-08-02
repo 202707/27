@@ -274,6 +274,27 @@ body {
   flex-shrink: 0;
 }
 
+:root {
+  --header-box-height: 3.4rem;
+  --sidebar-collapsed-width: 3.5rem;
+}
+
+@media (max-width: 768px) {
+  :root {
+    --header-box-height: 2.9rem;
+    --sidebar-collapsed-width: 3rem;
+  }
+  .app-content {
+    padding: 1rem 1rem 0 1rem;
+  }
+  .app-content::after {
+    height: 1rem;
+  }
+  .app-topbar {
+    padding: 0 1rem;
+  }
+}
+
 /* Full-bleed page: removes app-content padding, fills available height.
    Apply to the root element of any route that needs edge-to-edge layout. */
 .app-content:has(> .page-full) {
