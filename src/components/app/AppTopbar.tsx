@@ -31,9 +31,22 @@ import { SettingTabs } from "~/components/SettingTabs";
 import { CrmTabs } from "~/components/crm/CrmTabs";
 import { PagesEditActions } from "~/components/app/PagesEditActions";
 import { ProductTabs } from "~/components/shop/ProductTabs";
-import { ShopMoreMenu } from "~/components/shop/ShopMoreMenu";
 import { AccountTabs } from "~/components/account/AccountTabs";
 import { TaxTabs } from "~/components/account/TaxTabs";
+
+const AppsIcon = (props: { style?: string }) => (
+  <svg
+    width="43" height="38" viewBox="0 0 43 38" fill="none"
+    xmlns="http://www.w3.org/2000/svg"
+    style={props.style}
+  >
+    <path
+      fill-rule="evenodd" clip-rule="evenodd"
+      d="M34.2 36.3C34.9 37.6 36.5 38 37.8 37.3C39.1 36.6 39.5 34.9 38.8 33.7L36.1 29H40C41.5 29 42.7 27.8 42.7 26.4C42.7 24.9 41.5 23.7 40 23.7H33L25.3 10.4C24 12.1 22.7 14.4 23.2 17.3L34.2 36.3ZM18.3 8.8L15.5 4C14.8 2.7 15.2 1.1 16.5 0.4C17.8 -0.4 19.4 0.1 20.1 1.3L21.3 3.4L22.5 1.3C23.3 0.1 24.9 -0.4 26.2 0.4C27.5 1.1 27.9 2.7 27.2 4L15.8 23.7H24.5C26.1 24.2 27.3 26 27.3 27.7C27.3 28.1 27.2 28.5 27.1 29H2.7C1.2 29 0 27.8 0 26.4C0 24.9 1.2 23.7 2.7 23.7H9.6L18.3 8.8ZM8 30C9.1 30 10.1 30.6 11.2 31.6L8.5 36.3C7.8 37.6 6.1 38 4.9 37.3C3.6 36.6 3.1 34.9 3.9 33.7L5.8 30.3C6.3 30.2 6.6 30.1 6.9 30.1C7.2 30 7.5 30 8 30Z"
+      fill="currentColor"
+    />
+  </svg>
+);
 
 interface AppTopbarProps {
   title?: string;
@@ -294,10 +307,7 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
             <CrmTabs />
           )}
           {loc.url.pathname.startsWith("/dashboard/shop") && (
-            <div style="display:flex;align-items:center;gap:0.5rem;">
-              <ProductTabs />
-              <ShopMoreMenu />
-            </div>
+            <ProductTabs />
           )}
           {isAccounts && (
             <AccountTabs />
@@ -373,6 +383,7 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
             <>
               <button
                 type="button"
+                class="hide-on-mobile"
                 onClick$={() => nav("/dashboard/c/analytics")}
                 style="display:flex;align-items:center;justify-content:center;width:32px;height:32px;border:none;border-radius:0.375rem;cursor:pointer;background:transparent;color:var(--text-secondary);transition:background 0.15s,color 0.15s;hover:background:var(--surface-2);"
                 title="View Analytics"
@@ -401,7 +412,7 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
                   white-space:nowrap;
                 `}
               >
-                Hide on Profile
+                <span class="hide-on-mobile">Hide on Profile</span>
                 <span style={`
                   position:relative;display:inline-flex;align-items:center;
                   width:2rem;height:1.125rem;border-radius:9999px;flex-shrink:0;
@@ -421,6 +432,7 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
               {/* SEO */}
               <button
                 type="button"
+                class="hide-on-mobile"
                 onClick$={$(() => { catCtx.seoOpen.value = true; })}
                 style="display:inline-flex;align-items:center;height:2rem;padding:0 0.75rem;border-radius:0.5rem;font-size:0.8125rem;font-weight:500;cursor:pointer;border:1px solid var(--border);background:transparent;color:var(--text-secondary);white-space:nowrap;"
               >
@@ -432,6 +444,7 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
                 href={`https://${profileSlug}.businesskit.co/${categorySlug}`}
                 target="_blank"
                 title="Live preview"
+                class="hide-on-mobile"
                 style="display:inline-flex;align-items:center;justify-content:center;width:2rem;height:2rem;border-radius:0.5rem;border:1px solid var(--border);background:transparent;color:var(--text-secondary);text-decoration:none;"
               >
                 <LuEye style="width:0.875rem;height:0.875rem;" />
@@ -482,25 +495,34 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
             <Slot name="actions" />
           )}
 
-          {/* Panel Left — 3-state sidebar toggle: Open (expanded) -> Collapse (icon-only) -> Hide. Shows ONLY on /dashboard */}
-          {(loc.url.pathname === "/dashboard" || loc.url.pathname === "/dashboard/") && (
-            <button
-              type="button"
-              onClick$={$(() => {
-                let next: "expanded" | "collapsed" | "hidden" = "expanded";
-                if (ctx.sidebarMode.value === "expanded") next = "collapsed";
-                else if (ctx.sidebarMode.value === "collapsed") next = "hidden";
-                else if (ctx.sidebarMode.value === "hidden") next = "expanded";
-
-                ctx.sidebarMode.value = next;
-                localStorage.setItem("bk-sidebar-mode", next);
-              })}
-              style="display:inline-flex;align-items:center;justify-content:center;width:2rem;height:2rem;border-radius:0.5rem;border:1px solid var(--border);background:var(--surface-1);color:var(--text-secondary);cursor:pointer;transition:all 0.15s ease;margin-left:0.5rem;flex-shrink:0;"
-              title={`Sidebar mode: ${ctx.sidebarMode.value} (click to toggle Open / Collapse / Hide)`}
+          {/* Apps button — opens /apps on click when sidebar is hidden */}
+          {ctx.sidebarMode.value === "hidden" && !loc.url.pathname.startsWith("/apps") && (
+            <Link
+              href="/apps"
+              title="Apps"
+              style="display:inline-flex;align-items:center;justify-content:center;width:2rem;height:2rem;border-radius:0.5rem;border:1px solid var(--border);background:var(--surface-1);color:var(--text-secondary);cursor:pointer;transition:all 0.15s ease;flex-shrink:0;text-decoration:none;"
             >
-              <LuPanelLeft style="width:1rem;height:1rem;" />
-            </button>
+              <AppsIcon style="width:1rem;height:1rem;flex-shrink:0;" />
+            </Link>
           )}
+
+          {/* Panel Left — 3-state sidebar toggle: Open (expanded) -> Collapse (icon-only) -> Hide */}
+          <button
+            type="button"
+            onClick$={$(() => {
+              let next: "expanded" | "collapsed" | "hidden" = "expanded";
+              if (ctx.sidebarMode.value === "expanded") next = "collapsed";
+              else if (ctx.sidebarMode.value === "collapsed") next = "hidden";
+              else if (ctx.sidebarMode.value === "hidden") next = "expanded";
+
+              ctx.sidebarMode.value = next;
+              localStorage.setItem("bk-sidebar-mode", next);
+            })}
+            style="display:inline-flex;align-items:center;justify-content:center;width:2rem;height:2rem;border-radius:0.5rem;border:1px solid var(--border);background:var(--surface-1);color:var(--text-secondary);cursor:pointer;transition:all 0.15s ease;flex-shrink:0;"
+            title={`Sidebar mode: ${ctx.sidebarMode.value} (click to toggle Open / Collapse / Hide)`}
+          >
+            <LuPanelLeft style="width:1rem;height:1rem;" />
+          </button>
         </div>
       </div>
     </>

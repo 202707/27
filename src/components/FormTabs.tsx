@@ -13,11 +13,12 @@
 //
 // HOW:  Same pill + mobile dropdown pattern as JobTabs / StoreTabs.
 
-import { component$, useSignal, useStylesScoped$ } from "@builder.io/qwik";
+import { component$, useStyles$ } from "@builder.io/qwik";
 import { Link, useLocation } from "@builder.io/qwik-city";
 import {
-  LuFileText, LuWrench, LuInbox, LuPieChart, LuBarChart3, LuChevronDown,
+  LuFileText, LuWrench, LuInbox, LuPieChart, LuBarChart3,
 } from "@qwikest/icons/lucide";
+import { MobileDock } from "~/components/MobileDock";
 
 const TAB_STYLES = `
   .tabs-container {
@@ -33,64 +34,6 @@ const TAB_STYLES = `
     box-sizing: border-box;
     align-items: center;
   }
-  @media (max-width: 768px) {
-    .tabs-desktop { display: none; }
-  }
-  .tabs-dropdown {
-    display: none;
-    position: relative;
-  }
-  @media (max-width: 768px) {
-    .tabs-dropdown {
-      display: block;
-      width: max-content;
-      min-width: 150px;
-    }
-  }
-  .dropdown-trigger {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    padding: 0.5rem 1rem;
-    background: var(--surface-3);
-    border: 1px solid var(--border);
-    border-radius: 0.5rem;
-    font-size: 0.875rem;
-    font-weight: 500;
-    color: var(--text-primary);
-    cursor: pointer;
-    width: 100%;
-    text-transform: capitalize;
-    justify-content: space-between;
-  }
-  .dropdown-menu {
-    position: absolute;
-    top: 100%;
-    left: 0;
-    right: 0;
-    margin-top: 0.35rem;
-    background: var(--surface-2);
-    border: 1px solid var(--border);
-    border-radius: 0.5rem;
-    box-shadow: 0 4px 12px rgba(0,0,0,0.15);
-    z-index: 100;
-    overflow: hidden;
-  }
-  .dropdown-item {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    padding: 0.75rem 1rem;
-    font-size: 0.875rem;
-    color: var(--text-primary);
-    text-decoration: none;
-    transition: background 0.15s;
-  }
-  .dropdown-item:hover { background: var(--surface-3); }
-  .dropdown-item.active {
-    background: var(--surface-3);
-    font-weight: 600;
-  }
 `;
 
 const DETAIL_TABS = [
@@ -102,10 +45,9 @@ const DETAIL_TABS = [
 ] as const;
 
 export const FormTabs = component$(() => {
-  useStylesScoped$(TAB_STYLES);
+  useStyles$(TAB_STYLES);
   const loc = useLocation();
   const path = loc.url.pathname;
-  const isDropdownOpen = useSignal(false);
 
   // Extract form ID from path: /dashboard/forms/<id>/<segment>
   const segments = path.replace(/^\/dashboard\/forms\/?/, "").split("/").filter(Boolean);
@@ -126,9 +68,6 @@ export const FormTabs = component$(() => {
     if (seg === "") return path === "/dashboard/forms" || path === "/dashboard/forms/";
     return path.includes(`/${seg}`) || path.includes(`/${seg}/`);
   };
-
-  const activeTab = tabs.find((t) => getIsActive(t.href, t.seg)) ?? tabs[0];
-  const ActiveIcon = activeTab.icon;
 
   const tabStyle = (isActive: boolean) =>
     `padding: 0 1rem; border-radius: 0.375rem; font-size: 0.8125rem; font-weight: 500;
@@ -156,43 +95,25 @@ export const FormTabs = component$(() => {
         })}
       </div>
 
-      {/* Mobile dropdown */}
-      <div class="tabs-dropdown">
-        <button
-          type="button"
-          class="dropdown-trigger"
-          onClick$={() => (isDropdownOpen.value = !isDropdownOpen.value)}
-        >
-          <div style="display:flex;align-items:center;gap:0.5rem;">
-            <ActiveIcon style="width:1rem;height:1rem;" />
-            {activeTab.label}
-          </div>
-          <LuChevronDown style={{ width: "1rem", height: "1rem", transition: "transform 0.2s", transform: isDropdownOpen.value ? "rotate(180deg)" : "none" }} />
-        </button>
-
-        {isDropdownOpen.value && (
-          <>
-            <div style="position:fixed;inset:0;z-index:50;" onClick$={() => (isDropdownOpen.value = false)} />
-            <div class="dropdown-menu">
-              {tabs.map((t) => {
-                const isActive = getIsActive(t.href, t.seg);
-                const Icon = t.icon;
-                return (
-                  <Link
-                    key={t.href}
-                    href={t.href}
-                    class={`dropdown-item ${isActive ? "active" : ""}`}
-                    onClick$={() => (isDropdownOpen.value = false)}
-                  >
-                    <Icon style="width:1rem;height:1rem;" />
-                    {t.label}
-                  </Link>
-                );
-              })}
-            </div>
-          </>
-        )}
-      </div>
+      {/* Mobile Floating macOS Dock Slider */}
+      <MobileDock>
+        <div class="tabs-dock-slider">
+          {tabs.map((t) => {
+            const isActive = getIsActive(t.href, t.seg);
+            const Icon = t.icon;
+            return (
+              <Link
+                key={t.href}
+                href={t.href}
+                class={`dock-tab-item ${isActive ? "active" : ""}`}
+              >
+                <Icon style="width:0.9375rem;height:0.9375rem;flex-shrink:0;" />
+                <span>{t.label}</span>
+              </Link>
+            );
+          })}
+        </div>
+      </MobileDock>
     </div>
   );
 });

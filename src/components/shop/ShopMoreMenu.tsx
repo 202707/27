@@ -3,7 +3,7 @@
 // "More" dropdown using native <details>/<summary> — zero JS state,
 // works in any WebView including Tauri/WKWebView. No serialization issues.
 
-import { component$ } from "@builder.io/qwik";
+import { component$, useSignal, $ } from "@builder.io/qwik";
 import { Link, useLocation } from "@builder.io/qwik-city";
 import {
   LuReceipt,
@@ -40,6 +40,13 @@ const itemStyle = (active: boolean) => ({
 export const ShopMoreMenu = component$(() => {
   const loc  = useLocation();
   const path = loc.url.pathname.replace(/\/$/, "");
+  const detailsRef = useSignal<HTMLDetailsElement>();
+
+  const closeMenu = $(() => {
+    if (detailsRef.value) {
+      detailsRef.value.open = false;
+    }
+  });
 
   const isActive = (href: string) =>
     path === href || path.startsWith(href + "/");
@@ -55,24 +62,27 @@ export const ShopMoreMenu = component$(() => {
     isActive("/dashboard/accounts");
 
   return (
-    <details style={{ position: "relative", listStyle: "none" }}>
+    <details ref={detailsRef} style={{ position: "relative", listStyle: "none", height: "100%", display: "flex", alignItems: "center" }}>
       <summary
         style={{
           display: "flex",
           alignItems: "center",
           gap: "0.35rem",
-          height: "32px",
+          height: "100%",
           padding: "0 0.75rem",
-          borderRadius: "0.5rem",
+          borderRadius: "0.375rem",
           fontSize: "0.8125rem",
-          fontWeight: "500",
+          fontWeight: anyActive ? "600" : "500",
           cursor: "pointer",
           listStyle: "none",
-          border: "1px solid var(--border)",
-          background: anyActive ? "var(--surface-2)" : "var(--surface-3)",
+          border: "none",
+          background: anyActive ? "var(--surface-2)" : "transparent",
           color: anyActive ? "var(--text-primary)" : "var(--text-secondary)",
+          boxShadow: anyActive ? "0 1px 3px rgba(0,0,0,0.1)" : "none",
           userSelect: "none",
           whiteSpace: "nowrap",
+          boxSizing: "border-box",
+          transition: "background 0.15s, color 0.15s",
         }}
       >
         More
@@ -80,21 +90,8 @@ export const ShopMoreMenu = component$(() => {
       </summary>
 
       <div
-        style={{
-          position: "absolute",
-          top: "calc(100% + 0.35rem)",
-          right: 0,
-          minWidth: "210px",
-          background: "var(--surface-2)",
-          border: "1px solid var(--border)",
-          borderRadius: "0.5rem",
-          boxShadow: "0 8px 32px rgba(0,0,0,0.18)",
-          zIndex: 400,
-          padding: "0.375rem",
-          display: "flex",
-          flexDirection: "column",
-          gap: "2px",
-        }}
+        class="shop-more-menu-panel"
+        onClick$={closeMenu}
       >
         {/* ── Operations ─────────────────────── */}
         <Link href="/dashboard/shop/billing" style={itemStyle(isActive("/dashboard/shop/billing"))}>

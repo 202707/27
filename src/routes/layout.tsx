@@ -517,7 +517,7 @@ export default component$(() => {
   const isCatPage = loc.url.pathname.startsWith("/dashboard/c/");
   const isAnalyticsPage = loc.url.pathname.includes("/analytics");
   const catWidth = isCatPage && !isAnalyticsPage
-    ? (catSidebarCollapsed.value ? "var(--sidebar-width)" : "15rem")
+    ? (catSidebarCollapsed.value ? "var(--sidebar-collapsed-width, 3.5rem)" : "14rem")
     : "0px";
 
   const sidebarWidthVal =

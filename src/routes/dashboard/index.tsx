@@ -10,7 +10,7 @@
 //           → invoke(get_profile_analytics) → stats grid
 //           → invoke(check_for_updates) → deploy status card
 
-import { component$, useSignal, useVisibleTask$ } from "@builder.io/qwik";
+import { component$, useSignal, useVisibleTask$, useStylesScoped$ } from "@builder.io/qwik";
 import { Link } from "@builder.io/qwik-city";
 import type { DocumentHead } from "@builder.io/qwik-city";
 import {
@@ -26,10 +26,40 @@ import {
 } from "@qwikest/icons/lucide";
 import { useAppContext } from "~/lib/app-context";
 import { getProfileAnalytics, checkForUpdates } from "~/lib/ipc";
-import type { ProfileAnalytics, UpdateInfo } from "~/lib/types";
+import type { ProfileAnalytics } from "~/lib/types";
 import { AppsDashboardCard } from "~/components/AppsDashboardCard";
 
 export default component$(() => {
+  useStylesScoped$(`
+    .welcome-card {
+      margin-bottom: var(--space-lg);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-lg);
+    }
+    .welcome-card-buttons {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    @media (max-width: 768px) {
+      .welcome-card {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 1rem;
+      }
+      .welcome-card-buttons {
+        width: 100%;
+        margin-top: 0.25rem;
+      }
+      .welcome-card-buttons .btn {
+        flex: 1;
+        justify-content: center;
+      }
+    }
+  `);
+
   const ctx = useAppContext();
 
   const analytics = useSignal<ProfileAnalytics | null>(null);
@@ -42,7 +72,6 @@ export default component$(() => {
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async ({ track }) => {
     const profileId = track(() => ctx.activeProfileId.value);
-
 
     if (!profileId) return; // wait for layout boot to set profile
 
@@ -77,7 +106,7 @@ export default component$(() => {
     <div>
 
       {/* Welcome card */}
-      <div class="card" style="margin-bottom:var(--space-lg);display:flex;align-items:center;gap:var(--space-lg)">
+      <div class="card welcome-card">
         <div style="flex:1;min-width:0">
           <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
             <h1 style="font-size:1.25rem;font-weight:700;color:var(--text-primary);letter-spacing:-0.02em">
@@ -95,7 +124,7 @@ export default component$(() => {
           )}
         </div>
 
-        <div style="display:flex;gap:8px">
+        <div class="welcome-card-buttons">
           <Link href="/dashboard/deploy" class="btn btn-primary">
             <LuRocket style="width:14px;height:14px" />
             Deploy

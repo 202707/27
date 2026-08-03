@@ -43,7 +43,7 @@ const CATEGORY_ORDER = ALL_CATEGORIES.map((c) => c.slug);
 const categoryRoute = (slug: string) => `/dashboard/c/${slug}/`;
 
 // ── Width constants ───────────────────────────────────────────────────────────
-export const SIDEBAR_WIDTH = { expanded: "14rem", collapsed: "var(--sidebar-width)" } as const;
+export const SIDEBAR_WIDTH = { expanded: "14rem", collapsed: "var(--sidebar-collapsed-width, 3.5rem)" } as const;
 
 // Fixed layout offsets (must match TitleBar + AppTopbar heights)
 const TOP_OFFSET = "5rem"; // TitleBar(2rem) + AppTopbar(3rem)
