@@ -6,6 +6,7 @@ pub const SCHEMA_SQL: &[&str] = &[
     profile_id TEXT NOT NULL,
     media_id TEXT,
     user_id TEXT NOT NULL,
+    updated_by TEXT,
     slug TEXT NOT NULL UNIQUE,
     title TEXT NOT NULL,
     excerpt TEXT,
@@ -26,6 +27,7 @@ pub const SCHEMA_SQL: &[&str] = &[
     r#"CREATE INDEX IF NOT EXISTS idx_pages_slug ON pages (slug)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_pages_published ON pages (published)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_pages_user_id ON pages (user_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_pages_updated_by ON pages (profile_id, updated_by)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_pages_profile_published ON pages (profile_id, published)"#,
     // ── user_components ───────────────────────────────────────────────────────
     r#"CREATE TABLE IF NOT EXISTS user_components (

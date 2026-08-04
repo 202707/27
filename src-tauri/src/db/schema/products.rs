@@ -7,9 +7,11 @@ pub const SCHEMA_SQL: &[&str] = &[
     
     profile_id TEXT NOT NULL,
     user_id TEXT NOT NULL,
+    updated_by TEXT,
     category_id TEXT,
     collection_id TEXT,
     community_id TEXT,
+    parent_id TEXT,
     
     type TEXT NOT NULL,
     title TEXT NOT NULL,
@@ -105,6 +107,8 @@ pub const SCHEMA_SQL: &[&str] = &[
   )"#,
     r#"CREATE INDEX IF NOT EXISTS idx_products_profile ON products (profile_id)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_products_user ON products (user_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_products_updated_by ON products (profile_id, updated_by)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_products_parent ON products (profile_id, parent_id)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_products_type ON products (type)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_products_category ON products (category_id)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_products_collection_id ON products (collection_id)"#,

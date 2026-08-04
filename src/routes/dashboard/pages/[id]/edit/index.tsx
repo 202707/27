@@ -125,14 +125,6 @@ export default component$(() => {
     .btn-publish:hover { opacity: 0.9; }
   `);
 
-  const getSwitchTrackStyle = (checked: boolean) => ({
-    background: checked ? "var(--button-primary-bg)" : "var(--border)"
-  });
-  const getSwitchThumbStyle = (checked: boolean) => ({
-    transform: checked ? "translateX(14px)" : "translateX(0)",
-    backgroundColor: checked ? "var(--surface-1)" : "var(--text-primary)"
-  });
-
   const appState = useAppContext();
   const loc = useLocation();
   const loading = useSignal(true);

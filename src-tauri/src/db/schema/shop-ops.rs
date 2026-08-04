@@ -289,8 +289,14 @@ pub const SHOP_OPS_SCHEMA: &[&str] = &[
     r#"CREATE TABLE IF NOT EXISTS shop_documents (
     id            TEXT PRIMARY KEY,
     profile_id    TEXT NOT NULL,
+    user_id       TEXT NOT NULL DEFAULT 'owner',
+    updated_by    TEXT NOT NULL DEFAULT 'owner',
     doc_type      TEXT NOT NULL,
     doc_number    TEXT NOT NULL,
+    ref_number    TEXT,                         -- Vendor invoice / bill / order #
+    transaction_id TEXT,                        -- Payment Txn / UTR reference ID
+    payment_method TEXT,                        -- cash | upi | bank_transfer | card | credit
+    media_id      TEXT,                         -- invoice screenshot / document attachment
     doc_date      INTEGER NOT NULL DEFAULT (strftime('%s','now')),
     due_date      INTEGER,
     customer_id   TEXT,
@@ -323,6 +329,10 @@ pub const SHOP_OPS_SCHEMA: &[&str] = &[
   )"#,
     r#"CREATE INDEX IF NOT EXISTS idx_shop_documents_profile
      ON shop_documents (profile_id, doc_type)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_shop_documents_user
+     ON shop_documents (profile_id, user_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_shop_documents_updated_by
+     ON shop_documents (profile_id, updated_by)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_shop_documents_customer
      ON shop_documents (customer_id)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_shop_documents_vendor

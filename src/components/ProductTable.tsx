@@ -1,5 +1,5 @@
 import { type PropFunction, type Signal, $, component$, useSignal, useComputed$, Slot, useTask$ } from "@builder.io/qwik";
-import { LuPencil, LuExternalLink, LuTrash2, LuSearch, LuChevronLeft, LuChevronRight, LuTrendingUp, LuTableProperties } from "@qwikest/icons/lucide";
+import { LuPencil, LuExternalLink, LuTrash2, LuSearch, LuChevronLeft, LuChevronRight, LuTrendingUp } from "@qwikest/icons/lucide";
 import { SingleProductAnalytics } from "~/components/SingleProductAnalytics";
 
 export type ProductItem = {

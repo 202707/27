@@ -186,6 +186,20 @@ impl AppState {
             .ok_or_else(|| "No active project selected.".to_string())
     }
 
+    /// Returns the currently logged in user ID, or cached user ID, or 'owner' as fallback
+    pub async fn get_current_user_id(&self) -> String {
+        if let Some(ref session) = *self.auth_session.read().await {
+            return session.user.id.clone();
+        }
+        if let Ok(Some(auth_info)) = commands::auth::auth_status_native(self).await {
+            return auth_info.user.id;
+        }
+        if let Some(uid) = license::load_cached_user_id() {
+            return uid;
+        }
+        "owner".to_string()
+    }
+
     /// Returns active organization, self-healing from Central DB if state.organization is None.
     pub async fn require_organization(&self) -> std::result::Result<Organization, String> {
         let mut org_opt = self.organization.read().await.clone();
@@ -522,6 +536,22 @@ pub fn run() {
             commands::subscribers::unsubscribe_subscriber,
             commands::subscribers::count_active_subscribers,
             commands::subscribers::get_subscriber_events,
+            // Media & Sliders Commands
+            commands::media::media_list,
+            commands::media::media_create,
+            commands::media::media_delete,
+            commands::media::media_get_r2_config,
+            commands::media::media_get_webflow_config,
+            commands::media::validate_r2_connection,
+            commands::media::create_r2_bucket,
+            commands::media::enable_r2_managed_domain,
+            commands::media::attach_r2_custom_domain,
+            commands::media::fetch_r2_bucket_domains,
+            commands::sliders::sliders_list,
+            commands::sliders::sliders_get,
+            commands::sliders::sliders_create,
+            commands::sliders::sliders_update,
+            commands::sliders::sliders_delete,
             // Phase 4 — Email Health
             commands::subscribers::get_email_health,
             // Phase 4 — Newsletter Topics
@@ -699,6 +729,17 @@ pub fn run() {
             commands::shop::items::shop_create_item,
             commands::shop::items::shop_update_item,
             commands::shop::items::shop_delete_item,
+            // Shop — Phase 1: Affiliates
+            commands::shop::affiliates::shop_list_affiliates,
+            commands::shop::affiliates::shop_create_affiliate,
+            commands::shop::affiliates::shop_update_affiliate,
+            commands::shop::affiliates::shop_delete_affiliate,
+            // Shop — Phase 1: Brands
+            commands::shop::brands::shop_list_brands,
+            commands::shop::brands::shop_get_brand,
+            commands::shop::brands::shop_create_brand,
+            commands::shop::brands::shop_update_brand,
+            commands::shop::brands::shop_delete_brand,
             // Shop — Phase 1: Categories
             commands::shop::categories::shop_list_categories,
             commands::shop::categories::shop_create_category,

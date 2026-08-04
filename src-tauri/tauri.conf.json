@@ -19,7 +19,7 @@
       "endpoints": [
         "https://github.com/businesskitai/businesskit/releases/latest/download/latest.json"
       ],
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDcwODFCNDMwM0QzODQ1NjgKUldSb1JUZzlNTFNCY0RVbEkxQXE2cUhtQnhmbmVKWnZQSHJGSFhLaEprei9RczJUYmZjSzYzbzYK"
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDM5NkQ5RTlDMzA0NUY0MTQKUldRVTlFVXduSjV0T2FxcUFTcEdQQXBXcFF4ZTd5Z2hwTVZCN1FLWG1HTFBJUk9jTk9XRnJCZysK"
     }
   },
   "app": {
@@ -67,7 +67,21 @@
       "entitlements": "./entitlements.mac.plist",
       "exceptionDomain": "",
       "frameworks": [],
-      "minimumSystemVersion": "12.0"
+      "minimumSystemVersion": "12.0",
+      "dmg": {
+        "appPosition": {
+          "x": 180,
+          "y": 170
+        },
+        "applicationFolderPosition": {
+          "x": 480,
+          "y": 170
+        },
+        "windowSize": {
+          "width": 660,
+          "height": 400
+        }
+      }
     },
     "windows": {
       "certificateThumbprint": null,

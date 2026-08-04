@@ -2,7 +2,7 @@ import { component$, useStylesScoped$, useSignal, $, useContext, useTask$ } from
 import { type DocumentHead } from "@builder.io/qwik-city";
 import { invoke } from "@tauri-apps/api/core";
 import { SettingsContext } from "../layout";
-import { LuLink, LuKey, LuUser, LuArrowRight, LuPencil } from "@qwikest/icons/lucide";
+import { LuLink, LuKey, LuUser, LuArrowRight, LuPencil, LuInfo, LuGlobe } from "@qwikest/icons/lucide";
 import tursoLogo from "~/assets/turso.svg?url";
 import workosLogo from "~/assets/workos.svg?url";
 import cloudflareLogo from "~/assets/cloudflare.svg?url";
@@ -98,9 +98,17 @@ export default component$(() => {
   const r2AccountIdInput = useSignal("");
   const r2AccessKeyInput = useSignal("");
   const r2SecretKeyInput = useSignal("");
+  const r2BucketNameInput = useSignal("businesskit-media");
+  const r2PublicUrlInput = useSignal("");
   const r2Loading = useSignal(false);
   const r2Success = useSignal(false);
   const r2Error = useSignal<string | null>(null);
+
+  // Custom Domain Selector State
+  const userZones = useSignal<{ id: string; name: string }[]>([]);
+  const r2DomainType = useSignal<"custom" | "dev">("custom");
+  const r2Subdomain = useSignal("r2");
+  const r2SelectedZone = useSignal("");
 
   useTask$(async ({ track }) => {
     track(() => settingsCtx.centralCredentials);
@@ -115,8 +123,22 @@ export default component$(() => {
           if (cfConns && cfConns.length > 0) {
             cfConnection.value = cfConns[0];
             cfAccountIdInput.value = cfConns[0].extra;
-            // Access token masked for security, so empty it or let user re-enter?
-            // Usually we leave it blank so they enter a new one to update.
+            
+            // Auto fetch zones for custom domain selection
+            try {
+              const info: any = await invoke("validate_cloudflare_connection", {
+                cfAccountId: cfConns[0].extra,
+                cfApiToken: cfConns[0].access_token
+              });
+              if (info && info.zones) {
+                userZones.value = info.zones;
+                if (info.zones.length > 0 && !r2SelectedZone.value) {
+                  r2SelectedZone.value = info.zones[0].name;
+                }
+              }
+            } catch(err) {
+              console.error("Failed to load Cloudflare zones:", err);
+            }
           }
         } catch(e) {
           console.error("Failed to load CF connection:", e);
@@ -126,8 +148,22 @@ export default component$(() => {
           const conns: any[] = await invoke("list_connections", { service: "cloudflare_r2" });
           if (conns && conns.length > 0) {
             r2Connection.value = conns[0];
-            r2AccountIdInput.value = conns[0].extra;
-            r2AccessKeyInput.value = conns[0].access_token;
+            const extraVal = conns[0].extra;
+            if (extraVal) {
+              try {
+                const parsed = JSON.parse(extraVal);
+                r2AccountIdInput.value = parsed.account_id || extraVal;
+                r2BucketNameInput.value = parsed.bucket_name || "businesskit-media";
+                let savedUrl = parsed.public_url || conns[0].url || "";
+                if (savedUrl.includes("pub-914c578f65") || (savedUrl.startsWith("https://pub-") && savedUrl.length < 35)) {
+                  savedUrl = "";
+                }
+                r2PublicUrlInput.value = savedUrl;
+              } catch {
+                r2AccountIdInput.value = extraVal;
+              }
+            }
+            r2AccessKeyInput.value = conns[0].access_token || "";
           }
         } catch(e) {
           console.error("Failed to load R2 connection:", e);
@@ -228,6 +264,19 @@ export default component$(() => {
     }
   });
 
+  const parseAccountId = $((extraVal: any) => {
+    if (!extraVal) return "";
+    if (typeof extraVal === "object") return extraVal.account_id || "";
+    try {
+      const parsed = JSON.parse(extraVal);
+      return parsed.account_id || extraVal;
+    } catch {
+      return String(extraVal);
+    }
+  });
+
+  const r2StepMsg = useSignal("");
+
   const handleR2Update = $(async () => {
     if (!r2AccountIdInput.value.trim() || !r2AccessKeyInput.value.trim() || !r2SecretKeyInput.value.trim()) {
       r2Error.value = "Account ID, Access Key ID, and Secret Access Key are required";
@@ -237,23 +286,130 @@ export default component$(() => {
     r2Error.value = null;
     r2Success.value = false;
 
+    const accId = r2AccountIdInput.value.trim();
+    const accessKey = r2AccessKeyInput.value.trim();
+    const secretKey = r2SecretKeyInput.value.trim();
+    const bucketName = r2BucketNameInput.value.trim() || "businesskit-media";
+
+    const cfApiToken = cfConnection.value?.access_token || cfApiTokenInput.value || null;
+
     try {
+      // 1. Testing connection...
+      r2StepMsg.value = "Testing connection...";
+      await invoke("validate_r2_connection", {
+        accountId: accId,
+        accessKeyId: accessKey,
+        secretAccessKey: secretKey,
+        bucketName: bucketName,
+      });
+
+      // 2. Creating bucket (if not exist)...
+      r2StepMsg.value = "Creating bucket (if not exist)...";
+      await invoke("create_r2_bucket", {
+        accountId: accId,
+        accessKeyId: accessKey,
+        secretAccessKey: secretKey,
+        bucketName: bucketName,
+        apiToken: cfApiToken,
+      });
+
+      let finalPublicUrl = "";
+
+      // 3. Enabling / Attaching Domain based on selected Mode...
+      if (r2DomainType.value === "custom") {
+        let customTarget = "";
+        if (userZones.value.length > 0 && r2SelectedZone.value) {
+          const sub = r2Subdomain.value.trim() || "r2";
+          customTarget = `https://${sub}.${r2SelectedZone.value}`;
+        } else if (r2PublicUrlInput.value) {
+          const inputUrl = r2PublicUrlInput.value.trim();
+          if (!inputUrl.includes("pub-914c578f65") && !(inputUrl.startsWith("https://pub-") && inputUrl.length < 35)) {
+            customTarget = inputUrl;
+          }
+        }
+
+        const selectedZoneObj = userZones.value.find((z) => z.name === r2SelectedZone.value);
+        const zoneId = selectedZoneObj?.id || null;
+
+        if (customTarget) {
+          const cleanDomain = customTarget.replace("https://", "").replace("http://", "");
+          r2StepMsg.value = `Attaching custom domain (${cleanDomain})...`;
+          try {
+            await invoke("attach_r2_custom_domain", {
+              accountId: accId,
+              bucketName: bucketName,
+              customDomain: cleanDomain,
+              zoneId: zoneId,
+              apiToken: cfApiToken,
+            });
+            finalPublicUrl = customTarget;
+          } catch (e) {
+            console.warn("Custom domain attach error:", e);
+            finalPublicUrl = customTarget;
+          }
+        }
+      } else if (r2DomainType.value === "dev") {
+        r2StepMsg.value = "Enabling R2 Dev URL on Cloudflare...";
+        try {
+          const enabledUrl: string = await invoke("enable_r2_managed_domain", {
+            accountId: accId,
+            bucketName: bucketName,
+            apiToken: cfApiToken,
+          });
+          if (enabledUrl) {
+            finalPublicUrl = enabledUrl;
+          }
+        } catch (err) {
+          console.warn("Enable R2 managed domain notice:", err);
+        }
+      }
+
+      // Fallback: fetch domains if not set
+      if (!finalPublicUrl) {
+        r2StepMsg.value = "Fetching domain from Cloudflare...";
+        try {
+          const fetchedDomains: string[] = await invoke("fetch_r2_bucket_domains", {
+            accountId: accId,
+            bucketName: bucketName,
+            apiToken: cfApiToken,
+          });
+          if (fetchedDomains && fetchedDomains.length > 0) {
+            finalPublicUrl = fetchedDomains[0];
+          }
+        } catch (err) {
+          console.warn("Domain fetch notice:", err);
+        }
+      }
+
+      // 4. Saving...
+      r2StepMsg.value = "Saving...";
       if (r2Connection.value) {
         await invoke("delete_connection", { id: r2Connection.value.id });
       }
       
+      const extraJson = JSON.stringify({
+        account_id: accId,
+        bucket_name: bucketName,
+        public_url: finalPublicUrl || null,
+      });
+
       await invoke("create_connection", {
         data: {
           name: "Cloudflare R2",
           service: "cloudflare_r2",
-          access_token: r2AccessKeyInput.value.trim(),
-          refresh_token: r2SecretKeyInput.value.trim(),
-          extra: r2AccountIdInput.value.trim(),
+          client_id: accessKey,
+          client_secret: secretKey,
+          access_token: accessKey,
+          refresh_token: secretKey,
+          url: finalPublicUrl || null,
+          extra: extraJson,
         }
       });
       
+      r2StepMsg.value = "Saved!";
       r2Success.value = true;
       r2SecretKeyInput.value = "";
+      r2PublicUrlInput.value = finalPublicUrl;
       
       // refresh
       const conns: any[] = await invoke("list_connections", { service: "cloudflare_r2" });
@@ -264,6 +420,7 @@ export default component$(() => {
       r2Error.value = String(e);
     } finally {
       r2Loading.value = false;
+      r2StepMsg.value = "";
     }
   });
 
@@ -417,7 +574,7 @@ export default component$(() => {
                       <div class="meta-row">
                         <LuUser style={iconStyle} />
                         <span class="meta-label">Account ID</span>
-                        <span class="meta-value">{r2Connection.value.extra}</span>
+                        <span class="meta-value">{parseAccountId(r2Connection.value.extra)}</span>
                       </div>
                       <div class="meta-row">
                         <LuKey style={iconStyle} />
@@ -427,12 +584,33 @@ export default component$(() => {
                       <div class="meta-row">
                         <LuLink style={iconStyle} />
                         <span class="meta-label">S3 Endpoint</span>
-                        <span class="meta-value">https://{r2Connection.value.extra}.r2.cloudflarestorage.com</span>
+                        <span class="meta-value">https://{parseAccountId(r2Connection.value.extra)}.r2.cloudflarestorage.com</span>
+                      </div>
+                      <div class="meta-row">
+                        <LuGlobe style={iconStyle} />
+                        <span class="meta-label">Public CDN URL</span>
+                        <span class="meta-value">
+                          {r2Connection.value.url && r2Connection.value.url !== "null" ? (
+                            r2Connection.value.url
+                          ) : (
+                            <span style="color:#b45309;font-weight:600;">
+                              Public Development URL not enabled
+                            </span>
+                          )}
+                        </span>
                       </div>
                     </>
                   ) : (
                     <p style="font-size:0.85rem;color:var(--text-secondary);margin:0 0 1rem;">
-                      Required for file, image, and video uploads. Create an API token with R2 permissions in your Cloudflare dashboard.
+                      Required for file, image, and video uploads. Create an API token with R2 permissions in your Cloudflare dashboard.{" "}
+                      <a
+                        href={r2AccountIdInput.value ? `https://dash.cloudflare.com/${r2AccountIdInput.value}/r2/plans` : "https://dash.cloudflare.com/r2/plans"}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style="color:var(--accent);text-decoration:none;font-weight:600;display:inline-flex;align-items:center;gap:0.25rem;"
+                      >
+                        Activate R2 in Cloudflare Dashboard ↗
+                      </a>
                     </p>
                   )}
 
@@ -443,7 +621,19 @@ export default component$(() => {
                     <div class="update-form-body">
                       <div class="field">
                         <label>Account ID</label>
-                        <input type="text" value={r2AccountIdInput.value} onInput$={(e) => r2AccountIdInput.value = (e.target as HTMLInputElement).value} placeholder="cf_account_id..." required />
+                        <input
+                          type="text"
+                          value={r2AccountIdInput.value}
+                          onInput$={(e) => {
+                            const val = (e.target as HTMLInputElement).value.trim();
+                            r2AccountIdInput.value = val;
+                            if (val && !r2BucketNameInput.value) {
+                              r2BucketNameInput.value = "businesskit-media";
+                            }
+                          }}
+                          placeholder="cf_account_id..."
+                          required
+                        />
                       </div>
                       <div class="field">
                         <label>Access Key ID</label>
@@ -453,11 +643,130 @@ export default component$(() => {
                         <label>Secret Access Key</label>
                         <input type="password" value={r2SecretKeyInput.value} onInput$={(e) => r2SecretKeyInput.value = (e.target as HTMLInputElement).value} placeholder="Secret Access Key..." required />
                       </div>
+                      <div class="field">
+                        <label>Bucket Name</label>
+                        <input type="text" value={r2BucketNameInput.value} onInput$={(e) => r2BucketNameInput.value = (e.target as HTMLInputElement).value} placeholder="e.g. businesskit-media" />
+                      </div>
+                      {/* Public Domain Configuration */}
+                      <div class="field">
+                        <label>Public Access Domain Type</label>
+                        <div style="display:flex; gap:0.5rem; margin-top:0.25rem;">
+                          <button
+                            type="button"
+                            onClick$={() => { r2DomainType.value = "custom"; }}
+                            style={{
+                              flex: 1,
+                              padding: "0.45rem 0.75rem",
+                              fontSize: "0.78rem",
+                              fontWeight: "600",
+                              borderRadius: "0.375rem",
+                              border: "1px solid var(--border)",
+                              background: r2DomainType.value === "custom" ? "var(--surface-3)" : "transparent",
+                              color: r2DomainType.value === "custom" ? "var(--accent)" : "var(--text-secondary)",
+                              cursor: "pointer",
+                            }}
+                          >
+                            Custom Domain (e.g. r2.example.com)
+                          </button>
+                          <button
+                            type="button"
+                            onClick$={() => { r2DomainType.value = "dev"; }}
+                            style={{
+                              flex: 1,
+                              padding: "0.45rem 0.75rem",
+                              fontSize: "0.78rem",
+                              fontWeight: "600",
+                              borderRadius: "0.375rem",
+                              border: "1px solid var(--border)",
+                              background: r2DomainType.value === "dev" ? "var(--surface-3)" : "transparent",
+                              color: r2DomainType.value === "dev" ? "var(--accent)" : "var(--text-secondary)",
+                              cursor: "pointer",
+                            }}
+                          >
+                            R2 Dev URL (pub-xxx.r2.dev)
+                          </button>
+                        </div>
+                      </div>
+
+                      {r2DomainType.value === "custom" && userZones.value.length > 0 ? (
+                        <div class="field">
+                          <label>Custom Subdomain & Zone</label>
+                          <div class="field-row">
+                            <input
+                              type="text"
+                              value={r2Subdomain.value}
+                              onInput$={(e) => { r2Subdomain.value = (e.target as HTMLInputElement).value; }}
+                              placeholder="e.g. r2 or media"
+                            />
+                            <select
+                              value={r2SelectedZone.value}
+                              onChange$={(e) => { r2SelectedZone.value = (e.target as HTMLSelectElement).value; }}
+                              style={{
+                                width: "100%",
+                                padding: "0.55rem 0.75rem",
+                                border: "1px solid var(--border)",
+                                borderRadius: "0.5rem",
+                                fontSize: "0.875rem",
+                                background: "var(--surface)",
+                                color: "var(--text-primary)",
+                              }}
+                            >
+                              {userZones.value.map((z) => (
+                                <option key={z.id} value={z.name}>
+                                  {`.${z.name}`}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <p style="font-size:0.75rem;color:var(--accent);margin-top:0.35rem;font-weight:600;">
+                            Preview: https://{r2Subdomain.value || "r2"}.{r2SelectedZone.value || "example.com"}
+                          </p>
+                        </div>
+                      ) : r2DomainType.value === "dev" ? (
+                        <div class="field">
+                          <label>Cloudflare R2 Public Development URL (Auto-fetched on Save)</label>
+                          <input
+                            type="url"
+                            value={r2PublicUrlInput.value || "Will be fetched automatically from Cloudflare on Save"}
+                            readOnly
+                            disabled
+                            style={{ background: "var(--surface-1)", cursor: "not-allowed", color: "var(--text-secondary)", opacity: 0.8 }}
+                          />
+                          <p style="font-size:0.72rem;color:var(--text-secondary);margin-top:0.3rem;">
+                            🔒 Read-only. BusinessKit automatically fetches your bucket's exact R2 Dev URL from Cloudflare when you click Save.
+                          </p>
+                        </div>
+                      ) : (
+                        <div class="field">
+                          <label>Public Custom Domain / R2 Public URL</label>
+                          <input
+                            type="url"
+                            value={r2PublicUrlInput.value}
+                            onInput$={(e) => { r2PublicUrlInput.value = (e.target as HTMLInputElement).value; }}
+                            placeholder="e.g. https://r2.example.com or https://pub-xxx.r2.dev"
+                          />
+                        </div>
+                      )}
                       {r2Error.value && <div class="msg-error">{r2Error.value}</div>}
                       {r2Success.value && <div class="msg-success">✓ Cloudflare R2 credentials saved</div>}
                       <button onClick$={handleR2Update} class="btn-save" disabled={r2Loading.value}>
-                        {r2Loading.value ? "Saving…" : "Save"}
+                        {r2Loading.value ? (r2StepMsg.value || "Saving…") : "Save"}
                       </button>
+
+                      <div style="background:var(--surface-3); padding:0.75rem; border-radius:0.5rem; font-size:0.8rem; color:var(--text-secondary); display:flex; align-items:flex-start; gap:0.5rem; border:1px solid var(--border); margin-top:0.875rem;">
+                        <LuInfo style="width:1rem;height:1rem;color:var(--accent);flex-shrink:0;margin-top:0.1rem;" />
+                        <div>
+                          <strong>Activate R2 Plan</strong>: Enable Cloudflare R2 storage in your Cloudflare dashboard to create buckets and upload media.{" "}
+                          <a
+                            href={r2AccountIdInput.value ? `https://dash.cloudflare.com/${r2AccountIdInput.value}/r2/plans` : r2Connection.value ? `https://dash.cloudflare.com/${parseAccountId(r2Connection.value.extra)}/r2/plans` : "https://dash.cloudflare.com/r2/plans"}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style="color:var(--accent);font-weight:600;text-decoration:none;"
+                          >
+                            Activate in Cloudflare Dashboard ↗
+                          </a>
+                        </div>
+                      </div>
                     </div>
                   </details>
                 </div>

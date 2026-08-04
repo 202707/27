@@ -48,6 +48,11 @@ pub struct ReceiveStockData {
     pub vendor_name: Option<String>, // kept for notes display
     pub lines: Vec<ReceiveStockLine>,
     pub notes: Option<String>,
+    pub ref_number: Option<String>,      // Vendor Invoice / Bill / Order #
+    pub transaction_id: Option<String>,  // Payment Txn / UTR #
+    pub payment_method: Option<String>,  // cash, upi, bank_transfer, card, credit
+    pub media_id: Option<String>,        // Invoice attachment / screenshot media_id
+    pub amount_paid: Option<f64>,        // Amount paid (partial or full)
 }
 
 #[derive(Debug, Deserialize)]
@@ -57,6 +62,8 @@ pub struct ReceiveStockLine {
     pub qty: f64,
     pub free_qty: Option<f64>, // free scheme units — not billed but physical stock
     pub cost: Option<f64>,
+    pub batch_no: Option<String>,
+    pub expiry_date: Option<i64>, // unix timestamp
 }
 
 #[derive(Debug, Deserialize)]
@@ -361,19 +368,69 @@ pub async fn shop_receive_stock(
         .map(|v| format!("Vendor: {}", v))
         .or_else(|| data.notes.clone());
 
-    // Step 3: insert goods_receipt document (vendor_id stored as real FK, name in notes)
+    // Calculate totals
+    let mut grand_total: f64 = 0.0;
+    for line in &data.lines {
+        let cost = line.cost.unwrap_or(0.0);
+        grand_total += line.qty * cost;
+    }
+    let paid_amt = data.amount_paid.unwrap_or(0.0);
+    let due_amt = (grand_total - paid_amt).max(0.0);
+    let doc_status = if grand_total > 0.0 && paid_amt >= grand_total {
+        "paid"
+    } else if paid_amt > 0.0 {
+        "partial"
+    } else {
+        "confirmed"
+    };
+
+    // Step 3: insert goods_receipt document
     conn.execute(
         "INSERT INTO shop_documents \
-         (id, profile_id, doc_type, doc_number, warehouse_id, channel, status, vendor_id, \
+         (id, profile_id, doc_type, doc_number, ref_number, transaction_id, payment_method, media_id, \
+          warehouse_id, channel, status, vendor_id, \
           subtotal, discount_amt, taxable_amt, tax_amount, grand_total, amount_paid, amount_due, notes) \
-         VALUES (?, ?, 'goods_receipt', ?, ?, 'dashboard', 'confirmed', ?, 0, 0, 0, 0, 0, 0, 0, ?)",
+         VALUES (?, ?, 'goods_receipt', ?, ?, ?, ?, ?, ?, 'dashboard', ?, ?, ?, 0, ?, 0, ?, ?, ?, ?)",
         crate::turso_params![
-            doc_id.clone(), profile_id.clone(),
-            doc_number, warehouse_id.clone(),
+            doc_id.clone(),
+            profile_id.clone(),
+            doc_number,
+            data.ref_number,
+            data.transaction_id.clone(),
+            data.payment_method.clone(),
+            data.media_id,
+            warehouse_id.clone(),
+            doc_status,
             data.vendor_id.clone(),
+            grand_total,
+            grand_total,
+            grand_total,
+            paid_amt,
+            due_amt,
             notes.unwrap_or_default()
         ],
     ).await.map_err(|e| format!("insert doc: {}", e))?;
+
+    // Step 3b: If payment made, insert into shop_document_payments
+    if paid_amt > 0.0 {
+        let pay_id = new_id("pay");
+        let pay_mode = data.payment_method.unwrap_or_else(|| "cash".to_string());
+        conn.execute(
+            "INSERT INTO shop_document_payments \
+             (id, profile_id, document_id, amount, payment_mode, reference) \
+             VALUES (?, ?, ?, ?, ?, ?)",
+            crate::turso_params![
+                pay_id,
+                profile_id.clone(),
+                doc_id.clone(),
+                paid_amt,
+                pay_mode,
+                data.transaction_id
+            ],
+        )
+        .await
+        .ok();
+    }
 
     // Step 4: insert ledger rows (one at a time, each get_balance call is scoped internally)
     for line in &data.lines {
@@ -401,6 +458,32 @@ pub async fn shop_receive_stock(
         )
         .await
         .map_err(|e| format!("insert ledger: {}", e))?;
+
+        // Step 4b: insert/track batch record in shop_item_batches if batch_no is provided
+        if let Some(ref batch_no) = line.batch_no {
+            let b_trimmed = batch_no.trim();
+            if !b_trimmed.is_empty() {
+                let batch_id = new_id("batch");
+                conn.execute(
+                    "INSERT INTO shop_item_batches \
+                     (id, profile_id, item_id, batch_no, expiry_date, qty_received, qty_remaining, purchase_price, warehouse_id, is_active) \
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
+                    crate::turso_params![
+                        batch_id,
+                        profile_id.clone(),
+                        line.item_id.clone(),
+                        b_trimmed.to_string(),
+                        line.expiry_date,
+                        total_in,
+                        total_in,
+                        line.cost.unwrap_or(0.0),
+                        warehouse_id.clone()
+                    ],
+                )
+                .await
+                .ok(); // batch creation is non-blocking for ledger
+            }
+        }
     }
 
     Ok(doc_id)

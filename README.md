@@ -36,6 +36,7 @@ pub struct TursoConn {
 Works identically on macOS, iOS, Android, and Windows. See `ios-centraldb-flow.md` for full details.
 
 **API surface** (drop-in replacement for libsql):
+
 - `conn.query(sql, turso_params![a, b])` → `TursoRows`
 - `conn.execute(sql, turso_params![a, b])` → `u64` (rows affected)
 - `conn.prepare(sql).await?.query(params)` → `TursoRows`
@@ -157,3 +158,5 @@ use Global css - do not add padding/margin on pages
 never touch code in businesskit-app (copy do not move)
 
 use [design-system.ts](file;file:///Users/2.o/businesskit/src/lib/design-system.ts)
+
+Always add scema migration here /src-tauri/src/db/schema_version.rs (added on app load) run once on app start

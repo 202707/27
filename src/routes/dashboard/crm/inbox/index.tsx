@@ -14,11 +14,21 @@ export default component$(() => {
   const showDetails = useSignal(false);
 
   useStylesScoped$(`
-    .inbox-layout { display:flex;flex:1;height:calc(100dvh - 3.5rem);overflow:hidden;gap:0.5rem;padding:0;box-sizing:border-box; position:relative; }
+    .inbox-outer {
+      margin: -1.25rem -1.25rem 0.5rem -1.25rem;
+      width: calc(100% + 2.5rem);
+      height: calc(100vh - var(--header-box-height) - 2rem);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-sizing: border-box;
+    }
     
-    .panel-left { width: 280px; flex-shrink: 0; display:flex; flex-direction:column; }
-    .panel-center { flex:1; display:flex; flex-direction:column; min-width:0; border:1px solid var(--border); border-radius:0.75rem; background:var(--surface-2); position:relative; }
-    .panel-right { width: 300px; flex-shrink: 0; display:flex; flex-direction:column; transition: transform 0.3s ease; }
+    .inbox-layout { display:flex;flex:1;height:100%;overflow:hidden;gap:0.5rem;padding:0.5rem;box-sizing:border-box; position:relative; }
+    
+    .panel-left { width: 280px; flex-shrink: 0; display:flex; flex-direction:column; height:100%; overflow:hidden; }
+    .panel-center { flex:1; display:flex; flex-direction:column; min-width:0; border:1px solid var(--border); border-radius:0.75rem; background:var(--surface-2); position:relative; height:100%; overflow:hidden; }
+    .panel-right { width: 300px; flex-shrink: 0; display:flex; flex-direction:column; transition: transform 0.3s ease; height:100%; overflow:hidden; }
     
     @media (max-width: 1024px) {
       .panel-right { display: none; }
@@ -31,10 +41,24 @@ export default component$(() => {
     }
     
     @media (max-width: 768px) {
-      .panel-left { flex: 1; width: auto; }
+      .inbox-outer {
+        margin: 0 !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        height: calc(100vh - var(--header-box-height) - 5rem) !important;
+        box-sizing: border-box !important;
+      }
+      .inbox-layout {
+        padding: 0 !important;
+        gap: 0 !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        box-sizing: border-box !important;
+      }
+      .panel-left { flex: 1; width: 100% !important; max-width: 100% !important; border-radius: 0.75rem; box-sizing: border-box; }
       .panel-left.hide-on-mobile { display: none; }
-      .panel-center { flex: 1; width: auto; }
-      .panel-right.open { flex: 1; width: auto; }
+      .panel-center { flex: 1; width: 100% !important; max-width: 100% !important; border-radius: 0.75rem; box-sizing: border-box; }
+      .panel-right.open { flex: 1; width: 100% !important; max-width: 100% !important; border-radius: 0.75rem; box-sizing: border-box; }
       .empty-state { display: none !important; }
     }
   `);
@@ -60,7 +84,7 @@ export default component$(() => {
   const selectedContact = contacts.value.find((c: ContactRow) => c.id === selectedId.value) ?? null;
 
   return (
-    <div style="display:flex;flex-direction:column;min-height:100vh;background:var(--background);width:100%;">
+    <div class="inbox-outer">
       {loading.value ? (
         <div style="display:flex;align-items:center;justify-content:center;flex:1;">
           Loading...

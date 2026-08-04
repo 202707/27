@@ -16,15 +16,26 @@ use tauri::State;
 pub struct ShopItem {
     pub id: String,
     pub profile_id: String,
+    pub user_id: Option<String>,
+    pub updated_by: Option<String>,
+    pub link_id: Option<String>,
+    pub affiliate_id: Option<String>,
     pub item_type: String,
     pub category_id: String,
+    pub shop_category_id: Option<String>,
+    pub parent_id: Option<String>,
     pub collection_id: Option<String>,
     pub name: String,
     pub slug: String,
     pub description: Option<String>,
+    pub external_url: Option<String>,
     pub sku: Option<String>,
     pub unit_id: Option<String>,
     pub hsn_sac_code: Option<String>,
+    pub media_id: Option<String>,
+    pub slider_id: Option<String>,
+    pub video_url: Option<String>,
+    pub video_media_id: Option<String>,
     pub price: f64,
     pub cost_price: f64,
     pub default_mrp: f64,
@@ -37,43 +48,77 @@ pub struct ShopItem {
     pub created_at: i64,
     pub updated_at: i64,
     pub track_inventory: i64,
+    pub sections: Option<String>,
+    pub faq: Option<String>,
+    pub additional_details: Option<String>,
+    pub ai_summary: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
 pub struct CreateItemData {
     pub name: String,
     pub price: f64,
-    pub cost_price: Option<f64>,
-    pub default_mrp: Option<f64>,
-    pub discount_pct: Option<f64>,
-    pub category_id: String,
-    pub collection_id: Option<String>,
-    pub unit_id: Option<String>,
-    pub item_type: Option<String>,
-    pub description: Option<String>,
-    pub sku: Option<String>,
-    pub hsn_sac_code: Option<String>,
-    pub is_taxable: Option<bool>,
-    pub track_inventory: Option<i64>,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct UpdateItemData {
-    pub name: Option<String>,
-    pub price: Option<f64>,
+    pub user_id: Option<String>,
+    pub updated_by: Option<String>,
+    pub link_id: Option<String>,
+    pub affiliate_id: Option<String>,
     pub cost_price: Option<f64>,
     pub default_mrp: Option<f64>,
     pub discount_pct: Option<f64>,
     pub category_id: Option<String>,
+    pub shop_category_id: Option<String>,
+    pub parent_id: Option<String>,
+    pub collection_id: Option<String>,
+    pub unit_id: Option<String>,
+    pub item_type: Option<String>,
+    pub description: Option<String>,
+    pub external_url: Option<String>,
+    pub sku: Option<String>,
+    pub hsn_sac_code: Option<String>,
+    pub media_id: Option<String>,
+    pub slider_id: Option<String>,
+    pub video_url: Option<String>,
+    pub video_media_id: Option<String>,
+    pub is_taxable: Option<bool>,
+    pub track_inventory: Option<i64>,
+    pub sections: Option<String>,
+    pub faq: Option<String>,
+    pub additional_details: Option<String>,
+    pub ai_summary: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpdateItemData {
+    pub user_id: Option<String>,
+    pub updated_by: Option<String>,
+    pub name: Option<String>,
+    pub price: Option<f64>,
+    pub link_id: Option<String>,
+    pub affiliate_id: Option<String>,
+    pub cost_price: Option<f64>,
+    pub default_mrp: Option<f64>,
+    pub discount_pct: Option<f64>,
+    pub category_id: Option<String>,
+    pub shop_category_id: Option<String>,
+    pub parent_id: Option<String>,
     pub collection_id: Option<String>,
     pub unit_id: Option<String>,
     pub description: Option<String>,
+    pub external_url: Option<String>,
     pub sku: Option<String>,
     pub hsn_sac_code: Option<String>,
+    pub media_id: Option<String>,
+    pub slider_id: Option<String>,
+    pub video_url: Option<String>,
+    pub video_media_id: Option<String>,
     pub is_taxable: Option<bool>,
     pub is_active: Option<bool>,
     pub track_inventory: Option<i64>,
     pub published: Option<i64>,
+    pub sections: Option<String>,
+    pub faq: Option<String>,
+    pub additional_details: Option<String>,
+    pub ai_summary: Option<String>,
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -99,42 +144,57 @@ fn new_id() -> String {
 }
 
 /// Row → ShopItem from a SELECT with columns in this order:
-/// 0:id 1:profile_id 2:item_type 3:category_id 4:collection_id 5:name 6:slug
-/// 7:description 8:sku 9:unit_id 10:hsn_sac_code
-/// 11:price 12:cost_price 13:default_mrp 14:discount_pct 15:currency
-/// 16:is_taxable 17:is_active 18:published 19:sort_order
-/// 20:created_at 21:updated_at 22:track_inventory
+/// 0:id 1:profile_id 2:user_id 3:link_id 4:affiliate_id 5:item_type 6:category_id 7:collection_id 8:name 9:slug
+/// 10:description 11:external_url 12:sku 13:unit_id 14:hsn_sac_code
+/// 15:media_id 16:slider_id 17:video_url 18:video_media_id 19:price 20:cost_price 21:default_mrp 22:discount_pct 23:currency
+/// 24:is_taxable 25:is_active 26:published 27:sort_order
+/// 28:created_at 29:updated_at 30:track_inventory 31:sections 32:faq 33:additional_details 34:ai_summary
 fn row_to_item(row: crate::db::turso::TursoRow) -> ShopItem {
     ShopItem {
         id: row.get(0).unwrap_or_default(),
         profile_id: row.get(1).unwrap_or_default(),
-        item_type: row.get(2).unwrap_or_else(|_| "physical".to_string()),
-        category_id: row.get(3).unwrap_or_default(),
-        collection_id: row.get(4).ok(),
-        name: row.get(5).unwrap_or_default(),
-        slug: row.get(6).unwrap_or_default(),
-        description: row.get(7).ok(),
-        sku: row.get(8).ok(),
-        unit_id: row.get(9).ok(),
-        hsn_sac_code: row.get(10).ok(),
-        price: row.get(11).unwrap_or(0.0),
-        cost_price: row.get(12).unwrap_or(0.0),
-        default_mrp: row.get(13).unwrap_or(0.0),
-        discount_pct: row.get(14).unwrap_or(0.0),
-        currency: row.get(15).unwrap_or_else(|_| "INR".to_string()),
-        is_taxable: row.get(16).unwrap_or(1),
-        is_active: row.get(17).unwrap_or(1),
-        published: row.get(18).unwrap_or(0),
-        sort_order: row.get(19).unwrap_or(0),
-        created_at: row.get(20).unwrap_or(0),
-        updated_at: row.get(21).unwrap_or(0),
-        track_inventory: row.get(22).unwrap_or(0),
+        user_id: row.get(2).ok(),
+        updated_by: row.get(3).ok(),
+        link_id: row.get(4).ok(),
+        affiliate_id: row.get(5).ok(),
+        item_type: row.get(6).unwrap_or_else(|_| "physical".to_string()),
+        category_id: row.get(7).unwrap_or_else(|_| "cat_6".to_string()),
+        shop_category_id: row.get(8).ok(),
+        parent_id: row.get(9).ok(),
+        collection_id: row.get(10).ok(),
+        name: row.get(11).unwrap_or_default(),
+        slug: row.get(12).unwrap_or_default(),
+        description: row.get(13).ok(),
+        external_url: row.get(14).ok(),
+        sku: row.get(15).ok(),
+        unit_id: row.get(16).ok(),
+        hsn_sac_code: row.get(17).ok(),
+        media_id: row.get(18).ok(),
+        slider_id: row.get(19).ok(),
+        video_url: row.get(20).ok(),
+        video_media_id: row.get(21).ok(),
+        price: row.get(22).unwrap_or(0.0),
+        cost_price: row.get(23).unwrap_or(0.0),
+        default_mrp: row.get(24).unwrap_or(0.0),
+        discount_pct: row.get(25).unwrap_or(0.0),
+        currency: row.get(26).unwrap_or_else(|_| "INR".to_string()),
+        is_taxable: row.get(27).unwrap_or(1),
+        is_active: row.get(28).unwrap_or(1),
+        published: row.get(29).unwrap_or(0),
+        sort_order: row.get(30).unwrap_or(0),
+        created_at: row.get(31).unwrap_or(0),
+        updated_at: row.get(32).unwrap_or(0),
+        track_inventory: row.get(33).unwrap_or(0),
+        sections: row.get(34).ok(),
+        faq: row.get(35).ok(),
+        additional_details: row.get(36).ok(),
+        ai_summary: row.get(37).ok(),
     }
 }
 
-const SELECT_COLS: &str = "id, profile_id, item_type, category_id, collection_id, name, slug, description, sku, \
-     unit_id, hsn_sac_code, price, cost_price, default_mrp, discount_pct, currency, \
-     is_taxable, is_active, published, sort_order, created_at, updated_at, track_inventory";
+const SELECT_COLS: &str = "id, profile_id, user_id, updated_by, link_id, affiliate_id, item_type, category_id, shop_category_id, parent_id, collection_id, name, slug, description, external_url, sku, \
+     unit_id, hsn_sac_code, media_id, slider_id, video_url, video_media_id, price, cost_price, default_mrp, discount_pct, currency, \
+     is_taxable, is_active, published, sort_order, created_at, updated_at, track_inventory, sections, faq, additional_details, ai_summary";
 
 // ── Commands ──────────────────────────────────────────────────────────────────
 
@@ -224,6 +284,10 @@ pub async fn shop_create_item(
             .as_millis()
     };
     let slug = format!("{}-{}", slug_base, ts_suffix);
+    let user_id = match data.user_id {
+        Some(ref u) if !u.trim().is_empty() => u.clone(),
+        _ => state.get_current_user_id().await,
+    };
     let item_type = data.item_type.unwrap_or_else(|| "physical".to_string());
     let cost_price = data.cost_price.unwrap_or(0.0);
     let default_mrp = data.default_mrp.unwrap_or(0.0);
@@ -234,31 +298,56 @@ pub async fn shop_create_item(
         0
     };
     let track_inventory: i64 = data.track_inventory.unwrap_or(1);
+    let sections = data.sections.unwrap_or_else(|| "[]".to_string());
+    let faq = data.faq.unwrap_or_else(|| "[]".to_string());
+    let additional_details = data.additional_details.unwrap_or_else(|| "{}".to_string());
+
+    let raw_cat = data.category_id.unwrap_or_default();
+    let category_id = if raw_cat.trim().is_empty() {
+        "cat_6".to_string()
+    } else {
+        raw_cat
+    };
 
     conn.execute(
         "INSERT INTO shop_items \
-         (id, profile_id, item_type, category_id, collection_id, name, slug, description, sku, \
-          hsn_sac_code, unit_id, price, cost_price, default_mrp, discount_pct, \
-          currency, is_taxable, is_active, sort_order, track_inventory) \
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,'INR',?15,1,0,?16)",
+         (id, profile_id, user_id, updated_by, link_id, affiliate_id, item_type, category_id, shop_category_id, parent_id, collection_id, name, slug, description, external_url, sku, \
+          hsn_sac_code, unit_id, media_id, slider_id, video_url, video_media_id, price, cost_price, default_mrp, discount_pct, \
+          currency, is_taxable, is_active, sort_order, track_inventory, sections, faq, additional_details, ai_summary) \
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,'INR',?27,1,0,?28,?29,?30,?31,?32)",
         crate::turso_params![
             id.clone(),
             profile_id.clone(),
+            user_id.clone(),
+            user_id,
+            data.link_id,
+            data.affiliate_id,
             item_type,
-            data.category_id,
+            category_id,
+            data.shop_category_id,
+            data.parent_id,
             data.collection_id,
             data.name,
             slug,
             data.description,
+            data.external_url,
             data.sku,
             data.hsn_sac_code,
             data.unit_id,
+            data.media_id,
+            data.slider_id,
+            data.video_url,
+            data.video_media_id,
             data.price,
             cost_price,
             default_mrp,
             discount_pct,
             is_taxable,
-            track_inventory
+            track_inventory,
+            sections,
+            faq,
+            additional_details,
+            data.ai_summary
         ],
     )
     .await
@@ -277,6 +366,19 @@ pub async fn shop_update_item(
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let active_user_id = match data.updated_by {
+        Some(ref u) if !u.trim().is_empty() => u.clone(),
+        _ => state.get_current_user_id().await,
+    };
+
+    // Update last modifier (updated_by)
+    conn.execute(
+        "UPDATE shop_items SET updated_by = ?1, updated_at = strftime('%s','now') WHERE id = ?2 AND profile_id = ?3",
+        crate::turso_params![active_user_id, item_id.clone(), profile_id.clone()],
+    )
+    .await
+    .map_err(|e| e.to_string())?;
 
     macro_rules! update_col {
         ($col:expr, $val:expr) => {
@@ -303,6 +405,27 @@ pub async fn shop_update_item(
         .await
         .map_err(|e| e.to_string())?;
     }
+    if let Some(ref v) = data.link_id {
+        update_col!("link_id", v.clone());
+    }
+    if let Some(ref v) = data.affiliate_id {
+        update_col!("affiliate_id", v.clone());
+    }
+    if let Some(ref v) = data.external_url {
+        update_col!("external_url", v.clone());
+    }
+    if let Some(ref v) = data.media_id {
+        update_col!("media_id", v.clone());
+    }
+    if let Some(ref v) = data.slider_id {
+        update_col!("slider_id", v.clone());
+    }
+    if let Some(ref v) = data.video_url {
+        update_col!("video_url", v.clone());
+    }
+    if let Some(ref v) = data.video_media_id {
+        update_col!("video_media_id", v.clone());
+    }
     if let Some(v) = data.price {
         update_col!("price", v);
     }
@@ -317,6 +440,12 @@ pub async fn shop_update_item(
     }
     if let Some(ref v) = data.category_id {
         update_col!("category_id", v.clone());
+    }
+    if let Some(ref v) = data.shop_category_id {
+        update_col!("shop_category_id", v.clone());
+    }
+    if let Some(ref v) = data.parent_id {
+        update_col!("parent_id", v.clone());
     }
     if let Some(ref v) = data.collection_id {
         update_col!("collection_id", v.clone());
@@ -344,6 +473,18 @@ pub async fn shop_update_item(
     }
     if let Some(v) = data.published {
         update_col!("published", v);
+    }
+    if let Some(ref v) = data.sections {
+        update_col!("sections", v.clone());
+    }
+    if let Some(ref v) = data.faq {
+        update_col!("faq", v.clone());
+    }
+    if let Some(ref v) = data.additional_details {
+        update_col!("additional_details", v.clone());
+    }
+    if let Some(ref v) = data.ai_summary {
+        update_col!("ai_summary", v.clone());
     }
 
     shop_get_item(item_id, state).await

@@ -33,19 +33,42 @@ pub const SHOP_SCHEMA: &[&str] = &[
     r#"CREATE INDEX IF NOT EXISTS idx_shop_categories_profile
      ON shop_categories (profile_id)"#,
     // ── shop_brands ──────────────────────────────────────────────────────────
-    // Brand or manufacturer master. Referenced by shop_items.brand_id.
+    // Brand master with full page customization support for brand storefront pages.
     r#"CREATE TABLE IF NOT EXISTS shop_brands (
-    id             TEXT PRIMARY KEY,
-    profile_id     TEXT NOT NULL,
-    name           TEXT NOT NULL,
-    slug           TEXT NOT NULL,
-    country_origin TEXT,
-    media_id       TEXT,
-    is_active      INTEGER NOT NULL DEFAULT 1,
-    created_at     INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+    -- ── Core Identification ──
+    id                 TEXT PRIMARY KEY,
+    profile_id         TEXT NOT NULL,
+    name               TEXT NOT NULL,
+    slug               TEXT NOT NULL,
+    country_origin     TEXT,
+    website_url        TEXT,                        -- official brand website
+    media_id           TEXT,                        -- brand logo media reference
+    logo_url           TEXT,                        -- direct brand logo URL
+    cover_image_url    TEXT,                        -- hero banner image for dedicated brand page
+
+    -- ── Content & Story ──
+    description        TEXT,                        -- rich brand description / story
+    sections           TEXT NOT NULL DEFAULT '[]',   -- page builder layout sections (user_components blocks)
+    faq                TEXT NOT NULL DEFAULT '[]',   -- brand FAQ schema JSON: [{ question, answer }]
+    additional_details TEXT NOT NULL DEFAULT '{}',  -- key|value JSON metadata: { "Founded": "1994", "Headquarters": "Tokyo", ... }
+    ai_summary         TEXT,                        -- AI summary for brand page & SEO
+
+    -- ── SEO & Custom Styling ──
+    seo_title          TEXT,                        -- brand page SEO Title
+    seo_description    TEXT,                        -- brand page Meta Description
+    seo_og_image       TEXT,                        -- brand page OpenGraph share image
+    theme              TEXT DEFAULT '{}',           -- brand custom theme colors/fonts
+    custom_css         TEXT,                        -- brand page custom CSS
+
+    -- ── Status & Timestamps ──
+    is_active          INTEGER NOT NULL DEFAULT 1,
+    created_at         INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+    updated_at         INTEGER NOT NULL DEFAULT (strftime('%s','now'))
   )"#,
     r#"CREATE INDEX IF NOT EXISTS idx_shop_brands_profile
      ON shop_brands (profile_id)"#,
+    r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_shop_brands_slug
+     ON shop_brands (profile_id, slug)"#,
     // ── shop_units ───────────────────────────────────────────────────────────
     // How quantity is counted on every transaction.
     // Examples: piece, kg, litre, dozen, box, carton, hour, night, session.
@@ -83,48 +106,107 @@ pub const SHOP_SCHEMA: &[&str] = &[
     //   service: { slot_duration_mins, buffer_mins }
     //   rental:  { deposit_amount, rental_unit }
     r#"CREATE TABLE IF NOT EXISTS shop_items (
-    id              TEXT PRIMARY KEY,
-    profile_id      TEXT NOT NULL,
-    item_type       TEXT NOT NULL DEFAULT 'physical',
-    category_id     TEXT NOT NULL,
-    collection_id   TEXT,
-    name            TEXT NOT NULL,
-    slug            TEXT NOT NULL,
-    description     TEXT,
-    sku             TEXT,
-    brand_id        TEXT,
-    unit_id         TEXT,
-    hsn_sac_code    TEXT,
-    tax_rate_id     TEXT,
-    price           REAL NOT NULL DEFAULT 0,
-    cost_price      REAL NOT NULL DEFAULT 0,
-    compare_price   REAL,
-    default_mrp     REAL NOT NULL DEFAULT 0,    -- Maximum Retail Price ceiling, prefilled on sale lines
-    discount_pct    REAL NOT NULL DEFAULT 0,    -- Default % discount on this item (10 = 10% off)
-    currency        TEXT NOT NULL DEFAULT 'INR',
-    is_taxable      INTEGER NOT NULL DEFAULT 1,
-    track_inventory INTEGER NOT NULL DEFAULT 0,
-    allow_backorder INTEGER NOT NULL DEFAULT 0,
-    is_active       INTEGER NOT NULL DEFAULT 1,
-    is_featured     INTEGER NOT NULL DEFAULT 0,
-    published       INTEGER NOT NULL DEFAULT 0,
-    sort_order      INTEGER NOT NULL DEFAULT 0,
-    media_id        TEXT,
-    item_meta       TEXT NOT NULL DEFAULT '{}',
-    tags            TEXT NOT NULL DEFAULT '[]',
-    created_at      INTEGER NOT NULL DEFAULT (strftime('%s','now')),
-    updated_at      INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+    -- ── Core Identification ──
+    id                 TEXT PRIMARY KEY,
+    profile_id         TEXT NOT NULL,
+    user_id            TEXT NOT NULL DEFAULT 'owner',
+    updated_by         TEXT NOT NULL DEFAULT 'owner',
+    link_id            TEXT,                        -- links table reference (auto-synced)
+    affiliate_id       TEXT,                        -- shop_affiliates account reference
+    item_type          TEXT NOT NULL DEFAULT 'physical',
+    category_id        TEXT NOT NULL DEFAULT 'cat_6',
+    shop_category_id   TEXT,                        -- shop_categories table reference
+    parent_id          TEXT,                        -- parent shop_item reference (e.g. product bundles/sets)
+    collection_id      TEXT,
+    brand_id           TEXT,
+    unit_id            TEXT,
+
+    -- ── Basic Information ──
+    name               TEXT NOT NULL,
+    slug               TEXT NOT NULL,
+    description        TEXT,
+    external_url       TEXT,                        -- raw external landing URL (e.g. Amazon product page)
+    sku                TEXT,
+    hsn_sac_code       TEXT,
+    media_id           TEXT,
+    slider_id          TEXT,
+    video_url          TEXT,
+    video_media_id     TEXT,
+
+    -- ── Pricing & Taxes ──
+    price              REAL NOT NULL DEFAULT 0,
+    cost_price         REAL NOT NULL DEFAULT 0,
+    compare_price      REAL,
+    default_mrp        REAL NOT NULL DEFAULT 0,    -- Maximum Retail Price ceiling
+    discount_pct       REAL NOT NULL DEFAULT 0,    -- Default % discount
+    currency           TEXT NOT NULL DEFAULT 'INR',
+    tax_rate_id        TEXT,
+    is_taxable         INTEGER NOT NULL DEFAULT 1,
+
+    -- ── Inventory & Status ──
+    track_inventory    INTEGER NOT NULL DEFAULT 0,
+    allow_backorder    INTEGER NOT NULL DEFAULT 0,
+    is_active          INTEGER NOT NULL DEFAULT 1,
+    is_featured        INTEGER NOT NULL DEFAULT 0,
+    published          INTEGER NOT NULL DEFAULT 0,
+    sort_order         INTEGER NOT NULL DEFAULT 0,
+
+    -- ── Page Design, Content & Metadata ──
+    sections           TEXT NOT NULL DEFAULT '[]',   -- layout sections (user_components blocks)
+    faq                TEXT NOT NULL DEFAULT '[]',   -- FAQ schema JSON: [{ question, answer }]
+    additional_details TEXT NOT NULL DEFAULT '{}',  -- key|value JSON metadata: { "Warranty": "1 Year", ... }
+    item_meta          TEXT NOT NULL DEFAULT '{}',   -- type-specific extras (booking, stays, rentals)
+    ai_summary         TEXT,                        -- AI summary for product page / SEO
+    tags               TEXT NOT NULL DEFAULT '[]',
+
+    -- ── Timestamps ──
+    created_at         INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+    updated_at         INTEGER NOT NULL DEFAULT (strftime('%s','now'))
   )"#,
     r#"CREATE INDEX IF NOT EXISTS idx_shop_items_profile
      ON shop_items (profile_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_shop_items_user
+     ON shop_items (profile_id, user_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_shop_items_updated_by
+     ON shop_items (profile_id, updated_by)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_shop_items_type
      ON shop_items (profile_id, item_type)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_shop_items_category
      ON shop_items (profile_id, category_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_shop_items_shop_category
+     ON shop_items (profile_id, shop_category_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_shop_items_parent
+     ON shop_items (profile_id, parent_id)"#,
     r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_shop_items_slug
      ON shop_items (profile_id, slug)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_shop_items_collection
      ON shop_items (profile_id, collection_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_shop_items_brand
+     ON shop_items (profile_id, brand_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_shop_items_brand_active
+     ON shop_items (profile_id, brand_id, is_active)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_shop_items_affiliate
+     ON shop_items (profile_id, affiliate_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_shop_items_link
+     ON shop_items (profile_id, link_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_shop_items_link_active
+     ON shop_items (profile_id, link_id, is_active)"#,
+    // ── shop_affiliates ──────────────────────────────────────────────────────
+    // User affiliate accounts/networks master (Amazon, Flipkart, Impact, CJ, etc.)
+    r#"CREATE TABLE IF NOT EXISTS shop_affiliates (
+    id             TEXT PRIMARY KEY,
+    profile_id     TEXT NOT NULL,
+    name           TEXT NOT NULL,               -- e.g. "Amazon India Associates"
+    platform       TEXT NOT NULL DEFAULT 'amazon', -- amazon | flipkart | impact | cj | shareasale | custom
+    affiliate_tag  TEXT NOT NULL,               -- e.g. "myassoc-20"
+    tag_param      TEXT NOT NULL DEFAULT 'tag', -- URL query parameter ("tag", "affid", "ref")
+    base_domain    TEXT,                        -- e.g. "amazon.in"
+    is_active      INTEGER NOT NULL DEFAULT 1,
+    created_at     INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+    updated_at     INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+  )"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_shop_affiliates_profile
+     ON shop_affiliates (profile_id)"#,
     // ── shop_item_variants ───────────────────────────────────────────────────
     // Colour/size/weight variants of a parent item.
     // Each variant is its own stockable unit with its own price delta and SKU.

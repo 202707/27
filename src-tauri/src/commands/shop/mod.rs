@@ -12,7 +12,9 @@
 //   customers.rs  — Phase 3: create_customer, list_customers, search, get_detail
 //   vendors.rs    — Phase 3: create_vendor, list_vendors, get_detail, link_item
 
+pub mod affiliates;
 pub mod billing;
+pub mod brands;
 pub mod categories;
 pub mod collections;
 pub mod customers;

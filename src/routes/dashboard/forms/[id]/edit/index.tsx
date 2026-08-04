@@ -366,6 +366,15 @@ export default component$(() => {
         .spinner { animation: spin 1s linear infinite !important; }
         .add-block-item:hover { background: var(--surface-3); }
 
+        .form-builder-outer {
+          margin: -1.25rem -1.25rem 0.5rem -1.25rem;
+          width: calc(100% + 2.5rem);
+          height: calc(100vh - var(--header-box-height) - 2rem);
+          display: flex;
+          overflow: hidden;
+          box-sizing: border-box;
+        }
+
         .form-builder-layout {
           display: flex; flex: 1; height: 100%; overflow: hidden;
           gap: 0.5rem; padding: 0.5rem; box-sizing: border-box;
@@ -395,16 +404,30 @@ export default component$(() => {
         }
 
         @media (max-width: 768px) {
-          .panel-left { flex: none; width: 100% !important; max-width: 100%; }
+          .form-builder-outer {
+            margin: 0 !important;
+            width: 100% !important;
+            max-width: 100% !important;
+            height: calc(100vh - var(--header-box-height) - 5rem) !important;
+            box-sizing: border-box !important;
+          }
+          .form-builder-layout {
+            padding: 0 !important;
+            gap: 0 !important;
+            width: 100% !important;
+            max-width: 100% !important;
+            box-sizing: border-box !important;
+          }
+          .panel-left { flex: none; width: 100% !important; max-width: 100% !important; border-radius: 0.75rem; box-sizing: border-box; }
           .panel-left.hide-on-mobile { display: none !important; }
-          .panel-center { flex: none; width: 100% !important; max-width: 100%; }
+          .panel-center { flex: none; width: 100% !important; max-width: 100% !important; border-radius: 0.75rem; box-sizing: border-box; }
           .panel-center.hide-on-mobile { display: none !important; }
-          .panel-right.mobile-open { flex: none; width: 100% !important; max-width: 100%; }
+          .panel-right.mobile-open { flex: none; width: 100% !important; max-width: 100% !important; border-radius: 0.75rem; box-sizing: border-box; }
         }
       `}</style>
 
-      {/* ── 3-Panel layout — bleeds to fill app-content padding ────────── */}
-      <div style="margin:-2rem;height:calc(100vh - var(--sidebar-width) - 2rem);display:flex;overflow:hidden;">
+      {/* ── 3-Panel layout ────────────────────────────────────────────── */}
+      <div class="form-builder-outer">
         {loading.value ? (
           <div style="flex:1;display:flex;align-items:center;justify-content:center;color:var(--text-secondary);">
             Loading form…

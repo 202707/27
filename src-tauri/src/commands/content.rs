@@ -61,6 +61,7 @@ pub struct ContentRow {
     pub category_id: Option<String>,
     pub profile_id: String,
     pub user_id: String,
+    pub updated_by: Option<String>,
     pub slug: String,
     pub title: String,
     pub content: Option<String>,
@@ -83,6 +84,7 @@ pub struct ContentRow {
 pub struct CreateContentData {
     pub cms_id: String,
     pub user_id: String,
+    pub updated_by: Option<String>,
     pub category_id: Option<String>,
     pub title: String,
     pub slug: String,
@@ -102,6 +104,8 @@ pub struct CreateContentData {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UpdateContentData {
+    pub user_id: Option<String>,
+    pub updated_by: Option<String>,
     pub title: Option<String>,
     pub slug: Option<String>,
     pub content: Option<String>,
@@ -470,7 +474,7 @@ pub async fn list_content(
 
     let mut rows = conn
         .query(
-            "SELECT id, cms_id, category_id, profile_id, user_id, slug, title,
+            "SELECT id, cms_id, category_id, profile_id, user_id, updated_by, slug, title,
                 content, excerpt, hero_image_url, cta_button_url, cta_button_text,
                 additional_details, published, hidden, collection_id, hide_author,
                 image_ads, ai_summary, created_at, updated_at
@@ -504,7 +508,7 @@ pub async fn get_content(
 
     let mut rows = conn
         .query(
-            "SELECT id, cms_id, category_id, profile_id, user_id, slug, title,
+            "SELECT id, cms_id, category_id, profile_id, user_id, updated_by, slug, title,
                 content, excerpt, hero_image_url, cta_button_url, cta_button_text,
                 additional_details, published, hidden, collection_id, hide_author,
                 image_ads, ai_summary, created_at, updated_at
@@ -534,19 +538,27 @@ pub async fn create_content(
     let conn = db.conn().map_err(|e| e.to_string())?;
     let id = Uuid::new_v4().to_string();
 
+    let author_id = if !data.user_id.trim().is_empty() {
+        data.user_id.clone()
+    } else {
+        state.get_current_user_id().await
+    };
+    let updated_by = data.updated_by.unwrap_or_else(|| author_id.clone());
+
     conn.execute(
         "INSERT INTO content
-           (id, cms_id, category_id, profile_id, user_id, slug, title,
+           (id, cms_id, category_id, profile_id, user_id, updated_by, slug, title,
             content, excerpt, hero_image_url, cta_button_url, cta_button_text,
             additional_details, published, hidden, collection_id, hide_author,
             image_ads, ai_summary)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19)",
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20)",
         crate::turso_params![
             id.clone(),
             data.cms_id,
             data.category_id,
             profile_id,
-            data.user_id,
+            author_id,
+            updated_by,
             data.slug,
             data.title,
             data.content,
@@ -581,25 +593,32 @@ pub async fn update_content(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
+    let modifier_user_id = match data.updated_by {
+        Some(ref u) if !u.trim().is_empty() => u.clone(),
+        _ => state.get_current_user_id().await,
+    };
+
     conn.execute(
         "UPDATE content SET
-           title            = COALESCE(?1, title),
-           slug             = COALESCE(?2, slug),
-           content          = COALESCE(?3, content),
-           excerpt          = COALESCE(?4, excerpt),
-           hero_image_url   = COALESCE(?5, hero_image_url),
-           cta_button_url   = COALESCE(?6, cta_button_url),
-           cta_button_text  = COALESCE(?7, cta_button_text),
-           additional_details = COALESCE(?8, additional_details),
-           published        = COALESCE(?9, published),
-           hidden           = COALESCE(?10, hidden),
-           collection_id    = COALESCE(?11, collection_id),
-           hide_author      = COALESCE(?12, hide_author),
-           image_ads        = COALESCE(?13, image_ads),
-           ai_summary       = COALESCE(?14, ai_summary),
+           updated_by       = ?1,
+           title            = COALESCE(?2, title),
+           slug             = COALESCE(?3, slug),
+           content          = COALESCE(?4, content),
+           excerpt          = COALESCE(?5, excerpt),
+           hero_image_url   = COALESCE(?6, hero_image_url),
+           cta_button_url   = COALESCE(?7, cta_button_url),
+           cta_button_text  = COALESCE(?8, cta_button_text),
+           additional_details = COALESCE(?9, additional_details),
+           published        = COALESCE(?10, published),
+           hidden           = COALESCE(?11, hidden),
+           collection_id    = COALESCE(?12, collection_id),
+           hide_author      = COALESCE(?13, hide_author),
+           image_ads        = COALESCE(?14, image_ads),
+           ai_summary       = COALESCE(?15, ai_summary),
            updated_at       = strftime('%Y-%m-%dT%H:%M:%SZ','now')
-         WHERE id = ?15 AND profile_id = ?16",
+         WHERE id = ?16 AND profile_id = ?17",
         crate::turso_params![
+            modifier_user_id,
             data.title,
             data.slug,
             data.content,
@@ -735,22 +754,23 @@ fn content_from_row(row: &crate::db::turso::TursoRow) -> Result<ContentRow, Stri
         category_id: row.get(2).map_err(|e| e.to_string())?,
         profile_id: row.get(3).map_err(|e| e.to_string())?,
         user_id: row.get(4).map_err(|e| e.to_string())?,
-        slug: row.get(5).map_err(|e| e.to_string())?,
-        title: row.get(6).map_err(|e| e.to_string())?,
-        content: row.get(7).map_err(|e| e.to_string())?,
-        excerpt: row.get(8).map_err(|e| e.to_string())?,
-        hero_image_url: row.get(9).map_err(|e| e.to_string())?,
-        cta_button_url: row.get(10).map_err(|e| e.to_string())?,
-        cta_button_text: row.get(11).map_err(|e| e.to_string())?,
-        additional_details: row.get::<String>(12).unwrap_or_else(|_| "[]".to_string()),
-        published: row.get::<i64>(13).unwrap_or(0),
-        hidden: row.get::<i64>(14).unwrap_or(0),
-        collection_id: row.get(15).map_err(|e| e.to_string())?,
-        hide_author: row.get::<i64>(16).unwrap_or(0),
-        image_ads: row.get(17).map_err(|e| e.to_string())?,
-        ai_summary: row.get(18).map_err(|e| e.to_string())?,
-        created_at: row.get(19).map_err(|e| e.to_string())?,
-        updated_at: row.get(20).map_err(|e| e.to_string())?,
+        updated_by: row.get(5).ok(),
+        slug: row.get(6).map_err(|e| e.to_string())?,
+        title: row.get(7).map_err(|e| e.to_string())?,
+        content: row.get(8).map_err(|e| e.to_string())?,
+        excerpt: row.get(9).map_err(|e| e.to_string())?,
+        hero_image_url: row.get(10).map_err(|e| e.to_string())?,
+        cta_button_url: row.get(11).map_err(|e| e.to_string())?,
+        cta_button_text: row.get(12).map_err(|e| e.to_string())?,
+        additional_details: row.get::<String>(13).unwrap_or_else(|_| "[]".to_string()),
+        published: row.get::<i64>(14).unwrap_or(0),
+        hidden: row.get::<i64>(15).unwrap_or(0),
+        collection_id: row.get(16).map_err(|e| e.to_string())?,
+        hide_author: row.get::<i64>(17).unwrap_or(0),
+        image_ads: row.get(18).map_err(|e| e.to_string())?,
+        ai_summary: row.get(19).map_err(|e| e.to_string())?,
+        created_at: row.get(20).map_err(|e| e.to_string())?,
+        updated_at: row.get(21).map_err(|e| e.to_string())?,
     })
 }
 

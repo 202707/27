@@ -33,6 +33,7 @@ import { PagesEditActions } from "~/components/app/PagesEditActions";
 import { ProductTabs } from "~/components/shop/ProductTabs";
 import { AccountTabs } from "~/components/account/AccountTabs";
 import { TaxTabs } from "~/components/account/TaxTabs";
+import { MediaTabs } from "~/components/media/MediaTabs";
 
 const AppsIcon = (props: { style?: string }) => (
   <svg
@@ -270,7 +271,8 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
                     : isAccounts ? "Accounts"
                       : isTax ? "Tax"
                         : loc.url.pathname.startsWith("/dashboard/shop") ? "Shop"
-                          : loc.url.pathname.startsWith("/dashboard/pages") ? "Pages"
+                          : loc.url.pathname.startsWith("/dashboard/media") ? "Media Library"
+                            : loc.url.pathname.startsWith("/dashboard/pages") ? "Pages"
                             : loc.url.pathname.startsWith("/dashboard/content/subscribers") ? "Subscribers"
                               : loc.url.pathname.startsWith("/dashboard/content/n") ? "Newsletter"
                                 : title === "n" || title === "N" ? "Newsletter"
@@ -314,6 +316,9 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
           )}
           {isTax && (
             <TaxTabs />
+          )}
+          {loc.url.pathname.startsWith("/dashboard/media") && (
+            <MediaTabs />
           )}
         </div>
 

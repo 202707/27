@@ -272,5 +272,45 @@ pub async fn fetch_external_profiles(
         return Ok(result);
     }
 
+    if service == "webflow" {
+        let client = reqwest::Client::new();
+        let resp = client
+            .get("https://api.webflow.com/v2/sites")
+            .header("Authorization", format!("Bearer {}", api_key.trim()))
+            .header("User-Agent", "BusinessKitApp/1.0")
+            .send()
+            .await
+            .map_err(|e| format!("Failed to fetch Webflow sites: {}", e))?;
+
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let err_text = resp.text().await.unwrap_or_default();
+            return Err(format!("Webflow API error ({}): {}", status, err_text));
+        }
+
+        let json: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+        let mut result = Vec::new();
+
+        if let Some(arr) = json.get("sites").and_then(|v| v.as_array()) {
+            for item in arr {
+                let id = item.get("id").and_then(|v| v.as_str()).unwrap_or_default();
+                let name = item
+                    .get("displayName")
+                    .or_else(|| item.get("name"))
+                    .or_else(|| item.get("shortName"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or(id);
+
+                if !id.is_empty() {
+                    result.push(ExternalProfile {
+                        id: id.to_string(),
+                        name: name.to_string(),
+                    });
+                }
+            }
+        }
+        return Ok(result);
+    }
+
     Ok(vec![])
 }

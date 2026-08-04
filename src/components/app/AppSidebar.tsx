@@ -23,6 +23,7 @@ import {
   LuBarChart2,
   LuDatabase,
   LuDollarSign,
+  LuFileImage,
   LuLogOut,
   LuMail,
   LuMailCheck,
@@ -92,12 +93,13 @@ const PALETTE = {
   dark: { surface: "#2C2C2C", border: "#444444", iconActive: "#FFFFFF", iconInactive: "#BFBFBF", activeBackground: "#141413" },
 } as const;
 
-// ── 9 Nav items — apps, links, store, sales, subscribers, analytics, affiliate, tax, accounts ──
+// ── Nav items ──
 const NAV_ITEMS = [
   { id: "apps", icon: "apps", href: "/apps", label: "Apps" },
   { id: "links", icon: "db", href: "/dashboard/c/links/", label: "Links" },
   { id: "store", icon: "store", href: "/dashboard/store", label: "Store (Digital)" },
   { id: "crm", icon: "crm", href: "/dashboard/crm", label: "CRM" },
+  { id: "media", icon: "media", href: "/dashboard/media", label: "Media" },
   { id: "subscribers", icon: "mail", href: "/dashboard/content/subscribers", label: "Subscribers" },
   { id: "affiliate", icon: "dollar", href: "/affiliate", label: "Affiliate" },
 ];
@@ -612,6 +614,7 @@ export default component$(() => {
             if (icon === "db") return <DatabaseLinkIcon style="width:1rem;height:1rem;flex-shrink:0;" />;
             if (icon === "store") return <LuShoppingBag style="width:1rem;height:1rem;stroke-width:1.5px;flex-shrink:0;" />;
             if (icon === "crm") return <LuUsers style="width:1rem;height:1rem;stroke-width:1.5px;flex-shrink:0;" />;
+            if (icon === "media") return <LuFileImage style="width:1rem;height:1rem;stroke-width:1.5px;flex-shrink:0;" />;
             if (icon === "mail") return <LuMailCheck style="width:1rem;height:1rem;stroke-width:1.5px;flex-shrink:0;" />;
             if (icon === "dollar") return <LuDollarSign style="width:1rem;height:1rem;stroke-width:1.5px;flex-shrink:0;" />;
             return <LuShoppingBag style="width:1rem;height:1rem;stroke-width:1.5px;flex-shrink:0;" />;

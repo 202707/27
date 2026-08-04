@@ -2,6 +2,8 @@
 //
 // WHAT: Slide-over panel for receiving goods from a vendor.
 //       Uses VendorLookupSlideOver to pick a vendor.
+//       Supports Batch No, Expiry Date, Free Scheme Qty,
+//       Vendor Invoice/Bill #, Transaction ID, Payment Method, Amount Paid & Invoice Screenshot.
 //
 // IPC: shop_list_items, shop_list_warehouses, shop_receive_stock
 
@@ -13,7 +15,7 @@ import {
   type Signal,
   type PropFunction,
 } from "@builder.io/qwik";
-import { LuPlus, LuTrash2, LuLoader } from "@qwikest/icons/lucide";
+import { LuPlus, LuTrash2, LuLoader, LuFileText, LuImage } from "@qwikest/icons/lucide";
 import { SlideOver } from "~/components/SlideOver";
 import { invoke } from "@tauri-apps/api/core";
 import { VendorLookupSlideOver, type VendorBasic } from "~/components/shop/VendorLookupSlideOver";
@@ -30,7 +32,10 @@ interface ReceiveLine {
   item_id: string;
   item_name: string;
   qty: number;
+  free_qty: number;
   cost: number;
+  batch_no: string;
+  expiry_date: string;
 }
 
 const inputStyle = {
@@ -55,16 +60,22 @@ const labelStyle = {
 };
 
 export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ open, onSaved$ }) => {
-  const items       = useSignal<ShopItem[]>([]);
-  const warehouses  = useSignal<Warehouse[]>([]);
-  const lines       = useSignal<ReceiveLine[]>([{ item_id: "", item_name: "", qty: 1, cost: 0 }]);
+  const items = useSignal<ShopItem[]>([]);
+  const warehouses = useSignal<Warehouse[]>([]);
+  const lines = useSignal<ReceiveLine[]>([{ item_id: "", item_name: "", qty: 1, free_qty: 0, cost: 0, batch_no: "", expiry_date: "" }]);
   const pickedVendor = useSignal<VendorBasic | null>(null);
   const showVendorPicker = useSignal(false);
+  const showMediaPicker = useSignal(false);
   const warehouseId = useSignal("");
-  const notes       = useSignal("");
-  const saving      = useSignal(false);
-  const error       = useSignal<string | null>(null);
-  const loaded      = useSignal(false);
+  const refNumber = useSignal("");
+  const transactionId = useSignal("");
+  const paymentMethod = useSignal("cash");
+  const amountPaid = useSignal("");
+  const mediaId = useSignal("");
+  const notes = useSignal("");
+  const saving = useSignal(false);
+  const error = useSignal<string | null>(null);
+  const loaded = useSignal(false);
 
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async ({ track }) => {
@@ -85,14 +96,19 @@ export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ o
   });
 
   const reset = $(() => {
-    lines.value = [{ item_id: "", item_name: "", qty: 1, cost: 0 }];
+    lines.value = [{ item_id: "", item_name: "", qty: 1, free_qty: 0, cost: 0, batch_no: "", expiry_date: "" }];
     pickedVendor.value = null;
+    refNumber.value = "";
+    transactionId.value = "";
+    paymentMethod.value = "cash";
+    amountPaid.value = "";
+    mediaId.value = "";
     notes.value = "";
     error.value = null;
   });
 
   const addLine = $(() => {
-    lines.value = [...lines.value, { item_id: "", item_name: "", qty: 1, cost: 0 }];
+    lines.value = [...lines.value, { item_id: "", item_name: "", qty: 1, free_qty: 0, cost: 0, batch_no: "", expiry_date: "" }];
   });
 
   const removeLine = $((idx: number) => {
@@ -108,9 +124,22 @@ export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ o
       await invoke("shop_receive_stock", {
         data: {
           warehouse_id: warehouseId.value || null,
-          vendor_id:    pickedVendor.value?.id   ?? null,
-          vendor_name:  pickedVendor.value?.name ?? null,
-          lines: validLines,
+          vendor_id: pickedVendor.value?.id ?? null,
+          vendor_name: pickedVendor.value?.name ?? null,
+          lines: validLines.map(l => ({
+            item_id: l.item_id,
+            item_name: l.item_name,
+            qty: l.qty,
+            free_qty: l.free_qty > 0 ? l.free_qty : undefined,
+            cost: l.cost > 0 ? l.cost : undefined,
+            batch_no: l.batch_no.trim() || undefined,
+            expiry_date: l.expiry_date && l.expiry_date.trim() ? Math.floor(Date.parse(l.expiry_date + "T00:00:00Z") / 1000) : undefined,
+          })),
+          ref_number: refNumber.value.trim() || null,
+          transaction_id: transactionId.value.trim() || null,
+          payment_method: paymentMethod.value || null,
+          amount_paid: amountPaid.value ? parseFloat(amountPaid.value) : undefined,
+          media_id: mediaId.value.trim() || null,
           notes: notes.value.trim() || null,
         },
       });
@@ -130,7 +159,7 @@ export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ o
         open={showVendorPicker}
         onPicked$={$((v: VendorBasic) => { pickedVendor.value = v; })}
       />
-      <SlideOver open={open} title="Receive Stock" subtitle="Record goods received from a vendor." width="520px">
+      <SlideOver open={open} title="Receive Stock" subtitle="Goods with batch, expiry & invoice tracking." width="540px">
         <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
           {error.value && (
             <div style={{ padding: "0.75rem 1rem", background: "rgba(239,68,68,0.08)", border: "1px solid rgba(239,68,68,0.25)", borderRadius: "0.375rem", color: "var(--error)", fontSize: "0.8125rem" }}>
@@ -153,7 +182,7 @@ export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ o
               ) : (
                 <button type="button" onClick$={() => { showVendorPicker.value = true; }}
                   style={{ width: "100%", height: "2.25rem", background: "var(--field-fill)", border: "1px dashed var(--border)", borderRadius: "0.375rem", color: "var(--text-secondary)", fontSize: "0.875rem", cursor: "pointer", display: "flex", alignItems: "center", gap: "0.4rem", padding: "0 0.75rem" }}>
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
                   Pick vendor
                 </button>
               )}
@@ -171,6 +200,104 @@ export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ o
             </div>
           </div>
 
+          {/* Supplier Invoice & Payment Section */}
+          <div style={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.5rem", padding: "0.875rem", display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", fontSize: "0.8125rem", fontWeight: "600", color: "var(--text-primary)" }}>
+              <LuFileText style="width:0.875rem;height:0.875rem;color:var(--accent);" />
+              Invoice & Payment Details
+            </div>
+
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem" }}>
+              {/* Vendor Invoice / Bill # */}
+              <div>
+                <label style={{ fontSize: "0.75rem", color: "var(--text-secondary)", fontWeight: "500", display: "block", marginBottom: "0.25rem" }}>
+                  Vendor Invoice / Bill #
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. INV-2026-88"
+                  value={refNumber.value}
+                  onInput$={(e) => { refNumber.value = (e.target as HTMLInputElement).value; }}
+                  style={inputStyle}
+                />
+              </div>
+
+              {/* Transaction ID / UTR # */}
+              <div>
+                <label style={{ fontSize: "0.75rem", color: "var(--text-secondary)", fontWeight: "500", display: "block", marginBottom: "0.25rem" }}>
+                  Txn ID / UTR Ref #
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. UTR98421049"
+                  value={transactionId.value}
+                  onInput$={(e) => { transactionId.value = (e.target as HTMLInputElement).value; }}
+                  style={{ ...inputStyle, fontFamily: "monospace" }}
+                />
+              </div>
+            </div>
+
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1.2fr", gap: "0.75rem" }}>
+              {/* Payment Method */}
+              <div>
+                <label style={{ fontSize: "0.75rem", color: "var(--text-secondary)", fontWeight: "500", display: "block", marginBottom: "0.25rem" }}>
+                  Payment Method
+                </label>
+                <select
+                  value={paymentMethod.value}
+                  onChange$={(e) => { paymentMethod.value = (e.target as HTMLSelectElement).value; }}
+                  style={{ ...inputStyle, cursor: "pointer" }}
+                >
+                  <option value="cash">Cash</option>
+                  <option value="upi">UPI / GPay / PhonePe</option>
+                  <option value="bank_transfer">Bank Transfer / NEFT / IMPS</option>
+                  <option value="card">Card (Debit / Credit Card)</option>
+                  <option value="cheque">Cheque</option>
+                  <option value="credit">Supplier Credit / On Account</option>
+                </select>
+              </div>
+
+              {/* Amount Paid */}
+              <div>
+                <label style={{ fontSize: "0.75rem", color: "var(--text-secondary)", fontWeight: "500", display: "block", marginBottom: "0.25rem" }}>
+                  Amount Paid
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  placeholder="0.00"
+                  value={amountPaid.value}
+                  onInput$={(e) => { amountPaid.value = (e.target as HTMLInputElement).value; }}
+                  style={inputStyle}
+                />
+              </div>
+
+              {/* Invoice Screenshot / Media ID */}
+              <div>
+                <label style={{ fontSize: "0.75rem", color: "var(--text-secondary)", fontWeight: "500", display: "block", marginBottom: "0.25rem" }}>
+                  Invoice Screenshot
+                </label>
+                <div style={{ display: "flex", gap: "0.4rem" }}>
+                  <input
+                    type="text"
+                    placeholder="media_id / link"
+                    value={mediaId.value}
+                    onInput$={(e) => { mediaId.value = (e.target as HTMLInputElement).value; }}
+                    style={{ ...inputStyle, flex: 1 }}
+                  />
+                  <button
+                    type="button"
+                    onClick$={() => { showMediaPicker.value = true; }}
+                    style={{ height: "2.25rem", padding: "0 0.625rem", background: "var(--surface-3)", border: "1px solid var(--border)", borderRadius: "0.375rem", color: "var(--text-primary)", fontSize: "0.75rem", fontWeight: "500", cursor: "pointer", whiteSpace: "nowrap", display: "flex", alignItems: "center", gap: "0.25rem" }}
+                  >
+                    <LuImage style="width:0.875rem;height:0.875rem;" /> Browse
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
           {/* Line items */}
           <div>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.625rem" }}>
@@ -181,49 +308,118 @@ export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ o
               </button>
             </div>
 
-            <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
-              {/* Header */}
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 5rem 6rem 2rem", gap: "0.5rem" }}>
-                {["Item", "Qty", "Cost/unit", ""].map(h => (
-                  <span key={h} style={{ fontSize: "0.75rem", color: "var(--text-secondary)", fontWeight: "500" }}>{h}</span>
-                ))}
-              </div>
-
+            <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
               {lines.value.map((line, idx) => (
-                <div key={idx} style={{ display: "grid", gridTemplateColumns: "1fr 5rem 6rem 2rem", gap: "0.5rem", alignItems: "center" }}>
-                  <select
-                    value={line.item_id}
-                    onChange$={(e) => {
-                      const sel = (e.target as HTMLSelectElement).value;
-                      const item = items.value.find(i => i.id === sel);
-                      lines.value = lines.value.map((l, i) =>
-                        i === idx ? { ...l, item_id: sel, item_name: item?.name ?? "", cost: item?.cost_price ?? 0 } : l
-                      );
-                    }}
-                    style={{ ...inputStyle, height: "2.125rem" }}>
-                    <option value="">— pick item —</option>
-                    {items.value.map(i => (
-                      <option key={i.id} value={i.id}>{`${i.name}${i.sku ? ` (${i.sku})` : ""}`}</option>
-                    ))}
-                  </select>
-                  <input type="number" min="0.01" step="0.01" value={String(line.qty)}
-                    onInput$={(e) => {
-                      const v = parseFloat((e.target as HTMLInputElement).value) || 0;
-                      lines.value = lines.value.map((l, i) => i === idx ? { ...l, qty: v } : l);
-                    }}
-                    style={{ ...inputStyle, height: "2.125rem" }} />
-                  <input type="number" min="0" step="0.01" value={String(line.cost)}
-                    onInput$={(e) => {
-                      const v = parseFloat((e.target as HTMLInputElement).value) || 0;
-                      lines.value = lines.value.map((l, i) => i === idx ? { ...l, cost: v } : l);
-                    }}
-                    style={{ ...inputStyle, height: "2.125rem" }} />
-                  {lines.value.length > 1 ? (
-                    <button type="button" onClick$={$(() => removeLine(idx))}
-                      style={{ background: "transparent", border: "none", color: "var(--text-secondary)", cursor: "pointer", display: "flex", alignItems: "center" }}>
-                      <LuTrash2 style="width:0.875rem;height:0.875rem;" />
-                    </button>
-                  ) : <span />}
+                <div
+                  key={idx}
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "0.5rem",
+                    padding: "0.75rem",
+                    background: "var(--surface-2)",
+                    border: "1px solid var(--border)",
+                    borderRadius: "0.5rem",
+                  }}
+                >
+                  {/* Row 1: Item, Qty, Free, Cost, Remove */}
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 4.5rem 4.5rem 5.5rem 1.75rem", gap: "0.5rem", alignItems: "center" }}>
+                    <div>
+                      <span style={{ fontSize: "0.7rem", color: "var(--text-secondary)", fontWeight: "500", display: "block", marginBottom: "0.2rem" }}>Item</span>
+                      <select
+                        value={line.item_id}
+                        onChange$={(e) => {
+                          const sel = (e.target as HTMLSelectElement).value;
+                          const item = items.value.find(i => i.id === sel);
+                          lines.value = lines.value.map((l, i) =>
+                            i === idx ? { ...l, item_id: sel, item_name: item?.name ?? "", cost: item?.cost_price ?? 0 } : l
+                          );
+                        }}
+                        style={{ ...inputStyle, height: "2.125rem", fontSize: "0.8125rem" }}>
+                        <option value="">— pick item —</option>
+                        {items.value.map(i => (
+                          <option key={i.id} value={i.id}>{`${i.name}${i.sku ? ` (${i.sku})` : ""}`}</option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <span style={{ fontSize: "0.7rem", color: "var(--text-secondary)", fontWeight: "500", display: "block", marginBottom: "0.2rem" }}>Qty</span>
+                      <input type="number" min="0.01" step="0.01" value={String(line.qty)}
+                        onInput$={(e) => {
+                          const v = parseFloat((e.target as HTMLInputElement).value) || 0;
+                          lines.value = lines.value.map((l, i) => i === idx ? { ...l, qty: v } : l);
+                        }}
+                        style={{ ...inputStyle, height: "2.125rem", fontSize: "0.8125rem" }} />
+                    </div>
+
+                    <div>
+                      <span style={{ fontSize: "0.7rem", color: "var(--text-secondary)", fontWeight: "500", display: "block", marginBottom: "0.2rem" }}>Free</span>
+                      <input type="number" min="0" step="0.01" value={String(line.free_qty)}
+                        placeholder="0"
+                        onInput$={(e) => {
+                          const v = parseFloat((e.target as HTMLInputElement).value) || 0;
+                          lines.value = lines.value.map((l, i) => i === idx ? { ...l, free_qty: v } : l);
+                        }}
+                        style={{ ...inputStyle, height: "2.125rem", fontSize: "0.8125rem" }} />
+                    </div>
+
+                    <div>
+                      <span style={{ fontSize: "0.7rem", color: "var(--text-secondary)", fontWeight: "500", display: "block", marginBottom: "0.2rem" }}>Cost/unit</span>
+                      <input type="number" min="0" step="0.01" value={String(line.cost)}
+                        onInput$={(e) => {
+                          const v = parseFloat((e.target as HTMLInputElement).value) || 0;
+                          lines.value = lines.value.map((l, i) => i === idx ? { ...l, cost: v } : l);
+                        }}
+                        style={{ ...inputStyle, height: "2.125rem", fontSize: "0.8125rem" }} />
+                    </div>
+
+                    <div style={{ display: "flex", alignItems: "flex-end", height: "100%", paddingBottom: "0.25rem" }}>
+                      {lines.value.length > 1 ? (
+                        <button type="button" onClick$={$(() => removeLine(idx))}
+                          style={{ background: "transparent", border: "none", color: "var(--text-secondary)", cursor: "pointer", display: "flex", alignItems: "center", padding: "0.25rem" }}>
+                          <LuTrash2 style="width:0.875rem;height:0.875rem;" />
+                        </button>
+                      ) : <span />}
+                    </div>
+                  </div>
+
+                  {/* Row 2: Batch No & Expiry Date sub-fields */}
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.625rem", background: "var(--surface-3)", padding: "0.5rem 0.625rem", borderRadius: "0.375rem", border: "1px solid var(--border)" }}>
+                    <div>
+                      <label style={{ fontSize: "0.7rem", fontWeight: "500", color: "var(--text-secondary)", marginBottom: "0.2rem", display: "block" }}>
+                        Batch No <span style={{ fontSize: "0.65rem", fontWeight: "400" }}>(optional)</span>
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="e.g. B104"
+                        value={line.batch_no || ""}
+                        onInput$={(e) => {
+                          const v = (e.target as HTMLInputElement).value;
+                          lines.value = lines.value.map((l, i) => i === idx ? { ...l, batch_no: v } : l);
+                        }}
+                        style={{ ...inputStyle, height: "2rem", fontSize: "0.8125rem", fontFamily: "monospace" }}
+                      />
+                    </div>
+
+                    <div>
+                      <label style={{ fontSize: "0.7rem", fontWeight: "500", color: "var(--text-secondary)", marginBottom: "0.2rem", display: "block" }}>
+                        Expiry Date <span style={{ fontSize: "0.65rem", fontWeight: "400" }}>(optional)</span>
+                      </label>
+                      <input
+                        type={line.expiry_date ? "date" : "text"}
+                        placeholder="Pick expiry date…"
+                        value={line.expiry_date || ""}
+                        onFocus$={(e) => { (e.target as HTMLInputElement).type = "date"; }}
+                        onBlur$={(e) => { if (!(e.target as HTMLInputElement).value) { (e.target as HTMLInputElement).type = "text"; } }}
+                        onInput$={(e) => {
+                          const v = (e.target as HTMLInputElement).value;
+                          lines.value = lines.value.map((l, i) => i === idx ? { ...l, expiry_date: v } : l);
+                        }}
+                        style={{ ...inputStyle, height: "2rem", fontSize: "0.8125rem", cursor: "pointer" }}
+                      />
+                    </div>
+                  </div>
                 </div>
               ))}
             </div>
@@ -234,8 +430,8 @@ export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ o
             <label style={labelStyle}>Notes</label>
             <textarea value={notes.value}
               onInput$={(e) => { notes.value = (e.target as HTMLTextAreaElement).value; }}
-              placeholder="Batch number, invoice number, anything useful…"
-              style={{ ...inputStyle, height: "4rem", paddingTop: "0.5rem", resize: "vertical" as const }} />
+              placeholder="PO number, receiving notes, invoice instructions…"
+              style={{ ...inputStyle, height: "3.5rem", paddingTop: "0.5rem", resize: "vertical" as const }} />
           </div>
 
           {/* Footer */}

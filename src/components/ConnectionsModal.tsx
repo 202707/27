@@ -13,13 +13,14 @@ import {
   LuLoader,
   LuChevronDown,
   LuSearch,
+  LuInfo,
 } from "@qwikest/icons/lucide";
 import { SlideOver } from "~/components/SlideOver";
 import { invoke } from "@tauri-apps/api/core";
 import composioLogoUrl from "~/assets/composio.svg?url";
 
 const COMMON_SERVICES = [
-  "zernio", "composio", "stripe", "paddle", "twilio", "sendgrid", "mailchimp", "openai",
+  "zernio", "webflow", "composio", "stripe", "paddle", "twilio", "sendgrid", "mailchimp", "openai",
   "anthropic", "google", "slack", "notion", "airtable", "hubspot", "salesforce",
   "zapier", "shopify", "github", "twitter", "instagram", "linkedin", "mcp"
 ];
@@ -27,6 +28,7 @@ const COMMON_SERVICES = [
 const LOGO_TOKEN = "pk_IDWh7HGRQeK9H368zgbzTw";
 const SERVICE_DOMAINS: Record<string, string> = {
   zernio:      "zernio.com",
+  webflow:     "webflow.com",
   composio:    "composio.dev",
   stripe:      "stripe.com",
   paddle:      "paddle.com",
@@ -64,6 +66,11 @@ const getFieldConfig = (service: string) => {
     case "zernio":
       return [
         { id: "client_id", label: "Zernio API Key", type: "password", placeholder: "sk_..." }
+      ];
+    case "webflow":
+      return [
+        { id: "access_token", label: "Webflow API Token (Bearer)", type: "password", placeholder: "1537d6e21cbb2fd3..." },
+        { id: "client_id", label: "Webflow Site ID", type: "text", placeholder: "5b9689b27794ec383d778e79" }
       ];
     case "mcp":
       return [
@@ -506,7 +513,7 @@ export const ConnectionsModal = component$<ConnectionsModalProps>(({ open, editi
                     onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
                     onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
                   />
-                  {(field.id === "client_id" || field.id === "access_token") && form.service === "zernio" && (
+                  {(field.id === "client_id" || field.id === "access_token") && (form.service === "zernio" || form.service === "webflow") && (
                     <button
                       type="button"
                       onClick$={handleFetchProfiles$}
@@ -524,7 +531,7 @@ export const ConnectionsModal = component$<ConnectionsModalProps>(({ open, editi
                         height: "2.375rem",
                       }}
                     >
-                      {fetchingProfiles.value ? "Fetching..." : "Fetch Profiles"}
+                      {fetchingProfiles.value ? "Fetching..." : form.service === "webflow" ? "Fetch Sites" : "Fetch Profiles"}
                     </button>
                   )}
                 </div>
@@ -617,6 +624,36 @@ export const ConnectionsModal = component$<ConnectionsModalProps>(({ open, editi
                   readOnly
                   style={{...inputStyle, opacity: 0.6, cursor: "not-allowed"}}
                 />
+              </div>
+            )}
+
+            {form.service === "webflow" && (
+              <div style={{ marginTop: "1rem", padding: "0.875rem 1rem", borderRadius: "0.5rem", background: "rgba(59, 130, 246, 0.08)", border: "1px solid rgba(59, 130, 246, 0.25)", fontSize: "0.8125rem", color: "var(--text-primary)" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontWeight: "600", marginBottom: "0.375rem", color: "#3b82f6" }}>
+                  <LuInfo style={{ width: "1.125rem", height: "1.125rem", flexShrink: 0 }} />
+                  <span>Webflow API Permissions Required</span>
+                </div>
+                <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginBottom: "0.625rem", lineHeight: "1.4" }}>
+                  Generate your API Token from: <strong>Webflow Dashboard → Site Settings → Apps & Integrations → API Access</strong>
+                </div>
+                <table style={{ width: "100%", fontSize: "0.75rem", borderCollapse: "collapse", textAlign: "left" }}>
+                  <thead>
+                    <tr style={{ borderBottom: "1px solid var(--border)" }}>
+                      <th style={{ padding: "0.35rem 0", color: "#3b82f6", fontWeight: "600" }}>Permission Needed</th>
+                      <th style={{ padding: "0.35rem 0", color: "var(--text-secondary)", fontWeight: "600" }}>What it Allows</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.05)" }}>
+                      <td style={{ padding: "0.35rem 0", fontWeight: "600" }}>Assets → Read & write</td>
+                      <td style={{ padding: "0.35rem 0", color: "var(--text-secondary)" }}>Upload / delete images</td>
+                    </tr>
+                    <tr>
+                      <td style={{ padding: "0.35rem 0", fontWeight: "600" }}>Sites → Read</td>
+                      <td style={{ padding: "0.35rem 0", color: "var(--text-secondary)" }}>List sites / get Site ID</td>
+                    </tr>
+                  </tbody>
+                </table>
               </div>
             )}
           </div>

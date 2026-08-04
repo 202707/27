@@ -87,9 +87,14 @@ pub const SCHEMA_SQL: &[&str] = &[
 
     -- Timestamps
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
-    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
+    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+    updated_by TEXT,
+    parent_id TEXT
   )"#,
     r#"CREATE INDEX IF NOT EXISTS idx_content_profile ON content (profile_id, created_at DESC)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_content_user ON content (profile_id, user_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_content_updated_by ON content (profile_id, updated_by)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_content_parent ON content (profile_id, parent_id)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_content_collection ON content (collection_id)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_content_product ON content (product_id)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_content_item ON content (item_id)"#,
@@ -527,5 +532,70 @@ pub const MIGRATIONS_SQL: &[Migration] = &[
         id: "content_add_idx_item_id_v1",
         table: "content",
         sql: "CREATE INDEX IF NOT EXISTS idx_content_item ON content (item_id)",
+    },
+    Migration {
+        id: "media_add_user_id_v1",
+        table: "media",
+        sql: "ALTER TABLE media ADD COLUMN user_id TEXT NOT NULL DEFAULT 'owner'",
+    },
+    Migration {
+        id: "media_add_filename_v1",
+        table: "media",
+        sql: "ALTER TABLE media ADD COLUMN filename TEXT NOT NULL DEFAULT ''",
+    },
+    Migration {
+        id: "media_add_file_type_v1",
+        table: "media",
+        sql: "ALTER TABLE media ADD COLUMN file_type TEXT NOT NULL DEFAULT 'image'",
+    },
+    Migration {
+        id: "media_add_width_v1",
+        table: "media",
+        sql: "ALTER TABLE media ADD COLUMN width INTEGER",
+    },
+    Migration {
+        id: "media_add_height_v1",
+        table: "media",
+        sql: "ALTER TABLE media ADD COLUMN height INTEGER",
+    },
+    Migration {
+        id: "media_add_storage_provider_v1",
+        table: "media",
+        sql: "ALTER TABLE media ADD COLUMN storage_provider TEXT NOT NULL DEFAULT 'r2'",
+    },
+    Migration {
+        id: "media_add_updated_at_v1",
+        table: "media",
+        sql: "ALTER TABLE media ADD COLUMN updated_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))",
+    },
+    Migration {
+        id: "media_add_local_url_v1",
+        table: "media",
+        sql: "ALTER TABLE media ADD COLUMN local_url TEXT",
+    },
+    Migration {
+        id: "media_add_asset_id_v1",
+        table: "media",
+        sql: "ALTER TABLE media ADD COLUMN asset_id TEXT",
+    },
+    Migration {
+        id: "shop_items_add_media_id_v1",
+        table: "shop_items",
+        sql: "ALTER TABLE shop_items ADD COLUMN media_id TEXT",
+    },
+    Migration {
+        id: "shop_items_add_slider_id_v1",
+        table: "shop_items",
+        sql: "ALTER TABLE shop_items ADD COLUMN slider_id TEXT",
+    },
+    Migration {
+        id: "shop_items_add_video_url_v1",
+        table: "shop_items",
+        sql: "ALTER TABLE shop_items ADD COLUMN video_url TEXT",
+    },
+    Migration {
+        id: "shop_items_add_video_media_id_v1",
+        table: "shop_items",
+        sql: "ALTER TABLE shop_items ADD COLUMN video_media_id TEXT",
     },
 ];

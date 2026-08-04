@@ -38,7 +38,12 @@ export interface ShopItem {
   slug: string;
   item_type: string;
   category_id: string;
+  shop_category_id?: string;
+  parent_id?: string;
+  user_id?: string;
+  updated_by?: string;
   collection_id?: string;
+  brand_id?: string;
   unit_id?: string;
   hsn_sac_code?: string;
   price: number;
@@ -52,6 +57,17 @@ export interface ShopItem {
   published: number;
   sort_order: number;
   track_inventory?: number;
+  link_id?: string;
+  affiliate_id?: string;
+  external_url?: string;
+  media_id?: string;
+  slider_id?: string;
+  video_url?: string;
+  video_media_id?: string;
+  sections?: string;
+  faq?: string;
+  additional_details?: string;
+  ai_summary?: string;
 }
 
 export interface ShopUnit {
