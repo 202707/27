@@ -89,4 +89,24 @@ pub const CORE_MIGRATIONS: &[crate::db::schema::Migration] = &[
         table: "content",
         sql: "ALTER TABLE content ADD COLUMN parent_id TEXT",
     },
+    crate::db::schema::Migration {
+        id: "shop_items_tax_inclusive_v1",
+        table: "shop_items",
+        sql: "ALTER TABLE shop_items ADD COLUMN tax_inclusive INTEGER NOT NULL DEFAULT 0",
+    },
+    crate::db::schema::Migration {
+        id: "shop_document_lines_tax_inclusive_v1",
+        table: "shop_document_lines",
+        sql: "ALTER TABLE shop_document_lines ADD COLUMN tax_inclusive INTEGER NOT NULL DEFAULT 0",
+    },
+    crate::db::schema::Migration {
+        id: "products_tax_inclusive_v1",
+        table: "products",
+        sql: "ALTER TABLE products ADD COLUMN tax_inclusive INTEGER NOT NULL DEFAULT 0",
+    },
+    crate::db::schema::Migration {
+        id: "settings_supported_currencies_v1",
+        table: "settings",
+        sql: "ALTER TABLE settings ADD COLUMN supported_currencies TEXT NOT NULL DEFAULT '[\"INR\",\"USD\",\"EUR\",\"GBP\"]'",
+    },
 ];

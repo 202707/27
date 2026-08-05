@@ -827,6 +827,10 @@ pub fn run() {
             commands::fin::reports::fin_get_profit_and_loss,
             commands::fin::reports::fin_get_balance_sheet,
             commands::fin::reports::fin_get_trial_balance,
+            // ── Phase 4: Money Matters — Currency Rates ─────────────────────
+            commands::fin::currency::fin_list_currency_rates,
+            commands::fin::currency::fin_set_currency_rate,
+            commands::fin::currency::fin_seed_currency_rates,
             // ── Phase 4: Money Matters — India Compliance ─────────────────────
             commands::fin::gst::fin_get_gst_return_summary,
             commands::fin::gst::fin_mark_return_filed,

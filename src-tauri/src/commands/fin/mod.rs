@@ -17,6 +17,7 @@
 
 pub mod accounts;
 pub mod bank;
+pub mod currency;
 pub mod einvoice;
 pub mod eway;
 pub mod expenses;

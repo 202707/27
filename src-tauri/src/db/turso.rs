@@ -28,8 +28,18 @@ pub struct DynamicDnsResolver {
 impl DynamicDnsResolver {
     pub fn new() -> Self {
         use hickory_resolver::config::*;
+        let mut config = ResolverConfig::google();
+        // Add Cloudflare (1.1.1.1) and Quad9 (9.9.9.9) as additional fallback resolvers
+        config.add_name_server(NameServerConfig::new(
+            SocketAddr::new(std::net::IpAddr::V4(std::net::Ipv4Addr::new(1, 1, 1, 1)), 53),
+            Protocol::Udp,
+        ));
+        config.add_name_server(NameServerConfig::new(
+            SocketAddr::new(std::net::IpAddr::V4(std::net::Ipv4Addr::new(9, 9, 9, 9)), 53),
+            Protocol::Udp,
+        ));
         let resolver = hickory_resolver::TokioAsyncResolver::tokio(
-            ResolverConfig::google(),
+            config,
             ResolverOpts::default(),
         );
         Self { resolver }
@@ -38,19 +48,29 @@ impl DynamicDnsResolver {
 
 impl Resolve for DynamicDnsResolver {
     fn resolve(&self, name: Name) -> reqwest::dns::Resolving {
-        let domain = name.as_str().to_string();
+        let clean_domain = name.as_str().trim_end_matches('.').to_string();
         let resolver = self.resolver.clone();
         Box::pin(async move {
-            if let Ok(lookup) = resolver.lookup_ip(&domain).await {
+            // 1. Try system DNS first (Android Bionic netd / OS native DNS)
+            if let Ok(std_addrs) = tokio::net::lookup_host(format!("{}:443", clean_domain)).await {
+                let addrs: Vec<SocketAddr> = std_addrs.collect();
+                if !addrs.is_empty() {
+                    return Ok(Box::new(addrs.into_iter()) as Addrs);
+                }
+            }
+
+            // 2. Fallback to hickory multi-provider public DNS (Google, Cloudflare, Quad9)
+            if let Ok(lookup) = resolver.lookup_ip(&clean_domain).await {
                 let addrs: Vec<SocketAddr> = lookup.into_iter().map(|ip| SocketAddr::new(ip, 443)).collect();
                 if !addrs.is_empty() {
                     return Ok(Box::new(addrs.into_iter()) as Addrs);
                 }
             }
-            let std_addrs = tokio::net::lookup_host(format!("{}:443", domain))
-                .await
-                .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)?;
-            Ok(Box::new(std_addrs) as Addrs)
+
+            Err(Box::new(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                format!("Failed to resolve DNS for {}", clean_domain),
+            )) as Box<dyn std::error::Error + Send + Sync>)
         })
     }
 }

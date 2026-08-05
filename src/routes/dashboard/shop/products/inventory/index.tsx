@@ -29,6 +29,7 @@ import {
   useStylesScoped$,
   $,
 } from "@builder.io/qwik";
+import { LuPlus } from "@qwikest/icons/lucide";
 import { invoke } from "@tauri-apps/api/core";
 import { ReceiveStockSlideOver } from "~/components/shop/ReceiveStockSlideOver";
 import { AdjustStockSlideOver } from "~/components/shop/AdjustStockSlideOver";
@@ -352,6 +353,7 @@ export default component$(() => {
                   <th style={thL}>Warehouse</th>
                   <th style={thR}>On Hand</th>
                   <th style={{ ...thL, textAlign: "center" }}>Status</th>
+                  <th style={{ ...thL, width: "2.75rem", padding: "0.625rem 0.5rem" }} />
                 </tr>
               </thead>
               <tbody>
@@ -370,6 +372,42 @@ export default component$(() => {
                       ) : (
                         <span style={{ background: "rgba(34,197,94,0.1)", color: "#22c55e", borderRadius: "0.25rem", padding: "0.15rem 0.5rem", fontSize: "0.75rem", fontWeight: "600" }}>OK</span>
                       )}
+                    </td>
+                    <td style={{ padding: "0.625rem 0.75rem", textAlign: "center" }}>
+                      <button
+                        type="button"
+                        onClick$={(e) => {
+                          e.stopPropagation();
+                          openAdjust(pos.item_id, pos.item_name);
+                        }}
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          width: "1.75rem",
+                          height: "1.75rem",
+                          background: "transparent",
+                          border: "1px solid var(--border)",
+                          borderRadius: "0.375rem",
+                          color: "var(--text-secondary)",
+                          cursor: "pointer",
+                          padding: 0,
+                          transition: "border-color 0.15s, color 0.15s",
+                        }}
+                        onMouseOver$={(e) => {
+                          const el = e.currentTarget as HTMLElement;
+                          el.style.borderColor = "var(--accent)";
+                          el.style.color = "var(--accent)";
+                        }}
+                        onMouseOut$={(e) => {
+                          const el = e.currentTarget as HTMLElement;
+                          el.style.borderColor = "var(--border)";
+                          el.style.color = "var(--text-secondary)";
+                        }}
+                        title="Adjust stock for this item"
+                      >
+                        <LuPlus style={{ width: "0.875rem", height: "0.875rem", strokeWidth: 2 }} />
+                      </button>
                     </td>
                   </tr>
                 ))}

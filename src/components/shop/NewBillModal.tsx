@@ -23,6 +23,7 @@ import {
   useVisibleTask$,
   useComputed$,
   useTask$,
+  useStylesScoped$,
   $,
   type Signal,
   type PropFunction,
@@ -72,7 +73,35 @@ export interface NewBillModalProps {
   editInvoice?: Signal<import("~/components/shop/InvoiceDetailSlideOver").InvoiceDetail | null>;
 }
 
+const STYLES = `
+  .bill-step1-layout {
+    display: flex;
+    gap: 1.25rem;
+    flex: 1;
+    min-height: 0;
+  }
+  .bill-right-panel {
+    width: 230px;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+    overflow: hidden;
+  }
 
+  @media (max-width: 640px) {
+    .bill-step1-layout {
+      flex-direction: column !important;
+      overflow-y: auto !important;
+    }
+    .bill-right-panel {
+      width: 100% !important;
+      min-height: 220px !important;
+    }
+  }
+`;
 
 function SectionTitle({ children }: { children: string }) {
   return (
@@ -96,6 +125,8 @@ function SectionTitle({ children }: { children: string }) {
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export const NewBillModal = component$<NewBillModalProps>(({ open, customers, onBilled$, editInvoice }) => {
+  useStylesScoped$(STYLES);
+
   const allItems     = useSignal<ShopItem[]>([]);
   const query     = useSignal("");
   const bill      = useSignal<BillLine[]>([]);
@@ -437,7 +468,7 @@ export const NewBillModal = component$<NewBillModalProps>(({ open, customers, on
 
       {/* ══════════════════════ STEP 1 — PRODUCT PICKER ═════════════════ */}
       {!payStep.value && (
-        <div style={{ display: "flex", gap: "1.25rem", flex: "1", minHeight: 0 }}>
+        <div class="bill-step1-layout">
 
           {/* Left — product grid */}
           <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: "0.875rem", minWidth: 0, overflow: "hidden" }}>
@@ -571,18 +602,7 @@ export const NewBillModal = component$<NewBillModalProps>(({ open, customers, on
           </div>
 
           {/* Right — bill panel */}
-          <div
-            style={{
-              width: "230px",
-              flexShrink: 0,
-              display: "flex",
-              flexDirection: "column",
-              background: "var(--surface-2)",
-              border: "1px solid var(--border)",
-              borderRadius: "0.5rem",
-              overflow: "hidden",
-            }}
-          >
+          <div class="bill-right-panel">
             <div
               style={{
                 padding: "0.75rem 1rem",

@@ -167,15 +167,13 @@ pub async fn shop_create_invoice(
     for line in &data.lines {
         let disc_pct = line.discount_pct.unwrap_or(0.0);
         let disc_amt = line.unit_price * line.qty * disc_pct / 100.0;
-        let taxable = line.unit_price * line.qty - disc_amt;
-        subtotal += taxable;
-        total_discount += disc_amt;
+        let line_gross = line.unit_price * line.qty - disc_amt;
 
-        // Per-item tax rate stored in shop_items.tax_rate_id
-        let tax_rate: Option<(f64, String)> = {
+        // Per-item tax rate + tax_inclusive stored in shop_items
+        let tax_info: Option<(f64, String, i64)> = {
             let mut r = conn
                 .query(
-                    "SELECT tr.rate_pct, tr.components \
+                    "SELECT tr.rate_pct, tr.components, COALESCE(si.tax_inclusive, 0) \
                  FROM shop_items si \
                  JOIN fin_tax_rates tr ON tr.id = si.tax_rate_id \
                  WHERE si.id = ?1 AND si.profile_id = ?2 \
@@ -188,7 +186,8 @@ pub async fn shop_create_invoice(
                 if let Ok(Some(row)) = rows.next().await {
                     let rp: f64 = row.get(0).unwrap_or(0.0);
                     let comp: String = row.get(1).unwrap_or_default();
-                    Some((rp, comp))
+                    let inc: i64 = row.get(2).unwrap_or(0);
+                    Some((rp, comp, inc))
                 } else {
                     None
                 }
@@ -197,21 +196,32 @@ pub async fn shop_create_invoice(
             }
         };
 
-        let (cgst, sgst, igst) = if let Some((_rp, comp)) = tax_rate {
+        let (taxable, cgst, sgst, igst, line_tax) = if let Some((rate_pct, comp, is_inc)) = tax_info {
             let v: serde_json::Value = serde_json::from_str(&comp).unwrap_or_default();
             let cgst_v = v.get("cgst").and_then(|x| x.as_f64()).unwrap_or(0.0);
             let sgst_v = v.get("sgst").and_then(|x| x.as_f64()).unwrap_or(0.0);
             let igst_v = v.get("igst").and_then(|x| x.as_f64()).unwrap_or(0.0);
-            (
-                taxable * cgst_v / 100.0,
-                taxable * sgst_v / 100.0,
-                taxable * igst_v / 100.0,
-            )
+
+            if is_inc == 1 && rate_pct > 0.0 {
+                let taxable_calc = (line_gross / (1.0 + rate_pct / 100.0) * 100.0).round() / 100.0;
+                let tax_amt_calc = line_gross - taxable_calc;
+                let cg = (tax_amt_calc * (cgst_v / rate_pct) * 100.0).round() / 100.0;
+                let sg = (tax_amt_calc * (sgst_v / rate_pct) * 100.0).round() / 100.0;
+                let ig = (tax_amt_calc * (igst_v / rate_pct) * 100.0).round() / 100.0;
+                (taxable_calc, cg, sg, ig, tax_amt_calc)
+            } else {
+                let cg = (line_gross * cgst_v / 100.0 * 100.0).round() / 100.0;
+                let sg = (line_gross * sgst_v / 100.0 * 100.0).round() / 100.0;
+                let ig = (line_gross * igst_v / 100.0 * 100.0).round() / 100.0;
+                let t_amt = cg + sg + ig;
+                (line_gross, cg, sg, ig, t_amt)
+            }
         } else {
-            (0.0, 0.0, 0.0)
+            (line_gross, 0.0, 0.0, 0.0, 0.0)
         };
 
-        let line_tax = cgst + sgst + igst;
+        subtotal += taxable;
+        total_discount += disc_amt;
         total_tax += line_tax;
         line_taxes.push(LineTax {
             taxable,
@@ -262,10 +272,9 @@ pub async fn shop_create_invoice(
         let line_id = new_id("line");
         let disc_pct = line.discount_pct.unwrap_or(0.0);
         let disc_amt = line.unit_price * line.qty * disc_pct / 100.0;
-        let line_total = line.unit_price * line.qty - disc_amt;
         let lt = &line_taxes[i];
         let line_tax = lt.cgst + lt.sgst + lt.igst;
-        let line_grand = line_total + line_tax;
+        let line_grand = lt.taxable + line_tax;
 
         // Snapshot cost_price from the product catalog
         let unit_cost: f64 = {
@@ -770,15 +779,13 @@ pub async fn shop_update_invoice(
     for line in &data.lines {
         let disc_pct = line.discount_pct.unwrap_or(0.0);
         let disc_amt = line.unit_price * line.qty * disc_pct / 100.0;
-        let taxable = line.unit_price * line.qty - disc_amt;
-        subtotal += taxable;
-        total_discount += disc_amt;
+        let line_gross = line.unit_price * line.qty - disc_amt;
 
-        // Per-item tax rate stored in shop_items.tax_rate_id
-        let tax_rate: Option<(f64, String)> = {
+        // Per-item tax rate + tax_inclusive stored in shop_items
+        let tax_info: Option<(f64, String, i64)> = {
             let mut r = conn
                 .query(
-                    "SELECT tr.rate_pct, tr.components \
+                    "SELECT tr.rate_pct, tr.components, COALESCE(si.tax_inclusive, 0) \
                  FROM shop_items si \
                  JOIN fin_tax_rates tr ON tr.id = si.tax_rate_id \
                  WHERE si.id = ? AND si.profile_id = ? \
@@ -791,7 +798,8 @@ pub async fn shop_update_invoice(
                 if let Ok(Some(row)) = rows.next().await {
                     let rp: f64 = row.get(0).unwrap_or(0.0);
                     let comp: String = row.get(1).unwrap_or_else(|_| "{}".into());
-                    Some((rp, comp))
+                    let inc: i64 = row.get(2).unwrap_or(0);
+                    Some((rp, comp, inc))
                 } else {
                     None
                 }
@@ -800,21 +808,32 @@ pub async fn shop_update_invoice(
             }
         };
 
-        let (cgst, sgst, igst) = if let Some((_rp, comp)) = tax_rate {
+        let (taxable, cgst, sgst, igst, line_tax) = if let Some((rate_pct, comp, is_inc)) = tax_info {
             let v: serde_json::Value = serde_json::from_str(&comp).unwrap_or_default();
             let cgst_v = v.get("cgst").and_then(|x| x.as_f64()).unwrap_or(0.0);
             let sgst_v = v.get("sgst").and_then(|x| x.as_f64()).unwrap_or(0.0);
             let igst_v = v.get("igst").and_then(|x| x.as_f64()).unwrap_or(0.0);
-            (
-                taxable * cgst_v / 100.0,
-                taxable * sgst_v / 100.0,
-                taxable * igst_v / 100.0,
-            )
+
+            if is_inc == 1 && rate_pct > 0.0 {
+                let taxable_calc = (line_gross / (1.0 + rate_pct / 100.0) * 100.0).round() / 100.0;
+                let tax_amt_calc = line_gross - taxable_calc;
+                let cg = (tax_amt_calc * (cgst_v / rate_pct) * 100.0).round() / 100.0;
+                let sg = (tax_amt_calc * (sgst_v / rate_pct) * 100.0).round() / 100.0;
+                let ig = (tax_amt_calc * (igst_v / rate_pct) * 100.0).round() / 100.0;
+                (taxable_calc, cg, sg, ig, tax_amt_calc)
+            } else {
+                let cg = (line_gross * cgst_v / 100.0 * 100.0).round() / 100.0;
+                let sg = (line_gross * sgst_v / 100.0 * 100.0).round() / 100.0;
+                let ig = (line_gross * igst_v / 100.0 * 100.0).round() / 100.0;
+                let t_amt = cg + sg + ig;
+                (line_gross, cg, sg, ig, t_amt)
+            }
         } else {
-            (0.0, 0.0, 0.0)
+            (line_gross, 0.0, 0.0, 0.0, 0.0)
         };
 
-        let line_tax = cgst + sgst + igst;
+        subtotal += taxable;
+        total_discount += disc_amt;
         total_tax += line_tax;
         line_taxes.push(LineTax {
             taxable,

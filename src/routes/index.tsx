@@ -4,24 +4,27 @@
 // HOW:   useVisibleTask$ checks license via invoke → navigate. Shows spinner only.
 
 import { component$, useVisibleTask$ } from "@builder.io/qwik";
-import { useNavigate } from "@builder.io/qwik-city";
 import type { DocumentHead } from "@builder.io/qwik-city";
-import { getLicenseStatus } from "~/lib/ipc";
+import { authStatus, getLicenseStatus } from "~/lib/ipc";
 import { isLicenseActive } from "~/lib/types";
 
 export default component$(() => {
-  const nav = useNavigate();
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async () => {
     try {
+      const session = await authStatus();
+      if (!session) {
+        window.location.href = "/login";
+        return;
+      }
       const lic = await getLicenseStatus();
       if (isLicenseActive(lic)) {
-        nav("/dashboard");
+        window.location.href = "/dashboard";
       } else {
-        nav("/login");
+        window.location.href = "/login";
       }
     } catch {
-      nav("/login");
+      window.location.href = "/login";
     }
   });
 

@@ -274,7 +274,7 @@ export default component$(() => {
       const session = await authStatus();
 
       if (!session && !isPublic) {
-        nav("/login");
+        window.location.href = "/login";
         loading.value = false;
         return;
       }

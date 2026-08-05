@@ -106,31 +106,27 @@ pub const TAX_SCHEMA: &[&str] = &[
   )"#,
     r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_fin_hsn_sac_codes_code
      ON fin_hsn_sac_codes (profile_id, code)"#,
-    // ── fin_gst_returns ─────────────────────────────────────────────────────
-    // India GST return filing tracker.
+    // ── fin_tax_returns ─────────────────────────────────────────────────────
+    // Regime-agnostic tax return filing tracker (renamed & generalized from fin_gst_returns).
+    // Serves India GST (GSTR1/3B), UK/EU VAT returns, and US Sales Tax state filings.
     //
-    // return_type:
-    //   GSTR1   → outward supplies (what you sold)
-    //   GSTR3B  → monthly summary + net tax payment
-    //   GSTR2B  → inward supplies auto-populated (what you bought)
-    //   GSTR9   → annual return
-    //
-    // period = 'MM-YYYY' e.g. '03-2025'
-    // itc_claimed = Input Tax Credit (tax paid on purchases, offset against liability)
-    // net_liability = total_tax - itc_claimed (what you actually pay)
-    // arn = Acknowledgement Reference Number from GST portal after filing
+    // regime: GST | VAT | SALES_TAX
+    // return_type: GSTR1 | GSTR3B | VAT200 | SALES_TAX_STATE
+    // period = 'MM-YYYY' or 'Q1-2025'
+    // tax_breakdown JSON = {"cgst":X,"sgst":X} or {"vat":X} or {"state":X,"county":X}
+    // credit_claimed = Input Tax Credit (GST) / Input VAT (VAT) offset
+    // net_liability = total_tax - credit_claimed
     // status: draft | filed | late_filed
-    r#"CREATE TABLE IF NOT EXISTS fin_gst_returns (
+    r#"CREATE TABLE IF NOT EXISTS fin_tax_returns (
     id             TEXT PRIMARY KEY,
     profile_id     TEXT NOT NULL,
+    regime         TEXT NOT NULL DEFAULT 'GST',
     return_type    TEXT NOT NULL,
     period         TEXT NOT NULL,
     total_taxable  REAL NOT NULL DEFAULT 0,
-    total_cgst     REAL NOT NULL DEFAULT 0,
-    total_sgst     REAL NOT NULL DEFAULT 0,
-    total_igst     REAL NOT NULL DEFAULT 0,
-    total_cess     REAL NOT NULL DEFAULT 0,
-    itc_claimed    REAL NOT NULL DEFAULT 0,
+    total_tax      REAL NOT NULL DEFAULT 0,
+    tax_breakdown  TEXT NOT NULL DEFAULT '{}',
+    credit_claimed REAL NOT NULL DEFAULT 0,
     net_liability  REAL NOT NULL DEFAULT 0,
     status         TEXT NOT NULL DEFAULT 'draft',
     filed_at       INTEGER,
@@ -138,8 +134,49 @@ pub const TAX_SCHEMA: &[&str] = &[
     created_at     INTEGER NOT NULL DEFAULT (strftime('%s','now')),
     updated_at     INTEGER NOT NULL DEFAULT (strftime('%s','now'))
   )"#,
-    r#"CREATE INDEX IF NOT EXISTS idx_fin_gst_returns_profile
-     ON fin_gst_returns (profile_id, period)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_fin_tax_returns_profile
+     ON fin_tax_returns (profile_id, period)"#,
+    // ── fin_tax_exemptions ──────────────────────────────────────────────────
+    // B2B Tax Exemption & Reverse Charge tracking.
+    // US Resale Certificates, EU Reverse Charge, Diplomatic & Non-profit exemptions.
+    //
+    // exemption_type: resale_certificate | reverse_charge | diplomatic | nonprofit | export
+    r#"CREATE TABLE IF NOT EXISTS fin_tax_exemptions (
+    id                 TEXT PRIMARY KEY,
+    profile_id         TEXT NOT NULL,
+    party_id           TEXT NOT NULL,
+    exemption_type     TEXT NOT NULL,
+    certificate_number TEXT,
+    valid_from         INTEGER,
+    valid_until        INTEGER,
+    document_media_id  TEXT,
+    notes              TEXT,
+    is_active          INTEGER NOT NULL DEFAULT 1,
+    created_at         INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+    updated_at         INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+  )"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_fin_tax_exemptions_party
+     ON fin_tax_exemptions (profile_id, party_id)"#,
+    // ── fin_tax_nexus ───────────────────────────────────────────────────────
+    // US Economic & Physical Nexus compliance tracking per jurisdiction.
+    //
+    // nexus_type: economic | physical
+    r#"CREATE TABLE IF NOT EXISTS fin_tax_nexus (
+    id               TEXT PRIMARY KEY,
+    profile_id       TEXT NOT NULL,
+    state_code       TEXT NOT NULL,
+    nexus_type       TEXT NOT NULL DEFAULT 'economic',
+    threshold_amount REAL NOT NULL DEFAULT 100000,
+    threshold_txns   INTEGER NOT NULL DEFAULT 200,
+    current_ytd_sales REAL NOT NULL DEFAULT 0,
+    current_ytd_txns INTEGER NOT NULL DEFAULT 0,
+    registered       INTEGER NOT NULL DEFAULT 0,
+    registered_at    INTEGER,
+    created_at       INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+    updated_at       INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+  )"#,
+    r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_fin_tax_nexus_state
+     ON fin_tax_nexus (profile_id, state_code)"#,
     // ── fin_einvoice_log ────────────────────────────────────────────────────
     // India e-invoice records. Mandatory for B2B invoices above ₹5Cr turnover.
     // IRP = Invoice Registration Portal (government system).

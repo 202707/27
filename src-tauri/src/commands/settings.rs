@@ -47,6 +47,7 @@ pub struct ProfileSettings {
     pub location: Option<String>,
     pub country: Option<String>,
     pub currency: Option<String>,
+    pub supported_currencies: Option<String>,
     pub industry: Option<String>,
     pub language: Option<String>,
     pub theme: String, // light | dark | system
@@ -64,6 +65,7 @@ pub struct UpdateSettingsData {
     pub location: Option<String>,
     pub country: Option<String>,
     pub currency: Option<String>,
+    pub supported_currencies: Option<String>,
     pub industry: Option<String>,
     pub language: Option<String>,
     pub theme: Option<String>,
@@ -103,7 +105,7 @@ pub async fn get_settings(state: State<'_, Arc<AppState>>) -> Result<ProfileSett
     let mut rows = conn
         .query(
             "SELECT id, profile_id, site_title, tagline, site_description,
-                logo_url, favicon, timezone, location, country, currency, industry, language, theme, updated_at
+                logo_url, favicon, timezone, location, country, currency, supported_currencies, industry, language, theme, updated_at
          FROM settings WHERE profile_id=?1 LIMIT 1",
             crate::turso_params![profile_id],
         )
@@ -123,10 +125,11 @@ pub async fn get_settings(state: State<'_, Arc<AppState>>) -> Result<ProfileSett
             location: row.get::<Option<String>>(8).unwrap_or(None),
             country: row.get::<Option<String>>(9).unwrap_or(None),
             currency: row.get::<Option<String>>(10).unwrap_or(None),
-            industry: row.get::<Option<String>>(11).unwrap_or(None),
-            language: row.get::<Option<String>>(12).unwrap_or(None),
-            theme: row.get::<String>(13).unwrap_or_else(|_| "system".into()),
-            updated_at: row.get::<i64>(14).unwrap_or(0),
+            supported_currencies: row.get::<Option<String>>(11).unwrap_or(None),
+            industry: row.get::<Option<String>>(12).unwrap_or(None),
+            language: row.get::<Option<String>>(13).unwrap_or(None),
+            theme: row.get::<String>(14).unwrap_or_else(|_| "system".into()),
+            updated_at: row.get::<i64>(15).unwrap_or(0),
         })
     } else {
         Err("Settings not found after insert".to_string())
@@ -154,11 +157,12 @@ pub async fn update_settings(
            location             = COALESCE(?7, location),
            country              = COALESCE(?8, country),
            currency             = COALESCE(?9, currency),
-           industry             = COALESCE(?10, industry),
-           language             = COALESCE(?11, language),
-           theme                = COALESCE(?12, theme),
+           supported_currencies = COALESCE(?10, supported_currencies),
+           industry             = COALESCE(?11, industry),
+           language             = COALESCE(?12, language),
+           theme                = COALESCE(?13, theme),
            updated_at           = unixepoch()
-         WHERE profile_id=?13",
+         WHERE profile_id=?14",
         crate::turso_params![
             data.site_title,
             data.tagline,
@@ -169,6 +173,7 @@ pub async fn update_settings(
             data.location,
             data.country,
             data.currency,
+            data.supported_currencies,
             data.industry,
             data.language,
             data.theme,

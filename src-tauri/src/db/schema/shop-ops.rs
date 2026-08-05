@@ -369,6 +369,7 @@ pub const SHOP_OPS_SCHEMA: &[&str] = &[
     taxable_amt   REAL NOT NULL DEFAULT 0,
     tax_rate_id   TEXT,
     tax_rate_pct  REAL NOT NULL DEFAULT 0,
+    tax_inclusive INTEGER NOT NULL DEFAULT 0,
     tax_amount    REAL NOT NULL DEFAULT 0,
     tax_breakdown TEXT NOT NULL DEFAULT '{}',
     line_total    REAL NOT NULL DEFAULT 0,
@@ -377,6 +378,8 @@ pub const SHOP_OPS_SCHEMA: &[&str] = &[
   )"#,
     r#"CREATE INDEX IF NOT EXISTS idx_shop_document_lines_doc
      ON shop_document_lines (document_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_shop_document_lines_tax_inclusive
+     ON shop_document_lines (document_id, tax_inclusive)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_shop_document_lines_item
      ON shop_document_lines (item_id)"#,
     // ── shop_document_payments ───────────────────────────────────────────────

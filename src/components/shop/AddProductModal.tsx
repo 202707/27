@@ -36,6 +36,8 @@ import { LuSliders } from "@qwikest/icons/lucide";
 import { invoke } from "@tauri-apps/api/core";
 import { useAppContext } from "~/lib/app-context";
 
+import { CountryCurrencySelect } from "~/components/common/CountryCurrency";
+
 export type { ShopItem } from "~/components/shop/ShopProductTable";
 import type { ShopItem } from "~/components/shop/ShopProductTable";
 export type { ShopCollection } from "~/components/shop/CollectionSelect";
@@ -86,9 +88,12 @@ interface FormState {
   video_media_id: string;
   price: string;
   cost_price: string;
+  compare_price: string;
   default_mrp: string;
   discount_pct: string;
+  currency: string;
   tax_rate_id: string;
+  tax_inclusive: boolean;
   is_active: boolean;
   track_inventory: boolean;
 }
@@ -112,9 +117,12 @@ const EMPTY: FormState = {
   video_media_id: "",
   price: "",
   cost_price: "",
+  compare_price: "",
   default_mrp: "",
   discount_pct: "",
+  currency: "INR",
   tax_rate_id: "",
+  tax_inclusive: false,
   is_active: true,
   track_inventory: true,
 };
@@ -203,6 +211,7 @@ export const AddProductModal = component$<AddProductModalProps>(
     const isEdit = useSignal(false);
     const taxRates = useSignal<{ id: string; name: string; rate_pct: number }[]>([]);
     const brands = useSignal<{ id: string; name: string }[]>([]);
+    const supportedCurrencies = useSignal<string[]>(["INR", "USD", "EUR", "GBP"]);
 
     // Media & Slider Modal Signals
     const mediaPickerOpen = useSignal(false);
@@ -232,9 +241,22 @@ export const AddProductModal = component$<AddProductModalProps>(
         const b = await invoke<{ id: string; name: string }[]>("shop_list_brands");
         brands.value = b;
       } catch { /* brands not loaded */ }
+
+      try {
+        const s: any = await invoke("get_settings");
+        if (s?.currency && !editingItem.value) {
+          form.currency = s.currency;
+        }
+        if (s?.supported_currencies) {
+          const parsed = JSON.parse(s.supported_currencies);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            supportedCurrencies.value = parsed;
+          }
+        }
+      } catch { /* settings load ignore */ }
     });
 
-    useTask$(async ({ track }) => {
+    useTask$(({ track }) => {
       const item = track(() => editingItem.value);
       const isOpen = track(() => open.value);
       track(() => categories.value);
@@ -270,51 +292,59 @@ export const AddProductModal = component$<AddProductModalProps>(
         form.video_media_id = item.video_media_id ?? "";
         form.price = String(item.price);
         form.cost_price = item.cost_price > 0 ? String(item.cost_price) : "";
+        form.compare_price = item.compare_price && item.compare_price > 0 ? String(item.compare_price) : "";
         form.default_mrp = item.default_mrp > 0 ? String(item.default_mrp) : "";
         form.discount_pct = item.discount_pct > 0 ? String(item.discount_pct) : "";
+        form.currency = item.currency ?? "INR";
         form.is_active = item.is_active === 1;
+        form.tax_inclusive = item.tax_inclusive === 1;
 
-        if (item.slider_id) {
+        // Async fetches run in background, NOT blocking synchronous modal popup render
+        (async () => {
+          if (item.slider_id) {
+            try {
+              const s = await invoke<PickerSlider>("sliders_get", { sliderId: item.slider_id });
+              selectedSlider.value = s;
+            } catch { selectedSlider.value = null; }
+          } else {
+            selectedSlider.value = null;
+          }
+
+          if (item.media_id) {
+            try {
+              const mediaList = await invoke<PickerMediaItem[]>("media_list", { fileType: "all" });
+              const found = mediaList.find((m) => m.id === item.media_id);
+              if (found) form.media_url = found.url;
+            } catch { /* media fetch ignore */ }
+          }
+
+          if (item.parent_id) {
+            try {
+              const p = await invoke<ShopItem>("shop_get_item", { itemId: item.parent_id });
+              parentProductName.value = p?.name ?? "";
+            } catch { parentProductName.value = ""; }
+          } else {
+            parentProductName.value = "";
+          }
+
           try {
-            const s = await invoke<PickerSlider>("sliders_get", { sliderId: item.slider_id });
-            selectedSlider.value = s;
-          } catch { selectedSlider.value = null; }
-        } else {
-          selectedSlider.value = null;
-        }
-
-        // Fetch media URL for preview if media_id is set
-        if (item.media_id) {
-          try {
-            const mediaList = await invoke<PickerMediaItem[]>("media_list", { fileType: "all" });
-            const found = mediaList.find((m) => m.id === item.media_id);
-            if (found) form.media_url = found.url;
-          } catch { /* media fetch ignore */ }
-        }
-
-        if (item.parent_id) {
-          try {
-            const p = await invoke<ShopItem>("shop_get_item", { itemId: item.parent_id });
-            parentProductName.value = p?.name ?? "";
-          } catch { parentProductName.value = ""; }
-        } else {
-          parentProductName.value = "";
-        }
-
-        try {
-          const existing = await invoke<{ tax_rate_id: string } | null>("fin_get_item_tax_rate", { itemId: item.id });
-          form.tax_rate_id = existing?.tax_rate_id ?? "";
-        } catch { form.tax_rate_id = ""; }
+            const existing = await invoke<{ tax_rate_id: string } | null>("fin_get_item_tax_rate", { itemId: item.id });
+            form.tax_rate_id = existing?.tax_rate_id ?? "";
+          } catch { form.tax_rate_id = ""; }
+        })();
       } else {
         isEdit.value = false;
         selectedSlider.value = null;
         parentProductName.value = "";
         const defaultShopCat = categories.value[0]?.id || "";
         Object.assign(form, { ...EMPTY, unit_id: defaultUnit, category_id: "cat_6", shop_category_id: defaultShopCat });
-        try {
-          const def = await invoke<string | null>("fin_get_default_tax_rate").catch(() => null);
-          if (def) form.tax_rate_id = def;
-        } catch { /* ignore */ }
+
+        (async () => {
+          try {
+            const def = await invoke<string | null>("fin_get_default_tax_rate").catch(() => null);
+            if (def) form.tax_rate_id = def;
+          } catch { /* ignore */ }
+        })();
       }
       error.value = null;
     });
@@ -343,6 +373,7 @@ export const AddProductModal = component$<AddProductModalProps>(
           user_id: activeProfile?.user_id || undefined,
           updated_by: activeProfile?.user_id || undefined,
           cost_price: form.cost_price ? parseFloat(form.cost_price) : 0,
+          compare_price: form.compare_price ? parseFloat(form.compare_price) : undefined,
           default_mrp: form.default_mrp ? parseFloat(form.default_mrp) : 0,
           discount_pct: form.discount_pct ? parseFloat(form.discount_pct) : 0,
           category_id: form.category_id || "cat_6",
@@ -358,6 +389,8 @@ export const AddProductModal = component$<AddProductModalProps>(
           slider_id: form.slider_id.trim() || undefined,
           video_url: form.video_url.trim() || undefined,
           video_media_id: form.video_media_id || undefined,
+          currency: form.currency,
+          tax_inclusive: form.tax_inclusive,
           track_inventory: form.track_inventory ? 1 : 0,
         };
 
@@ -372,12 +405,10 @@ export const AddProductModal = component$<AddProductModalProps>(
           });
         }
 
-        if (form.tax_rate_id) {
-          await invoke("fin_set_item_tax_rate", {
-            itemId: saved.id,
-            taxRateId: form.tax_rate_id,
-          }).catch(() => null);
-        }
+        await invoke("fin_assign_tax_rate_to_item", {
+          itemId: saved.id,
+          rateId: form.tax_rate_id || null,
+        }).catch((e) => console.warn("[AddProductModal] assign tax rate failed:", e));
 
         await onSaved$(saved);
         open.value = false;
@@ -603,8 +634,206 @@ export const AddProductModal = component$<AddProductModalProps>(
               </div>
             </div>
 
-            {/* ═══ Section 2 — Media & Video ═════════════════════════════════ */}
-            <div>
+            {/* ═══ Section 2 — Pricing & Taxes ═══════════════════════════════ */}
+            <div style={{ marginBottom: "1.5rem" }}>
+              <SectionTitle>Pricing & Taxes</SectionTitle>
+
+              <div style={{ display: "flex", flexDirection: "column", gap: "0.875rem" }}>
+                {/* Row 1: Currency | Discounts */}
+                <div style={{ display: "flex", gap: "0.75rem" }}>
+                  <div style={{ flex: "1" }}>
+                    <label style={labelStyle}>Currency</label>
+                    <CountryCurrencySelect
+                      allowedCodes={supportedCurrencies.value}
+                      value={form.currency}
+                      onChange$={(val) => { form.currency = val; }}
+                      style={{
+                        ...inputStyle,
+                        height: "38px",
+                        appearance: "none" as const,
+                        paddingRight: "2rem",
+                        backgroundImage: SELECT_ARROW,
+                        backgroundRepeat: "no-repeat",
+                        backgroundPosition: "right 0.75rem center",
+                      }}
+                    />
+                  </div>
+                  <div style={{ flex: "1" }}>
+                    <label style={labelStyle}>Discounts (%)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      max="100"
+                      step="0.5"
+                      value={form.discount_pct}
+                      onInput$={(e) => { form.discount_pct = (e.target as HTMLInputElement).value; }}
+                      placeholder="0"
+                      style={inputStyle}
+                      onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
+                      onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
+                    />
+                  </div>
+                </div>
+
+                {/* Row 2: Selling Price | Compare At Price */}
+                <div style={{ display: "flex", gap: "0.75rem" }}>
+                  <div style={{ flex: "1" }}>
+                    <label style={labelStyle}>
+                      Selling Price <span style="color:var(--error);">*</span>
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={form.price}
+                      onInput$={(e) => { form.price = (e.target as HTMLInputElement).value; }}
+                      placeholder="0.00"
+                      style={inputStyle}
+                      onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
+                      onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
+                    />
+                  </div>
+                  <div style={{ flex: "1" }}>
+                    <label style={labelStyle}>Compare At Price (Was / Original)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={form.compare_price}
+                      onInput$={(e) => { form.compare_price = (e.target as HTMLInputElement).value; }}
+                      placeholder="0.00 (Original price)"
+                      style={inputStyle}
+                      onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
+                      onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
+                    />
+                  </div>
+                </div>
+
+                {/* Row 3: Cost Price | MRP */}
+                <div style={{ display: "flex", gap: "0.75rem" }}>
+                  <div style={{ flex: "1" }}>
+                    <label style={labelStyle}>Cost Price</label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={form.cost_price}
+                      onInput$={(e) => { form.cost_price = (e.target as HTMLInputElement).value; }}
+                      placeholder="0.00 (Purchase / Mfg cost)"
+                      style={inputStyle}
+                      onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
+                      onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
+                    />
+                  </div>
+                  <div style={{ flex: "1" }}>
+                    <label style={labelStyle}>Default MRP (Ceiling Price)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={form.default_mrp}
+                      onInput$={(e) => { form.default_mrp = (e.target as HTMLInputElement).value; }}
+                      placeholder="0.00 (Max retail price)"
+                      style={inputStyle}
+                      onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
+                      onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
+                    />
+                  </div>
+                </div>
+
+                {/* Row 4: GST / Tax Rate */}
+                {taxRates.value.length > 0 && (
+                  <div>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.375rem" }}>
+                      <label style={{ ...labelStyle, marginBottom: 0 }}>GST / Tax Rate</label>
+                      {form.tax_inclusive && (
+                        <span
+                          style={{
+                            fontSize: "0.7rem",
+                            fontWeight: "600",
+                            color: "var(--accent)",
+                            background: "rgba(59, 130, 246, 0.12)",
+                            border: "1px solid var(--accent)",
+                            borderRadius: "0.25rem",
+                            padding: "0.1rem 0.4rem",
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "0.25rem",
+                          }}
+                        >
+                          <LuCheck style={{ width: "0.75rem", height: "0.75rem", strokeWidth: 3 }} />
+                          Tax Inclusive
+                        </span>
+                      )}
+                    </div>
+                    <select
+                      value={form.tax_rate_id}
+                      onChange$={(e) => { form.tax_rate_id = (e.target as HTMLSelectElement).value; }}
+                      style={{
+                        ...inputStyle,
+                        height: "38px",
+                        backgroundImage: SELECT_ARROW,
+                        backgroundRepeat: "no-repeat",
+                        backgroundPosition: "right 0.75rem center",
+                        appearance: "none" as const,
+                        paddingRight: "2rem",
+                        borderColor: form.tax_inclusive ? "var(--accent)" : "var(--border)",
+                      }}
+                    >
+                      <option value="">None (tax-exempt)</option>
+                      {taxRates.value.map(r => (
+                        <option key={r.id} value={r.id}>
+                          {`${r.name} — ${r.rate_pct}%`}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {/* Row 5: Tax Inclusive Checkbox Container */}
+                <div
+                  style={{
+                    padding: "0.625rem 0.875rem",
+                    borderRadius: "0.5rem",
+                    border: form.tax_inclusive ? "1px solid var(--accent)" : "1px solid var(--border)",
+                    background: form.tax_inclusive ? "rgba(59, 130, 246, 0.08)" : "var(--surface-2)",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    cursor: "pointer",
+                    userSelect: "none",
+                  }}
+                  onClick$={() => { form.tax_inclusive = !form.tax_inclusive; }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: "0.625rem" }}>
+                    <div
+                      style={{
+                        width: "1.125rem",
+                        height: "1.125rem",
+                        borderRadius: "0.25rem",
+                        border: form.tax_inclusive ? "1.5px solid #3b82f6" : "1.5px solid var(--text-secondary)",
+                        background: form.tax_inclusive ? "#3b82f6" : "transparent",
+                        color: "#ffffff",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        flexShrink: 0,
+                      }}
+                    >
+                      {form.tax_inclusive && (
+                        <LuCheck style={{ width: "0.75rem", height: "0.75rem", strokeWidth: 3 }} />
+                      )}
+                    </div>
+                    <span style={{ fontSize: "0.875rem", fontWeight: "500", color: form.tax_inclusive ? "var(--text-primary)" : "var(--text-secondary)" }}>
+                      Selling price includes tax (Tax Inclusive)
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* ═══ Section 3 — Media & Video ═════════════════════════════════ */}
+            <div style={{ marginBottom: "1.5rem" }}>
               <SectionTitle>Product Media & Video</SectionTitle>
 
               {/* Primary Product Image */}
@@ -747,7 +976,7 @@ export const AddProductModal = component$<AddProductModalProps>(
                       style={{ padding: "0.5rem 0.875rem", background: "var(--button-primary-bg)", color: "var(--button-primary-text)", border: "none", borderRadius: "0.375rem", fontSize: "0.8125rem", fontWeight: "600", cursor: "pointer", display: "flex", alignItems: "center", gap: "0.375rem" }}
                     >
                       <LuPlus style={{ width: "0.875rem", height: "0.875rem" }} />
-                      + Create New Slider
+                      Create New Slider
                     </button>
                   </div>
                 )}
@@ -786,96 +1015,6 @@ export const AddProductModal = component$<AddProductModalProps>(
                   Supports YouTube link, Shorts-style video feed URL, or uploaded video media file.
                 </div>
               </div>
-            </div>
-
-            {/* ═══ Section 3 — Pricing ═══════════════════════════════════════ */}
-            <div>
-              <SectionTitle>Pricing</SectionTitle>
-              <div style={{ display: "flex", gap: "0.75rem" }}>
-                <div style={{ flex: "1" }}>
-                  <label style={labelStyle}>
-                    Selling Price <span style="color:var(--error);">*</span>
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={form.price}
-                    onInput$={(e) => { form.price = (e.target as HTMLInputElement).value; }}
-                    placeholder="0.00"
-                    style={inputStyle}
-                    onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
-                    onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
-                  />
-                </div>
-                <div style={{ flex: "1" }}>
-                  <label style={labelStyle}>Cost Price</label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={form.cost_price}
-                    onInput$={(e) => { form.cost_price = (e.target as HTMLInputElement).value; }}
-                    placeholder="0.00"
-                    style={inputStyle}
-                    onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
-                    onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
-                  />
-                </div>
-              </div>
-
-              <div style={{ display: "flex", gap: "0.75rem", marginTop: "0.75rem" }}>
-                <div style={{ flex: "1" }}>
-                  <label style={labelStyle}>MRP (ceiling price)</label>
-                  <input
-                    type="number" min="0" step="0.01"
-                    value={form.default_mrp}
-                    onInput$={(e) => { form.default_mrp = (e.target as HTMLInputElement).value; }}
-                    placeholder="0.00"
-                    style={inputStyle}
-                    onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
-                    onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
-                  />
-                </div>
-                <div style={{ flex: "1" }}>
-                  <label style={labelStyle}>Discount %</label>
-                  <input
-                    type="number" min="0" max="100" step="0.5"
-                    value={form.discount_pct}
-                    onInput$={(e) => { form.discount_pct = (e.target as HTMLInputElement).value; }}
-                    placeholder="0"
-                    style={inputStyle}
-                    onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
-                    onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
-                  />
-                </div>
-              </div>
-
-              {taxRates.value.length > 0 && (
-                <div style={{ marginTop: "1rem" }}>
-                  <label style={labelStyle}>GST / Tax Rate</label>
-                  <select
-                    value={form.tax_rate_id}
-                    onChange$={(e) => { form.tax_rate_id = (e.target as HTMLSelectElement).value; }}
-                    style={{
-                      ...inputStyle,
-                      height: "38px",
-                      backgroundImage: SELECT_ARROW,
-                      backgroundRepeat: "no-repeat",
-                      backgroundPosition: "right 0.75rem center",
-                      appearance: "none" as const,
-                      paddingRight: "2rem"
-                    }}
-                  >
-                    <option value="">None (tax-exempt)</option>
-                    {taxRates.value.map(r => (
-                      <option key={r.id} value={r.id}>
-                        {`${r.name} — ${r.rate_pct}%`}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
             </div>
 
             {/* ═══ Section 4 — Settings ═══════════════════════════════════════ */}

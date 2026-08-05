@@ -38,10 +38,12 @@ pub struct ShopItem {
     pub video_media_id: Option<String>,
     pub price: f64,
     pub cost_price: f64,
+    pub compare_price: Option<f64>,
     pub default_mrp: f64,
     pub discount_pct: f64,
     pub currency: String,
     pub is_taxable: i64,
+    pub tax_inclusive: i64,
     pub is_active: i64,
     pub published: i64,
     pub sort_order: i64,
@@ -63,8 +65,10 @@ pub struct CreateItemData {
     pub link_id: Option<String>,
     pub affiliate_id: Option<String>,
     pub cost_price: Option<f64>,
+    pub compare_price: Option<f64>,
     pub default_mrp: Option<f64>,
     pub discount_pct: Option<f64>,
+    pub currency: Option<String>,
     pub category_id: Option<String>,
     pub shop_category_id: Option<String>,
     pub parent_id: Option<String>,
@@ -80,6 +84,7 @@ pub struct CreateItemData {
     pub video_url: Option<String>,
     pub video_media_id: Option<String>,
     pub is_taxable: Option<bool>,
+    pub tax_inclusive: Option<bool>,
     pub track_inventory: Option<i64>,
     pub sections: Option<String>,
     pub faq: Option<String>,
@@ -96,8 +101,10 @@ pub struct UpdateItemData {
     pub link_id: Option<String>,
     pub affiliate_id: Option<String>,
     pub cost_price: Option<f64>,
+    pub compare_price: Option<f64>,
     pub default_mrp: Option<f64>,
     pub discount_pct: Option<f64>,
+    pub currency: Option<String>,
     pub category_id: Option<String>,
     pub shop_category_id: Option<String>,
     pub parent_id: Option<String>,
@@ -112,6 +119,7 @@ pub struct UpdateItemData {
     pub video_url: Option<String>,
     pub video_media_id: Option<String>,
     pub is_taxable: Option<bool>,
+    pub tax_inclusive: Option<bool>,
     pub is_active: Option<bool>,
     pub track_inventory: Option<i64>,
     pub published: Option<i64>,
@@ -175,26 +183,28 @@ fn row_to_item(row: crate::db::turso::TursoRow) -> ShopItem {
         video_media_id: row.get(21).ok(),
         price: row.get(22).unwrap_or(0.0),
         cost_price: row.get(23).unwrap_or(0.0),
-        default_mrp: row.get(24).unwrap_or(0.0),
-        discount_pct: row.get(25).unwrap_or(0.0),
-        currency: row.get(26).unwrap_or_else(|_| "INR".to_string()),
-        is_taxable: row.get(27).unwrap_or(1),
-        is_active: row.get(28).unwrap_or(1),
-        published: row.get(29).unwrap_or(0),
-        sort_order: row.get(30).unwrap_or(0),
-        created_at: row.get(31).unwrap_or(0),
-        updated_at: row.get(32).unwrap_or(0),
-        track_inventory: row.get(33).unwrap_or(0),
-        sections: row.get(34).ok(),
-        faq: row.get(35).ok(),
-        additional_details: row.get(36).ok(),
-        ai_summary: row.get(37).ok(),
+        compare_price: row.get(24).ok(),
+        default_mrp: row.get(25).unwrap_or(0.0),
+        discount_pct: row.get(26).unwrap_or(0.0),
+        currency: row.get(27).unwrap_or_else(|_| "INR".to_string()),
+        is_taxable: row.get(28).unwrap_or(1),
+        tax_inclusive: row.get(29).unwrap_or(0),
+        is_active: row.get(30).unwrap_or(1),
+        published: row.get(31).unwrap_or(0),
+        sort_order: row.get(32).unwrap_or(0),
+        created_at: row.get(33).unwrap_or(0),
+        updated_at: row.get(34).unwrap_or(0),
+        track_inventory: row.get(35).unwrap_or(0),
+        sections: row.get(36).ok(),
+        faq: row.get(37).ok(),
+        additional_details: row.get(38).ok(),
+        ai_summary: row.get(39).ok(),
     }
 }
 
 const SELECT_COLS: &str = "id, profile_id, user_id, updated_by, link_id, affiliate_id, item_type, category_id, shop_category_id, parent_id, collection_id, name, slug, description, external_url, sku, \
-     unit_id, hsn_sac_code, media_id, slider_id, video_url, video_media_id, price, cost_price, default_mrp, discount_pct, currency, \
-     is_taxable, is_active, published, sort_order, created_at, updated_at, track_inventory, sections, faq, additional_details, ai_summary";
+     unit_id, hsn_sac_code, media_id, slider_id, video_url, video_media_id, price, cost_price, compare_price, default_mrp, discount_pct, currency, \
+     is_taxable, tax_inclusive, is_active, published, sort_order, created_at, updated_at, track_inventory, sections, faq, additional_details, ai_summary";
 
 // ── Commands ──────────────────────────────────────────────────────────────────
 
@@ -289,10 +299,16 @@ pub async fn shop_create_item(
         _ => state.get_current_user_id().await,
     };
     let item_type = data.item_type.unwrap_or_else(|| "physical".to_string());
+    let item_currency = data.currency.unwrap_or_else(|| "INR".to_string());
     let cost_price = data.cost_price.unwrap_or(0.0);
     let default_mrp = data.default_mrp.unwrap_or(0.0);
     let discount_pct = data.discount_pct.unwrap_or(0.0);
     let is_taxable: i64 = if data.is_taxable.unwrap_or(true) {
+        1
+    } else {
+        0
+    };
+    let tax_inclusive: i64 = if data.tax_inclusive.unwrap_or(false) {
         1
     } else {
         0
@@ -312,9 +328,9 @@ pub async fn shop_create_item(
     conn.execute(
         "INSERT INTO shop_items \
          (id, profile_id, user_id, updated_by, link_id, affiliate_id, item_type, category_id, shop_category_id, parent_id, collection_id, name, slug, description, external_url, sku, \
-          hsn_sac_code, unit_id, media_id, slider_id, video_url, video_media_id, price, cost_price, default_mrp, discount_pct, \
-          currency, is_taxable, is_active, sort_order, track_inventory, sections, faq, additional_details, ai_summary) \
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,'INR',?27,1,0,?28,?29,?30,?31,?32)",
+          hsn_sac_code, unit_id, media_id, slider_id, video_url, video_media_id, price, cost_price, compare_price, default_mrp, discount_pct, \
+          currency, is_taxable, tax_inclusive, is_active, sort_order, track_inventory, sections, faq, additional_details, ai_summary) \
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,1,0,?31,?32,?33,?34,?35)",
         crate::turso_params![
             id.clone(),
             profile_id.clone(),
@@ -340,9 +356,12 @@ pub async fn shop_create_item(
             data.video_media_id,
             data.price,
             cost_price,
+            data.compare_price,
             default_mrp,
             discount_pct,
+            item_currency,
             is_taxable,
+            tax_inclusive,
             track_inventory,
             sections,
             faq,
@@ -432,6 +451,9 @@ pub async fn shop_update_item(
     if let Some(v) = data.cost_price {
         update_col!("cost_price", v);
     }
+    if let Some(v) = data.compare_price {
+        update_col!("compare_price", v);
+    }
     if let Some(v) = data.default_mrp {
         update_col!("default_mrp", v);
     }
@@ -462,8 +484,14 @@ pub async fn shop_update_item(
     if let Some(ref v) = data.hsn_sac_code {
         update_col!("hsn_sac_code", v.clone());
     }
+    if let Some(ref v) = data.currency {
+        update_col!("currency", v.clone());
+    }
     if let Some(v) = data.is_taxable {
         update_col!("is_taxable", if v { 1_i64 } else { 0 });
+    }
+    if let Some(v) = data.tax_inclusive {
+        update_col!("tax_inclusive", if v { 1_i64 } else { 0 });
     }
     if let Some(v) = data.is_active {
         update_col!("is_active", if v { 1_i64 } else { 0 });

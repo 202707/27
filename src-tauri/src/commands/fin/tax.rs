@@ -401,7 +401,7 @@ pub async fn fin_delete_tax_rate(
 pub async fn fin_assign_tax_rate_to_item(
     state: State<'_, Arc<AppState>>,
     item_id: String,
-    rate_id: String,
+    rate_id: Option<String>,
 ) -> Result<(), String> {
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;

@@ -99,7 +99,7 @@ pub async fn fin_get_gst_return_summary(
     // Check if a return record exists for this period
     let ret_stmt = conn
         .prepare(
-            "SELECT id, status, arn FROM fin_gst_returns
+            "SELECT id, status, arn FROM fin_tax_returns
              WHERE profile_id = ?1 AND period = ?2 AND return_type = ?3 LIMIT 1",
         )
         .await
@@ -167,8 +167,8 @@ pub async fn fin_mark_return_filed(
     );
 
     conn.execute(
-        "INSERT INTO fin_gst_returns (id, profile_id, return_type, period, status, arn, filed_at, created_at, updated_at)
-         VALUES (?1,?2,?3,?4,'filed',?5,?6,?7,?7)
+        "INSERT INTO fin_tax_returns (id, profile_id, regime, return_type, period, status, arn, filed_at, created_at, updated_at)
+         VALUES (?1,?2,'GST',?3,?4,'filed',?5,?6,?7,?7)
          ON CONFLICT(id) DO UPDATE SET status='filed', arn=excluded.arn, filed_at=excluded.filed_at, updated_at=excluded.updated_at",
         crate::turso_params![id, profile_id, args.return_type, args.period, args.arn, filed_at, now],
     )

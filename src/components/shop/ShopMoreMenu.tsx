@@ -18,6 +18,7 @@ import {
   LuLandmark,
   LuFileText,
   LuAward,
+  LuGlobe,
 } from "@qwikest/icons/lucide";
 
 const itemStyle = (active: boolean) => ({
@@ -61,7 +62,8 @@ export const ShopMoreMenu = component$(() => {
     isActive("/dashboard/shop/vendors") ||
     isActive("/dashboard/shop/settings") ||
     isActive("/dashboard/tax") ||
-    isActive("/dashboard/accounts");
+    isActive("/dashboard/accounts") ||
+    isActive("/dashboard/shop/settings/currency");
 
   return (
     <details ref={detailsRef} style={{ position: "relative", listStyle: "none", height: "100%", display: "flex", alignItems: "center" }}>
@@ -126,6 +128,11 @@ export const ShopMoreMenu = component$(() => {
         <Link href="/dashboard/accounts/" style={itemStyle(isActive("/dashboard/accounts"))}>
           <LuLandmark style="width:1rem;height:1rem;flex-shrink:0;" />
           Accounts
+        </Link>
+
+        <Link href="/dashboard/shop/settings/currency/" style={itemStyle(isActive("/dashboard/shop/settings/currency"))}>
+          <LuGlobe style="width:1rem;height:1rem;flex-shrink:0;" />
+          Currency & Rates
         </Link>
 
         <div style={{ height: "1px", background: "var(--border)", margin: "0.25rem 0" }} />

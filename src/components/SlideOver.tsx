@@ -14,7 +14,7 @@
 //
 // RULES: No routeLoader$, no server$, no fetch() — pure UI component.
 
-import { component$, Slot, type Signal, $ } from "@builder.io/qwik";
+import { component$, Slot, type Signal, $, useStylesScoped$ } from "@builder.io/qwik";
 import { LuX } from "@qwikest/icons/lucide";
 
 interface SlideOverProps {
@@ -25,7 +25,35 @@ interface SlideOverProps {
   onClose$?: import("@builder.io/qwik").PropFunction<() => void>;
 }
 
+const STYLES = `
+  .slideover-panel {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    background: var(--surface-2);
+    z-index: 401;
+    display: flex;
+    flex-direction: column;
+    will-change: transform;
+    transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 200ms ease;
+  }
+
+  @media (max-width: 640px) {
+    .slideover-panel {
+      width: 100vw !important;
+      max-width: 100vw !important;
+      left: 0 !important;
+      right: 0 !important;
+      border-left: none !important;
+      border-radius: 0 !important;
+    }
+  }
+`;
+
 export const SlideOver = component$<SlideOverProps>(({ open, title, subtitle, width = "480px", onClose$ }) => {
+  useStylesScoped$(STYLES);
+
   // Backdrop click: if parent provides onClose$, let parent decide whether to close.
   // Parent can inspect state and return early to block accidental close.
   // If no onClose$, close directly (default behavior).
@@ -57,29 +85,23 @@ export const SlideOver = component$<SlideOverProps>(({ open, title, subtitle, wi
           zIndex: "400",
           opacity: open.value ? "1" : "0",
           pointerEvents: open.value ? "auto" : "none",
-          transition: "opacity 250ms ease",
-          backdropFilter: "blur(2px)",
+          visibility: open.value ? "visible" : "hidden",
+          transition: "opacity 180ms ease",
+          backdropFilter: open.value ? "blur(2px)" : "none",
         }}
       />
 
       {/* ── Panel ───────────────────────────────────────────────────────── */}
       <div
+        class="slideover-panel"
         style={{
-          position: "fixed",
-          top: "0",
-
-          right: "0",
-          bottom: "0",
           width: width,
-          maxWidth: "min(75vw, 1280px)",
-          background: "var(--surface-2)",
-          borderLeft: "1px solid var(--border)",
-          boxShadow: "-18px 0 38px rgba(14,14,24,0.18)",
-          zIndex: "401",
-          display: "flex",
-          flexDirection: "column",
-          transform: open.value ? "translateX(0)" : "translateX(100%)",
-          transition: "transform 280ms cubic-bezier(0.32,0.72,0,1)",
+          maxWidth: "100vw",
+          borderLeft: open.value ? "1px solid var(--border)" : "none",
+          boxShadow: open.value ? "-18px 0 38px rgba(14,14,24,0.18)" : "none",
+          transform: open.value ? "translateX(0)" : "translateX(calc(100% + 80px))",
+          pointerEvents: open.value ? "auto" : "none",
+          visibility: open.value ? "visible" : "hidden",
         }}
       >
         {/* ── Header ──────────────────────────────────────────────────────── */}

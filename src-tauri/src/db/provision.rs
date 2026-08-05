@@ -369,6 +369,7 @@ const SCHEMA_SQL: &[&str] = &[
     industry TEXT,
     country TEXT,
     currency TEXT,
+    supported_currencies TEXT NOT NULL DEFAULT '["INR","USD","EUR","GBP"]',
     theme TEXT NOT NULL DEFAULT '{}',
     working_hours TEXT DEFAULT '{}',
     crm_auto_approve INTEGER NOT NULL DEFAULT 0,

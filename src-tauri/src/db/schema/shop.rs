@@ -142,6 +142,7 @@ pub const SHOP_SCHEMA: &[&str] = &[
     currency           TEXT NOT NULL DEFAULT 'INR',
     tax_rate_id        TEXT,
     is_taxable         INTEGER NOT NULL DEFAULT 1,
+    tax_inclusive      INTEGER NOT NULL DEFAULT 0,
 
     -- ── Inventory & Status ──
     track_inventory    INTEGER NOT NULL DEFAULT 0,
@@ -177,6 +178,8 @@ pub const SHOP_SCHEMA: &[&str] = &[
      ON shop_items (profile_id, shop_category_id)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_shop_items_parent
      ON shop_items (profile_id, parent_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_shop_items_tax_inclusive
+     ON shop_items (profile_id, tax_inclusive)"#,
     r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_shop_items_slug
      ON shop_items (profile_id, slug)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_shop_items_collection

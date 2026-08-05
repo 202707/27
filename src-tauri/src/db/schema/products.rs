@@ -22,6 +22,7 @@ pub const SCHEMA_SQL: &[&str] = &[
     
     price_cents INTEGER NOT NULL DEFAULT 0,
     sale_price_cents INTEGER,
+    tax_inclusive INTEGER NOT NULL DEFAULT 0,
     currency TEXT NOT NULL DEFAULT 'usd',
     
     media_id TEXT,
@@ -109,6 +110,7 @@ pub const SCHEMA_SQL: &[&str] = &[
     r#"CREATE INDEX IF NOT EXISTS idx_products_user ON products (user_id)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_products_updated_by ON products (profile_id, updated_by)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_products_parent ON products (profile_id, parent_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_products_tax_inclusive ON products (profile_id, tax_inclusive)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_products_type ON products (type)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_products_category ON products (category_id)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_products_collection_id ON products (collection_id)"#,

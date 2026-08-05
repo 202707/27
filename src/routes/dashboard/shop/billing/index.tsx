@@ -158,8 +158,8 @@ export default component$(() => {
         </div>
       </div>
 
-      {/* Today stats — 4 cards */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "1rem", marginBottom: "2rem" }}>
+      {/* Today stats — 4 cards (responsive grid) */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "1rem", marginBottom: "2rem" }}>
         {[
           { label: "Today's Sales",  value: todayTotal(),  color: "var(--text-primary)",    sub: `${todayInvoices().length} invoice${todayInvoices().length !== 1 ? "s" : ""}` },
           { label: "Collected",      value: todayPaid(),   color: "#10b981",                sub: null },
@@ -208,22 +208,23 @@ export default component$(() => {
         </div>
       ) : (
         <>
-          <div style={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.5rem", overflow: "hidden" }}>
+          <div style={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.5rem", overflowX: "auto", WebkitOverflowScrolling: "touch" }}>
             <table style={{ width: "100%", borderCollapse: "collapse" }}>
               <thead>
                 <tr style={{ background: "var(--surface-3)" }}>
                   {[
-                    { label: "#",        align: "left"  },
-                    { label: "Date",     align: "left"  },
-                    { label: "Customer", align: "left"  },
-                    { label: "Pay",      align: "left"  },
-                    { label: "Status",   align: "left"  },
-                    { label: "Tax",      align: "right" },
-                    { label: "Amount",   align: "right" },
-                    { label: "Profit",   align: "right" },
-                    { label: "%",        align: "right" },
-                    { label: "Due",      align: "right" },
-                    { label: "",         align: "right" },  // edit / delete actions
+                    { label: "#",              align: "left"  },
+                    { label: "Date",           align: "left"  },
+                    { label: "Customer",       align: "left"  },
+                    { label: "Pay",            align: "left"  },
+                    { label: "Status",         align: "left"  },
+                    { label: "Net (Excl. Tax)", align: "right" },
+                    { label: "Tax",            align: "right" },
+                    { label: "Total Billed",   align: "right" },
+                    { label: "Profit",         align: "right" },
+                    { label: "%",              align: "right" },
+                    { label: "Due",            align: "right" },
+                    { label: "",               align: "right" },  // edit / delete actions
                   ].map(h => (
                     <th key={h.label} style={{ textAlign: h.align as "left" | "right", fontSize: "0.75rem", fontWeight: "600", color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: "0.04em", padding: "0.5rem 0.875rem", borderBottom: "1px solid var(--border)", whiteSpace: "nowrap" }}>
                       {h.label}
@@ -235,6 +236,7 @@ export default component$(() => {
                 {invoices.value.map(inv => {
                   const dateStr = new Date(inv.doc_date * 1000).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
                   const sc = statusColors[inv.status] ?? statusColors.draft;
+                  const netExclTax = inv.subtotal > 0 ? inv.subtotal : (inv.grand_total - inv.tax_amount);
                   return (
                     <tr key={inv.id}
                       onClick$={$(() => {
@@ -262,11 +264,15 @@ export default component$(() => {
                           {inv.status}
                         </span>
                       </td>
+                      {/* Net (Excl. Tax) column */}
+                      <td style={{ padding: "0.6875rem 0.875rem", fontSize: "0.8125rem", color: "var(--text-secondary)", textAlign: "right", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
+                        {fmt(netExclTax)}
+                      </td>
                       {/* Tax column */}
                       <td style={{ padding: "0.6875rem 0.875rem", fontSize: "0.8125rem", color: inv.tax_amount > 0 ? "#f59e0b" : "var(--text-secondary)", textAlign: "right", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
                         {inv.tax_amount > 0 ? fmt(inv.tax_amount) : "—"}
                       </td>
-                      {/* Amount — grand total only */}
+                      {/* Total Billed — grand total */}
                       <td style={{ padding: "0.6875rem 0.875rem", fontSize: "0.875rem", fontWeight: "600", color: "var(--text-primary)", textAlign: "right", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
                         {fmt(inv.grand_total)}
                       </td>

@@ -48,11 +48,14 @@ export interface ShopItem {
   hsn_sac_code?: string;
   price: number;
   cost_price: number;
+  compare_price?: number;
   default_mrp: number;
   discount_pct: number;
   description?: string;
   sku?: string;
+  currency?: string;
   is_taxable: number;
+  tax_inclusive?: number;
   is_active: number;
   published: number;
   sort_order: number;
@@ -271,8 +274,8 @@ export const ShopProductTable = component$<ShopProductTableProps>((
                     onClick$={$(() => onEdit$(item))}
                   >
                     {/* Product name + avatar + sku */}
-                    <td style={{ padding: "0.75rem 0.875rem" }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: "0.625rem" }}>
+                    <td style={{ padding: "0.75rem 0.875rem", maxWidth: "18rem" }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: "0.625rem", minWidth: 0 }}>
                         {/* Avatar */}
                         <div
                           style={{
@@ -291,13 +294,26 @@ export const ShopProductTable = component$<ShopProductTableProps>((
                         >
                           {item.name.charAt(0).toUpperCase()}
                         </div>
-                        <div>
-                          <div style={{ fontWeight: "500", color: "var(--text-primary)" }}>
-                            {item.name}
+                        <div style={{ minWidth: 0, flex: 1, overflow: "hidden" }}>
+                          <div
+                            style={{
+                              fontWeight: "500",
+                              color: "var(--text-primary)",
+                              whiteSpace: "nowrap",
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                              display: "flex",
+                              alignItems: "center",
+                              gap: "0.375rem",
+                            }}
+                            title={item.name}
+                          >
+                            <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                              {item.name}
+                            </span>
                             {sym && (
                               <span
                                 style={{
-                                  marginLeft: "0.4rem",
                                   fontSize: "0.6875rem",
                                   background: "var(--surface-3)",
                                   border: "1px solid var(--border)",
@@ -305,7 +321,7 @@ export const ShopProductTable = component$<ShopProductTableProps>((
                                   padding: "0.05rem 0.3rem",
                                   color: "var(--text-secondary)",
                                   fontWeight: "500",
-                                  verticalAlign: "middle",
+                                  flexShrink: 0,
                                 }}
                               >
                                 {sym}
@@ -313,7 +329,17 @@ export const ShopProductTable = component$<ShopProductTableProps>((
                             )}
                           </div>
                           {item.sku && (
-                            <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.1rem" }}>
+                            <div
+                              style={{
+                                fontSize: "0.75rem",
+                                color: "var(--text-secondary)",
+                                marginTop: "0.1rem",
+                                whiteSpace: "nowrap",
+                                overflow: "hidden",
+                                textOverflow: "ellipsis",
+                              }}
+                              title={item.sku}
+                            >
                               SKU: {item.sku}
                             </div>
                           )}
@@ -322,7 +348,15 @@ export const ShopProductTable = component$<ShopProductTableProps>((
                     </td>
 
                     {/* Category */}
-                    <td style={{ padding: "0.75rem 0.875rem", color: "var(--text-secondary)" }}>
+                    <td
+                      style={{
+                        padding: "0.75rem 0.875rem",
+                        color: "var(--text-secondary)",
+                        whiteSpace: "nowrap",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                      }}
+                    >
                       {catName(item.category_id)}
                     </td>
 

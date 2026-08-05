@@ -15,10 +15,12 @@ import {
   type Signal,
   type PropFunction,
 } from "@builder.io/qwik";
-import { LuPlus, LuTrash2, LuLoader, LuFileText, LuImage } from "@qwikest/icons/lucide";
+import { LuPlus, LuTrash2, LuLoader, LuFileText, LuImage, LuUpload } from "@qwikest/icons/lucide";
 import { SlideOver } from "~/components/SlideOver";
 import { invoke } from "@tauri-apps/api/core";
 import { VendorLookupSlideOver, type VendorBasic } from "~/components/shop/VendorLookupSlideOver";
+import { MediaPickerModal } from "~/components/media/MediaPickerModal";
+import { MediaModal } from "~/components/media/MediaModal";
 
 interface ShopItem { id: string; name: string; price: number; cost_price: number; sku?: string; }
 interface Warehouse { id: string; name: string; is_default: number; }
@@ -66,6 +68,7 @@ export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ o
   const pickedVendor = useSignal<VendorBasic | null>(null);
   const showVendorPicker = useSignal(false);
   const showMediaPicker = useSignal(false);
+  const showMediaModal = useSignal(false);
   const warehouseId = useSignal("");
   const refNumber = useSignal("");
   const transactionId = useSignal("");
@@ -155,89 +158,101 @@ export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ o
 
   return (
     <>
-      <VendorLookupSlideOver
-        open={showVendorPicker}
-        onPicked$={$((v: VendorBasic) => { pickedVendor.value = v; })}
-      />
-      <SlideOver open={open} title="Receive Stock" subtitle="Goods with batch, expiry & invoice tracking." width="540px">
+      <SlideOver open={open} title="Receive Stock / Purchase Entry" width="580px">
         <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
           {error.value && (
-            <div style={{ padding: "0.75rem 1rem", background: "rgba(239,68,68,0.08)", border: "1px solid rgba(239,68,68,0.25)", borderRadius: "0.375rem", color: "var(--error)", fontSize: "0.8125rem" }}>
+            <div style={{ padding: "0.625rem 0.875rem", background: "rgba(239,68,68,0.1)", border: "1px solid rgba(239,68,68,0.3)", borderRadius: "0.375rem", color: "var(--error)", fontSize: "0.8125rem" }}>
               {error.value}
             </div>
           )}
 
-          {/* Vendor + Warehouse row */}
+          {/* Header info */}
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem" }}>
             <div>
-              <label style={labelStyle}>Vendor / Supplier</label>
-              {pickedVendor.value ? (
-                <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", height: "2.25rem", background: "var(--surface-3)", border: "1px solid var(--border)", borderRadius: "0.375rem", padding: "0 0.5rem 0 0.75rem" }}>
-                  <span style={{ flex: 1, fontWeight: "500", color: "var(--text-primary)", fontSize: "0.875rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                    {pickedVendor.value.name}
-                  </span>
-                  <button type="button" onClick$={() => { pickedVendor.value = null; }}
-                    style={{ background: "transparent", border: "none", color: "var(--text-secondary)", cursor: "pointer", fontSize: "1rem", lineHeight: 1, padding: "0.1rem" }}>✕</button>
-                </div>
-              ) : (
-                <button type="button" onClick$={() => { showVendorPicker.value = true; }}
-                  style={{ width: "100%", height: "2.25rem", background: "var(--field-fill)", border: "1px dashed var(--border)", borderRadius: "0.375rem", color: "var(--text-secondary)", fontSize: "0.875rem", cursor: "pointer", display: "flex", alignItems: "center", gap: "0.4rem", padding: "0 0.75rem" }}>
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
-                  Pick vendor
-                </button>
-              )}
-            </div>
-            {/* Warehouse column */}
-            <div>
-              <label style={labelStyle}>Warehouse</label>
-              <select value={warehouseId.value}
+              <label style={labelStyle}>Destination Warehouse</label>
+              <select
+                value={warehouseId.value}
                 onChange$={(e) => { warehouseId.value = (e.target as HTMLSelectElement).value; }}
-                style={{ ...inputStyle, cursor: "pointer" }}>
+                style={{ ...inputStyle, cursor: "pointer" }}
+              >
                 {warehouses.value.map(w => (
-                  <option key={w.id} value={w.id}>{`${w.name}${w.is_default ? " (default)" : ""}`}</option>
+                  <option key={w.id} value={w.id}>{`${w.name}${w.is_default ? " (Default)" : ""}`}</option>
                 ))}
               </select>
             </div>
+
+            <div>
+              <label style={labelStyle}>
+                Vendor / Supplier
+                <span style={{ fontSize: "0.7rem", color: "var(--text-secondary)", marginLeft: "0.25rem" }}>(optional)</span>
+              </label>
+              <button
+                type="button"
+                onClick$={() => { showVendorPicker.value = true; }}
+                style={{
+                  ...inputStyle,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  cursor: "pointer",
+                  textAlign: "left",
+                  color: pickedVendor.value ? "var(--text-primary)" : "var(--text-secondary)",
+                  borderColor: pickedVendor.value ? "var(--accent)" : "var(--border)",
+                }}
+              >
+                <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  {pickedVendor.value ? pickedVendor.value.name : "Select or create vendor…"}
+                </span>
+                {pickedVendor.value ? (
+                  <span
+                    onClick$={(e) => { e.stopPropagation(); pickedVendor.value = null; }}
+                    style={{ fontSize: "0.75rem", color: "var(--text-secondary)", padding: "0 0.25rem", cursor: "pointer" }}
+                    title="Clear vendor"
+                  >
+                    ✕
+                  </span>
+                ) : (
+                  <span style={{ fontSize: "0.75rem", color: "var(--accent)", fontWeight: "600" }}>+ Pick</span>
+                )}
+              </button>
+            </div>
           </div>
 
-          {/* Supplier Invoice & Payment Section */}
+          {/* Invoice / Reference & Payment Details */}
           <div style={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.5rem", padding: "0.875rem", display: "flex", flexDirection: "column", gap: "0.75rem" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", fontSize: "0.8125rem", fontWeight: "600", color: "var(--text-primary)" }}>
-              <LuFileText style="width:0.875rem;height:0.875rem;color:var(--accent);" />
-              Invoice & Payment Details
+            <div style={{ fontSize: "0.8125rem", fontWeight: "600", color: "var(--text-primary)", display: "flex", alignItems: "center", gap: "0.375rem" }}>
+              <LuFileText style="width:0.875rem;height:0.875rem;color:var(--accent);" /> Vendor Invoice & Payment Details
             </div>
 
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem" }}>
-              {/* Vendor Invoice / Bill # */}
               <div>
                 <label style={{ fontSize: "0.75rem", color: "var(--text-secondary)", fontWeight: "500", display: "block", marginBottom: "0.25rem" }}>
-                  Vendor Invoice / Bill #
+                  Vendor Bill / Invoice #
                 </label>
                 <input
                   type="text"
-                  placeholder="e.g. INV-2026-88"
+                  placeholder="e.g. INV-2024-001"
                   value={refNumber.value}
                   onInput$={(e) => { refNumber.value = (e.target as HTMLInputElement).value; }}
                   style={inputStyle}
                 />
               </div>
 
-              {/* Transaction ID / UTR # */}
               <div>
                 <label style={{ fontSize: "0.75rem", color: "var(--text-secondary)", fontWeight: "500", display: "block", marginBottom: "0.25rem" }}>
-                  Txn ID / UTR Ref #
+                  Payment Txn / Ref ID
                 </label>
                 <input
                   type="text"
-                  placeholder="e.g. UTR98421049"
+                  placeholder="e.g. UPI/9182309182"
                   value={transactionId.value}
                   onInput$={(e) => { transactionId.value = (e.target as HTMLInputElement).value; }}
-                  style={{ ...inputStyle, fontFamily: "monospace" }}
+                  style={inputStyle}
                 />
               </div>
             </div>
 
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1.2fr", gap: "0.75rem" }}>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1.4fr", gap: "0.75rem" }}>
               {/* Payment Method */}
               <div>
                 <label style={{ fontSize: "0.75rem", color: "var(--text-secondary)", fontWeight: "500", display: "block", marginBottom: "0.25rem" }}>
@@ -278,22 +293,41 @@ export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ o
                 <label style={{ fontSize: "0.75rem", color: "var(--text-secondary)", fontWeight: "500", display: "block", marginBottom: "0.25rem" }}>
                   Invoice Screenshot
                 </label>
-                <div style={{ display: "flex", gap: "0.4rem" }}>
-                  <input
-                    type="text"
-                    placeholder="media_id / link"
-                    value={mediaId.value}
-                    onInput$={(e) => { mediaId.value = (e.target as HTMLInputElement).value; }}
-                    style={{ ...inputStyle, flex: 1 }}
-                  />
-                  <button
-                    type="button"
-                    onClick$={() => { showMediaPicker.value = true; }}
-                    style={{ height: "2.25rem", padding: "0 0.625rem", background: "var(--surface-3)", border: "1px solid var(--border)", borderRadius: "0.375rem", color: "var(--text-primary)", fontSize: "0.75rem", fontWeight: "500", cursor: "pointer", whiteSpace: "nowrap", display: "flex", alignItems: "center", gap: "0.25rem" }}
-                  >
-                    <LuImage style="width:0.875rem;height:0.875rem;" /> Browse
-                  </button>
-                </div>
+                {mediaId.value ? (
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.375rem", height: "2.25rem", padding: "0 0.625rem", background: "rgba(59,130,246,0.08)", border: "1px solid var(--accent)", borderRadius: "0.375rem" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: "0.375rem", overflow: "hidden" }}>
+                      <LuFileText style="width:0.875rem;height:0.875rem;color:var(--accent);flex-shrink:0;" />
+                      <span style={{ fontSize: "0.75rem", fontWeight: "600", color: "var(--text-primary)", fontFamily: "monospace", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        {mediaId.value}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick$={() => { mediaId.value = ""; }}
+                      style={{ background: "transparent", border: "none", color: "var(--text-secondary)", cursor: "pointer", fontSize: "0.875rem", padding: "0 0.25rem", lineHeight: 1 }}
+                      title="Remove attachment"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                ) : (
+                  <div style={{ display: "flex", gap: "0.375rem" }}>
+                    <button
+                      type="button"
+                      onClick$={() => { showMediaPicker.value = true; }}
+                      style={{ flex: 1, height: "2.25rem", padding: "0 0.4rem", background: "var(--surface-3)", border: "1px solid var(--border)", borderRadius: "0.375rem", color: "var(--text-primary)", fontSize: "0.75rem", fontWeight: "500", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: "0.25rem" }}
+                    >
+                      <LuImage style="width:0.875rem;height:0.875rem;" /> Browse
+                    </button>
+                    <button
+                      type="button"
+                      onClick$={() => { showMediaModal.value = true; }}
+                      style={{ flex: 1, height: "2.25rem", padding: "0 0.4rem", background: "rgba(59,130,246,0.1)", border: "1px solid rgba(59,130,246,0.25)", borderRadius: "0.375rem", color: "#3b82f6", fontSize: "0.75rem", fontWeight: "600", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: "0.25rem" }}
+                    >
+                      <LuUpload style="width:0.875rem;height:0.875rem;" /> Upload
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -443,6 +477,31 @@ export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ o
           </div>
         </div>
       </SlideOver>
+
+      {/* Rendered after SlideOver to stack ON TOP (above) of the panel */}
+      <VendorLookupSlideOver
+        open={showVendorPicker}
+        onPicked$={$((vendor: VendorBasic) => {
+          pickedVendor.value = vendor;
+        })}
+      />
+
+      <MediaPickerModal
+        open={showMediaPicker}
+        filterType="all"
+        onSelected$={$((media) => {
+          mediaId.value = media.id;
+          showMediaPicker.value = false;
+        })}
+      />
+
+      <MediaModal
+        open={showMediaModal}
+        onUploaded$={$((media) => {
+          mediaId.value = media.id;
+          showMediaModal.value = false;
+        })}
+      />
     </>
   );
 });

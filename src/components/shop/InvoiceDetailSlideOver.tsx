@@ -201,7 +201,7 @@ export const InvoiceDetailSlideOver = component$<InvoiceDetailSlideOverProps>(
                               <span style={{ color: "#10b981", fontWeight: 600 }}>{line.discount_pct}% off −{fmt(line.discount_amt)}</span>
                             )}
                             {line.tax_amount > 0 && (
-                              <span style={{ color: "#f59e0b" }}>+{fmt(line.tax_amount)} tax</span>
+                              <span style={{ color: "#f59e0b" }}>(incl. {fmt(line.tax_amount)} tax)</span>
                             )}
                             {hasProfit && <span style={{ color: lineProfit >= 0 ? "#10b981" : "#ef4444" }}>profit {fmt(lineProfit)}</span>}
                           </div>
@@ -215,6 +215,15 @@ export const InvoiceDetailSlideOver = component$<InvoiceDetailSlideOverProps>(
 
                   {/* Totals */}
                   <div style={{ marginTop: "0.75rem", paddingTop: "0.75rem", borderTop: "2px solid var(--border)", display: "flex", flexDirection: "column", gap: "0.35rem" }}>
+                    {(() => {
+                      const itemsGross = detail.value.lines.reduce((s, l) => s + l.unit_price * l.qty, 0);
+                      return (
+                        <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.8125rem" }}>
+                          <span style={{ color: "var(--text-secondary)" }}>Items Subtotal</span>
+                          <span style={{ fontVariantNumeric: "tabular-nums", color: "var(--text-primary)" }}>{fmt(itemsGross)}</span>
+                        </div>
+                      );
+                    })()}
                     {detail.value.discount_amt > 0 && (
                       <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.8125rem" }}>
                         <span style={{ color: "var(--text-secondary)" }}>Discount</span>
@@ -223,12 +232,18 @@ export const InvoiceDetailSlideOver = component$<InvoiceDetailSlideOverProps>(
                     )}
                     {detail.value.tax_amount > 0 && (
                       <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.8125rem" }}>
-                        <span style={{ color: "var(--text-secondary)" }}>Tax</span>
-                        <span style={{ fontVariantNumeric: "tabular-nums" }}>{fmt(detail.value.tax_amount)}</span>
+                        <span style={{ color: "var(--text-secondary)" }}>Taxable Value (Pre-tax)</span>
+                        <span style={{ fontVariantNumeric: "tabular-nums", color: "var(--text-secondary)" }}>{fmt(detail.value.subtotal)}</span>
                       </div>
                     )}
-                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: "1rem", fontWeight: "700" }}>
-                      <span>Total</span>
+                    {detail.value.tax_amount > 0 && (
+                      <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.8125rem" }}>
+                        <span style={{ color: "var(--text-secondary)" }}>Tax (GST/VAT Incl.)</span>
+                        <span style={{ fontVariantNumeric: "tabular-nums", color: "#f59e0b" }}>{fmt(detail.value.tax_amount)}</span>
+                      </div>
+                    )}
+                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: "1rem", fontWeight: "700", borderTop: "1px solid var(--border)", paddingTop: "0.35rem", marginTop: "0.2rem" }}>
+                      <span>Grand Total</span>
                       <span style={{ fontVariantNumeric: "tabular-nums" }}>{fmt(detail.value.grand_total)}</span>
                     </div>
                   </div>

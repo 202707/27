@@ -8,6 +8,8 @@ import { SettingsContext } from "./layout";
 import styles from "./settings.css?inline";
 import { TimezoneSelect } from "~/components/TimezoneSelect";
 import { useAppContext } from "~/lib/app-context";
+import { CountrySelect } from "~/components/common/Country";
+import { CountryCurrencySelect, SupportedCurrenciesPicker } from "~/components/common/CountryCurrency";
 
 export default component$(() => {
   useStylesScoped$(styles);
@@ -34,6 +36,7 @@ export default component$(() => {
   const location = useSignal("");
   const country = useSignal("");
   const currency = useSignal("");
+  const supportedCurrencies = useSignal<string[]>(["INR", "USD", "EUR", "GBP"]);
   const industry = useSignal("");
   const logoUrl = useSignal("");
   const favicon = useSignal("");
@@ -415,17 +418,12 @@ export default component$(() => {
                       <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:1.5rem; max-width:800px; margin-bottom:1.5rem;">
                         <div class="field-group">
                           <label class="field-label">Country</label>
-                          <select class="text-input" style={{ padding: "0.5rem 0.75rem", boxSizing: "border-box", height: "36px" }} value={country.value} onChange$={(e) => country.value = (e.target as HTMLSelectElement).value}>
-                            <option value="">Select Country</option>
-                            <option value="US">United States</option>
-                            <option value="UK">United Kingdom</option>
-                            <option value="IN">India</option>
-                            <option value="FR">France</option>
-                            <option value="UAE">United Arab Emirates</option>
-                            <option value="AU">Australia</option>
-                            <option value="CA">Canada</option>
-                            <option value="DE">Germany</option>
-                          </select>
+                          <CountrySelect
+                            class="text-input"
+                            style={{ padding: "0.5rem 0.75rem", boxSizing: "border-box", height: "36px", border: "1px solid var(--border)", borderRadius: "0.375rem", background: "var(--surface-3)", color: "var(--text-primary)" }}
+                            value={country.value}
+                            onChange$={(val: string) => country.value = val}
+                          />
                         </div>
                         <div class="field-group">
                           <label class="field-label">Location</label>
@@ -455,17 +453,15 @@ export default component$(() => {
                         </div>
                       </div>
 
-                      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:1.5rem; max-width:800px; margin-bottom:2rem;">
+                      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:1.5rem; max-width:800px; margin-bottom:1.5rem;">
                         <div class="field-group">
-                          <label class="field-label">Currency</label>
-                          <select class="text-input" style={{ padding: "0.5rem 0.75rem", boxSizing: "border-box", height: "36px" }} value={currency.value} onChange$={(e) => currency.value = (e.target as HTMLSelectElement).value}>
-                            <option value="">Select Currency</option>
-                            <option value="USD">USD ($)</option>
-                            <option value="EUR">EUR (€)</option>
-                            <option value="GBP">GBP (£)</option>
-                            <option value="INR">INR (₹)</option>
-                            <option value="AED">AED (د.إ)</option>
-                          </select>
+                          <label class="field-label">Default Billing Currency</label>
+                          <CountryCurrencySelect
+                            class="text-input"
+                            style={{ padding: "0.5rem 0.75rem", boxSizing: "border-box", height: "36px", border: "1px solid var(--border)", borderRadius: "0.375rem", background: "var(--surface-3)", color: "var(--text-primary)" }}
+                            value={currency.value}
+                            onChange$={(val: string) => currency.value = val}
+                          />
                         </div>
                         <div class="field-group">
                           <label class="field-label">Language</label>
@@ -476,6 +472,19 @@ export default component$(() => {
                             <option value="hi">Hindi</option>
                           </select>
                         </div>
+                      </div>
+
+                      <div class="field-group" style="max-width:800px; margin-bottom:2rem;">
+                        <label class="field-label">
+                          Accepted / Supported Currencies
+                          <span style="font-size:0.75rem; font-weight:400; color:var(--text-secondary); margin-left:0.5rem;">
+                            (Click to toggle accepted currencies for store items & billing)
+                          </span>
+                        </label>
+                        <SupportedCurrenciesPicker
+                          selectedCodes={supportedCurrencies.value}
+                          onChange$={(codes: string[]) => supportedCurrencies.value = codes}
+                        />
                       </div>
 
                       <div class="form-footer" style="max-width:800px;">
