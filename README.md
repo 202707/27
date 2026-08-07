@@ -162,3 +162,7 @@ use [design-system.ts](file;file:///Users/2.o/businesskit/src/lib/design-system.
 Always add scema migration here /src-tauri/src/db/schema_version.rs (added on app load) run once on app start
 
 remember = you can't fix one broke other (when build 4 OS app) iOS MacOS Win Android - be mindful
+
+Same Qwik codebase
+Build with static adapter → feed dist/ into Tauri
+Build with Cloudflare adapter → deploy the web version with SSR on CF

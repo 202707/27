@@ -14,14 +14,20 @@ export interface FaqSectionProps {
 
 export const FaqSectionSchema = [
   { name: 'title', label: 'Section Title', type: 'text' },
+  { name: 'titleColor', label: 'Title Color', type: 'text' },
   { name: 'description', label: 'Section Description', type: 'text' },
+  { name: 'descriptionColor', label: 'Description Color', type: 'text' },
+  { name: 'bgColor', label: 'Section Background Color', type: 'text' },
   {
     name: 'items',
     label: 'FAQ Items',
     type: 'array',
     fields: [
       { name: 'question', label: 'Question', type: 'text' },
-      { name: 'answer', label: 'Answer', type: 'text' }
+      { name: 'questionColor', label: 'Question Color', type: 'text' },
+      { name: 'answer', label: 'Answer', type: 'textarea' },
+      { name: 'answerColor', label: 'Answer Color', type: 'text' },
+      { name: 'bgColor', label: 'Card Background Color', type: 'text' },
     ]
   }
 ];
@@ -35,17 +41,34 @@ export const FaqSectionDefaultData = {
 };
 
 export const FaqSection = component$<FaqSectionProps>(({ data, order, previewMode = false, editable = false }) => {
-  const fullBleedWidth = previewMode ? "100%" : "100vw";
-  const fullBleedMargin = previewMode ? "0" : "calc(50% - 50vw)";
-  const faqSectionStyle = `display: flex; justify-content: center; width: ${fullBleedWidth}; margin: calc(-1 * ${spacing.lg}) 0 0; margin-left: ${fullBleedMargin}; margin-right: ${fullBleedMargin}; padding: 4rem 1rem; box-sizing: border-box; background: var(--accent);`;
+  const fullBleedWidth = "100%";
+  const faqSectionStyle = `display: flex; justify-content: center; width: ${fullBleedWidth}; margin: 0 auto; padding: 4rem 1rem; box-sizing: border-box; background: ${data?.bgColor || 'var(--accent)'};`;
 
   return (
     <section class="page-faq-section" style={`${faqSectionStyle} order: ${order};`}>
       <div style={`width: 100%; max-width: 54rem; display: flex; flex-direction: column; gap: ${spacing.md}; align-items: center; text-align: center;`}>
         {(data.title || data.description || editable) && (
           <div style={`display: flex; flex-direction: column; gap: 0.5rem; align-items: center; text-align: center;`}>
-            {(data.title || editable) && <h2 data-field="title" style={`margin: 0; font-size: 2.5rem; font-weight: 600; line-height: 1.2; color: var(--surface-1); cursor: ${editable ? 'text' : 'default'}`}>{data.title || "FAQ"}</h2>}
-            {(data.description || editable) && <p data-field="description" style={`margin: 0; font-size: 1rem; font-weight: 400; color: var(--surface-1); line-height: 1.6; cursor: ${editable ? 'text' : 'default'}`}>{data.description || "Description"}</p>}
+            {(data.title || editable) && (
+              <h2
+                data-field="title"
+                contentEditable={editable ? "true" : undefined}
+                data-default-color="var(--surface-1)"
+                style={`margin: 0; font-size: 2.5rem; font-weight: ${data.titleWeight || '600'}; font-style: ${data.titleStyle || 'normal'}; line-height: 1.2; color: ${data.titleColor || 'var(--surface-1)'}; background: ${data.titleHighlight || 'transparent'}; cursor: ${editable ? 'text' : 'default'}`}
+              >
+                {data.title || "FAQ"}
+              </h2>
+            )}
+            {(data.description || editable) && (
+              <p
+                data-field="description"
+                contentEditable={editable ? "true" : undefined}
+                data-default-color="var(--surface-1)"
+                style={`margin: 0; font-size: 1rem; font-weight: ${data.descriptionWeight || '400'}; font-style: ${data.descriptionStyle || 'normal'}; color: ${data.descriptionColor || 'var(--surface-1)'}; background: ${data.descriptionHighlight || 'transparent'}; line-height: 1.6; cursor: ${editable ? 'text' : 'default'}`}
+              >
+                {data.description || "Description"}
+              </p>
+            )}
           </div>
         )}
         <div style={`display: flex; flex-direction: column; gap: ${spacing.md}; width: 100%; text-align: left;`}>
@@ -56,6 +79,7 @@ export const FaqSection = component$<FaqSectionProps>(({ data, order, previewMod
               link={{ title: item.question, description: item.answer }}
               editableKeyPrefix={`items.${index}`}
               editable={editable}
+              itemData={item}
             />
           ))}
         </div>

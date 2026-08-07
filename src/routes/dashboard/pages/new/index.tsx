@@ -133,7 +133,7 @@ export default component$(() => {
           sections: "[]"
         }
       });
-      nav(`/dashboard/pages/edit/?id=${page.id}`);
+      nav(`/dashboard/pages/${page.id}/edit/`);
     } catch (err: any) {
       console.error(err);
       if (err.includes("UNIQUE constraint failed: pages.slug")) {

@@ -13,7 +13,10 @@ export interface FeaturedSectionProps {
 
 export const FeaturedSectionSchema = [
   { name: 'title', label: 'Section Title', type: 'text' },
+  { name: 'titleColor', label: 'Title Color', type: 'text' },
   { name: 'description', label: 'Description', type: 'text' },
+  { name: 'descriptionColor', label: 'Description Color', type: 'text' },
+  { name: 'bgColor', label: 'Section Background Color', type: 'text' },
   { 
     name: 'items', 
     label: 'Trusted By Logos', 
@@ -36,12 +39,8 @@ export const FeaturedSectionDefaultData = {
 };
 
 export const FeaturedSection = component$<FeaturedSectionProps>(({ data, order, previewMode = false, editable = false }) => {
-  const fullBleedWidth = previewMode ? "100%" : "100vw";
-  const fullBleedMargin = previewMode ? "0" : "calc(50% - 50vw)";
-  const trustedBySectionStyle = `display: flex; flex-direction: column; gap: ${spacing.sm}; width: ${fullBleedWidth}; margin-left: ${fullBleedMargin}; margin-right: ${fullBleedMargin}; padding: 1rem; box-sizing: border-box; background: var(--surface-3);`;
+  const trustedBySectionStyle = `display: flex; flex-direction: column; gap: ${spacing.sm}; width: 100%; margin: 0 auto; padding: 1rem; box-sizing: border-box; background: ${data?.bgColor || 'var(--surface-3)'};`;
   const sectionHeaderStyle = `display: flex; flex-direction: column; gap: ${spacing.xs};`;
-  const titleStyle = `font-size: ${typography.sizes.xl}; font-weight: 500; margin: 0;`;
-  const textStyle = `font-size: ${typography.sizes.base}; color: var(--text-secondary); margin: 0; line-height: 1.6; font-weight: 400;`;
   const trustedByScrollerStyle = `display: flex; gap: 2rem; overflow-x: auto; padding: 0.5rem 0.25rem; scrollbar-width: none;`;
   const trustedByScrollerStaticStyle = `display: flex; justify-content: center; flex-wrap: wrap; gap: 2rem; width: 100%;`;
   const trustedByMarqueeStyle = `display: flex; gap: 2rem; width: max-content; animation: trustedByScroll 28s linear infinite;`;
@@ -84,7 +83,9 @@ export const FeaturedSection = component$<FeaturedSectionProps>(({ data, order, 
           {(data.title || editable) && (
             <h2
               data-field="title"
-              style={`${titleStyle} font-size: 1rem; font-weight: 500; cursor: ${editable ? 'text' : 'default'}`}
+              contentEditable={editable ? "true" : undefined}
+              data-default-color="var(--text-primary)"
+              style={`font-size: 1rem; font-weight: ${data.titleWeight || '500'}; font-style: ${data.titleStyle || 'normal'}; color: ${data.titleColor || 'var(--text-primary)'}; background: ${data.titleHighlight || 'transparent'}; margin: 0; cursor: ${editable ? 'text' : 'default'}`}
             >
               {data.title || "Trusted By"}
             </h2>
@@ -92,7 +93,9 @@ export const FeaturedSection = component$<FeaturedSectionProps>(({ data, order, 
           {(data.description || editable) && (
             <p
               data-field="description"
-              style={`${textStyle} font-size: 1rem; font-weight: 400; cursor: ${editable ? 'text' : 'default'}`}
+              contentEditable={editable ? "true" : undefined}
+              data-default-color="var(--text-secondary)"
+              style={`font-size: 1rem; font-weight: ${data.descriptionWeight || '400'}; font-style: ${data.descriptionStyle || 'normal'}; color: ${data.descriptionColor || 'var(--text-secondary)'}; background: ${data.descriptionHighlight || 'transparent'}; margin: 0; line-height: 1.6; cursor: ${editable ? 'text' : 'default'}`}
             >
               {data.description || "Description"}
             </p>

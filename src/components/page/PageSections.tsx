@@ -2,13 +2,17 @@ import { component$, $, useSignal } from "@builder.io/qwik";
 import { designSystem } from "~/lib/design-system";
 import { CategorySections } from "~/components/public/CategorySections";
 import type { HomeCategorySection, SectionBlock, CustomComponentData } from "~/lib/types";
-import { SectionEditorTooltip } from "~/components/SectionEditorTooltip";
-import { SectionWrapper } from "~/components/SectionWrapper";
-import { SectionEditorModal } from "~/components/SectionEditorModal";
+import { SectionEditorTooltip } from "~/components/page/SectionEditorTooltip";
+import { SectionWrapper } from "~/components/page/SectionWrapper";
+import { SectionEditorModal } from "~/components/page/SectionEditorModal";
 
 import { HeroSliderSection } from "~/components/pagex/HeroSliderSection";
+import { HeroSliderSection2 } from "~/components/pagex/HeroSliderSection2";
 import { HeroSection } from "~/components/pagex/HeroSection";
 import { TextSection } from "~/components/pagex/TextSection";
+import { TextLeftSection } from "~/components/pagex/TextLeftSection";
+import { ShowLinks } from "~/components/pagex/ShowLinks";
+import { ShowLinksCentred } from "~/components/pagex/ShowLinksCentred";
 import { FeaturedSection } from "~/components/pagex/FeaturedSection";
 import { IntroSection } from "~/components/pagex/IntroSection";
 import { CurriculumSection } from "~/components/pagex/CurriculumSection";
@@ -85,6 +89,13 @@ export const PageSections = component$<PageSectionsProps>((props) => {
 
   const handleDelete = $((index: number) => {
     if (!onUpdate$) return;
+    if (editingSectionIndex.value !== null) {
+      if (editingSectionIndex.value === index) {
+        editingSectionIndex.value = null;
+      } else if (editingSectionIndex.value > index) {
+        editingSectionIndex.value = editingSectionIndex.value - 1;
+      }
+    }
     const newContent = content.filter((_, i) => i !== index);
     newContent.forEach((c, i) => c.order = i);
     onUpdate$(newContent);
@@ -97,7 +108,7 @@ export const PageSections = component$<PageSectionsProps>((props) => {
     
     activeTooltip.value = {
       x: rect.left,
-      y: rect.bottom + window.scrollY + 8,
+      y: rect.bottom + 8,
       fieldName: 'bgColor',
       currentValue: '',
       sectionIndex: index,
@@ -189,14 +200,13 @@ export const PageSections = component$<PageSectionsProps>((props) => {
     }
 
     if (fieldName && propertyType) {
-      e.stopPropagation();
       const sectionEl = target.closest('[data-section-index]');
       const sectionIndex = sectionEl ? parseInt(sectionEl.getAttribute('data-section-index') || '0', 10) : 0;
       
       const rect = (el as HTMLElement).getBoundingClientRect();
       activeTooltip.value = {
         x: rect.left,
-        y: rect.bottom + window.scrollY,
+        y: rect.bottom,
         fieldName,
         currentValue,
         sectionIndex,
@@ -236,14 +246,96 @@ export const PageSections = component$<PageSectionsProps>((props) => {
     }
   });
 
+  const handleInlineInput = $((e: Event) => {
+    const target = e.target as HTMLElement;
+    if (!target) return;
+    
+    let el: HTMLElement | null = target;
+    let fieldName: string | null = null;
+    
+    while (el && el !== e.currentTarget) {
+      if (el.hasAttribute('data-field')) {
+        fieldName = el.getAttribute('data-field');
+        break;
+      }
+      el = el.parentElement;
+    }
+    
+    if (fieldName) {
+      const sectionEl = target.closest('[data-section-index]');
+      const sectionIndex = sectionEl ? parseInt(sectionEl.getAttribute('data-section-index') || '0', 10) : 0;
+      
+      const isHtmlField = fieldName === 'htmlContent' || fieldName === 'richtext' || fieldName.toLowerCase().includes('html') || fieldName.toLowerCase().includes('richtext');
+      const newText = isHtmlField ? (target.innerHTML || target.textContent || '') : (target.innerText || target.textContent || '');
+      onSectionFieldUpdate$(fieldName, newText, sectionIndex);
+    }
+  });
+
+  const handleOpenEditModal = $((index: number) => {
+    if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    
+    const sectionEl = document.querySelector(`[data-section-index="${index}"]`);
+    if (sectionEl && content[index]) {
+      const newData = JSON.parse(JSON.stringify(content[index].data || {}));
+      const fieldElements = sectionEl.querySelectorAll('[data-field]');
+      let changed = false;
+      
+      fieldElements.forEach((el) => {
+        const fieldName = el.getAttribute('data-field');
+        const elementType = el.getAttribute('data-element-type');
+        if (fieldName && elementType !== 'image' && elementType !== 'link') {
+          const isHtmlField = fieldName === 'htmlContent' || fieldName === 'richtext' || fieldName.toLowerCase().includes('html') || fieldName.toLowerCase().includes('richtext');
+          const text = isHtmlField ? (el.innerHTML || el.textContent || '') : (el.textContent || '');
+          const pathParts = fieldName.split('.');
+          let current = newData;
+          for (let i = 0; i < pathParts.length - 1; i++) {
+            const part = pathParts[i];
+            if (!current[part]) current[part] = isNaN(Number(pathParts[i+1])) ? {} : [];
+            current = current[part];
+          }
+          const lastKey = pathParts[pathParts.length - 1];
+          if (current[lastKey] !== text) {
+            current[lastKey] = text;
+            changed = true;
+          }
+        }
+      });
+
+      if (changed && onUpdate$) {
+        const newContent = [...content];
+        newContent[index] = { ...newContent[index], data: newData };
+        onUpdate$(newContent);
+      }
+    }
+
+    editingSectionIndex.value = index;
+  });
+
   return (
     <div 
       class="page-sections-container"
       style={`display: flex; flex-direction: column; gap: ${spacing.lg}; width: 100%; position: relative;`}
       onClick$={editable ? handleEditClick : undefined}
+      onBlur$={editable ? handleInlineInput : undefined}
     >
       <style>{`
         @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400..900;1,400..900&display=swap');
+        [contenteditable="true"] {
+          outline: none;
+          transition: outline 0.15s ease, box-shadow 0.15s ease;
+        }
+        [contenteditable="true"]:focus {
+          outline: 2px dashed #047EEC !important;
+          outline-offset: 4px;
+          border-radius: 4px;
+        }
+        [contenteditable="true"]:hover {
+          outline: 1px dashed rgba(4, 126, 236, 0.4);
+          outline-offset: 2px;
+          border-radius: 4px;
+        }
         @media (max-width: 1024px) {
           .page-hero-section { padding: 2rem 0 0 !important; }
           .page-intro-section { padding-top: 2rem !important; padding-bottom: 2rem !important; }
@@ -275,7 +367,10 @@ export const PageSections = component$<PageSectionsProps>((props) => {
           switch (section.type) {
             case "hero_slider":
             case "heroSlider":
-                  return <HeroSliderSection images={section.data} order={index} />;
+                  return <HeroSliderSection data={section.data || {}} order={index} editable={editable} />;
+                case "hero_slider_2":
+                case "heroSlider2":
+                  return <HeroSliderSection2 data={section.data || {}} order={index} editable={editable} />;
                 case "hero_section":
                 case "heroSection":
                   return (
@@ -287,7 +382,16 @@ export const PageSections = component$<PageSectionsProps>((props) => {
                   );
                 case "text":
                 case "textField":
-                  return <TextSection htmlContent={section.data || ""} order={index} />;
+                  return <TextSection data={section.data || {}} order={index} editable={editable} previewMode={previewMode} />;
+                case "text_left":
+                case "textLeft":
+                  return <TextLeftSection data={section.data || {}} order={index} editable={editable} previewMode={previewMode} />;
+                case "show_links":
+                case "showLinks":
+                  return <ShowLinks data={section.data || {}} categorySections={categorySections} order={index} editable={editable} previewMode={previewMode} />;
+                case "show_links_centred":
+                case "showLinksCentred":
+                  return <ShowLinksCentred data={section.data || {}} categorySections={categorySections} order={index} editable={editable} previewMode={previewMode} />;
                 case "featured":
                 case "featuredSection":
                   return (
@@ -320,10 +424,10 @@ export const PageSections = component$<PageSectionsProps>((props) => {
                     />
                   );
                 case "curriculum":
-                  return <CurriculumSection data={section.data || { modules: [] }} order={index} previewMode={previewMode} />;
+                  return <CurriculumSection data={section.data || { modules: [] }} order={index} previewMode={previewMode} editable={editable} />;
                 case "people_section":
                 case "peopleSection":
-                  return <PeopleSection data={section.data || { people: [] }} order={index} previewMode={previewMode} />;
+                  return <PeopleSection data={section.data || { people: [] }} order={index} previewMode={previewMode} editable={editable} />;
                 case "about_section":
                 case "aboutSection":
                   return (
@@ -345,11 +449,11 @@ export const PageSections = component$<PageSectionsProps>((props) => {
                     />
                   );
                 case "testimonials":
-                  return <TestimonialsSection data={section.data || { items: [] }} order={index} previewMode={previewMode} />;
+                  return <TestimonialsSection data={section.data || { items: [] }} order={index} previewMode={previewMode} editable={editable} />;
                 case "pricing":
-                  return <PricingSection data={section.data || { plans: [] }} order={index} previewMode={previewMode} />;
+                  return <PricingSection data={section.data || { plans: [] }} order={index} previewMode={previewMode} editable={editable} />;
                 case "faq":
-                  return <FaqSection data={section.data || { items: [] }} order={index} previewMode={previewMode} />;
+                  return <FaqSection data={section.data || { items: [] }} order={index} previewMode={previewMode} editable={editable} />;
                 case "custom": {
                   if (section.component_id && props.customComponents && props.customComponents[section.component_id]) {
                     const comp = props.customComponents[section.component_id];
@@ -376,7 +480,7 @@ export const PageSections = component$<PageSectionsProps>((props) => {
                 editable={editable}
                 isFirst={index === 0}
                 isLast={index === content.length - 1}
-                onEdit$={editable ? $(() => { editingSectionIndex.value = index; }) : undefined}
+                onEdit$={editable ? $(() => handleOpenEditModal(index)) : undefined}
                 onMoveUp$={editable ? $(() => handleMoveUp(index)) : undefined}
                 onMoveDown$={editable ? $(() => handleMoveDown(index)) : undefined}
                 onDelete$={editable ? $(() => handleDelete(index)) : undefined}
@@ -389,17 +493,20 @@ export const PageSections = component$<PageSectionsProps>((props) => {
             );
       })}
 
-      {editable && editingSectionIndex.value !== null && content[editingSectionIndex.value] && (
+      {editable && (
         <SectionEditorModal
-          sectionKey={content[editingSectionIndex.value].type}
-          isOpen={true}
+          sectionKey={editingSectionIndex.value !== null && content[editingSectionIndex.value] ? content[editingSectionIndex.value].type : ""}
+          isOpen={editingSectionIndex.value !== null && !!content[editingSectionIndex.value]}
           onClose$={$(() => { editingSectionIndex.value = null; })}
-          sectionData={content[editingSectionIndex.value].data || {}}
+          sectionData={editingSectionIndex.value !== null && content[editingSectionIndex.value] ? (content[editingSectionIndex.value].data || {}) : {}}
           onUpdate$={$((newData: any) => {
-            if (!onUpdate$ || editingSectionIndex.value === null) return;
+            if (!onUpdate$) return;
+            // Capture targetIdx NOW before onClose$ can null editingSectionIndex
+            const targetIdx = editingSectionIndex.value;
+            if (targetIdx === null || !content[targetIdx]) return;
             const newContent = [...content];
-            newContent[editingSectionIndex.value] = {
-              ...newContent[editingSectionIndex.value],
+            newContent[targetIdx] = {
+              ...newContent[targetIdx],
               data: newData
             };
             onUpdate$(newContent);

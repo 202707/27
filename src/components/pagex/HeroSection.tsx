@@ -45,11 +45,36 @@ const getYoutubeEmbedUrl = (url: string) => {
 
 export const HeroSection = component$<HeroSectionProps>(({ data: inputData, order, editable = false }) => {
   const data = Object.keys(inputData).length === 0 ? HeroSectionDefaultData : inputData;
-  const heroSectionStyle = `display: flex; justify-content: center; width: 100%; padding: 2rem 0 2rem; box-sizing: border-box; background-color: ${data.bgColor || 'var(--surface-1)'};`;
+  const heroSectionStyle = `display: flex; justify-content: center; width: 100%; padding: 1rem; box-sizing: border-box; background-color: ${data.bgColor || 'var(--surface-1)'};`;
   const heroInnerStyle = `width: 100%; max-width: 54rem; display: flex; flex-direction: column; gap: 1rem; align-items: center; text-align: center;`;
 
   return (
     <section class="page-hero-section" style={`${heroSectionStyle} order: ${order};`}>
+      <style>{`
+        @media (max-width: 768px) {
+          .page-hero-section {
+            padding: 1rem !important;
+          }
+          .page-hero-text1 {
+            font-size: 0.775rem !important;
+            padding: 0.4rem 0.8rem !important;
+          }
+          .page-hero-text2 {
+            font-size: 1rem !important;
+            line-height: 1.4 !important;
+          }
+          .page-hero-heading {
+            font-size: 1.75rem !important;
+            line-height: 1.2 !important;
+          }
+          .page-hero-text3 {
+            font-size: 0.9rem !important;
+            line-height: 1.5 !important;
+            padding-left: 0.5rem !important;
+            padding-right: 0.5rem !important;
+          }
+        }
+      `}</style>
       <div style={heroInnerStyle}>
         {(data.logoUrl || editable) && (
           <img
@@ -59,7 +84,7 @@ export const HeroSection = component$<HeroSectionProps>(({ data: inputData, orde
             alt="Logo"
             width={128}
             height={128}
-            style={`width: 128px; height: 128px; object-fit: contain; border-radius: ${borderRadius.sm}; cursor: ${editable ? 'pointer' : 'default'};`}
+            style={`width: 128px; height: 128px; object-fit: contain; border-radius: ${borderRadius.sm}; cursor: ${editable ? 'pointer' : 'default'}; margin-bottom: -0.5rem;`}
           />
         )}
         {(data.text1 || editable) && (
@@ -70,6 +95,7 @@ export const HeroSection = component$<HeroSectionProps>(({ data: inputData, orde
             data-current-color={data.highlightBoxColor || "var(--surface-2)"}
             data-default-color="var(--text-secondary)"
             data-default-bg="var(--surface-2)"
+            contentEditable={editable ? "true" : undefined}
             class="page-hero-text1"
             style={`padding: 0.625rem 1rem; font-size: 0.875rem; font-weight: ${data.text1Weight || '400'}; font-style: ${data.text1Style || 'normal'}; border-radius: 1.5rem; background: ${data.text1Highlight || data.highlightBoxColor || "var(--surface-2)"}; color: ${data.text1Color || 'var(--text-secondary)'}; cursor: ${editable ? 'text' : 'default'};`}
           >
@@ -79,6 +105,7 @@ export const HeroSection = component$<HeroSectionProps>(({ data: inputData, orde
         {(data.text2 || editable) && (
           <p
             data-field="text2"
+            contentEditable={editable ? "true" : undefined}
             class="page-hero-text2"
             data-default-color="var(--text-secondary)"
             style={`font-size: 1.25rem; margin: 0; color: ${data.text2Color || 'var(--text-secondary)'}; background: ${data.text2Highlight || 'transparent'}; font-weight: ${data.text2Weight || '400'}; font-style: ${data.text2Style || 'normal'}; line-height: 1.5; cursor: ${editable ? 'text' : 'default'};`}
@@ -89,6 +116,7 @@ export const HeroSection = component$<HeroSectionProps>(({ data: inputData, orde
         {(data.heading || editable) && (
           <h3
             data-field="heading"
+            contentEditable={editable ? "true" : undefined}
             class="page-hero-heading"
             data-default-color="var(--text-primary)"
             style={`font-size: 2.5rem; font-weight: ${data.headingWeight || '600'}; font-style: ${data.headingStyle || 'normal'}; margin: 0; line-height: 1.2; color: ${data.headingColor || 'var(--text-primary)'}; background: ${data.headingHighlight || 'transparent'}; cursor: ${editable ? 'text' : 'default'};`}
@@ -99,9 +127,10 @@ export const HeroSection = component$<HeroSectionProps>(({ data: inputData, orde
         {(data.text3 || editable) && (
           <p
             data-field="text3"
+            contentEditable={editable ? "true" : undefined}
             class="page-hero-text3"
             data-default-color="var(--text-primary)"
-            style={`font-size: 1rem; margin: 0; color: ${data.text3Color || 'var(--text-primary)'}; background: ${data.text3Highlight || 'transparent'}; font-weight: ${data.text3Weight || '400'}; font-style: ${data.text3Style || 'normal'}; line-height: 1.6; padding-left: 13rem; padding-right: 13rem; cursor: ${editable ? 'text' : 'default'};`}
+            style={`font-size: 1rem; margin: 0; color: ${data.text3Color || 'var(--text-primary)'}; background: ${data.text3Highlight || 'transparent'}; font-weight: ${data.text3Weight || '400'}; font-style: ${data.text3Style || 'normal'}; line-height: 1.6; max-width: 36rem; padding-left: 1rem; padding-right: 1rem; cursor: ${editable ? 'text' : 'default'};`}
           >
             {data.text3 || "Third text block"}
           </p>
@@ -152,6 +181,7 @@ export const HeroSection = component$<HeroSectionProps>(({ data: inputData, orde
         {(data.text4 || editable) && (
           <p
             data-field="text4"
+            contentEditable={editable ? "true" : undefined}
             class="page-hero-text4"
             data-default-color="var(--text-secondary)"
             style={`font-size: 0.875rem; margin: 0; color: ${data.text4Color || 'var(--text-secondary)'}; font-weight: ${data.text4Weight || '400'}; font-style: ${data.text4Style || 'normal'}; cursor: ${editable ? 'text' : 'default'};`}

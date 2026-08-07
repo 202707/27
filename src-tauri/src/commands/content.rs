@@ -177,211 +177,54 @@ pub async fn list_cms(state: State<'_, Arc<AppState>>) -> Result<Vec<CmsRow>, St
         items.push(cms_from_row(&row).map_err(|e| e.to_string())?);
     }
 
-    // Seed default CMS hubs if they are missing (using len < 20 as a heuristic since there are 27 defaults)
-    if items.len() < 20 {
-        let cms_pages = [
-            (
-                "cc55cc55-0001-4000-8000-000000000032",
-                "Docs",
-                "docs",
-                "Documentation and Support",
-                "cat_32",
-            ),
-            (
-                "cc55cc55-0001-4000-8000-000000000035",
-                "Blog",
-                "blog",
-                "Read the latest blog",
-                "cat_35",
-            ),
-            (
-                "cc55cc55-0001-4000-8000-000000000037",
-                "Notes",
-                "notes",
-                "Share Notes with audience",
-                "cat_37",
-            ),
-            (
-                "cc55cc55-0001-4000-8000-000000000036",
-                "Guides",
-                "guides",
-                "Share guides to subscribers",
-                "cat_36",
-            ),
-            (
-                "cc55cc55-0001-4000-8000-000000000020",
-                "Newsletter",
-                "n",
-                "Newsletter subscriptions",
-                "cat_20",
-            ),
-            (
-                "cc55cc55-0001-4000-8000-000000000034",
-                "Forms",
-                "forms",
-                "Fill the form",
-                "cat_34",
-            ),
-            (
-                "cc55cc55-0001-4000-8000-000000000031",
-                "Jobs",
-                "jobs",
-                "Jobs Listing for hiring",
-                "cat_31",
-            ),
-            (
-                "cc55cc55-0001-4000-8000-000000000001",
-                "Links",
-                "links",
-                "General links and bookmarks",
-                "cat_1",
-            ),
-            (
-                "cc55cc55-0001-4000-8000-000000000038",
-                "Skills",
-                "skills",
-                "Highlight your Skills",
-                "cat_38",
-            ),
-            (
-                "cc55cc55-0001-4000-8000-000000000039",
-                "Prompt",
-                "prompt",
-                "Share AI Prompts",
-                "cat_39",
-            ),
-            (
-                "cc55cc55-0001-4000-8000-000000000040",
-                "Compare",
-                "compare",
-                "Compare options",
-                "cat_40",
-            ),
-            (
-                "cc55cc55-0001-4000-8000-000000000041",
-                "Alternative",
-                "alternative",
-                "List alternatives",
-                "cat_41",
-            ),
-            (
-                "cc55cc55-0001-4000-8000-000000000027",
-                "Listing",
-                "listing",
-                "Real estate or item listings",
-                "cat_27",
-            ),
-            (
-                "cc55cc55-0001-4000-8000-000000000030",
-                "Booking",
-                "booking",
-                "Schedule appointments",
-                "cat_30",
-            ),
-            (
-                "cc55cc55-0001-4000-8000-000000000025",
-                "Services",
-                "services",
-                "Offer professional services",
-                "cat_25",
-            ),
-            (
-                "cc55cc55-0001-4000-8000-000000000018",
-                "Courses",
-                "courses",
-                "Educational courses",
-                "cat_18",
-            ),
-            (
-                "cc55cc55-0001-4000-8000-000000000021",
-                "Sponsorship",
-                "sponsorship",
-                "Sponsorship opportunities",
-                "cat_21",
-            ),
-            (
-                "cc55cc55-0001-4000-8000-000000000019",
-                "Downloads",
-                "downloads",
-                "Digital downloads",
-                "cat_19",
-            ),
-            (
-                "cc55cc55-0001-4000-8000-000000000008",
-                "Events",
-                "events",
-                "Upcoming events",
-                "cat_8",
-            ),
-            (
-                "cc55cc55-0001-4000-8000-000000000045",
-                "Posts",
-                "posts",
-                "Short posts and updates",
-                "cat_45",
-            ),
-            (
-                "cc55cc55-0001-4000-8000-000000000022",
-                "Meetings",
-                "meetings",
-                "Schedule meetings",
-                "cat_22",
-            ),
-            (
-                "cc55cc55-0001-4000-8000-000000000024",
-                "Webinars",
-                "webinars",
-                "Host webinars",
-                "cat_24",
-            ),
-            (
-                "cc55cc55-0001-4000-8000-000000000042",
-                "Community",
-                "community",
-                "Join our community",
-                "cat_42",
-            ),
-            (
-                "cc55cc55-0001-4000-8000-000000000047",
-                "Pages",
-                "page",
-                "Custom pages",
-                "cat_47",
-            ),
-            (
-                "cc55cc55-0001-4000-8000-000000000046",
-                "Videos",
-                "videos",
-                "Video content and library",
-                "cat_46",
-            ),
-            (
-                "cc55cc55-0001-4000-8000-000000000048",
-                "Podcast",
-                "podcast",
-                "Podcast episodes and shows",
-                "cat_48",
-            ),
-            (
-                "cc55cc55-0001-4000-8000-000000000005",
-                "Store",
-                "store",
-                "Store list",
-                "cat_5",
-            ),
-        ];
+    // Ensure default CMS hubs exist for this profile
+    let cms_pages = [
+        ("cc55cc55-0001-4000-8000-000000000032", "Docs", "docs", "Documentation and Support", "cat_32"),
+        ("cc55cc55-0001-4000-8000-000000000035", "Blog", "blog", "Read the latest blog", "cat_35"),
+        ("cc55cc55-0001-4000-8000-000000000037", "Notes", "notes", "Share Notes with audience", "cat_37"),
+        ("cc55cc55-0001-4000-8000-000000000036", "Guides", "guides", "Share guides to subscribers", "cat_36"),
+        ("cc55cc55-0001-4000-8000-000000000020", "Newsletter", "n", "Newsletter subscriptions", "cat_20"),
+        ("cc55cc55-0001-4000-8000-000000000034", "Forms", "forms", "Fill the form", "cat_34"),
+        ("cc55cc55-0001-4000-8000-000000000031", "Jobs", "jobs", "Jobs Listing for hiring", "cat_31"),
+        ("cc55cc55-0001-4000-8000-000000000001", "Links", "links", "General links and bookmarks", "cat_1"),
+        ("cc55cc55-0001-4000-8000-000000000038", "Skills", "skills", "Highlight your Skills", "cat_38"),
+        ("cc55cc55-0001-4000-8000-000000000039", "Prompt", "prompt", "Share AI Prompts", "cat_39"),
+        ("cc55cc55-0001-4000-8000-000000000040", "Compare", "compare", "Compare options", "cat_40"),
+        ("cc55cc55-0001-4000-8000-000000000041", "Alternative", "alternative", "List alternatives", "cat_41"),
+        ("cc55cc55-0001-4000-8000-000000000027", "Listing", "listing", "Real estate or item listings", "cat_27"),
+        ("cc55cc55-0001-4000-8000-000000000030", "Booking", "booking", "Schedule appointments", "cat_30"),
+        ("cc55cc55-0001-4000-8000-000000000025", "Services", "services", "Offer professional services", "cat_25"),
+        ("cc55cc55-0001-4000-8000-000000000018", "Courses", "courses", "Educational courses", "cat_18"),
+        ("cc55cc55-0001-4000-8000-000000000021", "Sponsorship", "sponsorship", "Sponsorship opportunities", "cat_21"),
+        ("cc55cc55-0001-4000-8000-000000000019", "Downloads", "downloads", "Digital downloads", "cat_19"),
+        ("cc55cc55-0001-4000-8000-000000000008", "Events", "events", "Upcoming events", "cat_8"),
+        ("cc55cc55-0001-4000-8000-000000000045", "Posts", "posts", "Short posts and updates", "cat_45"),
+        ("cc55cc55-0001-4000-8000-000000000022", "Meetings", "meetings", "Schedule meetings", "cat_22"),
+        ("cc55cc55-0001-4000-8000-000000000024", "Webinars", "webinars", "Host webinars", "cat_24"),
+        ("cc55cc55-0001-4000-8000-000000000042", "Community", "community", "Join our community", "cat_42"),
+        ("cc55cc55-0001-4000-8000-000000000047", "Pages", "page", "Custom pages", "cat_47"),
+        ("cc55cc55-0001-4000-8000-000000000046", "Videos", "videos", "Video content and library", "cat_46"),
+        ("cc55cc55-0001-4000-8000-000000000048", "Podcast", "podcast", "Podcast episodes and shows", "cat_48"),
+        ("cc55cc55-0001-4000-8000-000000000002", "Tools", "tools", "Tools and Resources", "cat_2"),
+        ("cc55cc55-0001-4000-8000-000000000051", "AI Tools", "ai-tools", "AI tools and software", "cat_51"),
+        ("cc55cc55-0001-4000-8000-000000000005", "Store", "store", "Store list", "cat_5"),
+    ];
 
-        // Clear items to avoid duplicates
-        items.clear();
-
-        for (id, title, slug, desc, cat_id) in cms_pages {
-            let _ = conn.execute(
-                "INSERT OR IGNORE INTO cms (id, profile_id, title, slug, description, category_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                crate::turso_params![id.to_string(), profile_id.clone(), title.to_string(), slug.to_string(), desc.to_string(), cat_id.to_string()],
-            ).await;
+    let mut seeded = false;
+    for (id, title, slug, desc, cat_id) in cms_pages {
+        let res = conn.execute(
+            "INSERT OR IGNORE INTO cms (id, profile_id, title, slug, description, category_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            crate::turso_params![id.to_string(), profile_id.clone(), title.to_string(), slug.to_string(), desc.to_string(), cat_id.to_string()],
+        ).await;
+        if let Ok(count) = res {
+            if count > 0 {
+                seeded = true;
+            }
         }
+    }
 
-        // Fetch again
+    if seeded || items.is_empty() {
+        items.clear();
         let mut new_rows = conn
             .query(
                 "SELECT id, profile_id, slug, title, description, category_id,

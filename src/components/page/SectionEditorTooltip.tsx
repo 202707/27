@@ -48,7 +48,7 @@ export const SectionEditorTooltip = component$<SectionEditorTooltipProps>((props
   const textWeight = useSignal(props.tooltip?.weight || '');
   const textStyle = useSignal(props.tooltip?.style || '');
   const textColor = useSignal(props.tooltip?.color || props.tooltip?.defaultColor || '');
-  
+
   useTask$(({ track }) => {
     track(() => props.tooltip?.fieldName);
     track(() => props.tooltip?.sectionIndex);
@@ -74,7 +74,7 @@ export const SectionEditorTooltip = component$<SectionEditorTooltipProps>((props
 
   const handleTextStyle = $((type: 'color' | 'weight' | 'style', val: string) => {
     if (!props.tooltip) return;
-    
+
     // Toggle logic for weight and style
     if (type === 'weight') {
       val = textWeight.value === 'bold' ? '' : 'bold';
@@ -82,10 +82,10 @@ export const SectionEditorTooltip = component$<SectionEditorTooltipProps>((props
     if (type === 'style') {
       val = textStyle.value === 'italic' ? '' : 'italic';
     }
-    
+
     const fieldName = props.tooltip.fieldName + type.charAt(0).toUpperCase() + type.slice(1);
     props.onUpdate$(fieldName, val, props.tooltip.sectionIndex, 'text');
-    
+
     // Update local state so it toggles visually immediately
     if (type === 'weight') textWeight.value = val;
     if (type === 'style') textStyle.value = val;
@@ -95,17 +95,17 @@ export const SectionEditorTooltip = component$<SectionEditorTooltipProps>((props
   const handleResetText = $(() => {
     if (!props.tooltip) return;
     const baseField = props.tooltip.fieldName;
-    
+
     if (props.tooltip.propertyType === 'color' || props.tooltip.propertyType === 'box' || props.tooltip.propertyType === 'button') {
       const targetField = props.tooltip.colorField || props.tooltip.fieldName;
       props.onUpdate$(targetField, '', props.tooltip.sectionIndex, 'color');
       colorValue.value = props.tooltip.defaultBgColor || '';
     }
-    
+
     props.onUpdate$(baseField + 'Weight', '', props.tooltip.sectionIndex, 'text');
     props.onUpdate$(baseField + 'Style', '', props.tooltip.sectionIndex, 'text');
     props.onUpdate$(baseField + 'Color', '', props.tooltip.sectionIndex, 'text');
-    
+
     textWeight.value = '';
     textStyle.value = '';
     textColor.value = props.tooltip.defaultColor || '';
@@ -115,14 +115,14 @@ export const SectionEditorTooltip = component$<SectionEditorTooltipProps>((props
   const tooltip = props.tooltip;
 
   return (
-    <div 
+    <div
       class="editor-tooltip-overlay"
       onMouseDown$={(e) => e.stopPropagation()} // Prevent focus loss
       style={`
         position: fixed;
-        top: ${Math.max(10, tooltip.y - 10)}px;
+        top: calc(${tooltip.y}px + 1rem);
         left: ${Math.max(10, tooltip.x)}px;
-        transform: translate(-50%, -100%);
+        transform: translate(-50%, 0);
         background: var(--surface-3);
         border: 1px solid var(--border);
         border-radius: 8px;
@@ -138,8 +138,8 @@ export const SectionEditorTooltip = component$<SectionEditorTooltipProps>((props
       <div style="display: flex; gap: 4px; align-items: center;">
         {(tooltip.propertyType === 'text' || tooltip.propertyType === 'button' || tooltip.propertyType === 'box') && (
           <>
-            <button 
-              type="button" 
+            <button
+              type="button"
               onMouseDown$={(e) => e.preventDefault()}
               onClick$={() => handleTextStyle('weight', 'bold')}
               style={`background: ${textWeight.value === 'bold' ? 'var(--accent)' : 'transparent'}; border: none; cursor: pointer; padding: 4px; border-radius: 4px; color: ${textWeight.value === 'bold' ? 'var(--surface-1)' : 'var(--text-primary)'}; display: flex; align-items: center; justify-content: center; transition: all 0.2s;`}
@@ -147,8 +147,8 @@ export const SectionEditorTooltip = component$<SectionEditorTooltipProps>((props
             >
               <LuBold width={16} height={16} />
             </button>
-            <button 
-              type="button" 
+            <button
+              type="button"
               onMouseDown$={(e) => e.preventDefault()}
               onClick$={() => handleTextStyle('style', 'italic')}
               style={`background: ${textStyle.value === 'italic' ? 'var(--accent)' : 'transparent'}; border: none; cursor: pointer; padding: 4px; border-radius: 4px; color: ${textStyle.value === 'italic' ? 'var(--surface-1)' : 'var(--text-primary)'}; display: flex; align-items: center; justify-content: center; transition: all 0.2s;`}
@@ -156,16 +156,16 @@ export const SectionEditorTooltip = component$<SectionEditorTooltipProps>((props
             >
               <LuItalic width={16} height={16} />
             </button>
-            
+
             <div style="display: flex; align-items: center; border-radius: 4px; background: var(--surface-1); padding: 4px; border: 1px solid var(--border); gap: 4px;">
               <div title="Text Color" style="display: flex; align-items: center;">
                 <LuType width={16} height={16} style="margin-right: 4px; color: var(--text-primary);" />
-                <label 
+                <label
                   onMouseDown$={(e) => e.preventDefault()}
                   style={`width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--border); cursor: pointer; display: block; overflow: hidden; background: ${getDisplayBackground(textColor.value, tooltip.propertyType)};`}
                 >
-                  <input 
-                    type="color" 
+                  <input
+                    type="color"
                     value={getValidColor(textColor.value)}
                     onInput$={(e) => handleTextStyle('color', (e.target as HTMLInputElement).value)}
                     style="opacity: 0; width: 100%; height: 100%; cursor: pointer;"
@@ -175,12 +175,14 @@ export const SectionEditorTooltip = component$<SectionEditorTooltipProps>((props
               <input
                 type="text"
                 value={textColor.value || ''}
-                onInput$={(e) => handleTextStyle('color', (e.target as HTMLInputElement).value)}
+                onInput$={(e) => { textColor.value = (e.target as HTMLInputElement).value; }}
+                onChange$={() => handleTextStyle('color', textColor.value)}
+                onBlur$={() => handleTextStyle('color', textColor.value)}
                 placeholder="Default"
                 style="width: 60px; font-size: 11px; background: transparent; border: none; color: var(--text-primary); outline: none; padding-left: 2px;"
               />
             </div>
-            
+
           </>
         )}
 
@@ -192,12 +194,12 @@ export const SectionEditorTooltip = component$<SectionEditorTooltipProps>((props
               ) : (
                 <LuScan width={16} height={16} style="margin-right: 4px; color: var(--text-primary);" />
               )}
-              <label 
+              <label
                 onMouseDown$={(e) => e.preventDefault()}
                 style={`width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--border); cursor: pointer; display: block; overflow: hidden; background: ${getDisplayBackground(colorValue.value, tooltip.propertyType)};`}
               >
-                <input 
-                  type="color" 
+                <input
+                  type="color"
                   value={getValidColor(colorValue.value)}
                   onInput$={(e) => {
                     const v = (e.target as HTMLInputElement).value;
@@ -211,11 +213,9 @@ export const SectionEditorTooltip = component$<SectionEditorTooltipProps>((props
             <input
               type="text"
               value={colorValue.value || ''}
-              onInput$={(e) => {
-                const v = (e.target as HTMLInputElement).value;
-                colorValue.value = v;
-                handleSave('color', v);
-              }}
+              onInput$={(e) => { colorValue.value = (e.target as HTMLInputElement).value; }}
+              onChange$={() => handleSave('color', colorValue.value)}
+              onBlur$={() => handleSave('color', colorValue.value)}
               placeholder="Default"
               style="width: 70px; font-size: 11px; background: transparent; border: none; color: var(--text-primary); outline: none; padding-left: 2px;"
             />
@@ -228,12 +228,12 @@ export const SectionEditorTooltip = component$<SectionEditorTooltipProps>((props
             <div style="display: flex; align-items: center; border-radius: 4px; background: var(--surface-1); padding: 4px; border: 1px solid var(--border); gap: 4px;">
               <div title="Button Color" style="display: flex; align-items: center;">
                 <LuMousePointer2 width={16} height={16} style="margin-right: 4px; color: var(--text-primary);" />
-                <label 
+                <label
                   onMouseDown$={(e) => e.preventDefault()}
                   style={`width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--border); cursor: pointer; display: block; overflow: hidden; background: ${getDisplayBackground(colorValue.value, tooltip.propertyType)};`}
                 >
-                  <input 
-                    type="color" 
+                  <input
+                    type="color"
                     value={getValidColor(colorValue.value)}
                     onInput$={(e) => {
                       const v = (e.target as HTMLInputElement).value;
@@ -297,8 +297,8 @@ export const SectionEditorTooltip = component$<SectionEditorTooltipProps>((props
       </div>
 
       <div style="display: flex; align-items: center; gap: 4px; margin-left: 8px;">
-        <button 
-          type="button" 
+        <button
+          type="button"
           onMouseDown$={(e) => e.preventDefault()}
           onClick$={handleResetText}
           style="background: transparent; border: none; cursor: pointer; padding: 4px; border-radius: 4px; color: var(--text-secondary); display: flex; align-items: center; justify-content: center; transition: all 0.2s;"
@@ -308,8 +308,8 @@ export const SectionEditorTooltip = component$<SectionEditorTooltipProps>((props
         >
           <LuRotateCcw width={14} height={14} />
         </button>
-        <button 
-          type="button" 
+        <button
+          type="button"
           onClick$={() => props.onClose$()}
           style="background: transparent; border: none; cursor: pointer; padding: 4px; border-radius: 4px; color: var(--text-secondary); display: flex; align-items: center; justify-content: center;"
         >

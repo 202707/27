@@ -1,14 +1,31 @@
-import { component$, $, useSignal, useStylesScoped$ } from "@builder.io/qwik";
+import { component$, $, useSignal, useTask$, useStylesScoped$ } from "@builder.io/qwik";
 import { designSystem } from "~/lib/design-system";
 
 const { spacing, borderRadius, transitions } = designSystem;
 
 interface SliderImage {
   h2?: string;
+  title?: string;
+  heading?: string;
+  h2Color?: string;
+  h2Highlight?: string;
   text?: string;
+  subtitle?: string;
+  description?: string;
+  textColor?: string;
+  textHighlight?: string;
   buttonText?: string;
+  buttonLabel?: string;
+  cta?: string;
   buttonUrl?: string;
+  buttonLink?: string;
+  link?: string;
+  buttonColor?: string;
+  buttonTextColor?: string;
+  buttonBgColor?: string;
   imageUrl?: string;
+  url?: string;
+  src?: string;
   mobileImageUrl?: string;
 }
 
@@ -35,12 +52,13 @@ const SLIDER_STYLES = `
     flex: 0 0 100%;
     width: 100%;
     position: relative;
-    min-height: 28rem;
   }
 
   .slider-slide img {
     width: 100%;
     height: auto;
+    object-fit: cover;
+    object-position: center;
     display: block;
   }
 
@@ -74,7 +92,7 @@ const SLIDER_STYLES = `
   .slider-overlay {
     position: absolute;
     inset: 0;
-    background: linear-gradient(to bottom, rgba(0,0,0,0.3), rgba(0,0,0,0.6));
+    background: transparent;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -87,19 +105,44 @@ const SLIDER_STYLES = `
 
   .slider-overlay h2 {
     font-size: 2.5rem;
-    font-weight: 500;
+    font-weight: 600;
     margin: 0;
-    line-height: 40px;
+    line-height: 1.2;
     color: #FFFFFF;
     pointer-events: auto;
+    max-width: 48rem;
   }
 
   .slider-overlay p {
     font-size: 1.125rem;
-    line-height: 20px;
+    line-height: 1.6;
     margin: 0;
     color: #FFFFFF;
     pointer-events: auto;
+    max-width: 38rem;
+    font-weight: 400;
+  }
+
+  @media (max-width: 768px) {
+    .slider-overlay {
+      justify-content: flex-end !important;
+      align-items: center !important;
+      text-align: center !important;
+      padding: 1.5rem 1.25rem 2.75rem !important;
+      gap: 0.75rem !important;
+    }
+    .slider-overlay h2 {
+      font-size: 1.75rem !important;
+      line-height: 1.2 !important;
+      text-align: center !important;
+      max-width: 100% !important;
+    }
+    .slider-overlay p {
+      font-size: 0.95rem !important;
+      line-height: 1.4 !important;
+      text-align: center !important;
+      max-width: 100% !important;
+    }
   }
 
   .slider-overlay a.slider-button,
@@ -214,6 +257,13 @@ export const CoverImageSlider = component$<CoverImageSliderProps>(({ images, edi
   
   const currentSlide = useSignal(0);
 
+  useTask$(({ track }) => {
+    const len = track(() => images?.length || 0);
+    if (currentSlide.value >= len) {
+      currentSlide.value = Math.max(0, len - 1);
+    }
+  });
+
   const goToSlide = $((index: number) => {
     currentSlide.value = index;
   });
@@ -234,54 +284,99 @@ export const CoverImageSlider = component$<CoverImageSliderProps>(({ images, edi
     <div class="landing-slider">
       <div class="slider-track" style={`transform: translateX(-${currentSlide.value * 100}%)`}>
         {images.map((slide, index) => {
-          const hasImage = !!slide.imageUrl;
-          const hasContent = slide.h2 || slide.text || slide.buttonText;
-          const hasButton = slide.buttonText && slide.buttonUrl;
-          const slideClickable = slide.buttonUrl && !hasButton;
+          const slideObj = typeof slide === 'object' && slide !== null ? slide : {};
+          const imgUrl = typeof slide === 'string' ? slide : (slideObj.imageUrl || slideObj.url || slideObj.src || '');
+          const mobileImgUrl = slideObj.mobileImageUrl || '';
+          
+          const titleText = slideObj.h2 || slideObj.title || slideObj.heading || '';
+          const subtitleText = slideObj.text || slideObj.subtitle || slideObj.description || '';
+          const btnText = slideObj.buttonText || slideObj.buttonLabel || slideObj.cta || '';
+          const btnUrl = slideObj.buttonUrl || slideObj.buttonLink || slideObj.link || '';
+
+          // Per-slide color values (same pattern as HeroSection)
+          const h2Color = slideObj.h2Color || '#FFFFFF';
+          const h2Highlight = slideObj.h2Highlight || 'transparent';
+          const textColor = slideObj.textColor || '#FFFFFF';
+          const textHighlight = slideObj.textHighlight || 'transparent';
+          // buttonTextColor matches tooltip auto-suffix: data-field=buttonText → buttonTextColor
+          const btnTextColor = slideObj.buttonTextColor || slideObj.buttonColor || 'var(--button-primary-text)';
+          const btnBgColor = slideObj.buttonBgColor || 'var(--button-primary-bg)';
+
+          const hasImage = !!imgUrl;
+          const hasContent = !!(titleText || subtitleText || btnText);
+          const hasButton = !!(btnText && btnUrl);
+          const slideClickable = !!(btnUrl && !hasButton);
+
+          const overlayContent = (
+            <div class="slider-overlay">
+              {(titleText || editable) && (
+                <h2
+                  data-field={`images.${index}.h2`}
+                  contentEditable={editable ? "true" : undefined}
+                  data-default-color="#FFFFFF"
+                  style={`color: ${h2Color}; background: ${h2Highlight}; cursor: ${editable ? 'text' : 'default'};`}
+                >
+                  {titleText || "Heading"}
+                </h2>
+              )}
+              {(subtitleText || editable) && (
+                <p
+                  data-field={`images.${index}.text`}
+                  contentEditable={editable ? "true" : undefined}
+                  data-default-color="#FFFFFF"
+                  style={`color: ${textColor}; background: ${textHighlight}; cursor: ${editable ? 'text' : 'default'};`}
+                >
+                  {subtitleText || "Text"}
+                </p>
+              )}
+              {(hasButton || editable) && (
+                <a
+                  data-field={`images.${index}.buttonText`}
+                  data-element-type="button"
+                  data-link-field={`images.${index}.buttonUrl`}
+                  data-default-color="var(--button-primary-text)"
+                  data-default-bg="var(--button-primary-bg)"
+                  data-current-color={btnBgColor}
+                  data-color-field={`images.${index}.buttonBgColor`}
+                  contentEditable={editable ? "true" : undefined}
+                  class="slider-button"
+                  href={!editable ? btnUrl : '#'}
+                  target={!editable && btnUrl.startsWith('http') ? '_blank' : '_self'}
+                  rel={!editable && btnUrl.startsWith('http') ? 'noopener noreferrer' : undefined}
+                  onClick$={(e) => editable && e.preventDefault()}
+                  style={`background: ${btnBgColor}; color: ${btnTextColor}; cursor: ${editable ? 'text' : 'pointer'};`}
+                >
+                  {btnText || "Button"}
+                </a>
+              )}
+            </div>
+          );
 
           return (
             <div key={index} class={`slider-slide ${!hasImage ? 'no-image' : ''}`}>
               {hasImage ? (
                 <>
                   {slideClickable && !editable ? (
-                    <a href={slide.buttonUrl} target={slide.buttonUrl!.startsWith('http') ? '_blank' : '_self'} rel={slide.buttonUrl!.startsWith('http') ? 'noopener noreferrer' : undefined} style="display: block; width: 100%;">
+                    <a href={btnUrl} target={btnUrl.startsWith('http') ? '_blank' : '_self'} rel={btnUrl.startsWith('http') ? 'noopener noreferrer' : undefined} style="display: block; width: 100%;">
                       <picture>
-                        {slide.mobileImageUrl && (
-                          <source media="(max-width: 768px)" srcset={slide.mobileImageUrl} />
+                        {mobileImgUrl && (
+                          <source media="(max-width: 768px)" srcset={mobileImgUrl} />
                         )}
-                        <img data-field={`images.${index}.imageUrl`} data-element-type="image" src={slide.imageUrl} alt={slide.h2 || 'Slide image'} loading="lazy" width="1200" height="600" />
+                        <img data-field={`images.${index}.imageUrl`} data-element-type="image" src={imgUrl} alt={titleText || 'Slide image'} loading="lazy" width="1200" height="600" />
                       </picture>
                     </a>
                   ) : (
                     <picture>
-                      {slide.mobileImageUrl && (
-                        <source media="(max-width: 768px)" srcset={slide.mobileImageUrl} />
+                      {mobileImgUrl && (
+                        <source media="(max-width: 768px)" srcset={mobileImgUrl} />
                       )}
-                      <img data-field={`images.${index}.imageUrl`} data-element-type="image" src={slide.imageUrl} alt={slide.h2 || 'Slide image'} loading="lazy" width="1200" height="600" style={editable ? 'cursor: pointer;' : ''} />
+                      <img data-field={`images.${index}.imageUrl`} data-element-type="image" src={imgUrl} alt={titleText || 'Slide image'} loading="lazy" width="1200" height="600" style={editable ? 'cursor: pointer;' : ''} />
                     </picture>
                   )}
-                  {(hasContent || editable) && (
-                    <div class="slider-overlay">
-                      {(slide.h2 || editable) && <h2 data-field={`images.${index}.h2`} style={editable ? 'cursor: text;' : ''}>{slide.h2 || "Heading"}</h2>}
-                      {(slide.text || editable) && <p data-field={`images.${index}.text`} style={editable ? 'cursor: text;' : ''}>{slide.text || "Text"}</p>}
-                      {(hasButton || editable) && (
-                        <a data-field={`images.${index}.buttonText`} data-element-type="button" data-link-field={`images.${index}.buttonUrl`} class="slider-button" href={!editable ? slide.buttonUrl! : '#'} target={!editable && slide.buttonUrl?.startsWith('http') ? '_blank' : '_self'} rel={!editable && slide.buttonUrl?.startsWith('http') ? 'noopener noreferrer' : undefined} onClick$={(e) => editable && e.preventDefault()} style={editable ? 'cursor: text;' : 'cursor: pointer;'}>
-                          {slide.buttonText || "Button"}
-                        </a>
-                      )}
-                    </div>
-                  )}
+                  {(hasContent || editable) && overlayContent}
                 </>
               ) : (
-                <div class="slider-overlay">
-                  {(slide.h2 || editable) && <h2 data-field={`images.${index}.h2`} style={editable ? 'cursor: text;' : ''}>{slide.h2 || "Heading"}</h2>}
-                  {(slide.text || editable) && <p data-field={`images.${index}.text`} style={editable ? 'cursor: text;' : ''}>{slide.text || "Text"}</p>}
-                  {(hasButton || editable) && (
-                    <a data-field={`images.${index}.buttonText`} data-element-type="button" data-link-field={`images.${index}.buttonUrl`} class="slider-button" href={!editable ? slide.buttonUrl! : '#'} target={!editable && slide.buttonUrl?.startsWith('http') ? '_blank' : '_self'} rel={!editable && slide.buttonUrl?.startsWith('http') ? 'noopener noreferrer' : undefined} onClick$={(e) => editable && e.preventDefault()} style={editable ? 'cursor: text;' : 'cursor: pointer;'}>
-                      {slide.buttonText || "Button"}
-                    </a>
-                  )}
-                </div>
+                overlayContent
               )}
             </div>
           );

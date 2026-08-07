@@ -43,13 +43,15 @@ const FAQS_CARD_STYLES = `
 
   .faqs-card.open .faqs-card__number {
     opacity: 0;
-    transform: translateX(-20px);
+    transform: translateX(-16px);
   }
 
   .faqs-card__title {
     font-size: 1rem;
     font-weight: ${typography.weights.semibold};
     color: var(--text-primary);
+    margin: 0;
+    line-height: 1.4;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -57,7 +59,7 @@ const FAQS_CARD_STYLES = `
   }
 
   .faqs-card.open .faqs-card__title {
-    transform: translateX(-32px);
+    transform: translateX(-28px);
   }
 
   .faqs-card__toggle {
@@ -114,13 +116,14 @@ interface FaqsCardProps {
   index: number;
   editableKeyPrefix?: string;
   editable?: boolean;
+  itemData?: any; // full item object for color values
 }
 
-export const FaqsCard = component$<FaqsCardProps>(({ link, index, editableKeyPrefix, editable }) => {
+export const FaqsCard = component$<FaqsCardProps>(({ link, index, editableKeyPrefix, editable, itemData }) => {
   useStylesScoped$(FAQS_CARD_STYLES);
-  
+
   const isOpen = useSignal(false);
-  
+
   const toggleOpen = $(() => {
     isOpen.value = !isOpen.value;
   });
@@ -129,16 +132,30 @@ export const FaqsCard = component$<FaqsCardProps>(({ link, index, editableKeyPre
   const question = link.title || "Untitled question";
   const answer = link.description || "";
 
+  // Per-item color values
+  const bgColor = itemData?.bgColor || 'var(--surface-2)';
+  const questionColor = itemData?.questionColor || 'var(--text-primary)';
+  const answerColor = itemData?.answerColor || 'var(--text-primary)';
+
   return (
-    <div class={`faqs-card ${isOpen.value ? 'open' : ''}`}>
+    <div
+      class={`faqs-card ${isOpen.value ? 'open' : ''}`}
+      data-element-type={editable ? "box" : undefined}
+      data-color-field={editableKeyPrefix ? `${editableKeyPrefix}.bgColor` : undefined}
+      data-current-color={bgColor}
+      data-default-bg="var(--surface-2)"
+      style={`background-color: ${bgColor};`}
+    >
       <div class="faqs-card__header" onClick$={toggleOpen}>
         <div class="faqs-card__question">
           <span class="faqs-card__number">{questionNumber}</span>
-          <h3 
+          <h3
             class="faqs-card__title"
-            data-field={editableKeyPrefix ? `${editableKeyPrefix}.title` : undefined}
-            data-element-type="box"
-            style={editable ? 'cursor: text;' : ''}
+            data-field={editableKeyPrefix ? `${editableKeyPrefix}.question` : undefined}
+            contentEditable={editable ? "true" : undefined}
+            data-default-color="var(--text-primary)"
+            onClick$={(e) => editable && e.stopPropagation()}
+            style={`color: ${questionColor}; cursor: ${editable ? 'text' : 'default'};`}
           >
             {question}
           </h3>
@@ -153,14 +170,17 @@ export const FaqsCard = component$<FaqsCardProps>(({ link, index, editableKeyPre
       </div>
       <div class="faqs-card__content">
         <div class="faqs-card__content-inner">
-          {answer && (
-            <div 
-              class="faqs-card__answer" 
-              dangerouslySetInnerHTML={answer} 
-              data-field={editableKeyPrefix ? `${editableKeyPrefix}.description` : undefined}
-              data-element-type="box"
-              style={editable ? 'cursor: text;' : ''}
-            />
+          {(answer || editable) && (
+            <div
+              class="faqs-card__answer"
+              data-field={editableKeyPrefix ? `${editableKeyPrefix}.answer` : undefined}
+              contentEditable={editable ? "true" : undefined}
+              data-default-color="var(--text-primary)"
+              onClick$={(e) => editable && e.stopPropagation()}
+              style={`color: ${answerColor}; cursor: ${editable ? 'text' : 'default'};`}
+            >
+              {answer || (editable ? 'Answer...' : '')}
+            </div>
           )}
         </div>
       </div>

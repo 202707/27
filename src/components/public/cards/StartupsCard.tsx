@@ -20,6 +20,10 @@ const STARTUPS_CARD_STYLES = `
     box-shadow: ${shadows.sm};
     text-decoration: none;
     color: inherit;
+    min-width: 0;
+    width: 100%;
+    box-sizing: border-box;
+    overflow: hidden;
   }
   
   @media (max-width: 768px) {
@@ -38,12 +42,16 @@ const STARTUPS_CARD_STYLES = `
     flex-direction: column;
     gap: 0.5rem;
     margin-bottom: 1rem;
+    min-width: 0;
+    width: 100%;
   }
 
   .startups-card__header {
     display: flex;
     align-items: center;
     gap: 0.75rem;
+    min-width: 0;
+    width: 100%;
   }
 
   .startups-card__logo {
@@ -92,18 +100,23 @@ const STARTUPS_CARD_STYLES = `
     font-size: ${typography.sizes.sm};
     color: var(--text-secondary);
     line-height: 1.4;
-    white-space: nowrap;
     overflow: hidden;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
     text-overflow: ellipsis;
+    word-break: break-word;
+    overflow-wrap: break-word;
   }
 
   .startups-card__bottom {
     position: relative;
     width: 100%;
-    padding-bottom: 52%;
+    padding-bottom: 45%;
     border-radius: ${IMAGE_RADIUS};
     overflow: hidden;
     background-color: var(--surface-3);
+    flex-shrink: 0;
   }
 
   .startups-card__bottom img {

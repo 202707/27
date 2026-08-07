@@ -1,8 +1,8 @@
 import { component$, useSignal } from "@builder.io/qwik";
 import type { Signal } from "@builder.io/qwik";
-import { PageSections } from "~/components/public/PageSections";
-import { SectionPickerModal } from "~/components/SectionPickerModal";
-import { ComponentDefaultData } from "~/components/SectionSchemas";
+import { PageSections } from "~/components/page/PageSections";
+import { SectionPickerModal } from "~/components/page/SectionPickerModal";
+import { ComponentDefaultData } from "~/components/page/SectionSchemas";
 import type { SectionBlock, CustomComponentData } from "~/lib/types";
 import { designSystem } from "~/lib/design-system";
 
@@ -119,7 +119,7 @@ export const PageComponents = component$<PageComponentsProps>((props) => {
                 type,
                 component_id: componentId,
                 enabled: true,
-                data: structuredClone(defaultData),
+                data: JSON.parse(JSON.stringify(defaultData || {})),
               },
             ];
             isPickerOpen.value = false;

@@ -7,7 +7,7 @@ import { LuHighlighter } from "@qwikest/icons/lucide";
 import { useAppContext } from "~/lib/app-context";
 import { designSystem } from "~/lib/design-system";
 import { ProductTable, type ProductItem } from "~/components/ProductTable";
-import { PageModal } from "~/components/PageModal";
+import { PageModal } from "~/components/page/PageModal";
 import type { PageRecord } from "~/lib/types";
 
 const { spacing, borderRadius, typography } = designSystem;
@@ -133,7 +133,7 @@ export default component$(() => {
           extraActions$={$((item: ProductItem) => (
             <button
               type="button"
-              onClick$={() => nav(`/dashboard/pages/edit/?id=${item.id}`)}
+              onClick$={() => nav(`/dashboard/pages/${item.id}/edit/`)}
               title="Open Visual Builder"
               style="padding: 0.375rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 0.5rem; cursor: pointer; display: flex; color: var(--text-secondary);"
             >

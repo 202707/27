@@ -42,6 +42,7 @@ export const onStaticGenerate: StaticGenerateHandler = () => {
       { category: "crm" }, { category: "chat" }, { category: "tax" }, { category: "accounts" },
       { category: "payroll" }, { category: "social" }, { category: "feedback" }, { category: "review" },
       { category: "affiliate" }, { category: "webinars" }, { category: "sponsorships" }, { category: "meetings" },
+      { category: "ai-tools" }, { category: "membership" }, { category: "subscription" },
     ],
   };
 };
@@ -160,10 +161,10 @@ export default component$(() => {
         if (!profileData.value) return;
         catCtx.seoSaving.value = true;
         try {
-          const updated = await upsertLinkPage({ 
-            profile_id: profileData.value.id, 
+          const updated = await upsertLinkPage({
+            profile_id: profileData.value.id,
             category_slug: loc.params.category,
-            ...data 
+            ...data
           });
           seoSettings.value = updated;
           catCtx.seoSettings.value = updated;
@@ -176,17 +177,17 @@ export default component$(() => {
         if (!profileData.value) return;
         const slug = catCtx.categorySlug.value;
         if (!slug) return;
-        
+
         let visObj: Record<string, boolean> = {};
         try {
           if (profileData.value.category_visibility) {
             visObj = JSON.parse(profileData.value.category_visibility);
           }
-        } catch (e) {}
-        
+        } catch (e) { }
+
         visObj[slug] = hidden;
         const newVisStr = JSON.stringify(visObj);
-        
+
         profileData.value = { ...profileData.value, category_visibility: newVisStr };
         await updateProfile({ category_visibility: newVisStr });
       });
@@ -206,7 +207,7 @@ export default component$(() => {
   useVisibleTask$(async ({ track }) => {
     const tab = track(() => activeTab.value);
     const cat = track(() => currentCategory.value);
-    
+
     if (tab === "Analytics" && cat !== "all" && cat !== "about") {
       loadingCategoryAnalytics.value = true;
       try {
@@ -234,18 +235,18 @@ export default component$(() => {
   useTask$(({ track }) => {
     const slug = track(() => currentCategory.value);
     const profile = track(() => profileData.value);
-    
+
     if (profile) {
       let visibilityRaw = "{}";
       if (slug === "all") visibilityRaw = profile.home_visibility || "{}";
       else if (slug === "about") visibilityRaw = profile.about_visibility || "{}";
-      
+
       try {
         const parsed = JSON.parse(visibilityRaw);
         const visibility: Record<string, boolean> = {};
         const titles: Record<string, string> = {};
         const descriptions: Record<string, string> = {};
-        
+
         for (const [key, val] of Object.entries(parsed)) {
           if (typeof val === 'boolean') {
             visibility[key] = val;
@@ -271,7 +272,7 @@ export default component$(() => {
           const catVis = JSON.parse(profile.category_visibility);
           isCatHidden = catVis[slug] === true;
         }
-      } catch (e) {}
+      } catch (e) { }
       catCtx.isHidden.value = isCatHidden;
     }
   });
@@ -363,13 +364,13 @@ export default component$(() => {
       const updateData: any = {};
       if (currentCategory.value === "all") updateData.home_visibility = dataStr;
       else if (currentCategory.value === "about") updateData.about_visibility = dataStr;
-      
+
       await updateProfile(updateData);
-      
+
       // Update local profile state
       if (currentCategory.value === "all") profileData.value = { ...profileData.value, home_visibility: dataStr };
       else if (currentCategory.value === "about") profileData.value = { ...profileData.value, about_visibility: dataStr };
-      
+
     } catch (e) {
       console.error("Save visibility failed:", e);
     } finally {
@@ -454,207 +455,207 @@ export default component$(() => {
               </>
             )}
 
-        {/* Visibility Settings OR Links table */}
-        <div class="links-section">
-          {(currentCategory.value === "all" || currentCategory.value === "about") ? (
-            <div style="padding: 2rem; width: 100%; box-sizing: border-box; display: flex; flex-direction: column; gap: 1.5rem;">
-              <div style="display: grid; gap: 1rem; grid-template-columns: repeat(3, minmax(0, 1fr));">
-                {Object.values(CATEGORY_GROUPS).flat()
-                  .filter((cat) =>
-                    cat.slug !== "all" &&
-                    cat.slug !== "about" &&
-                    enabledCats.value.includes(cat.slug)
-                  )
-                  .map((category) => {
-                    const categorySlug = category.slug;
-                    const isVisible = localHomeVisibility.value[categorySlug] === true;
-                    const Icon = category.icon;
-                    return (
-                      <div
-                        key={categorySlug}
-                        style={`display: flex; flex-direction: column; gap: 0.75rem; padding: 1rem; border-radius: 0.5rem; border: 1px solid ${isVisible ? 'var(--accent)' : 'var(--border)'}; background: var(--surface-2); transition: border-color 0.2s, box-shadow 0.2s; ${isVisible ? 'box-shadow: 0 1px 3px rgba(0,0,0,0.1);' : ''}`}
-                      >
-                        <div style="display: flex; align-items: center; justify-content: space-between;">
-                          <div style="display: flex; align-items: center; gap: 0.5rem; font-weight: 500; font-size: 0.875rem;">
-                            <Icon width={18} height={18} style="color: var(--accent); flex-shrink: 0;" />
-                            <span>{category.name}</span>
-                          </div>
-                          <button
-                            type="button"
-                            onClick$={() => handleToggleCategoryVisibility(categorySlug)}
-                            disabled={isSavingVisibility.value}
-                            style={`position: relative; width: 2.75rem; height: 1.5rem; border-radius: 0.5rem; border: none; padding: 0; cursor: pointer; background: ${isVisible ? "var(--accent)" : "var(--muted)"}; transition: background-color 0.2s;`}
+            {/* Visibility Settings OR Links table */}
+            <div class="links-section">
+              {(currentCategory.value === "all" || currentCategory.value === "about") ? (
+                <div style="padding: 2rem; width: 100%; box-sizing: border-box; display: flex; flex-direction: column; gap: 1.5rem;">
+                  <div style="display: grid; gap: 1rem; grid-template-columns: repeat(3, minmax(0, 1fr));">
+                    {Object.values(CATEGORY_GROUPS).flat()
+                      .filter((cat) =>
+                        cat.slug !== "all" &&
+                        cat.slug !== "about" &&
+                        enabledCats.value.includes(cat.slug)
+                      )
+                      .map((category) => {
+                        const categorySlug = category.slug;
+                        const isVisible = localHomeVisibility.value[categorySlug] === true;
+                        const Icon = category.icon;
+                        return (
+                          <div
+                            key={categorySlug}
+                            style={`display: flex; flex-direction: column; gap: 0.75rem; padding: 1rem; border-radius: 0.5rem; border: 1px solid ${isVisible ? 'var(--accent)' : 'var(--border)'}; background: var(--surface-2); transition: border-color 0.2s, box-shadow 0.2s; ${isVisible ? 'box-shadow: 0 1px 3px rgba(0,0,0,0.1);' : ''}`}
                           >
-                            <span
-                              style={`position: absolute; top: 50%; left: 0.15rem; width: 1.2rem; height: 1.2rem; border-radius: 0.5rem; background: var(--surface-2); box-shadow: 0 1px 2px rgba(0,0,0,0.1); transition: transform 0.2s; transform: ${isVisible ? 'translate(1.25rem, -50%)' : 'translate(0, -50%)'};`}
-                            ></span>
-                          </button>
-                        </div>
-                        {category.description && (
-                          <p style="font-size: 0.75rem; color: var(--text-secondary); margin: 0; line-height: 1.4;">
-                            {category.description}
-                          </p>
-                        )}
-                        {isVisible && (
-                          <div style="display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.5rem; width: 100%;">
-                            <label style="font-size: 0.75rem; font-weight: 500; color: var(--text-secondary);">Section Title</label>
-                            <input
-                              type="text"
-                              value={localHomeVisibilityTitles.value[categorySlug] ?? category.name}
-                              onInput$={(e) => {
-                                localHomeVisibilityTitles.value = {
-                                  ...localHomeVisibilityTitles.value,
-                                  [categorySlug]: (e.target as HTMLInputElement).value
-                                };
-                              }}
-                              placeholder={category.name}
-                              style="width: 100%; box-sizing: border-box; padding: 0.5rem 0.75rem; border-radius: 0.5rem; border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary); font-size: 0.875rem;"
-                            />
-                            <p style="font-size: 0.75rem; color: var(--text-secondary); margin: 0;">Leave as-is to show default, or clear to hide heading</p>
-                            
-                            <label style="font-size: 0.75rem; font-weight: 500; color: var(--text-secondary); margin-top: 0.25rem;">Section Description</label>
-                            <textarea
-                              rows={2}
-                              value={localHomeVisibilityDescriptions.value[categorySlug] ?? ""}
-                              onInput$={(e) => {
-                                localHomeVisibilityDescriptions.value = {
-                                  ...localHomeVisibilityDescriptions.value,
-                                  [categorySlug]: (e.target as HTMLTextAreaElement).value,
-                                };
-                              }}
-                              placeholder={category.description ?? "Add section description"}
-                              style="width: 100%; box-sizing: border-box; padding: 0.5rem 0.75rem; border-radius: 0.5rem; border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary); font-size: 0.875rem; resize: vertical; font-family: inherit;"
-                            />
+                            <div style="display: flex; align-items: center; justify-content: space-between;">
+                              <div style="display: flex; align-items: center; gap: 0.5rem; font-weight: 500; font-size: 0.875rem;">
+                                <Icon width={18} height={18} style="color: var(--accent); flex-shrink: 0;" />
+                                <span>{category.name}</span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick$={() => handleToggleCategoryVisibility(categorySlug)}
+                                disabled={isSavingVisibility.value}
+                                style={`position: relative; width: 2.75rem; height: 1.5rem; border-radius: 0.5rem; border: none; padding: 0; cursor: pointer; background: ${isVisible ? "var(--accent)" : "var(--muted)"}; transition: background-color 0.2s;`}
+                              >
+                                <span
+                                  style={`position: absolute; top: 50%; left: 0.15rem; width: 1.2rem; height: 1.2rem; border-radius: 0.5rem; background: var(--surface-2); box-shadow: 0 1px 2px rgba(0,0,0,0.1); transition: transform 0.2s; transform: ${isVisible ? 'translate(1.25rem, -50%)' : 'translate(0, -50%)'};`}
+                                ></span>
+                              </button>
+                            </div>
+                            {category.description && (
+                              <p style="font-size: 0.75rem; color: var(--text-secondary); margin: 0; line-height: 1.4;">
+                                {category.description}
+                              </p>
+                            )}
+                            {isVisible && (
+                              <div style="display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.5rem; width: 100%;">
+                                <label style="font-size: 0.75rem; font-weight: 500; color: var(--text-secondary);">Section Title</label>
+                                <input
+                                  type="text"
+                                  value={localHomeVisibilityTitles.value[categorySlug] ?? category.name}
+                                  onInput$={(e) => {
+                                    localHomeVisibilityTitles.value = {
+                                      ...localHomeVisibilityTitles.value,
+                                      [categorySlug]: (e.target as HTMLInputElement).value
+                                    };
+                                  }}
+                                  placeholder={category.name}
+                                  style="width: 100%; box-sizing: border-box; padding: 0.5rem 0.75rem; border-radius: 0.5rem; border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary); font-size: 0.875rem;"
+                                />
+                                <p style="font-size: 0.75rem; color: var(--text-secondary); margin: 0;">Leave as-is to show default, or clear to hide heading</p>
+
+                                <label style="font-size: 0.75rem; font-weight: 500; color: var(--text-secondary); margin-top: 0.25rem;">Section Description</label>
+                                <textarea
+                                  rows={2}
+                                  value={localHomeVisibilityDescriptions.value[categorySlug] ?? ""}
+                                  onInput$={(e) => {
+                                    localHomeVisibilityDescriptions.value = {
+                                      ...localHomeVisibilityDescriptions.value,
+                                      [categorySlug]: (e.target as HTMLTextAreaElement).value,
+                                    };
+                                  }}
+                                  placeholder={category.description ?? "Add section description"}
+                                  style="width: 100%; box-sizing: border-box; padding: 0.5rem 0.75rem; border-radius: 0.5rem; border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary); font-size: 0.875rem; resize: vertical; font-family: inherit;"
+                                />
+                              </div>
+                            )}
                           </div>
-                        )}
-                      </div>
-                    );
-                  })}
-              </div>
-              <div style="display: flex; justify-content: flex-end; margin-top: 1rem;">
-                <button
-                  type="button"
-                  onClick$={handleSaveVisibility}
-                  disabled={isSavingVisibility.value}
-                  style={`display: inline-flex; align-items: center; justify-content: center; padding: 0.75rem 1.5rem; border-radius: 0.5rem; border: none; background: var(--accent); color: var(--surface-2); font-weight: 500; cursor: pointer; opacity: ${isSavingVisibility.value ? 0.6 : 1}; transition: opacity 0.2s;`}
-                >
-                  {isSavingVisibility.value ? "Saving..." : "Save Changes"}
-                </button>
-              </div>
-            </div>
-          ) : loading.value ? (
-            <div style="padding: 1rem; display: flex; flex-direction: column; gap: 0.5rem;">
-              <div style="display: flex; align-items: center; gap: 1rem; padding: 1rem; background: var(--surface-2); border-radius: 0.5rem; animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;">
-                <div style="width: 2rem; height: 1.5rem; background: var(--border); border-radius: 0.25rem;" />
-                <div style="flex: 1; height: 1.5rem; background: var(--border); border-radius: 0.25rem;" />
-                <div style="flex: 2; height: 1.5rem; background: var(--border); border-radius: 0.25rem;" />
-                <div style="width: 4rem; height: 1.5rem; background: var(--border); border-radius: 1rem;" />
-                <div style="width: 3rem; height: 1.5rem; background: var(--border); border-radius: 0.25rem;" />
-              </div>
-              <div style="display: flex; align-items: center; gap: 1rem; padding: 1rem; background: var(--surface-2); border-radius: 0.5rem; animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite; animation-delay: 150ms;">
-                <div style="width: 2rem; height: 1.5rem; background: var(--border); border-radius: 0.25rem;" />
-                <div style="flex: 1; height: 1.5rem; background: var(--border); border-radius: 0.25rem;" />
-                <div style="flex: 2; height: 1.5rem; background: var(--border); border-radius: 0.25rem;" />
-                <div style="width: 4rem; height: 1.5rem; background: var(--border); border-radius: 1rem;" />
-                <div style="width: 3rem; height: 1.5rem; background: var(--border); border-radius: 0.25rem;" />
-              </div>
-              <div style="display: flex; align-items: center; gap: 1rem; padding: 1rem; background: var(--surface-2); border-radius: 0.5rem; animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite; animation-delay: 300ms;">
-                <div style="width: 2rem; height: 1.5rem; background: var(--border); border-radius: 0.25rem;" />
-                <div style="flex: 1; height: 1.5rem; background: var(--border); border-radius: 0.25rem;" />
-                <div style="flex: 2; height: 1.5rem; background: var(--border); border-radius: 0.25rem;" />
-                <div style="width: 4rem; height: 1.5rem; background: var(--border); border-radius: 1rem;" />
-                <div style="width: 3rem; height: 1.5rem; background: var(--border); border-radius: 0.25rem;" />
-              </div>
-            </div>
-          ) : loadError.value ? (
-            <div class="empty-state"><p style="color:var(--error);">{loadError.value}</p></div>
-          ) : filteredLinks.value.length === 0 ? (
-            <div class="empty-state">
-              {searchQuery.value ? (
-                <>
-                  <p>No results for "{searchQuery.value}"</p>
-                  <button class="add-link-btn" onClick$={() => { searchQuery.value = ""; }}>Clear</button>
-                </>
+                        );
+                      })}
+                  </div>
+                  <div style="display: flex; justify-content: flex-end; margin-top: 1rem;">
+                    <button
+                      type="button"
+                      onClick$={handleSaveVisibility}
+                      disabled={isSavingVisibility.value}
+                      style={`display: inline-flex; align-items: center; justify-content: center; padding: 0.75rem 1.5rem; border-radius: 0.5rem; border: none; background: var(--accent); color: var(--surface-2); font-weight: 500; cursor: pointer; opacity: ${isSavingVisibility.value ? 0.6 : 1}; transition: opacity 0.2s;`}
+                    >
+                      {isSavingVisibility.value ? "Saving..." : "Save Changes"}
+                    </button>
+                  </div>
+                </div>
+              ) : loading.value ? (
+                <div style="padding: 1rem; display: flex; flex-direction: column; gap: 0.5rem;">
+                  <div style="display: flex; align-items: center; gap: 1rem; padding: 1rem; background: var(--surface-2); border-radius: 0.5rem; animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;">
+                    <div style="width: 2rem; height: 1.5rem; background: var(--border); border-radius: 0.25rem;" />
+                    <div style="flex: 1; height: 1.5rem; background: var(--border); border-radius: 0.25rem;" />
+                    <div style="flex: 2; height: 1.5rem; background: var(--border); border-radius: 0.25rem;" />
+                    <div style="width: 4rem; height: 1.5rem; background: var(--border); border-radius: 1rem;" />
+                    <div style="width: 3rem; height: 1.5rem; background: var(--border); border-radius: 0.25rem;" />
+                  </div>
+                  <div style="display: flex; align-items: center; gap: 1rem; padding: 1rem; background: var(--surface-2); border-radius: 0.5rem; animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite; animation-delay: 150ms;">
+                    <div style="width: 2rem; height: 1.5rem; background: var(--border); border-radius: 0.25rem;" />
+                    <div style="flex: 1; height: 1.5rem; background: var(--border); border-radius: 0.25rem;" />
+                    <div style="flex: 2; height: 1.5rem; background: var(--border); border-radius: 0.25rem;" />
+                    <div style="width: 4rem; height: 1.5rem; background: var(--border); border-radius: 1rem;" />
+                    <div style="width: 3rem; height: 1.5rem; background: var(--border); border-radius: 0.25rem;" />
+                  </div>
+                  <div style="display: flex; align-items: center; gap: 1rem; padding: 1rem; background: var(--surface-2); border-radius: 0.5rem; animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite; animation-delay: 300ms;">
+                    <div style="width: 2rem; height: 1.5rem; background: var(--border); border-radius: 0.25rem;" />
+                    <div style="flex: 1; height: 1.5rem; background: var(--border); border-radius: 0.25rem;" />
+                    <div style="flex: 2; height: 1.5rem; background: var(--border); border-radius: 0.25rem;" />
+                    <div style="width: 4rem; height: 1.5rem; background: var(--border); border-radius: 1rem;" />
+                    <div style="width: 3rem; height: 1.5rem; background: var(--border); border-radius: 0.25rem;" />
+                  </div>
+                </div>
+              ) : loadError.value ? (
+                <div class="empty-state"><p style="color:var(--error);">{loadError.value}</p></div>
+              ) : filteredLinks.value.length === 0 ? (
+                <div class="empty-state">
+                  {searchQuery.value ? (
+                    <>
+                      <p>No results for "{searchQuery.value}"</p>
+                      <button class="add-link-btn" onClick$={() => { searchQuery.value = ""; }}>Clear</button>
+                    </>
+                  ) : (
+                    <>
+                      <p>No {label.toLowerCase()} yet.</p>
+                      <button class="add-link-btn" onClick$={openAdd$}>Add your first link</button>
+                    </>
+                  )}
+                </div>
               ) : (
-                <>
-                  <p>No {label.toLowerCase()} yet.</p>
-                  <button class="add-link-btn" onClick$={openAdd$}>Add your first link</button>
-                </>
+                <div class="table-scroll">
+                  <table class="links-table">
+                    <thead>
+                      <tr>
+                        <th style="width:2rem;" />
+                        <th>Title</th>
+                        <th>URL</th>
+                        <th>Status</th>
+                        <th style="text-align:right;">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredLinks.value.map((link) => (
+                        <tr
+                          key={link.id}
+                          draggable={!searchQuery.value}
+                          onDragStart$={() => { draggedId.value = link.id; }}
+                          onDragOver$={(e) => { e.preventDefault(); }}
+                          onDrop$={() => handleDrop$(link.id)}
+                          style={draggedId.value === link.id ? "opacity:0.5;" : ""}
+                        >
+                          <td>
+                            <span class="drag-handle">
+                              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <circle cx="9" cy="6" r="1" /><circle cx="15" cy="6" r="1" />
+                                <circle cx="9" cy="12" r="1" /><circle cx="15" cy="12" r="1" />
+                                <circle cx="9" cy="18" r="1" /><circle cx="15" cy="18" r="1" />
+                              </svg>
+                            </span>
+                          </td>
+                          <td>
+                            <div class="link-title-cell">
+                              {link.image_url
+                                ? <img src={link.image_url} alt="" width={32} height={32} />
+                                : <div class="link-placeholder-sm">{link.title.charAt(0).toUpperCase()}</div>}
+                              <span>{link.title}</span>
+                            </div>
+                          </td>
+                          <td class="link-url-cell">{link.url}</td>
+                          <td>
+                            <button
+                              type="button"
+                              class={`status-toggle${link.is_active ? " active" : ""}`}
+                              onClick$={() => handleToggle$(link)}
+                            />
+                          </td>
+                          <td>
+                            <div class="link-actions-cell">
+                              <button type="button" class="icon-btn" onClick$={() => {
+                                selectedAnalyticsLinkId.value = link.id;
+                                selectedAnalyticsLinkTitle.value = link.title;
+                              }}>
+                                <LuBarChart2 style="width:1rem;height:1rem;" />
+                              </button>
+                              <button type="button" class="icon-btn" onClick$={() => openEdit$(link)}>
+                                <LuPencil style="width:1rem;height:1rem;" />
+                              </button>
+                              <a href={link.url} target="_blank" class="icon-btn">
+                                <LuExternalLink style="width:1rem;height:1rem;" />
+                              </a>
+                              <button type="button" class="icon-btn danger" onClick$={() => handleDelete$(link.id)}>
+                                <LuTrash2 style="width:1rem;height:1rem;" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               )}
             </div>
-          ) : (
-            <div class="table-scroll">
-              <table class="links-table">
-                <thead>
-                  <tr>
-                    <th style="width:2rem;" />
-                    <th>Title</th>
-                    <th>URL</th>
-                    <th>Status</th>
-                    <th style="text-align:right;">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredLinks.value.map((link) => (
-                    <tr
-                      key={link.id}
-                      draggable={!searchQuery.value}
-                      onDragStart$={() => { draggedId.value = link.id; }}
-                      onDragOver$={(e) => { e.preventDefault(); }}
-                      onDrop$={() => handleDrop$(link.id)}
-                      style={draggedId.value === link.id ? "opacity:0.5;" : ""}
-                    >
-                      <td>
-                        <span class="drag-handle">
-                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <circle cx="9" cy="6" r="1" /><circle cx="15" cy="6" r="1" />
-                            <circle cx="9" cy="12" r="1" /><circle cx="15" cy="12" r="1" />
-                            <circle cx="9" cy="18" r="1" /><circle cx="15" cy="18" r="1" />
-                          </svg>
-                        </span>
-                      </td>
-                      <td>
-                        <div class="link-title-cell">
-                          {link.image_url
-                            ? <img src={link.image_url} alt="" width={32} height={32} />
-                            : <div class="link-placeholder-sm">{link.title.charAt(0).toUpperCase()}</div>}
-                          <span>{link.title}</span>
-                        </div>
-                      </td>
-                      <td class="link-url-cell">{link.url}</td>
-                      <td>
-                        <button
-                          type="button"
-                          class={`status-toggle${link.is_active ? " active" : ""}`}
-                          onClick$={() => handleToggle$(link)}
-                        />
-                      </td>
-                      <td>
-                        <div class="link-actions-cell">
-                          <button type="button" class="icon-btn" onClick$={() => {
-                            selectedAnalyticsLinkId.value = link.id;
-                            selectedAnalyticsLinkTitle.value = link.title;
-                          }}>
-                            <LuBarChart2 style="width:1rem;height:1rem;" />
-                          </button>
-                          <button type="button" class="icon-btn" onClick$={() => openEdit$(link)}>
-                            <LuPencil style="width:1rem;height:1rem;" />
-                          </button>
-                          <a href={link.url} target="_blank" class="icon-btn">
-                            <LuExternalLink style="width:1rem;height:1rem;" />
-                          </a>
-                          <button type="button" class="icon-btn danger" onClick$={() => handleDelete$(link.id)}>
-                            <LuTrash2 style="width:1rem;height:1rem;" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
           </>
         )}
       </div>

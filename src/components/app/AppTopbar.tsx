@@ -99,10 +99,7 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
   const dynamicBreadcrumb = useSignal<string[] | null>(null);
 
   // eslint-disable-next-line qwik/no-use-visible-task
-  useVisibleTask$(({ track }) => {
-    track(() => loc.url.pathname);
-    dynamicBreadcrumb.value = null;
-
+  useVisibleTask$(() => {
     const handler = (e: any) => {
       if (e.detail && e.detail.pageTitle) {
         dynamicBreadcrumb.value = ["Pages", e.detail.pageTitle];
@@ -110,6 +107,12 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
     };
     document.addEventListener('page-status', handler);
     return () => document.removeEventListener('page-status', handler);
+  });
+
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(({ track }) => {
+    track(() => loc.url.pathname);
+    dynamicBreadcrumb.value = null;
   });
 
   // eslint-disable-next-line qwik/no-use-visible-task

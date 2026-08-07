@@ -47,12 +47,14 @@ export const ContentTabs = component$(() => {
       icon: LuFileText
     });
 
-    // Subscribers tab
-    tabs.push({
-      label: "Subscribers",
-      href: "/dashboard/content/subscribers/",
-      icon: LuUsers
-    });
+    // Subscribers tab ONLY when Newsletter ('n') is active
+    if (currentSlug === "n") {
+      tabs.push({
+        label: "Subscribers",
+        href: "/dashboard/content/subscribers/",
+        icon: LuUsers
+      });
+    }
 
     // Dynamic Collections tab for this specific CMS
     tabs.push({
@@ -76,11 +78,13 @@ export const ContentTabs = component$(() => {
       });
     }
 
-    tabs.push({
-      label: "Subscribers",
-      href: "/dashboard/content/subscribers/",
-      icon: LuUsers
-    });
+    if (path.startsWith("/dashboard/content/subscribers")) {
+      tabs.push({
+        label: "Subscribers",
+        href: "/dashboard/content/subscribers/",
+        icon: LuUsers
+      });
+    }
 
     // Global Collections tab for root context
     tabs.push({

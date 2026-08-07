@@ -17,7 +17,7 @@ export const onStaticGenerate: StaticGenerateHandler = () => {
 import { invoke } from "@tauri-apps/api/core";
 import { useAppContext } from "~/lib/app-context";
 import { designSystem } from "~/lib/design-system";
-import { PageComponents } from "~/components/PageComponents";
+import { PageComponents } from "~/components/page/PageComponents";
 
 const { spacing, borderRadius, typography } = designSystem;
 
@@ -128,6 +128,7 @@ export default component$(() => {
   const appState = useAppContext();
   const loc = useLocation();
   const loading = useSignal(true);
+  const pageId = useSignal("");
   const titleValue = useSignal("");
   const slugValue = useSignal("");
   const excerptValue = useSignal("");
@@ -142,37 +143,30 @@ export default component$(() => {
   // Notify Topbar of initial state and updates
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(({ track }) => {
-    track(() => saveStatus.value);
-    track(() => pagePublished.value);
-    track(() => titleValue.value);
+    const status = track(() => saveStatus.value);
+    const pub = track(() => pagePublished.value);
+    const title = track(() => titleValue.value);
     
-    const notify = () => {
-      if (typeof document !== "undefined") {
-        document.dispatchEvent(new CustomEvent('page-status', { 
-          detail: { 
-            saveStatus: saveStatus.value, 
-            pagePublished: !!pagePublished.value,
-            pageTitle: titleValue.value || "Untitled Page"
-          } 
-        }));
-      }
-    };
-    
-    notify();
-    setTimeout(notify, 100);
-    setTimeout(notify, 500);
+    if (typeof document !== "undefined") {
+      document.dispatchEvent(new CustomEvent('page-status', { 
+        detail: { 
+          saveStatus: status, 
+          pagePublished: !!pub,
+          pageTitle: title || "Untitled Page"
+        } 
+      }));
+    }
   });
 
   const visualPageContent = useSignal<SectionBlock[]>([]);
 
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(({ track }) => {
-    track(() => appState.loading.value);
     track(() => appState.activeProfileId.value);
     track(() => loc.url.searchParams.get("id"));
     track(() => loc.params.id);
 
-    if (appState.loading.value || !appState.activeProfileId.value) return;
+    if (!appState.activeProfileId.value) return;
 
     const sId = loc.url.searchParams.get("id");
     const pId = loc.params.id && !["edit", "default", "1", "2", "3", "new"].includes(loc.params.id) ? loc.params.id : "";
@@ -192,6 +186,7 @@ export default component$(() => {
         }
 
         if (page) {
+          pageId.value = page.id || "";
           titleValue.value = page.title || "";
           slugValue.value = page.slug || "";
           excerptValue.value = page.excerpt || "";
@@ -224,8 +219,8 @@ export default component$(() => {
 
     try {
       const data: any = {
-        title: titleValue.value.trim(),
-        slug: slugValue.value.trim().toLowerCase(),
+        title: titleValue.value.trim() || "Untitled Page",
+        slug: slugValue.value.trim().toLowerCase() || "page",
         excerpt: excerptValue.value.trim() || null,
         sections: JSON.stringify(visualPageContent.value),
         nav_active: navActive.value,
@@ -237,7 +232,15 @@ export default component$(() => {
         data.published = true;
       }
 
-      await invoke("update_page", { id: pageId, data });
+      if (pageId.value) {
+        await invoke("update_page", { id: pageId.value, data });
+      } else {
+        data.profile_id = appState.activeProfileId.value;
+        data.user_id = appState.userId?.value || "user_1";
+        const newPage: any = await invoke("create_page", { data });
+        if (newPage?.id) pageId.value = newPage.id;
+      }
+
       if (intent === "publish") pagePublished.value = true;
       saveStatus.value = "saved";
       setTimeout(() => { saveStatus.value = "idle"; }, 2000);

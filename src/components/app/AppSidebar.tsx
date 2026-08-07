@@ -47,9 +47,11 @@ import {
   LuFileText,
   LuUsers,
   LuRefreshCw,
+  LuChevronsUpDown,
 } from "@qwikest/icons/lucide";
 import { useAppContext } from "~/lib/app-context";
 import { authStatus, signOut, switchProject, switchOrganization, getUserdbStatus } from "~/lib/ipc";
+import { triggerHaptic } from "~/lib/haptics";
 
 // ── Exact AppsIcon from ThinSidebar (businesskit flame) ──────────────────────
 const AppsIcon = (props: { style?: string }) => (
@@ -208,11 +210,17 @@ export default component$(() => {
   });
 
   const handleSwitchProfile = $(async (id: string) => {
+    triggerHaptic("medium");
+    profileOpen.value = false;
+    orgMenuOpen.value = false;
+
     if (ctx.activeProfileId.value === id) {
-      profileOpen.value = false;
       return;
     }
+
+    // Show instant loading feedback (0ms)
     switching.value = true;
+
     try {
       await switchProject(id);
 
@@ -221,9 +229,10 @@ export default component$(() => {
         await switchOrganization(targetProfile.organization_id);
       }
 
+      // Update active profile state synchronized with successful backend connection
       ctx.activeProfileId.value = id;
       localStorage.setItem("bk-active-profile", id);
-      profileOpen.value = false;
+
       // Check provision status — use localStorage cache to avoid Turso query on every switch
       const cacheKey = `bk-provisioned-${id}`;
       const cached = localStorage.getItem(cacheKey);
@@ -238,24 +247,28 @@ export default component$(() => {
         } catch { /* proceed to reload if check fails */ }
       }
       window.location.reload();
-    } catch (err) { console.error(err); }
-    finally { switching.value = false; }
+    } catch (err) {
+      console.error(err);
+      switching.value = false;
+    }
   });
 
   const handleSwitchOrg = $(async (id: string) => {
+    triggerHaptic("medium");
+    profileOpen.value = false;
+    orgMenuOpen.value = false;
+
     if (ctx.org.value?.id === id) {
-      profileOpen.value = false;
-      orgMenuOpen.value = false;
       return;
     }
     switchingOrg.value = true;
     try {
       await switchOrganization(id);
-      profileOpen.value = false;
-      orgMenuOpen.value = false;
       window.location.href = "/dashboard";
-    } catch (err) { console.error(err); }
-    finally { switchingOrg.value = false; }
+    } catch (err) {
+      console.error(err);
+      switchingOrg.value = false;
+    }
   });
 
   const handleSignOut = $(async () => {
@@ -327,8 +340,10 @@ export default component$(() => {
       <div style={`position:relative;width:100%;margin-top:0.75rem;display:flex;justify-content:${isExpanded ? "stretch" : "center"};padding:${isExpanded ? "0 0.625rem" : "0"};box-sizing:border-box;`}>
         <button
           ref={profileBtnRef}
+          class="bk-profile-btn"
           onClick$={(e) => {
             e.stopPropagation();
+            triggerHaptic("light");
             profileOpen.value = !profileOpen.value;
           }}
           title={activeProfile?.title ?? "Switch profile"}
@@ -336,15 +351,26 @@ export default component$(() => {
             ? "width:100%;display:flex;align-items:center;gap:0.5rem;padding:0.375rem 0.5rem;background:var(--surface-3);border:1px solid var(--border);border-radius:0.5rem;cursor:pointer;color:var(--text-primary);"
             : `${BTN} overflow:hidden; border-radius:1rem;`}
         >
-          <div style={`width:1.75rem;height:1.75rem;border-radius:1rem;background:${p.iconActive};color:${p.surface};display:flex;align-items:center;justify-content:center;font-size:0.6rem;font-weight:700;overflow:hidden;flex-shrink:0;`}>
-            {activeProfile?.avatar_url
-              ? <img src={activeProfile.avatar_url} width="28" height="28" style="width:100%;height:100%;object-fit:cover;" />
-              : profileInitials}
+          <div class="bk-profile-avatar" style={`width:1.75rem;height:1.75rem;border-radius:1rem;background:${p.iconActive};color:${p.surface};display:flex;align-items:center;justify-content:center;font-size:0.6rem;font-weight:700;overflow:hidden;flex-shrink:0;`}>
+            {switching.value || switchingOrg.value ? (
+              <LuRefreshCw style="width:0.875rem;height:0.875rem;color:currentColor;animation:spin 0.7s linear infinite;" />
+            ) : activeProfile?.avatar_url ? (
+              <img src={activeProfile.avatar_url} width="28" height="28" style="width:100%;height:100%;object-fit:cover;" />
+            ) : (
+              profileInitials
+            )}
           </div>
           {isExpanded && (
-            <span style="font-size:0.8125rem;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;text-align:left;">
-              {activeProfile?.title ?? "Profile"}
-            </span>
+            <>
+              <span style="font-size:0.8125rem;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;text-align:left;">
+                {activeProfile?.title ?? "Profile"}
+              </span>
+              {switching.value || switchingOrg.value ? (
+                <LuRefreshCw style="width:0.875rem;height:0.875rem;color:var(--text-secondary);flex-shrink:0;animation:spin 0.7s linear infinite;" />
+              ) : (
+                <LuChevronsUpDown style="width:0.875rem;height:0.875rem;color:var(--text-secondary);flex-shrink:0;" />
+              )}
+            </>
           )}
         </button>
 
@@ -352,6 +378,7 @@ export default component$(() => {
         {profileOpen.value && (
           <div
             ref={profileRef}
+            class="bk-dropdown-menu"
             style={isExpanded
               ? "position:absolute;top:100%;left:0.625rem;right:0.625rem;margin-top:0.35rem;min-width:13rem;background-color:var(--surface-2);border:1px solid var(--border);border-radius:0.5rem;box-shadow:var(--shadow-md);display:flex;flex-direction:column;z-index:50;"
               : "position:absolute;top:0;left:100%;margin-left:0.5rem;min-width:13rem;background-color:var(--surface-2);border:1px solid var(--border);border-radius:0.5rem;box-shadow:var(--shadow-md);display:flex;flex-direction:column;z-index:50;"}
@@ -371,15 +398,14 @@ export default component$(() => {
                 .map(profile => (
                   <button
                     key={profile.id}
+                    class="bk-profile-item"
                     onClick$={(e) => {
                       e.stopPropagation();
                       handleSwitchProfile(profile.id);
                     }}
-                    style={`display:flex;align-items:center;gap:0.75rem;padding:0.5rem 1rem;color:var(--text-primary);font-size:0.875rem;text-decoration:none;transition:background-color 0.15s;border:none;background:none;width:100%;cursor:pointer;font-family:inherit;text-align:left;${ctx.activeProfileId.value === profile.id ? 'background-color:var(--muted);' : ''}`}
-                    onMouseOver$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "var(--muted)"; }}
-                    onMouseOut$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = ctx.activeProfileId.value === profile.id ? "var(--muted)" : "transparent"; }}
+                    style={`display:flex;align-items:center;gap:0.75rem;padding:0.5rem 1rem;color:var(--text-primary);font-size:0.875rem;text-decoration:none;border:none;background:none;width:100%;cursor:pointer;font-family:inherit;text-align:left;${ctx.activeProfileId.value === profile.id ? 'background-color:var(--muted);' : ''}`}
                   >
-                    <div style={`width:1.5rem;height:1.5rem;border-radius:1.5rem;background:${p.iconActive};color:${p.surface};display:flex;align-items:center;justify-content:center;font-size:0.6rem;font-weight:700;flex-shrink:0;overflow:hidden;`}>
+                    <div class="bk-profile-avatar" style={`width:1.5rem;height:1.5rem;border-radius:1.5rem;background:${p.iconActive};color:${p.surface};display:flex;align-items:center;justify-content:center;font-size:0.6rem;font-weight:700;flex-shrink:0;overflow:hidden;`}>
                       {profile.avatar_url ? <img src={profile.avatar_url} width="24" height="24" style="width:100%;height:100%;object-fit:cover;" /> : (profile.title?.slice(0, 2).toUpperCase() ?? "PR")}
                     </div>
                     <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;flex:1;">
@@ -397,6 +423,7 @@ export default component$(() => {
             {/* Add project */}
             <div style="border-top:1px solid var(--border);">
               <button
+                class="bk-profile-item"
                 onClick$={() => {
                   profileOpen.value = false;
                   if (canCreateProfile) {
@@ -406,9 +433,7 @@ export default component$(() => {
                     nav("/dashboard/settings?tab=plan");
                   }
                 }}
-                style="display:flex;align-items:center;gap:0.75rem;padding:0.75rem 1rem;color:var(--text-primary);font-size:0.875rem;font-weight:500;border:none;background:none;width:100%;cursor:pointer;font-family:inherit;text-align:left;transition:background-color 0.15s;text-decoration:none;"
-                onMouseOver$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "var(--muted)"; }}
-                onMouseOut$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"; }}
+                style="display:flex;align-items:center;gap:0.75rem;padding:0.75rem 1rem;color:var(--text-primary);font-size:0.875rem;font-weight:500;border:none;background:none;width:100%;cursor:pointer;font-family:inherit;text-align:left;text-decoration:none;"
               >
                 <LuPlus style="width:1rem;height:1rem;flex-shrink:0;" />
                 <span>Create New Profile</span>
@@ -418,11 +443,10 @@ export default component$(() => {
             {/* Switch org trigger */}
             <div style="border-top:1px solid var(--border); position:relative;">
               <button
+                class="bk-profile-item"
                 onClick$={() => { orgMenuOpen.value = !orgMenuOpen.value; }}
                 onMouseEnter$={() => { orgMenuOpen.value = true; }}
-                style="display:flex;align-items:center;justify-content:space-between;gap:0.75rem;padding:0.75rem 1rem;color:var(--text-primary);font-size:0.875rem;font-weight:500;text-decoration:none;transition:background-color 0.15s;border:none;background:none;width:100%;cursor:pointer;font-family:inherit;text-align:left;"
-                onMouseOver$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "var(--muted)"; }}
-                onMouseOut$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"; }}
+                style="display:flex;align-items:center;justify-content:space-between;gap:0.75rem;padding:0.75rem 1rem;color:var(--text-primary);font-size:0.875rem;font-weight:500;text-decoration:none;border:none;background:none;width:100%;cursor:pointer;font-family:inherit;text-align:left;"
               >
                 <span>Switch organization</span>
                 <LuArrowRight style="width:1rem;height:1rem;flex-shrink:0;" />
@@ -432,6 +456,7 @@ export default component$(() => {
               {orgMenuOpen.value && (
                 <div
                   ref={orgMenuRef}
+                  class="bk-dropdown-menu"
                   style="position:absolute;top:0;left:100%;margin-left:0.5rem;min-width:13rem;background-color:var(--surface-2);border:1px solid var(--border);border-radius:0.5rem;box-shadow:var(--shadow-lg);display:flex;flex-direction:column;z-index:60;"
                 >
                   {/* Email header */}
@@ -450,18 +475,17 @@ export default component$(() => {
                       .map(organization => (
                         <button
                           key={organization.id}
+                          class="bk-profile-item"
                           data-org-id={organization.id}
                           onClick$={(e) => {
                             e.stopPropagation();
                             handleSwitchOrg(organization.id);
                           }}
                           disabled={switchingOrg.value}
-                          style={`display:flex;align-items:center;justify-content:space-between;gap:0.75rem;padding:0.5rem 1rem;color:var(--text-primary);font-size:0.875rem;text-decoration:none;transition:background-color 0.15s;border:none;background:none;width:100%;cursor:pointer;font-family:inherit;text-align:left;${ctx.org.value?.id === organization.id ? 'background-color:var(--muted);' : ''}`}
-                          onMouseOver$={(e) => { if (ctx.org.value?.id !== (e.currentTarget as HTMLElement).dataset.orgId) (e.currentTarget as HTMLElement).style.backgroundColor = "var(--surface-overlay)"; }}
-                          onMouseOut$={(e) => { if (ctx.org.value?.id !== (e.currentTarget as HTMLElement).dataset.orgId) (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"; }}
+                          style={`display:flex;align-items:center;justify-content:space-between;gap:0.75rem;padding:0.5rem 1rem;color:var(--text-primary);font-size:0.875rem;text-decoration:none;border:none;background:none;width:100%;cursor:pointer;font-family:inherit;text-align:left;${ctx.org.value?.id === organization.id ? 'background-color:var(--muted);' : ''}`}
                         >
                           <div style="display:flex;align-items:center;gap:0.75rem;">
-                            <div style={`width:1.5rem;height:1.5rem;border-radius:0.25rem;background:${p.iconActive};color:${p.surface};display:flex;align-items:center;justify-content:center;font-size:0.6rem;font-weight:700;flex-shrink:0;`}>
+                            <div class="bk-profile-avatar" style={`width:1.5rem;height:1.5rem;border-radius:0.25rem;background:${p.iconActive};color:${p.surface};display:flex;align-items:center;justify-content:center;font-size:0.6rem;font-weight:700;flex-shrink:0;`}>
                               {organization.name.slice(0, 2).toUpperCase()}
                             </div>
                             <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;">
@@ -478,6 +502,7 @@ export default component$(() => {
                   {/* Create organization */}
                   <div style="border-top:1px solid var(--border);">
                     <button
+                      class="bk-profile-item"
                       onClick$={() => {
                         profileOpen.value = false;
                         orgMenuOpen.value = false;
@@ -488,9 +513,7 @@ export default component$(() => {
                           nav("/dashboard/settings?tab=plan");
                         }
                       }}
-                      style="display:flex;align-items:center;gap:0.75rem;padding:0.75rem 1rem;color:var(--text-primary);font-size:0.875rem;font-weight:500;border:none;background:none;width:100%;cursor:pointer;font-family:inherit;text-align:left;transition:background-color 0.15s;text-decoration:none;"
-                      onMouseOver$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "var(--muted)"; }}
-                      onMouseOut$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"; }}
+                      style="display:flex;align-items:center;gap:0.75rem;padding:0.75rem 1rem;color:var(--text-primary);font-size:0.875rem;font-weight:500;border:none;background:none;width:100%;cursor:pointer;font-family:inherit;text-align:left;text-decoration:none;"
                     >
                       <LuPlus style="width:1rem;height:1rem;flex-shrink:0;" />
                       <span>Create organization</span>
@@ -509,18 +532,17 @@ export default component$(() => {
                           .map(organization => (
                             <button
                               key={organization.id}
+                              class="bk-profile-item"
                               data-org-id={organization.id}
                               onClick$={(e) => {
                                 e.stopPropagation();
                                 handleSwitchOrg(organization.id);
                               }}
                               disabled={switchingOrg.value}
-                              style={`display:flex;align-items:center;justify-content:space-between;gap:0.75rem;padding:0.5rem 1rem;color:var(--text-primary);font-size:0.875rem;text-decoration:none;transition:background-color 0.15s;border:none;background:none;width:100%;cursor:pointer;font-family:inherit;text-align:left;${ctx.org.value?.id === organization.id ? 'background-color:var(--muted);' : ''}`}
-                              onMouseOver$={(e) => { if (ctx.org.value?.id !== (e.currentTarget as HTMLElement).dataset.orgId) (e.currentTarget as HTMLElement).style.backgroundColor = "var(--surface-overlay)"; }}
-                              onMouseOut$={(e) => { if (ctx.org.value?.id !== (e.currentTarget as HTMLElement).dataset.orgId) (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"; }}
+                              style={`display:flex;align-items:center;justify-content:space-between;gap:0.75rem;padding:0.5rem 1rem;color:var(--text-primary);font-size:0.875rem;text-decoration:none;border:none;background:none;width:100%;cursor:pointer;font-family:inherit;text-align:left;${ctx.org.value?.id === organization.id ? 'background-color:var(--muted);' : ''}`}
                             >
                               <div style="display:flex;align-items:center;gap:0.75rem;">
-                                <div style={`width:1.5rem;height:1.5rem;border-radius:0.25rem;background:${p.iconActive};color:${p.surface};display:flex;align-items:center;justify-content:center;font-size:0.6rem;font-weight:700;flex-shrink:0;`}>
+                                <div class="bk-profile-avatar" style={`width:1.5rem;height:1.5rem;border-radius:0.25rem;background:${p.iconActive};color:${p.surface};display:flex;align-items:center;justify-content:center;font-size:0.6rem;font-weight:700;flex-shrink:0;`}>
                                   {organization.name.slice(0, 2).toUpperCase()}
                                 </div>
                                 <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;">
@@ -553,15 +575,14 @@ export default component$(() => {
                       return (
                         <button
                           key={profile.id}
+                          class="bk-profile-item"
                           onClick$={(e) => {
                             e.stopPropagation();
                             handleSwitchProfile(profile.id);
                           }}
-                          style={`display:flex;align-items:center;gap:0.75rem;padding:0.5rem 1rem;color:var(--text-primary);font-size:0.875rem;text-decoration:none;transition:background-color 0.15s;border:none;background:none;width:100%;cursor:pointer;font-family:inherit;text-align:left;${ctx.activeProfileId.value === profile.id ? 'background-color:var(--muted);' : ''}`}
-                          onMouseOver$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "var(--muted)"; }}
-                          onMouseOut$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = ctx.activeProfileId.value === profile.id ? "var(--muted)" : "transparent"; }}
+                          style={`display:flex;align-items:center;gap:0.75rem;padding:0.5rem 1rem;color:var(--text-primary);font-size:0.875rem;text-decoration:none;border:none;background:none;width:100%;cursor:pointer;font-family:inherit;text-align:left;${ctx.activeProfileId.value === profile.id ? 'background-color:var(--muted);' : ''}`}
                         >
-                          <div style={`width:1.5rem;height:1.5rem;border-radius:1.5rem;background:${p.iconActive};color:${p.surface};display:flex;align-items:center;justify-content:center;font-size:0.6rem;font-weight:700;flex-shrink:0;overflow:hidden;`}>
+                          <div class="bk-profile-avatar" style={`width:1.5rem;height:1.5rem;border-radius:1.5rem;background:${p.iconActive};color:${p.surface};display:flex;align-items:center;justify-content:center;font-size:0.6rem;font-weight:700;flex-shrink:0;overflow:hidden;`}>
                             {profile.avatar_url ? <img src={profile.avatar_url} width="24" height="24" style="width:100%;height:100%;object-fit:cover;" /> : (profile.title?.slice(0, 2).toUpperCase() ?? "PR")}
                           </div>
                           <div style="flex:1;overflow:hidden;display:flex;flex-direction:column;">

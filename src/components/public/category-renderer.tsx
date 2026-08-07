@@ -17,6 +17,7 @@ import ShopProductCard from "./ShopProductCard";
 import FaqsCard from "./cards/FaqsCard";
 import StartupsCard from "./cards/StartupsCard";
 import FeedCard from "./cards/FeedCard";
+import ContentCard from "./cards/ContentCard";
 
 export type CategoryType =
   | "books"
@@ -119,6 +120,6 @@ export const renderSpecializedCategoryCard = (
     case "feed":
       return <FeedCard key={props.key} {...props} platformName={props.platformName ?? null} postUrls={props.postUrls ?? null} />;
     default:
-      return null;
+      return <ContentCard key={props.key} title={props.link.title ?? ""} excerpt={props.link.description ?? null} imageUrl={props.imageUrl} href={props.href} onNavigate$={props.onNavigate$} />;
   }
 };

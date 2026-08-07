@@ -85,9 +85,8 @@ export const SlideOver = component$<SlideOverProps>(({ open, title, subtitle, wi
           zIndex: "400",
           opacity: open.value ? "1" : "0",
           pointerEvents: open.value ? "auto" : "none",
-          visibility: open.value ? "visible" : "hidden",
+          display: open.value ? "block" : "none",
           transition: "opacity 180ms ease",
-          backdropFilter: open.value ? "blur(2px)" : "none",
         }}
       />
 
@@ -101,7 +100,7 @@ export const SlideOver = component$<SlideOverProps>(({ open, title, subtitle, wi
           boxShadow: open.value ? "-18px 0 38px rgba(14,14,24,0.18)" : "none",
           transform: open.value ? "translateX(0)" : "translateX(calc(100% + 80px))",
           pointerEvents: open.value ? "auto" : "none",
-          visibility: open.value ? "visible" : "hidden",
+          display: open.value ? "flex" : "none",
         }}
       >
         {/* ── Header ──────────────────────────────────────────────────────── */}
