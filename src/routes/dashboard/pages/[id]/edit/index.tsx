@@ -161,59 +161,77 @@ export default component$(() => {
   const visualPageContent = useSignal<SectionBlock[]>([]);
 
   // eslint-disable-next-line qwik/no-use-visible-task
-  useVisibleTask$(({ track }) => {
-    track(() => appState.activeProfileId.value);
+  useVisibleTask$(async ({ track }) => {
     track(() => loc.url.searchParams.get("id"));
     track(() => loc.params.id);
 
-    if (!appState.activeProfileId.value) return;
-
-    const sId = loc.url.searchParams.get("id");
-    const pId = loc.params.id && !["edit", "default", "1", "2", "3", "new"].includes(loc.params.id) ? loc.params.id : "";
-    const targetId = sId || pId;
-
-    const fetchPage = async () => {
-      loading.value = true;
-      try {
-        let page: any = targetId ? await invoke("get_page_by_id", { id: targetId }).catch(() => null) : null;
-        
-        // Fallback: if targetId was a placeholder or page not found, fetch first page from list_pages
-        if (!page) {
-          const pages: any = await invoke("list_pages", { profileId: appState.activeProfileId.value }).catch(() => []);
-          if (Array.isArray(pages) && pages.length > 0) {
-            page = pages[0];
-          }
-        }
-
-        if (page) {
-          pageId.value = page.id || "";
-          titleValue.value = page.title || "";
-          slugValue.value = page.slug || "";
-          excerptValue.value = page.excerpt || "";
-          pagePublished.value = page.published;
-          navActive.value = page.nav_active;
-          menuActive.value = page.menu_active;
-          footerActive.value = page.footer_active;
-
-          if (page.sections) {
-            try {
-              visualPageContent.value = JSON.parse(page.sections);
-            } catch {
-              visualPageContent.value = [];
-            }
-          }
-        }
-      } catch (err) {
-        console.error("Failed to load page", err);
-      } finally {
-        loading.value = false;
+    // Primary: sessionStorage (set by navigation caller before nav()) — reliable across all build modes
+    // Fallback: window.location.search, then loc.url.searchParams, then loc.params.id
+    let pid = "";
+    if (typeof window !== "undefined") {
+      const stored = window.sessionStorage.getItem("__bk_edit_page_id");
+      if (stored) {
+        pid = stored;
+        window.sessionStorage.removeItem("__bk_edit_page_id");
+      } else {
+        pid = new URLSearchParams(window.location.search).get("id")
+          || loc.url.searchParams.get("id")
+          || (loc.params.id && !(["edit", "default", "new"].includes(loc.params.id)) ? loc.params.id : "")
+          || "";
       }
-    };
-    fetchPage();
+    }
+    pid = pid.trim();
+
+    loading.value = true;
+    try {
+      let page: any = null;
+
+      if (pid && pid !== "new") {
+        page = await invoke("get_page_by_id", { id: pid }).catch(() => null);
+        if (!page) {
+          page = await invoke("get_page_by_slug", { slug: pid }).catch(() => null);
+        }
+      }
+      // No fallback: if no valid pid, editor stays empty
+
+      if (page) {
+        pageId.value = page.id || pid;
+        titleValue.value = page.title || "";
+        slugValue.value = page.slug || "";
+        excerptValue.value = page.excerpt || "";
+        pagePublished.value = !!page.published;
+        navActive.value = !!page.nav_active;
+        menuActive.value = !!page.menu_active;
+        footerActive.value = !!page.footer_active;
+
+        if (page.sections) {
+          try {
+            visualPageContent.value = typeof page.sections === "string"
+              ? JSON.parse(page.sections)
+              : (Array.isArray(page.sections) ? page.sections : []);
+          } catch (e) {
+            console.error("[PageEditor] failed to parse sections:", e);
+            visualPageContent.value = [];
+          }
+        } else {
+          visualPageContent.value = [];
+        }
+      } else {
+        pageId.value = pid === "new" ? "" : pid;
+        titleValue.value = "";
+        slugValue.value = "";
+        excerptValue.value = "";
+        visualPageContent.value = [];
+      }
+    } catch (err: any) {
+      console.error("Failed to load page details:", err);
+    } finally {
+      loading.value = false;
+    }
   });
 
   const onSave = $(async (intent: "draft" | "publish") => {
-    if (!appState.activeProfileId) return;
+    if (!appState.activeProfileId.value) return;
     saveStatus.value = "saving";
     errorMsg.value = "";
 

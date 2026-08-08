@@ -125,8 +125,8 @@ impl UserDb {
                         nav_active, menu_active, footer_active, published, sections, faq, ai_summary,
                         seo_title, seo_description, seo_og_image, created_at, updated_at
                  FROM pages
-                 WHERE profile_id = ?1 AND id = ?2 LIMIT 1",
-                crate::turso_params![profile_id.to_string(), id.to_string()],
+                 WHERE id = ?1 OR (profile_id = ?2 AND id = ?1) LIMIT 1",
+                crate::turso_params![id.to_string(), profile_id.to_string()],
             )
             .await?;
 

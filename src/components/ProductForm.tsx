@@ -9,7 +9,7 @@ import {
   LuTrash2, LuPlus, LuChevronDown, LuChevronUp,
   LuDownload, LuGraduationCap, LuCalendar, LuList,
   LuUsers, LuWrench, LuHeartHandshake, LuVideo, LuPackage,
-  LuFolder, LuUpload, LuSliders, LuImage
+  LuFolder, LuUpload, LuSliders
 } from "@qwikest/icons/lucide";
 import { TipTapEditor } from "~/components/TipTapEditor";
 import { TimezoneSelect } from "~/components/TimezoneSelect";

@@ -451,7 +451,7 @@ export const PageModal = component$<PageModalProps>(({ open, editingPage, profil
               type="button"
               onClick$={() => {
                 open.value = false;
-                nav(`/dashboard/pages/${editingPage.value!.id}/edit/`);
+                nav(`/dashboard/pages/edit/?id=${editingPage.value!.id}`);
               }}
               style={{
                 width: "100%",

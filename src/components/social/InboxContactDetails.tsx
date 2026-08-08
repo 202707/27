@@ -61,7 +61,16 @@ export const SocialInboxContactDetails = component$<Props>(({ conversation, onCl
           </div>
           
           {conversation.crmContactId && (
-            <a href={`/dashboard/crm/detail/?id=${conversation.crmContactId}`} target="_blank" rel="noopener noreferrer" class="platform-chip" style="text-decoration:none; margin-top:0.75rem;">
+            <a
+              href="#"
+              class="platform-chip"
+              style="text-decoration:none; margin-top:0.75rem;"
+              onClick$={(e) => {
+                e.preventDefault();
+                window.sessionStorage.setItem("__bk_view_contact_id", conversation.crmContactId!);
+                window.location.href = "/dashboard/crm/default/";
+              }}
+            >
               <LuUser style="width:0.8rem;height:0.8rem;" />
               View in CRM
             </a>

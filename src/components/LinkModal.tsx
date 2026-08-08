@@ -192,12 +192,12 @@ export const LinkModal = component$<LinkModalProps>(({ open, editingLink, profil
   const showLogoField = useComputed$(() => {
     const cat = form.category_id || activeCategory || "";
     if (HIDE_LOGO_FIELD_SLUGS.has(cat)) return false;
-    if (Boolean(form.logo_url && form.logo_url.trim())) return true;
+    if (form.logo_url && form.logo_url.trim()) return true;
     return LOGO_CATEGORY_SLUGS.has(cat) || cat === "featured";
   });
   const hideImageUrl = useComputed$(() => {
     const cat = form.category_id || activeCategory || "";
-    if (Boolean(form.image_url && form.image_url.trim())) return false;
+    if (form.image_url && form.image_url.trim()) return false;
     return HIDE_IMAGE_URL_SLUGS.has(cat);
   });
   const isFeedCategory = useComputed$(() => form.category_id === FEED_CATEGORY_SLUG);

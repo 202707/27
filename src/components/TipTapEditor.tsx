@@ -23,7 +23,6 @@ export const TipTapEditor = component$<TipTapEditorProps>(({ value, placeholder 
   const canUndo = useSignal(false);
   const canRedo = useSignal(false);
   const currentHeading = useSignal<string>('Normal');
-  const isInternalUpdate = useSignal(false);
 
   useOnDocument(
     'click',

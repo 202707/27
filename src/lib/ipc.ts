@@ -160,10 +160,10 @@ export const createLink = (data: import("./types").CreateLinkData) =>
   invoke<import("./types").LinkRow>("create_link", { data });
 
 export const updateLink = (linkId: string, data: import("./types").UpdateLinkData) =>
-  invoke<import("./types").LinkRow>("update_link", { linkId, data }); // ← camelCase
+  invoke<import("./types").LinkRow>("update_link", { id: linkId, data });
 
 export const deleteLink = (linkId: string) =>
-  invoke<void>("delete_link", { linkId });                             // ← camelCase
+  invoke<void>("delete_link", { id: linkId });
 
 // ── Page settings ─────────────────────────────────────────────────────────────
 export const getPageSettings = () =>

@@ -194,6 +194,7 @@ export const ProductTable = component$<ProductTableProps>(({
                   )}
                   <td style="padding: 0.75rem 0.5rem; padding-right: 1rem;">
                     <div style="display: flex; align-items: center; justify-content: flex-end; gap: 0.5rem;">
+                      {extraActions$ && extraActions$(product)}
                       {showEdit && (
                         <button type="button" onClick$={() => onEdit$(product.id)} title="Edit" style="padding: 0.375rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 0.5rem; cursor: pointer; display: flex; color: var(--text-secondary);">
                           <LuPencil style="width: 1rem; height: 1rem;" />
@@ -204,7 +205,6 @@ export const ProductTable = component$<ProductTableProps>(({
                           <LuTrendingUp style="width: 1rem; height: 1rem;" />
                         </button>
                       )}
-                      {extraActions$ && extraActions$(product)}
                       {showView && (
                         <a
                           href={profileSlug

@@ -348,21 +348,31 @@ export default component$(() => {
     track(() => loc.url.searchParams.get("id"));
     track(() => loc.params.id);
 
-    const sId = loc.url.searchParams.get("id");
-    const pId = loc.params.id && !["detail", "default", "1", "2", "3", "new"].includes(loc.params.id) ? loc.params.id : "";
-    const cid = sId || pId;
+    // Primary: sessionStorage (set by navigation caller before nav()) — reliable across all build modes
+    // Fallback: window.location.search, then loc.url.searchParams, then loc.params.id
+    let cid = "";
+    if (typeof window !== "undefined") {
+      const stored = window.sessionStorage.getItem("__bk_view_contact_id");
+      if (stored) {
+        cid = stored;
+        window.sessionStorage.removeItem("__bk_view_contact_id");
+      } else {
+        cid = new URLSearchParams(window.location.search).get("id")
+          || loc.url.searchParams.get("id")
+          || (loc.params.id && !(["detail", "default", "new"].includes(loc.params.id)) ? loc.params.id : "")
+          || "";
+      }
+    }
+    cid = cid.trim();
 
     loading.value = true;
     try {
-      let c = cid ? await invoke<ContactRow>('get_contact', { contactId: cid }).catch(() => null) : null;
-      
-      // Fallback: if cid was a placeholder or missing, load first real contact
-      if (!c) {
-        const allContacts = await invoke<ContactRow[]>('list_contacts', { opts: {} }).catch(() => []);
-        if (allContacts && allContacts.length > 0) {
-          c = allContacts[0];
-        }
+      let c: ContactRow | null = null;
+
+      if (cid && cid !== "new") {
+        c = await invoke<ContactRow>('get_contact', { contactId: cid }).catch(() => null);
       }
+      // No fallback: if no valid cid, contact view stays empty
 
       if (c) {
         contact.value = c;

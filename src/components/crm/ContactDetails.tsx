@@ -284,7 +284,16 @@ export const ContactDetails = component$((props: {
       </form>
 
       {!loc.url.pathname.includes(c.id) && (
-        <a href={`/dashboard/crm/detail/?id=${c.id}`} class="view-link" style="display: block; margin-top: 1rem;">
+        <a
+          href="#"
+          class="view-link"
+          style="display: block; margin-top: 1rem;"
+          onClick$={(e) => {
+            e.preventDefault();
+            window.sessionStorage.setItem("__bk_view_contact_id", c.id);
+            window.location.href = "/dashboard/crm/default/";
+          }}
+        >
           View Full Profile (Timeline & Deals) →
         </a>
       )}

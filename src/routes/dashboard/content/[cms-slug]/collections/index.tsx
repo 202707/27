@@ -1,8 +1,20 @@
 import { component$, useSignal, $, useContext } from "@builder.io/qwik";
+import { type StaticGenerateHandler } from "@builder.io/qwik-city";
 import { CollectionModal } from "~/components/CollectionModal";
 import { CollectionsTable } from "~/components/CollectionsTable";
 import { designSystem } from "~/lib/design-system";
 import { ContentContext } from "../../layout";
+
+export const onStaticGenerate: StaticGenerateHandler = () => ({
+  params: [
+    "blog", "n", "notes", "docs", "directory", "articles", "guides",
+    "skills", "prompt", "compare", "alternative", "posts", "tools",
+    "links", "listing", "booking", "services", "courses", "sponsorship",
+    "downloads", "events", "meetings", "webinars", "community", "page",
+    "videos", "podcast", "membership", "subscription", "ai-tools",
+    "store", "forms", "jobs",
+  ].map((s) => ({ "cms-slug": s })),
+});
 
 const { spacing } = designSystem;
 

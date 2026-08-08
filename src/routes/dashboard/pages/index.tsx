@@ -133,7 +133,10 @@ export default component$(() => {
           extraActions$={$((item: ProductItem) => (
             <button
               type="button"
-              onClick$={() => nav(`/dashboard/pages/${item.id}/edit/`)}
+              onClick$={() => {
+                window.sessionStorage.setItem("__bk_edit_page_id", item.id);
+                nav(`/dashboard/pages/default/edit/`);
+              }}
               title="Open Visual Builder"
               style="padding: 0.375rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 0.5rem; cursor: pointer; display: flex; color: var(--text-secondary);"
             >
