@@ -35,7 +35,7 @@ export const CtaSectionDefaultData = {
   buttonUrl: "#"
 };
 
-export const CtaSection = component$<CtaSectionProps>(({ data, order, previewMode = false, editable = false }) => {
+export const CtaSection = component$<CtaSectionProps>(({ data, order, editable = false }) => {
   const ctaSectionStyle = `display: flex; justify-content: center; width: 100%; margin: 0 auto; padding: 4rem 1rem; box-sizing: border-box; background: ${data?.bgColor || 'var(--surface-2)'};`;
 
   const richtextHtml = typeof data?.richtext === 'string'

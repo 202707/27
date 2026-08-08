@@ -41,7 +41,7 @@ export const CurriculumSectionDefaultData = {
   ]
 };
 
-export const CurriculumSection = component$<CurriculumSectionProps>(({ data, order, previewMode = false, editable = false }) => {
+export const CurriculumSection = component$<CurriculumSectionProps>(({ data, order, editable = false }) => {
   const curriculumSectionStyle = `display: flex; justify-content: center; width: 100%; margin: 0 auto; padding: 4rem 1rem; box-sizing: border-box; background: ${data?.bgColor || 'var(--surface-2)'};`;
 
   return (

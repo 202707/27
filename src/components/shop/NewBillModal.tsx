@@ -51,6 +51,8 @@ interface ShopItem {
   hsn_sac_code?: string;
   default_mrp:  number;
   discount_pct: number;   // product-level default discount %
+  media_url?:   string;
+  seo_og_image?: string;
 }
 
 interface BillLine {
@@ -554,11 +556,13 @@ export const NewBillModal = component$<NewBillModalProps>(({ open, customers, on
                       background: "var(--surface-2)",
                       border: "1px solid var(--border)",
                       borderRadius: "0.5rem",
-                      padding: "0.75rem",
+                      overflow: "hidden",
                       cursor: "pointer",
                       transition: "border-color 150ms ease, transform 0.1s",
                       userSelect: "none",
                       position: "relative",
+                      display: "flex",
+                      flexDirection: "column",
                     }}
                   >
                     {/* Low stock badge */}
@@ -566,34 +570,62 @@ export const NewBillModal = component$<NewBillModalProps>(({ open, customers, on
                       const qty = stockMap.value[item.id];
                       if (qty === undefined) return null;
                       if (qty <= 0) return (
-                        <span style={{ position: "absolute", top: "0.3rem", right: "0.3rem", background: "rgba(239,68,68,0.12)", color: "var(--error)", fontSize: "0.6rem", fontWeight: "700", borderRadius: "0.2rem", padding: "0.05rem 0.3rem" }}>OUT</span>
+                        <span style={{ position: "absolute", top: "0.35rem", right: "0.35rem", background: "rgba(239,68,68,0.9)", color: "#fff", fontSize: "0.6rem", fontWeight: "700", borderRadius: "0.2rem", padding: "0.1rem 0.35rem", zIndex: 2 }}>OUT</span>
                       );
                       if (qty <= 5) return (
-                        <span style={{ position: "absolute", top: "0.3rem", right: "0.3rem", background: "rgba(245,158,11,0.12)", color: "var(--warning,#f59e0b)", fontSize: "0.6rem", fontWeight: "700", borderRadius: "0.2rem", padding: "0.05rem 0.3rem" }}>{qty} left</span>
+                        <span style={{ position: "absolute", top: "0.35rem", right: "0.35rem", background: "rgba(245,158,11,0.9)", color: "#fff", fontSize: "0.6rem", fontWeight: "700", borderRadius: "0.2rem", padding: "0.1rem 0.35rem", zIndex: 2 }}>{qty} left</span>
                       );
                       return null;
                     })()}
-                    <div
-                      style={{
-                        fontSize: "0.8125rem",
-                        fontWeight: "500",
-                        color: "var(--text-primary)",
-                        marginBottom: "0.3rem",
-                        lineHeight: "1.3",
-                        wordBreak: "break-word",
-                      }}
-                    >
-                      {item.name}
-                    </div>
-                    <div
-                      style={{
-                        fontSize: "0.9375rem",
-                        fontWeight: "700",
-                        color: "var(--accent)",
-                        fontVariantNumeric: "tabular-nums",
-                      }}
-                    >
-                      {fmt(item.price)}
+                    {/* Product Thumbnail (Edge to edge, zero padding) */}
+                    {(item.seo_og_image || item.media_url) && (
+                      <div
+                        style={{
+                          width: "100%",
+                          height: "4.5rem",
+                          overflow: "hidden",
+                          background: "var(--surface-3)",
+                          borderBottom: "1px solid var(--border)",
+                          flexShrink: 0,
+                        }}
+                      >
+                        <img
+                          src={item.seo_og_image || item.media_url}
+                          alt={item.name}
+                          width="120"
+                          height="72"
+                          style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                          onError$={(e) => {
+                            (e.target as HTMLElement).style.display = "none";
+                          }}
+                        />
+                      </div>
+                    )}
+                    {/* Text Container with Padding */}
+                    <div style={{ padding: "0.625rem 0.75rem 0.75rem", display: "flex", flexDirection: "column", flex: "1" }}>
+                      <div
+                        style={{
+                          fontSize: "0.8125rem",
+                          fontWeight: "500",
+                          color: "var(--text-primary)",
+                          marginBottom: "0.3rem",
+                          lineHeight: "1.3",
+                          wordBreak: "break-word",
+                        }}
+                      >
+                        {item.name}
+                      </div>
+                      <div
+                        style={{
+                          fontSize: "0.9375rem",
+                          fontWeight: "700",
+                          color: "var(--accent)",
+                          fontVariantNumeric: "tabular-nums",
+                          marginTop: "auto",
+                        }}
+                      >
+                        {fmt(item.price)}
+                      </div>
                     </div>
                   </div>
                 ))}

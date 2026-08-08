@@ -14,6 +14,8 @@
 //!   shop_barcodes        — multiple barcodes per item/variant for scanner billing
 //!   shop_price_lists     — named price tiers (retail/wholesale/staff/happy-hours)
 
+use crate::db::schema::Migration;
+
 pub const SHOP_SCHEMA: &[&str] = &[
     // ── shop_categories ──────────────────────────────────────────────────────
     // Hierarchical product categories. parent_id = NULL means root category.
@@ -154,11 +156,19 @@ pub const SHOP_SCHEMA: &[&str] = &[
 
     -- ── Page Design, Content & Metadata ──
     sections           TEXT NOT NULL DEFAULT '[]',   -- layout sections (user_components blocks)
+    hide_default_sections INTEGER NOT NULL DEFAULT 0, -- 1 = hide global cms.sections layout
     faq                TEXT NOT NULL DEFAULT '[]',   -- FAQ schema JSON: [{ question, answer }]
     additional_details TEXT NOT NULL DEFAULT '{}',  -- key|value JSON metadata: { "Warranty": "1 Year", ... }
     item_meta          TEXT NOT NULL DEFAULT '{}',   -- type-specific extras (booking, stays, rentals)
     ai_summary         TEXT,                        -- AI summary for product page / SEO
     tags               TEXT NOT NULL DEFAULT '[]',
+
+    -- ── SEO & Social Metadata ──
+    seo_title          TEXT,
+    seo_description    TEXT,
+    seo_og_image       TEXT,
+    seo_robots         TEXT,
+    seo_block_indexing INTEGER NOT NULL DEFAULT 0,
 
     -- ── Timestamps ──
     created_at         INTEGER NOT NULL DEFAULT (strftime('%s','now')),
@@ -194,6 +204,10 @@ pub const SHOP_SCHEMA: &[&str] = &[
      ON shop_items (profile_id, link_id)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_shop_items_link_active
      ON shop_items (profile_id, link_id, is_active)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_shop_items_media_id
+     ON shop_items (profile_id, media_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_shop_items_slider_id
+     ON shop_items (profile_id, slider_id)"#,
     // ── shop_affiliates ──────────────────────────────────────────────────────
     // User affiliate accounts/networks master (Amazon, Flipkart, Impact, CJ, etc.)
     r#"CREATE TABLE IF NOT EXISTS shop_affiliates (
@@ -301,4 +315,12 @@ pub const SHOP_SCHEMA: &[&str] = &[
   )"#,
     r#"CREATE INDEX IF NOT EXISTS idx_shop_price_lists_profile
      ON shop_price_lists (profile_id)"#,
+];
+
+pub const MIGRATIONS_SQL: &[Migration] = &[
+    Migration { id: "20260808_shop_items_seo_og_image", table: "shop_items", sql: "ALTER TABLE shop_items ADD COLUMN seo_og_image TEXT;" },
+    Migration { id: "20260808_shop_items_seo_title", table: "shop_items", sql: "ALTER TABLE shop_items ADD COLUMN seo_title TEXT;" },
+    Migration { id: "20260808_shop_items_seo_description", table: "shop_items", sql: "ALTER TABLE shop_items ADD COLUMN seo_description TEXT;" },
+    Migration { id: "20260808_shop_items_seo_robots", table: "shop_items", sql: "ALTER TABLE shop_items ADD COLUMN seo_robots TEXT;" },
+    Migration { id: "20260808_shop_items_seo_block_indexing", table: "shop_items", sql: "ALTER TABLE shop_items ADD COLUMN seo_block_indexing INTEGER NOT NULL DEFAULT 0;" },
 ];

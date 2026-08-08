@@ -40,7 +40,7 @@ export const FaqSectionDefaultData = {
   ]
 };
 
-export const FaqSection = component$<FaqSectionProps>(({ data, order, previewMode = false, editable = false }) => {
+export const FaqSection = component$<FaqSectionProps>(({ data, order, editable = false }) => {
   const fullBleedWidth = "100%";
   const faqSectionStyle = `display: flex; justify-content: center; width: ${fullBleedWidth}; margin: 0 auto; padding: 4rem 1rem; box-sizing: border-box; background: ${data?.bgColor || 'var(--accent)'};`;
 

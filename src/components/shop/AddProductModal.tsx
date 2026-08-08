@@ -83,6 +83,7 @@ interface FormState {
   description: string;
   media_id: string;
   media_url: string;
+  seo_og_image: string;
   slider_id: string;
   video_url: string;
   video_media_id: string;
@@ -112,6 +113,7 @@ const EMPTY: FormState = {
   description: "",
   media_id: "",
   media_url: "",
+  seo_og_image: "",
   slider_id: "",
   video_url: "",
   video_media_id: "",
@@ -287,6 +289,7 @@ export const AddProductModal = component$<AddProductModalProps>(
         form.hsn_sac_code = item.hsn_sac_code ?? "";
         form.description = item.description ?? "";
         form.media_id = item.media_id ?? "";
+        form.seo_og_image = item.seo_og_image ?? "";
         form.slider_id = item.slider_id ?? "";
         form.video_url = item.video_url ?? "";
         form.video_media_id = item.video_media_id ?? "";
@@ -314,7 +317,10 @@ export const AddProductModal = component$<AddProductModalProps>(
             try {
               const mediaList = await invoke<PickerMediaItem[]>("media_list", { fileType: "all" });
               const found = mediaList.find((m) => m.id === item.media_id);
-              if (found) form.media_url = found.url;
+              if (found) {
+                form.media_url = found.url;
+                if (!form.seo_og_image) form.seo_og_image = found.url;
+              }
             } catch { /* media fetch ignore */ }
           }
 
@@ -386,6 +392,7 @@ export const AddProductModal = component$<AddProductModalProps>(
           sku: form.sku.trim() || undefined,
           hsn_sac_code: form.hsn_sac_code.trim() || undefined,
           media_id: form.media_id || undefined,
+          seo_og_image: form.seo_og_image.trim() || form.media_url.trim() || undefined,
           slider_id: form.slider_id.trim() || undefined,
           video_url: form.video_url.trim() || undefined,
           video_media_id: form.video_media_id || undefined,
@@ -1180,8 +1187,12 @@ export const AddProductModal = component$<AddProductModalProps>(
           filterType={mediaPickerFilter.value}
           onSelected$={$((media: PickerMediaItem) => {
             if (pickerTarget.value === "main_image") {
+              const currentOg = form.seo_og_image;
+              const prevUrl = form.media_url;
+              const shouldUpdateOg = !currentOg || currentOg === prevUrl;
               form.media_id = media.id;
               form.media_url = media.url;
+              if (shouldUpdateOg) form.seo_og_image = media.url;
             } else if (pickerTarget.value === "video") {
               form.video_media_id = media.id;
               if (!form.video_url) form.video_url = media.url;
@@ -1195,8 +1206,12 @@ export const AddProductModal = component$<AddProductModalProps>(
           open={mediaModalOpen}
           onUploaded$={$((media: any) => {
             if (pickerTarget.value === "main_image") {
+              const currentOg = form.seo_og_image;
+              const prevUrl = form.media_url;
+              const shouldUpdateOg = !currentOg || currentOg === prevUrl;
               form.media_id = media.id;
               form.media_url = media.url;
+              if (shouldUpdateOg) form.seo_og_image = media.url;
             } else if (pickerTarget.value === "video") {
               form.video_media_id = media.id;
               if (!form.video_url) form.video_url = media.url;

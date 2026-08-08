@@ -83,6 +83,8 @@ pub const SCHEMA_SQL: &[&str] = &[
     booking_settings TEXT,
     sponsorship_settings TEXT,
     additional_details TEXT DEFAULT '[]',
+    sections TEXT NOT NULL DEFAULT '[]',
+    hide_default_sections INTEGER NOT NULL DEFAULT 0,
     
     button_text TEXT,
     cta_button TEXT DEFAULT '{}',
@@ -261,22 +263,6 @@ pub const SCHEMA_SQL: &[&str] = &[
     r#"CREATE INDEX IF NOT EXISTS idx_purchases_status ON purchases (status)"#,
 ];
 
-pub const MIGRATIONS_SQL: &[Migration] = &[
-    Migration {
-        id: "purchases_utm_v1",
-        table: "purchases",
-        sql: "ALTER TABLE purchases ADD COLUMN utm_source TEXT DEFAULT 'Unknown'",
-    },
-    Migration {
-        id: "purchases_utm_v2",
-        table: "purchases",
-        sql: "ALTER TABLE purchases ADD COLUMN utm_medium TEXT DEFAULT 'Unknown'",
-    },
-    Migration {
-        id: "purchases_utm_v3",
-        table: "purchases",
-        sql: "ALTER TABLE purchases ADD COLUMN utm_campaign TEXT DEFAULT 'Unknown'",
-    },
-];
+pub const MIGRATIONS_SQL: &[Migration] = &[];
 
 pub const SEED_SQL: &[&str] = &[];

@@ -64,6 +64,7 @@ export interface ShopItem {
   affiliate_id?: string;
   external_url?: string;
   media_id?: string;
+  seo_og_image?: string;
   slider_id?: string;
   video_url?: string;
   video_media_id?: string;
@@ -276,24 +277,49 @@ export const ShopProductTable = component$<ShopProductTableProps>((
                     {/* Product name + avatar + sku */}
                     <td style={{ padding: "0.75rem 0.875rem", maxWidth: "18rem" }}>
                       <div style={{ display: "flex", alignItems: "center", gap: "0.625rem", minWidth: 0 }}>
-                        {/* Avatar */}
-                        <div
-                          style={{
-                            width: "2rem",
-                            height: "2rem",
-                            borderRadius: "0.375rem",
-                            background: "var(--accent-soft)",
-                            color: "var(--accent)",
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            fontWeight: "700",
-                            fontSize: "0.875rem",
-                            flexShrink: 0,
-                          }}
-                        >
-                          {item.name.charAt(0).toUpperCase()}
-                        </div>
+                        {/* Avatar / Thumbnail */}
+                        {item.seo_og_image || (item as any).media_url ? (
+                          <div
+                            style={{
+                              width: "2.25rem",
+                              height: "2.25rem",
+                              borderRadius: "0.375rem",
+                              overflow: "hidden",
+                              border: "1px solid var(--border)",
+                              background: "var(--surface-3)",
+                              flexShrink: 0,
+                            }}
+                          >
+                            <img
+                              src={item.seo_og_image || (item as any).media_url}
+                              alt={item.name}
+                              width="36"
+                              height="36"
+                              style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                              onError$={(e) => {
+                                (e.target as HTMLElement).style.display = "none";
+                              }}
+                            />
+                          </div>
+                        ) : (
+                          <div
+                            style={{
+                              width: "2.25rem",
+                              height: "2.25rem",
+                              borderRadius: "0.375rem",
+                              background: "var(--accent-soft)",
+                              color: "var(--accent)",
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              fontWeight: "700",
+                              fontSize: "0.875rem",
+                              flexShrink: 0,
+                            }}
+                          >
+                            {item.name.charAt(0).toUpperCase()}
+                          </div>
+                        )}
                         <div style={{ minWidth: 0, flex: 1, overflow: "hidden" }}>
                           <div
                             style={{

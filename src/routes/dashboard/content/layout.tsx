@@ -36,22 +36,31 @@ export default component$(() => {
       const { listCms, listContent, listCollections, getContentAnalytics, getAllCmsAnalytics } = await import("~/lib/ipc");
       const { invoke } = await import("@tauri-apps/api/core");
 
-      // Trigger background aggregation
+      // Trigger background aggregation without blocking
       invoke("aggregate_content_analytics", { forceRefresh: false }).catch(e => console.error("Content aggregation failed:", e));
 
-      const [hubsRes, contentRes, collectionsRes, contentAnalytics, cmsAnalytics] = await Promise.all([
+      // 1. Fetch core UI content data in parallel
+      const [hubsRes, contentRes, collectionsRes] = await Promise.all([
         listCms().catch(e => { console.warn("listCms failed:", e); return []; }),
         listContent().catch(e => { console.warn("listContent failed:", e); return []; }),
         listCollections().catch(e => { console.warn("listCollections failed:", e); return []; }),
-        getContentAnalytics().catch(e => { console.warn("getContentAnalytics failed:", e); return []; }),
-        getAllCmsAnalytics().catch(e => { console.warn("getAllCmsAnalytics failed:", e); return []; }),
       ]);
+
       state.trace = "IPC_SUCCESS";
       state.hubs = hubsRes || [];
       state.contentItems = contentRes || [];
       state.collections = collectionsRes || [];
-      state.analyticsData = contentAnalytics || [];
-      state.cmsAnalyticsData = cmsAnalytics || [];
+      state.loading = false; // UNBLOCK UI IMMEDIATELY
+
+      // 2. Fetch analytics asynchronously in the background
+      Promise.all([
+        getContentAnalytics().catch(e => { console.warn("getContentAnalytics failed:", e); return []; }),
+        getAllCmsAnalytics().catch(e => { console.warn("getAllCmsAnalytics failed:", e); return []; }),
+      ]).then(([contentAnalytics, cmsAnalytics]) => {
+        state.analyticsData = contentAnalytics || [];
+        state.cmsAnalyticsData = cmsAnalytics || [];
+      });
+
     } catch (e: any) {
       console.error("Failed to load content context:", e);
       state.error = String(e);

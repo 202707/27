@@ -128,7 +128,7 @@ impl UserDb {
                         footer_menu, enabled_categories, home_visibility, category_visibility,
                         profile_theme, collect_emails, social_links, about,
                         cover_images, support_email, is_primary, welcome_video_url, form_id,
-                        about_visibility, landing_visibility, info_visibility
+                        about_visibility, landing_visibility, info_visibility, home_page
                  FROM profiles WHERE id = ?1",
                 crate::turso_params![profile_id],
             )
@@ -159,6 +159,7 @@ impl UserDb {
                 about_visibility: row.get(20)?,
                 landing_visibility: row.get(21)?,
                 info_visibility: row.get(22)?,
+                home_page: row.get(23)?,
             })
         } else {
             Err(anyhow!("Profile not found: {}", profile_id))
@@ -169,22 +170,25 @@ impl UserDb {
         let conn = self.conn()?;
         conn.execute(
             "UPDATE profiles SET
-               title = COALESCE(?1, title),
-               bio = COALESCE(?2, bio),
-               avatar_url = COALESCE(?3, avatar_url),
-               navigation_menu = COALESCE(?4, navigation_menu),
-               social_links = COALESCE(?5, social_links),
-               about = COALESCE(?6, about),
-               support_email = COALESCE(?7, support_email),
-               enabled_categories = COALESCE(?8, enabled_categories),
-               home_visibility = COALESCE(?9, home_visibility),
-               category_visibility = COALESCE(?10, category_visibility),
-               about_visibility = COALESCE(?11, about_visibility),
-               landing_visibility = COALESCE(?12, landing_visibility),
-               info_visibility = COALESCE(?13, info_visibility),
+               slug = COALESCE(?1, slug),
+               title = COALESCE(?2, title),
+               bio = COALESCE(?3, bio),
+               avatar_url = COALESCE(?4, avatar_url),
+               navigation_menu = COALESCE(?5, navigation_menu),
+               social_links = COALESCE(?6, social_links),
+               about = COALESCE(?7, about),
+               support_email = COALESCE(?8, support_email),
+               enabled_categories = COALESCE(?9, enabled_categories),
+               home_visibility = COALESCE(?10, home_visibility),
+               category_visibility = COALESCE(?11, category_visibility),
+               about_visibility = COALESCE(?12, about_visibility),
+               landing_visibility = COALESCE(?13, landing_visibility),
+               info_visibility = COALESCE(?14, info_visibility),
+               home_page = COALESCE(?15, home_page),
                updated_at = unixepoch()
-             WHERE id = ?14",
+             WHERE id = ?16",
             crate::turso_params![
+                data.slug.clone(),
                 data.title.clone(),
                 data.bio.clone(),
                 data.avatar_url.clone(),
@@ -198,6 +202,7 @@ impl UserDb {
                 data.about_visibility.clone(),
                 data.landing_visibility.clone(),
                 data.info_visibility.clone(),
+                data.home_page.clone(),
                 profile_id
             ],
         )
@@ -310,7 +315,8 @@ impl UserDb {
                 "SELECT id, profile_id, user_id, type, title, slug, excerpt, description,
                         price_cents, sale_price_cents, currency, published, thumbnail_url,
                         hero_image_url, visibility, tags, category_id, collection_id,
-                        is_featured, order_index, created_at, updated_at, published_at
+                        is_featured, order_index, sections, hide_default_sections, created_at, updated_at, published_at,
+                        media_id, slider_id, seo_og_image
                  FROM products WHERE profile_id = ?1 AND type = ?2
                  ORDER BY order_index ASC, created_at DESC",
                 crate::turso_params![profile_id, t],
@@ -321,7 +327,8 @@ impl UserDb {
                 "SELECT id, profile_id, user_id, type, title, slug, excerpt, description,
                         price_cents, sale_price_cents, currency, published, thumbnail_url,
                         hero_image_url, visibility, tags, category_id, collection_id,
-                        is_featured, order_index, created_at, updated_at, published_at
+                        is_featured, order_index, sections, hide_default_sections, created_at, updated_at, published_at,
+                        media_id, slider_id, seo_og_image
                  FROM products WHERE profile_id = ?1
                  ORDER BY order_index ASC, created_at DESC",
                 crate::turso_params![profile_id],
@@ -343,7 +350,8 @@ impl UserDb {
                 "SELECT id, profile_id, user_id, type, title, slug, excerpt, description,
                         price_cents, sale_price_cents, currency, published, thumbnail_url,
                         hero_image_url, visibility, tags, category_id, collection_id,
-                        is_featured, order_index, created_at, updated_at, published_at
+                        is_featured, order_index, sections, hide_default_sections, created_at, updated_at, published_at,
+                        media_id, slider_id, seo_og_image
                  FROM products WHERE id = ?1",
                 crate::turso_params![product_id],
             )
@@ -364,9 +372,9 @@ impl UserDb {
                (id, profile_id, user_id, type, title, slug, excerpt, description,
                 price_cents, sale_price_cents, currency, published, thumbnail_url,
                 hero_image_url, visibility, tags, category_id, is_featured,
-                order_index, created_at, updated_at)
+                order_index, sections, hide_default_sections, media_id, slider_id, seo_og_image, created_at, updated_at)
              VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,1,?12,?13,
-                     COALESCE(?14,'published'),?15,?16,0,?17, unixepoch(), unixepoch())",
+                     COALESCE(?14,'published'),?15,?16,0,?17,?18,?19,?20,?21,?22, unixepoch(), unixepoch())",
             crate::turso_params![
                 id.clone(),
                 data.profile_id.clone(),
@@ -384,7 +392,12 @@ impl UserDb {
                 data.visibility.clone(),
                 data.tags.clone(),
                 data.category_id.clone(),
-                data.order_index.unwrap_or(0)
+                data.order_index.unwrap_or(0),
+                data.sections.clone().unwrap_or_else(|| "[]".to_string()),
+                data.hide_default_sections.map(|b| if b { 1i64 } else { 0i64 }).unwrap_or(0),
+                data.media_id.clone(),
+                data.slider_id.clone(),
+                data.seo_og_image.clone()
             ],
         )
         .await?;
@@ -413,8 +426,13 @@ impl UserDb {
                category_id    = COALESCE(?12, category_id),
                is_featured    = COALESCE(?13, is_featured),
                order_index    = COALESCE(?14, order_index),
+               sections       = COALESCE(?15, sections),
+               hide_default_sections = COALESCE(?16, hide_default_sections),
+               media_id       = COALESCE(?17, media_id),
+               slider_id      = COALESCE(?18, slider_id),
+               seo_og_image   = COALESCE(?19, seo_og_image),
                updated_at     = unixepoch()
-             WHERE id = ?15",
+             WHERE id = ?20",
             crate::turso_params![
                 data.title.clone(),
                 data.slug.clone(),
@@ -430,6 +448,11 @@ impl UserDb {
                 data.category_id.clone(),
                 data.is_featured.map(|b| if b { 1i64 } else { 0i64 }),
                 data.order_index,
+                data.sections.clone(),
+                data.hide_default_sections.map(|b| if b { 1i64 } else { 0i64 }),
+                data.media_id.clone(),
+                data.slider_id.clone(),
+                data.seo_og_image.clone(),
                 product_id
             ],
         )
@@ -547,6 +570,7 @@ pub struct ProfileRow {
     pub about_visibility: Option<String>,
     pub landing_visibility: Option<String>,
     pub info_visibility: Option<String>,
+    pub home_page: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -585,6 +609,7 @@ pub struct LinkPageRow {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UpdateProfileData {
+    pub slug: Option<String>,
     pub title: Option<String>,
     pub bio: Option<String>,
     pub avatar_url: Option<String>,
@@ -598,6 +623,7 @@ pub struct UpdateProfileData {
     pub about_visibility: Option<String>,
     pub landing_visibility: Option<String>,
     pub info_visibility: Option<String>,
+    pub home_page: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -673,12 +699,17 @@ pub struct ProductRow {
     pub published: bool,
     pub thumbnail_url: Option<String>,
     pub hero_image_url: Option<String>,
+    pub media_id: Option<String>,
+    pub slider_id: Option<String>,
+    pub seo_og_image: Option<String>,
     pub visibility: String,
     pub tags: Option<String>,
     pub category_id: Option<String>,
     pub collection_id: Option<String>,
     pub is_featured: bool,
     pub order_index: i64,
+    pub sections: String,
+    pub hide_default_sections: bool,
     pub created_at: Option<i64>,
     pub updated_at: Option<i64>,
     pub published_at: Option<i64>,
@@ -698,10 +729,15 @@ pub struct CreateProductData {
     pub currency: Option<String>,
     pub thumbnail_url: Option<String>,
     pub hero_image_url: Option<String>,
+    pub media_id: Option<String>,
+    pub slider_id: Option<String>,
+    pub seo_og_image: Option<String>,
     pub visibility: Option<String>,
     pub tags: Option<String>,
     pub category_id: Option<String>,
     pub order_index: Option<i64>,
+    pub sections: Option<String>,
+    pub hide_default_sections: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -714,12 +750,17 @@ pub struct UpdateProductData {
     pub sale_price_cents: Option<i64>,
     pub thumbnail_url: Option<String>,
     pub hero_image_url: Option<String>,
+    pub media_id: Option<String>,
+    pub slider_id: Option<String>,
+    pub seo_og_image: Option<String>,
     pub published: Option<bool>,
     pub visibility: Option<String>,
     pub tags: Option<String>,
     pub category_id: Option<String>,
     pub is_featured: Option<bool>,
     pub order_index: Option<i64>,
+    pub sections: Option<String>,
+    pub hide_default_sections: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -761,8 +802,13 @@ fn product_from_row(row: &crate::db::turso::TursoRow) -> Result<ProductRow> {
         collection_id: row.get(17)?,
         is_featured: row.get::<i64>(18).unwrap_or(0) != 0,
         order_index: row.get::<i64>(19).unwrap_or(0),
-        created_at: row.get(20)?,
-        updated_at: row.get(21)?,
-        published_at: row.get(22)?,
+        sections: row.get::<Option<String>>(20).unwrap_or(None).unwrap_or_else(|| "[]".to_string()),
+        hide_default_sections: row.get::<i64>(21).unwrap_or(0) != 0,
+        created_at: row.get(22)?,
+        updated_at: row.get(23)?,
+        published_at: row.get(24)?,
+        media_id: row.get(25)?,
+        slider_id: row.get(26)?,
+        seo_og_image: row.get(27)?,
     })
 }

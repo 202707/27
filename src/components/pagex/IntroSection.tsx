@@ -1,7 +1,7 @@
 import { component$ } from "@builder.io/qwik";
 import { designSystem } from "~/lib/design-system";
 
-const { spacing, borderRadius } = designSystem;
+const { borderRadius } = designSystem;
 
 export interface IntroSectionProps {
   data: any;
@@ -46,7 +46,7 @@ export const IntroSectionDefaultData = {
   ]
 };
 
-export const IntroSection = component$<IntroSectionProps>(({ data, order, previewMode = false, editable = false }) => {
+export const IntroSection = component$<IntroSectionProps>(({ data, order, editable = false }) => {
   const introSectionStyle = `display: flex; justify-content: center; width: 100%; margin: 0 auto; padding: 4rem 1rem; box-sizing: border-box; background: ${data?.bgColor || 'var(--surface-2)'};`;
   const introInnerStyle = `width: 100%; max-width: 54rem;`;
   const introGridStyle = `display: grid; grid-template-columns: 1fr 1fr; gap: 2rem; width: 100%; align-items: start;`;

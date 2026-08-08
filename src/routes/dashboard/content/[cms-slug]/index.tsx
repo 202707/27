@@ -95,8 +95,10 @@ export default component$(() => {
   const formImageAdsText = useSignal("");
   const formImageAdsUrl = useSignal("");
   const formCollectionId = useSignal("");
+  const formMediaId = useSignal("");
   const formAdditionalDetails = useSignal<any[]>([]);
   const isFormOpen = useSignal(false);
+  const isSaving = useSignal(false);
 
   const handleEdit = $(async (id: string) => {
     editingContentId.value = id;
@@ -109,6 +111,7 @@ export default component$(() => {
       formContent.value = item.content || "";
       formExcerpt.value = item.excerpt || "";
       formHeroImageUrl.value = item.hero_image_url || "";
+      formMediaId.value = item.media_id || "";
       formCtaButtonUrl.value = item.cta_button_url || "";
       formCtaButtonText.value = item.cta_button_text || "";
       formPublished.value = item.published === 1;
@@ -251,6 +254,7 @@ export default component$(() => {
           excerpt={formExcerpt}
           content={formContent}
           heroImageUrl={formHeroImageUrl}
+          mediaId={formMediaId}
           ctaButtonText={formCtaButtonText}
           ctaButtonUrl={formCtaButtonUrl}
           published={formPublished}
@@ -264,12 +268,13 @@ export default component$(() => {
           collections={{ value: state.collections } as any}
           additionalDetails={formAdditionalDetails}
           isEditing={!!editingContentId.value}
-          isSaving={false}
+          isSaving={isSaving.value}
           isOpen={isFormOpen}
           entityLabel={cmsHub.value.title}
           contentId={editingContentId.value}
           onSave$={$(async () => {
              if (!cmsHub.value) return;
+             isSaving.value = true;
              const adsPayload = formImageAdsEnabled.value 
                ? JSON.stringify({ imageUrl: formImageAdsImageUrl.value, text: formImageAdsText.value, url: formImageAdsUrl.value })
                : undefined;
@@ -280,6 +285,7 @@ export default component$(() => {
                content: formContent.value,
                excerpt: formExcerpt.value,
                hero_image_url: formHeroImageUrl.value,
+               media_id: formMediaId.value || undefined,
                cta_button_url: formCtaButtonUrl.value,
                cta_button_text: formCtaButtonText.value,
                additional_details: JSON.stringify(formAdditionalDetails.value),
@@ -306,6 +312,8 @@ export default component$(() => {
              } catch (e) {
                alert("Failed to save content");
                console.error(e);
+             } finally {
+               isSaving.value = false;
              }
           })}
           onCancel$={$(() => {

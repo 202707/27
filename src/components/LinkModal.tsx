@@ -34,10 +34,14 @@ import {
   LuEyeOff,
   LuSave,
   LuLoader,
+  LuFolder,
+  LuUpload,
 } from "@qwikest/icons/lucide";
 import { SlideOver } from "~/components/SlideOver";
 import { createLink, updateLink } from "~/lib/ipc";
 import type { LinkRow } from "~/lib/types";
+import { MediaPickerModal, type MediaItem } from "~/components/media/MediaPickerModal";
+import { MediaModal } from "~/components/media/MediaModal";
 
 // ── Category list ────────────────────────────────────────────────────────────
 const CATEGORIES = [
@@ -180,9 +184,22 @@ export const LinkModal = component$<LinkModalProps>(({ open, editingLink, profil
   const error = useSignal<string | null>(null);
   const isEditMode = useSignal(false);
 
+  const mediaPickerOpen = useSignal(false);
+  const mediaUploadOpen = useSignal(false);
+  const activeTargetCallback = useSignal<((url: string) => void) | null>(null);
+
   const isCommerceCategory = useComputed$(() => COMMERCE_CATEGORY_SLUGS.has(form.category_id));
-  const showLogoField = useComputed$(() => !HIDE_LOGO_FIELD_SLUGS.has(form.category_id) && LOGO_CATEGORY_SLUGS.has(form.category_id));
-  const hideImageUrl = useComputed$(() => HIDE_IMAGE_URL_SLUGS.has(form.category_id));
+  const showLogoField = useComputed$(() => {
+    const cat = form.category_id || activeCategory || "";
+    if (HIDE_LOGO_FIELD_SLUGS.has(cat)) return false;
+    if (Boolean(form.logo_url && form.logo_url.trim())) return true;
+    return LOGO_CATEGORY_SLUGS.has(cat) || cat === "featured";
+  });
+  const hideImageUrl = useComputed$(() => {
+    const cat = form.category_id || activeCategory || "";
+    if (Boolean(form.image_url && form.image_url.trim())) return false;
+    return HIDE_IMAGE_URL_SLUGS.has(cat);
+  });
   const isFeedCategory = useComputed$(() => form.category_id === FEED_CATEGORY_SLUG);
 
   const currentCategoryLabel = useComputed$(() => {
@@ -325,7 +342,6 @@ export const LinkModal = component$<LinkModalProps>(({ open, editingLink, profil
 
         {/* ═══ Section 1 — Basic ═══════════════════════════════════════ */}
         <div>
-          <SectionTitle>Basic</SectionTitle>
           <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
 
             <div>
@@ -410,16 +426,66 @@ export const LinkModal = component$<LinkModalProps>(({ open, editingLink, profil
 
             {!hideImageUrl.value && (
             <div>
-              <label style={labelStyle}>Cover Image URL</label>
-              <input
-                type="url"
-                value={form.image_url}
-                onInput$={(e) => { form.image_url = (e.target as HTMLInputElement).value; }}
-                placeholder="https://…"
-                style={inputStyle}
-                onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
-                onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
-              />
+              <label style={labelStyle}>Cover / Thumbnail URL</label>
+              <div style={{ display: "flex", gap: "0.4rem", alignItems: "center" }}>
+                <input
+                  type="url"
+                  value={form.image_url}
+                  onInput$={(e) => { form.image_url = (e.target as HTMLInputElement).value; }}
+                  placeholder="https://…"
+                  style={{ ...inputStyle, flex: 1 }}
+                  onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
+                  onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
+                />
+                <button
+                  type="button"
+                  title="Browse Media Library"
+                  onClick$={() => {
+                    activeTargetCallback.value = (url: string) => { form.image_url = url; };
+                    mediaPickerOpen.value = true;
+                  }}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    width: "2.25rem",
+                    height: "2.25rem",
+                    padding: "0",
+                    background: "var(--surface-3)",
+                    color: "var(--text-primary)",
+                    border: "1px solid var(--border)",
+                    borderRadius: "0.375rem",
+                    cursor: "pointer",
+                    flexShrink: 0,
+                  }}
+                >
+                  <LuFolder style="width:1rem;height:1rem;" />
+                </button>
+                <button
+                  type="button"
+                  title="Upload New Media"
+                  onClick$={() => {
+                    activeTargetCallback.value = (url: string) => { form.image_url = url; };
+                    mediaUploadOpen.value = true;
+                  }}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    width: "2.25rem",
+                    height: "2.25rem",
+                    padding: "0",
+                    background: "var(--button-primary-bg)",
+                    color: "var(--button-primary-text)",
+                    border: "none",
+                    borderRadius: "0.375rem",
+                    cursor: "pointer",
+                    flexShrink: 0,
+                  }}
+                >
+                  <LuUpload style="width:1rem;height:1rem;" />
+                </button>
+              </div>
               {form.image_url && (
                 <img
                   src={form.image_url}
@@ -443,15 +509,80 @@ export const LinkModal = component$<LinkModalProps>(({ open, editingLink, profil
             {showLogoField.value && (
             <div>
               <label style={labelStyle}>Logo / Icon URL</label>
-              <input
-                type="url"
-                value={form.logo_url}
-                onInput$={(e) => { form.logo_url = (e.target as HTMLInputElement).value; }}
-                placeholder="https://…"
-                style={inputStyle}
-                onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
-                onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
-              />
+              <div style={{ display: "flex", gap: "0.4rem", alignItems: "center" }}>
+                <input
+                  type="url"
+                  value={form.logo_url}
+                  onInput$={(e) => { form.logo_url = (e.target as HTMLInputElement).value; }}
+                  placeholder="https://…"
+                  style={{ ...inputStyle, flex: 1 }}
+                  onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
+                  onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
+                />
+                <button
+                  type="button"
+                  title="Browse Media Library"
+                  onClick$={() => {
+                    activeTargetCallback.value = (url: string) => { form.logo_url = url; };
+                    mediaPickerOpen.value = true;
+                  }}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    width: "2.25rem",
+                    height: "2.25rem",
+                    padding: "0",
+                    background: "var(--surface-3)",
+                    color: "var(--text-primary)",
+                    border: "1px solid var(--border)",
+                    borderRadius: "0.375rem",
+                    cursor: "pointer",
+                    flexShrink: 0,
+                  }}
+                >
+                  <LuFolder style="width:1rem;height:1rem;" />
+                </button>
+                <button
+                  type="button"
+                  title="Upload New Media"
+                  onClick$={() => {
+                    activeTargetCallback.value = (url: string) => { form.logo_url = url; };
+                    mediaUploadOpen.value = true;
+                  }}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    width: "2.25rem",
+                    height: "2.25rem",
+                    padding: "0",
+                    background: "var(--button-primary-bg)",
+                    color: "var(--button-primary-text)",
+                    border: "none",
+                    borderRadius: "0.375rem",
+                    cursor: "pointer",
+                    flexShrink: 0,
+                  }}
+                >
+                  <LuUpload style="width:1rem;height:1rem;" />
+                </button>
+              </div>
+              {form.logo_url && (
+                <div style={{ marginTop: "0.35rem", display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                  <img
+                    src={form.logo_url}
+                    alt="Logo preview"
+                    width="32"
+                    height="32"
+                    style={{ width: "2rem", height: "2rem", objectFit: "contain", borderRadius: "0.25rem", border: "1px solid var(--border)", background: "var(--surface-2)" }}
+                    onError$={(e) => { (e.target as HTMLImageElement).style.display = "none"; }}
+                  />
+                  <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "300px" }}>
+                    {form.logo_url}
+                  </span>
+                </div>
+              )}
             </div>
             )}
 
@@ -787,6 +918,29 @@ export const LinkModal = component$<LinkModalProps>(({ open, editingLink, profil
           </button>
         </div>
       </div>
+
+      {/* Media Picker Modal for browsing library */}
+      <MediaPickerModal
+        open={mediaPickerOpen}
+        filterType="image"
+        onSelected$={$((media: MediaItem) => {
+          const selectedUrl = media.url || media.local_url || "";
+          if (activeTargetCallback.value && selectedUrl) {
+            activeTargetCallback.value(selectedUrl);
+          }
+        })}
+      />
+
+      {/* Media Upload Modal for uploading file */}
+      <MediaModal
+        open={mediaUploadOpen}
+        onUploaded$={$((media: MediaItem) => {
+          const uploadedUrl = media.url || media.local_url || "";
+          if (activeTargetCallback.value && uploadedUrl) {
+            activeTargetCallback.value(uploadedUrl);
+          }
+        })}
+      />
     </SlideOver>
   );
 });

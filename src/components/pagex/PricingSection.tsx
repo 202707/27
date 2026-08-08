@@ -80,7 +80,7 @@ export const PricingSectionDefaultData = {
   }
 };
 
-export const PricingSection = component$<PricingSectionProps>(({ data, order, previewMode = false, editable = false }) => {
+export const PricingSection = component$<PricingSectionProps>(({ data, order, editable = false }) => {
   const fullBleedWidth = "100%";
   const pricingSectionStyle = `display: flex; flex-direction: column; gap: ${spacing.sm}; width: ${fullBleedWidth}; margin: 0 auto; padding: 4rem 1rem; box-sizing: border-box; background: ${data?.bgColor || 'var(--surface-2)'};`;
   const sectionHeaderStyle = `display: flex; flex-direction: column; gap: ${spacing.xs};`;

@@ -1,6 +1,6 @@
 // src-tauri/src/db/schema_version.rs
 
-pub const SCHEMA_VERSION: &str = "2026-08-04a";
+pub const SCHEMA_VERSION: &str = "2026-08-08a";
 
 pub const CORE_MIGRATIONS: &[crate::db::schema::Migration] = &[
     crate::db::schema::Migration {
@@ -108,5 +108,300 @@ pub const CORE_MIGRATIONS: &[crate::db::schema::Migration] = &[
         id: "settings_supported_currencies_v1",
         table: "settings",
         sql: "ALTER TABLE settings ADD COLUMN supported_currencies TEXT NOT NULL DEFAULT '[\"INR\",\"USD\",\"EUR\",\"GBP\"]'",
+    },
+    crate::db::schema::Migration {
+        id: "content_add_sections_v1",
+        table: "content",
+        sql: "ALTER TABLE content ADD COLUMN sections TEXT NOT NULL DEFAULT '[]'",
+    },
+    crate::db::schema::Migration {
+        id: "cms_add_sections_v1",
+        table: "cms",
+        sql: "ALTER TABLE cms ADD COLUMN sections TEXT NOT NULL DEFAULT '[]'",
+    },
+    crate::db::schema::Migration {
+        id: "content_add_hide_default_sections_v1",
+        table: "content",
+        sql: "ALTER TABLE content ADD COLUMN hide_default_sections INTEGER NOT NULL DEFAULT 0",
+    },
+    crate::db::schema::Migration {
+        id: "products_add_sections_v1",
+        table: "products",
+        sql: "ALTER TABLE products ADD COLUMN sections TEXT NOT NULL DEFAULT '[]'",
+    },
+    crate::db::schema::Migration {
+        id: "products_add_hide_default_sections_v1",
+        table: "products",
+        sql: "ALTER TABLE products ADD COLUMN hide_default_sections INTEGER NOT NULL DEFAULT 0",
+    },
+    crate::db::schema::Migration {
+        id: "shop_items_add_hide_default_sections_v1",
+        table: "shop_items",
+        sql: "ALTER TABLE shop_items ADD COLUMN hide_default_sections INTEGER NOT NULL DEFAULT 0",
+    },
+    crate::db::schema::Migration {
+        id: "cms_add_settings_and_extra_v1",
+        table: "cms",
+        sql: "ALTER TABLE cms ADD COLUMN settings TEXT NOT NULL DEFAULT '{}'",
+    },
+    crate::db::schema::Migration {
+        id: "cms_add_settings_and_extra_v2",
+        table: "cms",
+        sql: "ALTER TABLE cms ADD COLUMN extra TEXT NOT NULL DEFAULT '{}'",
+    },
+    crate::db::schema::Migration {
+        id: "collections_add_category_id_v1",
+        table: "collections",
+        sql: "ALTER TABLE collections ADD COLUMN category_id TEXT",
+    },
+    crate::db::schema::Migration {
+        id: "collections_add_parent_id_v1",
+        table: "collections",
+        sql: "ALTER TABLE collections ADD COLUMN parent_id TEXT",
+    },
+    crate::db::schema::Migration {
+        id: "collections_add_is_default_v1",
+        table: "collections",
+        sql: "ALTER TABLE collections ADD COLUMN is_default INTEGER NOT NULL DEFAULT 0",
+    },
+    crate::db::schema::Migration {
+        id: "collections_add_idx_parent_id_v1",
+        table: "collections",
+        sql: "CREATE INDEX IF NOT EXISTS idx_collections_parent_id ON collections (parent_id)",
+    },
+    crate::db::schema::Migration {
+        id: "content_add_product_id_v1",
+        table: "content",
+        sql: "ALTER TABLE content ADD COLUMN product_id TEXT",
+    },
+    crate::db::schema::Migration {
+        id: "content_add_item_id_v1",
+        table: "content",
+        sql: "ALTER TABLE content ADD COLUMN item_id TEXT",
+    },
+    crate::db::schema::Migration {
+        id: "content_add_idx_product_id_v1",
+        table: "content",
+        sql: "CREATE INDEX IF NOT EXISTS idx_content_product ON content (product_id)",
+    },
+    crate::db::schema::Migration {
+        id: "content_add_idx_item_id_v1",
+        table: "content",
+        sql: "CREATE INDEX IF NOT EXISTS idx_content_item ON content (item_id)",
+    },
+    crate::db::schema::Migration {
+        id: "media_add_user_id_v1",
+        table: "media",
+        sql: "ALTER TABLE media ADD COLUMN user_id TEXT NOT NULL DEFAULT 'owner'",
+    },
+    crate::db::schema::Migration {
+        id: "media_add_filename_v1",
+        table: "media",
+        sql: "ALTER TABLE media ADD COLUMN filename TEXT NOT NULL DEFAULT ''",
+    },
+    crate::db::schema::Migration {
+        id: "media_add_file_type_v1",
+        table: "media",
+        sql: "ALTER TABLE media ADD COLUMN file_type TEXT NOT NULL DEFAULT 'image'",
+    },
+    crate::db::schema::Migration {
+        id: "media_add_width_v1",
+        table: "media",
+        sql: "ALTER TABLE media ADD COLUMN width INTEGER",
+    },
+    crate::db::schema::Migration {
+        id: "media_add_height_v1",
+        table: "media",
+        sql: "ALTER TABLE media ADD COLUMN height INTEGER",
+    },
+    crate::db::schema::Migration {
+        id: "media_add_storage_provider_v1",
+        table: "media",
+        sql: "ALTER TABLE media ADD COLUMN storage_provider TEXT NOT NULL DEFAULT 'r2'",
+    },
+    crate::db::schema::Migration {
+        id: "media_add_updated_at_v1",
+        table: "media",
+        sql: "ALTER TABLE media ADD COLUMN updated_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))",
+    },
+    crate::db::schema::Migration {
+        id: "media_add_local_url_v1",
+        table: "media",
+        sql: "ALTER TABLE media ADD COLUMN local_url TEXT",
+    },
+    crate::db::schema::Migration {
+        id: "media_add_asset_id_v1",
+        table: "media",
+        sql: "ALTER TABLE media ADD COLUMN asset_id TEXT",
+    },
+    crate::db::schema::Migration {
+        id: "shop_items_add_media_id_v1",
+        table: "shop_items",
+        sql: "ALTER TABLE shop_items ADD COLUMN media_id TEXT",
+    },
+    crate::db::schema::Migration {
+        id: "shop_items_add_slider_id_v1",
+        table: "shop_items",
+        sql: "ALTER TABLE shop_items ADD COLUMN slider_id TEXT",
+    },
+    crate::db::schema::Migration {
+        id: "shop_items_add_video_url_v1",
+        table: "shop_items",
+        sql: "ALTER TABLE shop_items ADD COLUMN video_url TEXT",
+    },
+    crate::db::schema::Migration {
+        id: "shop_items_add_video_media_id_v1",
+        table: "shop_items",
+        sql: "ALTER TABLE shop_items ADD COLUMN video_media_id TEXT",
+    },
+    crate::db::schema::Migration {
+        id: "purchases_utm_v1",
+        table: "purchases",
+        sql: "ALTER TABLE purchases ADD COLUMN utm_source TEXT DEFAULT 'Unknown'",
+    },
+    crate::db::schema::Migration {
+        id: "purchases_utm_v2",
+        table: "purchases",
+        sql: "ALTER TABLE purchases ADD COLUMN utm_medium TEXT DEFAULT 'Unknown'",
+    },
+    crate::db::schema::Migration {
+        id: "purchases_utm_v3",
+        table: "purchases",
+        sql: "ALTER TABLE purchases ADD COLUMN utm_campaign TEXT DEFAULT 'Unknown'",
+    },
+    crate::db::schema::Migration {
+        id: "forms_description_v1",
+        table: "forms",
+        sql: "ALTER TABLE forms ADD COLUMN description TEXT",
+    },
+    crate::db::schema::Migration {
+        id: "forms_image_url_v1",
+        table: "forms",
+        sql: "ALTER TABLE forms ADD COLUMN image_url TEXT",
+    },
+    crate::db::schema::Migration {
+        id: "forms_background_v1",
+        table: "forms",
+        sql: "ALTER TABLE forms ADD COLUMN background TEXT",
+    },
+    crate::db::schema::Migration {
+        id: "forms_hidden_v1",
+        table: "forms",
+        sql: "ALTER TABLE forms ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0",
+    },
+    crate::db::schema::Migration {
+        id: "forms_email_notification_v1",
+        table: "forms",
+        sql: "ALTER TABLE forms ADD COLUMN email_notification INTEGER NOT NULL DEFAULT 0",
+    },
+    crate::db::schema::Migration {
+        id: "forms_accepting_responses_v1",
+        table: "forms",
+        sql: "ALTER TABLE forms ADD COLUMN accepting_responses INTEGER NOT NULL DEFAULT 1",
+    },
+    crate::db::schema::Migration {
+        id: "forms_thank_you_settings_v1",
+        table: "forms",
+        sql: "ALTER TABLE forms ADD COLUMN thank_you_settings TEXT",
+    },
+    crate::db::schema::Migration {
+        id: "forms_collection_id_v1",
+        table: "forms",
+        sql: "ALTER TABLE forms ADD COLUMN collection_id TEXT",
+    },
+    crate::db::schema::Migration {
+        id: "forms_media_id_v1",
+        table: "forms",
+        sql: "ALTER TABLE forms ADD COLUMN media_id TEXT",
+    },
+    crate::db::schema::Migration {
+        id: "questions_label_v1",
+        table: "questions",
+        sql: "ALTER TABLE questions ADD COLUMN label TEXT",
+    },
+    crate::db::schema::Migration {
+        id: "questions_image_url_v1",
+        table: "questions",
+        sql: "ALTER TABLE questions ADD COLUMN image_url TEXT",
+    },
+    crate::db::schema::Migration {
+        id: "questions_button_text_v1",
+        table: "questions",
+        sql: "ALTER TABLE questions ADD COLUMN button_text TEXT",
+    },
+    crate::db::schema::Migration {
+        id: "questions_placeholder_v1",
+        table: "questions",
+        sql: "ALTER TABLE questions ADD COLUMN placeholder TEXT",
+    },
+    crate::db::schema::Migration {
+        id: "questions_ai_follow_up_v1",
+        table: "questions",
+        sql: "ALTER TABLE questions ADD COLUMN ai_follow_up TEXT",
+    },
+    crate::db::schema::Migration {
+        id: "questions_embed_url_v1",
+        table: "questions",
+        sql: "ALTER TABLE questions ADD COLUMN embed_url TEXT",
+    },
+    crate::db::schema::Migration {
+        id: "add_likes_given_to_community_leaderboard",
+        table: "community_leaderboard",
+        sql: "ALTER TABLE community_leaderboard ADD COLUMN likes_given INTEGER NOT NULL DEFAULT 0;",
+    },
+    crate::db::schema::Migration {
+        id: "social_accounts_add_platform_data",
+        table: "social_accounts",
+        sql: "ALTER TABLE social_accounts ADD COLUMN platform_data TEXT NOT NULL DEFAULT '{}';",
+    },
+    crate::db::schema::Migration {
+        id: "shop_items_seo_title_v1",
+        table: "shop_items",
+        sql: "ALTER TABLE shop_items ADD COLUMN seo_title TEXT",
+    },
+    crate::db::schema::Migration {
+        id: "shop_items_seo_description_v1",
+        table: "shop_items",
+        sql: "ALTER TABLE shop_items ADD COLUMN seo_description TEXT",
+    },
+    crate::db::schema::Migration {
+        id: "shop_items_seo_og_image_v1",
+        table: "shop_items",
+        sql: "ALTER TABLE shop_items ADD COLUMN seo_og_image TEXT",
+    },
+    crate::db::schema::Migration {
+        id: "shop_items_seo_robots_v1",
+        table: "shop_items",
+        sql: "ALTER TABLE shop_items ADD COLUMN seo_robots TEXT",
+    },
+    crate::db::schema::Migration {
+        id: "shop_items_seo_block_indexing_v1",
+        table: "shop_items",
+        sql: "ALTER TABLE shop_items ADD COLUMN seo_block_indexing INTEGER NOT NULL DEFAULT 0",
+    },
+    crate::db::schema::Migration {
+        id: "shop_items_idx_media_id_v1",
+        table: "shop_items",
+        sql: "CREATE INDEX IF NOT EXISTS idx_shop_items_media_id ON shop_items (profile_id, media_id)",
+    },
+    crate::db::schema::Migration {
+        id: "shop_items_idx_slider_id_v1",
+        table: "shop_items",
+        sql: "CREATE INDEX IF NOT EXISTS idx_shop_items_slider_id ON shop_items (profile_id, slider_id)",
+    },
+    crate::db::schema::Migration {
+        id: "products_idx_media_id_v1",
+        table: "products",
+        sql: "CREATE INDEX IF NOT EXISTS idx_products_media_id ON products (profile_id, media_id)",
+    },
+    crate::db::schema::Migration {
+        id: "products_idx_slider_id_v1",
+        table: "products",
+        sql: "CREATE INDEX IF NOT EXISTS idx_products_slider_id ON products (profile_id, slider_id)",
+    },
+    crate::db::schema::Migration {
+        id: "content_idx_media_id_v1",
+        table: "content",
+        sql: "CREATE INDEX IF NOT EXISTS idx_content_media_id ON content (profile_id, media_id)",
     },
 ];

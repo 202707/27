@@ -1,7 +1,9 @@
 import { component$, useSignal, $, type QRL, type Signal } from "@builder.io/qwik";
-import { LuTrash2, LuSparkles } from "@qwikest/icons/lucide";
+import { LuTrash2, LuSparkles, LuFolder, LuUpload, LuLoader } from "@qwikest/icons/lucide";
 import { TipTapEditor } from "~/components/TipTapEditor";
 import { SlideOver } from "~/components/SlideOver";
+import { MediaPickerModal, type MediaItem } from "~/components/media/MediaPickerModal";
+import { MediaModal } from "~/components/media/MediaModal";
 
 const slugify = (v: string) =>
   v.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80);
@@ -40,6 +42,7 @@ export interface ArticleFormProps {
   excerpt: Signal<string>;
   content: Signal<string>;
   heroImageUrl: Signal<string>;
+  mediaId?: Signal<string>;
   ctaButtonText: Signal<string>;
   ctaButtonUrl: Signal<string>;
   published: Signal<boolean>;
@@ -147,18 +150,26 @@ export const ArticleForm = component$<ArticleFormProps>((props) => {
   const newDocColDesc = useSignal("");
   const creatingDocCol = useSignal(false);
 
+  const mediaPickerOpen = useSignal(false);
+  const mediaUploadOpen = useSignal(false);
+
   const entityLabel = props.entityLabel ?? "Article";
   const showCollections = props.showCollections !== false;
   const showDocCollection = props.showDocCollection === true;
   // CTA + additionalDetails shown for all routes EXCEPT docs
   const showExtraFields = !showDocCollection;
 
+  const handleClose$ = $(() => {
+    if (mediaPickerOpen.value || mediaUploadOpen.value) return;
+    props.onCancel$();
+  });
+
   return (
     <SlideOver
       open={props.isOpen}
       title={props.isEditing ? `Edit ${entityLabel}` : `New ${entityLabel}`}
       width="50%"
-      onClose$={props.onCancel$}
+      onClose$={handleClose$}
     >
       <div style="display:flex;flex-direction:column;gap:1.25rem;">
           {props.errorMessage && (
@@ -209,13 +220,41 @@ export const ArticleForm = component$<ArticleFormProps>((props) => {
           {/* Hero Image URL */}
           <div>
             <label style="display:block;font-size:0.8125rem;font-weight:500;color:var(--text-primary);margin-bottom:0.4rem;">Hero Image URL</label>
-            <input
-              type="url"
-              value={props.heroImageUrl.value}
-              onInput$={(e) => { props.heroImageUrl.value = (e.target as HTMLInputElement).value; }}
-              style="width:100%;padding:0.625rem;background:var(--background);border:1px solid var(--border);border-radius:0.375rem;color:var(--text-primary);font-size:0.875rem;box-sizing:border-box;"
-              placeholder="https://example.com/image.jpg"
-            />
+            <div style="display:flex;gap:0.4rem;align-items:center;">
+              <input
+                type="url"
+                value={props.heroImageUrl.value}
+                onInput$={(e) => { props.heroImageUrl.value = (e.target as HTMLInputElement).value; }}
+                style="flex:1;padding:0.625rem;background:var(--background);border:1px solid var(--border);border-radius:0.375rem;color:var(--text-primary);font-size:0.875rem;box-sizing:border-box;"
+                placeholder="https://example.com/image.jpg"
+              />
+              <button
+                type="button"
+                title="Browse Media Library"
+                onClick$={() => { mediaPickerOpen.value = true; }}
+                style="display:inline-flex;align-items:center;justify-content:center;width:2.25rem;height:2.25rem;padding:0;background:var(--surface-3);color:var(--text-primary);border:1px solid var(--border);border-radius:0.375rem;cursor:pointer;flex-shrink:0;"
+              >
+                <LuFolder style="width:1rem;height:1rem;" />
+              </button>
+              <button
+                type="button"
+                title="Upload New Media"
+                onClick$={() => { mediaUploadOpen.value = true; }}
+                style="display:inline-flex;align-items:center;justify-content:center;width:2.25rem;height:2.25rem;padding:0;background:var(--button-primary-bg);color:var(--button-primary-text);border:none;border-radius:0.375rem;cursor:pointer;flex-shrink:0;"
+              >
+                <LuUpload style="width:1rem;height:1rem;" />
+              </button>
+            </div>
+            {props.heroImageUrl.value && (
+              <img
+                src={props.heroImageUrl.value}
+                alt="Hero preview"
+                width="400"
+                height="128"
+                style="margin-top:0.5rem;width:100%;height:7rem;object-fit:cover;border-radius:0.375rem;border:1px solid var(--border);"
+                onError$={(e) => { (e.target as HTMLImageElement).style.display = "none"; }}
+              />
+            )}
           </div>
 
           {/* Collection selector — non-docs */}
@@ -387,7 +426,7 @@ export const ArticleForm = component$<ArticleFormProps>((props) => {
           <div>
             <label style="display:block;font-size:0.8125rem;font-weight:500;color:var(--text-primary);margin-bottom:0.4rem;">Content *</label>
             <TipTapEditor
-              value={props.content.value}
+              value={props.content}
               onChange$={(val: string) => { props.content.value = val; }}
               placeholder={`Write your ${entityLabel.toLowerCase()} content...`}
             />
@@ -514,42 +553,6 @@ export const ArticleForm = component$<ArticleFormProps>((props) => {
             </div>
             <PillToggle on={props.hideAuthor} label="" />
           </div>
-
-          {/* Show Image Ads */}
-          <div style="padding:0.875rem 1rem;background:var(--background);border:1px solid var(--border);border-radius:0.5rem;">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:1rem;">
-              <div>
-                <p style="margin:0;font-size:0.875rem;font-weight:500;color:var(--text-primary);">Show Image Ads</p>
-                <p style="margin:0.125rem 0 0;font-size:0.75rem;color:var(--text-secondary);">Display a sponsored image banner on this post</p>
-              </div>
-              <PillToggle on={props.imageAdsEnabled} label="" />
-            </div>
-            {props.imageAdsEnabled.value && (
-              <div style="margin-top:0.875rem;display:flex;flex-direction:column;gap:0.625rem;padding-top:0.875rem;border-top:1px solid var(--border);">
-                <input
-                  type="url"
-                  value={props.imageAdsImageUrl.value}
-                  onInput$={(e) => { props.imageAdsImageUrl.value = (e.target as HTMLInputElement).value; }}
-                  style="width:100%;padding:0.5rem 0.75rem;background:var(--background);border:1px solid var(--border);border-radius:0.375rem;color:var(--text-primary);font-size:0.875rem;box-sizing:border-box;"
-                  placeholder="Image URL (https://...)"
-                />
-                <input
-                  type="text"
-                  value={props.imageAdsText.value}
-                  onInput$={(e) => { props.imageAdsText.value = (e.target as HTMLInputElement).value; }}
-                  style="width:100%;padding:0.5rem 0.75rem;background:var(--background);border:1px solid var(--border);border-radius:0.375rem;color:var(--text-primary);font-size:0.875rem;box-sizing:border-box;"
-                  placeholder="Ad caption / text"
-                />
-                <input
-                  type="url"
-                  value={props.imageAdsUrl.value}
-                  onInput$={(e) => { props.imageAdsUrl.value = (e.target as HTMLInputElement).value; }}
-                  style="width:100%;padding:0.5rem 0.75rem;background:var(--background);border:1px solid var(--border);border-radius:0.375rem;color:var(--text-primary);font-size:0.875rem;box-sizing:border-box;"
-                  placeholder="Click-through URL (https://...)"
-                />
-              </div>
-            )}
-          </div>
       </div>
 
         {/* Footer — published toggle + actions */}
@@ -581,12 +584,44 @@ export const ArticleForm = component$<ArticleFormProps>((props) => {
               class="btn-animated"
               onClick$={props.onSave$}
               disabled={props.isSaving}
-              style={{ padding: "0 1.25rem", height: "2rem", background: "var(--button-primary-bg)", border: "none", borderRadius: "0.375rem", color: "var(--button-primary-text)", fontSize: "0.875rem", fontWeight: "600", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: "0.5rem" }}
+              style={{ padding: "0 1.25rem", height: "2rem", background: "var(--button-primary-bg)", border: "none", borderRadius: "0.375rem", color: "var(--button-primary-text)", fontSize: "0.875rem", fontWeight: "600", cursor: props.isSaving ? "not-allowed" : "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: "0.5rem", opacity: props.isSaving ? 0.7 : 1 }}
             >
-              {props.isSaving ? "Saving..." : (props.isEditing ? "Update" : "Create")}
+              {props.isSaving ? (
+                <>
+                  <LuLoader style="width:1rem;height:1rem;animation:spin 1s linear infinite;" />
+                  Saving...
+                </>
+              ) : (
+                props.isEditing ? "Update" : "Create"
+              )}
             </button>
           </div>
         </div>
+
+      {/* Media Picker Modal */}
+      <MediaPickerModal
+        open={mediaPickerOpen}
+        filterType="image"
+        onSelected$={$((media: MediaItem) => {
+          const selectedUrl = media.url || media.local_url || "";
+          if (selectedUrl) {
+            props.heroImageUrl.value = selectedUrl;
+            if (props.mediaId) props.mediaId.value = media.id;
+          }
+        })}
+      />
+
+      {/* Media Upload Modal */}
+      <MediaModal
+        open={mediaUploadOpen}
+        onUploaded$={$((media: MediaItem) => {
+          const uploadedUrl = media.url || media.local_url || "";
+          if (uploadedUrl) {
+            props.heroImageUrl.value = uploadedUrl;
+            if (props.mediaId) props.mediaId.value = media.id;
+          }
+        })}
+      />
     </SlideOver>
   );
 });

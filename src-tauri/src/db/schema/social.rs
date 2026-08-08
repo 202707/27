@@ -1191,8 +1191,4 @@ GROUP BY sp.profile_id;"#,
    END"#,
 ];
 
-pub const MIGRATIONS_SQL: &[Migration] = &[Migration {
-    id: "social_accounts_add_platform_data",
-    table: "social_accounts",
-    sql: "ALTER TABLE social_accounts ADD COLUMN platform_data TEXT NOT NULL DEFAULT '{}';",
-}];
+pub const MIGRATIONS_SQL: &[Migration] = &[];

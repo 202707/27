@@ -16,7 +16,7 @@ import {
   LuArchive, LuNewspaper, LuRss, LuStore, LuShoppingBag, LuSettings2,
   LuShirt, LuBriefcase, LuFilm, LuMusic, LuImage, LuCalendar,
   LuHelpCircle, LuUsers, LuUser, LuStar, LuFileText, LuList,
-  LuListTree, LuLink2, LuLayout, LuFolder, LuMessageSquare,
+  LuListTree, LuLink2, LuLayout, LuLayoutGrid, LuFolder, LuMessageSquare,
   LuGraduationCap, LuMail, LuMap, LuFileSignature, LuTerminal,
   LuMessageCircle, LuCoffee, LuCalendarCheck, LuAward, LuVideo, LuMic
 } from "@qwikest/icons/lucide";
@@ -27,6 +27,7 @@ const REQUIRED = "links";
 
 export const CATEGORY_GROUPS: Record<string, { slug: string; name: string; description: string; icon: any }[]> = {
   Core: [
+    { slug: "all", name: "All", description: "All categories and links overview", icon: LuLayoutGrid },
     { slug: "links", name: "Links", description: "General links and bookmarks", icon: LuLink },
     { slug: "tools", name: "Tools", description: "Development tools and utilities", icon: LuWrench },
     { slug: "startups", name: "Startups", description: "Startup resources and tools", icon: LuRocket },

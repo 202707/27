@@ -2,11 +2,13 @@ import { component$, useSignal, useTask$, useVisibleTask$, $ } from "@builder.io
 import type { PropFunction } from "@builder.io/qwik";
 import { designSystem } from "~/lib/design-system";
 import { SlideOver } from "~/components/SlideOver";
-import { LuX } from "@qwikest/icons/lucide";
+import { LuX, LuFolder, LuUpload } from "@qwikest/icons/lucide";
 import { ComponentSchemas, ComponentDefaultData } from "~/components/page/SectionSchemas";
 import { TipTapEditor } from "~/components/TipTapEditor";
 import { CATEGORY_GROUPS } from "~/components/PageTypesModal";
 import { getProfile } from "~/lib/ipc";
+import { MediaPickerModal, type MediaItem } from "~/components/media/MediaPickerModal";
+import { MediaModal } from "~/components/media/MediaModal";
 
 const { spacing, borderRadius, typography } = designSystem;
 
@@ -148,9 +150,32 @@ const labelStyle = {
   marginBottom: "0.375rem",
 };
 
+const isImageFieldName = (name?: string, type?: string) => {
+  if (type === 'array' || type === 'select' || type === 'richtext' || type === 'html' || type === 'textarea' || type === 'category_toggles') {
+    return false;
+  }
+  if (type === 'image' || type === 'media') return true;
+  const n = (name || '').toLowerCase();
+  if (n === 'images' || n === 'photos' || n === 'items' || n === 'slides' || n === 'list') return false;
+  return (
+    n.includes('image') ||
+    n.includes('photo') ||
+    n.includes('avatar') ||
+    n.includes('logo') ||
+    n.includes('banner') ||
+    n.includes('cover') ||
+    n.includes('thumb')
+  );
+};
+
 export const DynamicFormRenderer = component$<{ schema: any[]; data: any; onUpdate$?: PropFunction<(data: any) => void> }>((props) => {
   // Load profile.enabled_categories so category_toggles only shows enabled ones (same as /c/about)
   const enabledCats = useSignal<string[]>(["links"]);
+
+  // Media Picker & Upload signals
+  const mediaPickerOpen = useSignal(false);
+  const mediaUploadOpen = useSignal(false);
+  const activeUpdateCallback = useSignal<((url: string) => void) | null>(null);
 
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async () => {
@@ -162,6 +187,98 @@ export const DynamicFormRenderer = component$<{ schema: any[]; data: any; onUpda
       }
     } catch { /* keep default */ }
   });
+
+  const renderImageControl = (
+    key: string,
+    label: string,
+    value: string,
+    onUpdate$: PropFunction<(val: string) => void>
+  ) => {
+    return (
+      <div key={key} style={{ display: "flex", flexDirection: "column", gap: "0.375rem" }}>
+        <label style={labelStyle}>{label}</label>
+        <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
+          <input
+            type="text"
+            value={value}
+            onInput$={(e) => {
+              onUpdate$((e.target as HTMLInputElement).value);
+            }}
+            placeholder="https://"
+            style={{ ...inputStyle, flex: 1 }}
+          />
+          <button
+            type="button"
+            title="Browse Media Library"
+            onClick$={() => {
+              activeUpdateCallback.value = (url: string) => {
+                onUpdate$(url);
+              };
+              mediaPickerOpen.value = true;
+            }}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              width: "2.25rem",
+              height: "2.25rem",
+              padding: "0",
+              background: "var(--surface-3)",
+              color: "var(--text-primary)",
+              border: "1px solid var(--border)",
+              borderRadius: "0.375rem",
+              cursor: "pointer",
+              flexShrink: 0,
+            }}
+          >
+            <LuFolder style={{ width: "1rem", height: "1rem" }} />
+          </button>
+          <button
+            type="button"
+            title="Upload New Media"
+            onClick$={() => {
+              activeUpdateCallback.value = (url: string) => {
+                onUpdate$(url);
+              };
+              mediaUploadOpen.value = true;
+            }}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              width: "2.25rem",
+              height: "2.25rem",
+              padding: "0",
+              background: "var(--button-primary-bg)",
+              color: "var(--button-primary-text)",
+              border: "none",
+              borderRadius: "0.375rem",
+              cursor: "pointer",
+              flexShrink: 0,
+            }}
+          >
+            <LuUpload style={{ width: "1rem", height: "1rem" }} />
+          </button>
+        </div>
+
+        {value && (
+          <div style={{ marginTop: "0.25rem", display: "flex", alignItems: "center", gap: "0.5rem" }}>
+            <img
+              src={value}
+              alt="Preview"
+              width={36}
+              height={36}
+              onError$={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
+              style={{ width: "2.25rem", height: "2.25rem", borderRadius: "0.25rem", objectFit: "cover", border: "1px solid var(--border)", background: "var(--surface-2)" }}
+            />
+            <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "300px" }}>
+              {value}
+            </span>
+          </div>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: spacing.lg }}>
@@ -294,7 +411,7 @@ export const DynamicFormRenderer = component$<{ schema: any[]; data: any; onUpda
             </div>
           );
         }
-        
+
         if (field.type === 'array') {
            const items = props.data?.[field.name] || [];
            return (
@@ -320,6 +437,19 @@ export const DynamicFormRenderer = component$<{ schema: any[]; data: any; onUpda
                       </div>
                       
                       {field.fields?.map((subField: any, subIdx: number) => {
+                        if (isImageFieldName(subField.name, subField.type)) {
+                          return renderImageControl(
+                            `subfield-${subIdx}`,
+                            subField.label,
+                            item[subField.name] || '',
+                            $((val: string) => {
+                              const newItems = [...items];
+                              newItems[idx] = { ...item, [subField.name]: val };
+                              const newData = { ...props.data, [field.name]: newItems };
+                              if (props.onUpdate$) props.onUpdate$(newData);
+                            })
+                          );
+                        }
                         if (subField.type === 'richtext' || subField.type === 'html') {
                           return (
                             <div key={`subfield-${subIdx}`} style={{ display: "flex", flexDirection: "column" }}>
@@ -410,6 +540,18 @@ export const DynamicFormRenderer = component$<{ schema: any[]; data: any; onUpda
            );
         }
 
+        if (isImageFieldName(field.name, field.type)) {
+          return renderImageControl(
+            `field-${fieldIdx}`,
+            field.label,
+            props.data?.[field.name] || '',
+            $((val: string) => {
+              const newData = { ...props.data, [field.name]: val };
+              if (props.onUpdate$) props.onUpdate$(newData);
+            })
+          );
+        }
+
         if (field.type === 'select') {
           return (
             <div key={`field-${fieldIdx}`} style={{ display: "flex", flexDirection: "column" }}>
@@ -447,6 +589,29 @@ export const DynamicFormRenderer = component$<{ schema: any[]; data: any; onUpda
           </div>
         );
       })}
+
+      {/* Media Picker Modal for Browsing existing Media Items */}
+      <MediaPickerModal
+        open={mediaPickerOpen}
+        filterType="image"
+        onSelected$={$((media: MediaItem) => {
+          const selectedUrl = media.url || media.local_url || "";
+          if (activeUpdateCallback.value && selectedUrl) {
+            activeUpdateCallback.value(selectedUrl);
+          }
+        })}
+      />
+
+      {/* Media Upload Modal for Uploading new files */}
+      <MediaModal
+        open={mediaUploadOpen}
+        onUploaded$={$((media: MediaItem) => {
+          const uploadedUrl = media.url || media.local_url || "";
+          if (activeUpdateCallback.value && uploadedUrl) {
+            activeUpdateCallback.value(uploadedUrl);
+          }
+        })}
+      />
     </div>
   );
 });

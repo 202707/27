@@ -8,12 +8,17 @@ import {
 import { 
   LuTrash2, LuPlus, LuChevronDown, LuChevronUp,
   LuDownload, LuGraduationCap, LuCalendar, LuList,
-  LuUsers, LuWrench, LuHeartHandshake, LuVideo, LuPackage
+  LuUsers, LuWrench, LuHeartHandshake, LuVideo, LuPackage,
+  LuFolder, LuUpload, LuSliders, LuImage
 } from "@qwikest/icons/lucide";
 import { TipTapEditor } from "~/components/TipTapEditor";
 import { TimezoneSelect } from "~/components/TimezoneSelect";
 import { SlideOver } from "~/components/SlideOver";
 import { designSystem } from "~/lib/design-system";
+import { MediaPickerModal, type MediaItem as PickerMediaItem } from "~/components/media/MediaPickerModal";
+import { MediaModal } from "~/components/media/MediaModal";
+import { SliderPickerModal, type Slider as PickerSlider } from "~/components/media/SliderPickerModal";
+import { SliderModal } from "~/components/media/SliderModal";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -62,6 +67,9 @@ export interface ProductFormState {
   salePrice: string;
   coverImageUrl: string;
   coverVideoUrl: string;
+  media_id?: string;
+  slider_id?: string;
+  seo_og_image?: string;
   buttonText: string;
   /** Per-unit pricing label e.g. "per seat", "per hour" */
   unit: string;
@@ -143,6 +151,9 @@ export function defaultProductFormState(type: ProductType): ProductFormState {
     salePrice: "",
     coverImageUrl: "",
     coverVideoUrl: "",
+    media_id: "",
+    slider_id: "",
+    seo_og_image: "",
     buttonText: DEFAULT_BUTTON_TEXT[type] ?? "Buy now",
     unit: "",
     additionalDetails: [],
@@ -230,6 +241,12 @@ export const ProductForm = component$<ProductFormProps>((props) => {
   const { open, productType, isEditing, isSaving, formState, formErrors, descriptionHtml, slugManuallyEdited } = props;
 
   const showCta = useSignal(false);
+  const mediaPickerOpen = useSignal(false);
+  const mediaModalOpen = useSignal(false);
+  const activeMediaTarget = useSignal<"cover" | "seo">("cover");
+  const sliderPickerOpen = useSignal(false);
+  const sliderModalOpen = useSignal(false);
+  const selectedSlider = useSignal<PickerSlider | null>(null);
 
   const getProductIcon = () => {
     switch (productType) {
@@ -457,28 +474,190 @@ export const ProductForm = component$<ProductFormProps>((props) => {
             />
           </div>
 
-          {/* ── Cover Image + Video ── */}
-          <div style="order:8;display:grid;grid-template-columns:1fr 1fr;gap:0.75rem;">
-            <label style="display:flex;flex-direction:column;gap:0.35rem;">
-              <FL label="Cover Image URL" />
-              <input
-                type="url"
-                value={formState.value.coverImageUrl}
-                onInput$={(e) => { formState.value = { ...formState.value, coverImageUrl: (e.target as HTMLInputElement).value }; }}
-                placeholder="https://cdn.example.com/cover.jpg"
-                style={inp}
-              />
-            </label>
-            <label style="display:flex;flex-direction:column;gap:0.35rem;">
-              <FL label="Cover Video URL" />
-              <input
-                type="url"
-                value={formState.value.coverVideoUrl}
-                onInput$={(e) => { formState.value = { ...formState.value, coverVideoUrl: (e.target as HTMLInputElement).value }; }}
-                placeholder="https://youtube.com/watch?v=..."
-                style={inp}
-              />
-            </label>
+          {/* ── Media & SEO Images ── */}
+          <div style="order:8;display:flex;flex-direction:column;gap:0.75rem;">
+            {/* Cover Image & Video Row */}
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.75rem;">
+              <div style="display:flex;flex-direction:column;gap:0.35rem;">
+                <FL label="Cover Image URL" />
+                <div style={{ display: "flex", gap: "0.4rem", alignItems: "center" }}>
+                  <input
+                    type="url"
+                    value={formState.value.coverImageUrl}
+                    onInput$={(e) => {
+                      const newUrl = (e.target as HTMLInputElement).value;
+                      const currentOg = formState.value.seo_og_image;
+                      const prevCover = formState.value.coverImageUrl;
+                      const shouldUpdateOg = !currentOg || currentOg === prevCover;
+                      formState.value = {
+                        ...formState.value,
+                        coverImageUrl: newUrl,
+                        seo_og_image: shouldUpdateOg ? newUrl : currentOg,
+                      };
+                    }}
+                    placeholder="https://cdn.example.com/cover.jpg"
+                    style={`${inp}flex:1;`}
+                  />
+                  <button
+                    type="button"
+                    title="Browse Media Library"
+                    onClick$={() => {
+                      activeMediaTarget.value = "cover";
+                      mediaPickerOpen.value = true;
+                    }}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      width: "2.75rem",
+                      height: "2.75rem",
+                      padding: "0",
+                      background: "var(--surface-3)",
+                      color: "var(--text-primary)",
+                      border: "1px solid var(--border)",
+                      borderRadius: borderRadius.md,
+                      cursor: "pointer",
+                      flexShrink: 0,
+                    }}
+                  >
+                    <LuFolder style="width:1rem;height:1rem;" />
+                  </button>
+                  <button
+                    type="button"
+                    title="Upload New Media"
+                    onClick$={() => {
+                      activeMediaTarget.value = "cover";
+                      mediaModalOpen.value = true;
+                    }}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      width: "2.75rem",
+                      height: "2.75rem",
+                      padding: "0",
+                      background: "var(--button-primary-bg)",
+                      color: "var(--button-primary-text)",
+                      border: "none",
+                      borderRadius: borderRadius.md,
+                      cursor: "pointer",
+                      flexShrink: 0,
+                    }}
+                  >
+                    <LuUpload style="width:1rem;height:1rem;" />
+                  </button>
+                </div>
+                {formState.value.coverImageUrl && (
+                  <div style={{ position: "relative", marginTop: "0.25rem" }}>
+                    <img
+                      src={formState.value.coverImageUrl}
+                      alt="Cover preview"
+                      width="300"
+                      height="96"
+                      style={{
+                        width: "100%",
+                        height: "6rem",
+                        objectFit: "cover",
+                        borderRadius: borderRadius.md,
+                        border: "1px solid var(--border)",
+                      }}
+                      onError$={(e) => { (e.target as HTMLImageElement).style.display = "none"; }}
+                    />
+                    <button
+                      type="button"
+                      onClick$={() => {
+                        formState.value = { ...formState.value, coverImageUrl: "", media_id: "" };
+                      }}
+                      style={{
+                        position: "absolute",
+                        top: "4px",
+                        right: "4px",
+                        background: "rgba(0,0,0,0.6)",
+                        color: "#fff",
+                        border: "none",
+                        borderRadius: "50%",
+                        width: "1.25rem",
+                        height: "1.25rem",
+                        fontSize: "0.7rem",
+                        cursor: "pointer",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                      }}
+                    >
+                      ✕
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div style="display:flex;flex-direction:column;gap:0.35rem;">
+                <FL label="Cover Video URL" />
+                <input
+                  type="url"
+                  value={formState.value.coverVideoUrl}
+                  onInput$={(e) => { formState.value = { ...formState.value, coverVideoUrl: (e.target as HTMLInputElement).value }; }}
+                  placeholder="https://youtube.com/watch?v=..."
+                  style={inp}
+                />
+              </div>
+            </div>
+
+            {/* Gallery Image Slider (slider_id) */}
+            <div style="display:flex;flex-direction:column;gap:0.35rem;">
+              <FL label="Gallery Image Slider (Product Carousel)" hint="Select or create a gallery slider" />
+              <div style={{ display: "flex", gap: "0.4rem", alignItems: "center" }}>
+                <input
+                  type="text"
+                  value={formState.value.slider_id || ""}
+                  onInput$={(e) => { formState.value = { ...formState.value, slider_id: (e.target as HTMLInputElement).value }; }}
+                  placeholder="slider_id (e.g. sld_12345)"
+                  style={`${inp}flex:1;`}
+                />
+                <button
+                  type="button"
+                  title="Pick Existing Slider"
+                  onClick$={() => { sliderPickerOpen.value = true; }}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    width: "2.75rem",
+                    height: "2.75rem",
+                    padding: "0",
+                    background: "var(--surface-3)",
+                    color: "var(--text-primary)",
+                    border: "1px solid var(--border)",
+                    borderRadius: borderRadius.md,
+                    cursor: "pointer",
+                    flexShrink: 0,
+                  }}
+                >
+                  <LuSliders style="width:1rem;height:1rem;" />
+                </button>
+                <button
+                  type="button"
+                  title="Create New Slider"
+                  onClick$={() => { sliderModalOpen.value = true; }}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    width: "2.75rem",
+                    height: "2.75rem",
+                    padding: "0",
+                    background: "var(--button-primary-bg)",
+                    color: "var(--button-primary-text)",
+                    border: "none",
+                    borderRadius: borderRadius.md,
+                    cursor: "pointer",
+                    flexShrink: 0,
+                  }}
+                >
+                  <LuPlus style="width:1rem;height:1rem;" />
+                </button>
+              </div>
+            </div>
           </div>
 
           {/* ── Price + Sale Price ── */}
@@ -1298,6 +1477,81 @@ export const ProductForm = component$<ProductFormProps>((props) => {
           </button>
         </div>
       </form>
+
+      <MediaPickerModal
+        open={mediaPickerOpen}
+        filterType="image"
+        onSelected$={$((item: PickerMediaItem) => {
+          if (activeMediaTarget.value === "cover") {
+            const currentOg = props.formState.value.seo_og_image;
+            const prevCover = props.formState.value.coverImageUrl;
+            const shouldUpdateOg = !currentOg || currentOg === prevCover;
+            props.formState.value = {
+              ...props.formState.value,
+              coverImageUrl: item.url,
+              media_id: item.id,
+              seo_og_image: shouldUpdateOg ? item.url : currentOg,
+            };
+          } else {
+            props.formState.value = {
+              ...props.formState.value,
+              seo_og_image: item.url,
+            };
+          }
+          mediaPickerOpen.value = false;
+        })}
+      />
+
+      <MediaModal
+        open={mediaModalOpen}
+        onUploaded$={$((media: PickerMediaItem) => {
+          if (activeMediaTarget.value === "cover") {
+            const currentOg = props.formState.value.seo_og_image;
+            const prevCover = props.formState.value.coverImageUrl;
+            const shouldUpdateOg = !currentOg || currentOg === prevCover;
+            props.formState.value = {
+              ...props.formState.value,
+              coverImageUrl: media.url,
+              media_id: media.id,
+              seo_og_image: shouldUpdateOg ? media.url : currentOg,
+            };
+          } else {
+            props.formState.value = {
+              ...props.formState.value,
+              seo_og_image: media.url,
+            };
+          }
+          mediaModalOpen.value = false;
+        })}
+      />
+
+      <SliderPickerModal
+        open={sliderPickerOpen}
+        onSelected$={$((slider: PickerSlider) => {
+          props.formState.value = {
+            ...props.formState.value,
+            slider_id: slider.id,
+          };
+          selectedSlider.value = slider;
+          sliderPickerOpen.value = false;
+        })}
+        onCreateRequested$={$(() => {
+          sliderPickerOpen.value = false;
+          sliderModalOpen.value = true;
+        })}
+      />
+
+      <SliderModal
+        open={sliderModalOpen}
+        onSaved$={$((slider: PickerSlider) => {
+          props.formState.value = {
+            ...props.formState.value,
+            slider_id: slider.id,
+          };
+          selectedSlider.value = slider;
+          sliderModalOpen.value = false;
+        })}
+      />
     </SlideOver>
   );
 });

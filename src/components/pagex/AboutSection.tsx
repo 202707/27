@@ -26,7 +26,7 @@ export const AboutSectionDefaultData = {
   richtext: "<p>Detailed about content...</p>"
 };
 
-export const AboutSection = component$<AboutSectionProps>(({ data, order, previewMode = false, editable = false }) => {
+export const AboutSection = component$<AboutSectionProps>(({ data, order, editable = false }) => {
   const aboutSectionStyle = `display: flex; justify-content: center; width: 100%; margin: 0 auto; padding: 4rem 1rem; box-sizing: border-box; background: ${data?.bgColor || 'var(--surface-2)'};`;
 
   return (

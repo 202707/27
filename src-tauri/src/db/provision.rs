@@ -126,22 +126,7 @@ pub async fn provision_user_database(db: &UserDb) -> Result<()> {
 pub async fn run_migrations(db: &UserDb) -> Result<()> {
     let conn = db.conn()?;
 
-    let all_migrations = [
-        crate::db::schema_version::CORE_MIGRATIONS,
-        crate::db::schema::content::MIGRATIONS_SQL,
-        crate::db::schema::crm::MIGRATIONS_SQL,
-        crate::db::schema::email::MIGRATIONS_SQL,
-        crate::db::schema::chat_agent::MIGRATIONS_SQL,
-        crate::db::schema::voice_calls::MIGRATIONS_SQL,
-        crate::db::schema::product_triggers::MIGRATIONS_SQL,
-        crate::db::schema::links::MIGRATIONS_SQL,
-        crate::db::schema::pages::MIGRATIONS_SQL,
-        crate::db::schema::products::MIGRATIONS_SQL,
-        crate::db::schema::shop_ops::MIGRATIONS_SQL,
-        crate::db::schema::tax::MIGRATIONS_SQL,
-        crate::db::schema::accounts::MIGRATIONS_SQL,
-    ]
-    .concat();
+    let all_migrations = crate::db::schema_version::CORE_MIGRATIONS;
 
     conn.execute(
         "CREATE TABLE IF NOT EXISTS _schema_migrations (
@@ -165,7 +150,7 @@ pub async fn run_migrations(db: &UserDb) -> Result<()> {
     }
 
     let mut pending = Vec::new();
-    for m in &all_migrations {
+    for m in all_migrations {
         if !applied_ids.contains(m.id) {
             pending.push(*m);
         }

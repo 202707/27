@@ -1,7 +1,7 @@
 import { component$ } from "@builder.io/qwik";
 import { designSystem } from "~/lib/design-system";
 
-const { spacing, typography } = designSystem;
+const { spacing } = designSystem;
 
 export interface FeaturedSectionProps {
   data: any;
@@ -38,7 +38,7 @@ export const FeaturedSectionDefaultData = {
   ]
 };
 
-export const FeaturedSection = component$<FeaturedSectionProps>(({ data, order, previewMode = false, editable = false }) => {
+export const FeaturedSection = component$<FeaturedSectionProps>(({ data, order, editable = false }) => {
   const trustedBySectionStyle = `display: flex; flex-direction: column; gap: ${spacing.sm}; width: 100%; margin: 0 auto; padding: 1rem; box-sizing: border-box; background: ${data?.bgColor || 'var(--surface-3)'};`;
   const sectionHeaderStyle = `display: flex; flex-direction: column; gap: ${spacing.xs};`;
   const trustedByScrollerStyle = `display: flex; gap: 2rem; overflow-x: auto; padding: 0.5rem 0.25rem; scrollbar-width: none;`;

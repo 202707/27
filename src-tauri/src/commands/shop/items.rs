@@ -51,9 +51,15 @@ pub struct ShopItem {
     pub updated_at: i64,
     pub track_inventory: i64,
     pub sections: Option<String>,
+    pub hide_default_sections: i64,
     pub faq: Option<String>,
     pub additional_details: Option<String>,
     pub ai_summary: Option<String>,
+    pub seo_title: Option<String>,
+    pub seo_description: Option<String>,
+    pub seo_og_image: Option<String>,
+    pub seo_robots: Option<String>,
+    pub seo_block_indexing: i64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -87,9 +93,15 @@ pub struct CreateItemData {
     pub tax_inclusive: Option<bool>,
     pub track_inventory: Option<i64>,
     pub sections: Option<String>,
+    pub hide_default_sections: Option<i64>,
     pub faq: Option<String>,
     pub additional_details: Option<String>,
     pub ai_summary: Option<String>,
+    pub seo_title: Option<String>,
+    pub seo_description: Option<String>,
+    pub seo_og_image: Option<String>,
+    pub seo_robots: Option<String>,
+    pub seo_block_indexing: Option<i64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -124,9 +136,15 @@ pub struct UpdateItemData {
     pub track_inventory: Option<i64>,
     pub published: Option<i64>,
     pub sections: Option<String>,
+    pub hide_default_sections: Option<i64>,
     pub faq: Option<String>,
     pub additional_details: Option<String>,
     pub ai_summary: Option<String>,
+    pub seo_title: Option<String>,
+    pub seo_description: Option<String>,
+    pub seo_og_image: Option<String>,
+    pub seo_robots: Option<String>,
+    pub seo_block_indexing: Option<i64>,
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -196,15 +214,22 @@ fn row_to_item(row: crate::db::turso::TursoRow) -> ShopItem {
         updated_at: row.get(34).unwrap_or(0),
         track_inventory: row.get(35).unwrap_or(0),
         sections: row.get(36).ok(),
-        faq: row.get(37).ok(),
-        additional_details: row.get(38).ok(),
-        ai_summary: row.get(39).ok(),
+        hide_default_sections: row.get(37).unwrap_or(0),
+        faq: row.get(38).ok(),
+        additional_details: row.get(39).ok(),
+        ai_summary: row.get(40).ok(),
+        seo_title: row.get(41).ok(),
+        seo_description: row.get(42).ok(),
+        seo_og_image: row.get(43).ok(),
+        seo_robots: row.get(44).ok(),
+        seo_block_indexing: row.get(45).unwrap_or(0),
     }
 }
 
 const SELECT_COLS: &str = "id, profile_id, user_id, updated_by, link_id, affiliate_id, item_type, category_id, shop_category_id, parent_id, collection_id, name, slug, description, external_url, sku, \
      unit_id, hsn_sac_code, media_id, slider_id, video_url, video_media_id, price, cost_price, compare_price, default_mrp, discount_pct, currency, \
-     is_taxable, tax_inclusive, is_active, published, sort_order, created_at, updated_at, track_inventory, sections, faq, additional_details, ai_summary";
+     is_taxable, tax_inclusive, is_active, published, sort_order, created_at, updated_at, track_inventory, sections, hide_default_sections, faq, additional_details, ai_summary, \
+     seo_title, seo_description, seo_og_image, seo_robots, seo_block_indexing";
 
 // ── Commands ──────────────────────────────────────────────────────────────────
 
@@ -315,6 +340,7 @@ pub async fn shop_create_item(
     };
     let track_inventory: i64 = data.track_inventory.unwrap_or(1);
     let sections = data.sections.unwrap_or_else(|| "[]".to_string());
+    let hide_default_sections: i64 = data.hide_default_sections.unwrap_or(0);
     let faq = data.faq.unwrap_or_else(|| "[]".to_string());
     let additional_details = data.additional_details.unwrap_or_else(|| "{}".to_string());
 
@@ -329,8 +355,9 @@ pub async fn shop_create_item(
         "INSERT INTO shop_items \
          (id, profile_id, user_id, updated_by, link_id, affiliate_id, item_type, category_id, shop_category_id, parent_id, collection_id, name, slug, description, external_url, sku, \
           hsn_sac_code, unit_id, media_id, slider_id, video_url, video_media_id, price, cost_price, compare_price, default_mrp, discount_pct, \
-          currency, is_taxable, tax_inclusive, is_active, sort_order, track_inventory, sections, faq, additional_details, ai_summary) \
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,1,0,?31,?32,?33,?34,?35)",
+          currency, is_taxable, tax_inclusive, is_active, sort_order, track_inventory, sections, hide_default_sections, faq, additional_details, ai_summary, \
+          seo_title, seo_description, seo_og_image, seo_robots, seo_block_indexing) \
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,1,0,?31,?32,?33,?34,?35,?36,?37,?38,?39,?40,?41)",
         crate::turso_params![
             id.clone(),
             profile_id.clone(),
@@ -364,9 +391,15 @@ pub async fn shop_create_item(
             tax_inclusive,
             track_inventory,
             sections,
+            hide_default_sections,
             faq,
             additional_details,
-            data.ai_summary
+            data.ai_summary,
+            data.seo_title,
+            data.seo_description,
+            data.seo_og_image,
+            data.seo_robots,
+            data.seo_block_indexing.unwrap_or(0)
         ],
     )
     .await
@@ -505,6 +538,9 @@ pub async fn shop_update_item(
     if let Some(ref v) = data.sections {
         update_col!("sections", v.clone());
     }
+    if let Some(v) = data.hide_default_sections {
+        update_col!("hide_default_sections", v);
+    }
     if let Some(ref v) = data.faq {
         update_col!("faq", v.clone());
     }
@@ -513,6 +549,21 @@ pub async fn shop_update_item(
     }
     if let Some(ref v) = data.ai_summary {
         update_col!("ai_summary", v.clone());
+    }
+    if let Some(ref v) = data.seo_title {
+        update_col!("seo_title", v.clone());
+    }
+    if let Some(ref v) = data.seo_description {
+        update_col!("seo_description", v.clone());
+    }
+    if let Some(ref v) = data.seo_og_image {
+        update_col!("seo_og_image", v.clone());
+    }
+    if let Some(ref v) = data.seo_robots {
+        update_col!("seo_robots", v.clone());
+    }
+    if let Some(v) = data.seo_block_indexing {
+        update_col!("seo_block_indexing", v);
     }
 
     shop_get_item(item_id, state).await

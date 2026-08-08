@@ -63,7 +63,7 @@ import styles from "./category.css?inline";
 
 function categoryLabel(slug: string): string {
   const map: Record<string, string> = {
-    links: "Links", about: "About", landing: "Landing", all: "All Pages",
+    links: "Links", about: "About", landing: "Landing", all: "All Links",
     books: "Books", courses: "Courses", events: "Events", gallery: "Gallery",
     faqs: "FAQs", feed: "Feed", gears: "Gears", groups: "Groups",
     movies: "Movies", music: "Music", news: "News", newsletter: "Newsletter",

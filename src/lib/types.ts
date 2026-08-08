@@ -190,6 +190,7 @@ export interface ProfileRow {
   about_visibility: string | null;
   landing_visibility: string | null;
   info_visibility: string | null;
+  home_page: string | null;
 }
 
 // ── PageRecord ─────────────────────────────────────────────────────────────────
@@ -303,6 +304,7 @@ export interface SettingsRow {
 
 // ── Mutation payloads ─────────────────────────────────────────────────────────
 export interface UpdateProfileData {
+  slug?: string | null;
   title?: string | null;
   bio?: string | null;
   avatar_url?: string | null;
@@ -316,6 +318,7 @@ export interface UpdateProfileData {
   about_visibility?: string | null;
   landing_visibility?: string | null;
   info_visibility?: string | null;
+  home_page?: string | null;
 }
 
 export interface CreateLinkData {
@@ -426,6 +429,8 @@ export interface ProductRow {
   collection_id: string | null;
   is_featured: boolean;
   order_index: number;
+  sections?: string;
+  hide_default_sections?: boolean;
   created_at: number | null;
   updated_at: number | null;
   published_at: number | null;
@@ -444,10 +449,15 @@ export interface CreateProductData {
   currency: string | null;
   thumbnail_url: string | null;
   hero_image_url: string | null;
+  media_id?: string | null;
+  slider_id?: string | null;
+  seo_og_image?: string | null;
   visibility: string | null;
   tags: string | null;
   category_id: string | null;
   order_index: number | null;
+  sections?: string;
+  hide_default_sections?: boolean;
   lessons?: string | null;
   total_lessons?: number | null;
 }
@@ -461,12 +471,17 @@ export interface UpdateProductData {
   sale_price_cents?: number | null;
   thumbnail_url?: string | null;
   hero_image_url?: string | null;
+  media_id?: string | null;
+  slider_id?: string | null;
+  seo_og_image?: string | null;
   published?: boolean | null;
   visibility?: string | null;
   tags?: string | null;
   category_id?: string | null;
   is_featured?: boolean | null;
   order_index?: number | null;
+  sections?: string;
+  hide_default_sections?: boolean;
   lessons?: string | null;
   total_lessons?: number | null;
 }
@@ -642,6 +657,7 @@ export interface CmsRow {
   footer_active: number;
   subscribe_form: number;
   settings: string;
+  sections?: string;
   created_at: string;
   updated_at: string;
 }
@@ -653,6 +669,7 @@ export interface UpdateCmsData {
   menu_active?: number;
   footer_active?: number;
   subscribe_form?: number;
+  sections?: string;
 }
 
 export interface ContentRow {
@@ -661,6 +678,7 @@ export interface ContentRow {
   category_id: string | null;
   profile_id: string;
   user_id: string;
+  media_id?: string | null;
   slug: string;
   title: string;
   content: string | null;
@@ -669,6 +687,8 @@ export interface ContentRow {
   cta_button_url: string | null;
   cta_button_text: string | null;
   additional_details: string;
+  sections?: string;
+  hide_default_sections?: number;
   published: number;
   hidden: number;
   collection_id: string | null;
@@ -683,6 +703,7 @@ export interface CreateContentData {
   cms_id: string;
   user_id: string;
   category_id?: string;
+  media_id?: string;
   title: string;
   slug: string;
   content?: string;
@@ -691,6 +712,8 @@ export interface CreateContentData {
   cta_button_url?: string;
   cta_button_text?: string;
   additional_details?: string;
+  sections?: string;
+  hide_default_sections?: number;
   published?: number;
   hidden?: number;
   collection_id?: string;
@@ -705,14 +728,135 @@ export interface UpdateContentData {
   content?: string;
   excerpt?: string;
   hero_image_url?: string;
+  media_id?: string;
   cta_button_url?: string;
   cta_button_text?: string;
   additional_details?: string;
+  sections?: string;
+  hide_default_sections?: number;
   published?: number;
   hidden?: number;
   collection_id?: string;
   hide_author?: number;
   image_ads?: string;
+  ai_summary?: string;
+}
+
+// ── Shop Items ─────────────────────────────────────────────────────────────────
+export interface ShopItem {
+  id: string;
+  profile_id: string;
+  user_id?: string | null;
+  updated_by?: string | null;
+  link_id?: string | null;
+  affiliate_id?: string | null;
+  item_type: string;
+  category_id: string;
+  shop_category_id?: string | null;
+  parent_id?: string | null;
+  collection_id?: string | null;
+  name: string;
+  slug: string;
+  description?: string | null;
+  external_url?: string | null;
+  sku?: string | null;
+  unit_id?: string | null;
+  hsn_sac_code?: string | null;
+  media_id?: string | null;
+  slider_id?: string | null;
+  video_url?: string | null;
+  video_media_id?: string | null;
+  price: number;
+  cost_price: number;
+  compare_price?: number | null;
+  default_mrp: number;
+  discount_pct: number;
+  currency: string;
+  is_taxable: number;
+  tax_inclusive: number;
+  is_active: number;
+  published: number;
+  sort_order: number;
+  created_at: number;
+  updated_at: number;
+  track_inventory: number;
+  sections?: string | null;
+  hide_default_sections?: number;
+  faq?: string | null;
+  additional_details?: string | null;
+  ai_summary?: string | null;
+}
+
+export interface CreateShopItemData {
+  name: string;
+  price: number;
+  user_id?: string;
+  updated_by?: string;
+  link_id?: string;
+  affiliate_id?: string;
+  cost_price?: number;
+  compare_price?: number;
+  default_mrp?: number;
+  discount_pct?: number;
+  currency?: string;
+  category_id?: string;
+  shop_category_id?: string;
+  parent_id?: string;
+  collection_id?: string;
+  unit_id?: string;
+  item_type?: string;
+  description?: string;
+  external_url?: string;
+  sku?: string;
+  hsn_sac_code?: string;
+  media_id?: string;
+  slider_id?: string;
+  video_url?: string;
+  video_media_id?: string;
+  is_taxable?: boolean;
+  tax_inclusive?: boolean;
+  track_inventory?: number;
+  sections?: string;
+  hide_default_sections?: number;
+  faq?: string;
+  additional_details?: string;
+  ai_summary?: string;
+}
+
+export interface UpdateShopItemData {
+  user_id?: string;
+  updated_by?: string;
+  name?: string;
+  price?: number;
+  link_id?: string;
+  affiliate_id?: string;
+  cost_price?: number;
+  compare_price?: number;
+  default_mrp?: number;
+  discount_pct?: number;
+  currency?: string;
+  category_id?: string;
+  shop_category_id?: string;
+  parent_id?: string;
+  collection_id?: string;
+  unit_id?: string;
+  description?: string;
+  external_url?: string;
+  sku?: string;
+  hsn_sac_code?: string;
+  media_id?: string;
+  slider_id?: string;
+  video_url?: string;
+  video_media_id?: string;
+  is_taxable?: boolean;
+  tax_inclusive?: boolean;
+  is_active?: boolean;
+  track_inventory?: number;
+  published?: number;
+  sections?: string;
+  hide_default_sections?: number;
+  faq?: string;
+  additional_details?: string;
   ai_summary?: string;
 }
 

@@ -1,4 +1,4 @@
-import { component$, useSignal, useVisibleTask$, $, useOnDocument, type Signal, type QRL } from "@builder.io/qwik";
+import { component$, useSignal, useVisibleTask$, useTask$, $, useOnDocument, type Signal, type QRL } from "@builder.io/qwik";
 import { 
   LuBold, LuItalic, LuUnderline, LuStrikethrough, 
   LuList, LuListOrdered, LuCheckSquare, 
@@ -23,6 +23,7 @@ export const TipTapEditor = component$<TipTapEditorProps>(({ value, placeholder 
   const canUndo = useSignal(false);
   const canRedo = useSignal(false);
   const currentHeading = useSignal<string>('Normal');
+  const isInternalUpdate = useSignal(false);
 
   useOnDocument(
     'click',
@@ -37,11 +38,22 @@ export const TipTapEditor = component$<TipTapEditorProps>(({ value, placeholder 
     })
   );
 
+  useTask$(({ track }) => {
+    const val = track(() => (typeof value === "string" ? value : value.value));
+    if (editorInstance.value && !editorInstance.value.isFocused) {
+      if (editorInstance.value.getHTML() !== val) {
+        editorInstance.value.commands.setContent(val || "", false);
+      }
+    }
+  });
+
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async ({ track, cleanup }) => {
     track(() => editorRef.value);
-    
+
     if (!editorRef.value) return;
+
+    const initialContent = typeof value === "string" ? value : value.value;
 
     const { Editor } = await import("@tiptap/core");
     const StarterKit = (await import("@tiptap/starter-kit")).default;
@@ -51,7 +63,7 @@ export const TipTapEditor = component$<TipTapEditorProps>(({ value, placeholder 
     const Youtube = (await import("@tiptap/extension-youtube")).default;
     const TaskList = (await import("@tiptap/extension-task-list")).default;
     const TaskItem = (await import("@tiptap/extension-task-item")).default;
-    
+
     const editor = new Editor({
       element: editorRef.value,
       extensions: [
@@ -81,7 +93,7 @@ export const TipTapEditor = component$<TipTapEditorProps>(({ value, placeholder 
           },
         }),
       ],
-      content: typeof value === 'string' ? value : value.value,
+      content: initialContent || "",
       editorProps: {
         attributes: {
           class: 'tiptap-editor-content',
@@ -89,11 +101,11 @@ export const TipTapEditor = component$<TipTapEditorProps>(({ value, placeholder 
       },
       onUpdate: ({ editor }) => {
         const html = editor.getHTML();
-        
+
         if (typeof value !== 'string') {
           value.value = html;
         }
-        
+
         if (onChange$) {
           onChange$(html);
         }
@@ -101,7 +113,7 @@ export const TipTapEditor = component$<TipTapEditorProps>(({ value, placeholder 
         // Only update if values actually changed
         const newCanUndo = editor.can().undo();
         const newCanRedo = editor.can().redo();
-        
+
         if (canUndo.value !== newCanUndo) canUndo.value = newCanUndo;
         if (canRedo.value !== newCanRedo) canRedo.value = newCanRedo;
       },
@@ -111,25 +123,34 @@ export const TipTapEditor = component$<TipTapEditorProps>(({ value, placeholder 
         if (editor.isActive('heading', { level: 1 })) newHeading = 'Heading 1';
         else if (editor.isActive('heading', { level: 2 })) newHeading = 'Heading 2';
         else if (editor.isActive('heading', { level: 3 })) newHeading = 'Heading 3';
-        
+
         if (currentHeading.value !== newHeading) currentHeading.value = newHeading;
       },
     });
 
+    (editorRef.value as any).__tiptap__ = editor;
     editorInstance.value = editor;
 
     cleanup(() => {
+      if (editorRef.value) {
+        delete (editorRef.value as any).__tiptap__;
+      }
       editor.destroy();
+      editorInstance.value = null;
     });
   });
 
   const setHeading = $((level: 1 | 2 | 3) => {
-    editorInstance.value?.chain().focus().toggleHeading({ level }).run();
+    const editor = (editorRef.value as any)?.__tiptap__ || editorInstance.value;
+    if (!editor) return;
+    editor.chain().focus().toggleHeading({ level }).run();
     showHeadingDropdown.value = false;
   });
 
   const setParagraph = $(() => {
-    editorInstance.value?.chain().focus().setParagraph().run();
+    const editor = (editorRef.value as any)?.__tiptap__ || editorInstance.value;
+    if (!editor) return;
+    editor.chain().focus().setParagraph().run();
     showHeadingDropdown.value = false;
   });
 
@@ -189,7 +210,7 @@ export const TipTapEditor = component$<TipTapEditorProps>(({ value, placeholder 
 
 
   return (
-    <div style="position: relative; resize: vertical; overflow: auto; min-height: 280px;">
+    <div style="position: relative;">
       <style>{`
         /* Toolbar - copying QuillJS style */
         .tiptap-toolbar {
@@ -202,8 +223,9 @@ export const TipTapEditor = component$<TipTapEditorProps>(({ value, placeholder 
           gap: 0.25rem;
           max-width: 100%;
           position: sticky;
-          top: 0;
+          top: -1.5rem;
           z-index: 100;
+          box-shadow: 0 2px 4px rgba(0,0,0,0.05);
         }
         
         .tiptap-toolbar-group {
@@ -271,7 +293,7 @@ export const TipTapEditor = component$<TipTapEditorProps>(({ value, placeholder 
         .tiptap-picker-label {
           min-width: 100px;
           height: 24px;
-          padding: 0 20px 0 8px;
+          padding: 0 8px;
           background: var(--surface-2);
           border: none;
           cursor: pointer;
@@ -282,23 +304,8 @@ export const TipTapEditor = component$<TipTapEditorProps>(({ value, placeholder 
           position: relative;
         }
 
-        .tiptap-picker-label::after {
-          content: '';
-          position: absolute;
-          right: 4px;
-          top: 50%;
-          transform: translateY(-50%);
-          border-left: 4px solid transparent;
-          border-right: 4px solid transparent;
-          border-top: 4px solid var(--text-primary);
-        }
-
         .tiptap-picker-label:hover {
           color: var(--accent);
-        }
-
-        .tiptap-picker-label:hover::after {
-          border-top-color: var(--accent);
         }
 
         .tiptap-picker-options {
@@ -573,10 +580,10 @@ export const TipTapEditor = component$<TipTapEditorProps>(({ value, placeholder 
             </button>
             {showHeadingDropdown.value && (
               <div class="tiptap-picker-options">
-                <button class="tiptap-picker-item" onClick$={() => setParagraph()}>Normal</button>
-                <button class="tiptap-picker-item" onClick$={() => setHeading(1)}>Heading 1</button>
-                <button class="tiptap-picker-item" onClick$={() => setHeading(2)}>Heading 2</button>
-                <button class="tiptap-picker-item" onClick$={() => setHeading(3)}>Heading 3</button>
+                <button type="button" class="tiptap-picker-item" onMouseDown$={(e) => e.preventDefault()} onClick$={() => setParagraph()}>Normal</button>
+                <button type="button" class="tiptap-picker-item" onMouseDown$={(e) => e.preventDefault()} onClick$={() => setHeading(1)}>Heading 1</button>
+                <button type="button" class="tiptap-picker-item" onMouseDown$={(e) => e.preventDefault()} onClick$={() => setHeading(2)}>Heading 2</button>
+                <button type="button" class="tiptap-picker-item" onMouseDown$={(e) => e.preventDefault()} onClick$={() => setHeading(3)}>Heading 3</button>
               </div>
             )}
           </div>
