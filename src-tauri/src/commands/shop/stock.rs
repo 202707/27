@@ -64,6 +64,7 @@ pub struct ReceiveStockLine {
     pub cost: Option<f64>,
     pub batch_no: Option<String>,
     pub expiry_date: Option<i64>, // unix timestamp
+    pub shelf_location: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -466,8 +467,8 @@ pub async fn shop_receive_stock(
                 let batch_id = new_id("batch");
                 conn.execute(
                     "INSERT INTO shop_item_batches \
-                     (id, profile_id, item_id, batch_no, expiry_date, qty_received, qty_remaining, purchase_price, warehouse_id, is_active) \
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
+                     (id, profile_id, item_id, batch_no, expiry_date, qty_received, qty_remaining, purchase_price, warehouse_id, shelf_location, is_active) \
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
                     crate::turso_params![
                         batch_id,
                         profile_id.clone(),
@@ -477,7 +478,8 @@ pub async fn shop_receive_stock(
                         total_in,
                         total_in,
                         line.cost.unwrap_or(0.0),
-                        warehouse_id.clone()
+                        warehouse_id.clone(),
+                        line.shelf_location.clone()
                     ],
                 )
                 .await

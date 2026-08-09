@@ -39,6 +39,7 @@ pub struct InvoiceLine {
     pub discount_pct: f64,
     pub discount_amt: f64,
     pub tax_amount: f64,
+    pub line_meta: Option<String>,
     pub line_total: f64,
     pub sort_order: i64,
 }
@@ -81,6 +82,7 @@ pub struct BillLine {
     pub discount_pct: Option<f64>,
     pub mrp: Option<f64>,
     pub hsn_sac_code: Option<String>,
+    pub line_meta: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -89,7 +91,9 @@ pub struct CreateInvoiceData {
     pub notes: Option<String>,
     pub channel: Option<String>,
     pub customer_id: Option<String>,
+    pub vendor_id: Option<String>,
     pub status: Option<String>, // "draft" | "confirmed" (default)
+    pub doc_type: Option<String>, // "invoice" (default) | "job_order" | etc.
 }
 
 #[derive(Debug, Deserialize)]
@@ -99,6 +103,8 @@ pub struct UpdateInvoiceData {
     pub notes: Option<String>,
     pub channel: Option<String>,
     pub customer_id: Option<String>,
+    pub vendor_id: Option<String>,
+    pub doc_type: Option<String>,
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -131,14 +137,26 @@ pub async fn shop_create_invoice(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    // 1. Sequence next invoice number — use MAX of existing numeric suffix
-    //    so deletions never cause a collision (COUNT would decrement, MAX never does).
+    let doc_type = data.doc_type.clone().unwrap_or_else(|| "invoice".to_string());
+    let prefix = match doc_type.as_str() {
+        "job_order" => "JOB",
+        "estimate" => "EST",
+        "proforma" => "PRO",
+        "sales_order" => "SO",
+        _ => "INV",
+    };
+    let pattern = format!("{}-%", prefix);
+    let substr_idx = (prefix.len() + 2) as i64;
+
     let mut seq_rows = conn
         .query(
-            "SELECT COALESCE(MAX(CAST(SUBSTR(doc_number,5) AS INTEGER)),0) \
-         FROM shop_documents \
-         WHERE profile_id = ? AND doc_type = 'invoice' AND doc_number LIKE 'INV-%'",
-            crate::turso_params![profile_id.clone()],
+            &format!(
+                "SELECT COALESCE(MAX(CAST(SUBSTR(doc_number,{}) AS INTEGER)),0) \
+                 FROM shop_documents \
+                 WHERE profile_id = ? AND doc_type = ? AND doc_number LIKE ?",
+                substr_idx
+            ),
+            crate::turso_params![profile_id.clone(), doc_type.clone(), pattern],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -148,7 +166,7 @@ pub async fn shop_create_invoice(
     } else {
         1
     };
-    let doc_number = format!("INV-{:04}", seq);
+    let doc_number = format!("{}-{:04}", prefix, seq);
 
     // 2. Compute per-line totals + tax
     struct LineTax {
@@ -243,11 +261,12 @@ pub async fn shop_create_invoice(
         "INSERT INTO shop_documents \
          (id, profile_id, doc_type, doc_number, channel, status, \
           subtotal, discount_amt, taxable_amt, tax_amount, grand_total, \
-          amount_paid, amount_due, profit, notes, customer_id) \
-         VALUES (?, ?, 'invoice', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)",
+          amount_paid, amount_due, profit, notes, customer_id, vendor_id) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)",
         crate::turso_params![
             doc_id.clone(),
             profile_id.clone(),
+            doc_type.clone(),
             doc_number.clone(),
             channel,
             status,
@@ -260,7 +279,8 @@ pub async fn shop_create_invoice(
             amount_paid_init,
             amount_due_init,
             data.notes.clone(),
-            data.customer_id.clone()
+            data.customer_id.clone(),
+            data.vendor_id.clone()
         ],
     )
     .await
@@ -275,6 +295,7 @@ pub async fn shop_create_invoice(
         let lt = &line_taxes[i];
         let line_tax = lt.cgst + lt.sgst + lt.igst;
         let line_grand = lt.taxable + line_tax;
+        let line_meta = line.line_meta.clone().unwrap_or_else(|| "{}".to_string());
 
         // Snapshot cost_price from the product catalog
         let unit_cost: f64 = {
@@ -299,8 +320,8 @@ pub async fn shop_create_invoice(
             "INSERT INTO shop_document_lines \
              (id, profile_id, document_id, item_id, description, hsn_sac_code, \
               qty, unit_price, unit_cost, mrp, \
-              discount_pct, discount_amt, taxable_amt, tax_amount, line_total, sort_order) \
-             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+              discount_pct, discount_amt, taxable_amt, tax_amount, line_meta, line_total, sort_order) \
+             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             crate::turso_params![
                 line_id.clone(),
                 profile_id.clone(),
@@ -316,6 +337,7 @@ pub async fn shop_create_invoice(
                 disc_amt,
                 lt.taxable,
                 line_tax,
+                line_meta.clone(),
                 line_grand,
                 i as i64
             ],
@@ -334,6 +356,7 @@ pub async fn shop_create_invoice(
             discount_pct: disc_pct,
             discount_amt: disc_amt,
             tax_amount: line_tax,
+            line_meta: Some(line_meta),
             line_total: line_grand,
             sort_order: i as i64,
         });
@@ -593,7 +616,7 @@ pub async fn shop_get_invoice(
     let mut line_rows = conn
         .query(
             "SELECT id, document_id, item_id, description, qty, unit_price, unit_cost, \
-         discount_pct, discount_amt, tax_amount, line_total, sort_order \
+         discount_pct, discount_amt, tax_amount, line_meta, line_total, sort_order \
          FROM shop_document_lines WHERE document_id = ? \
          ORDER BY sort_order ASC",
             crate::turso_params![invoice_id],
@@ -614,8 +637,9 @@ pub async fn shop_get_invoice(
             discount_pct: row.get(7).unwrap_or(0.0),
             discount_amt: row.get(8).unwrap_or(0.0),
             tax_amount: row.get(9).unwrap_or(0.0),
-            line_total: row.get(10).unwrap_or(0.0),
-            sort_order: row.get(11).unwrap_or(0),
+            line_meta: row.get(10).ok(),
+            line_total: row.get(11).unwrap_or(0.0),
+            sort_order: row.get(12).unwrap_or(0),
         });
     }
 
@@ -888,12 +912,14 @@ pub async fn shop_update_invoice(
             }
         };
 
+        let line_meta = line.line_meta.clone().unwrap_or_else(|| "{}".to_string());
+
         conn.execute(
             "INSERT INTO shop_document_lines \
              (id, profile_id, document_id, item_id, description, hsn_sac_code, \
               qty, unit_price, unit_cost, mrp, \
-              discount_pct, discount_amt, taxable_amt, tax_amount, line_total, sort_order) \
-             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+              discount_pct, discount_amt, taxable_amt, tax_amount, line_meta, line_total, sort_order) \
+             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             crate::turso_params![
                 line_id.clone(),
                 profile_id.clone(),
@@ -909,6 +935,7 @@ pub async fn shop_update_invoice(
                 disc_amt,
                 lt.taxable,
                 line_tax,
+                line_meta.clone(),
                 line_grand,
                 i as i64
             ],
@@ -927,6 +954,7 @@ pub async fn shop_update_invoice(
             discount_pct: disc_pct,
             discount_amt: disc_amt,
             tax_amount: line_tax,
+            line_meta: Some(line_meta),
             line_total: line_grand,
             sort_order: i as i64,
         });
@@ -941,7 +969,7 @@ pub async fn shop_update_invoice(
         "UPDATE shop_documents \
          SET subtotal = ?, discount_amt = ?, taxable_amt = ?, tax_amount = ?, \
              grand_total = ?, amount_due = ?, status = ?, profit = ?, \
-             channel = ?, notes = ?, customer_id = ?, \
+             channel = ?, notes = ?, customer_id = ?, vendor_id = ?, \
              updated_at = strftime('%s','now') \
          WHERE id = ? AND profile_id = ?",
         crate::turso_params![
@@ -956,6 +984,7 @@ pub async fn shop_update_invoice(
             channel,
             data.notes.clone(),
             data.customer_id.clone(),
+            data.vendor_id.clone(),
             data.invoice_id.clone(),
             profile_id.clone()
         ],

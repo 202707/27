@@ -785,6 +785,11 @@ export interface ShopItem {
   faq?: string | null;
   additional_details?: string | null;
   ai_summary?: string | null;
+  seo_title?: string | null;
+  seo_description?: string | null;
+  seo_og_image?: string | null;
+  seo_robots?: string | null;
+  seo_block_indexing?: number;
 }
 
 export interface CreateShopItemData {
@@ -821,6 +826,11 @@ export interface CreateShopItemData {
   faq?: string;
   additional_details?: string;
   ai_summary?: string;
+  seo_title?: string;
+  seo_description?: string;
+  seo_og_image?: string;
+  seo_robots?: string;
+  seo_block_indexing?: number;
 }
 
 export interface UpdateShopItemData {
@@ -858,6 +868,11 @@ export interface UpdateShopItemData {
   faq?: string;
   additional_details?: string;
   ai_summary?: string;
+  seo_title?: string;
+  seo_description?: string;
+  seo_og_image?: string;
+  seo_robots?: string;
+  seo_block_indexing?: number;
 }
 
 // ── Jobs ───────────────────────────────────────────────────────────────────────

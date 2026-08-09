@@ -1,6 +1,6 @@
 // src-tauri/src/db/schema_version.rs
 
-pub const SCHEMA_VERSION: &str = "2026-08-08a";
+pub const SCHEMA_VERSION: &str = "2026-08-09a";
 
 pub const CORE_MIGRATIONS: &[crate::db::schema::Migration] = &[
     crate::db::schema::Migration {
@@ -403,5 +403,20 @@ pub const CORE_MIGRATIONS: &[crate::db::schema::Migration] = &[
         id: "content_idx_media_id_v1",
         table: "content",
         sql: "CREATE INDEX IF NOT EXISTS idx_content_media_id ON content (profile_id, media_id)",
+    },
+    crate::db::schema::Migration {
+        id: "shop_item_batches_shelf_location_v1",
+        table: "shop_item_batches",
+        sql: "ALTER TABLE shop_item_batches ADD COLUMN shelf_location TEXT",
+    },
+    crate::db::schema::Migration {
+        id: "shop_document_lines_line_meta_v1",
+        table: "shop_document_lines",
+        sql: "ALTER TABLE shop_document_lines ADD COLUMN line_meta TEXT NOT NULL DEFAULT '{}'",
+    },
+    crate::db::schema::Migration {
+        id: "profile_apps_pinned_v1",
+        table: "profile_apps",
+        sql: "ALTER TABLE profile_apps ADD COLUMN pinned TEXT NOT NULL DEFAULT '[]'",
     },
 ];

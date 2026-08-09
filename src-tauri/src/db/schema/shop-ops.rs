@@ -274,7 +274,7 @@ pub const SHOP_OPS_SCHEMA: &[&str] = &[
     // doc_type values:
     //   Physical goods:  invoice | purchase_order | goods_receipt | sales_order |
     //                    challan | delivery_note | credit_note | debit_note |
-    //                    estimate | proforma | return
+    //                    estimate | proforma | return | job_order
     //   Hospitality:     booking | checkin | checkout | kot | folio_charge
     //   Finance:         payment | receipt | journal | expense
     //
@@ -372,6 +372,7 @@ pub const SHOP_OPS_SCHEMA: &[&str] = &[
     tax_inclusive INTEGER NOT NULL DEFAULT 0,
     tax_amount    REAL NOT NULL DEFAULT 0,
     tax_breakdown TEXT NOT NULL DEFAULT '{}',
+    line_meta     TEXT NOT NULL DEFAULT '{}',
     line_total    REAL NOT NULL DEFAULT 0,
     sort_order    INTEGER NOT NULL DEFAULT 0,
     created_at    INTEGER NOT NULL DEFAULT (strftime('%s','now'))

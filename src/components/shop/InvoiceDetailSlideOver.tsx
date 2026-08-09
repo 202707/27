@@ -37,6 +37,7 @@ export interface InvoiceLine {
   discount_pct: number;
   discount_amt: number;
   tax_amount:   number;
+  line_meta?:   string | null;
   line_total: number;
 }
 

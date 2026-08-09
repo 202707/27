@@ -265,6 +265,7 @@ pub const SHOP_SCHEMA: &[&str] = &[
     qty_remaining  REAL NOT NULL DEFAULT 0,
     purchase_price REAL NOT NULL DEFAULT 0,
     warehouse_id   TEXT,
+    shelf_location TEXT,
     is_active      INTEGER NOT NULL DEFAULT 1,
     notes          TEXT,
     created_at     INTEGER NOT NULL DEFAULT (strftime('%s','now'))

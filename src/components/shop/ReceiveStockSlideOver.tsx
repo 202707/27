@@ -38,6 +38,7 @@ interface ReceiveLine {
   cost: number;
   batch_no: string;
   expiry_date: string;
+  shelf_location: string;
 }
 
 const inputStyle = {
@@ -64,7 +65,7 @@ const labelStyle = {
 export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ open, onSaved$ }) => {
   const items = useSignal<ShopItem[]>([]);
   const warehouses = useSignal<Warehouse[]>([]);
-  const lines = useSignal<ReceiveLine[]>([{ item_id: "", item_name: "", qty: 1, free_qty: 0, cost: 0, batch_no: "", expiry_date: "" }]);
+  const lines = useSignal<ReceiveLine[]>([{ item_id: "", item_name: "", qty: 1, free_qty: 0, cost: 0, batch_no: "", expiry_date: "", shelf_location: "" }]);
   const pickedVendor = useSignal<VendorBasic | null>(null);
   const showVendorPicker = useSignal(false);
   const showMediaPicker = useSignal(false);
@@ -99,7 +100,7 @@ export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ o
   });
 
   const reset = $(() => {
-    lines.value = [{ item_id: "", item_name: "", qty: 1, free_qty: 0, cost: 0, batch_no: "", expiry_date: "" }];
+    lines.value = [{ item_id: "", item_name: "", qty: 1, free_qty: 0, cost: 0, batch_no: "", expiry_date: "", shelf_location: "" }];
     pickedVendor.value = null;
     refNumber.value = "";
     transactionId.value = "";
@@ -111,7 +112,7 @@ export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ o
   });
 
   const addLine = $(() => {
-    lines.value = [...lines.value, { item_id: "", item_name: "", qty: 1, free_qty: 0, cost: 0, batch_no: "", expiry_date: "" }];
+    lines.value = [...lines.value, { item_id: "", item_name: "", qty: 1, free_qty: 0, cost: 0, batch_no: "", expiry_date: "", shelf_location: "" }];
   });
 
   const removeLine = $((idx: number) => {
@@ -137,6 +138,7 @@ export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ o
             cost: l.cost > 0 ? l.cost : undefined,
             batch_no: l.batch_no.trim() || undefined,
             expiry_date: l.expiry_date && l.expiry_date.trim() ? Math.floor(Date.parse(l.expiry_date + "T00:00:00Z") / 1000) : undefined,
+            shelf_location: l.shelf_location?.trim() || undefined,
           })),
           ref_number: refNumber.value.trim() || null,
           transaction_id: transactionId.value.trim() || null,
@@ -418,8 +420,8 @@ export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ o
                     </div>
                   </div>
 
-                  {/* Row 2: Batch No & Expiry Date sub-fields */}
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.625rem", background: "var(--surface-3)", padding: "0.5rem 0.625rem", borderRadius: "0.375rem", border: "1px solid var(--border)" }}>
+                  {/* Row 2: Batch No, Expiry Date & Shelf Location sub-fields */}
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "0.625rem", background: "var(--surface-3)", padding: "0.5rem 0.625rem", borderRadius: "0.375rem", border: "1px solid var(--border)" }}>
                     <div>
                       <label style={{ fontSize: "0.7rem", fontWeight: "500", color: "var(--text-secondary)", marginBottom: "0.2rem", display: "block" }}>
                         Batch No <span style={{ fontSize: "0.65rem", fontWeight: "400" }}>(optional)</span>
@@ -451,6 +453,22 @@ export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ o
                           lines.value = lines.value.map((l, i) => i === idx ? { ...l, expiry_date: v } : l);
                         }}
                         style={{ ...inputStyle, height: "2rem", fontSize: "0.8125rem", cursor: "pointer" }}
+                      />
+                    </div>
+
+                    <div>
+                      <label style={{ fontSize: "0.7rem", fontWeight: "500", color: "var(--text-secondary)", marginBottom: "0.2rem", display: "block" }}>
+                        Shelf Location <span style={{ fontSize: "0.65rem", fontWeight: "400" }}>(optional)</span>
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Rack 4, Shelf B"
+                        value={line.shelf_location || ""}
+                        onInput$={(e) => {
+                          const v = (e.target as HTMLInputElement).value;
+                          lines.value = lines.value.map((l, i) => i === idx ? { ...l, shelf_location: v } : l);
+                        }}
+                        style={{ ...inputStyle, height: "2rem", fontSize: "0.8125rem" }}
                       />
                     </div>
                   </div>
