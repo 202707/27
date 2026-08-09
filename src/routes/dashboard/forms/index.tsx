@@ -73,7 +73,8 @@ export default component$(() => {
       const form = await createFormIPC({ title, slug });
       showCreate.value = false;
       newTitle.value = "";
-      await nav(`/dashboard/forms/${form.id}/edit`);
+      window.sessionStorage.setItem("__bk_edit_form_id", form.id);
+      await nav(`/dashboard/forms/default/edit/`);
     } catch (e: any) {
       // Tauri IPC errors come as plain strings, not Error objects
       createError.value = typeof e === "string" ? e : (e?.message || JSON.stringify(e) || "Failed to create form.");
@@ -143,7 +144,17 @@ export default component$(() => {
                   type="button"
                   onClick$={handleCreate}
                   disabled={isCreating.value}
-                  style="padding:0.625rem 1.25rem;background:var(--accent);color:#fff;border:none;border-radius:0.5rem;font-size:0.875rem;font-weight:600;cursor:pointer;opacity:{isCreating.value ? 0.7 : 1};"
+                  style={{
+                    padding: "0.625rem 1.25rem",
+                    background: "var(--button-primary-bg)",
+                    color: "var(--button-primary-text)",
+                    border: "none",
+                    borderRadius: "0.5rem",
+                    fontSize: "0.875rem",
+                    fontWeight: "600",
+                    cursor: "pointer",
+                    opacity: isCreating.value ? 0.7 : 1,
+                  }}
                 >
                   {isCreating.value ? "Creating…" : "Create Form"}
                 </button>
@@ -261,7 +272,8 @@ export default component$(() => {
           showView={false}
           showDelete={true}
           onEdit$={$(async (id: string) => {
-            await nav(`/dashboard/forms/${id}/edit`);
+            window.sessionStorage.setItem("__bk_edit_form_id", id);
+            await nav(`/dashboard/forms/default/edit/`);
           })}
           onDelete$={$((id: string) => {
             deleteId.value = id;
@@ -276,7 +288,10 @@ export default component$(() => {
               <button
                 type="button"
                 title="View Submissions"
-                onClick$={$(async () => { await nav(`/dashboard/forms/${form.id}/submissions`); })}
+                onClick$={$(async () => {
+                  window.sessionStorage.setItem("__bk_edit_form_id", form.id);
+                  await nav(`/dashboard/forms/default/submissions/`);
+                })}
                 style="padding:0.375rem;background:var(--surface-3);border:1px solid var(--border);border-radius:0.5rem;cursor:pointer;display:flex;color:var(--text-secondary);"
               >
                 <LuInbox style="width:1rem;height:1rem;" />

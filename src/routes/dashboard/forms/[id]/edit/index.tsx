@@ -24,7 +24,11 @@ import {
   component$, useSignal, $, useVisibleTask$,
   createContextId, useContextProvider, useContext,
 } from "@builder.io/qwik";
-import { useLocation } from "@builder.io/qwik-city";
+import { useLocation, type StaticGenerateHandler } from "@builder.io/qwik-city";
+
+export const onStaticGenerate: StaticGenerateHandler = () => ({
+  params: ["default", "new"].map((id) => ({ id })),
+});
 import {
   listFormsIPC, listFormQuestionsIPC,
   updateFormIPC, updateFormQuestionsIPC, toggleFormPublishedIPC,
@@ -110,7 +114,17 @@ type LocalQuestion = {
 
 export default component$(() => {
   const loc = useLocation();
-  const formId = loc.params.id;
+  // Read formId from sessionStorage first (set before nav), then URL fallbacks
+  const formId = typeof window !== "undefined"
+    ? (() => {
+        const stored = window.sessionStorage.getItem("__bk_edit_form_id");
+        if (stored) { window.sessionStorage.removeItem("__bk_edit_form_id"); return stored; }
+        return new URLSearchParams(window.location.search).get("id")
+          || loc.url.searchParams.get("id")
+          || (!(["default", "new"].includes(loc.params.id)) ? loc.params.id : "")
+          || "";
+      })()
+    : (loc.params.id || "");
 
   // ── Signals ───────────────────────────────────────────────────────────────
   const questions       = useSignal<LocalQuestion[]>([]);

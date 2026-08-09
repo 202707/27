@@ -4,7 +4,11 @@
 //        Uses the same IPC data as submissions but shows aggregate cards.
 
 import { component$, useStylesScoped$, useSignal, useVisibleTask$, useContext, useComputed$ } from "@builder.io/qwik";
-import { useLocation } from "@builder.io/qwik-city";
+import { useLocation, type StaticGenerateHandler } from "@builder.io/qwik-city";
+
+export const onStaticGenerate: StaticGenerateHandler = () => ({
+  params: ["default", "new"].map((id) => ({ id })),
+});
 import { LuInbox, LuCheckCircle, LuClock, LuTrendingUp, LuBarChart2, LuStar, LuCheckSquare } from "@qwikest/icons/lucide";
 import { listFormsIPC, listFormQuestionsIPC, listSubmissionsIPC } from "~/lib/ipc";
 import type { SubmissionRow, QuestionData } from "~/lib/types";
@@ -93,7 +97,16 @@ const SUMMARY_STYLES = `
 export default component$(() => {
   useStylesScoped$(SUMMARY_STYLES);
   const loc    = useLocation();
-  const formId = loc.params.id;
+  const formId = typeof window !== "undefined"
+    ? (() => {
+        const stored = window.sessionStorage.getItem("__bk_edit_form_id");
+        if (stored) { window.sessionStorage.removeItem("__bk_edit_form_id"); return stored; }
+        return new URLSearchParams(window.location.search).get("id")
+          || loc.url.searchParams.get("id")
+          || (!(["default", "new"].includes(loc.params.id)) ? loc.params.id : "")
+          || "";
+      })()
+    : (loc.params.id || "");
 
   const formTitle   = useSignal("Form");
   const formSlug    = useSignal("");

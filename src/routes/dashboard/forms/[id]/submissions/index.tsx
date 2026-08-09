@@ -13,7 +13,11 @@
 //   display first 5 question columns, "+N more" header if there are more
 
 import { component$, useSignal, useVisibleTask$, useContext } from "@builder.io/qwik";
-import { useLocation } from "@builder.io/qwik-city";
+import { useLocation, type StaticGenerateHandler } from "@builder.io/qwik-city";
+
+export const onStaticGenerate: StaticGenerateHandler = () => ({
+  params: ["default", "new"].map((id) => ({ id })),
+});
 import {
   LuSearch, LuChevronLeft, LuChevronRight,
 } from "@qwikest/icons/lucide";
@@ -48,7 +52,16 @@ function displayAnswer(val: unknown): string {
 
 export default component$(() => {
   const loc = useLocation();
-  const formId = loc.params.id;
+  const formId = typeof window !== "undefined"
+    ? (() => {
+        const stored = window.sessionStorage.getItem("__bk_edit_form_id");
+        if (stored) { window.sessionStorage.removeItem("__bk_edit_form_id"); return stored; }
+        return new URLSearchParams(window.location.search).get("id")
+          || loc.url.searchParams.get("id")
+          || (!(["default", "new"].includes(loc.params.id)) ? loc.params.id : "")
+          || "";
+      })()
+    : (loc.params.id || "");
 
   const formTitle  = useSignal("Form");
   const questions  = useSignal<QuestionRow[]>([]);

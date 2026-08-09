@@ -3,7 +3,7 @@
 import { $, component$, useComputed$, useSignal, useVisibleTask$ } from "@builder.io/qwik";
 import { useNavigate } from "@builder.io/qwik-city";
 import { invoke } from "@tauri-apps/api/core";
-import { LuHighlighter } from "@qwikest/icons/lucide";
+import { LuHighlighter, LuSettings } from "@qwikest/icons/lucide";
 import { useAppContext } from "~/lib/app-context";
 import { designSystem } from "~/lib/design-system";
 import { ProductTable, type ProductItem } from "~/components/ProductTable";
@@ -131,22 +131,35 @@ export default component$(() => {
           onDelete$={deletePage}
           onToggleStatus$={toggleStatus}
           extraActions$={$((item: ProductItem) => (
-            <button
-              type="button"
-              onClick$={() => {
-                window.sessionStorage.setItem("__bk_edit_page_id", item.id);
-                nav(`/dashboard/pages/default/edit/`);
-              }}
-              title="Open Visual Builder"
-              style="padding: 0.375rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 0.5rem; cursor: pointer; display: flex; color: var(--text-secondary);"
-            >
-              <LuHighlighter style="width: 1rem; height: 1rem;" />
-            </button>
+            <>
+              <button
+                type="button"
+                onClick$={() => {
+                  window.sessionStorage.setItem("__bk_edit_page_id", item.id);
+                  nav(`/dashboard/pages/default/edit/`);
+                }}
+                title="Open Visual Builder"
+                style="padding: 0.375rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 0.5rem; cursor: pointer; display: flex; color: var(--text-secondary);"
+              >
+                <LuHighlighter style="width: 1rem; height: 1rem;" />
+              </button>
+              <button
+                type="button"
+                onClick$={() => {
+                  const match = pagesData.value.find((p) => p.id === item.id);
+                  if (match) openEditModal(match);
+                }}
+                title="Page Settings"
+                style="padding: 0.375rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 0.5rem; cursor: pointer; display: flex; color: var(--text-secondary);"
+              >
+                <LuSettings style="width: 1rem; height: 1rem;" />
+              </button>
+            </>
           ))}
           showPrice={false}
           showSales={false}
           showStatus={true}
-          showEdit={true}
+          showEdit={false}
           showDelete={true}
           showView={true}
         >
