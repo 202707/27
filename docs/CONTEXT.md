@@ -1,0 +1,79 @@
+# Developer Context & Workflows
+
+## Qwik Frontend Patterns & Rules
+
+- **SSG-Only**: The UI is built entirely as a Static Site Generation (SSG) bundle. 
+- **FORBIDDEN**: Never use `routeLoader$`, `routeAction$`, or `server$`. They require a Node/Cloudflare server runtime and will break `npm run tauri build`.
+- **Data Lifecycle**: All data fetching occurs client-side inside `useVisibleTask$`. Always track `activeProfileId` before firing IPC queries:
+  ```ts
+  useVisibleTask$(async ({ track }) => {
+    const profileId = track(() => ctx.activeProfileId.value);
+    if (!profileId) return;
+    // Safe to invoke Tauri IPC commands
+  });
+  ```
+- **SPA Navigation Only**: Never use `window.location.href` or `window.location.reload()`. This reloads the webview, causing flashes and wiping Rust in-memory state. Always use `useNavigate()` (`nav("/path")`).
+
+---
+
+## Tauri v2 Multi-Platform Constraints
+
+- **Platforms Supported**: macOS, iOS, Android, Windows.
+- **Capabilities & Permissions**: Keep `tauri.conf.json` permissions minimal (`core:default`, `shell:open`, `event:default`). Do **NOT** enable `shell:all` (causes App Store rejection).
+- **Mobile Network Tunneling**: For local Android dev, `adb reverse tcp:5175 tcp:5175` is required so the device can access Vite dev server.
+
+---
+
+## Environment Variables
+
+Defined in `.env` (loaded automatically by `dotenvy` in Rust and Vite on frontend):
+- `ENCRYPTION_SECRET`: Master key for AES-256-GCM decryption of Central DB UserDB credentials.
+- `TURSO_CENTRAL_URL`: Turso HTTP pipeline URL for Central DB.
+- `TURSO_CENTRAL_TOKEN`: Auth bearer token for Central DB.
+
+---
+
+## Codebase Gotchas & Workarounds
+
+### 1. Qwik Serialization Code 14 Error
+- **Issue**: Qwik's optimizer fails to serialize closures if an event listener references component props directly (e.g. `onMouseOver$`).
+- **Fix**: Use CSS pseudo-classes (`:hover`), `data-*` attributes, or derive references from `e.currentTarget`.
+
+### 2. Missing System CA Roots on Mobile
+- **Issue**: Android/iOS app sandboxes block native system CA cert store lookup, causing TLS errors in `libsql`.
+- **Fix**: All DB communication routes through `TursoConn` (`src-tauri/src/db/turso.rs`) using `reqwest` with bundled `webpki-roots`.
+
+### 3. Provisioning Guard Gate
+- Every profile switch must verify `last_provisioned_at` before opening the dashboard. Unprovisioned profiles are forced to navigate to `/dashboard/settings/status`.
+
+---
+
+## Build, Run & Deploy Commands
+
+### Development
+```bash
+# Desktop Dev (macOS / Windows)
+npm run tauri dev
+
+# iOS Simulator
+npm run ios:dev
+
+# iOS Physical Device
+npm run ios:dev:device
+
+# Android Emulator / Device (includes adb port reverse)
+npm run android:dev
+```
+
+### Production Builds
+```bash
+# Desktop Bundle (macOS .dmg / .app, Windows .msi)
+npm run build:desktop
+
+# iOS IPA Export
+npm run ios:build:export
+
+# Android APK / AAB
+npm run android:build
+npm run android:build:aab
+```

@@ -1,10 +1,23 @@
 # BusinessKit Tauri App
 
-A desktop version of the BusinessKit SaaS platform, built with Tauri v2, Qwik, and Rust.
+A desktop and mobile version of the BusinessKit SaaS platform, built with Tauri v2, Qwik, and Rust.
+
+## Documentation (`docs/`)
+
+Detailed architectural specifications, developer context, domain schema mappings, and coding standards are available in [`docs/`](file:///Users/2.o/businesskit/docs):
+
+- 📐 [**ARCHITECTURE.md**](file:///Users/2.o/businesskit/docs/ARCHITECTURE.md) — System architecture, IPC data flow, BYODB model, `TursoConn` HTTP client shim, and folder structure.
+- 💡 [**CONTEXT.md**](file:///Users/2.o/businesskit/docs/CONTEXT.md) — Qwik SSG patterns, Tauri v2 bindings, environment variables, gotchas, and dev/build/deploy commands.
+- 🗺️ [**CODEBASE.md**](file:///Users/2.o/businesskit/docs/CODEBASE.md) — File index, entry points for major features, and "What NOT to touch" rules.
+- 🎨 [**DESIGN_PRINCIPLES.md**](file:///Users/2.o/businesskit/docs/DESIGN_PRINCIPLES.md) — Comment banners, Rust/TS naming conventions, `design-system.ts` layout guidelines, and anti-patterns.
+- 📊 [**DOMAINS.md**](file:///Users/2.o/businesskit/docs/DOMAINS.md) — Complete database schema mapping for all business domains (Shop, Shop Operations, Accounts, Tax, Payroll, CRM, etc.).
+- 🛠️ [**TECH_STACK.md**](file:///Users/2.o/businesskit/docs/TECH_STACK.md) — Full technology stack, dependency inventory, and configuration file reference.
+
+---
 
 ## Architecture
 
-Hybrid desktop app with a "Bring Your Own Database" (BYODB) model via Turso. Two main parts:
+Hybrid desktop/mobile app with a "Bring Your Own Database" (BYODB) model via Turso. Two main parts:
 
 1. **Frontend (`src/`)** — Qwik SSG (Static Site Generation). No server features. All data via IPC.
 2. **Backend (`src-tauri/`)** — Rust handles local state, Turso connections, auth loopback, keychain.
@@ -59,7 +72,7 @@ After first connect per session: **zero extra HTTP calls** (in-memory `ready_pro
 
 `userdb.last_provisioned_at` in Central DB controls whether schema provisioning runs:
 
-- `NULL` → run 748 `CREATE TABLE` statements, stamp timestamp → redirect to `/dashboard/settings/status`
+- `NULL` → run DDL statements, stamp timestamp → redirect to `/dashboard/settings/status`
 - `NOT NULL` → skip entirely
 
 Frontend caches in `localStorage["bk-provisioned-{profileId}"]` to avoid re-querying on every navigation.
@@ -91,15 +104,9 @@ Source of truth for credentials: CentralDB `userdb` table (AES-256-GCM encrypted
 - **CSS Over JS**: Use CSS `:hover`, `data-*`, `e.currentTarget` for interactions. Captured-prop event handlers cause `QWIK ERROR Code(14)`.
 - **Design Parity**: 1:1 visual match with `businesskit-web`. Use `src/lib/design-system.ts`.
 - **Spacing**: All pages = `2rem` padding, `3rem` top/left margin. Nothing else.
-- **explain**: All files = on top 5-20 line explain about it what it is, does and flow.
-- **No src/lib/ services**: src/lib/ is UI helpers only (ipc.ts, types.ts, design-system.ts,
-  app-context.tsx). Zero DB logic, zero business logic. All of that lives in src-tauri/src/
-- **No src/lib/ services**: src/lib/ is UI helpers only (ipc.ts, types.ts, design-system.ts,
-  app-context.tsx). Zero DB logic, zero business logic. All of that lives in src-tauri/src/
-- **Schema lives in src-tauri/src/db/schema/ only**: Split by domain (core, crm, social,
-  content, community, affiliate, agents, ads, forms, jobs, feedback, gsc, email).
-  Each domain file has one provision() fn. mod.rs run_all() calls them in order.
-  Never add schema anywhere in src/
+- **Explain Header**: All files must have a 5–20 line comment banner explaining purpose and flow on top.
+- **No src/lib/ services**: `src/lib/` is UI helpers only (`ipc.ts`, `types.ts`, `design-system.ts`, `app-context.tsx`). Zero DB logic, zero business logic. All business logic lives in `src-tauri/src/`.
+- **Schema lives in src-tauri/src/db/schema/ only**: Split by domain (`shop`, `shop-ops`, `accounts`, `tax`, `payroll`, `core`, `crm`, `social`, `content`, `community`, `affiliate`, `agents`, `ads`, `forms`, `jobs`, `feedback`, `gsc`, `email`). Each domain file defines a `provision()` fn. `mod.rs` `run_all()` calls them in order. Never add schema anywhere in `src/`.
 
 ## Getting Started
 
@@ -108,14 +115,13 @@ npm install
 npm run tauri dev
 ```
 
-See `TAURI_BACKEND_SPEC.md` and `TAURI_FRONTEND_SPEC.md` for implementation phases.
-See `sessions/` for daily session notes.
+See [`docs/CONTEXT.md`](file:///Users/2.o/businesskit/docs/CONTEXT.md) for full development, build, and mobile deployment instructions.
 
 ## Platform Targets
 
 Mac App Store · iOS · Android · Windows
 
-> **Before Phase 2**: Lock down `tauri.conf.json` capabilities to minimum:
+> **Capabilities Requirement**: Lock down `tauri.conf.json` capabilities to minimum:
 >
 > - `"core:default"`
 > - `"shell:open"` (WorkOS OAuth + billing portal)
@@ -134,35 +140,26 @@ Mac App Store · iOS · Android · Windows
 
 Industry standard practices · scalable architecture · clean code
 
-When porting any component or route from the web app (businesskit-web):
+When porting any component or route from the web app (`businesskit-web`):
 
 1. Use the web app file as the COMPLETE reference for fields, types, UX, and logic
 2. Rewrite fully — no copy-paste. Replace ALL web patterns with Tauri equivalents:
-   - routeLoader$ / routeAction$ / sharedMap → invoke() in useVisibleTask$
-   - fetch() / HTTP calls → invoke()
-   - event.env.* → AppState via context
-   - routeAction$ form submissions → invoke() in onClick$ handlers
+   - `routeLoader$` / `routeAction$` / `sharedMap` → `invoke()` in `useVisibleTask$`
+   - `fetch()` / HTTP calls → `invoke()`
+   - `event.env.*` → `AppState` via context
+   - `routeAction$` form submissions → `invoke()` in `onClick$` handlers
 3. Keep identical field structure, validation rules, and UX flow
-4. Web app path is always: /Users/2.o/businesskit/businesskit-web/
+4. Web app path is always: `/Users/2.o/businesskit/businesskit-web/`
 5. When in doubt — read the web file first, then rewrite for Tauri
 6. All UI must be fully responsive — mobile-first. Same breakpoints as web app.
    Desktop layout collapses cleanly to mobile for iOS/Android Tauri builds.
-   No fixed pixel widths. Use Tailwind responsive prefixes (sm: md: lg:) everywhere.
+   No fixed pixel widths. Use Tailwind responsive prefixes (`sm:`, `md:`, `lg:`) everywhere.
    Sidebar collapses to bottom nav on mobile. Tables collapse to cards on small screens.
 
-webapp = ThinSidebar.tsx = Tauri app /Users/2.o/businesskit/src/components/app/AppSidebar.tsx
-
-webapp = DashboardBar.tsx = Tauri app /Users/2.o/businesskit/src/components/app/AppTopbar.tsx
-
-use Global css - do not add padding/margin on pages
-never touch code in businesskit-app (copy do not move)
-
-use [design-system.ts](file;file:///Users/2.o/businesskit/src/lib/design-system.ts)
-
-Always add scema migration here /src-tauri/src/db/schema_version.rs (added on app load) run once on app start
-
-remember = you can't fix one broke other (when build 4 OS app) iOS MacOS Win Android - be mindful
-
-Same Qwik codebase
-Build with static adapter → feed dist/ into Tauri
-Build with Cloudflare adapter → deploy the web version with SSR on CF
+- `businesskit-web` `ThinSidebar.tsx` = Tauri app `src/components/app/AppSidebar.tsx`
+- `businesskit-web` `DashboardBar.tsx` = Tauri app `src/components/app/AppTopbar.tsx`
+- Use Global CSS — do not add random padding/margin on pages
+- Never touch code in `businesskit-web/` (copy, do not move)
+- Use [`design-system.ts`](file:///Users/2.o/businesskit/src/lib/design-system.ts)
+- Always add schema migrations in `src-tauri/src/db/schema_version.rs` (run once on app start)
+- Multi-platform mind-set: changes must compile and work cleanly on iOS, macOS, Windows, and Android.

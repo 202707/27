@@ -1,5 +1,17 @@
 # BusinessKit Tauri App (Qwik + Rust)
 
+## Project Documentation (`docs/`)
+
+Comprehensive project documentation is available in the [`docs/`](file:///Users/2.o/businesskit/docs) directory:
+- [**ARCHITECTURE.md**](file:///Users/2.o/businesskit/docs/ARCHITECTURE.md): System architecture, IPC data flow, BYODB model, `TursoConn` HTTP client, directory structure.
+- [**CONTEXT.md**](file:///Users/2.o/businesskit/docs/CONTEXT.md): Qwik SSG patterns, Tauri v2 bindings, environment variables, gotchas, build/run/deploy commands.
+- [**CODEBASE.md**](file:///Users/2.o/businesskit/docs/CODEBASE.md): Index of core files, entry points for major features, and "What NOT to touch" rules for AI agents.
+- [**DESIGN_PRINCIPLES.md**](file:///Users/2.o/businesskit/docs/DESIGN_PRINCIPLES.md): File header comment rules, Rust & TS naming conventions, `design-system.ts` layout guidelines, state management.
+- [**DOMAINS.md**](file:///Users/2.o/businesskit/docs/DOMAINS.md): Mapping of all business domains (Shop, Shop Ops, Accounts, Tax, Payroll, CRM, etc.) to Rust SQLite schemas.
+- [**TECH_STACK.md**](file:///Users/2.o/businesskit/docs/TECH_STACK.md): Full dependency inventory (Tauri v2, Qwik, Rust, reqwest, AES-GCM, TipTap, Tailwind CSS v4) and config files.
+
+---
+
 ## Core Architecture
 - **Frontend**: Qwik SSG. Runs inside Tauri webview — CANNOT use `routeLoader$`, `routeAction$`, or `server$`.
 - **Backend**: Tauri Rust handles local state, Turso DB connections, auth loopback, OS keychain.
@@ -47,7 +59,7 @@ if (!localStorage.getItem(cacheKey)) {
 }
 nav("/dashboard");
 ```
-Never navigate without this check — unprov isioned profiles must go to status page first.
+Never navigate without this check — unprovisioned profiles must go to status page first.
 
 ### 6. Provision status is gated by `last_provisioned_at`
 `Central DB → userdb.last_provisioned_at`:
@@ -69,11 +81,14 @@ Accounts: turso_url_{profile_id}
 ```
 On keychain miss: Rust fetches `turso_auth_token` (AES-256-GCM encrypted) from Central DB and decrypts with `vault::decrypt(token, ENCRYPTION_SECRET, profile_id)`. Matching scheme: PBKDF2-HMAC-SHA256, 100k rounds, salt=`"openclaw-v1"`.
 
-### 9. Design system
+### 9. File Header Banners
+All files (Rust & TS) must include a 5–20 line comment banner on top explaining what the file does and its execution flow.
+
+### 10. Design system
 Use `src/lib/design-system.ts` for all tokens. All pages: `2rem` padding, `3rem` top/left margin.
 Match `businesskit-web` visually 1:1.
 
-### 10. AppState fields (Rust)
+### 11. AppState fields (Rust)
 | Field | Type | Purpose |
 |-------|------|---------|
 | `central_db` | `RwLock<Option<CentralDb>>` | Shared Turso DB — org/profiles/creds |

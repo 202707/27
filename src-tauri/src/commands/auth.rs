@@ -355,13 +355,15 @@ pub async fn sign_in(
     screen_hint: Option<String>,
 ) -> Result<(), String> {
     let client_id = option_env!("WORKOS_CLIENT_ID")
+        .filter(|s| !s.is_empty())
         .map(String::from)
-        .or_else(|| std::env::var("WORKOS_CLIENT_ID").ok())
+        .or_else(|| std::env::var("WORKOS_CLIENT_ID").ok().filter(|s| !s.is_empty()))
         .unwrap_or_else(|| "client_01K68QM3F2JFQAFP8DJ7JJRDTY".to_string());
     let api_key = option_env!("WORKOS_API_KEY")
+        .filter(|s| !s.is_empty())
         .map(String::from)
-        .or_else(|| std::env::var("WORKOS_API_KEY").ok())
-        .unwrap_or_else(|| "sk_test_a2V5XzAxSzY4UU0yVzdSWU5WQUZaQVNORjY1UU1BLElTc2NiR2ZxZEt4bFdFenhrbTFRTWFJUmI".to_string());
+        .or_else(|| std::env::var("WORKOS_API_KEY").ok().filter(|s| !s.is_empty()))
+        .unwrap_or_default();
 
     #[cfg(all(unix, not(target_os = "android")))]  
     {
@@ -441,13 +443,15 @@ pub async fn complete_oauth_android(
     }
 
     let client_id = option_env!("WORKOS_CLIENT_ID")
+        .filter(|s| !s.is_empty())
         .map(String::from)
-        .or_else(|| std::env::var("WORKOS_CLIENT_ID").ok())
-        .ok_or_else(|| "WORKOS_CLIENT_ID not set".to_string())?;
+        .or_else(|| std::env::var("WORKOS_CLIENT_ID").ok().filter(|s| !s.is_empty()))
+        .unwrap_or_else(|| "client_01K68QM3F2JFQAFP8DJ7JJRDTY".to_string());
     let api_key = option_env!("WORKOS_API_KEY")
+        .filter(|s| !s.is_empty())
         .map(String::from)
-        .or_else(|| std::env::var("WORKOS_API_KEY").ok())
-        .ok_or_else(|| "WORKOS_API_KEY not set".to_string())?;
+        .or_else(|| std::env::var("WORKOS_API_KEY").ok().filter(|s| !s.is_empty()))
+        .unwrap_or_default();
 
     complete_login(&app, state.inner(), &client_id, &api_key, &code).await?;
     log::info!("Android OAuth complete");
