@@ -252,8 +252,13 @@ pub const SHOP_OPS_SCHEMA: &[&str] = &[
     r#"CREATE TABLE IF NOT EXISTS shop_staff (
     id             TEXT PRIMARY KEY,
     profile_id     TEXT NOT NULL,
+    user_id        TEXT,
+    first_name     TEXT,
+    last_name      TEXT,
+    display_name   TEXT,
     name           TEXT NOT NULL,
     role           TEXT NOT NULL DEFAULT 'staff',
+    department     TEXT,
     phone          TEXT,
     email          TEXT,
     commission_pct REAL NOT NULL DEFAULT 0,

@@ -46,6 +46,8 @@ pub const SCHEMA_SQL: &[&str] = &[
     -- Status & Visibility Flags
     published INTEGER NOT NULL DEFAULT 0,
     hidden INTEGER NOT NULL DEFAULT 0,
+    archived INTEGER NOT NULL DEFAULT 0,
+    archived_at INTEGER,
     hide_author INTEGER NOT NULL DEFAULT 0,
     hide_info INTEGER NOT NULL DEFAULT 0,
     is_featured INTEGER NOT NULL DEFAULT 0,
@@ -103,6 +105,7 @@ pub const SCHEMA_SQL: &[&str] = &[
     r#"CREATE INDEX IF NOT EXISTS idx_content_cms ON content (cms_id)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_content_category ON content (category_id)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_content_media_id ON content (profile_id, media_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_content_archived ON content (profile_id, archived)"#,
     r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_content_profile_category_slug ON content (profile_id, category_id, slug)"#,
     r#"CREATE TABLE IF NOT EXISTS content_reaction (
     id TEXT PRIMARY KEY,

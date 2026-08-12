@@ -1,6 +1,6 @@
 // src-tauri/src/db/schema_version.rs
 
-pub const SCHEMA_VERSION: &str = "2026-08-09a";
+pub const SCHEMA_VERSION: &str = "2026-08-12a";
 
 pub const CORE_MIGRATIONS: &[crate::db::schema::Migration] = &[
     crate::db::schema::Migration {
@@ -418,5 +418,116 @@ pub const CORE_MIGRATIONS: &[crate::db::schema::Migration] = &[
         id: "profile_apps_pinned_v1",
         table: "profile_apps",
         sql: "ALTER TABLE profile_apps ADD COLUMN pinned TEXT NOT NULL DEFAULT '[]'",
+    },
+    // Archiving & Soft Deletion Support
+    crate::db::schema::Migration {
+        id: "content_archived_v1",
+        table: "content",
+        sql: "ALTER TABLE content ADD COLUMN archived INTEGER NOT NULL DEFAULT 0",
+    },
+    crate::db::schema::Migration {
+        id: "content_archived_at_v1",
+        table: "content",
+        sql: "ALTER TABLE content ADD COLUMN archived_at INTEGER",
+    },
+    crate::db::schema::Migration {
+        id: "products_archived_v1",
+        table: "products",
+        sql: "ALTER TABLE products ADD COLUMN archived INTEGER NOT NULL DEFAULT 0",
+    },
+    crate::db::schema::Migration {
+        id: "shop_items_archived_v1",
+        table: "shop_items",
+        sql: "ALTER TABLE shop_items ADD COLUMN archived INTEGER NOT NULL DEFAULT 0",
+    },
+    crate::db::schema::Migration {
+        id: "shop_items_archived_at_v1",
+        table: "shop_items",
+        sql: "ALTER TABLE shop_items ADD COLUMN archived_at INTEGER",
+    },
+    crate::db::schema::Migration {
+        id: "crm_contacts_archived_at_v1",
+        table: "crm_contacts",
+        sql: "ALTER TABLE crm_contacts ADD COLUMN archived_at INTEGER",
+    },
+    crate::db::schema::Migration {
+        id: "pages_archived_v1",
+        table: "pages",
+        sql: "ALTER TABLE pages ADD COLUMN archived INTEGER NOT NULL DEFAULT 0",
+    },
+    crate::db::schema::Migration {
+        id: "pages_archived_at_v1",
+        table: "pages",
+        sql: "ALTER TABLE pages ADD COLUMN archived_at INTEGER",
+    },
+    crate::db::schema::Migration {
+        id: "forms_archived_v1",
+        table: "forms",
+        sql: "ALTER TABLE forms ADD COLUMN archived INTEGER NOT NULL DEFAULT 0",
+    },
+    crate::db::schema::Migration {
+        id: "forms_archived_at_v1",
+        table: "forms",
+        sql: "ALTER TABLE forms ADD COLUMN archived_at INTEGER",
+    },
+    crate::db::schema::Migration {
+        id: "collections_archived_v1",
+        table: "collections",
+        sql: "ALTER TABLE collections ADD COLUMN archived INTEGER NOT NULL DEFAULT 0",
+    },
+    crate::db::schema::Migration {
+        id: "collections_archived_at_v1",
+        table: "collections",
+        sql: "ALTER TABLE collections ADD COLUMN archived_at INTEGER",
+    },
+    crate::db::schema::Migration {
+        id: "media_archived_v1",
+        table: "media",
+        sql: "ALTER TABLE media ADD COLUMN archived INTEGER NOT NULL DEFAULT 0",
+    },
+    crate::db::schema::Migration {
+        id: "media_archived_at_v1",
+        table: "media",
+        sql: "ALTER TABLE media ADD COLUMN archived_at INTEGER",
+    },
+    crate::db::schema::Migration {
+        id: "content_idx_archived_v1",
+        table: "content",
+        sql: "CREATE INDEX IF NOT EXISTS idx_content_archived ON content (profile_id, archived)",
+    },
+    crate::db::schema::Migration {
+        id: "products_idx_archived_v1",
+        table: "products",
+        sql: "CREATE INDEX IF NOT EXISTS idx_products_archived ON products (profile_id, archived)",
+    },
+    crate::db::schema::Migration {
+        id: "shop_items_idx_archived_v1",
+        table: "shop_items",
+        sql: "CREATE INDEX IF NOT EXISTS idx_shop_items_archived ON shop_items (profile_id, archived)",
+    },
+    crate::db::schema::Migration {
+        id: "crm_contacts_idx_archived_v1",
+        table: "crm_contacts",
+        sql: "CREATE INDEX IF NOT EXISTS idx_crm_contacts_archived ON crm_contacts (profile_id, archived)",
+    },
+    crate::db::schema::Migration {
+        id: "pages_idx_archived_v1",
+        table: "pages",
+        sql: "CREATE INDEX IF NOT EXISTS idx_pages_archived ON pages (profile_id, archived)",
+    },
+    crate::db::schema::Migration {
+        id: "forms_idx_archived_v1",
+        table: "forms",
+        sql: "CREATE INDEX IF NOT EXISTS idx_forms_archived ON forms (profile_id, archived)",
+    },
+    crate::db::schema::Migration {
+        id: "collections_idx_archived_v1",
+        table: "collections",
+        sql: "CREATE INDEX IF NOT EXISTS idx_collections_archived ON collections (profile_id, archived)",
+    },
+    crate::db::schema::Migration {
+        id: "media_idx_archived_v1",
+        table: "media",
+        sql: "CREATE INDEX IF NOT EXISTS idx_media_archived ON media (profile_id, archived)",
     },
 ];

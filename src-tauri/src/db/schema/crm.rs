@@ -201,6 +201,7 @@ pub const SCHEMA_SQL: &[&str] = &[
 
     -- Pipeline flags
     archived INTEGER NOT NULL DEFAULT 0,
+    archived_at INTEGER,
     disqualified INTEGER NOT NULL DEFAULT 0,
     disqualified_reason TEXT,
     merged_into TEXT,
@@ -221,6 +222,7 @@ pub const SCHEMA_SQL: &[&str] = &[
     r#"CREATE INDEX IF NOT EXISTS idx_crm_contacts_activity  ON crm_contacts (profile_id, last_activity_at DESC)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_crm_contacts_phone     ON crm_contacts (phone) WHERE phone IS NOT NULL"#,
     r#"CREATE INDEX IF NOT EXISTS idx_crm_contacts_outreach_agent ON crm_contacts (profile_id, agent_status, outreach_status) WHERE archived = 0"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_crm_contacts_archived ON crm_contacts (profile_id, archived)"#,
     r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_crm_contacts_email_unique ON crm_contacts (profile_id, email) WHERE email IS NOT NULL"#,
     r#"CREATE TABLE IF NOT EXISTS crm_deals (
     id TEXT PRIMARY KEY,

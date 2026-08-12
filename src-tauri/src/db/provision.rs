@@ -21,6 +21,11 @@ pub fn get_all_schema_sql() -> Vec<&'static str> {
         crate::db::schema::links::SCHEMA_SQL,
         crate::db::schema::pages::SCHEMA_SQL,
         crate::db::schema::products::SCHEMA_SQL,
+        crate::db::schema::shop::SHOP_SCHEMA,
+        crate::db::schema::shop_ops::SHOP_OPS_SCHEMA,
+        crate::db::schema::tax::TAX_SCHEMA,
+        crate::db::schema::accounts::ACCOUNTS_SCHEMA,
+        crate::db::schema::payroll::PAYROLL_SCHEMA,
     ]
     .concat()
 }
@@ -666,10 +671,13 @@ const SCHEMA_SQL: &[&str] = &[
     item_ids TEXT DEFAULT '[]',
     auto_rules TEXT DEFAULT '{}',
     is_active INTEGER DEFAULT 1,
+    archived INTEGER NOT NULL DEFAULT 0,
+    archived_at INTEGER,
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
     updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
   )"#,
     r#"CREATE INDEX IF NOT EXISTS idx_collections_profile_id ON collections (profile_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_collections_archived ON collections (profile_id, archived)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_collections_profile_type ON collections (profile_id, type)"#,
     r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_collections_profile_slug ON collections (profile_id, slug)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_collections_category_id ON collections (category_id)"#,

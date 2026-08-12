@@ -31,6 +31,7 @@ import { SettingTabs } from "~/components/SettingTabs";
 import { CrmTabs } from "~/components/crm/CrmTabs";
 import { PagesEditActions } from "~/components/app/PagesEditActions";
 import { ProductTabs } from "~/components/shop/ProductTabs";
+import { RestaurantTabs } from "~/components/shop/restaurant/RestaurantTabs";
 import { AccountTabs } from "~/components/account/AccountTabs";
 import { TaxTabs } from "~/components/account/TaxTabs";
 import { MediaTabs } from "~/components/media/MediaTabs";
@@ -76,7 +77,7 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
   const isApps = loc.url.pathname.startsWith("/apps");
   const isCatPage = loc.url.pathname.startsWith("/dashboard/c/");
   const isAnalytics = loc.url.pathname.includes("/analytics");
-  const isBillingAnalytics = loc.url.pathname.startsWith("/dashboard/shop/billing/analytics");
+  const isBillingAnalytics = loc.url.pathname.includes("/billing/analytics");
   const isForms = loc.url.pathname.startsWith("/dashboard/forms");
   // Forms detail sub-routes
   const isFormsDetail = isForms && /\/dashboard\/forms\/[^/]+\/(edit|submissions|summary|analytics)/.test(loc.url.pathname);
@@ -311,9 +312,11 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
           {isCrm && (
             <CrmTabs />
           )}
-          {loc.url.pathname.startsWith("/dashboard/shop") && (
+          {loc.url.pathname.startsWith("/dashboard/shop/restaurant") ? (
+            <RestaurantTabs />
+          ) : loc.url.pathname.startsWith("/dashboard/shop") ? (
             <ProductTabs />
-          )}
+          ) : null}
           {isAccounts && (
             <AccountTabs />
           )}

@@ -14,6 +14,8 @@ pub const SCHEMA_SQL: &[&str] = &[
     menu_active INTEGER DEFAULT 1,
     footer_active INTEGER DEFAULT 1,
     published INTEGER NOT NULL DEFAULT 0,
+    archived INTEGER NOT NULL DEFAULT 0,
+    archived_at INTEGER,
     sections TEXT NOT NULL DEFAULT '[]',
     faq TEXT DEFAULT '[]',
     ai_summary TEXT,
@@ -24,6 +26,7 @@ pub const SCHEMA_SQL: &[&str] = &[
     updated_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
   )"#,
     r#"CREATE INDEX IF NOT EXISTS idx_pages_profile_id ON pages (profile_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_pages_archived ON pages (profile_id, archived)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_pages_slug ON pages (slug)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_pages_published ON pages (published)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_pages_user_id ON pages (user_id)"#,

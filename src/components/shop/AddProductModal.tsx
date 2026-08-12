@@ -64,6 +64,8 @@ export interface AddProductModalProps {
   categories: Signal<ShopCategory[]>;
   collections: Signal<ShopCollection[]>;
   units: Signal<ShopUnit[]>;
+  defaultCategoryId?: string;
+  defaultItemType?: string;
   onSaved$: PropFunction<(item: ShopItem) => void>;
 }
 
@@ -205,7 +207,7 @@ function SectionTitle({ children }: { children: string }) {
 }
 
 export const AddProductModal = component$<AddProductModalProps>(
-  ({ open, editingItem, categories, collections, units, onSaved$ }) => {
+  ({ open, editingItem, categories, collections, units, defaultCategoryId, defaultItemType, onSaved$ }) => {
     const app = useAppContext();
     const form = useStore<FormState>({ ...EMPTY });
     const saving = useSignal(false);
@@ -343,7 +345,8 @@ export const AddProductModal = component$<AddProductModalProps>(
         selectedSlider.value = null;
         parentProductName.value = "";
         const defaultShopCat = categories.value[0]?.id || "";
-        Object.assign(form, { ...EMPTY, unit_id: defaultUnit, category_id: "cat_6", shop_category_id: defaultShopCat });
+        const initialCatId = defaultCategoryId || "cat_6";
+        Object.assign(form, { ...EMPTY, unit_id: defaultUnit, category_id: initialCatId, shop_category_id: defaultShopCat });
 
         (async () => {
           try {
@@ -408,7 +411,7 @@ export const AddProductModal = component$<AddProductModalProps>(
           });
         } else {
           saved = await invoke<ShopItem>("shop_create_item", {
-            data: { ...sharedData, item_type: "physical" },
+            data: { ...sharedData, item_type: defaultItemType || "physical" },
           });
         }
 

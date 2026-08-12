@@ -189,7 +189,7 @@ export default component$(() => {
           id: string; name: string; description: string; tagline: string;
           iconId: any; href: string; color: string;
         }> = {
-          shop: { id: "shop", name: "Shop", description: "POS, billing, products & inventory", tagline: "Sell anything. Print bills. Track stock.", iconId: "shop", href: "/dashboard/shop/products", color: "#F97316" },
+          shop: { id: "shop", name: "Shop", description: "POS, billing, products & inventory", tagline: "Sell anything. Print bills. Track stock.", iconId: "shop", href: "/dashboard/shop", color: "#F97316" },
           tax: { id: "tax", name: "Tax", description: "GST/VAT, e-invoices, TDS & returns", tagline: "Indian GST, e-invoice & TDS filing.", iconId: "tax", href: "/dashboard/tax", color: "#14B8A6" },
           accounts: { id: "accounts", name: "Accounts", description: "Double-entry books, bank & expenses", tagline: "P&L, bank reconciliation & journals.", iconId: "accounts", href: "/dashboard/accounts", color: "#6366F1" },
           payroll: { id: "payroll", name: "Payroll", description: "Employees, attendance & payslips", tagline: "Monthly payroll runs & payslip PDFs.", iconId: "payroll", href: "/dashboard/payroll", color: "#EC4899" },

@@ -1,0 +1,603 @@
+// src/routes/dashboard/shop/restaurant/orders/index.tsx
+//
+// WHAT: Restaurant Orders & Billing page with:
+//       1. 4 Ongoing Today's stats cards (Revenue, Active Dine-in Tabs, Settled Bills, Kitchen Live Queue)
+//       2. Top Controls in one row: Segmented pill toggle on Left, + New Bill (POS) on Right (both 2rem height)
+//       3. Active Dining Tables (Live Tabs with running totals and items breakdown)
+//       4. Settled Invoices via unified <BillingTable /> with InvoiceDetailSlideOver
+
+import { component$, useSignal, useVisibleTask$, useStylesScoped$, $ } from "@builder.io/qwik";
+import type { DocumentHead } from "@builder.io/qwik-city";
+import { invoke } from "@tauri-apps/api/core";
+import {
+  LuReceipt,
+  LuPlus,
+  LuArmchair,
+  LuUtensils,
+  LuFlame,
+  LuCheckCircle2,
+  LuDollarSign,
+} from "@qwikest/icons/lucide";
+import { NewBillModal } from "~/components/shop/NewBillModal";
+import { TableOrderSlideOver } from "~/components/shop/restaurant/TableOrderSlideOver";
+import { SendKOTSlideOver } from "~/components/shop/restaurant/SendKOTSlideOver";
+import { BillingTable } from "~/components/shop/BillingTable";
+import {
+  InvoiceDetailSlideOver,
+  type InvoiceBasic,
+  type InvoiceDetail,
+} from "~/components/shop/InvoiceDetailSlideOver";
+import type { CustomerBasic } from "~/components/shop/CustomerLookupSlideOver";
+import type { ShopTable } from "~/components/shop/restaurant/TableLayoutGrid";
+import type { ShopKOT } from "~/components/shop/restaurant/KOTQueueCard";
+
+const RESPONSIVE_STYLES = `
+  .orders-controls-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 1.25rem;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+  }
+  .orders-toggle-wrap {
+    display: flex;
+    gap: 0.25rem;
+    background: var(--surface-3);
+    padding: 3px;
+    border-radius: 0.5rem;
+    height: 2.25rem;
+    box-sizing: border-box;
+    align-items: center;
+    border: 1px solid var(--border);
+  }
+  .orders-new-bill-btn {
+    height: 2.25rem;
+    padding: 0 1.125rem;
+    border-radius: 0.375rem;
+    border: none;
+    background: var(--button-primary-bg);
+    color: var(--button-primary-text);
+    font-weight: 600;
+    font-size: 0.875rem;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    white-space: nowrap;
+    box-sizing: border-box;
+  }
+  @media (max-width: 640px) {
+    .orders-controls-bar {
+      flex-direction: column;
+      align-items: stretch;
+    }
+    .orders-toggle-wrap {
+      width: 100%;
+      height: 2.5rem;
+    }
+    .orders-toggle-wrap button {
+      flex: 1;
+      justify-content: center;
+      padding: 0 0.5rem !important;
+      font-size: 0.8125rem !important;
+    }
+    .orders-new-bill-btn {
+      width: 100%;
+      height: 2.5rem;
+      justify-content: center;
+    }
+  }
+`;
+
+export default component$(() => {
+  useStylesScoped$(RESPONSIVE_STYLES);
+  const activeTab = useSignal<"active_tables" | "settled_invoices">("active_tables");
+  const invoices = useSignal<InvoiceBasic[]>([]);
+  const tables = useSignal<ShopTable[]>([]);
+  const kots = useSignal<ShopKOT[]>([]);
+  const menuPrices = useSignal<Record<string, number>>({});
+  const allCustomers = useSignal<CustomerBasic[]>([]);
+  const loading = useSignal(true);
+
+  // Modals & SlideOvers
+  const showBillModal = useSignal(false);
+  const showTableOrderModal = useSignal(false);
+  const showSendKOTModal = useSignal(false);
+  const selectedTable = useSignal<ShopTable | null>(null);
+  const selectedKOTTableId = useSignal("");
+  const prefillBillLines = useSignal<import("~/components/shop/NewBillModal").PrefillBillLine[]>([]);
+  const prefillCustomerName = useSignal("");
+
+  // Invoice detail slideout
+  const showDetail = useSignal(false);
+  const pickedInvoice = useSignal<InvoiceBasic | null>(null);
+  const pickedDetail = useSignal<InvoiceDetail | null>(null);
+  const detailLoading = useSignal(false);
+  const detailError = useSignal<string | null>(null);
+
+  const loadData = $(async () => {
+    try {
+      const [invRes, custs, tblRes, kotRes, itemRes] = await Promise.all([
+        invoke<InvoiceBasic[]>("shop_list_invoices", {}).catch(() => []),
+        invoke<CustomerBasic[]>("shop_list_customers", {}).catch(() => [] as CustomerBasic[]),
+        invoke<ShopTable[]>("shop_list_restaurant_tables", {}).catch(() => [] as ShopTable[]),
+        invoke<ShopKOT[]>("shop_list_kots", {}).catch(() => [] as ShopKOT[]),
+        invoke<any[]>("shop_list_items", {}).catch(() => []),
+      ]);
+
+      invoices.value = invRes;
+      allCustomers.value = custs;
+      tables.value = tblRes;
+      kots.value = kotRes;
+
+      const priceMap: Record<string, number> = {};
+      for (const item of itemRes) {
+        priceMap[item.id] = Number(item.price) || 0;
+        if (item.name) priceMap[item.name.toLowerCase()] = Number(item.price) || 0;
+      }
+      menuPrices.value = priceMap;
+    } catch (e) {
+      console.error("[restaurant/orders] load failed:", e);
+    } finally {
+      loading.value = false;
+    }
+  });
+
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(async () => {
+    await loadData();
+  });
+
+  const fmt = (n: number) =>
+    new Intl.NumberFormat("en-IN", {
+      style: "currency",
+      currency: "INR",
+      maximumFractionDigits: 0,
+    }).format(n);
+
+  // Compute active table running summaries
+  const occupiedTables = tables.value.filter((t) => t.status === "occupied");
+
+  const getTableRunningTotal = (tableId: string, tableName: string) => {
+    const tableKots = kots.value.filter(
+      (k) => k.location_id === tableId || (k.location_name && k.location_name.toLowerCase() === tableName.toLowerCase())
+    );
+
+    let total = 0;
+    let itemCount = 0;
+    for (const kot of tableKots) {
+      if (kot.status === "cancelled") continue;
+      for (const line of kot.lines) {
+        const price =
+          (line.unit_price && line.unit_price > 0 ? line.unit_price : 0) ||
+          menuPrices.value[line.item_id] ||
+          (line.item_name ? menuPrices.value[line.item_name.toLowerCase()] : 0) ||
+          0;
+        total += price * line.qty;
+        itemCount += line.qty;
+      }
+    }
+    return { total, itemCount, kotCount: tableKots.filter((k) => k.status !== "cancelled").length };
+  };
+
+  // Today's stats calculations
+  const todayStart = new Date();
+  todayStart.setHours(0, 0, 0, 0);
+  const todayTs = todayStart.getTime() / 1000;
+
+  const todayInvoices = invoices.value.filter((i) => i.doc_date >= todayTs);
+  const todaySales = todayInvoices.reduce((s, i) => s + i.grand_total, 0);
+  const todayPaid = todayInvoices.reduce((s, i) => s + i.amount_paid, 0);
+
+  const activeTabsTotal = occupiedTables.reduce((sum, tbl) => {
+    return sum + getTableRunningTotal(tbl.id, tbl.name).total;
+  }, 0);
+
+  const activeKitchenKots = kots.value.filter((k) => k.status === "pending" || k.status === "cooking");
+  const itemsInKitchen = activeKitchenKots.reduce((sum, k) => sum + k.lines.reduce((s, l) => s + l.qty, 0), 0);
+
+  const statsCards = [
+    {
+      label: "Today's Sales",
+      value: fmt(todaySales),
+      sub: `${todayInvoices.length} bill${todayInvoices.length !== 1 ? "s" : ""} settled (${fmt(todayPaid)} paid)`,
+      color: "var(--text-primary)",
+      icon: LuDollarSign,
+      iconBg: "var(--brand-primary-soft, rgba(99,102,241,0.12))",
+      iconColor: "var(--brand-primary, #6366f1)",
+    },
+    {
+      label: "Active Dine-In Tabs",
+      value: fmt(activeTabsTotal),
+      sub: `${occupiedTables.length} occupied table${occupiedTables.length !== 1 ? "s" : ""} currently dining`,
+      color: "var(--warning, #f59e0b)",
+      icon: LuArmchair,
+      iconBg: "var(--warning-soft, rgba(245,158,11,0.12))",
+      iconColor: "var(--warning, #f59e0b)",
+    },
+    {
+      label: "Settled Bills Today",
+      value: `${todayInvoices.length}`,
+      sub: todayInvoices.length > 0 ? `Avg ${fmt(todaySales / todayInvoices.length)} per ticket` : "No bills settled yet",
+      color: "var(--success, #10b981)",
+      icon: LuCheckCircle2,
+      iconBg: "var(--success-soft, rgba(16,185,129,0.12))",
+      iconColor: "var(--success, #10b981)",
+    },
+    {
+      label: "Kitchen Live Queue",
+      value: `${activeKitchenKots.length} KOTs`,
+      sub: `${itemsInKitchen} dish${itemsInKitchen !== 1 ? "es" : ""} currently in preparation`,
+      color: "#ec4899",
+      icon: LuFlame,
+      iconBg: "rgba(236,72,153,0.12)",
+      iconColor: "#ec4899",
+    },
+  ];
+
+  return (
+    <div>
+      {/* 4 Ongoing Today Stats Cards */}
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+          gap: "1rem",
+          marginBottom: "1.5rem",
+        }}
+      >
+        {statsCards.map((card) => {
+          const IconComp = card.icon;
+          return (
+            <div
+              key={card.label}
+              style={{
+                background: "var(--surface-2)",
+                border: "1px solid var(--border)",
+                borderRadius: "0.5rem",
+                padding: "1rem 1.25rem",
+                display: "flex",
+                flexDirection: "column",
+                gap: "0.25rem",
+              }}
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <span
+                  style={{
+                    fontSize: "0.75rem",
+                    fontWeight: 600,
+                    color: "var(--text-secondary)",
+                    textTransform: "uppercase",
+                    letterSpacing: "0.04em",
+                  }}
+                >
+                  {card.label}
+                </span>
+                <div
+                  style={{
+                    padding: "0.35rem",
+                    borderRadius: "0.375rem",
+                    background: card.iconBg,
+                    color: card.iconColor,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                >
+                  <IconComp style={{ width: "1rem", height: "1rem" }} />
+                </div>
+              </div>
+
+              <div
+                style={{
+                  fontSize: "1.5rem",
+                  fontWeight: 700,
+                  color: card.color,
+                  fontVariantNumeric: "tabular-nums",
+                }}
+              >
+                {loading.value ? "—" : card.value}
+              </div>
+
+              <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.15rem" }}>
+                {loading.value ? "" : card.sub}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Top Controls Row: Pill Toggle on Left, + New Bill (POS) on Right — responsive */}
+      <div class="orders-controls-bar">
+        {/* Segmented Pill Toggle matching RestaurantTabs.tsx */}
+        <div class="orders-toggle-wrap">
+          <button
+            type="button"
+            onClick$={() => (activeTab.value = "active_tables")}
+            style={{
+              padding: "0 0.95rem",
+              borderRadius: "0.375rem",
+              fontSize: "0.875rem",
+              fontWeight: activeTab.value === "active_tables" ? 600 : 500,
+              border: "none",
+              cursor: "pointer",
+              display: "flex",
+              alignItems: "center",
+              gap: "0.45rem",
+              height: "100%",
+              boxSizing: "border-box",
+              transition: "all 0.15s ease",
+              whiteSpace: "nowrap",
+              background: activeTab.value === "active_tables" ? "var(--surface-1)" : "transparent",
+              color: activeTab.value === "active_tables" ? "var(--text-primary)" : "var(--text-secondary)",
+              boxShadow: activeTab.value === "active_tables" ? "0 1px 3px rgba(0,0,0,0.2)" : "none",
+            }}
+          >
+            <LuArmchair style={{ width: "0.9375rem", height: "0.9375rem", color: activeTab.value === "active_tables" ? "var(--brand-primary)" : "inherit" }} />
+            Active Dining Tables ({occupiedTables.length})
+          </button>
+
+          <button
+            type="button"
+            onClick$={() => (activeTab.value = "settled_invoices")}
+            style={{
+              padding: "0 0.95rem",
+              borderRadius: "0.375rem",
+              fontSize: "0.875rem",
+              fontWeight: activeTab.value === "settled_invoices" ? 600 : 500,
+              border: "none",
+              cursor: "pointer",
+              display: "flex",
+              alignItems: "center",
+              gap: "0.45rem",
+              height: "100%",
+              boxSizing: "border-box",
+              transition: "all 0.15s ease",
+              whiteSpace: "nowrap",
+              background: activeTab.value === "settled_invoices" ? "var(--surface-1)" : "transparent",
+              color: activeTab.value === "settled_invoices" ? "var(--text-primary)" : "var(--text-secondary)",
+              boxShadow: activeTab.value === "settled_invoices" ? "0 1px 3px rgba(0,0,0,0.2)" : "none",
+            }}
+          >
+            <LuReceipt style={{ width: "0.9375rem", height: "0.9375rem", color: activeTab.value === "settled_invoices" ? "var(--brand-primary)" : "inherit" }} />
+            Settled Invoices ({invoices.value.length})
+          </button>
+        </div>
+
+        {/* Right Action Button */}
+        <button
+          type="button"
+          class="orders-new-bill-btn"
+          onClick$={() => {
+            prefillBillLines.value = [];
+            prefillCustomerName.value = "";
+            showBillModal.value = true;
+          }}
+        >
+          <LuPlus style={{ width: "1rem", height: "1rem" }} />
+          New Bill (POS)
+        </button>
+      </div>
+
+      {/* Tab 1: Active Dining Tables */}
+      {activeTab.value === "active_tables" && (
+        <div>
+          {loading.value ? (
+            <div style={{ padding: "3rem", textAlign: "center", color: "var(--text-secondary)" }}>
+              Loading active tables...
+            </div>
+          ) : occupiedTables.length === 0 ? (
+            <div style={{ padding: "4rem 2rem", textAlign: "center", background: "var(--surface-2)", borderRadius: "0.75rem", border: "1px dashed var(--border)" }}>
+              <LuArmchair style={{ width: "3rem", height: "3rem", color: "var(--text-secondary)", marginBottom: "1rem" }} />
+              <h3 style={{ margin: "0 0 0.5rem 0", fontSize: "1.125rem", fontWeight: 600, color: "var(--text-primary)" }}>
+                No Active Dining Tables
+              </h3>
+              <p style={{ color: "var(--text-secondary)", fontSize: "0.875rem", margin: 0 }}>
+                Seat guests on the Overview Floor Plan and send KOTs to view running tabs here.
+              </p>
+            </div>
+          ) : (
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))",
+                gap: "1rem",
+              }}
+            >
+              {occupiedTables.map((tbl) => {
+                const summary = getTableRunningTotal(tbl.id, tbl.name);
+                return (
+                  <div
+                    key={tbl.id}
+                    style={{
+                      background: "var(--surface-2)",
+                      border: "1px solid var(--border)",
+                      borderRadius: "0.75rem",
+                      padding: "1.25rem",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "0.75rem",
+                    }}
+                  >
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
+                      <div>
+                        <div style={{ fontWeight: 700, fontSize: "1.125rem", color: "var(--text-primary)" }}>
+                          {tbl.name}
+                        </div>
+                        <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.15rem" }}>
+                          {tbl.floor || "Main Floor"} • Capacity: {tbl.capacity} Seats
+                        </div>
+                      </div>
+                      <span
+                        style={{
+                          fontSize: "0.6875rem",
+                          fontWeight: 700,
+                          padding: "0.2rem 0.55rem",
+                          borderRadius: "0.25rem",
+                          background: "var(--warning-soft, rgba(245,158,11,0.12))",
+                          color: "var(--warning, #f59e0b)",
+                          border: "1px solid rgba(245,158,11,0.3)",
+                        }}
+                      >
+                        Occupied
+                      </span>
+                    </div>
+
+                    {/* Summary row */}
+                    <div
+                      style={{
+                        background: "var(--surface-3)",
+                        padding: "0.75rem",
+                        borderRadius: "0.5rem",
+                        border: "1px solid var(--border)",
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
+                          {summary.kotCount} KOT Tickets • {summary.itemCount} Dishes
+                        </div>
+                        <div style={{ fontWeight: 700, fontSize: "1.25rem", color: "var(--text-primary)", marginTop: "0.15rem" }}>
+                          ₹{summary.total.toLocaleString("en-IN")}
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick$={() => {
+                          selectedTable.value = tbl;
+                          showTableOrderModal.value = true;
+                        }}
+                        style={{
+                          padding: "0.45rem 0.85rem",
+                          borderRadius: "0.375rem",
+                          border: "1px solid var(--border)",
+                          background: "var(--button-primary-bg)",
+                          color: "var(--button-primary-text)",
+                          fontSize: "0.8125rem",
+                          fontWeight: 600,
+                          cursor: "pointer",
+                          display: "flex",
+                          alignItems: "center",
+                          gap: "0.3rem",
+                        }}
+                      >
+                        <LuUtensils style={{ width: "0.875rem", height: "0.875rem" }} />
+                        View / Settle
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Tab 2: Settled Invoices using reusable BillingTable */}
+      {activeTab.value === "settled_invoices" && (
+        <BillingTable
+          invoices={invoices.value}
+          loading={loading.value}
+          onSelectInvoice$={$((inv) => {
+            pickedInvoice.value = inv;
+            pickedDetail.value = null;
+            detailError.value = null;
+            detailLoading.value = true;
+            showDetail.value = true;
+            invoke<InvoiceDetail>("shop_get_invoice", { invoiceId: inv.id })
+              .then((d) => { pickedDetail.value = d; })
+              .catch((e) => { detailError.value = String(e); })
+              .finally(() => { detailLoading.value = false; });
+          })}
+          onDeleteInvoice$={$(async (inv) => {
+            if (!confirm(`Delete draft ${inv.doc_number}? This cannot be undone.`)) return;
+            try {
+              await invoke("shop_delete_invoice", { invoiceId: inv.id });
+              await loadData();
+            } catch (err) {
+              alert(String(err));
+            }
+          })}
+        />
+      )}
+
+      {/* Invoice Detail SlideOver for Settled Bills */}
+      <InvoiceDetailSlideOver
+        open={showDetail}
+        invoice={pickedInvoice}
+        detail={pickedDetail}
+        loading={detailLoading}
+        error={detailError}
+        onEdit$={$(() => {
+          showDetail.value = false;
+          showBillModal.value = true;
+        })}
+      />
+
+      {/* Table Order Breakdown SlideOver */}
+      <TableOrderSlideOver
+        open={showTableOrderModal}
+        table={selectedTable.value}
+        allKots={kots.value}
+        onOpenSendKOT$={$((tableId, waiterName) => {
+          selectedKOTTableId.value = tableId;
+          const existingKot = kots.value.find(
+            (k) => k.status !== "cancelled" && (k.location_id === tableId || (k.location_name && selectedTable.value?.name && k.location_name.toLowerCase() === selectedTable.value.name.toLowerCase()))
+          );
+          prefillCustomerName.value = waiterName || existingKot?.waiter_name || "";
+          showSendKOTModal.value = true;
+        })}
+        onOpenPOSBill$={$((tbl, lines) => {
+          prefillBillLines.value = lines.map((l) => ({
+            itemId: l.itemId,
+            name: l.name,
+            qty: l.qty,
+            price: l.price,
+          }));
+          prefillCustomerName.value = `Table: ${tbl.name}`;
+          showBillModal.value = true;
+        })}
+        onClearTable$={$(async (tableId) => {
+          await invoke("shop_update_table_status", { tableId, status: "available" });
+          await loadData();
+        })}
+        onKOTsChanged$={loadData}
+      />
+
+      {/* Send More KOT SlideOver */}
+      <SendKOTSlideOver
+        open={showSendKOTModal}
+        prefillTableId={selectedKOTTableId.value}
+        prefillWaiterName={prefillCustomerName.value}
+        onSent$={$(async (newKot) => {
+          kots.value = [newKot, ...kots.value];
+          await loadData();
+        })}
+      />
+
+      {/* Restaurant POS Billing Modal */}
+      <NewBillModal
+        open={showBillModal}
+        customers={allCustomers}
+        filterCategoryId="cat_29"
+        prefillLines={prefillBillLines}
+        prefillCustomerName={prefillCustomerName}
+        onBilled$={$(async () => {
+          if (selectedTable.value) {
+            await invoke("shop_update_table_status", { tableId: selectedTable.value.id, status: "available" });
+          }
+          showBillModal.value = false;
+          await loadData();
+        })}
+      />
+    </div>
+  );
+});
+
+export const head: DocumentHead = {
+  title: "Restaurant Orders & Billing | BusinessKit",
+};

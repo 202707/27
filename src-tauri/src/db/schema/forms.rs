@@ -15,6 +15,8 @@ pub const SCHEMA_SQL: &[&str] = &[
     slug TEXT NOT NULL,
     published INTEGER NOT NULL DEFAULT 0,
     hidden INTEGER NOT NULL DEFAULT 0,
+    archived INTEGER NOT NULL DEFAULT 0,
+    archived_at INTEGER,
     thank_you_settings TEXT,
     collection_id TEXT,
     -- description: optional form-level subtitle / intro text
@@ -33,6 +35,8 @@ pub const SCHEMA_SQL: &[&str] = &[
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
     updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
   )"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_forms_profile ON forms (profile_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_forms_archived ON forms (profile_id, archived)"#,
     r#"CREATE TABLE IF NOT EXISTS questions (
     id TEXT PRIMARY KEY,
     form_id TEXT NOT NULL,

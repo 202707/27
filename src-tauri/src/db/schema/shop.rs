@@ -152,6 +152,8 @@ pub const SHOP_SCHEMA: &[&str] = &[
     is_active          INTEGER NOT NULL DEFAULT 1,
     is_featured        INTEGER NOT NULL DEFAULT 0,
     published          INTEGER NOT NULL DEFAULT 0,
+    archived           INTEGER NOT NULL DEFAULT 0,
+    archived_at        INTEGER,
     sort_order         INTEGER NOT NULL DEFAULT 0,
 
     -- ── Page Design, Content & Metadata ──
@@ -178,6 +180,8 @@ pub const SHOP_SCHEMA: &[&str] = &[
      ON shop_items (profile_id)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_shop_items_user
      ON shop_items (profile_id, user_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_shop_items_archived
+     ON shop_items (profile_id, archived)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_shop_items_updated_by
      ON shop_items (profile_id, updated_by)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_shop_items_type

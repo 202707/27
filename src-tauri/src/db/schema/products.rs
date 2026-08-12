@@ -37,6 +37,7 @@ pub const SCHEMA_SQL: &[&str] = &[
     is_active INTEGER NOT NULL DEFAULT 1,
     published INTEGER NOT NULL DEFAULT 0,
     hidden INTEGER NOT NULL DEFAULT 0,
+    archived INTEGER NOT NULL DEFAULT 0,
     visibility TEXT NOT NULL DEFAULT 'published',
     order_index INTEGER DEFAULT 0,
     is_featured INTEGER NOT NULL DEFAULT 0,
@@ -118,6 +119,7 @@ pub const SCHEMA_SQL: &[&str] = &[
     r#"CREATE INDEX IF NOT EXISTS idx_products_collection_id ON products (collection_id)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_products_date ON products (date)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_products_cta_clicks ON products (cta_clicks)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_products_archived ON products (profile_id, archived)"#,
     // ── product_analytics ─────────────────────────────────────────────────────
     r#"CREATE TABLE IF NOT EXISTS product_analytics (
     id TEXT PRIMARY KEY,

@@ -1,7 +1,7 @@
-// src/routes/dashboard/shop/billing/layout.tsx
-// Follows exact same pattern as store/layout.tsx:
-//   useStore → useContextProvider → useVisibleTask$(async () => invoke)
-// Child routes (index, analytics) use useContext(BillingCtx) — zero invoke in pages.
+// src/routes/dashboard/shop/products/billing/layout.tsx
+//
+// WHAT: Context provider for Product Billing & Analytics.
+// Child routes (index, analytics) use useContext(BillingCtx) — zero duplicate invoke.
 
 import { component$, Slot, useContextProvider, createContextId, useStore, useVisibleTask$ } from "@builder.io/qwik";
 import { invoke } from "@tauri-apps/api/core";
@@ -21,7 +21,6 @@ export interface BillingAnalyticsData {
   profit_lifetime:    string;
   invoices_lifetime:  string;
   last_aggregated_at: string;
-  // Geo breakdown — JSON strings: [{ name: string, revenue: number, count: number }]
   city_breakdown?:    string;
   state_breakdown?:   string;
   country_breakdown?: string;
@@ -44,8 +43,6 @@ export default component$(() => {
 
   useContextProvider(BillingCtx, state);
 
-  // Just read the cached row — same as how CMS analytics shows stored data on load.
-  // User clicks refresh to trigger aggregation explicitly.
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async () => {
     state.loading = true;
@@ -61,7 +58,6 @@ export default component$(() => {
     }
   });
 
-  // Topbar dispatches 'analytics-refresh' after it finishes aggregation — just re-read cache
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(() => {
     const handler = async () => {

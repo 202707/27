@@ -19,6 +19,7 @@ import {
   LuFileText,
   LuAward,
   LuGlobe,
+  LuUtensils,
 } from "@qwikest/icons/lucide";
 
 const itemStyle = (active: boolean) => ({
@@ -54,12 +55,14 @@ export const ShopMoreMenu = component$(() => {
     path === href || path.startsWith(href + "/");
 
   const anyActive =
+    isActive("/dashboard/shop/restaurant") ||
     isActive("/dashboard/shop/billing") ||
+    isActive("/dashboard/shop/staff") ||
+    isActive("/dashboard/shop/customers") ||
+    isActive("/dashboard/shop/vendors") ||
     isActive("/dashboard/shop/collections") ||
     isActive("/dashboard/shop/categories") ||
     isActive("/dashboard/shop/brands") ||
-    isActive("/dashboard/shop/customers") ||
-    isActive("/dashboard/shop/vendors") ||
     isActive("/dashboard/shop/settings") ||
     isActive("/dashboard/tax") ||
     isActive("/dashboard/accounts") ||
@@ -98,9 +101,19 @@ export const ShopMoreMenu = component$(() => {
         onClick$={closeMenu}
       >
         {/* ── Operations ─────────────────────── */}
-        <Link href="/dashboard/shop/billing" style={itemStyle(isActive("/dashboard/shop/billing"))}>
+        <Link href="/dashboard/shop/restaurant" style={itemStyle(isActive("/dashboard/shop/restaurant"))}>
+          <LuUtensils style="width:1rem;height:1rem;flex-shrink:0;" />
+          Restaurant
+        </Link>
+
+        <Link href="/dashboard/shop/products/billing" style={itemStyle(isActive("/dashboard/shop/products/billing"))}>
           <LuReceipt style="width:1rem;height:1rem;flex-shrink:0;" />
           Billing
+        </Link>
+
+        <Link href="/dashboard/shop/staff" style={itemStyle(isActive("/dashboard/shop/staff"))}>
+          <LuUsers style="width:1rem;height:1rem;flex-shrink:0;" />
+          Staff
         </Link>
 
         <Link href="/dashboard/shop/customers" style={itemStyle(isActive("/dashboard/shop/customers"))}>

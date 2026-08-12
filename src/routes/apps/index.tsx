@@ -43,7 +43,7 @@ const INSTALLABLE_APPS: ReadonlyArray<{
       description: "POS, billing, products & inventory",
       tagline: "Sell anything. Print bills. Track stock.",
       iconId: "shop",
-      href: "/dashboard/shop/products",
+      href: "/dashboard/shop",
       color: "#F97316",
       category: "Business & POS",
     },
@@ -343,6 +343,60 @@ export default component$(() => {
           })}
         </div>
       </div>
+
+      {/* ── Shop & Storefront (Visible when Shop is installed and accessible) ─ */}
+      {installedAppsList.value.includes("shop") && effectivePlan.toUpperCase() !== "FREE" && (
+        <div class="install-section">
+          <div class="section-title">Shop &amp; Storefront</div>
+          <div class="apps-grid">
+            <AppsDashboardCard
+              key="restaurant"
+              href="/dashboard/shop/restaurant/"
+              backgroundImageUrl=""
+              label="ACTIVE"
+              title="Restaurant & Café"
+              subtitle="Tables, KOT tickets & kitchen display"
+              appName="Restaurant"
+              appDescription="Open Restaurant workspace"
+              footerColor="#F97316"
+              iconId="shop"
+              ctaLabel="Open"
+              isInstalled={true}
+              layout={viewMode === "grid" ? "grid" : "list"}
+            />
+            <AppsDashboardCard
+              key="products"
+              href="/dashboard/shop/products/"
+              backgroundImageUrl=""
+              label="ACTIVE"
+              title="Products & Inventory"
+              subtitle="Stock ledger & reorder rules"
+              appName="Products"
+              appDescription="Open Products workspace"
+              footerColor="#F97316"
+              iconId="shop"
+              ctaLabel="Open"
+              isInstalled={true}
+              layout={viewMode === "grid" ? "grid" : "list"}
+            />
+            <AppsDashboardCard
+              key="billing"
+              href="/dashboard/shop/billing/"
+              backgroundImageUrl=""
+              label="ACTIVE"
+              title="Billing & POS"
+              subtitle="Point of Sale & thermal bills"
+              appName="Billing"
+              appDescription="Open Billing workspace"
+              footerColor="#F97316"
+              iconId="shop"
+              ctaLabel="Open"
+              isInstalled={true}
+              layout={viewMode === "grid" ? "grid" : "list"}
+            />
+          </div>
+        </div>
+      )}
 
       {/* ── SaaS apps — Always-open ────────────────────────────────────────── */}
       {viewMode === "grid" ? (

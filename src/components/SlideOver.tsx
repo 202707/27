@@ -15,13 +15,25 @@
 // RULES: No routeLoader$, no server$, no fetch() — pure UI component.
 
 import { component$, Slot, type Signal, $, useStylesScoped$ } from "@builder.io/qwik";
-import { LuX } from "@qwikest/icons/lucide";
+import {
+  LuX,
+  LuBookOpen,
+  LuFlame,
+  LuUsers,
+  LuSquare,
+  LuUtensils,
+  LuPackage,
+  LuPlus,
+} from "@qwikest/icons/lucide";
 
-interface SlideOverProps {
+export type SlideOverIcon = "book" | "flame" | "users" | "square" | "utensils" | "package" | "plus";
+
+export interface SlideOverProps {
   open: Signal<boolean>;
   title: string;
   subtitle?: string;
   width?: string; // default "480px"
+  icon?: SlideOverIcon;
   onClose$?: import("@builder.io/qwik").PropFunction<() => void>;
 }
 
@@ -51,7 +63,7 @@ const STYLES = `
   }
 `;
 
-export const SlideOver = component$<SlideOverProps>(({ open, title, subtitle, width = "480px", onClose$ }) => {
+export const SlideOver = component$<SlideOverProps>(({ open, title, subtitle, width = "480px", icon, onClose$ }) => {
   useStylesScoped$(STYLES);
 
   // Backdrop click: if parent provides onClose$, let parent decide whether to close.
@@ -115,32 +127,41 @@ export const SlideOver = component$<SlideOverProps>(({ open, title, subtitle, wi
             flexShrink: "0",
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", minWidth: "0" }}>
+            {icon === "book" && <LuBookOpen style="width:1.25rem;height:1.25rem;color:var(--brand-primary);flex-shrink:0;" />}
+            {icon === "flame" && <LuFlame style="width:1.25rem;height:1.25rem;color:#d97706;flex-shrink:0;" />}
+            {icon === "users" && <LuUsers style="width:1.25rem;height:1.25rem;color:var(--brand-primary);flex-shrink:0;" />}
+            {icon === "square" && <LuSquare style="width:1.25rem;height:1.25rem;color:var(--brand-primary);flex-shrink:0;" />}
+            {icon === "utensils" && <LuUtensils style="width:1.25rem;height:1.25rem;color:var(--brand-primary);flex-shrink:0;" />}
+            {icon === "package" && <LuPackage style="width:1.25rem;height:1.25rem;color:var(--brand-primary);flex-shrink:0;" />}
+            {icon === "plus" && <LuPlus style="width:1.25rem;height:1.25rem;color:var(--brand-primary);flex-shrink:0;" />}
             <Slot name="icon" />
-            <div style={{ display: "flex", alignItems: "baseline" }}>
-              <h2
+            <h2
+              style={{
+                margin: "0",
+                fontSize: "1rem",
+                fontWeight: "600",
+                color: "var(--text-primary)",
+                lineHeight: "1.2",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {title}
+            </h2>
+            {subtitle && (
+              <span
                 style={{
-                  margin: "0",
-                  fontSize: "1rem",
-                  fontWeight: "600",
-                  color: "var(--text-primary)",
-                  lineHeight: "1",
+                  fontSize: "0.8125rem",
+                  color: "var(--text-secondary)",
+                  lineHeight: "1.2",
+                  whiteSpace: "nowrap",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
                 }}
               >
-                {title}
-              </h2>
-              {subtitle && (
-                <p
-                  style={{
-                    margin: "0 0 0 0.5rem",
-                    fontSize: "0.8125rem",
-                    color: "var(--text-secondary)",
-                  }}
-                >
-                  {subtitle}
-                </p>
-              )}
-            </div>
+                • {subtitle}
+              </span>
+            )}
             <Slot name="header-tabs" />
           </div>
 

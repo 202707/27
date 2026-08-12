@@ -790,6 +790,8 @@ export interface ShopItem {
   seo_og_image?: string | null;
   seo_robots?: string | null;
   seo_block_indexing?: number;
+  archived?: number;
+  archived_at?: number | null;
 }
 
 export interface CreateShopItemData {
@@ -1289,6 +1291,7 @@ export interface ContactRow {
   total_purchases: number;
   agent_status: string;
   archived: boolean;
+  archived_at?: number | null;
   created_at: number;
   updated_at: number;
 }

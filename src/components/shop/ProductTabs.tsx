@@ -16,10 +16,11 @@ import { component$, useStyles$ } from "@builder.io/qwik";
 import { Link, useLocation } from "@builder.io/qwik-city";
 import {
   LuPackage,
-  LuShoppingCart,
   LuWarehouse,
-  LuBarChart3,
+  LuReceipt,
   LuAlertTriangle,
+  LuShoppingCart,
+  LuBarChart3,
 } from "@qwikest/icons/lucide";
 import { MobileDock } from "~/components/MobileDock";
 import { ShopMoreMenu } from "~/components/shop/ShopMoreMenu";
@@ -40,6 +41,11 @@ const TAB_STYLES = `
     box-sizing: border-box;
     align-items: center;
   }
+  @media (max-width: 768px) {
+    .pt-desktop {
+      display: none !important;
+    }
+  }
 `;
 
 const tabItemStyle = (isActive: boolean) =>
@@ -54,9 +60,10 @@ const tabItemStyle = (isActive: boolean) =>
 const TABS = [
   { label: "Products",  href: "/dashboard/shop/products",           icon: LuPackage,       soon: false },
   { label: "Inventory", href: "/dashboard/shop/products/inventory", icon: LuWarehouse,     soon: false },
+  { label: "Billing",   href: "/dashboard/shop/products/billing",   icon: LuReceipt,       soon: false },
   { label: "Reorder",   href: "/dashboard/shop/products/reorder",   icon: LuAlertTriangle, soon: false },
   { label: "Orders",    href: "/dashboard/shop/products/orders",    icon: LuShoppingCart,  soon: true  },
-  { label: "Analytics", href: "/dashboard/shop/products/analytics", icon: LuBarChart3,     soon: true  },
+  { label: "Analytics", href: "/dashboard/shop/products/billing/analytics", icon: LuBarChart3, soon: false },
 ] as const;
 
 export const ProductTabs = component$(() => {

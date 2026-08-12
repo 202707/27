@@ -1,4 +1,4 @@
-// src/routes/dashboard/shop/billing/analytics/index.tsx
+// src/routes/dashboard/shop/products/billing/analytics/index.tsx
 // Reads from BillingCtx — data loaded by parent layout.tsx.
 // Bar chart with 7d / 30d / 12m / lifetime selector (like LinksAnalytics).
 // City / state / country breakdown cards below.
@@ -36,11 +36,11 @@ const STYLES = `
     -webkit-overflow-scrolling: touch;
   }
   .ba-bars {
-    height: 200px;
+    height: 180px;
     display: flex;
     align-items: flex-end;
     gap: 3px;
-    padding-top: 2.5rem;
+    padding-top: 2.75rem;
     min-width: 100%;
     overflow: visible;
   }
@@ -56,19 +56,19 @@ const STYLES = `
   .ba-bar-tip {
     display: none;
     position: absolute;
-    bottom: calc(100% + 6px);
+    top: 4px;
     left: 50%;
     transform: translateX(-50%);
     background: #1e1e2e;
-    border: 1px solid rgba(255,255,255,0.12);
+    border: 1px solid rgba(255,255,255,0.15);
     color: #fff;
-    padding: 0.375rem 0.625rem;
-    border-radius: 0.375rem;
-    font-size: 0.75rem;
+    padding: 0.35rem 0.6rem;
+    border-radius: 0.35rem;
+    font-size: 0.7rem;
     white-space: nowrap;
     z-index: 200;
     pointer-events: none;
-    box-shadow: 0 4px 16px rgba(0,0,0,0.4);
+    box-shadow: 0 4px 16px rgba(0,0,0,0.5);
   }
   .ba-bar-wrap:hover .ba-bar-tip { display: block; }
   .ba-breakdown {
@@ -159,7 +159,6 @@ export default component$(() => {
   const timeRange  = useSignal<"7d"|"30d"|"12m"|"lifetime">("30d");
   const metricType = useSignal<"revenue"|"profit"|"invoices">("revenue");
 
-
   return (
     <div style={{ padding: "1.5rem" }}>
       <div class="ba-wrap">
@@ -167,7 +166,7 @@ export default component$(() => {
         {/* Header */}
         <div style={{ display: "flex", alignItems: "center", marginBottom: "1.5rem" }}>
           <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
-            <button type="button" onClick$={$(() => nav("/dashboard/shop/billing/"))}
+            <button type="button" onClick$={$(() => nav("/dashboard/shop/products/billing/"))}
               style={{ background: "transparent", border: "none", color: "var(--text-secondary)", cursor: "pointer", display: "flex", alignItems: "center", gap: "0.35rem", fontSize: "0.875rem", padding: "0.25rem" }}>
               <LuArrowLeft style="width:1rem;height:1rem;" />
               Billing

@@ -47,6 +47,7 @@ interface ShopItem {
   name:         string;
   price:        number;
   item_type:    string;
+  category_id?: string;
   sku?:         string;
   hsn_sac_code?: string;
   default_mrp:  number;
@@ -67,12 +68,22 @@ export interface BilledResult {
   total: number;
 }
 
+export interface PrefillBillLine {
+  itemId: string;
+  name: string;
+  qty: number;
+  price?: number;
+}
+
 export interface NewBillModalProps {
-  open:         Signal<boolean>;
-  customers:    Signal<CustomerBasic[]>;   // pre-loaded by billing page on mount
-  onBilled$:    PropFunction<(result: BilledResult) => void>;
+  open:              Signal<boolean>;
+  customers:         Signal<CustomerBasic[]>;   // pre-loaded by billing page on mount
+  onBilled$:         PropFunction<(result: BilledResult) => void>;
   // Optional edit mode: pre-fills the bill from an existing invoice
-  editInvoice?: Signal<import("~/components/shop/InvoiceDetailSlideOver").InvoiceDetail | null>;
+  editInvoice?:      Signal<import("~/components/shop/InvoiceDetailSlideOver").InvoiceDetail | null>;
+  filterCategoryId?: string;
+  prefillLines?:     Signal<PrefillBillLine[]>;
+  prefillCustomerName?: Signal<string>;
 }
 
 const STYLES = `
@@ -126,7 +137,15 @@ function SectionTitle({ children }: { children: string }) {
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
-export const NewBillModal = component$<NewBillModalProps>(({ open, customers, onBilled$, editInvoice }) => {
+export const NewBillModal = component$<NewBillModalProps>(({
+  open,
+  customers,
+  onBilled$,
+  editInvoice,
+  filterCategoryId,
+  prefillLines,
+  prefillCustomerName,
+}) => {
   useStylesScoped$(STYLES);
 
   const allItems     = useSignal<ShopItem[]>([]);
@@ -161,6 +180,51 @@ export const NewBillModal = component$<NewBillModalProps>(({ open, customers, on
     }
   });
 
+  // Sync prefilled lines and customer name
+  useTask$(({ track }) => {
+    const isOpen = track(() => open.value);
+    const prefill = track(() => prefillLines?.value);
+    const custPrefill = track(() => prefillCustomerName?.value);
+    const items = track(() => allItems.value);
+
+    if (isOpen) {
+      if (custPrefill) {
+        customerName.value = custPrefill;
+      }
+      if (prefill && prefill.length > 0) {
+        const initialBill: BillLine[] = [];
+        for (const pl of prefill) {
+          let matched = items.find((i) => i.id === pl.itemId);
+          if (!matched && pl.name) {
+            matched = items.find((i) => i.name.toLowerCase() === pl.name.toLowerCase());
+          }
+          if (matched) {
+            initialBill.push({
+              item: matched,
+              qty: pl.qty,
+              discount_pct: matched.discount_pct || 0,
+            });
+          } else {
+            initialBill.push({
+              item: {
+                id: pl.itemId || `temp-${Math.random()}`,
+                name: pl.name,
+                price: pl.price || 0,
+                item_type: "physical",
+                category_id: "cat_29",
+                default_mrp: pl.price || 0,
+                discount_pct: 0,
+              },
+              qty: pl.qty,
+              discount_pct: 0,
+            });
+          }
+        }
+        bill.value = initialBill;
+      }
+    }
+  });
+
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async ({ track }) => {
     const isOpen = track(() => open.value);
@@ -186,9 +250,14 @@ export const NewBillModal = component$<NewBillModalProps>(({ open, customers, on
   });
 
   const filtered = useComputed$(() => {
+    let list = allItems.value;
+    if (filterCategoryId) {
+      const match = list.filter((i) => i.category_id === filterCategoryId);
+      if (match.length > 0) list = match;
+    }
     const q = query.value.toLowerCase().trim();
-    if (!q) return allItems.value;
-    return allItems.value.filter(i =>
+    if (!q) return list;
+    return list.filter(i =>
       i.name.toLowerCase().includes(q) || (i.sku ?? "").toLowerCase().includes(q)
     );
   });
