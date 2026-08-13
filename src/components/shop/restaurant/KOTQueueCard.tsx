@@ -197,7 +197,7 @@ export const KOTQueueCard = component$<Props>(({ kot, onUpdateStatus$ }) => {
         style={{
           padding: "0.875rem 1.125rem",
           borderTop: "1px solid var(--border)",
-          background: "var(--surface-1)",
+          background: "var(--surface-2)",
           display: "flex",
           gap: "0.5rem",
         }}

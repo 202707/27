@@ -34,12 +34,23 @@ interface ItemAnalytics {
   total_profit: number;
   total_cost: number;
   total_discount: number;
+  total_reservations?: number;
+  total_cancellations?: number;
+  total_no_shows?: number;
+  total_booked_hours?: number;
+  occupancy_pct?: number;
+  capacity_utilization?: number;
+  avg_booking_duration?: number;
+  revpar?: number;
   revenue_7d: string;
   revenue_30d: string;
   revenue_12m: string;
   profit_7d: string;
   profit_30d: string;
   profit_12m: string;
+  occupancy_7d?: string;
+  occupancy_30d?: string;
+  occupancy_12m?: string;
   city_breakdown: string;
   state_breakdown: string;
   country_breakdown: string;
@@ -47,6 +58,7 @@ interface ItemAnalytics {
   profit_lifetime: string;
   invoices_lifetime: string;
   units_lifetime: string;
+  occupancy_lifetime?: string;
   last_aggregated_at: string;
 }
 

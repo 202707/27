@@ -6,7 +6,7 @@
 //       3. Active Dining Tables (Live Tabs with running totals and items breakdown)
 //       4. Settled Invoices via unified <BillingTable /> with InvoiceDetailSlideOver
 
-import { component$, useSignal, useVisibleTask$, useStylesScoped$, $ } from "@builder.io/qwik";
+import { component$, useSignal, useStylesScoped$, $, useContext } from "@builder.io/qwik";
 import type { DocumentHead } from "@builder.io/qwik-city";
 import { invoke } from "@tauri-apps/api/core";
 import {
@@ -27,9 +27,8 @@ import {
   type InvoiceBasic,
   type InvoiceDetail,
 } from "~/components/shop/InvoiceDetailSlideOver";
-import type { CustomerBasic } from "~/components/shop/CustomerLookupSlideOver";
 import type { ShopTable } from "~/components/shop/restaurant/TableLayoutGrid";
-import type { ShopKOT } from "~/components/shop/restaurant/KOTQueueCard";
+import { RestaurantContext } from "~/routes/dashboard/shop/restaurant/layout";
 
 const RESPONSIVE_STYLES = `
   .orders-controls-bar {
@@ -92,13 +91,8 @@ const RESPONSIVE_STYLES = `
 
 export default component$(() => {
   useStylesScoped$(RESPONSIVE_STYLES);
+  const ctx = useContext(RestaurantContext);
   const activeTab = useSignal<"active_tables" | "settled_invoices">("active_tables");
-  const invoices = useSignal<InvoiceBasic[]>([]);
-  const tables = useSignal<ShopTable[]>([]);
-  const kots = useSignal<ShopKOT[]>([]);
-  const menuPrices = useSignal<Record<string, number>>({});
-  const allCustomers = useSignal<CustomerBasic[]>([]);
-  const loading = useSignal(true);
 
   // Modals & SlideOvers
   const showBillModal = useSignal(false);
@@ -108,6 +102,8 @@ export default component$(() => {
   const selectedKOTTableId = useSignal("");
   const prefillBillLines = useSignal<import("~/components/shop/NewBillModal").PrefillBillLine[]>([]);
   const prefillCustomerName = useSignal("");
+  const customersSignal = useSignal(ctx.customers);
+  customersSignal.value = ctx.customers;
 
   // Invoice detail slideout
   const showDetail = useSignal(false);
@@ -116,38 +112,14 @@ export default component$(() => {
   const detailLoading = useSignal(false);
   const detailError = useSignal<string | null>(null);
 
-  const loadData = $(async () => {
-    try {
-      const [invRes, custs, tblRes, kotRes, itemRes] = await Promise.all([
-        invoke<InvoiceBasic[]>("shop_list_invoices", {}).catch(() => []),
-        invoke<CustomerBasic[]>("shop_list_customers", {}).catch(() => [] as CustomerBasic[]),
-        invoke<ShopTable[]>("shop_list_restaurant_tables", {}).catch(() => [] as ShopTable[]),
-        invoke<ShopKOT[]>("shop_list_kots", {}).catch(() => [] as ShopKOT[]),
-        invoke<any[]>("shop_list_items", {}).catch(() => []),
-      ]);
-
-      invoices.value = invRes;
-      allCustomers.value = custs;
-      tables.value = tblRes;
-      kots.value = kotRes;
-
-      const priceMap: Record<string, number> = {};
-      for (const item of itemRes) {
-        priceMap[item.id] = Number(item.price) || 0;
-        if (item.name) priceMap[item.name.toLowerCase()] = Number(item.price) || 0;
-      }
-      menuPrices.value = priceMap;
-    } catch (e) {
-      console.error("[restaurant/orders] load failed:", e);
-    } finally {
-      loading.value = false;
+  const menuPrices = (() => {
+    const priceMap: Record<string, number> = {};
+    for (const item of ctx.menuItems) {
+      priceMap[item.id] = Number(item.price) || 0;
+      if (item.name) priceMap[item.name.toLowerCase()] = Number(item.price) || 0;
     }
-  });
-
-  // eslint-disable-next-line qwik/no-use-visible-task
-  useVisibleTask$(async () => {
-    await loadData();
-  });
+    return priceMap;
+  })();
 
   const fmt = (n: number) =>
     new Intl.NumberFormat("en-IN", {
@@ -157,11 +129,11 @@ export default component$(() => {
     }).format(n);
 
   // Compute active table running summaries
-  const occupiedTables = tables.value.filter((t) => t.status === "occupied");
+  const occupiedTables = ctx.tables.filter((t: any) => t.status === "occupied");
 
   const getTableRunningTotal = (tableId: string, tableName: string) => {
-    const tableKots = kots.value.filter(
-      (k) => k.location_id === tableId || (k.location_name && k.location_name.toLowerCase() === tableName.toLowerCase())
+    const tableKots = ctx.kots.filter(
+      (k: any) => k.location_id === tableId || (k.location_name && k.location_name.toLowerCase() === tableName.toLowerCase())
     );
 
     let total = 0;
@@ -171,14 +143,14 @@ export default component$(() => {
       for (const line of kot.lines) {
         const price =
           (line.unit_price && line.unit_price > 0 ? line.unit_price : 0) ||
-          menuPrices.value[line.item_id] ||
-          (line.item_name ? menuPrices.value[line.item_name.toLowerCase()] : 0) ||
+          menuPrices[line.item_id] ||
+          (line.item_name ? menuPrices[line.item_name.toLowerCase()] : 0) ||
           0;
         total += price * line.qty;
         itemCount += line.qty;
       }
     }
-    return { total, itemCount, kotCount: tableKots.filter((k) => k.status !== "cancelled").length };
+    return { total, itemCount, kotCount: tableKots.filter((k: any) => k.status !== "cancelled").length };
   };
 
   // Today's stats calculations
@@ -186,16 +158,16 @@ export default component$(() => {
   todayStart.setHours(0, 0, 0, 0);
   const todayTs = todayStart.getTime() / 1000;
 
-  const todayInvoices = invoices.value.filter((i) => i.doc_date >= todayTs);
-  const todaySales = todayInvoices.reduce((s, i) => s + i.grand_total, 0);
-  const todayPaid = todayInvoices.reduce((s, i) => s + i.amount_paid, 0);
+  const todayInvoices = ctx.invoices.filter((i: any) => i.doc_date >= todayTs);
+  const todaySales = todayInvoices.reduce((s: number, i: any) => s + i.grand_total, 0);
+  const todayPaid = todayInvoices.reduce((s: number, i: any) => s + i.amount_paid, 0);
 
-  const activeTabsTotal = occupiedTables.reduce((sum, tbl) => {
+  const activeTabsTotal = occupiedTables.reduce((sum: number, tbl: any) => {
     return sum + getTableRunningTotal(tbl.id, tbl.name).total;
   }, 0);
 
-  const activeKitchenKots = kots.value.filter((k) => k.status === "pending" || k.status === "cooking");
-  const itemsInKitchen = activeKitchenKots.reduce((sum, k) => sum + k.lines.reduce((s, l) => s + l.qty, 0), 0);
+  const activeKitchenKots = ctx.kots.filter((k: any) => k.status === "pending" || k.status === "cooking");
+  const itemsInKitchen = activeKitchenKots.reduce((sum: number, k: any) => sum + k.lines.reduce((s: number, l: any) => s + l.qty, 0), 0);
 
   const statsCards = [
     {
@@ -297,11 +269,11 @@ export default component$(() => {
                   fontVariantNumeric: "tabular-nums",
                 }}
               >
-                {loading.value ? "—" : card.value}
+                {ctx.loading ? "—" : card.value}
               </div>
 
               <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.15rem" }}>
-                {loading.value ? "" : card.sub}
+                {ctx.loading ? "" : card.sub}
               </div>
             </div>
           );
@@ -361,7 +333,7 @@ export default component$(() => {
             }}
           >
             <LuReceipt style={{ width: "0.9375rem", height: "0.9375rem", color: activeTab.value === "settled_invoices" ? "var(--brand-primary)" : "inherit" }} />
-            Settled Invoices ({invoices.value.length})
+            Settled Invoices ({ctx.invoices.length})
           </button>
         </div>
 
@@ -383,7 +355,7 @@ export default component$(() => {
       {/* Tab 1: Active Dining Tables */}
       {activeTab.value === "active_tables" && (
         <div>
-          {loading.value ? (
+          {ctx.loading ? (
             <div style={{ padding: "3rem", textAlign: "center", color: "var(--text-secondary)" }}>
               Loading active tables...
             </div>
@@ -405,7 +377,7 @@ export default component$(() => {
                 gap: "1rem",
               }}
             >
-              {occupiedTables.map((tbl) => {
+              {occupiedTables.map((tbl: any) => {
                 const summary = getTableRunningTotal(tbl.id, tbl.name);
                 return (
                   <div
@@ -500,8 +472,8 @@ export default component$(() => {
       {/* Tab 2: Settled Invoices using reusable BillingTable */}
       {activeTab.value === "settled_invoices" && (
         <BillingTable
-          invoices={invoices.value}
-          loading={loading.value}
+          invoices={ctx.invoices}
+          loading={ctx.loading}
           onSelectInvoice$={$((inv) => {
             pickedInvoice.value = inv;
             pickedDetail.value = null;
@@ -517,7 +489,7 @@ export default component$(() => {
             if (!confirm(`Delete draft ${inv.doc_number}? This cannot be undone.`)) return;
             try {
               await invoke("shop_delete_invoice", { invoiceId: inv.id });
-              await loadData();
+              await ctx.loadData();
             } catch (err) {
               alert(String(err));
             }
@@ -542,11 +514,11 @@ export default component$(() => {
       <TableOrderSlideOver
         open={showTableOrderModal}
         table={selectedTable.value}
-        allKots={kots.value}
+        allKots={ctx.kots}
         onOpenSendKOT$={$((tableId, waiterName) => {
           selectedKOTTableId.value = tableId;
-          const existingKot = kots.value.find(
-            (k) => k.status !== "cancelled" && (k.location_id === tableId || (k.location_name && selectedTable.value?.name && k.location_name.toLowerCase() === selectedTable.value.name.toLowerCase()))
+          const existingKot = ctx.kots.find(
+            (k: any) => k.status !== "cancelled" && (k.location_id === tableId || (k.location_name && selectedTable.value?.name && k.location_name.toLowerCase() === selectedTable.value.name.toLowerCase()))
           );
           prefillCustomerName.value = waiterName || existingKot?.waiter_name || "";
           showSendKOTModal.value = true;
@@ -563,9 +535,9 @@ export default component$(() => {
         })}
         onClearTable$={$(async (tableId) => {
           await invoke("shop_update_table_status", { tableId, status: "available" });
-          await loadData();
+          await ctx.loadData();
         })}
-        onKOTsChanged$={loadData}
+        onKOTsChanged$={ctx.loadData}
       />
 
       {/* Send More KOT SlideOver */}
@@ -574,15 +546,15 @@ export default component$(() => {
         prefillTableId={selectedKOTTableId.value}
         prefillWaiterName={prefillCustomerName.value}
         onSent$={$(async (newKot) => {
-          kots.value = [newKot, ...kots.value];
-          await loadData();
+          ctx.kots = [newKot, ...ctx.kots];
+          await ctx.loadData();
         })}
       />
 
       {/* Restaurant POS Billing Modal */}
       <NewBillModal
         open={showBillModal}
-        customers={allCustomers}
+        customers={customersSignal}
         filterCategoryId="cat_29"
         prefillLines={prefillBillLines}
         prefillCustomerName={prefillCustomerName}
@@ -591,7 +563,7 @@ export default component$(() => {
             await invoke("shop_update_table_status", { tableId: selectedTable.value.id, status: "available" });
           }
           showBillModal.value = false;
-          await loadData();
+          await ctx.loadData();
         })}
       />
     </div>

@@ -2,40 +2,23 @@
 //
 // Restaurant Tables Floor Plan Page — Path: /dashboard/shop/restaurant/tables
 
-import { component$, useSignal, useVisibleTask$, $ } from "@builder.io/qwik";
+import { component$, useSignal, $, useContext } from "@builder.io/qwik";
 import type { DocumentHead } from "@builder.io/qwik-city";
 import { invoke } from "@tauri-apps/api/core";
 import { LuPlus } from "@qwikest/icons/lucide";
 import { TableLayoutGrid } from "~/components/shop/restaurant/TableLayoutGrid";
 import { AddTableSlideOver } from "~/components/shop/restaurant/AddTableSlideOver";
-import type { ShopTable } from "~/components/shop/restaurant/TableLayoutGrid";
+import { RestaurantContext } from "~/routes/dashboard/shop/restaurant/layout";
 
 export default component$(() => {
-  const tables  = useSignal<ShopTable[]>([]);
-  const loading = useSignal(true);
+  const ctx = useContext(RestaurantContext);
   const filter  = useSignal("all");
-
   const showModal = useSignal(false);
-
-  const loadTables = $(async () => {
-    try {
-      tables.value = await invoke<ShopTable[]>("shop_list_restaurant_tables", {});
-    } catch (e) {
-      console.error("[restaurant/tables] load failed:", e);
-    } finally {
-      loading.value = false;
-    }
-  });
-
-  // eslint-disable-next-line qwik/no-use-visible-task
-  useVisibleTask$(async () => {
-    await loadTables();
-  });
 
   const handleStatusChange = $(async (tableId: string, newStatus: string) => {
     try {
       await invoke("shop_update_table_status", { tableId, status: newStatus });
-      tables.value = tables.value.map((t) =>
+      ctx.tables = ctx.tables.map((t) =>
         t.id === tableId ? { ...t, status: newStatus } : t
       );
     } catch (e) {
@@ -43,7 +26,7 @@ export default component$(() => {
     }
   });
 
-  const filteredTables = tables.value.filter((t) => {
+  const filteredTables = ctx.tables.filter((t) => {
     if (filter.value === "all") return true;
     return t.status === filter.value;
   });
@@ -69,7 +52,7 @@ export default component$(() => {
               cursor: "pointer",
             }}
           >
-            {st} ({st === "all" ? tables.value.length : tables.value.filter((t) => t.status === st).length})
+            {st} ({st === "all" ? ctx.tables.length : ctx.tables.filter((t) => t.status === st).length})
           </button>
         ))}
         </div>
@@ -95,7 +78,7 @@ export default component$(() => {
       </div>
 
       {/* Grid */}
-      {loading.value ? (
+      {ctx.loading ? (
         <div style={{ padding: "3rem", textAlign: "center", color: "var(--text-secondary)" }}>
           Loading dining tables...
         </div>
@@ -110,7 +93,7 @@ export default component$(() => {
       <AddTableSlideOver
         open={showModal}
         onSaved$={$(async (saved) => {
-          tables.value = [...tables.value, saved];
+          ctx.tables = [...ctx.tables, saved];
         })}
       />
     </div>

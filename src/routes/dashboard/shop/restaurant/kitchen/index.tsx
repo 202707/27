@@ -2,37 +2,33 @@
 //
 // Kitchen Display Screen (KDS) — Path: /dashboard/shop/restaurant/kitchen
 
-import { component$, useSignal, useVisibleTask$, $ } from "@builder.io/qwik";
+import { component$, useSignal, $, useContext } from "@builder.io/qwik";
 import type { DocumentHead } from "@builder.io/qwik-city";
 import { invoke } from "@tauri-apps/api/core";
 import { LuFlame, LuRefreshCw } from "@qwikest/icons/lucide";
 import { KOTQueueCard } from "~/components/shop/restaurant/KOTQueueCard";
-import type { ShopKOT } from "~/components/shop/restaurant/KOTQueueCard";
+import { RestaurantContext } from "~/routes/dashboard/shop/restaurant/layout";
 
 export default component$(() => {
-  const kots    = useSignal<ShopKOT[]>([]);
-  const loading = useSignal(true);
-  const filter  = useSignal("active");
+  const ctx        = useContext(RestaurantContext);
+  const refreshing = useSignal(false);
+  const filter     = useSignal("active");
 
   const loadKOTs = $(async () => {
+    refreshing.value = true;
     try {
-      kots.value = await invoke<ShopKOT[]>("shop_list_kots", {});
+      await ctx.loadData();
     } catch (e) {
       console.error("[restaurant/kitchen] load failed:", e);
     } finally {
-      loading.value = false;
+      refreshing.value = false;
     }
-  });
-
-  // eslint-disable-next-line qwik/no-use-visible-task
-  useVisibleTask$(async () => {
-    await loadKOTs();
   });
 
   const handleUpdateStatus = $(async (kotId: string, newStatus: string) => {
     try {
       await invoke("shop_update_kot_status", { kotId, status: newStatus });
-      kots.value = kots.value.map((k) =>
+      ctx.kots = ctx.kots.map((k) =>
         k.id === kotId ? { ...k, status: newStatus } : k
       );
     } catch (e) {
@@ -40,7 +36,7 @@ export default component$(() => {
     }
   });
 
-  const filteredKOTs = kots.value.filter((k) => {
+  const filteredKOTs = ctx.kots.filter((k) => {
     if (filter.value === "active") return k.status === "pending" || k.status === "cooking";
     if (filter.value === "ready")  return k.status === "ready";
     return true;
@@ -48,6 +44,12 @@ export default component$(() => {
 
   return (
     <div>
+      <style>{`
+        @keyframes kds-spin {
+          from { transform: rotate(0deg); }
+          to { transform: rotate(360deg); }
+        }
+      `}</style>
 
       {/* Filter Tabs */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1.5rem" }}>
@@ -62,9 +64,9 @@ export default component$(() => {
                 fontSize: "0.8125rem",
                 fontWeight: 500,
                 textTransform: "capitalize",
-                border: "1px solid var(--border)",
-                background: filter.value === f ? "var(--brand-primary, #2563eb)" : "var(--surface-1)",
-                color: filter.value === f ? "#fff" : "var(--text-primary)",
+                border: filter.value === f ? "1px solid var(--text-primary)" : "1px solid var(--border)",
+                background: filter.value === f ? "var(--text-primary)" : "var(--surface-1)",
+                color: filter.value === f ? "var(--bg-card, var(--surface-1))" : "var(--text-primary)",
                 cursor: "pointer",
               }}
             >
@@ -74,6 +76,7 @@ export default component$(() => {
         </div>
         <button
           onClick$={loadKOTs}
+          disabled={refreshing.value}
           style={{
             padding: "0.4rem 0.85rem",
             borderRadius: "0.375rem",
@@ -82,19 +85,27 @@ export default component$(() => {
             color: "var(--text-primary)",
             fontSize: "0.8125rem",
             fontWeight: 500,
-            cursor: "pointer",
+            cursor: refreshing.value ? "not-allowed" : "pointer",
             display: "flex",
             alignItems: "center",
             gap: "0.35rem",
+            opacity: refreshing.value ? 0.75 : 1,
+            transition: "opacity 150ms ease",
           }}
         >
-          <LuRefreshCw style="width:0.875rem;height:0.875rem;" />
-          Refresh Queue
+          <LuRefreshCw
+            style={{
+              width: "0.875rem",
+              height: "0.875rem",
+              animation: refreshing.value ? "kds-spin 0.7s linear infinite" : "none",
+            }}
+          />
+          {refreshing.value ? "Refreshing..." : "Refresh Queue"}
         </button>
       </div>
 
       {/* Grid */}
-      {loading.value ? (
+      {ctx.loading ? (
         <div style={{ padding: "3rem", textAlign: "center", color: "var(--text-secondary)" }}>
           Loading kitchen tickets...
         </div>

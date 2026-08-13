@@ -2,11 +2,11 @@
 //
 // Recipe & Bill of Materials (BOM) Manager — Path: /dashboard/shop/restaurant/recipes
 
-import { component$, useSignal, useVisibleTask$, $ } from "@builder.io/qwik";
+import { component$, useSignal, $, useContext } from "@builder.io/qwik";
 import type { DocumentHead } from "@builder.io/qwik-city";
-import { invoke } from "@tauri-apps/api/core";
 import { LuBookOpen, LuLayers, LuPlus } from "@qwikest/icons/lucide";
-import { RecipeBuilderSlideOver, type ShopRecipe } from "~/components/shop/restaurant/RecipeBuilderSlideOver";
+import { RecipeBuilderSlideOver } from "~/components/shop/restaurant/RecipeBuilderSlideOver";
+import { RestaurantContext } from "~/routes/dashboard/shop/restaurant/layout";
 
 export interface BOMLine {
   id: string;
@@ -18,20 +18,8 @@ export interface BOMLine {
 }
 
 export default component$(() => {
-  const recipes        = useSignal<ShopRecipe[]>([]);
-  const loading        = useSignal(true);
+  const ctx            = useContext(RestaurantContext);
   const showAddModal   = useSignal(false);
-
-  // eslint-disable-next-line qwik/no-use-visible-task
-  useVisibleTask$(async () => {
-    try {
-      recipes.value = await invoke<ShopRecipe[]>("shop_list_recipes", {});
-    } catch (e) {
-      console.error("[restaurant/recipes] load failed:", e);
-    } finally {
-      loading.value = false;
-    }
-  });
 
   return (
     <div>
@@ -65,11 +53,11 @@ export default component$(() => {
       </div>
 
       {/* Content */}
-      {loading.value ? (
+      {ctx.loading ? (
         <div style={{ padding: "3rem", textAlign: "center", color: "var(--text-secondary)" }}>
           Loading recipes...
         </div>
-      ) : recipes.value.length === 0 ? (
+      ) : ctx.recipes.length === 0 ? (
         <div style={{ padding: "4rem 2rem", textAlign: "center", background: "var(--surface-2)", borderRadius: "0.75rem", border: "1px dashed var(--border)" }}>
           <LuBookOpen style="width:3rem;height:3rem;color:var(--text-secondary);margin-bottom:1rem;" />
           <h3 style={{ margin: "0 0 0.5rem 0", fontSize: "1.125rem", fontWeight: 600 }}>No Dish Recipes Configured</h3>
@@ -79,7 +67,7 @@ export default component$(() => {
         </div>
       ) : (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))", gap: "1rem" }}>
-          {recipes.value.map((rcp) => (
+          {ctx.recipes.map((rcp) => (
             <div
               key={rcp.id}
               style={{
@@ -107,7 +95,7 @@ export default component$(() => {
                 <div style={{ fontWeight: 600, marginBottom: "0.35rem", color: "var(--text-secondary)", fontSize: "0.75rem" }}>
                   INGREDIENTS REQUIRED
                 </div>
-                {rcp.lines.map((line, idx) => (
+                {rcp.lines.map((line: any, idx: number) => (
                   <div key={idx} style={{ display: "flex", justifyContent: "space-between", margin: "0.25rem 0" }}>
                     <span>{line.component_item_name}</span>
                     <span style={{ fontWeight: 600 }}>
@@ -125,7 +113,7 @@ export default component$(() => {
       <RecipeBuilderSlideOver
         open={showAddModal}
         onSaved$={$(async (newRecipe) => {
-          recipes.value = [newRecipe, ...recipes.value];
+          ctx.recipes = [newRecipe, ...ctx.recipes];
         })}
       />
     </div>

@@ -1,6 +1,6 @@
 // src-tauri/src/db/schema_version.rs
 
-pub const SCHEMA_VERSION: &str = "2026-08-12a";
+pub const SCHEMA_VERSION: &str = "2026-08-13b";
 
 pub const CORE_MIGRATIONS: &[crate::db::schema::Migration] = &[
     crate::db::schema::Migration {
@@ -529,5 +529,127 @@ pub const CORE_MIGRATIONS: &[crate::db::schema::Migration] = &[
         id: "media_idx_archived_v1",
         table: "media",
         sql: "CREATE INDEX IF NOT EXISTS idx_media_archived ON media (profile_id, archived)",
+    },
+    // Book-Time / Time-Based & Capacity Analytics migrations for shop_billing_analytics
+    crate::db::schema::Migration {
+        id: "shop_billing_analytics_total_reservations_v1",
+        table: "shop_billing_analytics",
+        sql: "ALTER TABLE shop_billing_analytics ADD COLUMN total_reservations INTEGER NOT NULL DEFAULT 0",
+    },
+    crate::db::schema::Migration {
+        id: "shop_billing_analytics_total_cancellations_v1",
+        table: "shop_billing_analytics",
+        sql: "ALTER TABLE shop_billing_analytics ADD COLUMN total_cancellations INTEGER NOT NULL DEFAULT 0",
+    },
+    crate::db::schema::Migration {
+        id: "shop_billing_analytics_total_no_shows_v1",
+        table: "shop_billing_analytics",
+        sql: "ALTER TABLE shop_billing_analytics ADD COLUMN total_no_shows INTEGER NOT NULL DEFAULT 0",
+    },
+    crate::db::schema::Migration {
+        id: "shop_billing_analytics_total_booked_hours_v1",
+        table: "shop_billing_analytics",
+        sql: "ALTER TABLE shop_billing_analytics ADD COLUMN total_booked_hours REAL NOT NULL DEFAULT 0",
+    },
+    crate::db::schema::Migration {
+        id: "shop_billing_analytics_overall_occupancy_pct_v1",
+        table: "shop_billing_analytics",
+        sql: "ALTER TABLE shop_billing_analytics ADD COLUMN overall_occupancy_pct REAL NOT NULL DEFAULT 0",
+    },
+    crate::db::schema::Migration {
+        id: "shop_billing_analytics_occupancy_7d_v1",
+        table: "shop_billing_analytics",
+        sql: "ALTER TABLE shop_billing_analytics ADD COLUMN occupancy_7d TEXT NOT NULL DEFAULT '[]'",
+    },
+    crate::db::schema::Migration {
+        id: "shop_billing_analytics_occupancy_30d_v1",
+        table: "shop_billing_analytics",
+        sql: "ALTER TABLE shop_billing_analytics ADD COLUMN occupancy_30d TEXT NOT NULL DEFAULT '[]'",
+    },
+    crate::db::schema::Migration {
+        id: "shop_billing_analytics_occupancy_12m_v1",
+        table: "shop_billing_analytics",
+        sql: "ALTER TABLE shop_billing_analytics ADD COLUMN occupancy_12m TEXT NOT NULL DEFAULT '[]'",
+    },
+    crate::db::schema::Migration {
+        id: "shop_billing_analytics_occupancy_lifetime_v1",
+        table: "shop_billing_analytics",
+        sql: "ALTER TABLE shop_billing_analytics ADD COLUMN occupancy_lifetime TEXT NOT NULL DEFAULT '{}'",
+    },
+    crate::db::schema::Migration {
+        id: "shop_billing_analytics_capacity_utilization_v1",
+        table: "shop_billing_analytics",
+        sql: "ALTER TABLE shop_billing_analytics ADD COLUMN capacity_utilization REAL NOT NULL DEFAULT 0",
+    },
+    crate::db::schema::Migration {
+        id: "shop_billing_analytics_avg_booking_duration_v1",
+        table: "shop_billing_analytics",
+        sql: "ALTER TABLE shop_billing_analytics ADD COLUMN avg_booking_duration REAL NOT NULL DEFAULT 0",
+    },
+    crate::db::schema::Migration {
+        id: "shop_billing_analytics_revpar_v1",
+        table: "shop_billing_analytics",
+        sql: "ALTER TABLE shop_billing_analytics ADD COLUMN revpar REAL NOT NULL DEFAULT 0",
+    },
+    // Book-Time / Time-Based & Capacity Analytics migrations for shop_item_billing_analytics
+    crate::db::schema::Migration {
+        id: "shop_item_billing_analytics_total_reservations_v1",
+        table: "shop_item_billing_analytics",
+        sql: "ALTER TABLE shop_item_billing_analytics ADD COLUMN total_reservations INTEGER NOT NULL DEFAULT 0",
+    },
+    crate::db::schema::Migration {
+        id: "shop_item_billing_analytics_total_cancellations_v1",
+        table: "shop_item_billing_analytics",
+        sql: "ALTER TABLE shop_item_billing_analytics ADD COLUMN total_cancellations INTEGER NOT NULL DEFAULT 0",
+    },
+    crate::db::schema::Migration {
+        id: "shop_item_billing_analytics_total_no_shows_v1",
+        table: "shop_item_billing_analytics",
+        sql: "ALTER TABLE shop_item_billing_analytics ADD COLUMN total_no_shows INTEGER NOT NULL DEFAULT 0",
+    },
+    crate::db::schema::Migration {
+        id: "shop_item_billing_analytics_total_booked_hours_v1",
+        table: "shop_item_billing_analytics",
+        sql: "ALTER TABLE shop_item_billing_analytics ADD COLUMN total_booked_hours REAL NOT NULL DEFAULT 0",
+    },
+    crate::db::schema::Migration {
+        id: "shop_item_billing_analytics_occupancy_pct_v1",
+        table: "shop_item_billing_analytics",
+        sql: "ALTER TABLE shop_item_billing_analytics ADD COLUMN occupancy_pct REAL NOT NULL DEFAULT 0",
+    },
+    crate::db::schema::Migration {
+        id: "shop_item_billing_analytics_capacity_utilization_v1",
+        table: "shop_item_billing_analytics",
+        sql: "ALTER TABLE shop_item_billing_analytics ADD COLUMN capacity_utilization REAL NOT NULL DEFAULT 0",
+    },
+    crate::db::schema::Migration {
+        id: "shop_item_billing_analytics_avg_booking_duration_v1",
+        table: "shop_item_billing_analytics",
+        sql: "ALTER TABLE shop_item_billing_analytics ADD COLUMN avg_booking_duration REAL NOT NULL DEFAULT 0",
+    },
+    crate::db::schema::Migration {
+        id: "shop_item_billing_analytics_revpar_v1",
+        table: "shop_item_billing_analytics",
+        sql: "ALTER TABLE shop_item_billing_analytics ADD COLUMN revpar REAL NOT NULL DEFAULT 0",
+    },
+    crate::db::schema::Migration {
+        id: "shop_item_billing_analytics_occupancy_7d_v1",
+        table: "shop_item_billing_analytics",
+        sql: "ALTER TABLE shop_item_billing_analytics ADD COLUMN occupancy_7d TEXT NOT NULL DEFAULT '[]'",
+    },
+    crate::db::schema::Migration {
+        id: "shop_item_billing_analytics_occupancy_30d_v1",
+        table: "shop_item_billing_analytics",
+        sql: "ALTER TABLE shop_item_billing_analytics ADD COLUMN occupancy_30d TEXT NOT NULL DEFAULT '[]'",
+    },
+    crate::db::schema::Migration {
+        id: "shop_item_billing_analytics_occupancy_12m_v1",
+        table: "shop_item_billing_analytics",
+        sql: "ALTER TABLE shop_item_billing_analytics ADD COLUMN occupancy_12m TEXT NOT NULL DEFAULT '[]'",
+    },
+    crate::db::schema::Migration {
+        id: "shop_item_billing_analytics_occupancy_lifetime_v1",
+        table: "shop_item_billing_analytics",
+        sql: "ALTER TABLE shop_item_billing_analytics ADD COLUMN occupancy_lifetime TEXT NOT NULL DEFAULT '{}'",
     },
 ];

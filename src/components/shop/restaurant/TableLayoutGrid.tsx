@@ -26,7 +26,7 @@ interface Props {
 const statusBadge = (status: string) => {
   switch (status) {
     case "occupied":
-      return { label: "Occupied", bg: "var(--warning-soft, rgba(245,158,11,0.12))", color: "var(--warning, #f59e0b)", border: "rgba(245,158,11,0.3)" };
+      return { label: "Occupied", bg: "rgba(217,119,87,0.15)", color: "#D97757", border: "rgba(217,119,87,0.3)" };
     case "reserved":
       return { label: "Reserved", bg: "var(--surface-3)", color: "var(--text-secondary)", border: "var(--border)" };
     case "maintenance":
@@ -203,8 +203,8 @@ export const TableLayoutGrid = component$<Props>(({ tables, onStatusChange$, onS
                           height: "2rem",
                           borderRadius: "0.375rem",
                           border: "none",
-                          background: "var(--warning, #f59e0b)",
-                          color: "#14161a",
+                          background: "#D97757",
+                          color: "#ffffff",
                           fontSize: "0.75rem",
                           fontWeight: 600,
                           cursor: "pointer",
@@ -255,8 +255,8 @@ export const TableLayoutGrid = component$<Props>(({ tables, onStatusChange$, onS
                     height: "2.125rem",
                     borderRadius: "0.375rem",
                     border: "none",
-                    background: "var(--warning, #f59e0b)",
-                    color: "#14161a",
+                    background: "#D97757",
+                    color: "#ffffff",
                     fontSize: "0.75rem",
                     fontWeight: 600,
                     cursor: "pointer",

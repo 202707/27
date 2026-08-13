@@ -3,7 +3,7 @@
 // Restaurant / Café / Cloud Kitchen — Overview Page
 // Path: /dashboard/shop/restaurant
 
-import { component$, useSignal, useVisibleTask$, useStylesScoped$, $ } from "@builder.io/qwik";
+import { component$, useSignal, useStylesScoped$, $, useContext } from "@builder.io/qwik";
 import type { DocumentHead } from "@builder.io/qwik-city";
 import { invoke } from "@tauri-apps/api/core";
 import {
@@ -18,9 +18,8 @@ import { AddTableSlideOver } from "~/components/shop/restaurant/AddTableSlideOve
 import { SendKOTSlideOver } from "~/components/shop/restaurant/SendKOTSlideOver";
 import { TableOrderSlideOver } from "~/components/shop/restaurant/TableOrderSlideOver";
 import { NewBillModal } from "~/components/shop/NewBillModal";
-import type { CustomerBasic } from "~/components/shop/CustomerLookupSlideOver";
 import type { ShopTable } from "~/components/shop/restaurant/TableLayoutGrid";
-import type { ShopKOT } from "~/components/shop/restaurant/KOTQueueCard";
+import { RestaurantContext } from "~/routes/dashboard/shop/restaurant/layout";
 
 const STYLES = `
   .overview-header-row {
@@ -88,47 +87,24 @@ const STYLES = `
 export default component$(() => {
   useStylesScoped$(STYLES);
 
-  const tables  = useSignal<ShopTable[]>([]);
-  const kots    = useSignal<ShopKOT[]>([]);
-  const customers = useSignal<CustomerBasic[]>([]);
-  const loading = useSignal(true);
+  const ctx = useContext(RestaurantContext);
 
-  const showAddTableModal   = useSignal(false);
-  const showSendKOTModal    = useSignal(false);
+  const showAddTableModal = useSignal(false);
+  const showSendKOTModal = useSignal(false);
   const showTableOrderModal = useSignal(false);
-  const showBillModal       = useSignal(false);
-  const selectedTable       = useSignal<ShopTable | null>(null);
-  const selectedKOTTableId  = useSignal("");
+  const showBillModal = useSignal(false);
+  const selectedTable = useSignal<ShopTable | null>(null);
+  const selectedKOTTableId = useSignal("");
   const selectedKOTWaiterName = useSignal("");
-  const prefillBillLines    = useSignal<import("~/components/shop/NewBillModal").PrefillBillLine[]>([]);
+  const prefillBillLines = useSignal<import("~/components/shop/NewBillModal").PrefillBillLine[]>([]);
   const prefillCustomerName = useSignal("");
-
-  const loadData = $(async () => {
-    try {
-      const [tRes, kRes, cRes] = await Promise.all([
-        invoke<ShopTable[]>("shop_list_restaurant_tables", {}).catch(() => [] as ShopTable[]),
-        invoke<ShopKOT[]>("shop_list_kots", {}).catch(() => [] as ShopKOT[]),
-        invoke<CustomerBasic[]>("shop_list_customers", {}).catch(() => [] as CustomerBasic[]),
-      ]);
-      tables.value    = tRes || [];
-      kots.value      = kRes || [];
-      customers.value = cRes || [];
-    } catch (e) {
-      console.error("[restaurant/overview] load failed:", e);
-    } finally {
-      loading.value = false;
-    }
-  });
-
-  // eslint-disable-next-line qwik/no-use-visible-task
-  useVisibleTask$(async () => {
-    await loadData();
-  });
+  const customersSignal = useSignal(ctx.customers);
+  customersSignal.value = ctx.customers;
 
   const handleStatusChange = $(async (tableId: string, newStatus: string) => {
     try {
       await invoke("shop_update_table_status", { tableId, status: newStatus });
-      tables.value = tables.value.map((t) =>
+      ctx.tables = ctx.tables.map((t) =>
         t.id === tableId ? { ...t, status: newStatus } : t
       );
     } catch (e) {
@@ -136,9 +112,9 @@ export default component$(() => {
     }
   });
 
-  const occupiedCount = tables.value.filter((t) => t.status === "occupied").length;
-  const reservedCount = tables.value.filter((t) => t.status === "reserved").length;
-  const pendingKotCount = kots.value.filter((k) => k.status === "pending" || k.status === "cooking").length;
+  const occupiedCount = ctx.tables.filter((t) => t.status === "occupied").length;
+  const reservedCount = ctx.tables.filter((t) => t.status === "reserved").length;
+  const pendingKotCount = ctx.kots.filter((k) => k.status === "pending" || k.status === "cooking").length;
 
   return (
     <div>
@@ -164,10 +140,10 @@ export default component$(() => {
             <LuSquare style="width:1.25rem;height:1.25rem;color:var(--brand-primary);" />
           </div>
           <div style={{ fontSize: "1.75rem", fontWeight: 700, marginTop: "0.5rem" }}>
-            {tables.value.length}
+            {ctx.tables.length}
           </div>
           <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.25rem" }}>
-            {tables.value.length - occupiedCount - reservedCount} Available now
+            {ctx.tables.length - occupiedCount - reservedCount} Available now
           </div>
         </div>
 
@@ -181,7 +157,7 @@ export default component$(() => {
         >
           <div style={{ display: "flex", justifyContent: "space-between", color: "var(--text-secondary)" }}>
             <span style={{ fontSize: "0.8125rem", fontWeight: 500 }}>Occupied Tables</span>
-            <LuUsers style="width:1.25rem;height:1.25rem;color:#f59e0b;" />
+            <LuUsers style="width:1.25rem;height:1.25rem;color:#D97757;" />
           </div>
           <div style={{ fontSize: "1.75rem", fontWeight: 700, marginTop: "0.5rem" }}>
             {occupiedCount}
@@ -253,7 +229,7 @@ export default component$(() => {
                 showSendKOTModal.value = true;
               }}
             >
-              <LuFlame style="width:1rem;height:1rem;color:var(--warning,#f59e0b);" />
+              <LuFlame style="width:1rem;height:1rem;color:var(--warning,#D97757);" />
               Send KOT
             </button>
             <button
@@ -267,23 +243,23 @@ export default component$(() => {
           </div>
         </div>
 
-        {loading.value ? (
+        {ctx.loading ? (
           <div style={{ padding: "3rem", textAlign: "center", color: "var(--text-secondary)" }}>
             Loading tables...
           </div>
         ) : (
           <TableLayoutGrid
-            tables={tables.value}
+            tables={ctx.tables}
             onStatusChange$={handleStatusChange}
-            onSendKOT$={$( (tbl) => {
+            onSendKOT$={$((tbl) => {
               selectedKOTTableId.value = tbl.id;
-              const existingKot = kots.value.find(
+              const existingKot = ctx.kots.find(
                 (k) => k.status !== "cancelled" && (k.location_id === tbl.id || (k.location_name && k.location_name.toLowerCase() === tbl.name.toLowerCase()))
               );
               selectedKOTWaiterName.value = existingKot?.waiter_name || "";
               showSendKOTModal.value = true;
             })}
-            onViewOrder$={$( (tbl) => {
+            onViewOrder$={$((tbl) => {
               selectedTable.value = tbl;
               showTableOrderModal.value = true;
             })}
@@ -295,8 +271,8 @@ export default component$(() => {
       <AddTableSlideOver
         open={showAddTableModal}
         onSaved$={$(async (saved) => {
-          tables.value = [...tables.value, saved];
-          await loadData();
+          ctx.tables = [...ctx.tables, saved];
+          await ctx.loadData();
         })}
       />
 
@@ -305,21 +281,21 @@ export default component$(() => {
         prefillTableId={selectedKOTTableId.value}
         prefillWaiterName={selectedKOTWaiterName.value}
         onSent$={$(async (newKot) => {
-          kots.value = [newKot, ...kots.value];
-          await loadData();
+          ctx.kots = [newKot, ...ctx.kots];
+          await ctx.loadData();
         })}
       />
 
       <TableOrderSlideOver
         open={showTableOrderModal}
         table={selectedTable.value}
-        allKots={kots.value}
-        onOpenSendKOT$={$( (tableId, waiterName) => {
+        allKots={ctx.kots}
+        onOpenSendKOT$={$((tableId, waiterName) => {
           selectedKOTTableId.value = tableId;
           selectedKOTWaiterName.value = waiterName || "";
           showSendKOTModal.value = true;
         })}
-        onOpenPOSBill$={$( (tbl, lines) => {
+        onOpenPOSBill$={$((tbl, lines) => {
           prefillBillLines.value = lines.map((l) => ({
             itemId: l.itemId,
             name: l.name,
@@ -332,12 +308,12 @@ export default component$(() => {
         onClearTable$={$(async (tableId) => {
           await handleStatusChange(tableId, "available");
         })}
-        onKOTsChanged$={loadData}
+        onKOTsChanged$={ctx.loadData}
       />
 
       <NewBillModal
         open={showBillModal}
-        customers={customers}
+        customers={customersSignal}
         filterCategoryId="cat_29"
         prefillLines={prefillBillLines}
         prefillCustomerName={prefillCustomerName}
@@ -346,7 +322,7 @@ export default component$(() => {
             await handleStatusChange(selectedTable.value.id, "available");
           }
           showBillModal.value = false;
-          await loadData();
+          await ctx.loadData();
         })}
       />
     </div>

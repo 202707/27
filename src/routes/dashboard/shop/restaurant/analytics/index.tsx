@@ -5,9 +5,8 @@
 // - Interactive Bar Chart (7d / 30d / 12m / Lifetime) with Metric Type toggle (Revenue, Profit, Invoices, KOTs)
 // - Restaurant Breakdown Cards: Top Selling Dishes, Dine-in vs Takeaway, Peak Dining Hours, Payment Modes, Table Performance
 
-import { component$, useSignal, useVisibleTask$, useStylesScoped$, $ } from "@builder.io/qwik";
+import { component$, useSignal, useStylesScoped$, $, useContext } from "@builder.io/qwik";
 import { useNavigate, type DocumentHead } from "@builder.io/qwik-city";
-import { invoke } from "@tauri-apps/api/core";
 import {
   LuArrowLeft,
   LuTrendingUp,
@@ -19,9 +18,7 @@ import {
   LuCreditCard,
   LuRefreshCw,
 } from "@qwikest/icons/lucide";
-import type { InvoiceBasic } from "~/components/shop/InvoiceDetailSlideOver";
-import type { ShopTable } from "~/components/shop/restaurant/TableLayoutGrid";
-import type { ShopKOT } from "~/components/shop/restaurant/KOTQueueCard";
+import { RestaurantContext } from "~/routes/dashboard/shop/restaurant/layout";
 
 const STYLES = `
   .ra-wrap { max-width: 980px; margin: 0 auto; }
@@ -147,6 +144,7 @@ interface Point {
   profit: number;
   invoices: number;
   kots: number;
+  occupancy: number;
 }
 
 const fmt = (n: number) => {
@@ -158,45 +156,18 @@ const fmt = (n: number) => {
 export default component$(() => {
   useStylesScoped$(STYLES);
   const nav = useNavigate();
+  const ctx = useContext(RestaurantContext);
 
-  const loading = useSignal(true);
   const refreshing = useSignal(false);
-  const invoices = useSignal<InvoiceBasic[]>([]);
-  const tables = useSignal<ShopTable[]>([]);
-  const kots = useSignal<ShopKOT[]>([]);
-  const menuItems = useSignal<any[]>([]);
 
   // Time range & metric selector
   const timeRange = useSignal<"7d" | "30d" | "12m" | "lifetime">("30d");
-  const metricType = useSignal<"revenue" | "profit" | "invoices" | "kots">("revenue");
-
-  const loadData = $(async () => {
-    try {
-      const [invRes, tblRes, kotRes, itemRes] = await Promise.all([
-        invoke<InvoiceBasic[]>("shop_list_invoices", {}).catch(() => []),
-        invoke<ShopTable[]>("shop_list_restaurant_tables", {}).catch(() => []),
-        invoke<ShopKOT[]>("shop_list_kots", {}).catch(() => []),
-        invoke<any[]>("shop_list_items", {}).catch(() => []),
-      ]);
-      invoices.value = invRes;
-      tables.value = tblRes;
-      kots.value = kotRes;
-      menuItems.value = itemRes;
-    } catch (e) {
-      console.error("[restaurant/analytics] load failed:", e);
-    } finally {
-      loading.value = false;
-    }
-  });
+  const metricType = useSignal<"revenue" | "profit" | "invoices" | "kots" | "occupancy">("revenue");
 
   const refreshData = $(async () => {
     refreshing.value = true;
     try {
-      await Promise.all([
-        invoke("shop_aggregate_billing_analytics").catch(() => {}),
-        invoke("shop_aggregate_item_billing_analytics").catch(() => {}),
-      ]);
-      await loadData();
+      await ctx.refresh();
     } catch (e) {
       console.error("[restaurant/analytics] sync failed:", e);
     } finally {
@@ -204,20 +175,15 @@ export default component$(() => {
     }
   });
 
-  // eslint-disable-next-line qwik/no-use-visible-task
-  useVisibleTask$(async () => {
-    await loadData();
-  });
-
   // Totals calculations
-  const totalRevenue = invoices.value.reduce((s, i) => s + i.grand_total, 0);
-  const totalProfit = invoices.value.reduce((s, i) => s + (i.profit || 0), 0);
-  const totalInvoices = invoices.value.length;
+  const totalRevenue = ctx.invoices.reduce((s: number, i: any) => s + (i.grand_total || 0), 0);
+  const totalProfit = ctx.invoices.reduce((s: number, i: any) => s + (i.profit || 0), 0);
+  const totalInvoices = ctx.invoices.length;
   const avgMargin = totalRevenue > 0 ? (totalProfit / totalRevenue) * 100 : 0;
   const avgTicket = totalInvoices > 0 ? totalRevenue / totalInvoices : 0;
 
-  const totalSeats = tables.value.reduce((s, t) => s + t.capacity, 0);
-  const occupiedSeats = tables.value.filter((t) => t.status === "occupied").reduce((s, t) => s + t.capacity, 0);
+  const totalSeats = ctx.tables.reduce((s: number, t: any) => s + (t.capacity || 0), 0);
+  const occupiedSeats = ctx.tables.filter((t: any) => t.status === "occupied").reduce((s: number, t: any) => s + (t.capacity || 0), 0);
   const seatUtilPct = totalSeats > 0 ? (occupiedSeats / totalSeats) * 100 : 0;
 
   // Compute daily / monthly timeline points
@@ -225,7 +191,7 @@ export default component$(() => {
     const map: Record<string, Point> = {};
 
     // Group invoices
-    for (const inv of invoices.value) {
+    for (const inv of ctx.invoices) {
       const d = new Date(inv.doc_date * 1000);
       let key = "";
       if (timeRange.value === "7d" || timeRange.value === "30d") {
@@ -237,7 +203,7 @@ export default component$(() => {
       }
 
       if (!map[key]) {
-        map[key] = { date: key, revenue: 0, profit: 0, invoices: 0, kots: 0 };
+        map[key] = { date: key, revenue: 0, profit: 0, invoices: 0, kots: 0, occupancy: 0 };
       }
       map[key].revenue += inv.grand_total;
       map[key].profit += inv.profit || 0;
@@ -245,7 +211,7 @@ export default component$(() => {
     }
 
     // Group KOTs
-    for (const kot of kots.value) {
+    for (const kot of ctx.kots) {
       const d = new Date(kot.created_at * 1000);
       let key = "";
       if (timeRange.value === "7d" || timeRange.value === "30d") {
@@ -257,14 +223,14 @@ export default component$(() => {
       }
 
       if (!map[key]) {
-        map[key] = { date: key, revenue: 0, profit: 0, invoices: 0, kots: 0 };
+        map[key] = { date: key, revenue: 0, profit: 0, invoices: 0, kots: 0, occupancy: 0 };
       }
       map[key].kots += 1;
+      map[key].occupancy = Math.min(100, Math.round((map[key].kots * 100) / Math.max(1, ctx.tables.length * 4)));
     }
 
     const sorted = Object.values(map).sort((a, b) => a.date.localeCompare(b.date));
 
-    // Filter slice according to range
     if (timeRange.value === "7d") return sorted.slice(-7);
     if (timeRange.value === "30d") return sorted.slice(-30);
     if (timeRange.value === "12m") return sorted.slice(-12);
@@ -276,6 +242,7 @@ export default component$(() => {
       if (metricType.value === "revenue") return p.revenue;
       if (metricType.value === "profit") return p.profit;
       if (metricType.value === "invoices") return p.invoices;
+      if (metricType.value === "occupancy") return p.occupancy;
       return p.kots;
     }),
     1
@@ -291,16 +258,16 @@ export default component$(() => {
 
   // Top Dishes calculation from all KOT lines
   const dishSalesMap: Record<string, { name: string; qty: number; revenue: number }> = {};
-  for (const kot of kots.value) {
+  for (const kot of ctx.kots) {
     for (const line of kot.lines) {
       const key = line.item_name || line.item_id;
       if (!dishSalesMap[key]) {
-        const itemObj = menuItems.value.find((i) => i.id === line.item_id || i.name === line.item_name);
+        const itemObj = ctx.menuItems.find((i: any) => i.id === line.item_id || i.name === line.item_name);
         const price = itemObj ? Number(itemObj.price) || 0 : 0;
         dishSalesMap[key] = { name: line.item_name || "Dish", qty: 0, revenue: 0 };
         dishSalesMap[key].revenue += line.qty * price;
       } else {
-        const itemObj = menuItems.value.find((i) => i.id === line.item_id || i.name === line.item_name);
+        const itemObj = ctx.menuItems.find((i: any) => i.id === line.item_id || i.name === line.item_name);
         const price = itemObj ? Number(itemObj.price) || 0 : 0;
         dishSalesMap[key].revenue += line.qty * price;
       }
@@ -309,14 +276,14 @@ export default component$(() => {
   }
 
   const topDishes = Object.values(dishSalesMap)
-    .sort((a, b) => b.qty - a.qty)
+    .sort((a: any, b: any) => b.qty - a.qty)
     .slice(0, 5);
   const maxDishQty = topDishes[0]?.qty || 1;
 
   // Dining Mode Breakdown
   let dineInOrders = 0;
   let takeawayOrders = 0;
-  for (const inv of invoices.value) {
+  for (const inv of ctx.invoices) {
     const cust = (inv.customer_name || "").toLowerCase();
     if (cust.includes("takeaway") || cust.includes("take away") || cust.includes("delivery")) {
       takeawayOrders += 1;
@@ -327,7 +294,7 @@ export default component$(() => {
 
   // Payment Modes
   const payModeMap: Record<string, number> = { cash: 0, upi: 0, card: 0 };
-  for (const inv of invoices.value) {
+  for (const inv of ctx.invoices) {
     const mode = (inv.payment_mode || "cash").toLowerCase();
     if (mode in payModeMap) payModeMap[mode] += inv.grand_total;
     else payModeMap.cash += inv.grand_total;
@@ -341,7 +308,7 @@ export default component$(() => {
     { label: "Afternoon Tea & Snacks (4 PM - 6 PM)", count: 0 },
     { label: "Dinner Rush (7 PM - 11 PM)", count: 0 },
   ];
-  for (const kot of kots.value) {
+  for (const kot of ctx.kots) {
     const hr = new Date(kot.created_at * 1000).getHours();
     if (hr >= 7 && hr < 11) hourBuckets[0].count += 1;
     else if (hr >= 12 && hr < 16) hourBuckets[1].count += 1;
@@ -351,15 +318,15 @@ export default component$(() => {
   const maxHourCount = Math.max(...hourBuckets.map((h) => h.count), 1);
 
   // Table Performance
-  const tableStats = tables.value.map((tbl) => {
-    const tblKots = kots.value.filter((k) => k.location_id === tbl.id || k.location_name === tbl.name);
+  const tableStats = ctx.tables.map((tbl: any) => {
+    const tblKots = ctx.kots.filter((k: any) => k.location_id === tbl.id || k.location_name === tbl.name);
     return {
       name: tbl.name,
       capacity: tbl.capacity,
       kotCount: tblKots.length,
       floor: tbl.floor || "Main Floor",
     };
-  }).sort((a, b) => b.kotCount - a.kotCount).slice(0, 5);
+  }).sort((a: any, b: any) => b.kotCount - a.kotCount).slice(0, 5);
   const maxTableKots = tableStats[0]?.kotCount || 1;
 
   return (
@@ -416,7 +383,7 @@ export default component$(() => {
         </div>
 
         {/* Skeleton */}
-        {loading.value ? (
+        {ctx.loading ? (
           <div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: "1rem", marginBottom: "1rem" }}>
               <div class="skeleton" style={{ height: "100px" }} />
@@ -497,6 +464,8 @@ export default component$(() => {
                     ? "Food Profit"
                     : metricType.value === "invoices"
                     ? "Settled Bills"
+                    : metricType.value === "occupancy"
+                    ? "Table Occupancy Rate"
                     : "KOT Orders"}{" "}
                   Trend
                 </h3>
@@ -512,6 +481,7 @@ export default component$(() => {
                     <option value="profit">Profit (₹)</option>
                     <option value="invoices"># Settled Bills</option>
                     <option value="kots"># KOT Tickets</option>
+                    <option value="occupancy">Occupancy Rate (%)</option>
                   </select>
                   <select
                     class="ra-select"
@@ -540,6 +510,8 @@ export default component$(() => {
                             ? pt.profit
                             : metricType.value === "invoices"
                             ? pt.invoices
+                            : metricType.value === "occupancy"
+                            ? pt.occupancy
                             : pt.kots;
                         const h = maxVal > 0 ? Math.max((val / maxVal) * 160, val > 0 ? 4 : 0) : 0;
                         const bg =
@@ -547,6 +519,8 @@ export default component$(() => {
                             ? "linear-gradient(180deg,#f59e0b 0%,rgba(245,158,11,0.3) 100%)"
                             : metricType.value === "kots"
                             ? "linear-gradient(180deg,#ec4899 0%,rgba(236,72,153,0.3) 100%)"
+                            : metricType.value === "occupancy"
+                            ? "linear-gradient(180deg,#8b5cf6 0%,rgba(139,92,246,0.3) 100%)"
                             : metricType.value === "revenue"
                             ? "linear-gradient(180deg,var(--brand-primary,#6366f1) 0%,rgba(99,102,241,0.3) 100%)"
                             : "linear-gradient(180deg,#10b981 0%,rgba(16,185,129,0.3) 100%)";
@@ -555,6 +529,8 @@ export default component$(() => {
                             ? "#f59e0b"
                             : metricType.value === "kots"
                             ? "#ec4899"
+                            : metricType.value === "occupancy"
+                            ? "#8b5cf6"
                             : metricType.value === "revenue"
                             ? "var(--brand-primary,#6366f1)"
                             : "#10b981";
@@ -568,6 +544,8 @@ export default component$(() => {
                               <div style={{ fontWeight: 700 }}>
                                 {metricType.value === "revenue" || metricType.value === "profit"
                                   ? `₹${val.toFixed(0)}`
+                                  : metricType.value === "occupancy"
+                                  ? `${val}% Occupancy`
                                   : `${val} ${metricType.value}`}
                               </div>
                               <div style={{ fontSize: "0.65rem", color: "rgba(255,255,255,0.5)", marginTop: "0.1rem" }}>

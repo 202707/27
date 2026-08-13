@@ -2,13 +2,14 @@
 //
 // Restaurant Menu Management Page — Path: /dashboard/shop/restaurant/menu
 
-import { component$, useSignal, useVisibleTask$, $ } from "@builder.io/qwik";
+import { component$, useSignal, $, useContext } from "@builder.io/qwik";
 import type { DocumentHead } from "@builder.io/qwik-city";
 import { invoke } from "@tauri-apps/api/core";
 import { LuUtensils, LuSearch, LuTag, LuPlus, LuPencil, LuBarChart2 } from "@qwikest/icons/lucide";
 import { AddProductModal, type ShopCategory, type ShopCollection, type ShopUnit } from "~/components/shop/AddProductModal";
 import { RestaurantDishAnalyticsSlideOver } from "~/components/shop/restaurant/RestaurantDishAnalyticsSlideOver";
 import type { ShopItem } from "~/components/shop/ShopProductTable";
+import { RestaurantContext } from "~/routes/dashboard/shop/restaurant/layout";
 
 export interface MenuItem {
   id: string;
@@ -24,8 +25,7 @@ export interface MenuItem {
 }
 
 export default component$(() => {
-  const items = useSignal<MenuItem[]>([]);
-  const loading = useSignal(true);
+  const ctx = useContext(RestaurantContext);
   const search = useSignal("");
   const showModal = useSignal(false);
   const editingItem = useSignal<ShopItem | null>(null);
@@ -35,50 +35,11 @@ export default component$(() => {
   const collections = useSignal<ShopCollection[]>([]);
   const units = useSignal<ShopUnit[]>([]);
 
-  // eslint-disable-next-line qwik/no-use-visible-task
-  useVisibleTask$(async () => {
-    try {
-      const res = await invoke<any[]>("shop_list_items", {});
-      const menuItems = res.filter((i) => i.category_id === "cat_29");
-      const displayItems = menuItems.length > 0 ? menuItems : res.filter((i) => i.category_id === "cat_29");
-      items.value = displayItems.map((i) => ({
-        id: i.id,
-        name: i.name,
-        price: i.price || 0,
-        category_name: i.category_name || "Menu",
-        description: i.description,
-        sku: i.sku,
-        media_url: i.media_url || i.seo_og_image,
-        is_published: i.published === 1,
-      }));
-    } catch (e) {
-      console.error("[restaurant/menu] load failed:", e);
-    } finally {
-      loading.value = false;
-    }
-  });
-
   const loadItems = $(async () => {
     try {
-      const res = await invoke<any[]>("shop_list_items", {});
-      const menuItems = res.filter((i) => i.category_id === "cat_29");
-      const displayItems = menuItems.length > 0 ? menuItems : res.filter((i) => i.category_id === "cat_29");
-      items.value = displayItems.map((i) => ({
-        id: i.id,
-        name: i.name,
-        price: i.price || 0,
-        category_name: i.category_name || "Menu",
-        description: i.description,
-        sku: i.sku,
-        media_url: i.media_url || i.seo_og_image,
-        is_published: i.published === 1,
-        category_id: i.category_id,
-        raw_item: i,
-      }));
+      await ctx.loadData();
     } catch (e) {
       console.error("[restaurant/menu] load failed:", e);
-    } finally {
-      loading.value = false;
     }
   });
 
@@ -92,9 +53,21 @@ export default component$(() => {
     showModal.value = true;
   });
 
-  const filteredItems = items.value.filter((i) =>
-    i.name.toLowerCase().includes(search.value.toLowerCase())
-  );
+  const filteredItems = ctx.menuItems
+    .filter((i) => !i.category_id || i.category_id === "cat_29")
+    .map((i) => ({
+      id: i.id,
+      name: i.name,
+      price: i.price || 0,
+      category_name: i.category_name || "Menu",
+      description: i.description,
+      sku: i.sku,
+      media_url: i.media_url || i.seo_og_image,
+      is_published: i.published === 1,
+      category_id: i.category_id,
+      raw_item: i,
+    }))
+    .filter((i) => i.name.toLowerCase().includes(search.value.toLowerCase()));
 
   return (
     <div>
@@ -144,7 +117,7 @@ export default component$(() => {
       </div>
 
       {/* Menu Table / Cards */}
-      {loading.value ? (
+      {ctx.loading ? (
         <div style={{ padding: "3rem", textAlign: "center", color: "var(--text-secondary)" }}>
           Loading menu items...
         </div>

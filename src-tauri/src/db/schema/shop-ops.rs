@@ -992,14 +992,31 @@ pub const SHOP_OPS_SCHEMA: &[&str] = &[
     profit_30d        TEXT NOT NULL DEFAULT '[]',
     profit_12m        TEXT NOT NULL DEFAULT '[]',
 
+    -- Geo breakdown
     city_breakdown TEXT NOT NULL DEFAULT '{}',
     state_breakdown TEXT NOT NULL DEFAULT '{}',
     country_breakdown TEXT NOT NULL DEFAULT '{}',
 
-    -- JSON objects: {\"2025\":50000,\"2026\":120000} — one entry per year for lifetime bar chart
-    revenue_lifetime  TEXT NOT NULL DEFAULT '{}',
-    profit_lifetime   TEXT NOT NULL DEFAULT '{}',
-    invoices_lifetime TEXT NOT NULL DEFAULT '{}';
+    -- Universal Book-Time & Occupancy Analytics
+    total_reservations    INTEGER NOT NULL DEFAULT 0,
+    total_cancellations   INTEGER NOT NULL DEFAULT 0,
+    total_no_shows        INTEGER NOT NULL DEFAULT 0,
+    total_booked_hours    REAL    NOT NULL DEFAULT 0,
+    overall_occupancy_pct REAL    NOT NULL DEFAULT 0,
+    capacity_utilization  REAL    NOT NULL DEFAULT 0,
+    avg_booking_duration  REAL    NOT NULL DEFAULT 0,
+    revpar                REAL    NOT NULL DEFAULT 0,
+
+    -- Time-Series Arrays for Charts (JSON)
+    occupancy_7d          TEXT    NOT NULL DEFAULT '[]',
+    occupancy_30d         TEXT    NOT NULL DEFAULT '[]',
+    occupancy_12m         TEXT    NOT NULL DEFAULT '[]',
+
+    -- JSON objects: {"2025":50000,"2026":120000} — one entry per year for lifetime bar chart
+    revenue_lifetime    TEXT NOT NULL DEFAULT '{}',
+    profit_lifetime     TEXT NOT NULL DEFAULT '{}',
+    invoices_lifetime   TEXT NOT NULL DEFAULT '{}',
+    occupancy_lifetime  TEXT NOT NULL DEFAULT '{}',
 
     last_aggregated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
     created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
@@ -1024,6 +1041,20 @@ pub const SHOP_OPS_SCHEMA: &[&str] = &[
     total_cost        REAL    NOT NULL DEFAULT 0,
     total_discount    REAL    NOT NULL DEFAULT 0,
 
+    -- Universal Book-Time & Operational Metrics
+    total_reservations    INTEGER NOT NULL DEFAULT 0,
+    total_cancellations   INTEGER NOT NULL DEFAULT 0,
+    total_no_shows        INTEGER NOT NULL DEFAULT 0,
+    total_booked_hours    REAL    NOT NULL DEFAULT 0,
+    occupancy_pct         REAL    NOT NULL DEFAULT 0,
+    capacity_utilization  REAL    NOT NULL DEFAULT 0,
+    avg_booking_duration  REAL    NOT NULL DEFAULT 0,
+    revpar                REAL    NOT NULL DEFAULT 0,
+
+    occupancy_7d          TEXT    NOT NULL DEFAULT '[]',
+    occupancy_30d         TEXT    NOT NULL DEFAULT '[]',
+    occupancy_12m         TEXT    NOT NULL DEFAULT '[]',
+
     -- JSON arrays: [{"date":"YYYY-MM-DD","revenue":0,"profit":0,"units":0,"invoices":0}]
     revenue_7d        TEXT NOT NULL DEFAULT '[]',
     revenue_30d       TEXT NOT NULL DEFAULT '[]',
@@ -1039,10 +1070,11 @@ pub const SHOP_OPS_SCHEMA: &[&str] = &[
     country_breakdown TEXT NOT NULL DEFAULT '{}',
 
     -- JSON objects: {"2025":50000,"2026":120000}
-    revenue_lifetime  TEXT NOT NULL DEFAULT '{}',
-    profit_lifetime   TEXT NOT NULL DEFAULT '{}',
-    invoices_lifetime TEXT NOT NULL DEFAULT '{}',
-    units_lifetime    TEXT NOT NULL DEFAULT '{}',
+    revenue_lifetime    TEXT NOT NULL DEFAULT '{}',
+    profit_lifetime     TEXT NOT NULL DEFAULT '{}',
+    invoices_lifetime   TEXT NOT NULL DEFAULT '{}',
+    units_lifetime      TEXT NOT NULL DEFAULT '{}',
+    occupancy_lifetime  TEXT NOT NULL DEFAULT '{}',
 
     last_aggregated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
     created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
