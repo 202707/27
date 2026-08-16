@@ -528,18 +528,18 @@ export default component$(() => {
   const isCatPage = loc.url.pathname.startsWith("/dashboard/c/");
   const isAnalyticsPage = loc.url.pathname.includes("/analytics");
   const catWidth = isCatPage && !isAnalyticsPage
-    ? (catSidebarCollapsed.value ? "var(--sidebar-collapsed-width, 3.5rem)" : "14rem")
+    ? (catSidebarCollapsed.value ? "var(--sidebar-collapsed-width, 3.6rem)" : "14rem")
     : "0px";
 
   const sidebarWidthVal =
     sidebarMode.value === "hidden"
       ? "0px"
       : sidebarMode.value === "collapsed"
-      ? "var(--sidebar-collapsed-width, 3.5rem)"
+      ? "var(--sidebar-collapsed-width, 3.6rem)"
       : "14rem";
 
   return (
-    <div class="app-layout" style={`padding-top: 2rem; --sidebar-width: ${sidebarWidthVal};`}>
+    <div class="app-layout" style={`padding-top: 2.1rem; --sidebar-width: ${sidebarWidthVal};`}>
       <TitleBar title={pageTitle} />
       <AppSidebar />
       <div class="app-main" style={`padding-left: ${catWidth}; transition: padding-left 0.2s ease, margin-left 0.2s ease;`}>

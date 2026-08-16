@@ -261,6 +261,7 @@ export const AddProductModal = component$<AddProductModalProps>(
     const supportedCurrencies = useSignal<string[]>(["INR", "USD", "EUR", "GBP"]);
 
     // Media & Slider Modal Signals
+    const hasMedia = useSignal(false);
     const mediaPickerOpen = useSignal(false);
     const mediaModalOpen = useSignal(false);
     const mediaPickerFilter = useSignal<"all" | "image" | "video" | "document">("image");
@@ -452,6 +453,7 @@ export const AddProductModal = component$<AddProductModalProps>(
         saving.value = false;
         isEdit.value = false;
         selectedSlider.value = null;
+        hasMedia.value = false;
         return;
       }
 
@@ -459,6 +461,14 @@ export const AddProductModal = component$<AddProductModalProps>(
 
       if (item) {
         isEdit.value = true;
+        hasMedia.value = Boolean(
+          item.media_id ||
+          item.media_url ||
+          item.slider_id ||
+          item.video_url ||
+          item.video_media_id ||
+          item.seo_og_image
+        );
         form.name = item.name;
         form.slug = item.slug;
         form.category_id = item.category_id || "cat_6";
@@ -560,6 +570,7 @@ export const AddProductModal = component$<AddProductModalProps>(
         isEdit.value = false;
         selectedSlider.value = null;
         parentProductName.value = "";
+        hasMedia.value = false;
         hasVariants.value = false;
         optionsStale.value = false;
         variantOptions.value = [];
@@ -625,8 +636,8 @@ export const AddProductModal = component$<AddProductModalProps>(
           default_mrp: form.default_mrp ? parseFloat(form.default_mrp) : 0,
           discount_pct: form.discount_pct ? parseFloat(form.discount_pct) : 0,
           extra_discount: form.extra_discount ? parseFloat(form.extra_discount) : 0,
-          weight: form.weight ? parseFloat(form.weight) : 0,
-          weight_unit: form.weight_unit.trim() || "kg",
+          weight: form.weight && parseFloat(form.weight) > 0 ? parseFloat(form.weight) : undefined,
+          weight_unit: form.weight && parseFloat(form.weight) > 0 ? (form.weight_unit.trim() || undefined) : undefined,
           category_id: form.category_id || "cat_6",
           shop_category_id: form.shop_category_id || undefined,
           parent_id: form.parent_id || undefined,
@@ -637,12 +648,12 @@ export const AddProductModal = component$<AddProductModalProps>(
           sku: form.sku.trim() || undefined,
           barcode: form.barcode.trim() || undefined,
           hsn_sac_code: form.hsn_sac_code.trim() || undefined,
-          media_id: form.media_id || undefined,
-          media_url: form.media_url.trim() || undefined,
-          seo_og_image: form.seo_og_image.trim() || form.media_url.trim() || undefined,
-          slider_id: form.slider_id.trim() || undefined,
-          video_url: form.video_url.trim() || undefined,
-          video_media_id: form.video_media_id || undefined,
+          media_id: hasMedia.value ? (form.media_id || undefined) : undefined,
+          media_url: hasMedia.value ? (form.media_url.trim() || undefined) : undefined,
+          seo_og_image: hasMedia.value ? (form.seo_og_image.trim() || form.media_url.trim() || undefined) : undefined,
+          slider_id: hasMedia.value ? (form.slider_id.trim() || undefined) : undefined,
+          video_url: hasMedia.value ? (form.video_url.trim() || undefined) : undefined,
+          video_media_id: hasMedia.value ? (form.video_media_id || undefined) : undefined,
           currency: form.currency,
           tax_inclusive: form.tax_inclusive,
           track_inventory: form.track_inventory ? 1 : 0,
@@ -697,8 +708,8 @@ export const AddProductModal = component$<AddProductModalProps>(
                 slider_id: v.slider_id || undefined,
                 seo_og_image: v.media_url || v.seo_og_image || undefined,
                 hsn_sac_code: v.hsn_sac_code || undefined,
-                weight: v.weight || 0,
-                weight_unit: v.weight_unit || "kg",
+                weight: (v.weight || 0) > 0 ? v.weight : undefined,
+                weight_unit: (v.weight || 0) > 0 ? (v.weight_unit || form.weight_unit || undefined) : undefined,
                 length: v.length || 0,
                 width: v.width || 0,
                 height: v.height || 0,
@@ -718,7 +729,7 @@ export const AddProductModal = component$<AddProductModalProps>(
           await invoke("shop_save_item_variants", {
             itemId: saved.id,
             variants: [],
-          }).catch(() => {});
+          }).catch(() => { });
         }
 
         await onSaved$(saved);
@@ -967,7 +978,7 @@ export const AddProductModal = component$<AddProductModalProps>(
                   </div>
                   <div style={{ flex: "1" }}>
                     <label style={labelStyle}>
-                      Primary Barcode
+                      Barcode
                       <span style={{ fontSize: "0.7rem", fontWeight: "400", color: "var(--text-secondary)", marginLeft: "0.375rem" }}>
                         (EAN/UPC/ISBN)
                       </span>
@@ -1062,7 +1073,7 @@ export const AddProductModal = component$<AddProductModalProps>(
                     />
                   </div>
                   <div style={{ flex: "1" }}>
-                    <label style={labelStyle}>Compare At Price (Was / Original)</label>
+                    <label style={labelStyle}>Compare At Price</label>
                     <input
                       type="number"
                       min="0"
@@ -1342,7 +1353,7 @@ export const AddProductModal = component$<AddProductModalProps>(
                 {/* Main Content Area inside Card */}
                 {hasVariants.value && (
                   <div style={{ padding: "1rem", display: "flex", flexDirection: "column", gap: "1rem" }}>
-                    
+
                     {/* ═══ Option Groups Container Box (Screenshot 1 & 2) ═══ */}
                     <div style={{ borderRadius: "0.5rem", border: "1px solid var(--border)", background: "var(--surface-2)", overflow: "hidden" }}>
                       {variantOptions.value.map((opt, optIdx) => {
@@ -1350,7 +1361,7 @@ export const AddProductModal = component$<AddProductModalProps>(
                         const valsList = opt.values.split(",").map((s) => s.trim()).filter(Boolean);
 
                         if (isEditing) {
-                          {/* Expanded / Edit Mode Option Row (Screenshot 2) */}
+                          {/* Expanded / Edit Mode Option Row (Screenshot 2) */ }
                           return (
                             <div
                               key={optIdx}
@@ -1574,7 +1585,7 @@ export const AddProductModal = component$<AddProductModalProps>(
                           );
                         }
 
-                        {/* Collapsed View Row */}
+                        {/* Collapsed View Row */ }
                         return (
                           <div
                             key={optIdx}
@@ -1824,11 +1835,11 @@ export const AddProductModal = component$<AddProductModalProps>(
                               const searchQuery = (variantSearchQuery.value || "").trim().toLowerCase();
                               const displayVariants = searchQuery
                                 ? itemVariants.value.filter((v) => {
-                                    const name = (v.name || "").toLowerCase();
-                                    const sku = (v.sku || "").toLowerCase();
-                                    const color = formatColorName(v.name || "").toLowerCase();
-                                    return name.includes(searchQuery) || sku.includes(searchQuery) || color.includes(searchQuery);
-                                  })
+                                  const name = (v.name || "").toLowerCase();
+                                  const sku = (v.sku || "").toLowerCase();
+                                  const color = formatColorName(v.name || "").toLowerCase();
+                                  return name.includes(searchQuery) || sku.includes(searchQuery) || color.includes(searchQuery);
+                                })
                                 : itemVariants.value;
 
                               displayVariants.forEach((v) => {
@@ -1887,7 +1898,7 @@ export const AddProductModal = component$<AddProductModalProps>(
                                       }}
                                     >
                                       <input type="checkbox" onClick$={(e) => e.stopPropagation()} style={{ marginRight: 0, flexShrink: 0 }} />
-                                      
+
                                       {/* Thumbnail Button for entire Group (2.25rem width) */}
                                       <div
                                         onClick$={(e) => {
@@ -1918,7 +1929,7 @@ export const AddProductModal = component$<AddProductModalProps>(
                                           {groupItems.length} {groupItems.length === 1 ? "variant" : "variants"}
                                         </div>
                                       </div>
-                                      
+
                                       {/* Group Price Input with Currency Prefix Icon & No Spinners */}
                                       <div style={{ position: "relative", width: "85px", flexShrink: 0 }} onClick$={(e) => e.stopPropagation()}>
                                         <span style={{ position: "absolute", left: "0.4rem", top: "50%", transform: "translateY(-50%)", color: "var(--text-secondary)", fontSize: "0.75rem", fontWeight: "600", pointerEvents: "none" }}>
@@ -2239,196 +2250,255 @@ export const AddProductModal = component$<AddProductModalProps>(
 
             {/* ═══ Section 3 — Media & Video ═════════════════════════════════ */}
             <div style={{ marginBottom: "1.5rem" }}>
+              {/* Outer Card Box */}
               <div
                 style={{
-                  padding: "1rem",
                   borderRadius: "0.5rem",
                   border: "1px solid var(--border)",
                   background: "var(--surface-2)",
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "1rem",
+                  overflow: "hidden",
                 }}
               >
-                {/* Primary Product Image */}
-                <div>
-                  <label style={labelStyle}>Primary Product Image</label>
-                  <div style={{ display: "flex", gap: "0.75rem", alignItems: "center" }}>
-                    {form.media_url ? (
-                      <div style={{ position: "relative", width: "4.5rem", height: "4.5rem", borderRadius: "0.5rem", border: "1px solid var(--border)", overflow: "hidden", background: "var(--surface-3)" }}>
-                        <img src={form.media_url} alt="Product preview" width="72" height="72" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-                        <button
-                          type="button"
-                          onClick$={() => { form.media_id = ""; form.media_url = ""; }}
-                          style={{ position: "absolute", top: "2px", right: "2px", background: "rgba(0,0,0,0.6)", color: "#fff", border: "none", borderRadius: "50%", width: "1.25rem", height: "1.25rem", fontSize: "0.7rem", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}
-                        >
-                          ✕
-                        </button>
-                      </div>
-                    ) : (
-                      <div style={{ width: "4.5rem", height: "4.5rem", borderRadius: "0.5rem", border: "1px dashed var(--border)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", background: "var(--field-fill)", color: "var(--text-secondary)", fontSize: "0.7rem" }}>
-                        <LuImage style={{ width: "1.25rem", height: "1.25rem", marginBottom: "2px" }} />
-                        No Image
-                      </div>
-                    )}
-
-                    <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
-                      <button
-                        type="button"
-                        onClick$={() => { pickerTarget.value = "main_image"; mediaPickerFilter.value = "image"; mediaPickerOpen.value = true; }}
-                        style={{ height: "2.25rem", padding: "0 0.875rem", background: "var(--surface-3)", border: "1px solid var(--border)", borderRadius: "0.375rem", fontSize: "0.8125rem", fontWeight: "600", color: "var(--text-primary)", cursor: "pointer", display: "flex", alignItems: "center", gap: "0.375rem" }}
-                      >
-                        <LuImage style={{ width: "0.875rem", height: "0.875rem" }} />
-                        Browse
-                      </button>
-                      <button
-                        type="button"
-                        onClick$={() => { pickerTarget.value = "main_image"; mediaModalOpen.value = true; }}
-                        style={{ height: "2.25rem", padding: "0 0.875rem", background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.375rem", fontSize: "0.8125rem", fontWeight: "600", color: "var(--text-primary)", cursor: "pointer", display: "flex", alignItems: "center", gap: "0.375rem" }}
-                      >
-                        <LuPlus style={{ width: "0.875rem", height: "0.875rem" }} />
-                        Upload
-                      </button>
+                {/* Header Title with Toggle Switch */}
+                <div
+                  style={{
+                    padding: "0.875rem 1rem",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    borderBottom: hasMedia.value ? "1px solid var(--border)" : "none",
+                    background: "var(--surface-2)",
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: "0.9375rem", fontWeight: "600", color: "var(--text-primary)" }}>
+                      Media & Gallery
+                    </div>
+                    <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "2px" }}>
+                      Product images, sliders, and video feeds
                     </div>
                   </div>
+
+                  {/* Top Header Toggle Switch */}
+                  <button
+                    type="button"
+                    onClick$={() => {
+                      hasMedia.value = !hasMedia.value;
+                    }}
+                    role="switch"
+                    aria-checked={hasMedia.value}
+                    style={{
+                      width: "2.75rem",
+                      height: "1.5rem",
+                      borderRadius: "9999px",
+                      border: "none",
+                      cursor: "pointer",
+                      background: hasMedia.value ? "var(--accent)" : "var(--border)",
+                      position: "relative",
+                      transition: "background 200ms ease",
+                      flexShrink: "0",
+                    }}
+                  >
+                    <span
+                      style={{
+                        position: "absolute",
+                        top: "0.1875rem",
+                        left: hasMedia.value ? "1.3125rem" : "0.1875rem",
+                        width: "1.125rem",
+                        height: "1.125rem",
+                        background: hasMedia.value ? "var(--button-primary-text)" : "white",
+                        borderRadius: "9999px",
+                        transition: "left 200ms ease",
+                        boxShadow: "0 1px 3px rgba(0,0,0,0.2)",
+                      }}
+                    />
+                  </button>
                 </div>
 
-                {/* Multiple Image Gallery Slider */}
-                <div>
-                  <label style={labelStyle}>Gallery Image Slider (Product Carousel)</label>
+                {/* Main Content Area inside Card */}
+                {hasMedia.value && (
+                  <div style={{ padding: "1rem", display: "flex", flexDirection: "column", gap: "1rem" }}>
+                    {/* Primary Product Image */}
+                    <div>
+                      <label style={labelStyle}>Primary Product Image</label>
+                      <div style={{ display: "flex", gap: "0.75rem", alignItems: "center" }}>
+                        {form.media_url ? (
+                          <div style={{ position: "relative", width: "4.5rem", height: "4.5rem", borderRadius: "0.5rem", border: "1px solid var(--border)", overflow: "hidden", background: "var(--surface-3)" }}>
+                            <img src={form.media_url} alt="Product preview" width="72" height="72" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                            <button
+                              type="button"
+                              onClick$={() => { form.media_id = ""; form.media_url = ""; }}
+                              style={{ position: "absolute", top: "2px", right: "2px", background: "rgba(0,0,0,0.6)", color: "#fff", border: "none", borderRadius: "50%", width: "1.25rem", height: "1.25rem", fontSize: "0.7rem", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}
+                            >
+                              ✕
+                            </button>
+                          </div>
+                        ) : (
+                          <div style={{ width: "4.5rem", height: "4.5rem", borderRadius: "0.5rem", border: "1px dashed var(--border)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", background: "var(--field-fill)", color: "var(--text-secondary)", fontSize: "0.7rem" }}>
+                            <LuImage style={{ width: "1.25rem", height: "1.25rem", marginBottom: "2px" }} />
+                            No Image
+                          </div>
+                        )}
 
-                  {form.slider_id ? (
-                    /* Selected Slider Card with Thumbnail Strip Preview */
-                    <div
-                      style={{
-                        padding: "0.875rem",
-                        borderRadius: "0.5rem",
-                        background: "var(--surface-3)",
-                        border: "1px solid var(--border)",
-                        display: "flex",
-                        flexDirection: "column",
-                        gap: "0.625rem",
-                      }}
-                    >
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                        <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                          <span style={{ fontSize: "0.9375rem", fontWeight: "600", color: "var(--text-primary)" }}>
-                            {selectedSlider.value?.title || `Slider: ${form.slider_id}`}
-                          </span>
-                          {selectedSlider.value && (
-                            <span style={{ padding: "0.15rem 0.4rem", borderRadius: "0.25rem", background: "var(--surface-2)", color: "var(--text-secondary)", fontSize: "0.7rem", fontWeight: "600" }}>
-                              {selectedSlider.value.items.length} {selectedSlider.value.items.length === 1 ? "image" : "images"}
-                            </span>
-                          )}
+                        <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
+                          <button
+                            type="button"
+                            onClick$={() => { pickerTarget.value = "main_image"; mediaPickerFilter.value = "image"; mediaPickerOpen.value = true; }}
+                            style={{ height: "2.25rem", padding: "0 0.875rem", background: "var(--surface-3)", border: "1px solid var(--border)", borderRadius: "0.375rem", fontSize: "0.8125rem", fontWeight: "600", color: "var(--text-primary)", cursor: "pointer", display: "flex", alignItems: "center", gap: "0.375rem" }}
+                          >
+                            <LuImage style={{ width: "0.875rem", height: "0.875rem" }} />
+                            Browse
+                          </button>
+                          <button
+                            type="button"
+                            onClick$={() => { pickerTarget.value = "main_image"; mediaModalOpen.value = true; }}
+                            style={{ height: "2.25rem", padding: "0 0.875rem", background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.375rem", fontSize: "0.8125rem", fontWeight: "600", color: "var(--text-primary)", cursor: "pointer", display: "flex", alignItems: "center", gap: "0.375rem" }}
+                          >
+                            <LuPlus style={{ width: "0.875rem", height: "0.875rem" }} />
+                            Upload
+                          </button>
                         </div>
+                      </div>
+                    </div>
 
-                        <div style={{ display: "flex", gap: "0.375rem" }}>
+                    {/* Multiple Image Gallery Slider */}
+                    <div>
+                      <label style={labelStyle}>Gallery Image Slider (Product Carousel)</label>
+
+                      {form.slider_id ? (
+                        /* Selected Slider Card with Thumbnail Strip Preview */
+                        <div
+                          style={{
+                            padding: "0.875rem",
+                            borderRadius: "0.5rem",
+                            background: "var(--surface-3)",
+                            border: "1px solid var(--border)",
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: "0.625rem",
+                          }}
+                        >
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                            <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                              <span style={{ fontSize: "0.9375rem", fontWeight: "600", color: "var(--text-primary)" }}>
+                                {selectedSlider.value?.title || `Slider: ${form.slider_id}`}
+                              </span>
+                              {selectedSlider.value && (
+                                <span style={{ padding: "0.15rem 0.4rem", borderRadius: "0.25rem", background: "var(--surface-2)", color: "var(--text-secondary)", fontSize: "0.7rem", fontWeight: "600" }}>
+                                  {selectedSlider.value.items.length} {selectedSlider.value.items.length === 1 ? "image" : "images"}
+                                </span>
+                              )}
+                            </div>
+
+                            <div style={{ display: "flex", gap: "0.375rem" }}>
+                              <button
+                                type="button"
+                                onClick$={() => { sliderPickerOpen.value = true; }}
+                                style={{ height: "2rem", padding: "0 0.6rem", background: "var(--surface-3)", border: "1px solid var(--border)", borderRadius: "0.25rem", fontSize: "0.75rem", fontWeight: "600", color: "var(--text-primary)", cursor: "pointer" }}
+                              >
+                                Change
+                              </button>
+                              <button
+                                type="button"
+                                onClick$={() => { form.slider_id = ""; selectedSlider.value = null; }}
+                                style={{ height: "2rem", padding: "0 0.6rem", background: "rgba(239,68,68,0.1)", border: "1px solid rgba(239,68,68,0.2)", borderRadius: "0.25rem", fontSize: "0.75rem", fontWeight: "600", color: "var(--error)", cursor: "pointer" }}
+                              >
+                                Remove
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Image Thumbnails Strip */}
+                          <div style={{ display: "flex", gap: "0.5rem", overflowX: "auto", paddingBottom: "0.25rem" }}>
+                            {!selectedSlider.value || selectedSlider.value.items.length === 0 ? (
+                              <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", fontStyle: "italic" }}>
+                                No images in this slider
+                              </div>
+                            ) : (
+                              selectedSlider.value.items.map((item, idx) => (
+                                <div
+                                  key={item.id || idx}
+                                  style={{
+                                    width: "3.5rem",
+                                    height: "3.5rem",
+                                    borderRadius: "0.375rem",
+                                    border: "1px solid var(--border)",
+                                    overflow: "hidden",
+                                    background: "var(--surface-2)",
+                                    flexShrink: 0,
+                                  }}
+                                >
+                                  {item.media_url ? (
+                                    <img src={item.media_url} alt="Slide preview" width="48" height="48" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                                  ) : (
+                                    <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-secondary)" }}>
+                                      <LuImage style={{ width: "1rem", height: "1rem" }} />
+                                    </div>
+                                  )}
+                                </div>
+                              ))
+                            )}
+                          </div>
+                        </div>
+                      ) : (
+                        /* Action Buttons when no slider is selected */
+                        <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
                           <button
                             type="button"
                             onClick$={() => { sliderPickerOpen.value = true; }}
-                            style={{ height: "2rem", padding: "0 0.6rem", background: "var(--surface-3)", border: "1px solid var(--border)", borderRadius: "0.25rem", fontSize: "0.75rem", fontWeight: "600", color: "var(--text-primary)", cursor: "pointer" }}
+                            style={{ height: "2.25rem", padding: "0 0.875rem", background: "var(--surface-3)", border: "1px solid var(--border)", borderRadius: "0.375rem", fontSize: "0.8125rem", fontWeight: "600", color: "var(--text-primary)", cursor: "pointer", display: "flex", alignItems: "center", gap: "0.375rem" }}
                           >
-                            Change
+                            <LuSliders style={{ width: "0.875rem", height: "0.875rem" }} />
+                            Select Gallery
                           </button>
+
                           <button
                             type="button"
-                            onClick$={() => { form.slider_id = ""; selectedSlider.value = null; }}
-                            style={{ height: "2rem", padding: "0 0.6rem", background: "rgba(239,68,68,0.1)", border: "1px solid rgba(239,68,68,0.2)", borderRadius: "0.25rem", fontSize: "0.75rem", fontWeight: "600", color: "var(--error)", cursor: "pointer" }}
+                            onClick$={() => { sliderModalOpen.value = true; }}
+                            style={{ height: "2.25rem", padding: "0 0.875rem", background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.375rem", fontSize: "0.8125rem", fontWeight: "600", color: "var(--text-primary)", cursor: "pointer", display: "flex", alignItems: "center", gap: "0.375rem" }}
                           >
-                            Remove
+                            <LuPlus style={{ width: "0.875rem", height: "0.875rem" }} />
+                            Create Gallery
                           </button>
                         </div>
-                      </div>
+                      )}
+                    </div>
 
-                      {/* Image Thumbnails Strip */}
-                      <div style={{ display: "flex", gap: "0.5rem", overflowX: "auto", paddingBottom: "0.25rem" }}>
-                        {!selectedSlider.value || selectedSlider.value.items.length === 0 ? (
-                          <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", fontStyle: "italic" }}>
-                            No images in this slider
-                          </div>
-                        ) : (
-                          selectedSlider.value.items.map((item, idx) => (
-                            <div
-                              key={item.id || idx}
-                              style={{
-                                width: "3.5rem",
-                                height: "3.5rem",
-                                borderRadius: "0.375rem",
-                                border: "1px solid var(--border)",
-                                overflow: "hidden",
-                                background: "var(--surface-2)",
-                                flexShrink: 0,
-                              }}
-                            >
-                              {item.media_url ? (
-                                <img src={item.media_url} alt="Slide preview" width="48" height="48" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-                              ) : (
-                                <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-secondary)" }}>
-                                  <LuImage style={{ width: "1rem", height: "1rem" }} />
-                                </div>
-                              )}
-                            </div>
-                          ))
-                        )}
+                    {/* Video Feed / YouTube Shorts */}
+                    <div>
+                      <label style={labelStyle}>Product Video / Shorts Feed URL (Optional)</label>
+                      <div style={{ display: "flex", gap: "0.5rem", marginBottom: "0.375rem", alignItems: "center" }}>
+                        <input
+                          type="text"
+                          placeholder="https://youtube.com/shorts/... or video URL"
+                          value={form.video_url}
+                          onInput$={(e) => { form.video_url = (e.target as HTMLInputElement).value; }}
+                          style={{ ...inputStyle, flex: 1, height: "2.25rem" }}
+                          onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
+                          onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
+                        />
+                        <button
+                          type="button"
+                          onClick$={() => { pickerTarget.value = "video"; mediaPickerFilter.value = "video"; mediaPickerOpen.value = true; }}
+                          style={{ height: "2.25rem", padding: "0 0.75rem", background: "var(--surface-3)", border: "1px solid var(--border)", borderRadius: "0.375rem", fontSize: "0.75rem", fontWeight: "600", color: "var(--text-primary)", cursor: "pointer", whiteSpace: "nowrap", display: "flex", alignItems: "center", gap: "0.25rem" }}
+                        >
+                          <LuVideo style={{ width: "0.875rem", height: "0.875rem" }} />
+                          Pick Video
+                        </button>
+                        <button
+                          type="button"
+                          onClick$={() => { pickerTarget.value = "video"; mediaModalOpen.value = true; }}
+                          style={{ height: "2.25rem", padding: "0 0.75rem", background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.375rem", fontSize: "0.75rem", fontWeight: "600", color: "var(--text-primary)", cursor: "pointer", whiteSpace: "nowrap", display: "flex", alignItems: "center", gap: "0.25rem" }}
+                        >
+                          + Upload
+                        </button>
+                      </div>
+                      <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
+                        Supports YouTube link, Shorts-style video feed URL, or uploaded video media file.
                       </div>
                     </div>
-                  ) : (
-                    /* Action Buttons when no slider is selected */
-                    <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
-                      <button
-                        type="button"
-                        onClick$={() => { sliderPickerOpen.value = true; }}
-                        style={{ height: "2.25rem", padding: "0 0.875rem", background: "var(--surface-3)", border: "1px solid var(--border)", borderRadius: "0.375rem", fontSize: "0.8125rem", fontWeight: "600", color: "var(--text-primary)", cursor: "pointer", display: "flex", alignItems: "center", gap: "0.375rem" }}
-                      >
-                        <LuSliders style={{ width: "0.875rem", height: "0.875rem" }} />
-                        Select Gallery
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick$={() => { sliderModalOpen.value = true; }}
-                        style={{ height: "2.25rem", padding: "0 0.875rem", background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.375rem", fontSize: "0.8125rem", fontWeight: "600", color: "var(--text-primary)", cursor: "pointer", display: "flex", alignItems: "center", gap: "0.375rem" }}
-                      >
-                        <LuPlus style={{ width: "0.875rem", height: "0.875rem" }} />
-                        Create Gallery
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                {/* Video Feed / YouTube Shorts */}
-                <div>
-                  <label style={labelStyle}>Product Video / Shorts Feed URL (Optional)</label>
-                  <div style={{ display: "flex", gap: "0.5rem", marginBottom: "0.375rem", alignItems: "center" }}>
-                    <input
-                      type="text"
-                      placeholder="https://youtube.com/shorts/... or video URL"
-                      value={form.video_url}
-                      onInput$={(e) => { form.video_url = (e.target as HTMLInputElement).value; }}
-                      style={{ ...inputStyle, flex: 1, height: "2.25rem" }}
-                      onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
-                      onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
-                    />
-                    <button
-                      type="button"
-                      onClick$={() => { pickerTarget.value = "video"; mediaPickerFilter.value = "video"; mediaPickerOpen.value = true; }}
-                      style={{ height: "2.25rem", padding: "0 0.75rem", background: "var(--surface-3)", border: "1px solid var(--border)", borderRadius: "0.375rem", fontSize: "0.75rem", fontWeight: "600", color: "var(--text-primary)", cursor: "pointer", whiteSpace: "nowrap", display: "flex", alignItems: "center", gap: "0.25rem" }}
-                    >
-                      <LuVideo style={{ width: "0.875rem", height: "0.875rem" }} />
-                      Pick Video
-                    </button>
-                    <button
-                      type="button"
-                      onClick$={() => { pickerTarget.value = "video"; mediaModalOpen.value = true; }}
-                      style={{ height: "2.25rem", padding: "0 0.75rem", background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.375rem", fontSize: "0.75rem", fontWeight: "600", color: "var(--text-primary)", cursor: "pointer", whiteSpace: "nowrap", display: "flex", alignItems: "center", gap: "0.25rem" }}
-                    >
-                      + Upload
-                    </button>
                   </div>
-                  <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
-                    Supports YouTube link, Shorts-style video feed URL, or uploaded video media file.
-                  </div>
-                </div>
+                )}
               </div>
             </div>
 
@@ -2440,7 +2510,7 @@ export const AddProductModal = component$<AddProductModalProps>(
                   alignItems: "center",
                   justifyContent: "space-between",
                   padding: "0.75rem 1rem",
-                  background: "transparent",
+                  background: "var(--surface-3)",
                   border: "1px solid var(--border)",
                   borderRadius: "0.375rem",
                 }}
@@ -2492,7 +2562,7 @@ export const AddProductModal = component$<AddProductModalProps>(
                   alignItems: "center",
                   justifyContent: "space-between",
                   padding: "0.75rem 1rem",
-                  background: "transparent",
+                  background: "var(--surface-3)",
                   border: "1px solid var(--border)",
                   borderRadius: "0.375rem",
                   marginTop: "0.5rem",

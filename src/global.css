@@ -277,13 +277,13 @@ body {
 
 :root {
   --header-box-height: 3.4rem;
-  --sidebar-collapsed-width: 3.5rem;
+  --sidebar-collapsed-width: 3.6rem;
 }
 
 @media (max-width: 768px) {
   :root {
-    --header-box-height: 2.9rem;
-    --sidebar-collapsed-width: 3rem;
+    --header-box-height: 3.2rem;
+    --sidebar-collapsed-width: 3.3rem;
   }
 
   .app-content {
@@ -315,7 +315,7 @@ body {
   .tabs-mobile-dock {
     display: flex !important;
     position: fixed !important;
-    bottom: 1rem !important;
+    bottom: calc(1rem + env(safe-area-inset-bottom, 0px)) !important;
     left: calc(50% + var(--sidebar-width) / 2) !important;
     transform: translateX(-50%) !important;
     z-index: 9999 !important;
@@ -332,7 +332,7 @@ body {
     transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.25s ease, left 0.2s ease, width 0.2s ease !important;
   }
   .tabs-mobile-dock.dock-hidden {
-    transform: translate(-50%, calc(100% + 2rem)) !important;
+    transform: translate(-50%, calc(100% + 2rem + env(safe-area-inset-bottom, 0px))) !important;
     opacity: 0 !important;
     pointer-events: none !important;
   }

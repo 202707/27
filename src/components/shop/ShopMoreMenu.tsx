@@ -16,6 +16,7 @@ import {
   LuListChecks,
   LuAward,
   LuGlobe,
+  LuScale,
 } from "@qwikest/icons/lucide";
 
 const itemStyle = (active: boolean) => ({
@@ -57,6 +58,7 @@ export const ShopMoreMenu = component$(() => {
     isActive("/dashboard/shop/collections") ||
     isActive("/dashboard/shop/categories") ||
     isActive("/dashboard/shop/brands") ||
+    isActive("/dashboard/shop/units") ||
     isActive("/dashboard/shop/settings") ||
     isActive("/dashboard/shop/settings/currency");
 
@@ -140,6 +142,11 @@ export const ShopMoreMenu = component$(() => {
         <Link href="/dashboard/shop/brands" style={itemStyle(isActive("/dashboard/shop/brands"))}>
           <LuAward style="width:1rem;height:1rem;flex-shrink:0;" />
           Brands
+        </Link>
+
+        <Link href="/dashboard/shop/units" style={itemStyle(isActive("/dashboard/shop/units"))}>
+          <LuScale style="width:1rem;height:1rem;flex-shrink:0;" />
+          Units of Measure
         </Link>
 
         <div style={{ height: "1px", background: "var(--border)", margin: "0.25rem 0" }} />

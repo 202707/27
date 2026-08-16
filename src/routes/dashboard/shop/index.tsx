@@ -118,6 +118,11 @@ const ROUTE_CONFIG = [
     description: "Maintain manufacturer brand registries and filter inventory by brand.",
   },
   {
+    route: "/dashboard/shop/units/",
+    title: "Units & Measurements",
+    description: "Measurement units (pcs, kg, litre, hours) for stock counting, billing and price calculations.",
+  },
+  {
     route: "/dashboard/shop/settings/price-lists/",
     title: "Price Lists",
     description: "Tiered pricing rules, wholesale vs retail rates, and customer-specific discounts.",

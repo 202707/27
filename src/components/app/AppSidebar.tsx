@@ -4,7 +4,7 @@
 // 1:1 port of businesskit-web/src/components/ThinSidebar.tsx
 //
 // Structure:
-//   [Logo header]          — 3rem, border-bottom
+//   [Logo header]          — 3.2rem (mobile) / 3.4rem (desktop), border-bottom
 //   [Profile switcher]     — avatar → dropdown with all org profiles + "New project"
 //   [flex-1 nav]           — 7 items + theme toggle at bottom
 //   [Bottom 4 icons]       — Profile · Settings · Deploy · ···(5-item submenu)
@@ -98,7 +98,6 @@ const PALETTE = {
 // ── Nav items ──
 const NAV_ITEMS = [
   { id: "apps", icon: "apps", href: "/apps", label: "Apps" },
-  { id: "links", icon: "db", href: "/dashboard/c/links/", label: "Links" },
   { id: "store", icon: "store", href: "/dashboard/store", label: "Store (Digital)" },
   { id: "crm", icon: "crm", href: "/dashboard/crm", label: "CRM" },
   { id: "media", icon: "media", href: "/dashboard/media", label: "Media" },
@@ -312,7 +311,7 @@ export default component$(() => {
   const canCreateOrg = ctx.organizations.value.length < maxOrgs;
 
   return (
-    <aside style={`position:fixed;left:0;top:2rem;height:calc(100% - 2rem);width:var(--sidebar-width);max-width:var(--sidebar-width);display:flex;flex-direction:column;align-items:${isExpanded ? "stretch" : "center"};background-color:${p.surface};border-right:1px solid ${p.border};border-top:0px solid ${p.border};z-index:30;box-sizing:border-box;transition:width 0.2s ease;`}>
+    <aside style={`position:fixed;left:0;top:2.1rem;height:calc(100% - 2.1rem);height:calc(100dvh - 2.1rem);width:var(--sidebar-width);max-width:var(--sidebar-width);display:flex;flex-direction:column;align-items:${isExpanded ? "stretch" : "center"};background-color:${p.surface};border-right:1px solid ${p.border};border-top:0px solid ${p.border};z-index:30;box-sizing:border-box;transition:width 0.2s ease;`}>
 
       {/* ── Logo header ────────────────────────────────────────────────── */}
       <div style={`width:100%;height:var(--header-box-height, 3.4rem);min-height:var(--header-box-height, 3.4rem);max-height:var(--header-box-height, 3.4rem);flex-shrink:0;display:flex;align-items:center;justify-content:${isExpanded ? "flex-start" : "center"};padding:${isExpanded ? "0 1rem" : "0"};border-bottom:1px solid ${p.border};box-sizing:border-box;`}>
@@ -695,7 +694,7 @@ export default component$(() => {
       </nav>
 
       {/* ── Bottom controls ────────────────────────────────────── */}
-      <div style={`margin-top:auto;display:flex;flex-direction:column;align-items:${isExpanded ? "stretch" : "center"};width:100%;flex-shrink:0;row-gap:0.25rem;padding:${isExpanded ? "0.75rem 0.625rem 1.5rem" : "0.75rem 0 1.5rem"};box-sizing:border-box;border-top:1px solid ${p.border};`}>
+      <div style={`margin-top:auto;display:flex;flex-direction:column;align-items:${isExpanded ? "stretch" : "center"};width:100%;flex-shrink:0;row-gap:0.25rem;padding:${isExpanded ? "0.75rem 0.625rem calc(1.5rem + env(safe-area-inset-bottom, 0px))" : "0.75rem 0 calc(1.5rem + env(safe-area-inset-bottom, 0px))"};box-sizing:border-box;border-top:1px solid ${p.border};`}>
         {/* Refresh App button */}
         <button
           onClick$={$(() => window.location.reload())}

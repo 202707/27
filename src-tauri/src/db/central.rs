@@ -194,8 +194,8 @@ impl CentralDb {
         let conn = self.conn()?;
         let mut rows = conn
             .query(
-                "SELECT id, name, owner_user_id, cf_account_id, cf_api_token,
-                        created_at, updated_at
+                "SELECT id, name, slug, owner_user_id, plan, subscription_status, subscription_expires_at,
+                        cf_account_id, cf_api_token, created_at, updated_at
                  FROM organizations WHERE id = ?1",
                 crate::turso_params![org_id],
             )
@@ -219,8 +219,8 @@ impl CentralDb {
         let conn = self.conn()?;
         let mut rows = conn
             .query(
-                "SELECT id, name, owner_user_id, cf_account_id, cf_api_token,
-                        created_at, updated_at
+                "SELECT id, name, slug, owner_user_id, plan, subscription_status, subscription_expires_at,
+                        cf_account_id, cf_api_token, created_at, updated_at
                  FROM organizations WHERE owner_user_id = ?1 LIMIT 1",
                 crate::turso_params![internal_id],
             )
@@ -243,8 +243,8 @@ impl CentralDb {
         let conn = self.conn()?;
         let mut rows = conn
             .query(
-                "SELECT id, name, owner_user_id, cf_account_id, cf_api_token,
-                        created_at, updated_at
+                "SELECT id, name, slug, owner_user_id, plan, subscription_status, subscription_expires_at,
+                        cf_account_id, cf_api_token, created_at, updated_at
                  FROM organizations WHERE owner_user_id = ?1 ORDER BY created_at ASC",
                 crate::turso_params![internal_id],
             )
@@ -269,8 +269,8 @@ impl CentralDb {
         let conn = self.conn()?;
         let mut rows = conn
             .query(
-                "SELECT DISTINCT o.id, o.name, o.owner_user_id, o.cf_account_id, o.cf_api_token,
-                        o.created_at, o.updated_at
+                "SELECT DISTINCT o.id, o.name, o.slug, o.owner_user_id, o.plan, o.subscription_status, o.subscription_expires_at,
+                        o.cf_account_id, o.cf_api_token, o.created_at, o.updated_at
                  FROM organizations o
                  LEFT JOIN profiles p ON p.organization_id = o.id
                  LEFT JOIN team_members tm ON tm.team_id = p.id
@@ -298,24 +298,25 @@ impl CentralDb {
     ) -> Result<Organization> {
         let conn = self.conn()?;
         let now = chrono::Utc::now().timestamp();
+        let slug = format!("{:08}", rand::Rng::gen_range(&mut rand::thread_rng(), 10000000..=99999999));
+        let expires_at = now + (7 * 24 * 60 * 60); // 7 Days Trial
 
         conn.execute(
             "INSERT INTO organizations (
-                id, name, slug, owner_user_id, created_at, updated_at
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            crate::turso_params![id, name, id, owner_id, now, now],
+                id, name, slug, owner_user_id, plan, subscription_status, subscription_expires_at, created_at, updated_at
+            ) VALUES (?1, ?2, ?3, ?4, 'free', 'active', ?5, ?6, ?7)",
+            crate::turso_params![id, name, slug, owner_id, expires_at, now, now],
         )
         .await?;
 
-        // Automatically provision a 7-day trial subscription for the new user
+        // Automatically provision a 7-day trial subscription (PRO tier) for the new user without provider
         let sub_id = uuid::Uuid::new_v4().to_string();
-        let expires_at = now + (7 * 24 * 60 * 60); // 7 Days Trial
         let _ = conn
             .execute(
                 "INSERT INTO subscriptions (
-                id, user_id, status, current_period_end, provider, created_at, updated_at
+                id, user_id, plan_id, status, current_period_end, created_at, updated_at
             ) 
-            SELECT ?1, ?2, 'trial', ?3, 'stripe', ?4, ?5
+            SELECT ?1, ?2, 'pro', 'trial', ?3, ?4, ?5
             WHERE NOT EXISTS (SELECT 1 FROM subscriptions WHERE user_id = ?2)",
                 crate::turso_params![sub_id, owner_id, expires_at, now, now],
             )
@@ -332,7 +333,7 @@ impl CentralDb {
 
         let mut rows = conn
             .query(
-                "SELECT s.status, s.current_period_end, p.name, s.id 
+                "SELECT s.status, s.current_period_end, p.name, s.id, s.plan_id 
                  FROM subscriptions s
                  LEFT JOIN plans p ON s.plan_id = p.id
                  WHERE s.user_id = ?1 LIMIT 1",
@@ -344,9 +345,33 @@ impl CentralDb {
             if let Some(row) = rows.next().await? {
                 let s: String = row.get(0)?;
                 let end: Option<i64> = row.get(1).ok().flatten();
-                let p: String = row.get(2).unwrap_or_else(|_| "FREE".to_string());
+                let p_name: Option<String> = row.get(2).ok().flatten();
                 let sid: String = row.get(3)?;
-                (s, end, p, sid)
+                let plan_id_col: Option<String> = row.get(4).ok().flatten();
+
+                let resolved_plan = if let Some(name) = p_name {
+                    if !name.trim().is_empty() {
+                        name.to_uppercase()
+                    } else {
+                        "FREE".to_string()
+                    }
+                } else if let Some(pid) = plan_id_col {
+                    if pid.to_lowercase() == "pro" {
+                        "PRO".to_string()
+                    } else if pid.to_lowercase() == "basic" {
+                        "BASIC".to_string()
+                    } else if pid.to_lowercase() == "business" {
+                        "BUSINESS".to_string()
+                    } else {
+                        pid.to_uppercase()
+                    }
+                } else if s == "trial" {
+                    "PRO".to_string()
+                } else {
+                    "FREE".to_string()
+                };
+
+                (s, end, resolved_plan, sid)
             } else {
                 // Default to FREE if no subscription found
                 return Ok(LicenseStatus {
@@ -367,6 +392,10 @@ impl CentralDb {
                         "UPDATE subscriptions SET plan_id = 'free', status = 'active', current_period_end = NULL WHERE id = ?1",
                         crate::turso_params![sub_id],
                     ).await;
+                    let _ = conn.execute(
+                        "UPDATE profiles SET allocated_plan = 'FREE', plan_allocated_at = 0 WHERE user_id = ?1",
+                        crate::turso_params![user_id],
+                    ).await;
                     plan_name = "FREE".to_string();
                     sub_status = "active".to_string();
                     current_period_end = None;
@@ -386,6 +415,7 @@ impl CentralDb {
                     "active".to_string()
                 }
             }
+            "trial" => "trial".to_string(), // Active during trial period
             "cancelled" => {
                 if let Some(exp) = current_period_end {
                     if exp >= now {
@@ -397,8 +427,7 @@ impl CentralDb {
                     "cancelled".to_string()
                 }
             }
-            "trial" => "active".to_string(), // Still active during trial
-            other => other.to_string(),
+            _ => sub_status.clone(),
         };
 
         Ok(LicenseStatus {
@@ -888,11 +917,15 @@ fn row_to_org(row: &TursoRow) -> Result<Organization> {
     Ok(Organization {
         id: row.get(0)?,
         name: row.get(1)?,
-        owner_user_id: row.get(2)?,
-        cf_account_id: row.get(3).ok().flatten(),
-        cf_api_token: row.get(4).ok().flatten(),
-        created_at: row.get(5)?,
-        updated_at: row.get(6)?,
+        slug: row.get(2).ok().flatten(),
+        owner_user_id: row.get(3)?,
+        plan: row.get(4).ok().flatten(),
+        subscription_status: row.get(5).ok().flatten(),
+        subscription_expires_at: row.get(6).ok().flatten(),
+        cf_account_id: row.get(7).ok().flatten(),
+        cf_api_token: row.get(8).ok().flatten(),
+        created_at: row.get(9)?,
+        updated_at: row.get(10)?,
     })
 }
 

@@ -86,13 +86,33 @@ export interface AppsDashboardCardProps {
   upgradeRequired?: boolean;
 }
 
+const DatabaseLinkIcon = (props: { style?: string }) => (
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    width="24" height="24" viewBox="0 0 24 24"
+    fill="none" stroke="currentColor"
+    stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+    style={props.style}
+  >
+    <ellipse cx="12" cy="5" rx="9" ry="3" />
+    <path d="M3 5V19A9 3 0 0 0 12 21.5" />
+    <path d="M21 5V8" />
+    <path d="M3 12A9 3 0 0 0 12 14.5" />
+    <g transform="translate(12, 10) scale(0.6)" stroke-width="3">
+      <path d="M17 9V7A5 5 0 0 0 7 7v2" />
+      <path d="M7 15v2a5 5 0 1 0 10 0v-2" />
+      <line x1="12" x2="12" y1="8" y2="16" />
+    </g>
+  </svg>
+);
+
 function IconForId(props: { id: AppsDashboardCardIconId; style?: string }) {
   const sizeStyle =
     props.style ??
     "width: 1.5rem; height: 1.5rem; stroke-width: 2px; color: var(--text-secondary);";
   switch (props.id) {
     case "link-in-bio":
-      return <LuLink2 style={sizeStyle} />;
+      return <DatabaseLinkIcon style={sizeStyle} />;
     case "website":
       return <LuLaptop style={sizeStyle} />;
     case "form":

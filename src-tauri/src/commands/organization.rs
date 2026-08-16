@@ -1832,10 +1832,14 @@ pub async fn assign_profile_plan(
         .unwrap()
         .as_secs() as i64;
 
-    // 30 days = 2592000 seconds
-    if let Some(allocated_at) = profile.plan_allocated_at {
-        if now - allocated_at < 2592000 {
-            return Err("You can only change a profile's plan once every 30 days.".to_string());
+    // 30 days = 2592000 seconds cooldown only applies if the profile is currently on a paid allocated plan.
+    // Upgrading a FREE profile to the active subscription tier is allowed immediately.
+    let current_prof_plan = profile.allocated_plan.as_deref().unwrap_or("FREE").to_uppercase();
+    if current_prof_plan != "FREE" {
+        if let Some(allocated_at) = profile.plan_allocated_at {
+            if allocated_at > 0 && now - allocated_at < 2592000 {
+                return Err("You can only change a profile's plan once every 30 days.".to_string());
+            }
         }
     }
 

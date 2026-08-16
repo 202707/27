@@ -168,7 +168,7 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
 
 
 
-  // TopBar height = 3rem. Position fixed so it never scrolls away.
+  // TopBar height = 3.2rem (mobile) / 3.4rem (desktop). Sticky so it stays visible while scrolling.
   // Left = 0 (width 100%) — app-main already has margin-left so no need to offset here.
   const topbarStyle = `
     position: sticky;

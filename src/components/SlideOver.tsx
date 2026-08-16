@@ -43,6 +43,9 @@ const STYLES = `
     top: 0;
     right: 0;
     bottom: 0;
+    height: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
     background: var(--surface-2);
     z-index: 401;
     display: flex;
@@ -122,9 +125,11 @@ export const SlideOver = component$<SlideOverProps>(({ open, title, subtitle, wi
             alignItems: "center",
             justifyContent: "space-between",
             padding: "0 1.5rem",
-            height: "3.5rem",
+            paddingTop: "env(safe-area-inset-top, 0px)",
+            minHeight: "calc(3.5rem + env(safe-area-inset-top, 0px))",
             borderBottom: "1px solid var(--border)",
             flexShrink: "0",
+            boxSizing: "border-box",
           }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", minWidth: "0" }}>
@@ -208,6 +213,7 @@ export const SlideOver = component$<SlideOverProps>(({ open, title, subtitle, wi
             flex: "1",
             overflowY: "auto",
             padding: "1.5rem",
+            paddingBottom: "calc(1.5rem + env(safe-area-inset-bottom, 0px))",
             minHeight: 0,
           }}
         >
@@ -215,7 +221,13 @@ export const SlideOver = component$<SlideOverProps>(({ open, title, subtitle, wi
         </div>
 
         {/* ── Footer (pinned below scroll area) ───────────────────────────── */}
-        <div style={{ flexShrink: 0 }}>
+        <div
+          style={{
+            flexShrink: "0",
+            paddingBottom: "env(safe-area-inset-bottom, 0px)",
+            background: "var(--surface-2)",
+          }}
+        >
           <Slot name="footer" />
         </div>
       </div>

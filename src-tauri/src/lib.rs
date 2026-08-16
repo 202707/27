@@ -63,7 +63,11 @@ impl From<AppError> for String {
 pub struct Organization {
     pub id: String,
     pub name: String,
+    pub slug: Option<String>,
     pub owner_user_id: String,
+    pub plan: Option<String>,
+    pub subscription_status: Option<String>,
+    pub subscription_expires_at: Option<i64>,
     pub cf_account_id: Option<String>,
     pub cf_api_token: Option<String>, // encrypted in DB
     pub created_at: i64,
@@ -96,7 +100,7 @@ pub struct LicenseStatus {
 
 impl LicenseStatus {
     pub fn is_active(&self) -> bool {
-        matches!(self.status.as_str(), "active" | "grace")
+        matches!(self.status.as_str(), "active" | "grace" | "trial")
     }
 }
 
@@ -221,6 +225,12 @@ impl AppState {
                     users_id = c_id.clone();
                 }
             }
+            if users_id.is_empty() {
+                let curr = self.get_current_user_id().await;
+                if curr != "owner" {
+                    users_id = curr;
+                }
+            }
 
             if !users_id.is_empty() {
                 if let Ok(db) = self.cdb().await {
@@ -233,9 +243,15 @@ impl AppState {
 
                     if org_opt.is_none() {
                         let new_id = uuid::Uuid::new_v4().to_string();
-                        if let Ok(new_org) = db.create_organization(&new_id, "Personal", &users_id).await {
-                            *self.organization.write().await = Some(new_org.clone());
-                            org_opt = Some(new_org);
+                        match db.create_organization(&new_id, "Personal", &users_id).await {
+                            Ok(new_org) => {
+                                log::info!("Auto-created Personal organization {} for user {}", new_id, users_id);
+                                *self.organization.write().await = Some(new_org.clone());
+                                org_opt = Some(new_org);
+                            }
+                            Err(e) => {
+                                log::error!("Failed to create Personal organization for user {}: {}", users_id, e);
+                            }
                         }
                     }
                 }
@@ -357,6 +373,11 @@ pub fn run() {
                     let _ = window.set_focus();
                 }
             });
+
+            #[cfg(target_os = "windows")]
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.set_decorations(false);
+            }
 
             // ── CRITICAL: manage() MUST be called synchronously in setup()
             // before invoke_handler can inject State<AppState>.
@@ -755,6 +776,10 @@ pub fn run() {
             commands::shop::collections::shop_delete_collection,
             // Shop — Phase 1: Units
             commands::shop::units::shop_list_units,
+            commands::shop::units::shop_seed_units,
+            commands::shop::units::shop_create_unit,
+            commands::shop::units::shop_update_unit,
+            commands::shop::units::shop_delete_unit,
             // Shop — Phase 1: Item Variants
             commands::shop::variants::shop_list_variants,
             commands::shop::variants::shop_list_all_active_variants,
