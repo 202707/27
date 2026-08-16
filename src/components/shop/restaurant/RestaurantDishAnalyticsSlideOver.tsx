@@ -68,6 +68,7 @@ interface Pt {
   profit?: number;
   units?: number;
   invoices?: number;
+  occupancy?: number;
 }
 
 type Props = {
@@ -93,18 +94,20 @@ const parseJ = (s: string, def: any = []) => {
   }
 };
 
-const lifetimeArr = (rStr: string, pStr: string, iStr = "{}", uStr = "{}"): Pt[] => {
+const lifetimeArr = (rStr: string, pStr: string, iStr = "{}", uStr = "{}", occStr = "{}"): Pt[] => {
   const r: Record<string, number> = parseJ(rStr, {});
   const p: Record<string, number> = parseJ(pStr, {});
   const inv: Record<string, number> = parseJ(iStr, {});
   const u: Record<string, number> = parseJ(uStr, {});
-  const yrs = [...new Set([...Object.keys(r), ...Object.keys(p)])].sort();
+  const occ: Record<string, number> = parseJ(occStr, {});
+  const yrs = [...new Set([...Object.keys(r), ...Object.keys(p), ...Object.keys(occ)])].sort();
   return yrs.map((y) => ({
     date: y,
     revenue: r[y] ?? 0,
     profit: p[y] ?? 0,
     invoices: inv[y] ?? 0,
     units: u[y] ?? 0,
+    occupancy: occ[y] ?? 0,
   }));
 };
 
@@ -124,7 +127,7 @@ export const RestaurantDishAnalyticsSlideOver = component$<Props>(({ itemId, ite
   const loading = useSignal(true);
   const refreshing = useSignal(false);
   const timeRange = useSignal<"7d" | "30d" | "12m" | "lifetime">("30d");
-  const metric = useSignal<"revenue" | "profit" | "units" | "invoices">("revenue");
+  const metric = useSignal<"revenue" | "profit" | "units" | "invoices" | "occupancy">("revenue");
 
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async ({ track }) => {
@@ -341,25 +344,33 @@ export const RestaurantDishAnalyticsSlideOver = component$<Props>(({ itemId, ite
             // Chart points
             const pts: Pt[] = (() => {
               if (timeRange.value === "lifetime")
-                return lifetimeArr(d.revenue_lifetime, d.profit_lifetime, d.invoices_lifetime, d.units_lifetime);
+                return lifetimeArr(d.revenue_lifetime, d.profit_lifetime, d.invoices_lifetime, d.units_lifetime, d.occupancy_lifetime || "{}");
               const rArr: Pt[] = parseJ(timeRange.value === "7d" ? d.revenue_7d : timeRange.value === "30d" ? d.revenue_30d : d.revenue_12m, []);
+              const occArr: Pt[] = parseJ(timeRange.value === "7d" ? (d.occupancy_7d || "[]") : timeRange.value === "30d" ? (d.occupancy_30d || "[]") : (d.occupancy_12m || "[]"), []);
+              const occMap: Record<string, number> = {};
+              for (const o of occArr) occMap[o.date] = o.occupancy ?? 0;
+
               return rArr.map((pt: Pt) => ({
                 date: pt.date,
                 revenue: pt.revenue ?? 0,
                 profit: pt.profit ?? 0,
                 units: pt.units ?? 0,
                 invoices: pt.invoices ?? 0,
+                occupancy: pt.occupancy ?? occMap[pt.date] ?? 0,
               }));
             })();
 
+            const isOccupancy = metric.value === "occupancy";
             const isInvoices = metric.value === "invoices";
             const isUnits = metric.value === "units";
             const isRevenue = metric.value === "revenue";
-            const getVal = (pt: Pt) => (isInvoices ? pt.invoices ?? 0 : isUnits ? pt.units ?? 0 : isRevenue ? pt.revenue ?? 0 : pt.profit ?? 0);
+            const getVal = (pt: Pt) => (isOccupancy ? pt.occupancy ?? 0 : isInvoices ? pt.invoices ?? 0 : isUnits ? pt.units ?? 0 : isRevenue ? pt.revenue ?? 0 : pt.profit ?? 0);
             const maxVal = Math.max(...pts.map(getVal), 1);
 
-            const barColor = isInvoices ? "#f59e0b" : isUnits ? "#ec4899" : isRevenue ? "var(--brand-primary, #6366f1)" : "#10b981";
-            const barBg = isInvoices
+            const barColor = isOccupancy ? "#D97757" : isInvoices ? "#f59e0b" : isUnits ? "#ec4899" : isRevenue ? "var(--brand-primary, #6366f1)" : "#10b981";
+            const barBg = isOccupancy
+              ? "linear-gradient(180deg,#D97757,rgba(217,119,87,0.25))"
+              : isInvoices
               ? "linear-gradient(180deg,#f59e0b,rgba(245,158,11,0.25))"
               : isUnits
               ? "linear-gradient(180deg,#ec4899,rgba(236,72,153,0.25))"
@@ -428,11 +439,39 @@ export const RestaurantDishAnalyticsSlideOver = component$<Props>(({ itemId, ite
                   </div>
                 </div>
 
+                {/* Occupancy & Bookings Card */}
+                <div class="rdsa-card" style={{ padding: "1rem" }}>
+                  <div style={{ fontSize: "0.7rem", fontWeight: 600, color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: "0.04em", marginBottom: "0.75rem", display: "flex", alignItems: "center", gap: "0.375rem" }}>
+                    <LuArmchair style="width:0.875rem;height:0.875rem;color:#D97757;" />
+                    Occupancy & Book-Time Performance
+                  </div>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: "0.5rem" }}>
+                    <div style={{ background: "var(--surface-1)", padding: "0.6rem", borderRadius: "0.5rem", border: "1px solid var(--border)" }}>
+                      <div style={{ fontSize: "0.65rem", color: "var(--text-secondary)" }}>Occupancy Rate</div>
+                      <div style={{ fontSize: "1.125rem", fontWeight: 700, color: "#D97757", marginTop: "0.15rem" }}>
+                        {(d.occupancy_pct ?? 0) > 0 ? `${d.occupancy_pct}%` : "—"}
+                      </div>
+                    </div>
+                    <div style={{ background: "var(--surface-1)", padding: "0.6rem", borderRadius: "0.5rem", border: "1px solid var(--border)" }}>
+                      <div style={{ fontSize: "0.65rem", color: "var(--text-secondary)" }}>Booked Hours</div>
+                      <div style={{ fontSize: "1.125rem", fontWeight: 700, color: "var(--text-primary)", marginTop: "0.15rem" }}>
+                        {(d.total_booked_hours ?? 0) > 0 ? `${d.total_booked_hours} hrs` : "—"}
+                      </div>
+                    </div>
+                    <div style={{ background: "var(--surface-1)", padding: "0.6rem", borderRadius: "0.5rem", border: "1px solid var(--border)" }}>
+                      <div style={{ fontSize: "0.65rem", color: "var(--text-secondary)" }}>Reservations / RevPAR</div>
+                      <div style={{ fontSize: "1.125rem", fontWeight: 700, color: "#10b981", marginTop: "0.15rem" }}>
+                        {(d.total_reservations ?? 0) > 0 ? `${d.total_reservations} res` : (d.revpar ?? 0) > 0 ? `₹${d.revpar}` : "—"}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
                 {/* Bar chart */}
                 <div class="rdsa-card">
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "1rem", gap: "0.5rem", flexWrap: "wrap" }}>
                     <h3 style={{ fontSize: "0.875rem", fontWeight: 600, margin: 0, color: "var(--text-primary)" }}>
-                      {isInvoices ? "Bills Count" : isUnits ? "Portions Sold" : isRevenue ? "Dish Revenue" : "Food Profit"} Trend
+                      {isOccupancy ? "Occupancy Rate %" : isInvoices ? "Bills Count" : isUnits ? "Portions Sold" : isRevenue ? "Dish Revenue" : "Food Profit"} Trend
                     </h3>
                     <div style={{ display: "flex", gap: "0.375rem" }}>
                       <select class="rdsa-select" value={metric.value} onChange$={(e) => { metric.value = (e.target as HTMLSelectElement).value as any; }}>
@@ -440,6 +479,7 @@ export const RestaurantDishAnalyticsSlideOver = component$<Props>(({ itemId, ite
                         <option value="profit">Profit</option>
                         <option value="units">Portions</option>
                         <option value="invoices"># Bills</option>
+                        <option value="occupancy">Occupancy %</option>
                       </select>
                       <select class="rdsa-select" value={timeRange.value} onChange$={(e) => { timeRange.value = (e.target as HTMLSelectElement).value as any; }}>
                         <option value="7d">7 Days</option>
@@ -462,14 +502,16 @@ export const RestaurantDishAnalyticsSlideOver = component$<Props>(({ itemId, ite
                                 <div class="rdsa-bar-tip">
                                   <div style={{ fontWeight: 600, marginBottom: "0.15rem", fontSize: "0.7rem", color: "rgba(255,255,255,0.6)" }}>{pt.date}</div>
                                   <div style={{ fontWeight: 700 }}>
-                                    {isInvoices
+                                    {isOccupancy
+                                      ? `${val}% occupancy`
+                                      : isInvoices
                                       ? `${val} bill${val !== 1 ? "s" : ""}`
                                       : isUnits
                                       ? `${fmtU(val)} portions`
                                       : `₹${(val as number).toFixed(0)}`}
                                   </div>
                                   <div style={{ fontSize: "0.65rem", color: "rgba(255,255,255,0.5)", marginTop: "0.1rem" }}>
-                                    {isInvoices ? "bills" : isUnits ? "portions sold" : isRevenue ? "revenue" : "profit"}
+                                    {isOccupancy ? "occupancy rate" : isInvoices ? "bills" : isUnits ? "portions sold" : isRevenue ? "revenue" : "profit"}
                                   </div>
                                 </div>
                                 <div style={{ width: "100%", height: `${h}px`, borderRadius: "0.2rem 0.2rem 0 0", background: barBg, border: `1px solid ${barColor}`, opacity: 0.9 }} />

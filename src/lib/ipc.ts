@@ -95,6 +95,9 @@ export const getProvisionStatus = () =>
 export const provisionUserDbNow = () =>
   invoke<string>("provision_user_db_now");
 
+export const provisionMigrationsNow = () =>
+  invoke<string>("provision_migrations_now");
+
 export const recreateUserTable = (tableName: string) =>
   invoke<string>("recreate_user_table", { tableName });
 

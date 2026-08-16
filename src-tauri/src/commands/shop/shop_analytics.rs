@@ -343,20 +343,21 @@ pub async fn shop_get_item_billing_analytics(
     ).await.map_err(|e| e.to_string())?;
 
     let stmt = conn.prepare(
-        "SELECT id, item_id, COALESCE(item_name,''),
-                total_invoices, total_units, total_revenue, total_profit, total_cost, total_discount,
-                COALESCE(total_reservations, 0), COALESCE(total_cancellations, 0), COALESCE(total_no_shows, 0),
-                COALESCE(total_booked_hours, 0.0), COALESCE(occupancy_pct, 0.0), COALESCE(capacity_utilization, 0.0),
-                COALESCE(avg_booking_duration, 0.0), COALESCE(revpar, 0.0),
-                COALESCE(revenue_7d,'[]'), COALESCE(revenue_30d,'[]'), COALESCE(revenue_12m,'[]'),
-                COALESCE(profit_7d,'[]'),  COALESCE(profit_30d,'[]'),  COALESCE(profit_12m,'[]'),
-                COALESCE(occupancy_7d,'[]'), COALESCE(occupancy_30d,'[]'), COALESCE(occupancy_12m,'[]'),
-                COALESCE(city_breakdown,'{}'), COALESCE(state_breakdown,'{}'), COALESCE(country_breakdown,'{}'),
-                COALESCE(revenue_lifetime,'{}'), COALESCE(profit_lifetime,'{}'),
-                COALESCE(invoices_lifetime,'{}'), COALESCE(units_lifetime,'{}'), COALESCE(occupancy_lifetime,'{}'),
-                last_aggregated_at
-         FROM shop_item_billing_analytics
-         WHERE profile_id = ?1 AND item_id = ?2 LIMIT 1",
+        "SELECT a.id, a.item_id, COALESCE(NULLIF(a.item_name,''), i.name, a.item_id),
+                a.total_invoices, a.total_units, a.total_revenue, a.total_profit, a.total_cost, a.total_discount,
+                COALESCE(a.total_reservations, 0), COALESCE(a.total_cancellations, 0), COALESCE(a.total_no_shows, 0),
+                COALESCE(a.total_booked_hours, 0.0), COALESCE(a.occupancy_pct, 0.0), COALESCE(a.capacity_utilization, 0.0),
+                COALESCE(a.avg_booking_duration, 0.0), COALESCE(a.revpar, 0.0),
+                COALESCE(a.revenue_7d,'[]'), COALESCE(a.revenue_30d,'[]'), COALESCE(a.revenue_12m,'[]'),
+                COALESCE(a.profit_7d,'[]'),  COALESCE(a.profit_30d,'[]'),  COALESCE(a.profit_12m,'[]'),
+                COALESCE(a.occupancy_7d,'[]'), COALESCE(a.occupancy_30d,'[]'), COALESCE(a.occupancy_12m,'[]'),
+                COALESCE(a.city_breakdown,'{}'), COALESCE(a.state_breakdown,'{}'), COALESCE(a.country_breakdown,'{}'),
+                COALESCE(a.revenue_lifetime,'{}'), COALESCE(a.profit_lifetime,'{}'),
+                COALESCE(a.invoices_lifetime,'{}'), COALESCE(a.units_lifetime,'{}'), COALESCE(a.occupancy_lifetime,'{}'),
+                a.last_aggregated_at
+         FROM shop_item_billing_analytics a
+         LEFT JOIN shop_items i ON a.item_id = i.id AND a.profile_id = i.profile_id
+         WHERE a.profile_id = ?1 AND a.item_id = ?2 LIMIT 1",
     ).await.map_err(|e| e.to_string())?;
 
     let mut rows = stmt
@@ -424,8 +425,20 @@ pub async fn shop_aggregate_item_billing_analytics(
     let ts_30d = now - 30 * 86_400_i64;
     let ts_12m = now - 365 * 86_400_i64;
 
-    // Step 1: Upsert one row per item that appears in invoices
-    let upsert_sql = r#"
+    // Step 1: Upsert one row per item from shop_items catalog AND from document lines
+    let upsert_sql_1 = r#"
+INSERT OR IGNORE INTO shop_item_billing_analytics (id, profile_id, item_id, item_name)
+SELECT
+  'iba-' || substr(?1, 1, 16) || '-' || substr(si.id, 1, 16),
+  ?1,
+  si.id,
+  si.name
+FROM shop_items si
+WHERE si.profile_id = ?1 AND (si.archived = 0 OR si.archived IS NULL)
+    "#;
+    let _ = conn.execute(upsert_sql_1, crate::turso_params![profile_id.clone()]).await;
+
+    let upsert_sql_2 = r#"
 INSERT OR IGNORE INTO shop_item_billing_analytics (id, profile_id, item_id, item_name)
 SELECT
   'iba-' || substr(?1, 1, 16) || '-' || substr(l.item_id, 1, 16),
@@ -435,14 +448,10 @@ SELECT
 FROM shop_document_lines l
 JOIN shop_documents d ON d.id = l.document_id
 LEFT JOIN shop_items si ON si.id = l.item_id AND si.profile_id = ?1
-WHERE d.profile_id = ?1
-  AND d.doc_type = 'invoice'
-  AND d.status IN ('confirmed','paid','partial')
+WHERE d.profile_id = ?1 AND d.doc_type = 'invoice' AND d.status IN ('confirmed','paid','partial')
 GROUP BY l.item_id
     "#;
-    conn.execute(upsert_sql, crate::turso_params![profile_id.clone()])
-        .await
-        .map_err(|e| e.to_string())?;
+    let _ = conn.execute(upsert_sql_2, crate::turso_params![profile_id.clone()]).await;
 
     // Step 2: CTE UPDATE — recompute all columns for every item in one statement
     // ?1=profile_id  ?2=ts_7d  ?3=ts_30d  ?4=ts_12m  ?5=now_iso

@@ -12,6 +12,7 @@ import {
   LuChevronDown,
 } from "@qwikest/icons/lucide";
 import type { InvoiceBasic } from "./InvoiceDetailSlideOver";
+import { fmtMoney } from "~/lib/fin-format";
 
 export interface BillingTableProps {
   invoices: InvoiceBasic[];
@@ -28,8 +29,9 @@ export interface BillingTableProps {
 const statusColors: Record<string, { bg: string; text: string }> = {
   paid:      { bg: "rgba(16,185,129,0.12)", text: "#10b981" },
   confirmed: { bg: "rgba(59,130,246,0.12)", text: "#3b82f6" },
-  partial:   { bg: "rgba(245,158,11,0.12)", text: "#f59e0b" },
-  draft:     { bg: "var(--surface-3)",      text: "var(--text-secondary)" },
+  draft:     { bg: "rgba(107,114,128,0.12)", text: "#6b7280" },
+  cancelled: { bg: "rgba(239,68,68,0.12)", text: "#ef4444" },
+  refunded:  { bg: "rgba(245,158,11,0.12)", text: "#f59e0b" },
 };
 
 const PAY_ICON: Record<string, string> = {
@@ -40,12 +42,7 @@ const PAY_ICON: Record<string, string> = {
   cheque: "📝",
 };
 
-const fmt = (n: number) =>
-  new Intl.NumberFormat("en-IN", {
-    style: "currency",
-    currency: "INR",
-    maximumFractionDigits: 2,
-  }).format(n);
+const fmt = (n: number, currency?: string) => fmtMoney(n, currency);
 
 export const BillingTable = component$<BillingTableProps>(({
   invoices,

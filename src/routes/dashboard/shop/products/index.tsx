@@ -39,7 +39,8 @@ export default component$(() => {
         invoke<ShopUnit[]>("shop_list_units", {}),
         invoke<ShopCollection[]>("shop_list_collections", {}),
       ]);
-      items.value      = itemsRes;
+      // Filter table list to only show products in category cat_6
+      items.value      = itemsRes.filter(i => i.category_id === "cat_6" || i.shop_category_id === "cat_6");
       categories.value = catsRes;
       units.value      = unitsRes;
       collections.value = colsRes;
@@ -65,11 +66,16 @@ export default component$(() => {
   });
 
   const handleSaved = $(async (saved: ShopItem) => {
-    const exists = items.value.find(i => i.id === saved.id);
-    if (exists) {
-      items.value = items.value.map(i => i.id === saved.id ? saved : i);
+    const isCat6 = (saved.category_id === "cat_6" || saved.shop_category_id === "cat_6");
+    if (isCat6) {
+      const exists = items.value.find(i => i.id === saved.id);
+      if (exists) {
+        items.value = items.value.map(i => i.id === saved.id ? saved : i);
+      } else {
+        items.value = [saved, ...items.value];
+      }
     } else {
-      items.value = [saved, ...items.value];
+      items.value = items.value.filter(i => i.id !== saved.id);
     }
   });
 
@@ -93,7 +99,8 @@ export default component$(() => {
       // Revert on failure by re-fetching
       console.error("[shop/products] toggle published failed:", e);
       try {
-        items.value = await invoke<ShopItem[]>("shop_list_items", {});
+        const fresh = await invoke<ShopItem[]>("shop_list_items", {});
+        items.value = fresh.filter(i => (i.category_id === "cat_6" || i.shop_category_id === "cat_6"));
       } catch { /* refresh best-effort */ }
     }
   });
@@ -107,6 +114,7 @@ export default component$(() => {
         categories={categories}
         collections={collections}
         units={units}
+        defaultCategoryId="cat_6"
         onSaved$={handleSaved}
       />
 

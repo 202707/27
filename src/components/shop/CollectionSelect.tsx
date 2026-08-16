@@ -19,7 +19,7 @@ import {
   type Signal,
   type PropFunction,
 } from "@builder.io/qwik";
-import { LuPlus, LuLoader } from "@qwikest/icons/lucide";
+import { LuLoader } from "@qwikest/icons/lucide";
 import { invoke } from "@tauri-apps/api/core";
 import { SlideOver } from "~/components/SlideOver";
 
@@ -39,6 +39,7 @@ export interface CollectionSelectProps {
   onChange$: PropFunction<(id: string) => void>;
   collections: Signal<ShopCollection[]>;
   onCreated$?: PropFunction<(col: ShopCollection) => void>;
+  showNewSignal?: Signal<boolean>;
 }
 
 const SELECT_ARROW = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E")`;
@@ -65,9 +66,10 @@ const labelStyle = {
 };
 
 export const CollectionSelect = component$<CollectionSelectProps>(({
-  value, onChange$, collections, onCreated$,
+  value, onChange$, collections, onCreated$, showNewSignal,
 }) => {
-  const showNew = useSignal(false);
+  const internalShowNew = useSignal(false);
+  const showNew = showNewSignal || internalShowNew;
   const newName = useSignal("");
   const newParent = useSignal("");
   const newDesc = useSignal("");
@@ -134,28 +136,6 @@ export const CollectionSelect = component$<CollectionSelectProps>(({
           <option key={col.id} value={col.id}>{col.name}</option>
         ))}
       </select>
-
-      {/* "Create new" toggle button */}
-      <button
-        type="button"
-        onClick$={() => { showNew.value = true; }}
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: "0.3rem",
-          background: "transparent",
-          border: "none",
-          color: "var(--accent)",
-          fontSize: "0.75rem",
-          fontWeight: "500",
-          cursor: "pointer",
-          padding: "0",
-          width: "fit-content",
-        }}
-      >
-        <LuPlus style="width:0.75rem;height:0.75rem;" />
-        Create new collection
-      </button>
 
       {/* ── SlideOver for Creation ────────────────────────────────────────── */}
       <SlideOver

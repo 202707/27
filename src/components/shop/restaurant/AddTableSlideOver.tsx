@@ -14,7 +14,7 @@ import {
   type Signal,
   type PropFunction,
 } from "@builder.io/qwik";
-import { LuSave, LuLoader, LuSquare } from "@qwikest/icons/lucide";
+import { LuSave, LuLoader } from "@qwikest/icons/lucide";
 import { SlideOver } from "~/components/SlideOver";
 import { invoke } from "@tauri-apps/api/core";
 
@@ -61,24 +61,7 @@ const labelStyle = {
   marginBottom: "0.375rem",
 };
 
-function SectionTitle({ children }: { children: string }) {
-  return (
-    <div
-      style={{
-        fontSize: "0.75rem",
-        fontWeight: "600",
-        color: "var(--text-secondary)",
-        textTransform: "uppercase",
-        letterSpacing: "0.06em",
-        marginBottom: "0.875rem",
-        paddingBottom: "0.5rem",
-        borderBottom: "1px solid var(--border)",
-      }}
-    >
-      {children}
-    </div>
-  );
-}
+
 
 export const AddTableSlideOver = component$<AddTableSlideOverProps>(
   ({ open, editingTable, onSaved$ }) => {
@@ -143,7 +126,6 @@ export const AddTableSlideOver = component$<AddTableSlideOverProps>(
         width="480px"
         icon="square"
       >
-        <LuSquare q:slot="icon" style="width:1.25rem;height:1.25rem;color:var(--brand-primary);flex-shrink:0;" />
 
         <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
           {error.value && (
@@ -162,7 +144,6 @@ export const AddTableSlideOver = component$<AddTableSlideOverProps>(
 
           {/* Section 1: Basic Information */}
           <div>
-            <SectionTitle>Table Identification</SectionTitle>
             <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
               <div>
                 <label style={labelStyle}>Table Name / Label *</label>
@@ -203,7 +184,6 @@ export const AddTableSlideOver = component$<AddTableSlideOverProps>(
 
           {/* Section 2: Seating & Minimum Spend */}
           <div>
-            <SectionTitle>Seating & Minimum Spend</SectionTitle>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem" }}>
               <div>
                 <label style={labelStyle}>Seating Capacity</label>

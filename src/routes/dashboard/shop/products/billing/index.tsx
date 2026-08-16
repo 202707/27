@@ -12,6 +12,7 @@ import { NewBillModal, type BilledResult } from "~/components/shop/NewBillModal"
 import type { CustomerBasic } from "~/components/shop/CustomerLookupSlideOver";
 import { InvoiceDetailSlideOver, type InvoiceBasic, type InvoiceDetail } from "~/components/shop/InvoiceDetailSlideOver";
 import { BillingTable } from "~/components/shop/BillingTable";
+import { fmtMoney } from "~/lib/fin-format";
 
 const PAGE = 30;
 
@@ -148,8 +149,7 @@ export default component$(() => {
     setTimeout(() => { lastBilled.value = null; }, 5000);
   });
 
-  const fmt = (n: number) =>
-    new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 }).format(n);
+  const fmt = (n: number) => fmtMoney(n);
 
   // Today's stats
   const todayStart = new Date(); todayStart.setHours(0, 0, 0, 0);
@@ -162,7 +162,7 @@ export default component$(() => {
 
   return (
     <>
-      <NewBillModal open={showBillModal} customers={allCustomers} onBilled$={handleBilled} editInvoice={editInvoiceForModal} />
+      <NewBillModal open={showBillModal} customers={allCustomers} onBilled$={handleBilled} editInvoice={editInvoiceForModal} filterCategoryId="cat_6" />
 
       <InvoiceDetailSlideOver
         open={showDetail}

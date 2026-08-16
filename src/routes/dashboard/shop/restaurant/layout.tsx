@@ -18,10 +18,12 @@ import { invoke } from "@tauri-apps/api/core";
 import type { ShopTable } from "~/components/shop/restaurant/TableLayoutGrid";
 import type { ShopKOT } from "~/components/shop/restaurant/KOTQueueCard";
 import type { CustomerBasic } from "~/components/shop/CustomerLookupSlideOver";
+import type { StayReservation } from "~/components/shop/stays/RoomLayoutGrid";
 
 export interface RestaurantState {
   tables: ShopTable[];
   kots: ShopKOT[];
+  reservations: StayReservation[];
   customers: CustomerBasic[];
   menuItems: any[];
   recipes: any[];
@@ -39,6 +41,7 @@ export default component$(() => {
   const state = useStore<RestaurantState>({
     tables: [],
     kots: [],
+    reservations: [],
     customers: [],
     menuItems: [],
     recipes: [],
@@ -51,9 +54,10 @@ export default component$(() => {
 
   const fetchData = $(async () => {
     try {
-      const [tblRes, kotRes, custRes, itemRes, recRes, invRes] = await Promise.all([
+      const [tblRes, kotRes, resRes, custRes, itemRes, recRes, invRes] = await Promise.all([
         invoke<ShopTable[]>("shop_list_restaurant_tables", {}).catch(() => []),
         invoke<ShopKOT[]>("shop_list_kots", {}).catch(() => []),
+        invoke<StayReservation[]>("shop_list_stay_reservations", {}).catch(() => []),
         invoke<CustomerBasic[]>("shop_list_customers", {}).catch(() => []),
         invoke<any[]>("shop_list_items", {}).catch(() => []),
         invoke<any[]>("shop_list_recipes", {}).catch(() => []),
@@ -61,6 +65,7 @@ export default component$(() => {
       ]);
       state.tables = tblRes;
       state.kots = kotRes;
+      state.reservations = resRes;
       state.customers = custRes;
       state.menuItems = itemRes;
       state.recipes = recRes;

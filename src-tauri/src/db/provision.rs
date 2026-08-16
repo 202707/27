@@ -128,7 +128,7 @@ pub async fn provision_user_database(db: &UserDb) -> Result<()> {
     Ok(())
 }
 
-pub async fn run_migrations(db: &UserDb) -> Result<()> {
+pub async fn run_migrations(db: &UserDb) -> Result<(usize, usize)> {
     let conn = db.conn()?;
 
     let all_migrations = crate::db::schema_version::CORE_MIGRATIONS;
@@ -161,21 +161,30 @@ pub async fn run_migrations(db: &UserDb) -> Result<()> {
         }
     }
 
+    let mut newly_added = 0;
+    let mut already_existed = 0;
+
     if !pending.is_empty() {
         for m in pending {
-            // Always attempt the SQL — ALTER TABLE is idempotent on fresh DBs
-            // because the column already exists in the CREATE TABLE statement.
-            // If the column already exists (duplicate column error), the migration
-            // is still marked as applied so it won't retry next launch.
+            let mut is_existing = false;
             if let Err(e) = conn.execute(m.sql, crate::turso_params![]).await {
-                log::warn!("Migration {} failed (may be harmless): {}", m.id, e);
-                // Still mark as applied if the error is "duplicate column" —
-                // that means the schema is already correct.
+                log::warn!("Migration {} failed: {}", m.id, e);
                 let err_str = e.to_string().to_lowercase();
-                if !err_str.contains("duplicate column") && !err_str.contains("already exists") {
+                if !err_str.contains("duplicate column")
+                    && !err_str.contains("already exists")
+                    && !err_str.contains("no such column")
+                {
                     continue; // real error — don't mark as applied, retry next launch
                 }
+                is_existing = true;
             }
+
+            if is_existing {
+                already_existed += 1;
+            } else {
+                newly_added += 1;
+            }
+
             let _ = conn
                 .execute(
                     "INSERT OR IGNORE INTO _schema_migrations (id) VALUES (?)",
@@ -185,7 +194,7 @@ pub async fn run_migrations(db: &UserDb) -> Result<()> {
         }
     }
 
-    Ok(())
+    Ok((newly_added, already_existed))
 }
 
 // ── All CREATE TABLE / INDEX / TRIGGER SQL ────────────────────────────────────
@@ -360,7 +369,7 @@ const SCHEMA_SQL: &[&str] = &[
     industry TEXT,
     country TEXT,
     currency TEXT,
-    supported_currencies TEXT NOT NULL DEFAULT '["INR","USD","EUR","GBP"]',
+    supported_currencies TEXT NOT NULL DEFAULT '[]',
     theme TEXT NOT NULL DEFAULT '{}',
     working_hours TEXT DEFAULT '{}',
     crm_auto_approve INTEGER NOT NULL DEFAULT 0,

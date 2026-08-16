@@ -29,6 +29,7 @@ import {
   LuChevronLeft,
   LuChevronRight,
 } from "@qwikest/icons/lucide";
+import { fmtMoney } from "~/lib/fin-format";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -47,12 +48,17 @@ export interface ShopItem {
   unit_id?: string;
   hsn_sac_code?: string;
   price: number;
-  cost_price: number;
+  cost_price?: number;
   compare_price?: number;
-  default_mrp: number;
+  default_mrp?: number;
+  unit_price?: number;
   discount_pct: number;
+  extra_discount?: number;
+  weight?: number;
+  weight_unit?: string;
   description?: string;
   sku?: string;
+  barcode?: string;
   currency?: string;
   is_taxable: number;
   tax_inclusive?: number;
@@ -64,6 +70,7 @@ export interface ShopItem {
   affiliate_id?: string;
   external_url?: string;
   media_id?: string;
+  media_url?: string;
   seo_og_image?: string;
   slider_id?: string;
   video_url?: string;
@@ -72,6 +79,9 @@ export interface ShopItem {
   faq?: string;
   additional_details?: string;
   ai_summary?: string;
+  options?: string;
+  variant_group_by?: string;
+  has_variants?: number;
 }
 
 export interface ShopUnit {
@@ -168,10 +178,7 @@ export const ShopProductTable = component$<ShopProductTableProps>((
   const catName = (catId: string) =>
     categories.value.find(c => c.id === catId)?.name ?? "—";
 
-  const fmt = (n: number) =>
-    new Intl.NumberFormat("en-IN", {
-      style: "currency", currency: "INR", maximumFractionDigits: 2,
-    }).format(n);
+  const fmt = (n: number, cur?: string) => fmtMoney(n, cur);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
@@ -397,7 +404,7 @@ export const ShopProductTable = component$<ShopProductTableProps>((
                         whiteSpace: "nowrap",
                       }}
                     >
-                      {fmt(item.price)}
+                      {fmt(item.price, item.currency)}
                     </td>
 
                     {/* Cost */}
@@ -410,7 +417,7 @@ export const ShopProductTable = component$<ShopProductTableProps>((
                         whiteSpace: "nowrap",
                       }}
                     >
-                      {item.cost_price > 0 ? fmt(item.cost_price) : "—"}
+                      {(item.cost_price || 0) > 0 ? fmt(item.cost_price || 0, item.currency) : "—"}
                     </td>
 
                     {/* Published toggle */}

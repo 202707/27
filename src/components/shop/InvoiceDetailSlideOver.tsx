@@ -8,11 +8,14 @@ import {
   type PropFunction,
 } from "@builder.io/qwik";
 import { SlideOver } from "~/components/SlideOver";
+import { fmtMoney } from "~/lib/fin-format";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 export interface InvoiceBasic {
   id: string;
+  user_id?: string | null;
+  updated_by?: string | null;
   doc_number: string;
   doc_date: number;
   status: string;
@@ -73,8 +76,7 @@ export interface InvoiceDetailSlideOverProps {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-const fmt = (n: number) =>
-  new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 }).format(n);
+const fmt = (n: number, currency?: string) => fmtMoney(n, currency);
 
 const fmtDate = (ts: number) =>
   new Date(ts * 1000).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });

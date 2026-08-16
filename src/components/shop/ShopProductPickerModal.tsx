@@ -27,6 +27,8 @@ export interface ShopProductPickerModalProps {
   open: Signal<boolean>;
   selectedParentId?: string;
   excludeItemId?: string; // Exclude self when editing to avoid circular references
+  systemCategoryId?: string; // System vertical category (cat_6, cat_29, cat_30)
+  shopCategoryId?: string; // User store category from dropdown
   onSelect$: PropFunction<(item: ShopItem | null) => void>;
 }
 
@@ -34,6 +36,8 @@ export const ShopProductPickerModal = component$<ShopProductPickerModalProps>(({
   open,
   selectedParentId,
   excludeItemId,
+  systemCategoryId,
+  shopCategoryId,
   onSelect$,
 }) => {
   const items = useSignal<ShopItem[]>([]);
@@ -64,6 +68,12 @@ export const ShopProductPickerModal = component$<ShopProductPickerModalProps>(({
     const query = search.value.toLowerCase().trim();
     return items.value.filter((item) => {
       if (excludeItemId && item.id === excludeItemId) return false;
+      if (systemCategoryId) {
+        if (item.category_id && item.category_id !== systemCategoryId) return false;
+      }
+      if (shopCategoryId) {
+        if (item.shop_category_id && item.shop_category_id !== shopCategoryId) return false;
+      }
       if (!query) return true;
       return (
         item.name.toLowerCase().includes(query) ||
@@ -74,7 +84,7 @@ export const ShopProductPickerModal = component$<ShopProductPickerModalProps>(({
 
   return (
     <SlideOver open={open} title="Select Parent Product" subtitle="Group items (e.g., outfit set)." width="520px">
-      <div style={{ padding: "1.25rem", display: "flex", flexDirection: "column", gap: "1rem" }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
         {/* Search & Clear option */}
         <div style={{ display: "flex", gap: "0.5rem" }}>
           <div style={{ position: "relative", flex: 1 }}>

@@ -54,7 +54,7 @@ export default component$(() => {
   });
 
   const filteredItems = ctx.menuItems
-    .filter((i) => !i.category_id || i.category_id === "cat_29")
+    .filter((i) => i.item_type === "menu" || !i.category_id || i.category_id === "cat_29")
     .map((i) => ({
       id: i.id,
       name: i.name,
@@ -239,7 +239,7 @@ export default component$(() => {
         collections={collections}
         units={units}
         defaultCategoryId="cat_29"
-        defaultItemType="physical"
+        defaultItemType="menu"
         onSaved$={$(async () => {
           await loadItems();
         })}

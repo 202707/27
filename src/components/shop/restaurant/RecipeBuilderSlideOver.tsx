@@ -81,24 +81,7 @@ const labelStyle = {
   marginBottom: "0.375rem",
 };
 
-function SectionTitle({ children }: { children: string }) {
-  return (
-    <div
-      style={{
-        fontSize: "0.75rem",
-        fontWeight: "600",
-        color: "var(--text-secondary)",
-        textTransform: "uppercase",
-        letterSpacing: "0.06em",
-        marginBottom: "0.875rem",
-        paddingBottom: "0.5rem",
-        borderBottom: "1px solid var(--border)",
-      }}
-    >
-      {children}
-    </div>
-  );
-}
+
 
 export const RecipeBuilderSlideOver = component$<RecipeBuilderSlideOverProps>(
   ({ open, onSaved$ }) => {
@@ -259,7 +242,6 @@ export const RecipeBuilderSlideOver = component$<RecipeBuilderSlideOverProps>(
 
           {/* Section 1: Target Menu Dish (Searchable Popover) */}
           <div>
-            <SectionTitle>Target Menu Dish & Yield</SectionTitle>
             <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginBottom: "0.75rem", marginTop: "-0.5rem" }}>
               The prepared food/drink item from your catalogue that guests order.
             </div>
@@ -431,7 +413,6 @@ export const RecipeBuilderSlideOver = component$<RecipeBuilderSlideOverProps>(
 
           {/* Section 2: Ingredients Breakdown */}
           <div>
-            <SectionTitle>Raw Ingredients & Materials</SectionTitle>
             <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginBottom: "0.75rem", marginTop: "-0.5rem" }}>
               Raw stock/groceries deducted from inventory when this dish is prepared.
             </div>

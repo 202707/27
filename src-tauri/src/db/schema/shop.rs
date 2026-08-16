@@ -30,6 +30,7 @@ pub const SHOP_SCHEMA: &[&str] = &[
     media_id    TEXT,
     sort_order  INTEGER NOT NULL DEFAULT 0,
     is_active   INTEGER NOT NULL DEFAULT 1,
+    attributes  TEXT NOT NULL DEFAULT '[]',
     created_at  INTEGER NOT NULL DEFAULT (strftime('%s','now'))
   )"#,
     r#"CREATE INDEX IF NOT EXISTS idx_shop_categories_profile
@@ -129,8 +130,10 @@ pub const SHOP_SCHEMA: &[&str] = &[
     description        TEXT,
     external_url       TEXT,                        -- raw external landing URL (e.g. Amazon product page)
     sku                TEXT,
+    barcode            TEXT,
     hsn_sac_code       TEXT,
     media_id           TEXT,
+    media_url          TEXT,
     slider_id          TEXT,
     video_url          TEXT,
     video_media_id     TEXT,
@@ -140,11 +143,22 @@ pub const SHOP_SCHEMA: &[&str] = &[
     cost_price         REAL NOT NULL DEFAULT 0,
     compare_price      REAL,
     default_mrp        REAL NOT NULL DEFAULT 0,    -- Maximum Retail Price ceiling
+    unit_price         REAL NOT NULL DEFAULT 0,    -- Per-unit price calculation (e.g. ₹70/100g)
     discount_pct       REAL NOT NULL DEFAULT 0,    -- Default % discount
+    extra_discount     REAL NOT NULL DEFAULT 0,    -- Secondary promo % discount (dis1 + dis2)
     currency           TEXT NOT NULL DEFAULT 'INR',
     tax_rate_id        TEXT,
     is_taxable         INTEGER NOT NULL DEFAULT 1,
     tax_inclusive      INTEGER NOT NULL DEFAULT 0,
+
+    -- ── Weight & Dimensions ──
+    weight             REAL NOT NULL DEFAULT 0,
+    weight_unit        TEXT NOT NULL DEFAULT 'kg',
+    dim_length         REAL NOT NULL DEFAULT 0,
+    width              REAL NOT NULL DEFAULT 0,
+    height             REAL NOT NULL DEFAULT 0,
+    dimension_unit     TEXT NOT NULL DEFAULT 'cm',
+    country_of_origin  TEXT,
 
     -- ── Inventory & Status ──
     track_inventory    INTEGER NOT NULL DEFAULT 0,
@@ -162,6 +176,9 @@ pub const SHOP_SCHEMA: &[&str] = &[
     faq                TEXT NOT NULL DEFAULT '[]',   -- FAQ schema JSON: [{ question, answer }]
     additional_details TEXT NOT NULL DEFAULT '{}',  -- key|value JSON metadata: { "Warranty": "1 Year", ... }
     item_meta          TEXT NOT NULL DEFAULT '{}',   -- type-specific extras (booking, stays, rentals)
+    options            TEXT NOT NULL DEFAULT '[]',   -- variant options JSON: [{ name: "Color", values: ["Red", "Blue"] }]
+    variant_group_by   TEXT,                        -- default group_by preference (e.g. "Colour", "Size")
+    has_variants       INTEGER NOT NULL DEFAULT 0,  -- 1 = has item variants in shop_item_variants
     ai_summary         TEXT,                        -- AI summary for product page / SEO
     tags               TEXT NOT NULL DEFAULT '[]',
 
@@ -234,21 +251,51 @@ pub const SHOP_SCHEMA: &[&str] = &[
     // attributes JSON example: { "color": "Red", "size": "XL", "weight": "500g" }
     // price_delta is added to parent item price (can be negative for smaller sizes).
     r#"CREATE TABLE IF NOT EXISTS shop_item_variants (
-    id          TEXT PRIMARY KEY,
-    profile_id  TEXT NOT NULL,
-    item_id     TEXT NOT NULL,
-    name        TEXT NOT NULL,
-    sku         TEXT,
-    barcode     TEXT,
-    price_delta REAL NOT NULL DEFAULT 0,
-    cost_price  REAL NOT NULL DEFAULT 0,
-    stock_qty   REAL NOT NULL DEFAULT 0,
-    media_id    TEXT,
-    attributes  TEXT NOT NULL DEFAULT '{}',
-    is_active   INTEGER NOT NULL DEFAULT 1,
-    sort_order  INTEGER NOT NULL DEFAULT 0,
-    created_at  INTEGER NOT NULL DEFAULT (strftime('%s','now')),
-    updated_at  INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+    id            TEXT PRIMARY KEY,
+    profile_id    TEXT NOT NULL,
+    item_id       TEXT NOT NULL,
+    name          TEXT NOT NULL,
+    sku           TEXT,
+    barcode       TEXT,
+    price         REAL,
+    price_delta   REAL NOT NULL DEFAULT 0,
+    cost_price    REAL NOT NULL DEFAULT 0,
+    compare_price REAL,
+    default_mrp   REAL NOT NULL DEFAULT 0,
+    unit_price    REAL NOT NULL DEFAULT 0,
+    discount_pct  REAL NOT NULL DEFAULT 0,
+    extra_discount REAL NOT NULL DEFAULT 0,
+    stock_qty     REAL NOT NULL DEFAULT 0,
+    media_id      TEXT,
+    media_url     TEXT,
+    slider_id     TEXT,
+    hsn_sac_code  TEXT,
+    weight        REAL NOT NULL DEFAULT 0,
+    weight_unit   TEXT NOT NULL DEFAULT 'kg',
+    dim_length    REAL NOT NULL DEFAULT 0,
+    width         REAL NOT NULL DEFAULT 0,
+    height        REAL NOT NULL DEFAULT 0,
+    dimension_unit TEXT NOT NULL DEFAULT 'cm',
+    country_of_origin TEXT,
+    allow_backorder INTEGER NOT NULL DEFAULT 0,
+    track_inventory INTEGER NOT NULL DEFAULT 1,
+    tax_rate_id   TEXT,
+    is_taxable    INTEGER NOT NULL DEFAULT 1,
+    tax_inclusive INTEGER NOT NULL DEFAULT 0,
+    attributes    TEXT NOT NULL DEFAULT '{}',
+    color_hex     TEXT,
+    is_active     INTEGER NOT NULL DEFAULT 1,
+    sort_order    INTEGER NOT NULL DEFAULT 0,
+
+    -- ── SEO & Social Metadata ──
+    seo_title          TEXT,
+    seo_og_image       TEXT,
+    seo_description    TEXT,
+    seo_robots         TEXT,
+    seo_block_indexing INTEGER NOT NULL DEFAULT 0,
+
+    created_at    INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+    updated_at    INTEGER NOT NULL DEFAULT (strftime('%s','now'))
   )"#,
     r#"CREATE INDEX IF NOT EXISTS idx_shop_item_variants_item
      ON shop_item_variants (item_id)"#,
@@ -322,10 +369,4 @@ pub const SHOP_SCHEMA: &[&str] = &[
      ON shop_price_lists (profile_id)"#,
 ];
 
-pub const MIGRATIONS_SQL: &[Migration] = &[
-    Migration { id: "20260808_shop_items_seo_og_image", table: "shop_items", sql: "ALTER TABLE shop_items ADD COLUMN seo_og_image TEXT;" },
-    Migration { id: "20260808_shop_items_seo_title", table: "shop_items", sql: "ALTER TABLE shop_items ADD COLUMN seo_title TEXT;" },
-    Migration { id: "20260808_shop_items_seo_description", table: "shop_items", sql: "ALTER TABLE shop_items ADD COLUMN seo_description TEXT;" },
-    Migration { id: "20260808_shop_items_seo_robots", table: "shop_items", sql: "ALTER TABLE shop_items ADD COLUMN seo_robots TEXT;" },
-    Migration { id: "20260808_shop_items_seo_block_indexing", table: "shop_items", sql: "ALTER TABLE shop_items ADD COLUMN seo_block_indexing INTEGER NOT NULL DEFAULT 0;" },
-];
+pub const MIGRATIONS_SQL: &[Migration] = &[];

@@ -24,5 +24,7 @@ pub mod price_lists;
 pub mod restaurant;
 pub mod shop_analytics;
 pub mod stock;
+pub mod stays;
 pub mod units;
+pub mod variants;
 pub mod vendors;

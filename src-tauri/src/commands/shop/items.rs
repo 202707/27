@@ -55,6 +55,9 @@ pub struct ShopItem {
     pub faq: Option<String>,
     pub additional_details: Option<String>,
     pub ai_summary: Option<String>,
+    pub options: Option<String>,
+    pub variant_group_by: Option<String>,
+    pub has_variants: i64,
     pub seo_title: Option<String>,
     pub seo_description: Option<String>,
     pub seo_og_image: Option<String>,
@@ -97,6 +100,9 @@ pub struct CreateItemData {
     pub faq: Option<String>,
     pub additional_details: Option<String>,
     pub ai_summary: Option<String>,
+    pub options: Option<String>,
+    pub variant_group_by: Option<String>,
+    pub has_variants: Option<i64>,
     pub seo_title: Option<String>,
     pub seo_description: Option<String>,
     pub seo_og_image: Option<String>,
@@ -140,6 +146,9 @@ pub struct UpdateItemData {
     pub faq: Option<String>,
     pub additional_details: Option<String>,
     pub ai_summary: Option<String>,
+    pub options: Option<String>,
+    pub variant_group_by: Option<String>,
+    pub has_variants: Option<i64>,
     pub seo_title: Option<String>,
     pub seo_description: Option<String>,
     pub seo_og_image: Option<String>,
@@ -218,17 +227,21 @@ fn row_to_item(row: crate::db::turso::TursoRow) -> ShopItem {
         faq: row.get(38).ok(),
         additional_details: row.get(39).ok(),
         ai_summary: row.get(40).ok(),
-        seo_title: row.get(41).ok(),
-        seo_description: row.get(42).ok(),
-        seo_og_image: row.get(43).ok(),
-        seo_robots: row.get(44).ok(),
-        seo_block_indexing: row.get(45).unwrap_or(0),
+        options: row.get(41).ok(),
+        variant_group_by: row.get(42).ok(),
+        has_variants: row.get(43).unwrap_or(0),
+        seo_title: row.get(44).ok(),
+        seo_description: row.get(45).ok(),
+        seo_og_image: row.get(46).ok(),
+        seo_robots: row.get(47).ok(),
+        seo_block_indexing: row.get(48).unwrap_or(0),
     }
 }
 
 const SELECT_COLS: &str = "id, profile_id, user_id, updated_by, link_id, affiliate_id, item_type, category_id, shop_category_id, parent_id, collection_id, name, slug, description, external_url, sku, \
      unit_id, hsn_sac_code, media_id, slider_id, video_url, video_media_id, price, cost_price, compare_price, default_mrp, discount_pct, currency, \
      is_taxable, tax_inclusive, is_active, published, sort_order, created_at, updated_at, track_inventory, sections, hide_default_sections, faq, additional_details, ai_summary, \
+     options, variant_group_by, has_variants, \
      seo_title, seo_description, seo_og_image, seo_robots, seo_block_indexing";
 
 // ── Commands ──────────────────────────────────────────────────────────────────
@@ -247,7 +260,7 @@ pub async fn shop_list_items(
         conn.query(
             &format!(
                 "SELECT {SELECT_COLS} FROM shop_items \
-                      WHERE profile_id = ?1 AND item_type = ?2 AND is_active = 1 \
+                      WHERE profile_id = ?1 AND item_type = ?2 AND (archived = 0 OR archived IS NULL) \
                       ORDER BY sort_order ASC, name ASC"
             ),
             crate::turso_params![profile_id, t.clone()],
@@ -258,7 +271,7 @@ pub async fn shop_list_items(
         conn.query(
             &format!(
                 "SELECT {SELECT_COLS} FROM shop_items \
-                      WHERE profile_id = ?1 AND is_active = 1 \
+                      WHERE profile_id = ?1 AND (archived = 0 OR archived IS NULL) \
                       ORDER BY sort_order ASC, name ASC"
             ),
             crate::turso_params![profile_id],
@@ -343,6 +356,9 @@ pub async fn shop_create_item(
     let hide_default_sections: i64 = data.hide_default_sections.unwrap_or(0);
     let faq = data.faq.unwrap_or_else(|| "[]".to_string());
     let additional_details = data.additional_details.unwrap_or_else(|| "{}".to_string());
+    let options = data.options.unwrap_or_else(|| "[]".to_string());
+    let variant_group_by = data.variant_group_by;
+    let has_variants: i64 = data.has_variants.unwrap_or(0);
 
     let raw_cat = data.category_id.unwrap_or_default();
     let category_id = if raw_cat.trim().is_empty() {
@@ -356,8 +372,9 @@ pub async fn shop_create_item(
          (id, profile_id, user_id, updated_by, link_id, affiliate_id, item_type, category_id, shop_category_id, parent_id, collection_id, name, slug, description, external_url, sku, \
           hsn_sac_code, unit_id, media_id, slider_id, video_url, video_media_id, price, cost_price, compare_price, default_mrp, discount_pct, \
           currency, is_taxable, tax_inclusive, is_active, sort_order, track_inventory, sections, hide_default_sections, faq, additional_details, ai_summary, \
+          options, variant_group_by, has_variants, \
           seo_title, seo_description, seo_og_image, seo_robots, seo_block_indexing) \
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,1,0,?31,?32,?33,?34,?35,?36,?37,?38,?39,?40,?41)",
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,1,0,?31,?32,?33,?34,?35,?36,?37,?38,?39,?40,?41,?42,?43,?44)",
         crate::turso_params![
             id.clone(),
             profile_id.clone(),
@@ -365,12 +382,12 @@ pub async fn shop_create_item(
             user_id,
             data.link_id,
             data.affiliate_id,
-            item_type,
+            item_type.clone(),
             category_id,
             data.shop_category_id,
             data.parent_id,
             data.collection_id,
-            data.name,
+            data.name.clone(),
             slug,
             data.description,
             data.external_url,
@@ -395,6 +412,9 @@ pub async fn shop_create_item(
             faq,
             additional_details,
             data.ai_summary,
+            options,
+            variant_group_by,
+            has_variants,
             data.seo_title,
             data.seo_description,
             data.seo_og_image,
@@ -404,6 +424,22 @@ pub async fn shop_create_item(
     )
     .await
     .map_err(|e| e.to_string())?;
+
+    if item_type == "stay" || item_type == "booking" {
+        conn.execute(
+            "INSERT OR REPLACE INTO shop_locations \
+             (id, profile_id, location_type, name, base_rate, status, is_active) \
+             VALUES (?, ?, 'room', ?, ?, 'available', 1)",
+            crate::turso_params![
+                id.clone(),
+                profile_id.clone(),
+                data.name,
+                data.price,
+            ],
+        )
+        .await
+        .ok();
+    }
 
     shop_get_item(id, state).await
 }
@@ -550,6 +586,15 @@ pub async fn shop_update_item(
     if let Some(ref v) = data.ai_summary {
         update_col!("ai_summary", v.clone());
     }
+    if let Some(ref v) = data.options {
+        update_col!("options", v.clone());
+    }
+    if let Some(ref v) = data.variant_group_by {
+        update_col!("variant_group_by", v.clone());
+    }
+    if let Some(v) = data.has_variants {
+        update_col!("has_variants", v);
+    }
     if let Some(ref v) = data.seo_title {
         update_col!("seo_title", v.clone());
     }
@@ -569,7 +614,7 @@ pub async fn shop_update_item(
     shop_get_item(item_id, state).await
 }
 
-/// Soft-delete (set is_active = 0) a shop item.
+/// Soft-delete / archive (set archived = 1) a shop item.
 #[tauri::command]
 pub async fn shop_delete_item(
     item_id: String,
@@ -580,12 +625,20 @@ pub async fn shop_delete_item(
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     conn.execute(
-        "UPDATE shop_items SET is_active = 0, updated_at = strftime('%s','now') \
+        "UPDATE shop_items SET archived = 1, archived_at = strftime('%s','now'), updated_at = strftime('%s','now') \
+         WHERE id = ?1 AND profile_id = ?2",
+        crate::turso_params![item_id.clone(), profile_id.clone()],
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+
+    conn.execute(
+        "UPDATE shop_locations SET archived = 1, archived_at = strftime('%s','now'), updated_at = strftime('%s','now') \
          WHERE id = ?1 AND profile_id = ?2",
         crate::turso_params![item_id, profile_id],
     )
     .await
-    .map_err(|e| e.to_string())?;
+    .ok();
 
     Ok(())
 }

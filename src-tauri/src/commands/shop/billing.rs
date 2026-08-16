@@ -48,6 +48,8 @@ pub struct InvoiceLine {
 pub struct Invoice {
     pub id: String,
     pub profile_id: String,
+    pub user_id: Option<String>,
+    pub updated_by: Option<String>,
     pub doc_number: String,
     pub doc_date: i64,
     pub status: String,
@@ -61,6 +63,7 @@ pub struct Invoice {
     pub profit: f64, // SUM((unit_price - unit_cost) * qty) at billing time
     pub notes: Option<String>,
     pub created_at: i64,
+    pub updated_at: i64,
     // Enriched fields (joined at query time)
     pub customer_name: Option<String>,
     pub payment_mode: Option<String>,
@@ -94,6 +97,8 @@ pub struct CreateInvoiceData {
     pub vendor_id: Option<String>,
     pub status: Option<String>, // "draft" | "confirmed" (default)
     pub doc_type: Option<String>, // "invoice" (default) | "job_order" | etc.
+    pub user_id: Option<String>,
+    pub updated_by: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -105,6 +110,8 @@ pub struct UpdateInvoiceData {
     pub customer_id: Option<String>,
     pub vendor_id: Option<String>,
     pub doc_type: Option<String>,
+    pub user_id: Option<String>,
+    pub updated_by: Option<String>,
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -257,15 +264,21 @@ pub async fn shop_create_invoice(
     let status = data.status.as_deref().unwrap_or("confirmed");
     let (amount_paid_init, amount_due_init) = (0.0_f64, grand_total);
 
+    let active_uid = state.get_current_user_id().await;
+    let user_id = data.user_id.unwrap_or(active_uid.clone());
+    let updated_by = data.updated_by.unwrap_or(active_uid);
+
     conn.execute(
         "INSERT INTO shop_documents \
-         (id, profile_id, doc_type, doc_number, channel, status, \
+         (id, profile_id, user_id, updated_by, doc_type, doc_number, channel, status, \
           subtotal, discount_amt, taxable_amt, tax_amount, grand_total, \
           amount_paid, amount_due, profit, notes, customer_id, vendor_id) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)",
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)",
         crate::turso_params![
             doc_id.clone(),
             profile_id.clone(),
+            user_id.clone(),
+            updated_by.clone(),
             doc_type.clone(),
             doc_number.clone(),
             channel,
@@ -379,6 +392,8 @@ pub async fn shop_create_invoice(
     let invoice = Invoice {
         id: doc_id,
         profile_id,
+        user_id: Some(user_id),
+        updated_by: Some(updated_by),
         doc_number,
         doc_date: std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -395,6 +410,10 @@ pub async fn shop_create_invoice(
         profit,
         notes: data.notes,
         created_at: std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs() as i64,
+        updated_at: std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs() as i64,
@@ -575,9 +594,9 @@ pub async fn shop_get_invoice(
 
     let mut doc_rows = conn
         .query(
-            "SELECT d.id, d.profile_id, d.doc_number, d.doc_date, d.status, d.channel, \
+            "SELECT d.id, d.profile_id, d.user_id, d.updated_by, d.doc_number, d.doc_date, d.status, d.channel, \
          d.subtotal, d.discount_amt, d.tax_amount, d.grand_total, d.amount_paid, d.amount_due, \
-         d.profit, d.notes, d.created_at, \
+         d.profit, d.notes, d.created_at, d.updated_at, \
          c.name as customer_name, \
          (SELECT payment_mode FROM shop_document_payments \
           WHERE document_id = d.id ORDER BY created_at DESC LIMIT 1) as payment_mode \
@@ -593,21 +612,24 @@ pub async fn shop_get_invoice(
         Invoice {
             id: row.get(0).unwrap_or_default(),
             profile_id: row.get(1).unwrap_or_default(),
-            doc_number: row.get(2).unwrap_or_default(),
-            doc_date: row.get(3).unwrap_or(0),
-            status: row.get(4).unwrap_or_else(|_| "confirmed".to_string()),
-            channel: row.get(5).unwrap_or_else(|_| "pos".to_string()),
-            subtotal: row.get(6).unwrap_or(0.0),
-            discount_amt: row.get(7).unwrap_or(0.0),
-            tax_amount: row.get(8).unwrap_or(0.0),
-            grand_total: row.get(9).unwrap_or(0.0),
-            amount_paid: row.get(10).unwrap_or(0.0),
-            amount_due: row.get(11).unwrap_or(0.0),
-            profit: row.get(12).unwrap_or(0.0),
-            notes: row.get(13).ok(),
-            created_at: row.get(14).unwrap_or(0),
-            customer_name: row.get(15).ok(),
-            payment_mode: row.get(16).ok(),
+            user_id: row.get(2).ok(),
+            updated_by: row.get(3).ok(),
+            doc_number: row.get(4).unwrap_or_default(),
+            doc_date: row.get(5).unwrap_or(0),
+            status: row.get(6).unwrap_or_else(|_| "confirmed".to_string()),
+            channel: row.get(7).unwrap_or_else(|_| "pos".to_string()),
+            subtotal: row.get(8).unwrap_or(0.0),
+            discount_amt: row.get(9).unwrap_or(0.0),
+            tax_amount: row.get(10).unwrap_or(0.0),
+            grand_total: row.get(11).unwrap_or(0.0),
+            amount_paid: row.get(12).unwrap_or(0.0),
+            amount_due: row.get(13).unwrap_or(0.0),
+            profit: row.get(14).unwrap_or(0.0),
+            notes: row.get(15).ok(),
+            created_at: row.get(16).unwrap_or(0),
+            updated_at: row.get(17).unwrap_or(0),
+            customer_name: row.get(18).ok(),
+            payment_mode: row.get(19).ok(),
         }
     } else {
         return Err(format!("Invoice not found"));
@@ -703,9 +725,9 @@ pub async fn shop_list_invoices(
 
     let mut rows = conn
         .query(
-            "SELECT d.id, d.profile_id, d.doc_number, d.doc_date, d.status, d.channel, \
+            "SELECT d.id, d.profile_id, d.user_id, d.updated_by, d.doc_number, d.doc_date, d.status, d.channel, \
          d.subtotal, d.discount_amt, d.tax_amount, d.grand_total, d.amount_paid, d.amount_due, \
-         d.profit, d.notes, d.created_at, \
+         d.profit, d.notes, d.created_at, d.updated_at, \
          c.name as customer_name, \
          (SELECT payment_mode FROM shop_document_payments \
           WHERE document_id = d.id ORDER BY created_at DESC LIMIT 1) as payment_mode \
@@ -723,21 +745,24 @@ pub async fn shop_list_invoices(
         invoices.push(Invoice {
             id: row.get(0).unwrap_or_default(),
             profile_id: row.get(1).unwrap_or_default(),
-            doc_number: row.get(2).unwrap_or_default(),
-            doc_date: row.get(3).unwrap_or(0),
-            status: row.get(4).unwrap_or_else(|_| "confirmed".to_string()),
-            channel: row.get(5).unwrap_or_else(|_| "pos".to_string()),
-            subtotal: row.get(6).unwrap_or(0.0),
-            discount_amt: row.get(7).unwrap_or(0.0),
-            tax_amount: row.get(8).unwrap_or(0.0),
-            grand_total: row.get(9).unwrap_or(0.0),
-            amount_paid: row.get(10).unwrap_or(0.0),
-            amount_due: row.get(11).unwrap_or(0.0),
-            profit: row.get(12).unwrap_or(0.0),
-            notes: row.get(13).ok(),
-            created_at: row.get(14).unwrap_or(0),
-            customer_name: row.get(15).ok(),
-            payment_mode: row.get(16).ok(),
+            user_id: row.get(2).ok(),
+            updated_by: row.get(3).ok(),
+            doc_number: row.get(4).unwrap_or_default(),
+            doc_date: row.get(5).unwrap_or(0),
+            status: row.get(6).unwrap_or_else(|_| "confirmed".to_string()),
+            channel: row.get(7).unwrap_or_else(|_| "pos".to_string()),
+            subtotal: row.get(8).unwrap_or(0.0),
+            discount_amt: row.get(9).unwrap_or(0.0),
+            tax_amount: row.get(10).unwrap_or(0.0),
+            grand_total: row.get(11).unwrap_or(0.0),
+            amount_paid: row.get(12).unwrap_or(0.0),
+            amount_due: row.get(13).unwrap_or(0.0),
+            profit: row.get(14).unwrap_or(0.0),
+            notes: row.get(15).ok(),
+            created_at: row.get(16).unwrap_or(0),
+            updated_at: row.get(17).unwrap_or(0),
+            customer_name: row.get(18).ok(),
+            payment_mode: row.get(19).ok(),
         });
     }
 
@@ -965,11 +990,14 @@ pub async fn shop_update_invoice(
 
     // 5. Update document header
     let channel = data.channel.unwrap_or_else(|| "pos".to_string());
+    let active_uid = state.get_current_user_id().await;
+    let updated_by = data.updated_by.unwrap_or(active_uid);
+
     conn.execute(
         "UPDATE shop_documents \
          SET subtotal = ?, discount_amt = ?, taxable_amt = ?, tax_amount = ?, \
              grand_total = ?, amount_due = ?, status = ?, profit = ?, \
-             channel = ?, notes = ?, customer_id = ?, vendor_id = ?, \
+             channel = ?, notes = ?, customer_id = ?, vendor_id = ?, updated_by = ?, \
              updated_at = strftime('%s','now') \
          WHERE id = ? AND profile_id = ?",
         crate::turso_params![
@@ -985,6 +1013,7 @@ pub async fn shop_update_invoice(
             data.notes.clone(),
             data.customer_id.clone(),
             data.vendor_id.clone(),
+            updated_by,
             data.invoice_id.clone(),
             profile_id.clone()
         ],
@@ -995,9 +1024,9 @@ pub async fn shop_update_invoice(
     // 6. Re-fetch enriched invoice header to return
     let mut hdr = conn
         .query(
-            "SELECT d.id, d.profile_id, d.doc_number, d.doc_date, d.status, d.channel, \
+            "SELECT d.id, d.profile_id, d.user_id, d.updated_by, d.doc_number, d.doc_date, d.status, d.channel, \
          d.subtotal, d.discount_amt, d.tax_amount, d.grand_total, d.amount_paid, d.amount_due, \
-         d.profit, d.notes, d.created_at, \
+         d.profit, d.notes, d.created_at, d.updated_at, \
          c.name as customer_name, \
          (SELECT payment_mode FROM shop_document_payments \
           WHERE document_id = d.id ORDER BY created_at DESC LIMIT 1) as payment_mode \
@@ -1013,21 +1042,24 @@ pub async fn shop_update_invoice(
         Invoice {
             id: row.get(0).unwrap_or_default(),
             profile_id: row.get(1).unwrap_or_default(),
-            doc_number: row.get(2).unwrap_or(doc_number),
-            doc_date: row.get(3).unwrap_or(0),
-            status: row.get(4).unwrap_or_else(|_| new_status.to_string()),
-            channel: row.get(5).unwrap_or_else(|_| "pos".to_string()),
-            subtotal: row.get(6).unwrap_or(subtotal),
-            discount_amt: row.get(7).unwrap_or(0.0),
-            tax_amount: row.get(8).unwrap_or(0.0),
-            grand_total: row.get(9).unwrap_or(grand_total),
-            amount_paid: row.get(10).unwrap_or(amount_paid),
-            amount_due: row.get(11).unwrap_or(new_due),
-            profit: row.get(12).unwrap_or(profit),
-            notes: row.get(13).ok(),
-            created_at: row.get(14).unwrap_or(0),
-            customer_name: row.get(15).ok(),
-            payment_mode: row.get(16).ok(),
+            user_id: row.get(2).ok(),
+            updated_by: row.get(3).ok(),
+            doc_number: row.get(4).unwrap_or(doc_number),
+            doc_date: row.get(5).unwrap_or(0),
+            status: row.get(6).unwrap_or_else(|_| new_status.to_string()),
+            channel: row.get(7).unwrap_or_else(|_| "pos".to_string()),
+            subtotal: row.get(8).unwrap_or(subtotal),
+            discount_amt: row.get(9).unwrap_or(0.0),
+            tax_amount: row.get(10).unwrap_or(0.0),
+            grand_total: row.get(11).unwrap_or(grand_total),
+            amount_paid: row.get(12).unwrap_or(amount_paid),
+            amount_due: row.get(13).unwrap_or(new_due),
+            profit: row.get(14).unwrap_or(profit),
+            notes: row.get(15).ok(),
+            created_at: row.get(16).unwrap_or(0),
+            updated_at: row.get(17).unwrap_or(0),
+            customer_name: row.get(18).ok(),
+            payment_mode: row.get(19).ok(),
         }
     } else {
         return Err("Invoice not found after update".to_string());

@@ -97,7 +97,7 @@ export default component$(() => {
               href={entry.route}
               style={`
                 width: fit-content;
-                height: 1.75rem;
+                height: 2rem;
                 padding: 0 1.25rem;
                 border-radius: 0.375rem;
                 background: var(--surface-3);

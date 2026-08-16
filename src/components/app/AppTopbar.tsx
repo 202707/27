@@ -32,6 +32,7 @@ import { CrmTabs } from "~/components/crm/CrmTabs";
 import { PagesEditActions } from "~/components/app/PagesEditActions";
 import { ProductTabs } from "~/components/shop/ProductTabs";
 import { RestaurantTabs } from "~/components/shop/restaurant/RestaurantTabs";
+import { StaysTabs } from "~/components/shop/stays/StaysTabs";
 import { AccountTabs } from "~/components/account/AccountTabs";
 import { TaxTabs } from "~/components/account/TaxTabs";
 import { MediaTabs } from "~/components/media/MediaTabs";
@@ -274,7 +275,11 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
                   : isCrm ? "CRM"
                     : isAccounts ? "Accounts"
                       : isTax ? "Tax"
-                        : loc.url.pathname.startsWith("/dashboard/shop") ? "Shop"
+                        : loc.url.pathname.startsWith("/dashboard/shop") ? (
+                            <Link href="/dashboard/shop" style="color:inherit;text-decoration:none;" class="hover:underline">
+                              Shop
+                            </Link>
+                          )
                           : loc.url.pathname.startsWith("/dashboard/media") ? "Media Library"
                             : loc.url.pathname.startsWith("/dashboard/pages") ? "Pages"
                             : loc.url.pathname.startsWith("/dashboard/content/subscribers") ? "Subscribers"
@@ -312,9 +317,11 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
           {isCrm && (
             <CrmTabs />
           )}
-          {loc.url.pathname.startsWith("/dashboard/shop/restaurant") ? (
+          {loc.url.pathname.startsWith("/dashboard/shop/stays") ? (
+            <StaysTabs />
+          ) : loc.url.pathname.startsWith("/dashboard/shop/restaurant") ? (
             <RestaurantTabs />
-          ) : loc.url.pathname.startsWith("/dashboard/shop") ? (
+          ) : loc.url.pathname.startsWith("/dashboard/shop") && loc.url.pathname.replace(/\/$/, "") !== "/dashboard/shop" ? (
             <ProductTabs />
           ) : null}
           {isAccounts && (

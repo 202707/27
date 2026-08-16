@@ -6,7 +6,6 @@
 import { component$, useSignal, $ } from "@builder.io/qwik";
 import { Link, useLocation } from "@builder.io/qwik-city";
 import {
-  LuReceipt,
   LuLayoutGrid,
   LuFolderOpen,
   LuSettings,
@@ -15,11 +14,8 @@ import {
   LuUsers,
   LuTruck,
   LuListChecks,
-  LuLandmark,
-  LuFileText,
   LuAward,
   LuGlobe,
-  LuUtensils,
 } from "@qwikest/icons/lucide";
 
 const itemStyle = (active: boolean) => ({
@@ -55,8 +51,6 @@ export const ShopMoreMenu = component$(() => {
     path === href || path.startsWith(href + "/");
 
   const anyActive =
-    isActive("/dashboard/shop/restaurant") ||
-    isActive("/dashboard/shop/billing") ||
     isActive("/dashboard/shop/staff") ||
     isActive("/dashboard/shop/customers") ||
     isActive("/dashboard/shop/vendors") ||
@@ -64,8 +58,6 @@ export const ShopMoreMenu = component$(() => {
     isActive("/dashboard/shop/categories") ||
     isActive("/dashboard/shop/brands") ||
     isActive("/dashboard/shop/settings") ||
-    isActive("/dashboard/tax") ||
-    isActive("/dashboard/accounts") ||
     isActive("/dashboard/shop/settings/currency");
 
   return (
@@ -101,16 +93,6 @@ export const ShopMoreMenu = component$(() => {
         onClick$={closeMenu}
       >
         {/* ── Operations ─────────────────────── */}
-        <Link href="/dashboard/shop/restaurant" style={itemStyle(isActive("/dashboard/shop/restaurant"))}>
-          <LuUtensils style="width:1rem;height:1rem;flex-shrink:0;" />
-          Restaurant
-        </Link>
-
-        <Link href="/dashboard/shop/products/billing" style={itemStyle(isActive("/dashboard/shop/products/billing"))}>
-          <LuReceipt style="width:1rem;height:1rem;flex-shrink:0;" />
-          Billing
-        </Link>
-
         <Link href="/dashboard/shop/staff" style={itemStyle(isActive("/dashboard/shop/staff"))}>
           <LuUsers style="width:1rem;height:1rem;flex-shrink:0;" />
           Staff
@@ -132,16 +114,6 @@ export const ShopMoreMenu = component$(() => {
         <div style={{ padding: "0.25rem 0.75rem 0.1rem", fontSize: "0.7rem", fontWeight: 700, color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: "0.05em" }}>
           Finance
         </div>
-
-        <Link href="/dashboard/tax/" style={itemStyle(isActive("/dashboard/tax"))}>
-          <LuFileText style="width:1rem;height:1rem;flex-shrink:0;" />
-          Tax
-        </Link>
-
-        <Link href="/dashboard/accounts/" style={itemStyle(isActive("/dashboard/accounts"))}>
-          <LuLandmark style="width:1rem;height:1rem;flex-shrink:0;" />
-          Accounts
-        </Link>
 
         <Link href="/dashboard/shop/settings/currency/" style={itemStyle(isActive("/dashboard/shop/settings/currency"))}>
           <LuGlobe style="width:1rem;height:1rem;flex-shrink:0;" />

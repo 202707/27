@@ -4,7 +4,7 @@
 import { component$, useSignal, useVisibleTask$, $ } from "@builder.io/qwik";
 import { useNavigate } from "@builder.io/qwik-city";
 import { useAppContext } from "~/lib/app-context";
-import { getUserdbStatus, provisionUserDbNow, recreateUserTable } from "~/lib/ipc";
+import { getUserdbStatus, provisionUserDbNow, provisionMigrationsNow, recreateUserTable } from "~/lib/ipc";
 import {
   LuUser, LuLink, LuDatabase, LuCalendar,
   LuTable, LuGitBranch, LuZap, LuEye,
@@ -27,6 +27,7 @@ export default component$(() => {
   const status       = useSignal<DbStatus | null>(null);
   const error        = useSignal<string | null>(null);
   const provisioning = useSignal(false);
+  const migrating    = useSignal(false);
   const provisionMsg = useSignal<{ ok: boolean; msg: string } | null>(null);
 
   // eslint-disable-next-line qwik/no-use-visible-task
@@ -61,6 +62,20 @@ export default component$(() => {
       provisionMsg.value = { ok: false, msg: String(e) };
     } finally {
       provisioning.value = false;
+    }
+  });
+
+  const runProvisionMigrations = $(async () => {
+    migrating.value = true;
+    provisionMsg.value = null;
+    try {
+      const msg = await provisionMigrationsNow();
+      provisionMsg.value = { ok: true, msg };
+      await refresh();
+    } catch (e: any) {
+      provisionMsg.value = { ok: false, msg: String(e) };
+    } finally {
+      migrating.value = false;
     }
   });
 
@@ -213,13 +228,22 @@ export default component$(() => {
             <span style="font-weight:600;font-size:0.95rem;">
               Schema — {s.table_count}/{s.expected_table_count}T · {s.index_count}/{s.expected_index_count}I · {s.trigger_count}/{s.expected_trigger_count}Tr · {s.view_count}/{s.expected_view_count}V
             </span>
-            <button
-              disabled={provisioning.value}
-              onClick$={runProvision}
-              style={`background:var(--button-primary-bg);color:var(--button-primary-text);border:none;padding:0.3rem 0.85rem;border-radius:var(--radius-sm);font-weight:500;cursor:pointer;font-size:0.82rem;opacity:${provisioning.value ? 0.7 : 1};`}
-            >
-              {provisioning.value ? "Provisioning…" : "Provision All Missing"}
-            </button>
+            <div style="display:flex;gap:0.5rem;align-items:center;">
+              <button
+                disabled={provisioning.value || migrating.value}
+                onClick$={runProvisionMigrations}
+                style={`background:transparent;color:var(--text-primary);border:1px solid var(--border);padding:0.3rem 0.85rem;border-radius:var(--radius-sm);font-weight:500;cursor:pointer;font-size:0.82rem;opacity:${migrating.value ? 0.7 : 1};`}
+              >
+                {migrating.value ? "Migrating…" : "Provision Migration"}
+              </button>
+              <button
+                disabled={provisioning.value}
+                onClick$={runProvision}
+                style={`background:var(--button-primary-bg);color:var(--button-primary-text);border:none;padding:0.3rem 0.85rem;border-radius:var(--radius-sm);font-weight:500;cursor:pointer;font-size:0.82rem;opacity:${provisioning.value ? 0.7 : 1};`}
+              >
+                {provisioning.value ? "Provisioning…" : "Provision All Missing"}
+              </button>
+            </div>
           </div>
 
           {/* Tables */}

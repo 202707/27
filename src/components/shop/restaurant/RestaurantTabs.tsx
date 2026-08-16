@@ -13,6 +13,7 @@ import {
   LuFlame,
   LuBookOpen,
   LuBarChart3,
+  LuCalendarDays,
 } from "@qwikest/icons/lucide";
 import { MobileDock } from "~/components/MobileDock";
 import { ShopMoreMenu } from "~/components/shop/ShopMoreMenu";
@@ -50,13 +51,14 @@ const tabItemStyle = (isActive: boolean) =>
    }`;
 
 const TABS = [
-  { label: "Overview",  href: "/dashboard/shop/restaurant",           icon: LuLayoutGrid },
-  { label: "Menu",      href: "/dashboard/shop/restaurant/menu",      icon: LuUtensils },
-  { label: "Tables",    href: "/dashboard/shop/restaurant/tables",    icon: LuSquare },
-  { label: "Orders",    href: "/dashboard/shop/restaurant/orders",    icon: LuReceipt },
-  { label: "Kitchen",   href: "/dashboard/shop/restaurant/kitchen",   icon: LuFlame },
-  { label: "Recipes",   href: "/dashboard/shop/restaurant/recipes",   icon: LuBookOpen },
-  { label: "Analytics", href: "/dashboard/shop/restaurant/analytics", icon: LuBarChart3 },
+  { label: "Overview",     href: "/dashboard/shop/restaurant",              icon: LuLayoutGrid },
+  { label: "Menu",         href: "/dashboard/shop/restaurant/menu",         icon: LuUtensils },
+  { label: "Tables",       href: "/dashboard/shop/restaurant/tables",       icon: LuSquare },
+  { label: "Reservations", href: "/dashboard/shop/restaurant/reservations", icon: LuCalendarDays },
+  { label: "Orders",       href: "/dashboard/shop/restaurant/orders",       icon: LuReceipt },
+  { label: "Kitchen",      href: "/dashboard/shop/restaurant/kitchen",      icon: LuFlame },
+  { label: "Recipes",      href: "/dashboard/shop/restaurant/recipes",      icon: LuBookOpen },
+  { label: "Analytics",    href: "/dashboard/shop/restaurant/analytics",    icon: LuBarChart3 },
 ] as const;
 
 export const RestaurantTabs = component$(() => {

@@ -430,33 +430,6 @@ pub async fn sign_in(
     Ok(())
 }
 
-#[tauri::command]
-pub async fn complete_oauth_android(
-    app: AppHandle,
-    state: State<'_, Arc<AppState>>,
-    url: String,
-) -> Result<(), String> {
-    let params = parse_query(&url);
-    let code = params.get("code").cloned().unwrap_or_default();
-    if code.is_empty() {
-        return Err("No authorization code in callback URL".to_string());
-    }
-
-    let client_id = option_env!("WORKOS_CLIENT_ID")
-        .filter(|s| !s.is_empty())
-        .map(String::from)
-        .or_else(|| std::env::var("WORKOS_CLIENT_ID").ok().filter(|s| !s.is_empty()))
-        .unwrap_or_else(|| "client_01K68QM3F2JFQAFP8DJ7JJRDTY".to_string());
-    let api_key = option_env!("WORKOS_API_KEY")
-        .filter(|s| !s.is_empty())
-        .map(String::from)
-        .or_else(|| std::env::var("WORKOS_API_KEY").ok().filter(|s| !s.is_empty()))
-        .unwrap_or_default();
-
-    complete_login(&app, state.inner(), &client_id, &api_key, &code).await?;
-    log::info!("Android OAuth complete");
-    Ok(())
-}
 
 /// Helper that reads the file, parses, and updates the state.
 pub async fn hydrate_session(state: &AppState) {

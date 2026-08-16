@@ -23,7 +23,7 @@ import {
   type Signal,
   type PropFunction,
 } from "@builder.io/qwik";
-import { LuSave, LuLoader, LuImage, LuVideo, LuPlus, LuPackage, LuCheck } from "@qwikest/icons/lucide";
+import { LuSave, LuLoader, LuImage, LuVideo, LuPlus, LuPackage, LuCheck, LuTrash2, LuChevronDown, LuChevronUp, LuSearch, LuPencil } from "@qwikest/icons/lucide";
 import { SlideOver } from "~/components/SlideOver";
 import { CategorySelect } from "~/components/shop/CategorySelect";
 import { CollectionSelect } from "~/components/shop/CollectionSelect";
@@ -32,9 +32,11 @@ import { MediaPickerModal, type MediaItem as PickerMediaItem } from "~/component
 import { MediaModal } from "~/components/media/MediaModal";
 import { SliderPickerModal, type Slider as PickerSlider } from "~/components/media/SliderPickerModal";
 import { SliderModal } from "~/components/media/SliderModal";
+import { VariantDetails } from "~/components/shop/VariantDetails";
 import { LuSliders } from "@qwikest/icons/lucide";
 import { invoke } from "@tauri-apps/api/core";
 import { useAppContext } from "~/lib/app-context";
+import { getCurrency, setGlobalCurrency } from "~/lib/fin-format";
 
 import { CountryCurrencySelect } from "~/components/common/CountryCurrency";
 
@@ -42,6 +44,42 @@ export type { ShopItem } from "~/components/shop/ShopProductTable";
 import type { ShopItem } from "~/components/shop/ShopProductTable";
 export type { ShopCollection } from "~/components/shop/CollectionSelect";
 import type { ShopCollection } from "~/components/shop/CollectionSelect";
+
+export interface ShopItemVariant {
+  id?: string;
+  item_id?: string;
+  name: string;
+  sku?: string;
+  barcode?: string;
+  price?: number;
+  price_delta: number;
+  cost_price: number;
+  compare_price?: number;
+  default_mrp?: number;
+  unit_price?: number;
+  discount_pct?: number;
+  extra_discount?: number;
+  stock_qty: number;
+  media_id?: string;
+  media_url?: string;
+  slider_id?: string;
+  seo_og_image?: string;
+  hsn_sac_code?: string;
+  weight?: number;
+  weight_unit?: string;
+  length?: number;
+  width?: number;
+  height?: number;
+  dimension_unit?: string;
+  country_of_origin?: string;
+  allow_backorder?: number;
+  track_inventory?: number;
+  tax_rate_id?: string;
+  is_taxable?: number;
+  tax_inclusive?: number;
+  color_hex?: string;
+  attributes: string;
+}
 
 export interface ShopCategory {
   id: string;
@@ -81,6 +119,7 @@ interface FormState {
   brand_id: string;
   unit_id: string;
   sku: string;
+  barcode: string;
   hsn_sac_code: string;
   description: string;
   media_id: string;
@@ -94,6 +133,9 @@ interface FormState {
   compare_price: string;
   default_mrp: string;
   discount_pct: string;
+  extra_discount: string;
+  weight: string;
+  weight_unit: string;
   currency: string;
   tax_rate_id: string;
   tax_inclusive: boolean;
@@ -111,6 +153,7 @@ const EMPTY: FormState = {
   brand_id: "",
   unit_id: "",
   sku: "",
+  barcode: "",
   hsn_sac_code: "",
   description: "",
   media_id: "",
@@ -124,6 +167,9 @@ const EMPTY: FormState = {
   compare_price: "",
   default_mrp: "",
   discount_pct: "",
+  extra_discount: "",
+  weight: "",
+  weight_unit: "kg",
   currency: "INR",
   tax_rate_id: "",
   tax_inclusive: false,
@@ -153,58 +199,55 @@ const labelStyle = {
   marginBottom: "0.375rem",
 };
 
-const CATEGORY_PREFIXES: Record<string, string> = {
-  cat_6: "GN",
-  cat_7: "EL",
-  cat_8: "CL",
-  cat_9: "GR",
-  cat_10: "BK",
-  cat_11: "HM",
-  cat_12: "SP",
-  cat_13: "TO",
-  cat_14: "BT",
-  cat_15: "HE",
-  cat_16: "AU",
-  cat_17: "OF",
-  cat_18: "PT",
-  cat_19: "JW",
-  cat_20: "SH",
-  cat_25: "SV",
-  cat_30: "BK",
-  cat_50: "ST",
-  cat_51: "RN",
+const COLOR_HEX_MAP: Record<string, string> = {
+  red: "#ef4444",
+  blue: "#3b82f6",
+  green: "#22c55e",
+  lime: "#84cc16",
+  "lime green": "#a3e635",
+  "#a3e635": "Lime Green",
+  white: "#ffffff",
+  "#ffffff": "White",
+  black: "#000000",
+  "#000000": "Black",
+  yellow: "#eab308",
+  orange: "#f97316",
+  purple: "#a855f7",
+  pink: "#ec4899",
+  gray: "#6b7280",
+  grey: "#6b7280",
+  navy: "#1e3a8a",
+  "navy blue": "#1e3a8a",
+  "#1e3a8a": "Navy Blue",
+  brown: "#78350f",
+  teal: "#14b8a6",
+  cyan: "#06b6d4",
+  gold: "#d97706",
+  silver: "#9ca3af",
+  rose: "#f43f5e",
 };
 
-function generateSku(categoryId: string): string {
-  const prefix = CATEGORY_PREFIXES[categoryId] ?? "XX";
-  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  let suffix = "";
-  for (let i = 0; i < 8; i++) {
-    suffix += chars[Math.floor(Math.random() * chars.length)];
+function formatColorName(val: string): string {
+  if (!val) return "";
+  const clean = val.replace(/\s*\(?#[0-9a-fA-F]{3,6}\)?/, "").trim();
+  if (clean.startsWith("#")) {
+    const hex = clean.toLowerCase();
+    if (COLOR_HEX_MAP[hex]) return COLOR_HEX_MAP[hex];
+    return "Colour (" + clean.replace("#", "") + ")";
   }
-  return `${prefix}${suffix}`.toUpperCase();
+  return clean || val;
+}
+
+function generateSku(): string {
+  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+  let code = "";
+  for (let i = 0; i < 10; i++) {
+    code += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return code;
 }
 
 const SELECT_ARROW = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23808080' stroke-width='2'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E")`;
-
-function SectionTitle({ children }: { children: string }) {
-  return (
-    <div
-      style={{
-        fontSize: "0.75rem",
-        fontWeight: "600",
-        color: "var(--text-secondary)",
-        textTransform: "uppercase",
-        letterSpacing: "0.06em",
-        marginBottom: "0.875rem",
-        paddingBottom: "0.5rem",
-        borderBottom: "1px solid var(--border)",
-      }}
-    >
-      {children}
-    </div>
-  );
-}
 
 export const AddProductModal = component$<AddProductModalProps>(
   ({ open, editingItem, categories, collections, units, defaultCategoryId, defaultItemType, onSaved$ }) => {
@@ -230,6 +273,141 @@ export const AddProductModal = component$<AddProductModalProps>(
     const parentPickerOpen = useSignal(false);
     const parentProductName = useSignal("");
 
+    // Category & Collection Creation Drawer Signals
+    const categoryShowNew = useSignal(false);
+    const collectionShowNew = useSignal(false);
+
+    // Category Metafield & Variant Signals
+    const hasVariants = useSignal(false);
+    const optionsStale = useSignal(false);
+    const itemVariants = useSignal<ShopItemVariant[]>([]);
+    const variantOptions = useSignal<{ name: string; values: string }[]>([]);
+
+    const variantMediaIndex = useSignal<number | null>(null);
+    const variantSliderIndex = useSignal<number | null>(null);
+    const activeGroupImageKey = useSignal<string | null>(null);
+
+    const variantDetailsOpen = useSignal(false);
+    const variantDetailsIndex = useSignal<number | null>(null);
+    const selectedVariantForDetails = useSignal<ShopItemVariant | null>(null);
+
+    const editingOptionIndex = useSignal<number | null>(null);
+    const selectedGroupBy = useSignal<string>("Colour");
+    const expandedGroups = useSignal<Record<string, boolean>>({});
+    const newValueInputs = useSignal<Record<number, string>>({});
+    const variantSearchQuery = useSignal("");
+    const variantSearchOpen = useSignal(false);
+
+    const generateVariantsMatrix$ = $(() => {
+      optionsStale.value = false;
+      const activeOptions = variantOptions.value
+        .map((o) => ({
+          name: o.name.trim(),
+          values: o.values.split(",").map((v) => v.trim()).filter(Boolean),
+        }))
+        .filter((o) => o.name && o.values.length > 0);
+
+      if (activeOptions.length === 0) {
+        itemVariants.value = [];
+        selectedGroupBy.value = "None";
+        return;
+      }
+
+      const activeOptNames = activeOptions.map((o) => o.name);
+      if (!selectedGroupBy.value || !activeOptNames.includes(selectedGroupBy.value)) {
+        selectedGroupBy.value = activeOptNames[0];
+      }
+
+      const cartesian = (args: string[][]): string[][] => {
+        const r: string[][] = [];
+        const max = args.length - 1;
+        function helper(arr: string[], i: number) {
+          for (let j = 0, l = args[i].length; j < l; j++) {
+            const a = [...arr, args[i][j]];
+            if (i === max) r.push(a);
+            else helper(a, i + 1);
+          }
+        }
+        helper([], 0);
+        return r;
+      };
+
+      const optionValuesList = activeOptions.map((o) => o.values);
+      const combinations = cartesian(optionValuesList);
+
+      const baseCost = parseFloat(form.cost_price) || 0;
+
+      // Map existing variant items by name to preserve custom SKUs, price deltas, media, sliders, discounts, etc.
+      const existingMap = new Map<string, ShopItemVariant>();
+      itemVariants.value.forEach((v) => {
+        if (v.name) {
+          existingMap.set(v.name.trim(), v);
+        }
+      });
+
+      const list: ShopItemVariant[] = combinations.map((combo) => {
+        const name = combo.join(" / ");
+        const attrs: Record<string, string> = {};
+
+        let computedColorHex: string | undefined = undefined;
+        activeOptions.forEach((opt, i) => {
+          const valStr = combo[i];
+          const hexMatch = valStr.match(/#([0-9a-fA-F]{3,6})/);
+          const cleanName = valStr.replace(/\s*\(?#[0-9a-fA-F]{3,6}\)?/, "").trim();
+          attrs[opt.name.toLowerCase()] = cleanName;
+          if (opt.name.toLowerCase().includes("color") || opt.name.toLowerCase().includes("colour")) {
+            const hex = hexMatch ? `#${hexMatch[1]}` : (COLOR_HEX_MAP[cleanName.toLowerCase()] || "#9ca3af");
+            attrs.color = hex;
+            attrs.color_name = cleanName;
+            computedColorHex = hex;
+          }
+        });
+
+        // Preserve existing fields if variant existed previously
+        const existing = existingMap.get(name.trim());
+        const preservedSku = existing?.sku ? existing.sku : "";
+        const preservedPriceDelta = existing ? existing.price_delta : 0;
+        const preservedStockQty = existing ? existing.stock_qty : 10;
+        const baseSellingPrice = parseFloat(form.price) || 0;
+        const preservedPrice = existing?.price !== undefined ? existing.price : (baseSellingPrice + preservedPriceDelta);
+
+        return {
+          id: existing?.id,
+          name,
+          sku: preservedSku,
+          barcode: existing?.barcode || "",
+          price: preservedPrice,
+          price_delta: preservedPriceDelta,
+          cost_price: existing ? existing.cost_price : baseCost,
+          compare_price: existing?.compare_price,
+          default_mrp: existing?.default_mrp || 0,
+          discount_pct: existing?.discount_pct || 0,
+          extra_discount: existing?.extra_discount || 0,
+          stock_qty: preservedStockQty,
+          media_id: existing?.media_id || "",
+          media_url: existing?.media_url || "",
+          slider_id: existing?.slider_id || "",
+          seo_og_image: existing?.seo_og_image || "",
+          hsn_sac_code: existing?.hsn_sac_code || "",
+          weight: existing?.weight || 0,
+          weight_unit: existing?.weight_unit || "kg",
+          color_hex: existing?.color_hex || computedColorHex,
+          attributes: JSON.stringify(attrs),
+        };
+      });
+
+      itemVariants.value = list;
+      hasVariants.value = true;
+    });
+
+    const generateAllVariantSkus$ = $(() => {
+      const updated = itemVariants.value.map((v) => ({
+        ...v,
+        sku: generateSku(),
+      }));
+      itemVariants.value = updated;
+    });
+
     // eslint-disable-next-line qwik/no-use-visible-task
     useVisibleTask$(async () => {
       try {
@@ -248,8 +426,11 @@ export const AddProductModal = component$<AddProductModalProps>(
 
       try {
         const s: any = await invoke("get_settings");
-        if (s?.currency && !editingItem.value) {
-          form.currency = s.currency;
+        if (s?.currency) {
+          setGlobalCurrency(s.currency);
+          if (!editingItem.value) {
+            form.currency = s.currency;
+          }
         }
         if (s?.supported_currencies) {
           const parsed = JSON.parse(s.supported_currencies);
@@ -288,6 +469,7 @@ export const AddProductModal = component$<AddProductModalProps>(
         form.unit_id = item.unit_id ?? defaultUnit;
         form.track_inventory = item.track_inventory === 1;
         form.sku = item.sku ?? "";
+        form.barcode = item.barcode ?? "";
         form.hsn_sac_code = item.hsn_sac_code ?? "";
         form.description = item.description ?? "";
         form.media_id = item.media_id ?? "";
@@ -296,10 +478,14 @@ export const AddProductModal = component$<AddProductModalProps>(
         form.video_url = item.video_url ?? "";
         form.video_media_id = item.video_media_id ?? "";
         form.price = String(item.price);
-        form.cost_price = item.cost_price > 0 ? String(item.cost_price) : "";
+        form.cost_price = (item.cost_price || 0) > 0 ? String(item.cost_price) : "";
         form.compare_price = item.compare_price && item.compare_price > 0 ? String(item.compare_price) : "";
-        form.default_mrp = item.default_mrp > 0 ? String(item.default_mrp) : "";
+        form.default_mrp = (item.default_mrp || 0) > 0 ? String(item.default_mrp) : "";
         form.discount_pct = item.discount_pct > 0 ? String(item.discount_pct) : "";
+        form.extra_discount = item.extra_discount && item.extra_discount > 0 ? String(item.extra_discount) : "";
+        form.weight = item.weight && item.weight > 0 ? String(item.weight) : "";
+        form.weight_unit = item.weight_unit ?? "kg";
+        form.media_url = item.media_url ?? "";
         form.currency = item.currency ?? "INR";
         form.is_active = item.is_active === 1;
         form.tax_inclusive = item.tax_inclusive === 1;
@@ -339,14 +525,67 @@ export const AddProductModal = component$<AddProductModalProps>(
             const existing = await invoke<{ tax_rate_id: string } | null>("fin_get_item_tax_rate", { itemId: item.id });
             form.tax_rate_id = existing?.tax_rate_id ?? "";
           } catch { form.tax_rate_id = ""; }
+
+          if (item.options) {
+            try {
+              const parsedOpts = JSON.parse(item.options);
+              if (Array.isArray(parsedOpts) && parsedOpts.length > 0) {
+                variantOptions.value = parsedOpts;
+              }
+            } catch { /* ignore */ }
+          }
+          if (item.variant_group_by) {
+            selectedGroupBy.value = item.variant_group_by;
+          }
+          hasVariants.value = item.has_variants === 1;
+
+          try {
+            const vars = await invoke<ShopItemVariant[]>("shop_list_variants", { itemId: item.id });
+            if (vars && vars.length > 0) {
+              itemVariants.value = vars;
+              hasVariants.value = true;
+            } else if (item.has_variants === 1) {
+              hasVariants.value = true;
+              generateVariantsMatrix$();
+            } else {
+              itemVariants.value = [];
+              hasVariants.value = false;
+            }
+          } catch {
+            itemVariants.value = [];
+            hasVariants.value = false;
+          }
         })();
       } else {
         isEdit.value = false;
         selectedSlider.value = null;
         parentProductName.value = "";
-        const defaultShopCat = categories.value[0]?.id || "";
+        hasVariants.value = false;
+        optionsStale.value = false;
+        variantOptions.value = [];
+        itemVariants.value = [];
+        selectedGroupBy.value = "None";
+        const findDefaultShopCat = () => {
+          const itemType = defaultItemType || "";
+          const catId = defaultCategoryId || "";
+          if (itemType === "menu" || catId === "cat_29") {
+            const found = categories.value.find(c =>
+              c.id.includes("food_dishes") || c.slug.includes("food") || c.slug.includes("dishes") || c.name.toLowerCase().includes("food") || c.name.toLowerCase().includes("dish")
+            );
+            if (found) return found.id;
+          }
+          if (itemType === "stay" || catId === "cat_50" || catId === "cat_30") {
+            const found = categories.value.find(c =>
+              c.id.includes("stay_rooms") || c.slug.includes("stay") || c.slug.includes("room") || c.slug.includes("accommodation") || c.name.toLowerCase().includes("room") || c.name.toLowerCase().includes("stay")
+            );
+            if (found) return found.id;
+          }
+          return categories.value[0]?.id || "";
+        };
+        const defaultShopCat = findDefaultShopCat();
         const initialCatId = defaultCategoryId || "cat_6";
-        Object.assign(form, { ...EMPTY, unit_id: defaultUnit, category_id: initialCatId, shop_category_id: defaultShopCat });
+        const activeCur = getCurrency();
+        Object.assign(form, { ...EMPTY, currency: activeCur, unit_id: defaultUnit, category_id: initialCatId, shop_category_id: defaultShopCat });
 
         (async () => {
           try {
@@ -385,6 +624,9 @@ export const AddProductModal = component$<AddProductModalProps>(
           compare_price: form.compare_price ? parseFloat(form.compare_price) : undefined,
           default_mrp: form.default_mrp ? parseFloat(form.default_mrp) : 0,
           discount_pct: form.discount_pct ? parseFloat(form.discount_pct) : 0,
+          extra_discount: form.extra_discount ? parseFloat(form.extra_discount) : 0,
+          weight: form.weight ? parseFloat(form.weight) : 0,
+          weight_unit: form.weight_unit.trim() || "kg",
           category_id: form.category_id || "cat_6",
           shop_category_id: form.shop_category_id || undefined,
           parent_id: form.parent_id || undefined,
@@ -393,8 +635,10 @@ export const AddProductModal = component$<AddProductModalProps>(
           unit_id: form.unit_id || undefined,
           description: form.description.trim() || undefined,
           sku: form.sku.trim() || undefined,
+          barcode: form.barcode.trim() || undefined,
           hsn_sac_code: form.hsn_sac_code.trim() || undefined,
           media_id: form.media_id || undefined,
+          media_url: form.media_url.trim() || undefined,
           seo_og_image: form.seo_og_image.trim() || form.media_url.trim() || undefined,
           slider_id: form.slider_id.trim() || undefined,
           video_url: form.video_url.trim() || undefined,
@@ -402,6 +646,9 @@ export const AddProductModal = component$<AddProductModalProps>(
           currency: form.currency,
           tax_inclusive: form.tax_inclusive,
           track_inventory: form.track_inventory ? 1 : 0,
+          options: JSON.stringify(variantOptions.value),
+          variant_group_by: selectedGroupBy.value,
+          has_variants: (hasVariants.value && itemVariants.value.length > 0) ? 1 : 0,
         };
 
         if (isEdit.value && editingItem.value) {
@@ -419,6 +666,60 @@ export const AddProductModal = component$<AddProductModalProps>(
           itemId: saved.id,
           rateId: form.tax_rate_id || null,
         }).catch((e) => console.warn("[AddProductModal] assign tax rate failed:", e));
+
+        const baseSellingPrice = parseFloat(form.price) || 0;
+        if (hasVariants.value && itemVariants.value.length > 0) {
+          await invoke("shop_save_item_variants", {
+            itemId: saved.id,
+            variants: itemVariants.value.map((v) => {
+              const finalPrice = v.price !== undefined && v.price !== null && !isNaN(v.price) && v.price !== 0
+                ? v.price
+                : ((v.price_delta || 0) !== 0 ? (baseSellingPrice > 0 ? baseSellingPrice + v.price_delta : v.price_delta) : baseSellingPrice);
+              const finalDelta = (v.price_delta !== undefined && v.price_delta !== 0)
+                ? v.price_delta
+                : (baseSellingPrice > 0 ? finalPrice - baseSellingPrice : finalPrice);
+              return {
+                item_id: saved.id,
+                name: v.name,
+                sku: v.sku || undefined,
+                barcode: v.barcode || undefined,
+                price: finalPrice,
+                price_delta: finalDelta,
+                cost_price: v.cost_price || 0,
+                compare_price: v.compare_price || undefined,
+                default_mrp: v.default_mrp || 0,
+                unit_price: v.unit_price || 0,
+                discount_pct: v.discount_pct || 0,
+                extra_discount: v.extra_discount || 0,
+                stock_qty: v.stock_qty || 0,
+                media_id: v.media_id || undefined,
+                media_url: v.media_url || undefined,
+                slider_id: v.slider_id || undefined,
+                seo_og_image: v.media_url || v.seo_og_image || undefined,
+                hsn_sac_code: v.hsn_sac_code || undefined,
+                weight: v.weight || 0,
+                weight_unit: v.weight_unit || "kg",
+                length: v.length || 0,
+                width: v.width || 0,
+                height: v.height || 0,
+                dimension_unit: v.dimension_unit || "cm",
+                country_of_origin: v.country_of_origin || undefined,
+                allow_backorder: v.allow_backorder ?? 0,
+                track_inventory: v.track_inventory ?? 1,
+                tax_rate_id: v.tax_rate_id || form.tax_rate_id || undefined,
+                is_taxable: v.is_taxable ?? 1,
+                tax_inclusive: v.tax_inclusive ?? (form.tax_inclusive ? 1 : 0),
+                color_hex: v.color_hex || undefined,
+                attributes: typeof v.attributes === "string" ? v.attributes : JSON.stringify(v.attributes),
+              };
+            }),
+          }).catch((e) => console.warn("[AddProductModal] shop_save_item_variants failed:", e));
+        } else {
+          await invoke("shop_save_item_variants", {
+            itemId: saved.id,
+            variants: [],
+          }).catch(() => {});
+        }
 
         await onSaved$(saved);
         open.value = false;
@@ -438,6 +739,26 @@ export const AddProductModal = component$<AddProductModalProps>(
           width="540px"
         >
           <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
+            <style>{`
+              input[type=number]::-webkit-inner-spin-button,
+              input[type=number]::-webkit-outer-spin-button {
+                -webkit-appearance: none !important;
+                margin: 0 !important;
+              }
+              input[type=number] {
+                -moz-appearance: textfield !important;
+                appearance: textfield !important;
+              }
+              .hide-scrollbar::-webkit-scrollbar {
+                display: none !important;
+                width: 0 !important;
+                height: 0 !important;
+              }
+              .hide-scrollbar {
+                -ms-overflow-style: none !important;
+                scrollbar-width: none !important;
+              }
+            `}</style>
             {error.value && (
               <div
                 style={{
@@ -455,8 +776,6 @@ export const AddProductModal = component$<AddProductModalProps>(
 
             {/* ═══ Section 1 — Basic Info ════════════════════════════════════ */}
             <div>
-              <SectionTitle>Basic Information</SectionTitle>
-
               <div style={{ display: "flex", flexDirection: "column", gap: "0.875rem" }}>
                 <div>
                   <label style={labelStyle}>
@@ -467,8 +786,8 @@ export const AddProductModal = component$<AddProductModalProps>(
                     value={form.name}
                     onInput$={(e) => {
                       form.name = (e.target as HTMLInputElement).value;
-                      if (!isEdit.value && form.category_id && !form.sku) {
-                        form.sku = generateSku(form.category_id);
+                      if (!isEdit.value && !form.sku) {
+                        form.sku = generateSku();
                       }
                     }}
                     placeholder="e.g. Premium Cotton T-Shirt"
@@ -479,20 +798,42 @@ export const AddProductModal = component$<AddProductModalProps>(
                 </div>
 
                 <div>
-                  <label style={labelStyle}>Category</label>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.375rem" }}>
+                    <label style={{ ...labelStyle, marginBottom: 0 }}>Category</label>
+                    <button
+                      type="button"
+                      onClick$={() => { categoryShowNew.value = true; }}
+                      style={{ fontSize: "0.7rem", fontWeight: "600", color: "var(--accent)", background: "transparent", border: "none", cursor: "pointer", padding: "0", letterSpacing: "0.02em" }}
+                      title="Create new category"
+                    >
+                      + Create New
+                    </button>
+                  </div>
                   <CategorySelect
                     value={form.shop_category_id}
                     onChange$={$((id: string) => { form.shop_category_id = id; })}
                     categories={categories}
+                    showNewSignal={categoryShowNew}
                   />
                 </div>
 
                 <div>
-                  <label style={labelStyle}>Collection</label>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.375rem" }}>
+                    <label style={{ ...labelStyle, marginBottom: 0 }}>Collection</label>
+                    <button
+                      type="button"
+                      onClick$={() => { collectionShowNew.value = true; }}
+                      style={{ fontSize: "0.7rem", fontWeight: "600", color: "var(--accent)", background: "transparent", border: "none", cursor: "pointer", padding: "0", letterSpacing: "0.02em" }}
+                      title="Create new collection"
+                    >
+                      + Create New
+                    </button>
+                  </div>
                   <CollectionSelect
                     value={form.collection_id}
                     onChange$={$((id: string) => { form.collection_id = id; })}
                     collections={collections}
+                    showNewSignal={collectionShowNew}
                   />
                 </div>
 
@@ -588,7 +929,7 @@ export const AddProductModal = component$<AddProductModalProps>(
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.375rem" }}>
                       <label style={{ ...labelStyle, marginBottom: 0 }}>SKU / Code</label>
                       <button type="button"
-                        onClick$={() => { form.sku = generateSku(form.category_id); }}
+                        onClick$={() => { form.sku = generateSku(); }}
                         style={{ fontSize: "0.7rem", fontWeight: "600", color: "var(--accent)", background: "transparent", border: "none", cursor: "pointer", padding: "0", letterSpacing: "0.02em" }}
                         title="Auto-generate SKU">
                         ✦ Generate
@@ -599,6 +940,43 @@ export const AddProductModal = component$<AddProductModalProps>(
                       value={form.sku}
                       onInput$={(e) => { form.sku = (e.target as HTMLInputElement).value; }}
                       placeholder="e.g. GN4KR82XP7"
+                      style={{ ...inputStyle, fontFamily: "monospace", letterSpacing: "0.04em" }}
+                      onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
+                      onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
+                    />
+                  </div>
+                </div>
+
+                <div style={{ display: "flex", gap: "0.75rem" }}>
+                  <div style={{ flex: "1" }}>
+                    <label style={labelStyle}>
+                      HSN / SAC Code
+                      <span style={{ fontSize: "0.7rem", fontWeight: "400", color: "var(--text-secondary)", marginLeft: "0.375rem" }}>
+                        (GST code)
+                      </span>
+                    </label>
+                    <input
+                      type="text"
+                      value={form.hsn_sac_code}
+                      onInput$={(e) => { form.hsn_sac_code = (e.target as HTMLInputElement).value.toUpperCase(); }}
+                      placeholder="e.g. 30049099"
+                      style={{ ...inputStyle, fontFamily: "monospace", letterSpacing: "0.04em" }}
+                      onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
+                      onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
+                    />
+                  </div>
+                  <div style={{ flex: "1" }}>
+                    <label style={labelStyle}>
+                      Primary Barcode
+                      <span style={{ fontSize: "0.7rem", fontWeight: "400", color: "var(--text-secondary)", marginLeft: "0.375rem" }}>
+                        (EAN/UPC/ISBN)
+                      </span>
+                    </label>
+                    <input
+                      type="text"
+                      value={form.barcode}
+                      onInput$={(e) => { form.barcode = (e.target as HTMLInputElement).value; }}
+                      placeholder="e.g. 8901234567890"
                       style={{ ...inputStyle, fontFamily: "monospace", letterSpacing: "0.04em" }}
                       onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
                       onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
@@ -623,31 +1001,11 @@ export const AddProductModal = component$<AddProductModalProps>(
                     onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
                   />
                 </div>
-
-                <div>
-                  <label style={labelStyle}>
-                    HSN / SAC Code
-                    <span style={{ fontSize: "0.7rem", fontWeight: "400", color: "var(--text-secondary)", marginLeft: "0.375rem" }}>
-                      (GST invoice code)
-                    </span>
-                  </label>
-                  <input
-                    type="text"
-                    value={form.hsn_sac_code}
-                    onInput$={(e) => { form.hsn_sac_code = (e.target as HTMLInputElement).value.toUpperCase(); }}
-                    placeholder="e.g. 30049099"
-                    style={{ ...inputStyle, fontFamily: "monospace", letterSpacing: "0.04em" }}
-                    onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
-                    onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
-                  />
-                </div>
               </div>
             </div>
 
             {/* ═══ Section 2 — Pricing & Taxes ═══════════════════════════════ */}
             <div style={{ marginBottom: "1.5rem" }}>
-              <SectionTitle>Pricing & Taxes</SectionTitle>
-
               <div style={{ display: "flex", flexDirection: "column", gap: "0.875rem" }}>
                 {/* Row 1: Currency | Discounts */}
                 <div style={{ display: "flex", gap: "0.75rem" }}>
@@ -751,6 +1109,71 @@ export const AddProductModal = component$<AddProductModalProps>(
                   </div>
                 </div>
 
+                {/* Row 3.5: Primary Discount (dis1) % | Extra Discount (dis2) % */}
+                <div style={{ display: "flex", gap: "0.75rem" }}>
+                  <div style={{ flex: "1" }}>
+                    <label style={labelStyle}>Primary Discount % (dis1)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      max="100"
+                      step="0.1"
+                      value={form.discount_pct}
+                      onInput$={(e) => { form.discount_pct = (e.target as HTMLInputElement).value; }}
+                      placeholder="e.g. 10%"
+                      style={inputStyle}
+                      onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
+                      onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
+                    />
+                  </div>
+                  <div style={{ flex: "1" }}>
+                    <label style={labelStyle}>Extra Discount % (dis2)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      max="100"
+                      step="0.1"
+                      value={form.extra_discount}
+                      onInput$={(e) => { form.extra_discount = (e.target as HTMLInputElement).value; }}
+                      placeholder="e.g. 5% (Promo / Seasonal)"
+                      style={inputStyle}
+                      onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
+                      onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
+                    />
+                  </div>
+                </div>
+
+                {/* Row 3.6: Shipping Weight & Weight Unit */}
+                <div style={{ display: "flex", gap: "0.75rem" }}>
+                  <div style={{ flex: "2" }}>
+                    <label style={labelStyle}>Item Weight</label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={form.weight}
+                      onInput$={(e) => { form.weight = (e.target as HTMLInputElement).value; }}
+                      placeholder="0.00"
+                      style={inputStyle}
+                      onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
+                      onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
+                    />
+                  </div>
+                  <div style={{ flex: "1" }}>
+                    <label style={labelStyle}>Weight Unit</label>
+                    <select
+                      value={form.weight_unit}
+                      onChange$={(e) => { form.weight_unit = (e.target as HTMLSelectElement).value; }}
+                      style={{ ...inputStyle, height: "38px" }}
+                    >
+                      <option value="kg">kg</option>
+                      <option value="g">g</option>
+                      <option value="lb">lb</option>
+                      <option value="oz">oz</option>
+                    </select>
+                  </div>
+                </div>
+
                 {/* Row 4: GST / Tax Rate */}
                 {taxRates.value.length > 0 && (
                   <div>
@@ -805,7 +1228,7 @@ export const AddProductModal = component$<AddProductModalProps>(
                   style={{
                     padding: "0.625rem 0.875rem",
                     borderRadius: "0.5rem",
-                    border: form.tax_inclusive ? "1px solid var(--accent)" : "1px solid var(--border)",
+                    border: form.tax_inclusive ? "1px solid rgba(59, 130, 246, 0.5)" : "1px solid var(--border)",
                     background: form.tax_inclusive ? "rgba(59, 130, 246, 0.08)" : "var(--surface-2)",
                     display: "flex",
                     alignItems: "center",
@@ -842,201 +1265,1182 @@ export const AddProductModal = component$<AddProductModalProps>(
               </div>
             </div>
 
-            {/* ═══ Section 3 — Media & Video ═════════════════════════════════ */}
+            {/* ═══ Section 2.5 — Category Metafields & Variants Matrix ════════════════ */}
             <div style={{ marginBottom: "1.5rem" }}>
-              <SectionTitle>Product Media & Video</SectionTitle>
-
-              {/* Primary Product Image */}
-              <div style={{ marginBottom: "1rem" }}>
-                <label style={labelStyle}>Primary Product Image</label>
-                <div style={{ display: "flex", gap: "0.75rem", alignItems: "center" }}>
-                  {form.media_url ? (
-                    <div style={{ position: "relative", width: "4.5rem", height: "4.5rem", borderRadius: "0.5rem", border: "1px solid var(--border)", overflow: "hidden", background: "var(--surface-3)" }}>
-                      <img src={form.media_url} alt="Product preview" width="72" height="72" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-                      <button
-                        type="button"
-                        onClick$={() => { form.media_id = ""; form.media_url = ""; }}
-                        style={{ position: "absolute", top: "2px", right: "2px", background: "rgba(0,0,0,0.6)", color: "#fff", border: "none", borderRadius: "50%", width: "1.25rem", height: "1.25rem", fontSize: "0.7rem", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}
-                      >
-                        ✕
-                      </button>
+              {/* Outer Card Box */}
+              <div
+                style={{
+                  borderRadius: "0.5rem",
+                  border: "1px solid var(--border)",
+                  background: "var(--surface-2)",
+                  overflow: "hidden",
+                }}
+              >
+                {/* Header Title with Toggle Switch (no + Add button) */}
+                <div
+                  style={{
+                    padding: "0.875rem 1rem",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    borderBottom: hasVariants.value ? "1px solid var(--border)" : "none",
+                    background: "var(--surface-2)",
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: "0.9375rem", fontWeight: "600", color: "var(--text-primary)" }}>
+                      Variants
                     </div>
-                  ) : (
-                    <div style={{ width: "4.5rem", height: "4.5rem", borderRadius: "0.5rem", border: "1px dashed var(--border)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", background: "var(--field-fill)", color: "var(--text-secondary)", fontSize: "0.7rem" }}>
-                      <LuImage style={{ width: "1.25rem", height: "1.25rem", marginBottom: "2px" }} />
-                      No Image
+                    <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "2px" }}>
+                      This product has options, like size or color
                     </div>
-                  )}
-
-                  <div style={{ display: "flex", flexDirection: "column", gap: "0.375rem" }}>
-                    <button
-                      type="button"
-                      onClick$={() => { pickerTarget.value = "main_image"; mediaPickerFilter.value = "image"; mediaPickerOpen.value = true; }}
-                      style={{ padding: "0.4rem 0.75rem", background: "var(--surface-3)", border: "1px solid var(--border)", borderRadius: "0.375rem", fontSize: "0.8125rem", fontWeight: "600", color: "var(--text-primary)", cursor: "pointer", display: "flex", alignItems: "center", gap: "0.375rem" }}
-                    >
-                      <LuImage style={{ width: "0.875rem", height: "0.875rem" }} />
-                      Select from Media Library
-                    </button>
-                    <button
-                      type="button"
-                      onClick$={() => { pickerTarget.value = "main_image"; mediaModalOpen.value = true; }}
-                      style={{ padding: "0.4rem 0.75rem", background: "rgba(59,130,246,0.1)", border: "1px solid rgba(59,130,246,0.25)", borderRadius: "0.375rem", fontSize: "0.8125rem", fontWeight: "600", color: "#3b82f6", cursor: "pointer", display: "flex", alignItems: "center", gap: "0.375rem" }}
-                    >
-                      <LuPlus style={{ width: "0.875rem", height: "0.875rem" }} />
-                      Upload New Image (R2 / Webflow)
-                    </button>
                   </div>
-                </div>
-              </div>
 
-              {/* Multiple Image Gallery Slider */}
-              <div style={{ marginBottom: "1rem" }}>
-                <label style={labelStyle}>Gallery Image Slider (Product Carousel)</label>
-
-                {form.slider_id ? (
-                  /* Selected Slider Card with Thumbnail Strip Preview */
-                  <div
+                  {/* Top Header Toggle Switch */}
+                  <button
+                    type="button"
+                    onClick$={() => {
+                      hasVariants.value = !hasVariants.value;
+                      if (hasVariants.value) {
+                        form.track_inventory = true;
+                        if (variantOptions.value.length === 0) {
+                          variantOptions.value = [{ name: "", values: "" }];
+                          editingOptionIndex.value = 0;
+                        }
+                      }
+                    }}
+                    role="switch"
+                    aria-checked={hasVariants.value}
                     style={{
-                      padding: "0.875rem",
-                      borderRadius: "0.5rem",
-                      background: "var(--surface-2)",
-                      border: "1px solid var(--border)",
-                      display: "flex",
-                      flexDirection: "column",
-                      gap: "0.625rem",
+                      width: "2.75rem",
+                      height: "1.5rem",
+                      borderRadius: "9999px",
+                      border: "none",
+                      cursor: "pointer",
+                      background: hasVariants.value ? "var(--accent)" : "var(--border)",
+                      position: "relative",
+                      transition: "background 200ms ease",
+                      flexShrink: "0",
                     }}
                   >
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                        <span style={{ fontSize: "0.9375rem", fontWeight: "600", color: "var(--text-primary)" }}>
-                          {selectedSlider.value?.title || `Slider: ${form.slider_id}`}
-                        </span>
-                        {selectedSlider.value && (
-                          <span style={{ padding: "0.15rem 0.4rem", borderRadius: "0.25rem", background: "var(--surface-3)", color: "var(--text-secondary)", fontSize: "0.7rem", fontWeight: "600" }}>
-                            {selectedSlider.value.items.length} {selectedSlider.value.items.length === 1 ? "image" : "images"}
-                          </span>
-                        )}
-                      </div>
+                    <span
+                      style={{
+                        position: "absolute",
+                        top: "0.1875rem",
+                        left: hasVariants.value ? "1.3125rem" : "0.1875rem",
+                        width: "1.125rem",
+                        height: "1.125rem",
+                        background: hasVariants.value ? "var(--button-primary-text)" : "white",
+                        borderRadius: "9999px",
+                        transition: "left 200ms ease",
+                        boxShadow: "0 1px 3px rgba(0,0,0,0.2)",
+                      }}
+                    />
+                  </button>
+                </div>
 
-                      <div style={{ display: "flex", gap: "0.375rem" }}>
-                        <button
-                          type="button"
-                          onClick$={() => { sliderPickerOpen.value = true; }}
-                          style={{ padding: "0.3rem 0.6rem", background: "var(--surface-3)", border: "1px solid var(--border)", borderRadius: "0.25rem", fontSize: "0.75rem", fontWeight: "600", color: "var(--text-primary)", cursor: "pointer" }}
-                        >
-                          Change
-                        </button>
-                        <button
-                          type="button"
-                          onClick$={() => { form.slider_id = ""; selectedSlider.value = null; }}
-                          style={{ padding: "0.3rem 0.6rem", background: "rgba(239,68,68,0.1)", border: "1px solid rgba(239,68,68,0.2)", borderRadius: "0.25rem", fontSize: "0.75rem", fontWeight: "600", color: "var(--error)", cursor: "pointer" }}
-                        >
-                          Remove
-                        </button>
-                      </div>
-                    </div>
+                {/* Main Content Area inside Card */}
+                {hasVariants.value && (
+                  <div style={{ padding: "1rem", display: "flex", flexDirection: "column", gap: "1rem" }}>
+                    
+                    {/* ═══ Option Groups Container Box (Screenshot 1 & 2) ═══ */}
+                    <div style={{ borderRadius: "0.5rem", border: "1px solid var(--border)", background: "var(--surface-2)", overflow: "hidden" }}>
+                      {variantOptions.value.map((opt, optIdx) => {
+                        const isEditing = editingOptionIndex.value === optIdx;
+                        const valsList = opt.values.split(",").map((s) => s.trim()).filter(Boolean);
 
-                    {/* Image Thumbnails Strip */}
-                    <div style={{ display: "flex", gap: "0.5rem", overflowX: "auto", paddingBottom: "0.25rem" }}>
-                      {!selectedSlider.value || selectedSlider.value.items.length === 0 ? (
-                        <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", fontStyle: "italic" }}>
-                          No images in this slider
-                        </div>
-                      ) : (
-                        selectedSlider.value.items.map((item, idx) => (
+                        if (isEditing) {
+                          {/* Expanded / Edit Mode Option Row (Screenshot 2) */}
+                          return (
+                            <div
+                              key={optIdx}
+                              style={{
+                                padding: "1rem",
+                                borderBottom: optIdx < variantOptions.value.length - 1 ? "1px solid var(--border)" : "none",
+                                background: "var(--surface-2)",
+                                display: "flex",
+                                flexDirection: "column",
+                                gap: "0.875rem",
+                              }}
+                            >
+                              {/* Option Name Input Header */}
+                              <div>
+                                <label style={{ ...labelStyle, display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                                  {/* Up / Down Arrow buttons */}
+                                  <div style={{ display: "flex", flexDirection: "column", gap: "1px" }}>
+                                    <button
+                                      type="button"
+                                      disabled={optIdx === 0}
+                                      onClick$={(e) => {
+                                        e.stopPropagation();
+                                        if (optIdx === 0) return;
+                                        const list = [...variantOptions.value];
+                                        const [moved] = list.splice(optIdx, 1);
+                                        list.splice(optIdx - 1, 0, moved);
+                                        variantOptions.value = list;
+                                        generateVariantsMatrix$();
+                                      }}
+                                      style={{ border: "none", background: "transparent", cursor: optIdx === 0 ? "default" : "pointer", opacity: optIdx === 0 ? 0.2 : 0.7, padding: 0, fontSize: "0.6rem", color: "var(--text-primary)", lineHeight: 1 }}
+                                      title="Move option up"
+                                    >
+                                      ▲
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={optIdx === variantOptions.value.length - 1}
+                                      onClick$={(e) => {
+                                        e.stopPropagation();
+                                        if (optIdx === variantOptions.value.length - 1) return;
+                                        const list = [...variantOptions.value];
+                                        const [moved] = list.splice(optIdx, 1);
+                                        list.splice(optIdx + 1, 0, moved);
+                                        variantOptions.value = list;
+                                        generateVariantsMatrix$();
+                                      }}
+                                      style={{ border: "none", background: "transparent", cursor: optIdx === variantOptions.value.length - 1 ? "default" : "pointer", opacity: optIdx === variantOptions.value.length - 1 ? 0.2 : 0.7, padding: 0, fontSize: "0.6rem", color: "var(--text-primary)", lineHeight: 1 }}
+                                      title="Move option down"
+                                    >
+                                      ▼
+                                    </button>
+                                  </div>
+
+                                  Option name
+                                </label>
+                                <input
+                                  type="text"
+                                  value={opt.name}
+                                  onInput$={(e) => {
+                                    const updated = [...variantOptions.value];
+                                    updated[optIdx].name = (e.target as HTMLInputElement).value;
+                                    variantOptions.value = updated;
+                                    generateVariantsMatrix$();
+                                  }}
+                                  placeholder="e.g. Colour or Size"
+                                  style={inputStyle}
+                                />
+                              </div>
+
+                              {/* Option Values List with Individual Trash Icons */}
+                              <div>
+                                <label style={labelStyle}>Option values</label>
+                                <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+                                  {valsList.map((valStr, valIdx) => (
+                                    <div
+                                      key={valIdx}
+                                      style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}
+                                    >
+                                      {/* Up / Down Arrow buttons */}
+                                      <div style={{ display: "flex", flexDirection: "column", gap: "1px", flexShrink: 0 }}>
+                                        <button
+                                          type="button"
+                                          disabled={valIdx === 0}
+                                          onClick$={(e) => {
+                                            e.stopPropagation();
+                                            if (valIdx === 0) return;
+                                            const list = [...valsList];
+                                            const [moved] = list.splice(valIdx, 1);
+                                            list.splice(valIdx - 1, 0, moved);
+                                            const updated = [...variantOptions.value];
+                                            updated[optIdx].values = list.join(", ");
+                                            variantOptions.value = updated;
+                                            generateVariantsMatrix$();
+                                          }}
+                                          style={{ border: "none", background: "transparent", cursor: valIdx === 0 ? "default" : "pointer", opacity: valIdx === 0 ? 0.2 : 0.7, padding: 0, fontSize: "0.6rem", color: "var(--text-primary)", lineHeight: 1 }}
+                                          title="Move value up"
+                                        >
+                                          ▲
+                                        </button>
+                                        <button
+                                          type="button"
+                                          disabled={valIdx === valsList.length - 1}
+                                          onClick$={(e) => {
+                                            e.stopPropagation();
+                                            if (valIdx === valsList.length - 1) return;
+                                            const list = [...valsList];
+                                            const [moved] = list.splice(valIdx, 1);
+                                            list.splice(valIdx + 1, 0, moved);
+                                            const updated = [...variantOptions.value];
+                                            updated[optIdx].values = list.join(", ");
+                                            variantOptions.value = updated;
+                                            generateVariantsMatrix$();
+                                          }}
+                                          style={{ border: "none", background: "transparent", cursor: valIdx === valsList.length - 1 ? "default" : "pointer", opacity: valIdx === valsList.length - 1 ? 0.2 : 0.7, padding: 0, fontSize: "0.6rem", color: "var(--text-primary)", lineHeight: 1 }}
+                                          title="Move value down"
+                                        >
+                                          ▼
+                                        </button>
+                                      </div>
+
+                                      <input
+                                        type="text"
+                                        value={valStr}
+                                        onInput$={(e) => {
+                                          const list = [...valsList];
+                                          list[valIdx] = (e.target as HTMLInputElement).value;
+                                          const updated = [...variantOptions.value];
+                                          updated[optIdx].values = list.join(", ");
+                                          variantOptions.value = updated;
+                                          generateVariantsMatrix$();
+                                        }}
+                                        style={{ ...inputStyle, flex: 1 }}
+                                      />
+                                      <button
+                                        type="button"
+                                        onClick$={(e) => {
+                                          e.stopPropagation();
+                                          const list = valsList.filter((_, i) => i !== valIdx);
+                                          const updated = [...variantOptions.value];
+                                          updated[optIdx].values = list.join(", ");
+                                          variantOptions.value = updated;
+                                          generateVariantsMatrix$();
+                                        }}
+                                        style={{ background: "transparent", border: "none", color: "var(--text-secondary)", cursor: "pointer", padding: "0.25rem" }}
+                                        title="Delete value"
+                                      >
+                                        <LuTrash2 style={{ width: "0.875rem", height: "0.875rem" }} />
+                                      </button>
+                                    </div>
+                                  ))}
+
+                                  {/* Add another value input */}
+                                  <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
+                                    <div style={{ width: "16px" }} />
+                                    <input
+                                      type="text"
+                                      placeholder="Add another value"
+                                      value={newValueInputs.value[optIdx] || ""}
+                                      onInput$={(e) => {
+                                        const updated = { ...newValueInputs.value };
+                                        updated[optIdx] = (e.target as HTMLInputElement).value;
+                                        newValueInputs.value = updated;
+                                      }}
+                                      onKeyDown$={(e) => {
+                                        if (e.key === "Enter" && (newValueInputs.value[optIdx] || "").trim()) {
+                                          e.preventDefault();
+                                          const valToAdd = (newValueInputs.value[optIdx] || "").trim();
+                                          const list = [...valsList, valToAdd];
+                                          const updatedOpts = [...variantOptions.value];
+                                          updatedOpts[optIdx].values = list.join(", ");
+                                          variantOptions.value = updatedOpts;
+                                          const updatedInputs = { ...newValueInputs.value };
+                                          updatedInputs[optIdx] = "";
+                                          newValueInputs.value = updatedInputs;
+                                          generateVariantsMatrix$();
+                                        }
+                                      }}
+                                      style={inputStyle}
+                                    />
+                                  </div>
+                                </div>
+                              </div>
+
+                              {/* Action Footer: Delete & Done in Horizontal Flex (No divider borderTop) */}
+                              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: "0.75rem" }}>
+                                <button
+                                  type="button"
+                                  onClick$={(e) => {
+                                    e.stopPropagation();
+                                    variantOptions.value = variantOptions.value.filter((_, i) => i !== optIdx);
+                                    editingOptionIndex.value = null;
+                                    generateVariantsMatrix$();
+                                  }}
+                                  style={{ padding: "0.35rem 0.875rem", background: "transparent", border: "1px solid rgba(239,68,68,0.3)", borderRadius: "0.375rem", color: "var(--error)", fontSize: "0.75rem", fontWeight: "600", cursor: "pointer" }}
+                                >
+                                  Delete
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick$={(e) => {
+                                    e.stopPropagation();
+                                    if ((newValueInputs.value[optIdx] || "").trim()) {
+                                      const valToAdd = (newValueInputs.value[optIdx] || "").trim();
+                                      const list = [...valsList, valToAdd];
+                                      const updatedOpts = [...variantOptions.value];
+                                      updatedOpts[optIdx].values = list.join(", ");
+                                      variantOptions.value = updatedOpts;
+                                      const updatedInputs = { ...newValueInputs.value };
+                                      updatedInputs[optIdx] = "";
+                                      newValueInputs.value = updatedInputs;
+                                    }
+                                    editingOptionIndex.value = null;
+                                    generateVariantsMatrix$();
+                                  }}
+                                  style={{ padding: "0.35rem 1rem", background: "var(--button-primary-bg, #2563eb)", color: "var(--button-primary-text, #ffffff)", border: "none", borderRadius: "0.375rem", fontSize: "0.75rem", fontWeight: "600", cursor: "pointer" }}
+                                >
+                                  Done
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        }
+
+                        {/* Collapsed View Row */}
+                        return (
                           <div
-                            key={item.id || idx}
+                            key={optIdx}
+                            onClick$={() => { editingOptionIndex.value = optIdx; }}
                             style={{
-                              width: "3.5rem",
-                              height: "3.5rem",
-                              borderRadius: "0.375rem",
-                              border: "1px solid var(--border)",
-                              overflow: "hidden",
-                              background: "var(--surface-3)",
-                              flexShrink: 0,
+                              padding: "0.75rem 1rem",
+                              borderBottom: optIdx < variantOptions.value.length - 1 ? "1px solid var(--border)" : "none",
+                              display: "flex",
+                              alignItems: "center",
+                              gap: "0.75rem",
+                              cursor: "pointer",
+                              userSelect: "none",
                             }}
                           >
-                            {item.media_url ? (
-                              <img src={item.media_url} alt="Slide preview" width="48" height="48" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-                            ) : (
-                              <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-secondary)" }}>
-                                <LuImage style={{ width: "1rem", height: "1rem" }} />
-                              </div>
-                            )}
-                          </div>
-                        ))
-                      )}
-                    </div>
-                  </div>
-                ) : (
-                  /* Action Buttons when no slider is selected */
-                  <div style={{ display: "flex", gap: "0.5rem" }}>
-                    <button
-                      type="button"
-                      onClick$={() => { sliderPickerOpen.value = true; }}
-                      style={{ padding: "0.5rem 0.875rem", background: "var(--surface-3)", border: "1px solid var(--border)", borderRadius: "0.375rem", fontSize: "0.8125rem", fontWeight: "600", color: "var(--text-primary)", cursor: "pointer", display: "flex", alignItems: "center", gap: "0.375rem" }}
-                    >
-                      <LuSliders style={{ width: "0.875rem", height: "0.875rem" }} />
-                      Select Gallery Slider
-                    </button>
+                            {/* Up / Down Arrow reorder buttons on left side (No surface3 bg, transparent!) */}
+                            <div
+                              style={{
+                                display: "flex",
+                                flexDirection: "column",
+                                gap: "1px",
+                                flexShrink: 0,
+                                background: "transparent",
+                                border: "none",
+                                padding: 0,
+                              }}
+                              onClick$={(e) => e.stopPropagation()}
+                            >
+                              <button
+                                type="button"
+                                disabled={optIdx === 0}
+                                onClick$={(e) => {
+                                  e.stopPropagation();
+                                  if (optIdx === 0) return;
+                                  const list = [...variantOptions.value];
+                                  const [moved] = list.splice(optIdx, 1);
+                                  list.splice(optIdx - 1, 0, moved);
+                                  variantOptions.value = list;
+                                  generateVariantsMatrix$();
+                                }}
+                                style={{ border: "none", background: "transparent", cursor: optIdx === 0 ? "default" : "pointer", opacity: optIdx === 0 ? 0.2 : 0.7, padding: 0, fontSize: "0.6rem", color: "var(--text-primary)", lineHeight: 1 }}
+                                title="Move option up"
+                              >
+                                ▲
+                              </button>
+                              <button
+                                type="button"
+                                disabled={optIdx === variantOptions.value.length - 1}
+                                onClick$={(e) => {
+                                  e.stopPropagation();
+                                  if (optIdx === variantOptions.value.length - 1) return;
+                                  const list = [...variantOptions.value];
+                                  const [moved] = list.splice(optIdx, 1);
+                                  list.splice(optIdx + 1, 0, moved);
+                                  variantOptions.value = list;
+                                  generateVariantsMatrix$();
+                                }}
+                                style={{ border: "none", background: "transparent", cursor: optIdx === variantOptions.value.length - 1 ? "default" : "pointer", opacity: optIdx === variantOptions.value.length - 1 ? 0.2 : 0.7, padding: 0, fontSize: "0.6rem", color: "var(--text-primary)", lineHeight: 1 }}
+                                title="Move option down"
+                              >
+                                ▼
+                              </button>
+                            </div>
 
-                    <button
-                      type="button"
-                      onClick$={() => { sliderModalOpen.value = true; }}
-                      style={{ padding: "0.5rem 0.875rem", background: "var(--button-primary-bg)", color: "var(--button-primary-text)", border: "none", borderRadius: "0.375rem", fontSize: "0.8125rem", fontWeight: "600", cursor: "pointer", display: "flex", alignItems: "center", gap: "0.375rem" }}
-                    >
-                      <LuPlus style={{ width: "0.875rem", height: "0.875rem" }} />
-                      Create New Slider
-                    </button>
+                            {/* Option Name & Value Pills aligned with tight 0.375rem gap (reduced by >1rem!) */}
+                            <div style={{ display: "flex", alignItems: "center", gap: "0.375rem", flex: 1, flexWrap: "wrap" }}>
+                              <span style={{ fontSize: "0.875rem", fontWeight: "600", color: "var(--text-primary)", marginRight: "0.25rem" }}>
+                                {opt.name || "Untitled Option"}
+                              </span>
+                              <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap", alignItems: "center" }}>
+                                {valsList.map((val, vIdx) => {
+                                  const displayVal = formatColorName(val);
+                                  const valHex = val.startsWith("#") ? val : (val.match(/#([0-9a-fA-F]{3,6})/) ? `#${val.match(/#([0-9a-fA-F]{3,6})/)![1]}` : undefined);
+                                  return (
+                                    <span
+                                      key={vIdx}
+                                      style={{
+                                        padding: "0.2rem 0.5rem",
+                                        borderRadius: "0.25rem",
+                                        background: "var(--surface-1)",
+                                        border: "1px solid var(--border)",
+                                        fontSize: "0.75rem",
+                                        fontWeight: "600",
+                                        color: "var(--text-primary)",
+                                        display: "inline-flex",
+                                        alignItems: "center",
+                                        gap: "0.35rem",
+                                      }}
+                                    >
+                                      <span>{displayVal}</span>
+                                      {valHex && (
+                                        <span style={{ width: "0.5rem", height: "0.5rem", borderRadius: "50%", background: valHex, border: "1px solid rgba(255,255,255,0.3)" }} />
+                                      )}
+                                    </span>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+
+                      {/* Add another option link */}
+                      <div style={{ padding: "0.875rem 1rem", background: "var(--surface-2)", borderTop: "1px solid var(--border)" }}>
+                        <button
+                          type="button"
+                          onClick$={() => {
+                            variantOptions.value = [...variantOptions.value, { name: "", values: "" }];
+                            editingOptionIndex.value = variantOptions.value.length - 1;
+                            generateVariantsMatrix$();
+                          }}
+                          style={{ fontSize: "0.8125rem", color: "var(--text-primary)", background: "transparent", border: "none", cursor: "pointer", fontWeight: "600", display: "flex", alignItems: "center", gap: "0.375rem" }}
+                        >
+                          <LuPlus style={{ width: "1rem", height: "1rem" }} />
+                          Add another option
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* ═══ Group By Selector & Search Controls Bar ═══ */}
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "0.25rem" }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                        <span style={{ fontSize: "0.8125rem", color: "var(--text-secondary)", fontWeight: "500" }}>
+                          Group by
+                        </span>
+                        <select
+                          value={selectedGroupBy.value}
+                          onChange$={(e) => { selectedGroupBy.value = (e.target as HTMLSelectElement).value; }}
+                          style={{
+                            ...inputStyle,
+                            width: "130px",
+                            height: "2rem",
+                            fontSize: "0.8125rem",
+                            padding: "0 0.5rem",
+                            backgroundImage: SELECT_ARROW,
+                            backgroundRepeat: "no-repeat",
+                            backgroundPosition: "right 0.5rem center",
+                            appearance: "none" as const,
+                            paddingRight: "1.5rem",
+                          }}
+                        >
+                          {variantOptions.value.map((o) => o.name).filter(Boolean).map((n) => (
+                            <option key={n} value={n}>{n}</option>
+                          ))}
+                          <option value="None">None</option>
+                        </select>
+                      </div>
+
+                      {/* Working Search Button & Expandable Input (Filter Icon Removed!) */}
+                      <div style={{ display: "flex", alignItems: "center", gap: "0.375rem" }}>
+                        {variantSearchOpen.value ? (
+                          <div style={{ display: "flex", alignItems: "center", gap: "0.25rem" }}>
+                            <input
+                              type="text"
+                              placeholder="Search variants..."
+                              value={variantSearchQuery.value}
+                              onInput$={(e) => {
+                                variantSearchQuery.value = (e.target as HTMLInputElement).value;
+                              }}
+                              style={{
+                                ...inputStyle,
+                                width: "150px",
+                                height: "2rem",
+                                fontSize: "0.75rem",
+                                padding: "0 0.5rem",
+                              }}
+                              autoFocus
+                            />
+                            <button
+                              type="button"
+                              onClick$={() => {
+                                variantSearchQuery.value = "";
+                                variantSearchOpen.value = false;
+                              }}
+                              style={{
+                                width: "2rem",
+                                height: "2rem",
+                                borderRadius: "0.375rem",
+                                border: "1px solid var(--border)",
+                                background: "var(--surface-2)",
+                                color: "var(--text-secondary)",
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                                cursor: "pointer",
+                                fontSize: "0.75rem",
+                              }}
+                              title="Clear & close search"
+                            >
+                              ✕
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick$={() => {
+                              variantSearchOpen.value = true;
+                            }}
+                            style={{
+                              width: "2rem",
+                              height: "2rem",
+                              borderRadius: "0.375rem",
+                              border: "1px solid var(--border)",
+                              background: variantSearchQuery.value ? "var(--accent-subtle)" : "var(--surface-2)",
+                              color: variantSearchQuery.value ? "var(--accent)" : "var(--text-secondary)",
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              cursor: "pointer",
+                            }}
+                            title="Search variants"
+                          >
+                            <LuSearch style={{ width: "0.875rem", height: "0.875rem" }} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    {itemVariants.value.length > 0 && (
+                      <div class="hide-scrollbar" style={{ borderRadius: "0.5rem", border: "1px solid var(--border)", background: "var(--surface-2)", overflowX: "auto", maxWidth: "100%", boxSizing: "border-box", scrollbarWidth: "none", msOverflowStyle: "none" }}>
+                        <div style={{ minWidth: "460px", width: "100%", boxSizing: "border-box" }}>
+                          {/* Table Header (Aligned & All columns inside card box!) */}
+                          <div style={{ display: "flex", alignItems: "center", padding: "0.625rem 0.875rem", borderBottom: "1px solid var(--border)", fontSize: "0.75rem", fontWeight: "600", color: "var(--text-secondary)", gap: "0.5rem", width: "100%", boxSizing: "border-box" }}>
+                            <input type="checkbox" style={{ marginRight: 0, opacity: 0.7, flexShrink: 0 }} />
+                            {/* Image Column Spacer (2.25rem width) */}
+                            <div style={{ width: "2.25rem", flexShrink: 0 }} />
+                            <div style={{ flex: 1, minWidth: "100px", display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                              <span>Variant</span>
+                              <button
+                                type="button"
+                                onClick$={generateAllVariantSkus$}
+                                style={{ fontSize: "0.65rem", color: "var(--accent)", background: "transparent", border: "none", cursor: "pointer", padding: 0, fontWeight: "600" }}
+                                title="Auto-generate SKUs for all variants"
+                              >
+                                ✦ Gen SKUs
+                              </button>
+                            </div>
+                            <div style={{ width: "85px", flexShrink: 0 }}>Price</div>
+                            <div style={{ width: "55px", flexShrink: 0, textAlign: "center" }}>Available</div>
+                            <div style={{ width: "32px", flexShrink: 0 }} />
+                            <div style={{ width: "24px", flexShrink: 0, textAlign: "center" }} />
+                          </div>
+
+                          {/* Grouped Accordion Rows */}
+                          {selectedGroupBy.value !== "None" ? (
+                            (() => {
+                              const map: Record<string, ShopItemVariant[]> = {};
+                              const gLower = selectedGroupBy.value.toLowerCase();
+                              const searchQuery = (variantSearchQuery.value || "").trim().toLowerCase();
+                              const displayVariants = searchQuery
+                                ? itemVariants.value.filter((v) => {
+                                    const name = (v.name || "").toLowerCase();
+                                    const sku = (v.sku || "").toLowerCase();
+                                    const color = formatColorName(v.name || "").toLowerCase();
+                                    return name.includes(searchQuery) || sku.includes(searchQuery) || color.includes(searchQuery);
+                                  })
+                                : itemVariants.value;
+
+                              displayVariants.forEach((v) => {
+                                let key = "";
+                                try {
+                                  const parsed = JSON.parse(v.attributes || "{}");
+                                  key = parsed[gLower] || parsed[selectedGroupBy.value] || "";
+                                } catch { /* empty */ }
+                                if (!key && v.name) {
+                                  key = v.name.split("/")[0]?.trim() || "Default";
+                                }
+                                if (!key) key = "Default";
+                                if (!map[key]) map[key] = [];
+                                map[key].push(v);
+                              });
+
+                              const currencySymbol = form.currency === "USD" ? "$" : form.currency === "EUR" ? "€" : form.currency === "GBP" ? "£" : "₹";
+
+                              return Object.entries(map).map(([groupKey, groupItems]) => {
+                                const isExpanded = expandedGroups.value[groupKey] ?? (searchQuery ? true : false);
+                                const totalStock = groupItems.reduce((acc, curr) => acc + (curr.stock_qty || 0), 0);
+                                const groupImg = groupItems.find((i) => i.media_url)?.media_url;
+
+                                // Resolve Color Hex & Dynamic Clean Title (Shows "Black" instead of "#000000"!)
+                                let groupHex = groupItems.find((i) => i.color_hex)?.color_hex;
+                                if (!groupHex && groupKey.startsWith("#")) groupHex = groupKey;
+
+                                let cleanGroupTitle = formatColorName(groupKey);
+                                if (cleanGroupTitle.startsWith("#")) {
+                                  const firstChildName = groupItems[0]?.name?.split("/")[0]?.trim();
+                                  if (firstChildName) {
+                                    cleanGroupTitle = formatColorName(firstChildName);
+                                  }
+                                }
+
+                                return (
+                                  <div key={groupKey} style={{ borderBottom: "1px solid var(--border)", width: "100%", boxSizing: "border-box" }}>
+                                    {/* Group Accordion Header Row */}
+                                    <div
+                                      onClick$={() => {
+                                        expandedGroups.value = {
+                                          ...expandedGroups.value,
+                                          [groupKey]: !isExpanded,
+                                        };
+                                      }}
+                                      style={{
+                                        display: "flex",
+                                        alignItems: "center",
+                                        padding: "0.625rem 0.875rem",
+                                        background: "var(--surface-2)",
+                                        cursor: "pointer",
+                                        userSelect: "none",
+                                        gap: "0.5rem",
+                                        width: "100%",
+                                        boxSizing: "border-box",
+                                      }}
+                                    >
+                                      <input type="checkbox" onClick$={(e) => e.stopPropagation()} style={{ marginRight: 0, flexShrink: 0 }} />
+                                      
+                                      {/* Thumbnail Button for entire Group (2.25rem width) */}
+                                      <div
+                                        onClick$={(e) => {
+                                          e.stopPropagation();
+                                          activeGroupImageKey.value = groupKey;
+                                          mediaPickerFilter.value = "image";
+                                          mediaPickerOpen.value = true;
+                                        }}
+                                        style={{ width: "2.25rem", height: "2.25rem", borderRadius: "0.375rem", border: "1px solid var(--border)", overflow: "hidden", background: "var(--surface-3)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, cursor: "pointer" }}
+                                        title="Click to select image for all variants in this group"
+                                      >
+                                        {groupImg ? (
+                                          <img src={groupImg} alt="" width="36" height="36" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                                        ) : (
+                                          <LuImage style={{ width: "1rem", height: "1rem", color: "var(--text-secondary)" }} />
+                                        )}
+                                      </div>
+
+                                      {/* Title & Count — Flexible, truncates cleanly */}
+                                      <div style={{ flex: 1, minWidth: "100px", display: "flex", flexDirection: "column", overflow: "hidden" }}>
+                                        <div style={{ fontSize: "0.875rem", fontWeight: "600", color: "var(--text-primary)", display: "flex", alignItems: "center", gap: "0.4rem", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                                          <span>{cleanGroupTitle || groupKey}</span>
+                                          {groupHex ? (
+                                            <span style={{ width: "0.625rem", height: "0.625rem", borderRadius: "50%", background: groupHex, border: "1px solid rgba(255,255,255,0.3)", display: "inline-block", flexShrink: 0 }} />
+                                          ) : null}
+                                        </div>
+                                        <div style={{ fontSize: "0.7rem", color: "var(--text-secondary)", whiteSpace: "nowrap" }}>
+                                          {groupItems.length} {groupItems.length === 1 ? "variant" : "variants"}
+                                        </div>
+                                      </div>
+                                      
+                                      {/* Group Price Input with Currency Prefix Icon & No Spinners */}
+                                      <div style={{ position: "relative", width: "85px", flexShrink: 0 }} onClick$={(e) => e.stopPropagation()}>
+                                        <span style={{ position: "absolute", left: "0.4rem", top: "50%", transform: "translateY(-50%)", color: "var(--text-secondary)", fontSize: "0.75rem", fontWeight: "600", pointerEvents: "none" }}>
+                                          {currencySymbol}
+                                        </span>
+                                        <input
+                                          type="number"
+                                          step="0.01"
+                                          placeholder="0.00"
+                                          value={groupItems[0]?.price !== undefined && groupItems[0]?.price !== 0 ? groupItems[0].price : ((groupItems[0]?.price_delta || 0) !== 0 ? groupItems[0].price_delta : (parseFloat(form.price) || 0))}
+                                          onInput$={(e) => {
+                                            const newPrice = parseFloat((e.target as HTMLInputElement).value) || 0;
+                                            const baseSellingPrice = parseFloat(form.price) || 0;
+                                            const newDelta = baseSellingPrice > 0 ? (newPrice - baseSellingPrice) : newPrice;
+                                            const updated = itemVariants.value.map((item) => {
+                                              if (groupItems.includes(item)) {
+                                                return { ...item, price: newPrice, price_delta: newDelta };
+                                              }
+                                              return item;
+                                            });
+                                            itemVariants.value = updated;
+                                          }}
+                                          style={{
+                                            ...inputStyle,
+                                            height: "2rem",
+                                            width: "100%",
+                                            fontSize: "0.75rem",
+                                            paddingLeft: "1.2rem",
+                                            paddingRight: "0.25rem",
+                                            background: "var(--surface-3)",
+                                            appearance: "textfield" as const,
+                                            MozAppearance: "textfield" as const,
+                                          }}
+                                          title="Set price for all variants in this group"
+                                        />
+                                      </div>
+
+                                      {/* Stock Sum */}
+                                      <div style={{ width: "55px", flexShrink: 0, fontSize: "0.8125rem", fontWeight: "600", color: "var(--text-primary)", textAlign: "center" }}>
+                                        {totalStock}
+                                      </div>
+
+                                      {/* Empty spacer for Edit button column alignment */}
+                                      <div style={{ width: "32px", flexShrink: 0 }} />
+
+                                      {/* Accordion Chevron — Centered in 24px column inside card border line! */}
+                                      <div style={{ width: "24px", flexShrink: 0, display: "flex", justifyContent: "center", alignItems: "center" }}>
+                                        {isExpanded ? <LuChevronUp style={{ width: "1rem", height: "1rem" }} /> : <LuChevronDown style={{ width: "1rem", height: "1rem" }} />}
+                                      </div>
+                                    </div>
+
+                                    {/* Expanded Sub-variants Panel (Child Items BG = surface2) */}
+                                    {isExpanded && (
+                                      <div style={{ background: "var(--surface-2)", borderTop: "1px solid var(--border)" }}>
+                                        {groupItems.map((v) => {
+                                          const vIdx = itemVariants.value.findIndex((item) => item === v);
+
+                                          // Clean child item name: ONLY show child value (e.g. "S", "M", "L"), strip group title!
+                                          const parts = (v.name || "").split("/").map((p) => p.trim());
+                                          let childName = formatColorName(v.name);
+                                          if (parts.length > 1) {
+                                            const filtered = parts.filter((p) => {
+                                              const pClean = formatColorName(p).toLowerCase();
+                                              const gClean = cleanGroupTitle.toLowerCase();
+                                              return (
+                                                pClean !== gClean &&
+                                                !gClean.includes(pClean) &&
+                                                !pClean.includes(gClean) &&
+                                                !pClean.startsWith("#")
+                                              );
+                                            });
+                                            if (filtered.length > 0) {
+                                              childName = filtered.map((f) => formatColorName(f)).join(" / ");
+                                            } else if (parts[1]) {
+                                              childName = formatColorName(parts[1]);
+                                            }
+                                          }
+
+                                          return (
+                                            <div key={vIdx} style={{ display: "flex", alignItems: "center", padding: "0.5rem 0.875rem", borderTop: "1px solid var(--border)", fontSize: "0.8125rem", background: "var(--surface-2)", gap: "0.75rem" }}>
+                                              {/* Checkbox — aligned in straight line */}
+                                              <input type="checkbox" style={{ marginRight: 0, opacity: 0.5, flexShrink: 0 }} />
+
+                                              {/* Child Variant Thumbnail Button (2.25rem width in straight vertical line!) */}
+                                              <div
+                                                onClick$={(e) => {
+                                                  e.stopPropagation();
+                                                  variantMediaIndex.value = vIdx;
+                                                  mediaPickerFilter.value = "image";
+                                                  mediaPickerOpen.value = true;
+                                                }}
+                                                style={{ width: "2.25rem", height: "2.25rem", borderRadius: "0.375rem", border: "1px solid var(--border)", overflow: "hidden", background: "var(--surface-3)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, cursor: "pointer" }}
+                                                title="Click to select image for this variant"
+                                              >
+                                                {v.media_url ? (
+                                                  <img src={v.media_url} alt="" width="36" height="36" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                                                ) : (
+                                                  <LuImage style={{ width: "1rem", height: "1rem", color: "var(--text-secondary)" }} />
+                                                )}
+                                              </div>
+
+                                              <div style={{ width: "140px", flexShrink: 0, fontWeight: "600", color: "var(--text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                                                {childName}
+                                              </div>
+
+                                              {/* Price Input with Currency Prefix & No Spinners */}
+                                              <div style={{ position: "relative", width: "85px", flexShrink: 0 }}>
+                                                <span style={{ position: "absolute", left: "0.4rem", top: "50%", transform: "translateY(-50%)", color: "var(--text-secondary)", fontSize: "0.75rem", fontWeight: "600", pointerEvents: "none" }}>
+                                                  {currencySymbol}
+                                                </span>
+                                                <input
+                                                  type="number"
+                                                  step="0.01"
+                                                  placeholder="0.00"
+                                                  value={v.price !== undefined && v.price !== 0 ? v.price : ((v.price_delta || 0) !== 0 ? v.price_delta : (parseFloat(form.price) || 0))}
+                                                  onInput$={(e) => {
+                                                    const updated = [...itemVariants.value];
+                                                    const newPrice = parseFloat((e.target as HTMLInputElement).value) || 0;
+                                                    const baseSellingPrice = parseFloat(form.price) || 0;
+                                                    const newDelta = baseSellingPrice > 0 ? (newPrice - baseSellingPrice) : newPrice;
+                                                    updated[vIdx].price = newPrice;
+                                                    updated[vIdx].price_delta = newDelta;
+                                                    itemVariants.value = updated;
+                                                  }}
+                                                  style={{
+                                                    ...inputStyle,
+                                                    height: "2rem",
+                                                    width: "100%",
+                                                    fontSize: "0.75rem",
+                                                    paddingLeft: "1.2rem",
+                                                    paddingRight: "0.25rem",
+                                                    appearance: "textfield" as const,
+                                                    MozAppearance: "textfield" as const,
+                                                  }}
+                                                />
+                                              </div>
+
+                                              {/* Stock Qty Input (No Spinners) */}
+                                              <div style={{ width: "55px", flexShrink: 0 }}>
+                                                <input
+                                                  type="number"
+                                                  placeholder="Stock"
+                                                  value={v.stock_qty || 0}
+                                                  onInput$={(e) => {
+                                                    const updated = [...itemVariants.value];
+                                                    updated[vIdx].stock_qty = parseFloat((e.target as HTMLInputElement).value) || 0;
+                                                    itemVariants.value = updated;
+                                                  }}
+                                                  style={{
+                                                    ...inputStyle,
+                                                    height: "2rem",
+                                                    width: "100%",
+                                                    fontSize: "0.75rem",
+                                                    padding: "0 0.25rem",
+                                                    textAlign: "center",
+                                                    appearance: "textfield" as const,
+                                                    MozAppearance: "textfield" as const,
+                                                  }}
+                                                />
+                                              </div>
+
+                                              {/* Edit Icon Button — Always visible on mobile! */}
+                                              <div style={{ width: "32px", flexShrink: 0, display: "flex", justifyContent: "center" }}>
+                                                <button
+                                                  type="button"
+                                                  onClick$={() => {
+                                                    variantDetailsIndex.value = vIdx;
+                                                    selectedVariantForDetails.value = { ...v };
+                                                    variantDetailsOpen.value = true;
+                                                  }}
+                                                  style={{
+                                                    width: "2rem",
+                                                    height: "2rem",
+                                                    borderRadius: "0.375rem",
+                                                    border: "1px solid var(--border)",
+                                                    background: "var(--surface-3)",
+                                                    color: "var(--text-primary)",
+                                                    display: "flex",
+                                                    alignItems: "center",
+                                                    justifyContent: "center",
+                                                    cursor: "pointer",
+                                                  }}
+                                                  title="Edit variant details"
+                                                >
+                                                  <LuPencil style={{ width: "0.875rem", height: "0.875rem" }} />
+                                                </button>
+                                              </div>
+
+                                              {/* Chevron Column spacer for row symmetry */}
+                                              <div style={{ width: "24px", flexShrink: 0 }} />
+                                            </div>
+                                          );
+                                        })}
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              });
+                            })()
+                          ) : (
+                            /* Flat list if Group by is None */
+                            itemVariants.value.map((v, vIdx) => {
+                              const currencySymbol = form.currency === "USD" ? "$" : form.currency === "EUR" ? "€" : form.currency === "GBP" ? "£" : "₹";
+                              return (
+                                <div key={vIdx} style={{ display: "flex", alignItems: "center", padding: "0.625rem 0.875rem", borderBottom: "1px solid var(--border)", fontSize: "0.8125rem", gap: "0.75rem" }}>
+                                  <input type="checkbox" style={{ marginRight: 0, flexShrink: 0 }} />
+                                  {/* Child Variant Thumbnail Button (2.25rem width in straight vertical line!) */}
+                                  <div
+                                    onClick$={(e) => {
+                                      e.stopPropagation();
+                                      variantMediaIndex.value = vIdx;
+                                      mediaPickerFilter.value = "image";
+                                      mediaPickerOpen.value = true;
+                                    }}
+                                    style={{ width: "2.25rem", height: "2.25rem", borderRadius: "0.375rem", border: "1px solid var(--border)", overflow: "hidden", background: "var(--surface-3)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, cursor: "pointer" }}
+                                    title="Click to select image for this variant"
+                                  >
+                                    {v.media_url ? (
+                                      <img src={v.media_url} alt="" width="36" height="36" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                                    ) : (
+                                      <LuImage style={{ width: "1rem", height: "1rem", color: "var(--text-secondary)" }} />
+                                    )}
+                                  </div>
+                                  <div style={{ width: "140px", flexShrink: 0, fontWeight: "600", color: "var(--text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                                    {formatColorName(v.name)}
+                                  </div>
+                                  <div style={{ position: "relative", width: "85px", flexShrink: 0 }}>
+                                    <span style={{ position: "absolute", left: "0.4rem", top: "50%", transform: "translateY(-50%)", color: "var(--text-secondary)", fontSize: "0.75rem", fontWeight: "600", pointerEvents: "none" }}>
+                                      {currencySymbol}
+                                    </span>
+                                    <input
+                                      type="number"
+                                      step="0.01"
+                                      placeholder="0.00"
+                                      value={v.price_delta || 0}
+                                      onInput$={(e) => {
+                                        const updated = [...itemVariants.value];
+                                        updated[vIdx].price_delta = parseFloat((e.target as HTMLInputElement).value) || 0;
+                                        itemVariants.value = updated;
+                                      }}
+                                      style={{
+                                        ...inputStyle,
+                                        height: "2rem",
+                                        width: "100%",
+                                        fontSize: "0.75rem",
+                                        paddingLeft: "1.2rem",
+                                        paddingRight: "0.25rem",
+                                        appearance: "textfield" as const,
+                                        MozAppearance: "textfield" as const,
+                                      }}
+                                    />
+                                  </div>
+                                  <div style={{ width: "55px", flexShrink: 0 }}>
+                                    <input
+                                      type="number"
+                                      placeholder="Stock"
+                                      value={v.stock_qty || 0}
+                                      onInput$={(e) => {
+                                        const updated = [...itemVariants.value];
+                                        updated[vIdx].stock_qty = parseFloat((e.target as HTMLInputElement).value) || 0;
+                                        itemVariants.value = updated;
+                                      }}
+                                      style={{
+                                        ...inputStyle,
+                                        height: "2rem",
+                                        width: "100%",
+                                        fontSize: "0.75rem",
+                                        padding: "0 0.25rem",
+                                        textAlign: "center",
+                                        appearance: "textfield" as const,
+                                        MozAppearance: "textfield" as const,
+                                      }}
+                                    />
+                                  </div>
+                                  <div style={{ width: "32px", flexShrink: 0, display: "flex", justifyContent: "center" }}>
+                                    <button
+                                      type="button"
+                                      onClick$={() => {
+                                        variantDetailsIndex.value = vIdx;
+                                        selectedVariantForDetails.value = { ...v };
+                                        variantDetailsOpen.value = true;
+                                      }}
+                                      style={{
+                                        width: "2rem",
+                                        height: "2rem",
+                                        borderRadius: "0.375rem",
+                                        border: "1px solid var(--border)",
+                                        background: "var(--surface-3)",
+                                        color: "var(--text-primary)",
+                                        display: "flex",
+                                        alignItems: "center",
+                                        justifyContent: "center",
+                                        cursor: "pointer",
+                                      }}
+                                      title="Edit variant details"
+                                    >
+                                      <LuPencil style={{ width: "0.875rem", height: "0.875rem" }} />
+                                    </button>
+                                  </div>
+                                  <div style={{ width: "24px", flexShrink: 0 }} />
+                                </div>
+                              );
+                            })
+                          )}
+                        </div>
+
+                        {/* Total Inventory Footer Summary Bar */}
+                        <div style={{ padding: "0.75rem 1rem", background: "var(--surface-2)", fontSize: "0.8125rem", fontWeight: "500", color: "var(--text-secondary)" }}>
+                          Total inventory at Primary Store Location: <strong style={{ color: "var(--text-primary)" }}>{itemVariants.value.reduce((acc, curr) => acc + (curr.stock_qty || 0), 0)} available</strong>
+                        </div>
+                      </div>
+                    )}
+
                   </div>
                 )}
               </div>
+            </div>
 
-              {/* Video Feed / YouTube Shorts */}
-              <div>
-                <label style={labelStyle}>Product Video / Shorts Feed URL (Optional)</label>
-                <div style={{ display: "flex", gap: "0.5rem", marginBottom: "0.375rem" }}>
-                  <input
-                    type="text"
-                    placeholder="https://youtube.com/shorts/... or video URL"
-                    value={form.video_url}
-                    onInput$={(e) => { form.video_url = (e.target as HTMLInputElement).value; }}
-                    style={{ ...inputStyle, flex: 1 }}
-                    onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
-                    onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
-                  />
-                  <button
-                    type="button"
-                    onClick$={() => { pickerTarget.value = "video"; mediaPickerFilter.value = "video"; mediaPickerOpen.value = true; }}
-                    style={{ padding: "0.4rem 0.65rem", background: "var(--surface-3)", border: "1px solid var(--border)", borderRadius: "0.375rem", fontSize: "0.75rem", fontWeight: "600", color: "var(--text-primary)", cursor: "pointer", whiteSpace: "nowrap", display: "flex", alignItems: "center", gap: "0.25rem" }}
-                  >
-                    <LuVideo style={{ width: "0.875rem", height: "0.875rem" }} />
-                    Pick Video
-                  </button>
-                  <button
-                    type="button"
-                    onClick$={() => { pickerTarget.value = "video"; mediaModalOpen.value = true; }}
-                    style={{ padding: "0.4rem 0.65rem", background: "rgba(59,130,246,0.1)", border: "1px solid rgba(59,130,246,0.25)", borderRadius: "0.375rem", fontSize: "0.75rem", fontWeight: "600", color: "#3b82f6", cursor: "pointer", whiteSpace: "nowrap", display: "flex", alignItems: "center", gap: "0.25rem" }}
-                  >
-                    + Upload
-                  </button>
+            {/* ═══ Section 3 — Media & Video ═════════════════════════════════ */}
+            <div style={{ marginBottom: "1.5rem" }}>
+              <div
+                style={{
+                  padding: "1rem",
+                  borderRadius: "0.5rem",
+                  border: "1px solid var(--border)",
+                  background: "var(--surface-2)",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "1rem",
+                }}
+              >
+                {/* Primary Product Image */}
+                <div>
+                  <label style={labelStyle}>Primary Product Image</label>
+                  <div style={{ display: "flex", gap: "0.75rem", alignItems: "center" }}>
+                    {form.media_url ? (
+                      <div style={{ position: "relative", width: "4.5rem", height: "4.5rem", borderRadius: "0.5rem", border: "1px solid var(--border)", overflow: "hidden", background: "var(--surface-3)" }}>
+                        <img src={form.media_url} alt="Product preview" width="72" height="72" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                        <button
+                          type="button"
+                          onClick$={() => { form.media_id = ""; form.media_url = ""; }}
+                          style={{ position: "absolute", top: "2px", right: "2px", background: "rgba(0,0,0,0.6)", color: "#fff", border: "none", borderRadius: "50%", width: "1.25rem", height: "1.25rem", fontSize: "0.7rem", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    ) : (
+                      <div style={{ width: "4.5rem", height: "4.5rem", borderRadius: "0.5rem", border: "1px dashed var(--border)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", background: "var(--field-fill)", color: "var(--text-secondary)", fontSize: "0.7rem" }}>
+                        <LuImage style={{ width: "1.25rem", height: "1.25rem", marginBottom: "2px" }} />
+                        No Image
+                      </div>
+                    )}
+
+                    <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
+                      <button
+                        type="button"
+                        onClick$={() => { pickerTarget.value = "main_image"; mediaPickerFilter.value = "image"; mediaPickerOpen.value = true; }}
+                        style={{ height: "2.25rem", padding: "0 0.875rem", background: "var(--surface-3)", border: "1px solid var(--border)", borderRadius: "0.375rem", fontSize: "0.8125rem", fontWeight: "600", color: "var(--text-primary)", cursor: "pointer", display: "flex", alignItems: "center", gap: "0.375rem" }}
+                      >
+                        <LuImage style={{ width: "0.875rem", height: "0.875rem" }} />
+                        Browse
+                      </button>
+                      <button
+                        type="button"
+                        onClick$={() => { pickerTarget.value = "main_image"; mediaModalOpen.value = true; }}
+                        style={{ height: "2.25rem", padding: "0 0.875rem", background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.375rem", fontSize: "0.8125rem", fontWeight: "600", color: "var(--text-primary)", cursor: "pointer", display: "flex", alignItems: "center", gap: "0.375rem" }}
+                      >
+                        <LuPlus style={{ width: "0.875rem", height: "0.875rem" }} />
+                        Upload
+                      </button>
+                    </div>
+                  </div>
                 </div>
-                <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
-                  Supports YouTube link, Shorts-style video feed URL, or uploaded video media file.
+
+                {/* Multiple Image Gallery Slider */}
+                <div>
+                  <label style={labelStyle}>Gallery Image Slider (Product Carousel)</label>
+
+                  {form.slider_id ? (
+                    /* Selected Slider Card with Thumbnail Strip Preview */
+                    <div
+                      style={{
+                        padding: "0.875rem",
+                        borderRadius: "0.5rem",
+                        background: "var(--surface-3)",
+                        border: "1px solid var(--border)",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: "0.625rem",
+                      }}
+                    >
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                          <span style={{ fontSize: "0.9375rem", fontWeight: "600", color: "var(--text-primary)" }}>
+                            {selectedSlider.value?.title || `Slider: ${form.slider_id}`}
+                          </span>
+                          {selectedSlider.value && (
+                            <span style={{ padding: "0.15rem 0.4rem", borderRadius: "0.25rem", background: "var(--surface-2)", color: "var(--text-secondary)", fontSize: "0.7rem", fontWeight: "600" }}>
+                              {selectedSlider.value.items.length} {selectedSlider.value.items.length === 1 ? "image" : "images"}
+                            </span>
+                          )}
+                        </div>
+
+                        <div style={{ display: "flex", gap: "0.375rem" }}>
+                          <button
+                            type="button"
+                            onClick$={() => { sliderPickerOpen.value = true; }}
+                            style={{ height: "2rem", padding: "0 0.6rem", background: "var(--surface-3)", border: "1px solid var(--border)", borderRadius: "0.25rem", fontSize: "0.75rem", fontWeight: "600", color: "var(--text-primary)", cursor: "pointer" }}
+                          >
+                            Change
+                          </button>
+                          <button
+                            type="button"
+                            onClick$={() => { form.slider_id = ""; selectedSlider.value = null; }}
+                            style={{ height: "2rem", padding: "0 0.6rem", background: "rgba(239,68,68,0.1)", border: "1px solid rgba(239,68,68,0.2)", borderRadius: "0.25rem", fontSize: "0.75rem", fontWeight: "600", color: "var(--error)", cursor: "pointer" }}
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Image Thumbnails Strip */}
+                      <div style={{ display: "flex", gap: "0.5rem", overflowX: "auto", paddingBottom: "0.25rem" }}>
+                        {!selectedSlider.value || selectedSlider.value.items.length === 0 ? (
+                          <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", fontStyle: "italic" }}>
+                            No images in this slider
+                          </div>
+                        ) : (
+                          selectedSlider.value.items.map((item, idx) => (
+                            <div
+                              key={item.id || idx}
+                              style={{
+                                width: "3.5rem",
+                                height: "3.5rem",
+                                borderRadius: "0.375rem",
+                                border: "1px solid var(--border)",
+                                overflow: "hidden",
+                                background: "var(--surface-2)",
+                                flexShrink: 0,
+                              }}
+                            >
+                              {item.media_url ? (
+                                <img src={item.media_url} alt="Slide preview" width="48" height="48" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                              ) : (
+                                <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-secondary)" }}>
+                                  <LuImage style={{ width: "1rem", height: "1rem" }} />
+                                </div>
+                              )}
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    </div>
+                  ) : (
+                    /* Action Buttons when no slider is selected */
+                    <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
+                      <button
+                        type="button"
+                        onClick$={() => { sliderPickerOpen.value = true; }}
+                        style={{ height: "2.25rem", padding: "0 0.875rem", background: "var(--surface-3)", border: "1px solid var(--border)", borderRadius: "0.375rem", fontSize: "0.8125rem", fontWeight: "600", color: "var(--text-primary)", cursor: "pointer", display: "flex", alignItems: "center", gap: "0.375rem" }}
+                      >
+                        <LuSliders style={{ width: "0.875rem", height: "0.875rem" }} />
+                        Select Gallery
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick$={() => { sliderModalOpen.value = true; }}
+                        style={{ height: "2.25rem", padding: "0 0.875rem", background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.375rem", fontSize: "0.8125rem", fontWeight: "600", color: "var(--text-primary)", cursor: "pointer", display: "flex", alignItems: "center", gap: "0.375rem" }}
+                      >
+                        <LuPlus style={{ width: "0.875rem", height: "0.875rem" }} />
+                        Create Gallery
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Video Feed / YouTube Shorts */}
+                <div>
+                  <label style={labelStyle}>Product Video / Shorts Feed URL (Optional)</label>
+                  <div style={{ display: "flex", gap: "0.5rem", marginBottom: "0.375rem", alignItems: "center" }}>
+                    <input
+                      type="text"
+                      placeholder="https://youtube.com/shorts/... or video URL"
+                      value={form.video_url}
+                      onInput$={(e) => { form.video_url = (e.target as HTMLInputElement).value; }}
+                      style={{ ...inputStyle, flex: 1, height: "2.25rem" }}
+                      onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
+                      onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
+                    />
+                    <button
+                      type="button"
+                      onClick$={() => { pickerTarget.value = "video"; mediaPickerFilter.value = "video"; mediaPickerOpen.value = true; }}
+                      style={{ height: "2.25rem", padding: "0 0.75rem", background: "var(--surface-3)", border: "1px solid var(--border)", borderRadius: "0.375rem", fontSize: "0.75rem", fontWeight: "600", color: "var(--text-primary)", cursor: "pointer", whiteSpace: "nowrap", display: "flex", alignItems: "center", gap: "0.25rem" }}
+                    >
+                      <LuVideo style={{ width: "0.875rem", height: "0.875rem" }} />
+                      Pick Video
+                    </button>
+                    <button
+                      type="button"
+                      onClick$={() => { pickerTarget.value = "video"; mediaModalOpen.value = true; }}
+                      style={{ height: "2.25rem", padding: "0 0.75rem", background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.375rem", fontSize: "0.75rem", fontWeight: "600", color: "var(--text-primary)", cursor: "pointer", whiteSpace: "nowrap", display: "flex", alignItems: "center", gap: "0.25rem" }}
+                    >
+                      + Upload
+                    </button>
+                  </div>
+                  <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
+                    Supports YouTube link, Shorts-style video feed URL, or uploaded video media file.
+                  </div>
                 </div>
               </div>
             </div>
 
             {/* ═══ Section 4 — Settings ═══════════════════════════════════════ */}
             <div>
-              <SectionTitle>Settings</SectionTitle>
               <div
                 style={{
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "space-between",
                   padding: "0.75rem 1rem",
-                  background: "var(--surface-3)",
+                  background: "transparent",
                   border: "1px solid var(--border)",
                   borderRadius: "0.375rem",
                 }}
@@ -1088,7 +2492,7 @@ export const AddProductModal = component$<AddProductModalProps>(
                   alignItems: "center",
                   justifyContent: "space-between",
                   padding: "0.75rem 1rem",
-                  background: "var(--surface-3)",
+                  background: "transparent",
                   border: "1px solid var(--border)",
                   borderRadius: "0.375rem",
                   marginTop: "0.5rem",
@@ -1189,7 +2593,35 @@ export const AddProductModal = component$<AddProductModalProps>(
           open={mediaPickerOpen}
           filterType={mediaPickerFilter.value}
           onSelected$={$((media: PickerMediaItem) => {
-            if (pickerTarget.value === "main_image") {
+            if (activeGroupImageKey.value) {
+              const gKey = activeGroupImageKey.value;
+              const gLower = selectedGroupBy.value.toLowerCase();
+              const updated = itemVariants.value.map((v) => {
+                let key = "";
+                try {
+                  const parsed = JSON.parse(v.attributes || "{}");
+                  key = parsed[gLower] || parsed[selectedGroupBy.value] || "";
+                } catch { /* empty */ }
+                if (!key && v.name) key = v.name.split("/")[0]?.trim() || "Default";
+                if (key === gKey) {
+                  return { ...v, media_id: media.id, media_url: media.url, seo_og_image: media.url };
+                }
+                return v;
+              });
+              itemVariants.value = updated;
+              activeGroupImageKey.value = null;
+            } else if (variantMediaIndex.value !== null) {
+              const idx = variantMediaIndex.value;
+              const updated = [...itemVariants.value];
+              updated[idx] = {
+                ...updated[idx],
+                media_id: media.id,
+                media_url: media.url,
+                seo_og_image: media.url,
+              };
+              itemVariants.value = updated;
+              variantMediaIndex.value = null;
+            } else if (pickerTarget.value === "main_image") {
               const currentOg = form.seo_og_image;
               const prevUrl = form.media_url;
               const shouldUpdateOg = !currentOg || currentOg === prevUrl;
@@ -1208,7 +2640,35 @@ export const AddProductModal = component$<AddProductModalProps>(
         <MediaModal
           open={mediaModalOpen}
           onUploaded$={$((media: any) => {
-            if (pickerTarget.value === "main_image") {
+            if (activeGroupImageKey.value) {
+              const gKey = activeGroupImageKey.value;
+              const gLower = selectedGroupBy.value.toLowerCase();
+              const updated = itemVariants.value.map((v) => {
+                let key = "";
+                try {
+                  const parsed = JSON.parse(v.attributes || "{}");
+                  key = parsed[gLower] || parsed[selectedGroupBy.value] || "";
+                } catch { /* empty */ }
+                if (!key && v.name) key = v.name.split("/")[0]?.trim() || "Default";
+                if (key === gKey) {
+                  return { ...v, media_id: media.id, media_url: media.url, seo_og_image: media.url };
+                }
+                return v;
+              });
+              itemVariants.value = updated;
+              activeGroupImageKey.value = null;
+            } else if (variantMediaIndex.value !== null) {
+              const idx = variantMediaIndex.value;
+              const updated = [...itemVariants.value];
+              updated[idx] = {
+                ...updated[idx],
+                media_id: media.id,
+                media_url: media.url,
+                seo_og_image: media.url,
+              };
+              itemVariants.value = updated;
+              variantMediaIndex.value = null;
+            } else if (pickerTarget.value === "main_image") {
               const currentOg = form.seo_og_image;
               const prevUrl = form.media_url;
               const shouldUpdateOg = !currentOg || currentOg === prevUrl;
@@ -1226,10 +2686,21 @@ export const AddProductModal = component$<AddProductModalProps>(
         {/* Slider Picker Modal */}
         <SliderPickerModal
           open={sliderPickerOpen}
-          selectedSliderId={form.slider_id}
+          selectedSliderId={variantSliderIndex.value !== null ? itemVariants.value[variantSliderIndex.value]?.slider_id : form.slider_id}
           onSelected$={$((slider: PickerSlider) => {
-            form.slider_id = slider.id;
-            selectedSlider.value = slider;
+            if (variantSliderIndex.value !== null) {
+              const idx = variantSliderIndex.value;
+              const updated = [...itemVariants.value];
+              updated[idx] = {
+                ...updated[idx],
+                slider_id: slider.id,
+              };
+              itemVariants.value = updated;
+              variantSliderIndex.value = null;
+            } else {
+              form.slider_id = slider.id;
+              selectedSlider.value = slider;
+            }
           })}
           onCreateRequested$={$(() => {
             sliderPickerOpen.value = false;
@@ -1251,6 +2722,8 @@ export const AddProductModal = component$<AddProductModalProps>(
           open={parentPickerOpen}
           selectedParentId={form.parent_id}
           excludeItemId={editingItem.value?.id}
+          systemCategoryId={form.category_id || defaultCategoryId}
+          shopCategoryId={form.shop_category_id}
           onSelect$={$((item) => {
             if (item) {
               form.parent_id = item.id;
@@ -1258,6 +2731,24 @@ export const AddProductModal = component$<AddProductModalProps>(
             } else {
               form.parent_id = "";
               parentProductName.value = "";
+            }
+          })}
+        />
+
+        {/* Shopify-style Full Variant Details Drawer Component */}
+        <VariantDetails
+          open={variantDetailsOpen}
+          variant={selectedVariantForDetails.value}
+          currencySymbol={form.currency === "USD" ? "$" : form.currency === "EUR" ? "€" : form.currency === "GBP" ? "£" : "₹"}
+          parentTaxRateId={form.tax_rate_id}
+          parentTaxInclusive={form.tax_inclusive}
+          taxRates={taxRates.value}
+          onSave$={$((updated: ShopItemVariant) => {
+            if (variantDetailsIndex.value !== null) {
+              const updatedList = [...itemVariants.value];
+              updatedList[variantDetailsIndex.value] = updated;
+              itemVariants.value = updatedList;
+              variantDetailsIndex.value = null;
             }
           })}
         />

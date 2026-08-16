@@ -1,5 +1,4 @@
 // src/routes/dashboard/shop/index.tsx
-//
 // Shop Landing Hub Page — Path: /dashboard/shop
 // Styled identically to /dashboard/store/index.tsx
 
@@ -17,8 +16,6 @@ const PAGE_STYLE = `
     flex-direction: column;
     gap: ${spacing.lg};
     background-color: var(--surface-1);
-    padding: ${spacing.lg};
-    margin-top: 1rem;
   }
 
   .shop-dashboard__hero {
@@ -91,9 +88,9 @@ const ROUTE_CONFIG = [
     description: "Table floor plan, live KOT kitchen display, dish recipes & waiter sales performance.",
   },
   {
-    route: "/dashboard/shop/billing/",
-    title: "Billing & POS",
-    description: "Point of sale register, thermal bill printing, sales invoices, and customer receipts.",
+    route: "/dashboard/shop/stays/",
+    title: "Hotel & Stays",
+    description: "Room layout grid, front desk check-in/out, guest ID proofs, running folios & RevPAR analytics.",
   },
   {
     route: "/dashboard/shop/customers/",
@@ -126,16 +123,6 @@ const ROUTE_CONFIG = [
     description: "Tiered pricing rules, wholesale vs retail rates, and customer-specific discounts.",
   },
   {
-    route: "/dashboard/tax/",
-    title: "Tax & GST",
-    description: "Indian GST/VAT configuration, e-invoicing generation, TDS entries, and tax returns.",
-  },
-  {
-    route: "/dashboard/accounts/",
-    title: "Accounts & Books",
-    description: "Double-entry accounting, P&L, balance sheets, bank reconciliation, and expense tracking.",
-  },
-  {
     route: "/dashboard/shop/settings/currency/",
     title: "Currency & Rates",
     description: "Multi-currency rates and international currency formatting settings.",
@@ -146,11 +133,6 @@ export default component$(() => {
   useStylesScoped$(PAGE_STYLE);
   return (
     <div class="shop-dashboard__landing">
-      <header class="shop-dashboard__hero">
-        <h1>Shop Workspaces</h1>
-        <p>Manage physical sales, inventory, restaurant operations, and billing</p>
-      </header>
-
       <section class="shop-dashboard__grid">
         {ROUTE_CONFIG.map((entry) => (
           <article key={entry.route} class="shop-dashboard__card">
@@ -162,7 +144,7 @@ export default component$(() => {
               href={entry.route}
               style={`
                 width: fit-content;
-                height: 1.75rem;
+                height: 2rem;
                 padding: 0 1.25rem;
                 border-radius: 0.375rem;
                 background: var(--surface-3);

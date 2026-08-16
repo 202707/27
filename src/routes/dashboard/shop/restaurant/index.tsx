@@ -12,12 +12,14 @@ import {
   LuUsers,
   LuPlus,
   LuUtensils,
+  LuCalendarDays,
 } from "@qwikest/icons/lucide";
 import { TableLayoutGrid } from "~/components/shop/restaurant/TableLayoutGrid";
 import { AddTableSlideOver } from "~/components/shop/restaurant/AddTableSlideOver";
 import { SendKOTSlideOver } from "~/components/shop/restaurant/SendKOTSlideOver";
 import { TableOrderSlideOver } from "~/components/shop/restaurant/TableOrderSlideOver";
 import { NewBillModal } from "~/components/shop/NewBillModal";
+import { NewReservationSlideOver } from "~/components/shop/stays/NewReservationSlideOver";
 import type { ShopTable } from "~/components/shop/restaurant/TableLayoutGrid";
 import { RestaurantContext } from "~/routes/dashboard/shop/restaurant/layout";
 
@@ -93,6 +95,7 @@ export default component$(() => {
   const showSendKOTModal = useSignal(false);
   const showTableOrderModal = useSignal(false);
   const showBillModal = useSignal(false);
+  const showNewResModal = useSignal(false);
   const selectedTable = useSignal<ShopTable | null>(null);
   const selectedKOTTableId = useSignal("");
   const selectedKOTWaiterName = useSignal("");
@@ -223,6 +226,14 @@ export default component$(() => {
             <button
               type="button"
               class="overview-btn overview-btn-secondary"
+              onClick$={() => (showNewResModal.value = true)}
+            >
+              <LuCalendarDays style="width:1rem;height:1rem;color:#3B82F6;" />
+              Book Table
+            </button>
+            <button
+              type="button"
+              class="overview-btn overview-btn-secondary"
               onClick$={() => {
                 selectedKOTTableId.value = "";
                 selectedKOTWaiterName.value = "";
@@ -272,6 +283,34 @@ export default component$(() => {
         open={showAddTableModal}
         onSaved$={$(async (saved) => {
           ctx.tables = [...ctx.tables, saved];
+          await ctx.loadData();
+        })}
+      />
+
+      <NewReservationSlideOver
+        open={showNewResModal}
+        rooms={ctx.tables.map((t) => ({
+          id: t.id,
+          profile_id: t.profile_id,
+          location_type: t.location_type || "table",
+          name: t.name,
+          number: t.number,
+          floor: t.floor,
+          capacity: t.capacity,
+          base_rate: t.base_rate,
+          amenities: t.amenities,
+          status: t.status,
+          is_active: t.is_active,
+          sort_order: t.sort_order,
+        }))}
+        customers={ctx.customers}
+        itemTypeLabel="Table"
+        defaultBookingType="hourly"
+        filterLocationType="table"
+        onSaved$={$(async (newRes) => {
+          if (newRes.location_id) {
+            await handleStatusChange(newRes.location_id, "reserved");
+          }
           await ctx.loadData();
         })}
       />

@@ -156,91 +156,7 @@ fn now_micros() -> u128 {
         .as_micros()
 }
 
-async fn ensure_restaurant_tables(conn: &crate::db::turso::TursoConn) {
-    let stmts = [
-        r#"CREATE TABLE IF NOT EXISTS shop_locations (
-            id TEXT PRIMARY KEY,
-            profile_id TEXT NOT NULL,
-            location_type TEXT NOT NULL,
-            name TEXT NOT NULL,
-            number TEXT,
-            floor TEXT,
-            capacity INTEGER NOT NULL DEFAULT 1,
-            base_rate REAL NOT NULL DEFAULT 0,
-            amenities TEXT NOT NULL DEFAULT '[]',
-            media_id TEXT,
-            status TEXT NOT NULL DEFAULT 'available',
-            is_active INTEGER NOT NULL DEFAULT 1,
-            sort_order INTEGER NOT NULL DEFAULT 0,
-            created_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
-            updated_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
-        )"#,
-        r#"CREATE TABLE IF NOT EXISTS shop_reservations (
-            id TEXT PRIMARY KEY,
-            profile_id TEXT NOT NULL,
-            item_id TEXT NOT NULL,
-            item_type TEXT NOT NULL DEFAULT 'table',
-            location_id TEXT,
-            staff_id TEXT,
-            order_id TEXT,
-            document_id TEXT,
-            customer_id TEXT,
-            status TEXT NOT NULL DEFAULT 'confirmed',
-            slot_start INTEGER NOT NULL,
-            slot_end INTEGER NOT NULL,
-            party_size INTEGER NOT NULL DEFAULT 1,
-            notes TEXT,
-            confirmed_at INTEGER,
-            created_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
-            updated_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
-        )"#,
-        r#"CREATE TABLE IF NOT EXISTS shop_staff (
-            id TEXT PRIMARY KEY,
-            profile_id TEXT NOT NULL,
-            user_id TEXT,
-            first_name TEXT,
-            last_name TEXT,
-            display_name TEXT,
-            name TEXT NOT NULL,
-            role TEXT NOT NULL DEFAULT 'waiter',
-            department TEXT,
-            phone TEXT,
-            email TEXT,
-            commission_pct REAL NOT NULL DEFAULT 0,
-            is_active INTEGER NOT NULL DEFAULT 1,
-            created_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
-            updated_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
-        )"#,
-        r#"CREATE TABLE IF NOT EXISTS shop_bom_headers (
-            id TEXT PRIMARY KEY,
-            profile_id TEXT NOT NULL,
-            item_id TEXT NOT NULL,
-            variant_id TEXT,
-            name TEXT NOT NULL,
-            yield_qty REAL NOT NULL DEFAULT 1.0,
-            yield_unit_id TEXT,
-            is_default INTEGER NOT NULL DEFAULT 1,
-            is_active INTEGER NOT NULL DEFAULT 1,
-            created_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
-            updated_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
-        )"#,
-        r#"CREATE TABLE IF NOT EXISTS shop_bom_lines (
-            id TEXT PRIMARY KEY,
-            bom_id TEXT NOT NULL,
-            raw_item_id TEXT NOT NULL,
-            raw_variant_id TEXT,
-            qty REAL NOT NULL DEFAULT 1.0,
-            unit_id TEXT,
-            wastage_pct REAL NOT NULL DEFAULT 0.0,
-            cost_allocation_pct REAL NOT NULL DEFAULT 100.0,
-            sort_order INTEGER NOT NULL DEFAULT 0
-        )"#,
-    ];
 
-    for s in stmts {
-        let _ = conn.execute(s, vec![]).await;
-    }
-}
 
 // ── Tables / Locations Commands ───────────────────────────────────────────────
 
@@ -252,14 +168,12 @@ pub async fn shop_list_restaurant_tables(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    ensure_restaurant_tables(&conn).await;
-
     let mut rows = conn
         .query(
             "SELECT id, profile_id, location_type, name, number, floor, capacity, \
                     base_rate, amenities, status, is_active, sort_order \
              FROM shop_locations \
-             WHERE profile_id = ? AND (location_type IS NULL OR location_type IN ('table', 'room', 'counter', '')) AND (is_active = 1 OR is_active IS NULL) \
+             WHERE profile_id = ? AND (location_type = 'table' OR location_type = 'counter' OR location_type IS NULL OR location_type = '') AND (archived = 0 OR archived IS NULL) \
              ORDER BY sort_order ASC, name ASC",
             crate::turso_params![profile_id],
         )
@@ -294,8 +208,6 @@ pub async fn shop_create_restaurant_table(
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
-
-    ensure_restaurant_tables(&conn).await;
 
     let id = format!("tbl-{}", now_micros());
     let amenities_json = serde_json::to_string(&data.amenities.unwrap_or_default())
@@ -567,8 +479,6 @@ pub async fn shop_send_kot(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    ensure_restaurant_tables(&conn).await;
-
     let ts = now_ts();
     let id = format!("kot-{}", now_micros());
     let doc_number = format!("KOT-{}", ts % 100000);
@@ -672,8 +582,6 @@ pub async fn shop_list_kots(
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
-
-    ensure_restaurant_tables(&conn).await;
 
     let mut rows = conn
         .query(
@@ -1059,8 +967,6 @@ pub async fn shop_list_staff(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    ensure_restaurant_tables(&conn).await;
-
     let stmt = conn
         .prepare(
             "SELECT id, profile_id, user_id, first_name, last_name, display_name, name, role, department, phone, email, commission_pct, is_active, created_at, updated_at
@@ -1108,8 +1014,6 @@ pub async fn shop_create_staff(
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
-
-    ensure_restaurant_tables(&conn).await;
 
     let id = format!("staff-{}", uuid::Uuid::new_v4());
     let now = chrono::Utc::now().timestamp();

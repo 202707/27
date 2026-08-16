@@ -95,24 +95,7 @@ const labelStyle = {
   marginBottom: "0.375rem",
 };
 
-function SectionTitle({ children }: { children: string }) {
-  return (
-    <div
-      style={{
-        fontSize: "0.75rem",
-        fontWeight: "600",
-        color: "var(--text-secondary)",
-        textTransform: "uppercase",
-        letterSpacing: "0.06em",
-        marginBottom: "0.875rem",
-        paddingBottom: "0.5rem",
-        borderBottom: "1px solid var(--border)",
-      }}
-    >
-      {children}
-    </div>
-  );
-}
+
 
 export const getStaffName = (s: ShopStaffMember) =>
   s.display_name || s.name || `${s.first_name || ""} ${s.last_name || ""}`.trim() || "Staff Member";
@@ -311,7 +294,6 @@ export const SendKOTSlideOver = component$<SendKOTSlideOverProps>(
 
           {/* Section 1: Dining Location / Table */}
           <div>
-            <SectionTitle>Dining Table & Waiter</SectionTitle>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem" }}>
               <div>
                 <label style={labelStyle}>Select Table / Spot</label>
@@ -471,7 +453,6 @@ export const SendKOTSlideOver = component$<SendKOTSlideOverProps>(
 
           {/* Section 2: Order Line Items */}
           <div>
-            <SectionTitle>Dishes & Quantity (Menu Items)</SectionTitle>
             
             {/* Quick Dish Picker */}
             <div style={{ display: "flex", gap: "0.5rem", marginBottom: "1rem" }}>
@@ -646,7 +627,6 @@ export const SendKOTSlideOver = component$<SendKOTSlideOverProps>(
 
           {/* Section 3: General Ticket Notes */}
           <div>
-            <SectionTitle>General Order Notes</SectionTitle>
             <textarea
               placeholder="Table allergy notice, takeaway instructions, special packaging..."
               value={notes.value}

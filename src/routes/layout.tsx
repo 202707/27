@@ -397,8 +397,15 @@ export default component$(() => {
           bootStep.value = "Fetching apps...";
           try {
             const { invoke } = await import("@tauri-apps/api/core");
-            const apps = await invoke<string[]>("get_installed_apps");
+            const [apps, s] = await Promise.all([
+              invoke<string[]>("get_installed_apps").catch(() => []),
+              invoke<any>("get_settings").catch(() => null),
+            ]);
             installedApps.value = apps;
+            if (s?.currency) {
+              const { setGlobalCurrency } = await import("~/lib/fin-format");
+              setGlobalCurrency(s.currency);
+            }
           } catch (e) {
             console.error("[boot] get_installed_apps FAILED:", e);
             installedApps.value = [];

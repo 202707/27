@@ -39,6 +39,7 @@ import {
 } from "@qwikest/icons/lucide";
 import { SlideOver } from "~/components/SlideOver";
 import { invoke } from "@tauri-apps/api/core";
+import { fmtMoney } from "~/lib/fin-format";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -54,6 +55,7 @@ interface ShopItem {
   discount_pct: number;   // product-level default discount %
   media_url?:   string;
   seo_og_image?: string;
+  has_variants?: number;
 }
 
 interface BillLine {
@@ -231,11 +233,49 @@ export const NewBillModal = component$<NewBillModalProps>(({
     if (!isOpen || loaded.value) return;
     loading.value = true;
     try {
-      const [items, positions] = await Promise.all([
+      const [items, variants, positions] = await Promise.all([
         invoke<ShopItem[]>("shop_list_items", {}),
+        invoke<Array<{
+          id: string;
+          item_id: string;
+          name: string;
+          sku?: string;
+          barcode?: string;
+          price?: number;
+          price_delta: number;
+          media_url?: string;
+          seo_og_image?: string;
+          stock_qty?: number;
+          discount_pct?: number;
+        }>>("shop_list_all_active_variants", {}).catch(() => []),
         invoke<Array<{ item_id: string; qty_on_hand: number }>>("shop_get_stock_position", {}).catch(() => []),
       ]);
-      allItems.value = items;
+
+      const expandedItems: ShopItem[] = [];
+      for (const item of items) {
+        const itemVars = variants.filter((v) => v.item_id === item.id);
+        if (item.has_variants === 1 && itemVars.length > 0) {
+          for (const v of itemVars) {
+            const vPrice = v.price !== undefined && v.price !== null && v.price !== 0
+              ? v.price
+              : ((v.price_delta || 0) !== 0 ? (item.price + v.price_delta) : item.price);
+            expandedItems.push({
+              ...item,
+              id: v.id,
+              name: `${item.name} — ${v.name}`,
+              price: vPrice,
+              sku: v.sku || item.sku,
+              media_url: v.media_url || item.media_url,
+              seo_og_image: v.seo_og_image || v.media_url || item.seo_og_image,
+              discount_pct: v.discount_pct || item.discount_pct || 0,
+            });
+          }
+        } else {
+          expandedItems.push(item);
+        }
+      }
+
+      allItems.value = expandedItems;
       const map: Record<string, number> = {};
       for (const p of positions) {
         map[p.item_id] = (map[p.item_id] ?? 0) + p.qty_on_hand;
@@ -252,8 +292,13 @@ export const NewBillModal = component$<NewBillModalProps>(({
   const filtered = useComputed$(() => {
     let list = allItems.value;
     if (filterCategoryId) {
-      const match = list.filter((i) => i.category_id === filterCategoryId);
-      if (match.length > 0) list = match;
+      list = list.filter((i) =>
+        i.category_id === filterCategoryId ||
+        (filterCategoryId === "cat_6" &&
+          (i.item_type === "physical" || !i.category_id || i.category_id === "cat_6") &&
+          i.category_id !== "cat_28" &&
+          i.category_id !== "cat_29")
+      );
     }
     const q = query.value.toLowerCase().trim();
     if (!q) return list;
@@ -493,8 +538,7 @@ export const NewBillModal = component$<NewBillModalProps>(({
     }
   });
 
-  const fmt = (n: number) =>
-    new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 }).format(n);
+  const fmt = (n: number) => fmtMoney(n);
 
   return (
     <SlideOver

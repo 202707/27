@@ -188,7 +188,7 @@ const SAAS_APPS: ReadonlyArray<{
     { category: "Store (Digital)", name: "Downloads", description: "Sell eBooks, PDFs, templates, and more", iconId: "digital-download", href: "/dashboard/store/digital-download/", color: "#F59E0B", status: "live", liveCaption: "Open workspace" },
     { category: "Store (Digital)", name: "Courses", description: "Publish multi-lesson learning paths", iconId: "store-courses", href: "/dashboard/store/courses/", color: "#6366F1", status: "live", liveCaption: "Open workspace" },
     { category: "Store (Digital)", name: "1:1 meetings", description: "Offer paid consultation calls", iconId: "meetings", href: "/dashboard/store/meeting/", color: "#EF4444", status: "live", liveCaption: "Open workspace" },
-    { category: "Store (Digital)", name: "Live webinars", description: "Host one-off live events", iconId: "webinars", href: "/dashboard/store/webinar/", color: "#0EA5E9", status: "live", liveCaption: "Open workspace" },
+    { category: "Store (Digital)", name: "webinars", description: "Host one-off live events", iconId: "webinars", href: "/dashboard/store/webinar/", color: "#0EA5E9", status: "live", liveCaption: "Open workspace" },
     { category: "Store (Digital)", name: "Services", description: "Offer custom services and packages", iconId: "services", href: "/dashboard/store/service/", color: "#22C55E", status: "live", liveCaption: "Open workspace" },
     { category: "Store (Digital)", name: "Sponsorships", description: "Sell sponsored posts and shoutouts", iconId: "sponsorships", href: "/dashboard/store/sponsorship/", color: "#A855F7", status: "live", liveCaption: "Open workspace" },
     { category: "Store (Digital)", name: "Events", description: "Sell tickets and manage capacity", iconId: "events", href: "/dashboard/store/event/", color: "#F97316", status: "live", liveCaption: "Open workspace" },
@@ -350,21 +350,6 @@ export default component$(() => {
           <div class="section-title">Shop &amp; Storefront</div>
           <div class="apps-grid">
             <AppsDashboardCard
-              key="restaurant"
-              href="/dashboard/shop/restaurant/"
-              backgroundImageUrl=""
-              label="ACTIVE"
-              title="Restaurant & Café"
-              subtitle="Tables, KOT tickets & kitchen display"
-              appName="Restaurant"
-              appDescription="Open Restaurant workspace"
-              footerColor="#F97316"
-              iconId="shop"
-              ctaLabel="Open"
-              isInstalled={true}
-              layout={viewMode === "grid" ? "grid" : "list"}
-            />
-            <AppsDashboardCard
               key="products"
               href="/dashboard/shop/products/"
               backgroundImageUrl=""
@@ -380,15 +365,30 @@ export default component$(() => {
               layout={viewMode === "grid" ? "grid" : "list"}
             />
             <AppsDashboardCard
-              key="billing"
-              href="/dashboard/shop/billing/"
+              key="restaurant"
+              href="/dashboard/shop/restaurant/"
               backgroundImageUrl=""
               label="ACTIVE"
-              title="Billing & POS"
-              subtitle="Point of Sale & thermal bills"
-              appName="Billing"
-              appDescription="Open Billing workspace"
+              title="Restaurant & Café"
+              subtitle="Tables, KOT tickets & kitchen display"
+              appName="Restaurant"
+              appDescription="Open Restaurant workspace"
               footerColor="#F97316"
+              iconId="shop"
+              ctaLabel="Open"
+              isInstalled={true}
+              layout={viewMode === "grid" ? "grid" : "list"}
+            />
+            <AppsDashboardCard
+              key="stays"
+              href="/dashboard/shop/stays/"
+              backgroundImageUrl=""
+              label="ACTIVE"
+              title="Hotel & Stays"
+              subtitle="Rooms, reservations & front desk"
+              appName="Hotel / Stays"
+              appDescription="Open Stays workspace"
+              footerColor="#D97757"
               iconId="shop"
               ctaLabel="Open"
               isInstalled={true}

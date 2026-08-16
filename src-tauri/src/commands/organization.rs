@@ -363,6 +363,52 @@ pub async fn provision_user_db_now(state: State<'_, Arc<AppState>>) -> Result<St
     ))
 }
 
+/// Run pending schema migrations manually on active UserDB.
+#[tauri::command]
+pub async fn provision_migrations_now(state: State<'_, Arc<AppState>>) -> Result<String, String> {
+    let profile_id = state
+        .active_profile_id
+        .read()
+        .await
+        .clone()
+        .ok_or("No active profile selected")?;
+
+    let udb_guard = state.user_db.read().await;
+    let udb = udb_guard.as_ref().ok_or("UserDB not connected")?;
+
+    let (newly_added, already_existed) = crate::db::provision::run_migrations(udb)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    // Invalidate schema cache so status page shows updated counts
+    state.schema_cache.write().await.remove(&profile_id);
+
+    let total = newly_added + already_existed;
+    if total > 0 {
+        if newly_added > 0 && already_existed > 0 {
+            Ok(format!(
+                "Processed {} migration(s) for profile {} ({} new column(s) added, {} already existed in schema DDL)",
+                total, profile_id, newly_added, already_existed
+            ))
+        } else if newly_added > 0 {
+            Ok(format!(
+                "Successfully added {} new column(s) via migration for profile {}",
+                newly_added, profile_id
+            ))
+        } else {
+            Ok(format!(
+                "Processed {} migration(s) for profile {} — all {} column(s) were already present in table DDL",
+                already_existed, profile_id, already_existed
+            ))
+        }
+    } else {
+        Ok(format!(
+            "All schema migrations are up to date for profile {}",
+            profile_id
+        ))
+    }
+}
+
 /// Drop a specific table and reprovision to create it fresh.
 #[tauri::command]
 pub async fn recreate_user_table(

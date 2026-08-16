@@ -18,6 +18,7 @@ import {
   LuCheckCircle2,
   LuDollarSign,
 } from "@qwikest/icons/lucide";
+import { fmtMoney } from "~/lib/fin-format";
 import { NewBillModal } from "~/components/shop/NewBillModal";
 import { TableOrderSlideOver } from "~/components/shop/restaurant/TableOrderSlideOver";
 import { SendKOTSlideOver } from "~/components/shop/restaurant/SendKOTSlideOver";
@@ -121,12 +122,7 @@ export default component$(() => {
     return priceMap;
   })();
 
-  const fmt = (n: number) =>
-    new Intl.NumberFormat("en-IN", {
-      style: "currency",
-      currency: "INR",
-      maximumFractionDigits: 0,
-    }).format(n);
+  const fmt = (n: number) => fmtMoney(n);
 
   // Compute active table running summaries
   const occupiedTables = ctx.tables.filter((t: any) => t.status === "occupied");
