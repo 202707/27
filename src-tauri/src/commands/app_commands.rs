@@ -26,6 +26,7 @@ use crate::db::schema::accounts::ACCOUNTS_SCHEMA;
 use crate::db::schema::ads::SCHEMA_SQL as ADS_SCHEMA;
 use crate::db::schema::affiliate::SCHEMA_SQL as AFFILIATE_SCHEMA;
 use crate::db::schema::agents::SCHEMA_SQL as AGENTS_SCHEMA;
+use crate::db::schema::chat_agent::SCHEMA_SQL as CHAT_AGENT_SCHEMA;
 use crate::db::schema::community::SCHEMA_SQL as COMMUNITY_SCHEMA;
 use crate::db::schema::community_triggers::SCHEMA_SQL as COMMUNITY_TRIGGERS_SCHEMA;
 use crate::db::schema::feedback::SCHEMA_SQL as FEEDBACK_SCHEMA;
@@ -94,6 +95,7 @@ pub async fn install_app(
         "tax" => &[TAX_SCHEMA],
         "accounts" => &[ACCOUNTS_SCHEMA],
         "payroll" => &[PAYROLL_SCHEMA],
+        "chat" | "chat-agent" | "chat_agent" => &[CHAT_AGENT_SCHEMA],
         "social" => &[SOCIAL_SCHEMA],
         "community" => &[COMMUNITY_SCHEMA, COMMUNITY_TRIGGERS_SCHEMA],
         "agents" => &[AGENTS_SCHEMA],
@@ -107,12 +109,15 @@ pub async fn install_app(
         other => return Err(format!("Unknown app: {}", other)),
     };
 
-    // 2. Run all schema statements (idempotent)
+    // 2. Run all schema statements (idempotent, safe for triggers)
     log::info!("[app_install] provisioning schema for '{}'", app_id);
     for group in schema_slices {
-        for stmt in *group {
-            if let Err(e) = conn.execute(stmt, crate::turso_params![]).await {
-                log::warn!("[app_install] schema stmt failed (safe to ignore): {}", e);
+        if let Err(e) = conn.execute_statements(group).await {
+            log::warn!("[app_install] batch execute failed ({}), running sequential fallback...", e);
+            for stmt in *group {
+                if let Err(e) = conn.execute(stmt, crate::turso_params![]).await {
+                    log::warn!("[app_install] schema stmt failed (safe to ignore): {}", e);
+                }
             }
         }
     }
@@ -159,10 +164,13 @@ pub async fn install_app(
          ON CONFLICT(profile_id) DO UPDATE SET
            installed  = excluded.installed,
            updated_at = excluded.updated_at",
-        crate::turso_params![row_id, profile_id, installed_json],
+        crate::turso_params![row_id, profile_id.clone(), installed_json],
     )
     .await
     .map_err(|e| e.to_string())?;
+
+    // Invalidate schema cache
+    state.schema_cache.write().await.remove(&profile_id);
 
     log::info!(
         "[app_install] '{}' installed. installed = {:?}",
@@ -209,10 +217,13 @@ pub async fn uninstall_app(
          ON CONFLICT(profile_id) DO UPDATE SET
            installed  = excluded.installed,
            updated_at = excluded.updated_at",
-        crate::turso_params![row_id, profile_id, installed_json],
+        crate::turso_params![row_id, profile_id.clone(), installed_json],
     )
     .await
     .map_err(|e| e.to_string())?;
+
+    // Invalidate schema cache
+    state.schema_cache.write().await.remove(&profile_id);
 
     Ok(installed)
 }

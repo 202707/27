@@ -27,9 +27,9 @@ function getAudioContext(): AudioContext | null {
 
 /**
  * Trigger haptic and tactile feedback for user actions.
- * @param type 'light' | 'medium' | 'heavy' | 'success' | 'selection'
+ * @param type 'light' | 'medium' | 'heavy' | 'success' | 'selection' | 'error'
  */
-export function triggerHaptic(type: "light" | "medium" | "heavy" | "success" | "selection" = "selection") {
+export function triggerHaptic(type: "light" | "medium" | "heavy" | "success" | "selection" | "error" = "selection") {
   if (typeof window === "undefined") return;
 
   // 1. Web Vibration API (mobile devices / supported WebViews)
@@ -48,6 +48,9 @@ export function triggerHaptic(type: "light" | "medium" | "heavy" | "success" | "
           break;
         case "success":
           navigator.vibrate([12, 30, 20]);
+          break;
+        case "error":
+          navigator.vibrate([40, 40, 40]);
           break;
       }
     } catch {
@@ -91,6 +94,14 @@ export function triggerHaptic(type: "light" | "medium" | "heavy" | "success" | "
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.035);
       osc.start(now);
       osc.stop(now + 0.035);
+    } else if (type === "error") {
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(120, now);
+      osc.frequency.exponentialRampToValueAtTime(40, now + 0.06);
+      gain.gain.setValueAtTime(0.22, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+      osc.start(now);
+      osc.stop(now + 0.06);
     }
   } catch {
     /* ignore audio synthesis errors */

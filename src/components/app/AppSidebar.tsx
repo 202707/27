@@ -50,7 +50,7 @@ import {
   LuChevronsUpDown,
 } from "@qwikest/icons/lucide";
 import { useAppContext } from "~/lib/app-context";
-import { authStatus, signOut, switchProject, switchOrganization, getUserdbStatus } from "~/lib/ipc";
+import { authStatus, signOut, switchProject, switchOrganization, getUserdbStatus, getProvisionStatus } from "~/lib/ipc";
 import { triggerHaptic } from "~/lib/haptics";
 
 // ── Exact AppsIcon from ThinSidebar (businesskit flame) ──────────────────────
@@ -226,27 +226,35 @@ export default component$(() => {
 
       const targetProfile = ctx.profiles.value.find(p => p.id === id);
       if (targetProfile && targetProfile.organization_id && targetProfile.organization_id !== ctx.org.value?.id) {
-        await switchOrganization(targetProfile.organization_id);
+        const targetOrg = ctx.organizations.value.find(o => o.id === targetProfile.organization_id);
+        if (targetOrg) {
+          ctx.org.value = targetOrg;
+        }
       }
 
       // Update active profile state synchronized with successful backend connection
       ctx.activeProfileId.value = id;
       localStorage.setItem("bk-active-profile", id);
 
-      // Check provision status — use localStorage cache to avoid Turso query on every switch
-      const cacheKey = `bk-provisioned-${id}`;
-      const cached = localStorage.getItem(cacheKey);
-      if (!cached) {
-        try {
-          const dbStatus = await getUserdbStatus();
-          if (!dbStatus.last_provisioned_at) {
-            nav("/dashboard/settings/status");
-            return;
-          }
-          localStorage.setItem(cacheKey, String(dbStatus.last_provisioned_at));
-        } catch { /* proceed to reload if check fails */ }
+      try {
+        const ps = await getProvisionStatus();
+        if (ps.has_userdb === false) {
+          localStorage.removeItem(`bk-provisioned-${id}`);
+          window.location.href = "/onboarding";
+          return;
+        }
+        if (!ps.last_provisioned_at) {
+          localStorage.removeItem(`bk-provisioned-${id}`);
+          window.location.href = "/dashboard/settings/status";
+          return;
+        }
+        localStorage.setItem(`bk-provisioned-${id}`, String(ps.last_provisioned_at));
+      } catch (e) {
+        console.warn("[AppSidebar] getProvisionStatus error:", e);
       }
-      window.location.reload();
+
+      // Full clean navigation so all stores and tables reload for the switched profile
+      window.location.href = "/dashboard";
     } catch (err) {
       console.error(err);
       switching.value = false;

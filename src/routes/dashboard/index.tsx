@@ -193,6 +193,9 @@ export default component$(() => {
           tax: { id: "tax", name: "Tax", description: "GST/VAT, e-invoices, TDS & returns", tagline: "Indian GST, e-invoice & TDS filing.", iconId: "tax", href: "/dashboard/tax", color: "#14B8A6" },
           accounts: { id: "accounts", name: "Accounts", description: "Double-entry books, bank & expenses", tagline: "P&L, bank reconciliation & journals.", iconId: "accounts", href: "/dashboard/accounts", color: "#6366F1" },
           payroll: { id: "payroll", name: "Payroll", description: "Employees, attendance & payslips", tagline: "Monthly payroll runs & payslip PDFs.", iconId: "payroll", href: "/dashboard/payroll", color: "#EC4899" },
+          chat: { id: "chat", name: "Chat Agent", description: "AI live chat & voice call support", tagline: "AI customer support & call logs.", iconId: "chat-agent", href: "/dashboard/chat/", color: "#06B6D4" },
+          "chat-agent": { id: "chat-agent", name: "Chat Agent", description: "AI live chat & voice call support", tagline: "AI customer support & call logs.", iconId: "chat-agent", href: "/dashboard/chat/", color: "#06B6D4" },
+          agents: { id: "agents", name: "Agents", description: "Custom AI agents & automations", tagline: "Build custom autonomous AI agents.", iconId: "chat-agent", href: "/dashboard/agents/", color: "#06B6D4" },
           social: { id: "social", name: "Social", description: "Manage all your social media", tagline: "Post, schedule & analyze social.", iconId: "social", href: "/dashboard/social", color: "#8B5CF6" },
           community: { id: "community", name: "Community", description: "Build a community around your brand", tagline: "Host discussions, events & members.", iconId: "community", href: "/dashboard/community", color: "#EC4899" },
           gsc: { id: "gsc", name: "GSC", description: "Google Search Console analytics", tagline: "Track SEO performance.", iconId: "website", href: "/dashboard/gsc", color: "#10B981" },
@@ -209,7 +212,6 @@ export default component$(() => {
           iconId: any; href: string; color: string;
         }> = [
           { id: "crm", name: "CRM", description: "Manage your customers and deals", tagline: "Manage Your Leads", iconId: "crm", href: "/dashboard/crm/", color: "#14B8A6" },
-          { id: "chat", name: "Chat Agent", description: "AI-powered customer support", tagline: "Open inbox", iconId: "chat-agent", href: "/dashboard/chat/", color: "#06B6D4" },
           { id: "newsletter", name: "Newsletter", description: "Send updates to subscribers", tagline: "Open workspace", iconId: "newsletter", href: "/dashboard/content/n/", color: "#F43F5E" },
           { id: "blog", name: "Blog", description: "Write posts and grow your audience", tagline: "Write a post", iconId: "blog", href: "/dashboard/content/blog/", color: "#22C55E" },
           { id: "downloads", name: "Downloads", description: "Sell eBooks, PDFs & templates", tagline: "Open workspace", iconId: "digital-download", href: "/dashboard/store/digital-download/", color: "#F59E0B" },

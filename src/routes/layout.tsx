@@ -422,25 +422,29 @@ export default component$(() => {
         } catch (e) { /* web mode — ignore */ }
       }
 
-      // Check if active profile's UserDB needs provisioning.
+      // Check if active profile's UserDB needs provisioning or configuration.
       // Uses lightweight get_provision_status (Central DB only — no UserDB queries).
-      // Result is cached in localStorage per profile — only one query ever per profile.
       if (resolvedId && !isPublic) {
-        bootStep.value = "Checking status...";
+        bootStep.value = "Checking database status...";
         const statusPath = "/dashboard/settings/status";
-        if (path !== statusPath) {
-          const cacheKey = `bk-provisioned-${resolvedId}`;
-          const cached = localStorage.getItem(cacheKey);
-          if (!cached) {
-            bootStep.value = "Checking provisioning status...";
-            try {
-              const ps = await getProvisionStatus();
-              if (!ps.last_provisioned_at) {
-                nav(statusPath);
-                return;
-              }
-              localStorage.setItem(cacheKey, String(ps.last_provisioned_at));
-            } catch { /* Central DB not ready yet — skip */ }
+        const credsPath = "/dashboard/settings/credentials";
+        const onboardingPath = "/onboarding";
+        if (path !== statusPath && path !== credsPath && path !== onboardingPath) {
+          try {
+            const ps = await getProvisionStatus();
+            if (ps.has_userdb === false) {
+              localStorage.removeItem(`bk-provisioned-${resolvedId}`);
+              nav(onboardingPath);
+              return;
+            }
+            if (!ps.last_provisioned_at) {
+              localStorage.removeItem(`bk-provisioned-${resolvedId}`);
+              nav(statusPath);
+              return;
+            }
+            localStorage.setItem(`bk-provisioned-${resolvedId}`, String(ps.last_provisioned_at));
+          } catch (e) {
+            console.warn("[boot] getProvisionStatus check:", e);
           }
         }
       }

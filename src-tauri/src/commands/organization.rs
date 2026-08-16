@@ -65,8 +65,151 @@ pub async fn get_app_debug(state: State<'_, Arc<AppState>>) -> Result<String, St
 /// UserDB status — UNION ALL query (1 UserDB + 1 Central DB round-trip).
 /// Result cached in AppState per profile for 5 minutes — instant on revisit.
 #[tauri::command]
+fn parse_trigger_meta(sql: &str) -> Option<(String, String)> {
+    let tokens: Vec<&str> = sql.split_whitespace().collect();
+    if tokens.len() < 3 {
+        return None;
+    }
+    let mut i = 0;
+    if !tokens[i].eq_ignore_ascii_case("CREATE") {
+        return None;
+    }
+    i += 1;
+    if i >= tokens.len() || !tokens[i].eq_ignore_ascii_case("TRIGGER") {
+        return None;
+    }
+    i += 1;
+    if i + 2 < tokens.len()
+        && tokens[i].eq_ignore_ascii_case("IF")
+        && tokens[i + 1].eq_ignore_ascii_case("NOT")
+        && tokens[i + 2].eq_ignore_ascii_case("EXISTS")
+    {
+        i += 3;
+    }
+    if i >= tokens.len() {
+        return None;
+    }
+    let trigger_name = tokens[i].trim_matches('"').trim_matches('`').to_string();
+    i += 1;
+
+    // Find "ON"
+    while i < tokens.len() && !tokens[i].eq_ignore_ascii_case("ON") {
+        i += 1;
+    }
+    if i >= tokens.len() || i + 1 >= tokens.len() {
+        return None;
+    }
+    i += 1;
+    let raw_table = tokens[i];
+    let table_name = raw_table
+        .split('(')
+        .next()?
+        .trim_matches('"')
+        .trim_matches('`')
+        .to_string();
+
+    Some((trigger_name, table_name))
+}
+
+fn parse_index_meta(sql: &str) -> Option<(String, String)> {
+    let tokens: Vec<&str> = sql.split_whitespace().collect();
+    if tokens.len() < 4 {
+        return None;
+    }
+
+    let mut i = 0;
+    if !tokens[i].eq_ignore_ascii_case("CREATE") {
+        return None;
+    }
+    i += 1;
+    if i < tokens.len() && tokens[i].eq_ignore_ascii_case("UNIQUE") {
+        i += 1;
+    }
+    if i >= tokens.len() || !tokens[i].eq_ignore_ascii_case("INDEX") {
+        return None;
+    }
+    i += 1;
+    if i + 2 < tokens.len()
+        && tokens[i].eq_ignore_ascii_case("IF")
+        && tokens[i + 1].eq_ignore_ascii_case("NOT")
+        && tokens[i + 2].eq_ignore_ascii_case("EXISTS")
+    {
+        i += 3;
+    }
+    if i >= tokens.len() {
+        return None;
+    }
+    let index_name = tokens[i].trim_matches('"').trim_matches('`').to_string();
+    i += 1;
+
+    // Find "ON"
+    while i < tokens.len() && !tokens[i].eq_ignore_ascii_case("ON") {
+        i += 1;
+    }
+    if i >= tokens.len() || i + 1 >= tokens.len() {
+        return None;
+    }
+    i += 1;
+    let raw_table = tokens[i];
+    let table_part = raw_table
+        .split('(')
+        .next()?
+        .trim_matches('"')
+        .trim_matches('`')
+        .to_string();
+
+    Some((index_name, table_part))
+}
+
+fn parse_table_meta(stmt: &str) -> Option<(&str, &str)> {
+    let s = stmt.trim();
+    let upper = s.to_uppercase();
+    if !upper.starts_with("CREATE TABLE") {
+        return None;
+    }
+    let paren_idx = s.find('(')?;
+    let end_paren = s.rfind(')')?;
+    if paren_idx >= end_paren {
+        return None;
+    }
+    let before_paren = &s[..paren_idx];
+    let tokens: Vec<&str> = before_paren.split_whitespace().collect();
+    let name_part = tokens.last()?.trim_matches('"').trim_matches('`');
+    let body = &s[paren_idx + 1..end_paren];
+    Some((name_part, body))
+}
+
+fn parse_view_name(stmt: &str) -> Option<String> {
+    let tokens: Vec<&str> = stmt.split_whitespace().collect();
+    if tokens.len() < 3 {
+        return None;
+    }
+    let mut i = 0;
+    if !tokens[i].eq_ignore_ascii_case("CREATE") {
+        return None;
+    }
+    i += 1;
+    if i >= tokens.len() || !tokens[i].eq_ignore_ascii_case("VIEW") {
+        return None;
+    }
+    i += 1;
+    if i + 2 < tokens.len()
+        && tokens[i].eq_ignore_ascii_case("IF")
+        && tokens[i + 1].eq_ignore_ascii_case("NOT")
+        && tokens[i + 2].eq_ignore_ascii_case("EXISTS")
+    {
+        i += 3;
+    }
+    if i >= tokens.len() {
+        return None;
+    }
+    Some(tokens[i].trim_matches('"').trim_matches('`').to_string())
+}
+
+#[tauri::command]
 pub async fn get_userdb_status(
     state: State<'_, Arc<AppState>>,
+    force: Option<bool>,
 ) -> Result<serde_json::Value, String> {
     use serde_json::json;
     const CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(300); // 5 min
@@ -79,24 +222,21 @@ pub async fn get_userdb_status(
         .ok_or("No active profile selected")?;
 
     // ── Cache read (instant) ──────────────────────────────────────────────────
-    {
+    if !force.unwrap_or(false) {
         let cache = state.schema_cache.read().await;
-        if let Some((cached_val, cached_at)) = cache.get(&profile_id) {
-            if cached_at.elapsed() < CACHE_TTL {
-                return Ok(cached_val.clone()); // instant return
+        if let Some((data, inserted_at)) = cache.get(&profile_id) {
+            if inserted_at.elapsed() < CACHE_TTL {
+                return Ok(data.clone());
             }
         }
     }
 
-    // ── Cache miss: query Turso ───────────────────────────────────────────────
-    // 1 Central DB round-trip: url + last_provisioned_at together
-    // 1 Central DB round-trip: url + last_provisioned_at together
-    let db = state.cdb().await.map_err(|e| e.to_string())?;
-    let (turso_url, last_provisioned_at, _) = db
+    let cdb = state.cdb().await.map_err(|e| e.to_string())?;
+    let (turso_url, last_provisioned_at, _) = cdb
         .get_url_and_provision_status(&profile_id)
         .await
         .unwrap_or_default();
-    drop(db);
+    drop(cdb);
 
     let udb = state.user_db.read().await;
     let Some(udb) = udb.as_ref() else {
@@ -104,132 +244,317 @@ pub async fn get_userdb_status(
             "profile_id": profile_id,
             "turso_url": turso_url,
             "last_provisioned_at": last_provisioned_at,
-            "table_count": 0, "tables": [],
-            "index_count": 0, "indexes": [],
-            "trigger_count": 0, "triggers": [],
-            "view_count": 0, "views": [],
+            "table_count": 0, "expected_table_count": 0, "tables": [],
+            "index_count": 0, "expected_index_count": 0, "indexes": [],
+            "trigger_count": 0, "expected_trigger_count": 0, "triggers": [],
+            "view_count": 0, "expected_view_count": 0, "views": [],
         }));
     };
 
     let conn = udb.conn().map_err(|e| e.to_string())?;
 
-    // Single UNION ALL — 1 UserDB HTTP round-trip for all 4 types
-    let sql = "
-        SELECT 'table'   AS obj_type, name, ''       AS tbl_name FROM sqlite_master WHERE type='table'   AND name NOT LIKE 'sqlite_%'
-        UNION ALL
-        SELECT 'index'   AS obj_type, name, tbl_name             FROM sqlite_master WHERE type='index'   AND name NOT LIKE 'sqlite_%'
-        UNION ALL
-        SELECT 'trigger' AS obj_type, name, tbl_name             FROM sqlite_master WHERE type='trigger'
-        UNION ALL
-        SELECT 'view'    AS obj_type, name, ''       AS tbl_name FROM sqlite_master WHERE type='view'
-        ORDER BY obj_type, tbl_name, name
-    ";
+    // ── Fetch Installed Apps for this Profile from UserDB ─────────────────────
+    let mut installed_apps: Vec<String> = vec![];
+    if let Ok(mut r) = conn
+        .query(
+            "SELECT installed FROM profile_apps WHERE profile_id = ?1 LIMIT 1",
+            crate::turso_params![profile_id.clone()],
+        )
+        .await
+    {
+        if let Ok(Some(row)) = r.next().await {
+            let json_str: String = row.get::<String>(0).unwrap_or_else(|_| "[]".into());
+            installed_apps = serde_json::from_str(&json_str).unwrap_or_default();
+        }
+    }
+
+    // ── UNION ALL Query (1 Round-Trip) ────────────────────────────────────────
+    let query_sql = r#"
+        SELECT type, name, tbl_name
+        FROM sqlite_master
+        WHERE type IN ('table', 'view', 'trigger', 'index')
+          AND name NOT LIKE 'sqlite_%'
+          AND name NOT LIKE '_litestream_%'
+          AND name NOT LIKE 'cf_%'
+        ORDER BY type, name ASC;
+    "#;
 
     let mut existing_table_names: Vec<String> = vec![];
-    let mut indexes: Vec<serde_json::Value> = vec![];
-    let mut triggers: Vec<serde_json::Value> = vec![];
     let mut views: Vec<serde_json::Value> = vec![];
+    let mut triggers: Vec<serde_json::Value> = vec![];
+    let mut indexes: Vec<serde_json::Value> = vec![];
 
-    if let Ok(mut rows) = conn.query(sql, crate::turso_params![]).await {
+    if let Ok(mut rows) = conn.query(query_sql, crate::turso_params![]).await {
         while let Ok(Some(row)) = rows.next().await {
-            let obj_type = row.get::<String>(0).unwrap_or_default();
-            let name = row.get::<String>(1).unwrap_or_default();
-            let tbl_name = row.get::<String>(2).unwrap_or_default();
-            match obj_type.as_str() {
+            let item_type: String = row.get(0).unwrap_or_default();
+            let name: String = row.get(1).unwrap_or_default();
+            let tbl_name: String = row.get(2).unwrap_or_default();
+
+            match item_type.as_str() {
                 "table" => existing_table_names.push(name),
-                "index" => indexes.push(serde_json::json!({"name": name, "table": tbl_name})),
-                "trigger" => triggers.push(serde_json::json!({"name": name, "table": tbl_name})),
-                "view" => views.push(serde_json::json!({"name": name})),
+                "view" => views.push(json!({ "name": name })),
+                "trigger" => triggers.push(json!({ "name": name, "table": tbl_name })),
+                "index" => {
+                    if !name.starts_with("sqlite_autoindex_") {
+                        indexes.push(json!({ "name": name, "table": tbl_name }));
+                    }
+                }
                 _ => {}
             }
         }
     }
 
+    // ── Master Registry of All Schema Modules ───────────────────────────────
+    let all_known_modules: &[(&str, &[&str])] = &[
+        ("core.rs", crate::db::provision::SCHEMA_SQL),
+        ("content.rs", crate::db::schema::content::SCHEMA_SQL),
+        ("crm.rs", crate::db::schema::crm::SCHEMA_SQL),
+        ("email.rs", crate::db::schema::email::SCHEMA_SQL),
+        ("product_triggers.rs", crate::db::schema::product_triggers::SCHEMA_SQL),
+        ("links.rs", crate::db::schema::links::SCHEMA_SQL),
+        ("pages.rs", crate::db::schema::pages::SCHEMA_SQL),
+        ("products.rs", crate::db::schema::products::SCHEMA_SQL),
+        ("shop.rs", crate::db::schema::shop::SHOP_SCHEMA),
+        ("shop-ops.rs", crate::db::schema::shop_ops::SHOP_OPS_SCHEMA),
+        ("tax.rs", crate::db::schema::tax::TAX_SCHEMA),
+        ("accounts.rs", crate::db::schema::accounts::ACCOUNTS_SCHEMA),
+        ("payroll.rs", crate::db::schema::payroll::PAYROLL_SCHEMA),
+        ("chat-agent.rs", crate::db::schema::chat_agent::SCHEMA_SQL),
+        ("social.rs", crate::db::schema::social::SCHEMA_SQL),
+        ("community.rs", crate::db::schema::community::SCHEMA_SQL),
+        ("community_triggers.rs", crate::db::schema::community_triggers::SCHEMA_SQL),
+        ("agents.rs", crate::db::schema::agents::SCHEMA_SQL),
+        ("gsc.rs", crate::db::schema::gsc::SCHEMA_SQL),
+        ("feedback.rs", crate::db::schema::feedback::SCHEMA_SQL),
+        ("review.rs", crate::db::schema::review::SCHEMA_SQL),
+        ("ads.rs", crate::db::schema::ads::SCHEMA_SQL),
+        ("affiliate.rs", crate::db::schema::affiliate::SCHEMA_SQL),
+        ("forms.rs", crate::db::schema::forms::SCHEMA_SQL),
+        ("jobs.rs", crate::db::schema::jobs::SCHEMA_SQL),
+    ];
+
+    let mut table_to_module = std::collections::HashMap::new();
+    let mut index_to_module = std::collections::HashMap::new();
+    let mut trigger_to_module = std::collections::HashMap::new();
+    let mut view_to_module = std::collections::HashMap::new();
+
+    for (mod_name, schema) in all_known_modules {
+        for stmt in *schema {
+            if let Some((tbl_name, _)) = parse_table_meta(stmt) {
+                table_to_module.insert(tbl_name.to_lowercase(), *mod_name);
+            } else if let Some((idx_name, _)) = parse_index_meta(stmt) {
+                index_to_module.insert(idx_name.to_lowercase(), *mod_name);
+            } else if let Some((trg_name, _)) = parse_trigger_meta(stmt) {
+                trigger_to_module.insert(trg_name.to_lowercase(), *mod_name);
+            } else if let Some(v_name) = parse_view_name(stmt) {
+                view_to_module.insert(v_name.to_lowercase(), *mod_name);
+            }
+        }
+    }
+
+    // ── Build Active Expected Schema Statements (Core + Installed Apps) ──────
+    let mut active_modules: Vec<(&str, &[&str])> = vec![
+        ("core.rs", crate::db::provision::SCHEMA_SQL),
+        ("content.rs", crate::db::schema::content::SCHEMA_SQL),
+        ("crm.rs", crate::db::schema::crm::SCHEMA_SQL),
+        ("email.rs", crate::db::schema::email::SCHEMA_SQL),
+        ("product_triggers.rs", crate::db::schema::product_triggers::SCHEMA_SQL),
+        ("links.rs", crate::db::schema::links::SCHEMA_SQL),
+        ("pages.rs", crate::db::schema::pages::SCHEMA_SQL),
+        ("products.rs", crate::db::schema::products::SCHEMA_SQL),
+    ];
+
+    for app in &installed_apps {
+        match app.as_str() {
+            "shop" => {
+                active_modules.push(("shop.rs", crate::db::schema::shop::SHOP_SCHEMA));
+                active_modules.push(("shop-ops.rs", crate::db::schema::shop_ops::SHOP_OPS_SCHEMA));
+            }
+            "tax" => active_modules.push(("tax.rs", crate::db::schema::tax::TAX_SCHEMA)),
+            "accounts" => active_modules.push(("accounts.rs", crate::db::schema::accounts::ACCOUNTS_SCHEMA)),
+            "payroll" => active_modules.push(("payroll.rs", crate::db::schema::payroll::PAYROLL_SCHEMA)),
+            "chat" | "chat-agent" | "chat_agent" => active_modules.push(("chat-agent.rs", crate::db::schema::chat_agent::SCHEMA_SQL)),
+            "social" => active_modules.push(("social.rs", crate::db::schema::social::SCHEMA_SQL)),
+            "community" => {
+                active_modules.push(("community.rs", crate::db::schema::community::SCHEMA_SQL));
+                active_modules.push(("community_triggers.rs", crate::db::schema::community_triggers::SCHEMA_SQL));
+            }
+            "agents" => active_modules.push(("agents.rs", crate::db::schema::agents::SCHEMA_SQL)),
+            "gsc" => active_modules.push(("gsc.rs", crate::db::schema::gsc::SCHEMA_SQL)),
+            "feedback" => active_modules.push(("feedback.rs", crate::db::schema::feedback::SCHEMA_SQL)),
+            "review" => active_modules.push(("review.rs", crate::db::schema::review::SCHEMA_SQL)),
+            "ads" => active_modules.push(("ads.rs", crate::db::schema::ads::SCHEMA_SQL)),
+            "affiliate" => active_modules.push(("affiliate.rs", crate::db::schema::affiliate::SCHEMA_SQL)),
+            "forms" => active_modules.push(("forms.rs", crate::db::schema::forms::SCHEMA_SQL)),
+            "jobs" => active_modules.push(("jobs.rs", crate::db::schema::jobs::SCHEMA_SQL)),
+            _ => {}
+        }
+    }
+
     // ── Parse expected schemas ──────────────────────────────────────────────
     let mut expected_tables = std::collections::HashMap::new();
-    let mut expected_indexes = 0;
-    let mut expected_triggers = 0;
     let mut expected_views = 0;
-    for stmt in crate::db::provision::get_all_schema_sql() {
-        let stmt_trimmed = stmt.trim();
-        if stmt_trimmed.starts_with("CREATE TABLE IF NOT EXISTS ") {
-            if let Some(paren_idx) = stmt_trimmed.find('(') {
-                let name_part = &stmt_trimmed[27..paren_idx].trim().trim_matches('"');
-                if let Some(end_paren) = stmt_trimmed.rfind(')') {
-                    let body = &stmt_trimmed[paren_idx + 1..end_paren];
-                    let mut items = Vec::new();
-                    let mut current_item = String::new();
-                    let mut depth = 0;
-                    let mut in_comment = false;
-                    let mut in_string = false;
-                    let mut string_char = '\0';
-                    let mut prev_char = '\0';
+    for (mod_name, schema) in &active_modules {
+        for stmt in *schema {
+            if let Some((name_part, body)) = parse_table_meta(stmt) {
+                let mut items = Vec::new();
+                let mut current_item = String::new();
+                let mut depth = 0;
+                let mut in_comment = false;
+                let mut in_string = false;
+                let mut string_char = '\0';
+                let mut prev_char = '\0';
 
-                    for c in body.chars() {
-                        if in_comment {
-                            if c == '\n' {
-                                in_comment = false;
-                            }
-                        } else if in_string {
-                            if c == string_char {
-                                in_string = false;
-                            }
+                for c in body.chars() {
+                    if in_comment {
+                        if c == '\n' {
+                            in_comment = false;
+                        }
+                    } else if in_string {
+                        if c == string_char {
+                            in_string = false;
+                        }
+                        current_item.push(c);
+                    } else {
+                        if c == '-' && prev_char == '-' {
+                            in_comment = true;
+                            current_item.pop();
+                        } else if c == '\'' || c == '"' {
+                            in_string = true;
+                            string_char = c;
                             current_item.push(c);
+                        } else if c == '(' {
+                            depth += 1;
+                            current_item.push(c);
+                        } else if c == ')' {
+                            depth -= 1;
+                            current_item.push(c);
+                        } else if c == ',' && depth == 0 {
+                            items.push(current_item.trim().to_string());
+                            current_item = String::new();
                         } else {
-                            if c == '-' && prev_char == '-' {
-                                in_comment = true;
-                                current_item.pop(); // remove the previous '-'
-                            } else if c == '\'' || c == '"' {
-                                in_string = true;
-                                string_char = c;
-                                current_item.push(c);
-                            } else if c == '(' {
-                                depth += 1;
-                                current_item.push(c);
-                            } else if c == ')' {
-                                depth -= 1;
-                                current_item.push(c);
-                            } else if c == ',' && depth == 0 {
-                                items.push(current_item.trim().to_string());
-                                current_item = String::new();
-                            } else {
-                                current_item.push(c);
-                            }
-                        }
-                        prev_char = c;
-                    }
-                    if !current_item.trim().is_empty() {
-                        items.push(current_item.trim().to_string());
-                    }
-
-                    // Now count actual columns, ignoring table-level constraints
-                    let mut expected_cols = 0;
-                    for item in items {
-                        let upper = item.to_uppercase();
-                        if !upper.starts_with("FOREIGN KEY")
-                            && !upper.starts_with("PRIMARY KEY")
-                            && !upper.starts_with("UNIQUE")
-                            && !upper.starts_with("CHECK")
-                            && !upper.starts_with("CONSTRAINT")
-                        {
-                            expected_cols += 1;
+                            current_item.push(c);
                         }
                     }
-
-                    expected_tables.insert(name_part.to_string(), expected_cols);
-                } else {
-                    expected_tables.insert(name_part.to_string(), 0);
+                    prev_char = c;
                 }
+                if !current_item.trim().is_empty() {
+                    items.push(current_item.trim().to_string());
+                }
+
+                let mut expected_cols = 0;
+                for item in items {
+                    let upper = item.to_uppercase();
+                    if !upper.starts_with("FOREIGN KEY")
+                        && !upper.starts_with("PRIMARY KEY")
+                        && !upper.starts_with("UNIQUE")
+                        && !upper.starts_with("CHECK")
+                        && !upper.starts_with("CONSTRAINT")
+                    {
+                        expected_cols += 1;
+                    }
+                }
+
+                expected_tables.insert(name_part.to_string(), (expected_cols, *mod_name));
+            } else if parse_view_name(stmt).is_some() {
+                expected_views += 1;
             }
-        } else if stmt_trimmed.starts_with("CREATE INDEX ")
-            || stmt_trimmed.starts_with("CREATE UNIQUE INDEX ")
-        {
-            expected_indexes += 1;
-        } else if stmt_trimmed.starts_with("CREATE TRIGGER ") {
-            expected_triggers += 1;
-        } else if stmt_trimmed.starts_with("CREATE VIEW ") {
-            expected_views += 1;
         }
+    }
+
+    // ── Build Detailed Trigger Map & Status ───────────────────────────────────
+    let mut expected_trigger_map = std::collections::HashMap::new();
+    for (mod_name, schema) in &active_modules {
+        for sql in *schema {
+            if let Some((t_name, tbl)) = parse_trigger_meta(sql) {
+                expected_trigger_map.insert(t_name.to_lowercase(), (t_name, tbl, *mod_name));
+            }
+        }
+    }
+
+    let existing_trigger_map: std::collections::HashMap<String, String> = triggers
+        .iter()
+        .filter_map(|t| {
+            let n = t["name"].as_str()?.to_string();
+            let tbl = t["table"].as_str().unwrap_or("").to_string();
+            Some((n.to_lowercase(), tbl))
+        })
+        .collect();
+
+    let mut detailed_triggers: Vec<serde_json::Value> = vec![];
+    for (t_lower, (t_name, tbl, mod_name)) in &expected_trigger_map {
+        let exists = existing_trigger_map.contains_key(t_lower);
+        detailed_triggers.push(serde_json::json!({
+            "name": t_name,
+            "table": tbl,
+            "module": mod_name,
+            "exists": exists,
+        }));
+    }
+    for (ex_lower, ex_tbl) in &existing_trigger_map {
+        if !expected_trigger_map.contains_key(ex_lower) {
+            let mod_name = trigger_to_module.get(ex_lower).copied().unwrap_or("Other");
+            detailed_triggers.push(serde_json::json!({
+                "name": ex_lower,
+                "table": ex_tbl,
+                "module": mod_name,
+                "exists": true,
+            }));
+        }
+    }
+    detailed_triggers.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
+
+    // ── Build Detailed Index Map & Status ─────────────────────────────────────
+    let mut expected_index_map = std::collections::HashMap::new();
+    for (mod_name, schema) in &active_modules {
+        for sql in *schema {
+            if let Some((idx_name, tbl)) = parse_index_meta(sql) {
+                expected_index_map.insert(idx_name.to_lowercase(), (idx_name, tbl, *mod_name));
+            }
+        }
+    }
+
+    let existing_index_map: std::collections::HashMap<String, String> = indexes
+        .iter()
+        .filter_map(|i| {
+            let n = i["name"].as_str()?.to_string();
+            let tbl = i["table"].as_str().unwrap_or("").to_string();
+            Some((n.to_lowercase(), tbl))
+        })
+        .collect();
+
+    let mut detailed_indexes: Vec<serde_json::Value> = vec![];
+    for (idx_lower, (idx_name, tbl, mod_name)) in &expected_index_map {
+        let exists = existing_index_map.contains_key(idx_lower);
+        detailed_indexes.push(serde_json::json!({
+            "name": idx_name,
+            "table": tbl,
+            "module": mod_name,
+            "exists": exists,
+        }));
+    }
+    for (ex_lower, ex_tbl) in &existing_index_map {
+        if !expected_index_map.contains_key(ex_lower) {
+            let mod_name = index_to_module.get(ex_lower).copied().unwrap_or("Other");
+            detailed_indexes.push(serde_json::json!({
+                "name": ex_lower,
+                "table": ex_tbl,
+                "module": mod_name,
+                "exists": true,
+            }));
+        }
+    }
+    detailed_indexes.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
+
+    // ── Build Detailed Views List ─────────────────────────────────────────────
+    let mut detailed_views: Vec<serde_json::Value> = vec![];
+    for v in &views {
+        let name = v["name"].as_str().unwrap_or("");
+        let mod_name = view_to_module.get(&name.to_lowercase()).copied().unwrap_or("Other");
+        detailed_views.push(serde_json::json!({
+            "name": name,
+            "module": mod_name,
+        }));
     }
 
     let mut table_details: Vec<serde_json::Value> = vec![];
@@ -267,16 +592,23 @@ pub async fn get_userdb_status(
 
     for t in all_table_names {
         let exists = existing_table_names.contains(&t);
-        let expected_cols = expected_tables.get(&t).cloned().unwrap_or(0);
+        let (expected_cols, mod_name) = expected_tables
+            .get(&t)
+            .copied()
+            .unwrap_or_else(|| {
+                let m = table_to_module.get(&t.to_lowercase()).copied().unwrap_or("Other");
+                (0, m)
+            });
+
         if exists {
             let (cols, rows) = queried_details.get(&t).cloned().unwrap_or((0, 0));
             table_details.push(serde_json::json!({
-                "name": t, "exists": true,
+                "name": t, "module": mod_name, "exists": true,
                 "rowCount": rows, "colCount": cols, "expectedCols": expected_cols
             }));
         } else {
             table_details.push(serde_json::json!({
-                "name": t, "exists": false,
+                "name": t, "module": mod_name, "exists": false,
                 "rowCount": serde_json::Value::Null, "colCount": serde_json::Value::Null, "expectedCols": expected_cols
             }));
         }
@@ -289,15 +621,15 @@ pub async fn get_userdb_status(
         "table_count": existing_table_names.len(),
         "expected_table_count": expected_tables.len(),
         "tables": table_details,
-        "index_count": indexes.len(),
-        "expected_index_count": expected_indexes,
-        "indexes": indexes,
-        "trigger_count": triggers.len(),
-        "expected_trigger_count": expected_triggers,
-        "triggers": triggers,
+        "index_count": existing_index_map.len(),
+        "expected_index_count": expected_index_map.len(),
+        "indexes": detailed_indexes,
+        "trigger_count": existing_trigger_map.len(),
+        "expected_trigger_count": expected_trigger_map.len(),
+        "triggers": detailed_triggers,
         "view_count": views.len(),
         "expected_view_count": expected_views,
-        "views": views,
+        "views": detailed_views,
     });
 
     // ── Cache write ───────────────────────────────────────────────────────────
@@ -323,12 +655,10 @@ pub async fn get_provision_status(
         .clone()
         .ok_or("No active profile selected")?;
     let db = state.cdb().await.map_err(|e| e.to_string())?;
-    let lpa = db
-        .get_provision_status_light(&profile_id)
-        .await
-        .unwrap_or((None, None))
-        .0;
-    Ok(json!({ "last_provisioned_at": lpa }))
+    match db.get_provision_status_light(&profile_id).await {
+        Ok((lpa, _)) => Ok(json!({ "has_userdb": true, "last_provisioned_at": lpa })),
+        Err(_) => Ok(json!({ "has_userdb": false, "last_provisioned_at": None::<i64> })),
+    }
 }
 
 /// Run full schema provision on active UserDB.
@@ -451,6 +781,149 @@ pub async fn recreate_user_table(
     state.schema_cache.write().await.remove(&profile_id);
 
     Ok(format!("Table {} recreated successfully", table_name))
+}
+
+/// Drop and recreate triggers for a specific schema module, or all triggers.
+#[tauri::command]
+pub async fn recreate_user_triggers(
+    state: State<'_, Arc<AppState>>,
+    group: Option<String>,
+) -> Result<String, String> {
+    let profile_id = state
+        .active_profile_id
+        .read()
+        .await
+        .clone()
+        .ok_or("No active profile selected")?;
+
+    let udb_guard = state.user_db.read().await;
+    let udb = udb_guard.as_ref().ok_or("UserDB not connected")?;
+    let conn = udb.conn().map_err(|e| e.to_string())?;
+
+    let target_group = group.as_deref().unwrap_or("all");
+
+    let stmts_to_run: Vec<&'static str> = match target_group.to_lowercase().as_str() {
+        "content" => crate::db::schema::content::SCHEMA_SQL
+            .iter()
+            .filter(|s| s.trim().starts_with("CREATE TRIGGER") || s.trim().starts_with("DROP TRIGGER"))
+            .copied()
+            .collect(),
+        "product_triggers" | "products" => crate::db::schema::product_triggers::SCHEMA_SQL
+            .iter()
+            .filter(|s| s.trim().starts_with("CREATE TRIGGER") || s.trim().starts_with("DROP TRIGGER"))
+            .copied()
+            .collect(),
+        "email" => crate::db::schema::email::SCHEMA_SQL
+            .iter()
+            .filter(|s| s.trim().starts_with("CREATE TRIGGER") || s.trim().starts_with("DROP TRIGGER"))
+            .copied()
+            .collect(),
+        "forms" => crate::db::schema::forms::SCHEMA_SQL
+            .iter()
+            .filter(|s| s.trim().starts_with("CREATE TRIGGER") || s.trim().starts_with("DROP TRIGGER"))
+            .copied()
+            .collect(),
+        "jobs" => crate::db::schema::jobs::SCHEMA_SQL
+            .iter()
+            .filter(|s| s.trim().starts_with("CREATE TRIGGER") || s.trim().starts_with("DROP TRIGGER"))
+            .copied()
+            .collect(),
+        "gsc" => crate::db::schema::gsc::SCHEMA_SQL
+            .iter()
+            .filter(|s| s.trim().starts_with("CREATE TRIGGER") || s.trim().starts_with("DROP TRIGGER"))
+            .copied()
+            .collect(),
+        "community" | "community_triggers" => crate::db::schema::community_triggers::SCHEMA_SQL
+            .iter()
+            .chain(crate::db::schema::community::SCHEMA_SQL.iter())
+            .filter(|s| s.trim().starts_with("CREATE TRIGGER") || s.trim().starts_with("DROP TRIGGER"))
+            .copied()
+            .collect(),
+        _ => crate::db::provision::get_all_schema_sql()
+            .into_iter()
+            .filter(|s| s.trim().starts_with("CREATE TRIGGER") || s.trim().starts_with("DROP TRIGGER"))
+            .collect(),
+    };
+
+    let count = stmts_to_run.iter().filter(|s| s.trim().starts_with("CREATE TRIGGER")).count();
+
+    // Drop triggers first
+    for stmt in &stmts_to_run {
+        if let Some((t_name, _)) = parse_trigger_meta(stmt) {
+            let drop_sql = format!("DROP TRIGGER IF EXISTS \"{}\"", t_name);
+            let _ = conn.execute(&drop_sql, crate::turso_params![]).await;
+        }
+    }
+
+    // Execute CREATE statements directly via execute_statements
+    conn.execute_statements(&stmts_to_run)
+        .await
+        .map_err(|e| format!("Failed to recreate triggers: {}", e))?;
+
+    // Invalidate schema cache
+    state.schema_cache.write().await.remove(&profile_id);
+
+    Ok(format!(
+        "Successfully recreated {} trigger(s) for {} (profile: {})",
+        count, target_group, profile_id
+    ))
+}
+
+/// Drop and recreate a single trigger by name.
+#[tauri::command]
+pub async fn recreate_single_trigger(
+    state: State<'_, Arc<AppState>>,
+    trigger_name: String,
+) -> Result<String, String> {
+    if !trigger_name
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '_')
+    {
+        return Err("Invalid trigger name".into());
+    }
+
+    let profile_id = state
+        .active_profile_id
+        .read()
+        .await
+        .clone()
+        .ok_or("No active profile selected")?;
+
+    let udb_guard = state.user_db.read().await;
+    let udb = udb_guard.as_ref().ok_or("UserDB not connected")?;
+    let conn = udb.conn().map_err(|e| e.to_string())?;
+
+    // Find the CREATE TRIGGER definition in all schemas
+    let mut found_stmt = None;
+    for stmt in crate::db::provision::get_all_schema_sql() {
+        let s = stmt.trim();
+        if s.starts_with("CREATE TRIGGER") {
+            if let Some((name, _)) = parse_trigger_meta(s) {
+                if name.eq_ignore_ascii_case(&trigger_name) {
+                    found_stmt = Some(s);
+                    break;
+                }
+            }
+        }
+    }
+
+    let create_sql = found_stmt.ok_or_else(|| format!("Trigger {} not found in schema definitions", trigger_name))?;
+
+    // First drop the trigger
+    let drop_sql = format!("DROP TRIGGER IF EXISTS \"{}\"", trigger_name);
+    conn.execute(&drop_sql, crate::turso_params![])
+        .await
+        .map_err(|e| e.to_string())?;
+
+    // Create the trigger
+    conn.execute(create_sql, crate::turso_params![])
+        .await
+        .map_err(|e| format!("Failed to create trigger: {}", e))?;
+
+    // Invalidate schema cache
+    state.schema_cache.write().await.remove(&profile_id);
+
+    Ok(format!("Trigger {} recreated successfully", trigger_name))
 }
 
 /// License-exempt — needed to show org info even if license is queried.
@@ -645,30 +1118,27 @@ pub async fn switch_project(
     *state.active_profile_id.write().await = Some(profile_id.clone());
     crate::license::save_profile_id(&profile_id);
 
-    // Best-effort: verify profile exists in Central DB.
-    // Failures are non-fatal — wrong profile_id will surface when
-    // actually querying the UserDB, not as a misleading state error.
+    // Best-effort: verify profile exists in Central DB and synchronize organization & license.
     if let Ok(db) = state.cdb().await {
-        if let Err(e) = db.get_profile_by_id(&profile_id).await {
-            log::warn!(
-                "switch_project: profile {} not found in Central DB: {}",
-                profile_id,
-                e
-            );
-        }
-
-        // Refresh license if needed
-        let needs_refresh = {
-            let lic = state.license.read().await;
-            !matches!(lic.status.as_str(), "active" | "grace")
-        };
-        if needs_refresh {
-            if let Some(user_id) = crate::license::load_cached_user_id() {
-                if let Ok(fresh_lic) = db.get_license_status(&user_id).await {
-                    *state.license.write().await = fresh_lic;
-                    log::info!("License refreshed on profile switch");
+        if let Ok(profile) = db.get_profile_by_id(&profile_id).await {
+            if let Some(ref org_id) = profile.organization_id {
+                if let Ok(org) = db.get_organization_by_id(org_id).await {
+                    if let Ok(license) = db.get_license_status(&org.owner_user_id).await {
+                        *state.license.write().await = license;
+                    }
+                    *state.organization.write().await = Some(org);
+                    log::info!(
+                        "Synchronized active organization to {} for profile {}",
+                        org_id,
+                        profile_id
+                    );
                 }
             }
+        } else {
+            log::warn!(
+                "switch_project: profile {} not found in Central DB",
+                profile_id
+            );
         }
     }
 
@@ -762,26 +1232,38 @@ pub async fn create_project(
 }
 
 /// Connect to the user's Turso DB using provided credentials.
-/// Stores credentials in OS keychain. License-exempt — needed during initial setup.
+/// Tests connection and saves credentials in Central DB & keychain for the target profile.
+/// License-exempt — needed during initial setup. Provisioning is done on /status.
 #[tauri::command]
 pub async fn connect_user_db(
     turso_url: String,
     turso_token: String,
     org_id: String,
+    profile_id: Option<String>,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
     use crate::db::user::UserDb;
 
-    let user_db = UserDb::connect(&turso_url, &turso_token)
+    let raw_url = turso_url.trim().to_string();
+    let clean_token = turso_token.trim().to_string();
+
+    // Test the connection & verify write permissions
+    let conn = crate::db::turso::TursoConn::new(&raw_url, &clean_token);
+    conn.execute("CREATE TABLE IF NOT EXISTS _bk_write_test (id INTEGER)", vec![])
+        .await
+        .map_err(|e| {
+            format!(
+                "Database connection test failed (write permission required): {}",
+                e
+            )
+        })?;
+    conn.execute("DROP TABLE IF EXISTS _bk_write_test", vec![])
+        .await
+        .ok();
+
+    let user_db = UserDb::connect(&raw_url, &clean_token)
         .await
         .map_err(|e| format!("Failed to connect to UserDB: {}", e))?;
-
-    provision_user_database(&user_db)
-        .await
-        .map_err(|e| format!("Provisioning failed: {}", e))?;
-
-    store_in_keychain(&org_id, &turso_url, &turso_token)
-        .map_err(|e| format!("Keychain error: {}", e))?;
 
     // Load org + license from Central DB
     let db_guard = state.cdb().await?;
@@ -794,6 +1276,28 @@ pub async fn connect_user_db(
         .get_license_status(&org.owner_user_id)
         .await
         .map_err(|e| e.to_string())?;
+
+    let secret = crate::commands::settings::get_secret();
+
+    // Determine target profile ID (only the target profile being configured)
+    let active_prof = state.active_profile_id.read().await.clone();
+    let target_id = profile_id
+        .filter(|s| !s.is_empty())
+        .or(active_prof)
+        .unwrap_or_else(|| org_id.clone());
+
+    // Save credentials specifically for this target profile
+    store_in_keychain(&target_id, &raw_url, &clean_token)
+        .map_err(|e| format!("Keychain error: {}", e))?;
+
+    if let Ok(encrypted) = crate::vault::encrypt(&clean_token, &secret, &target_id) {
+        let _ = db_guard.update_userdb_creds(&target_id, &raw_url, &encrypted).await;
+    }
+
+    if target_id != org_id {
+        let _ = store_in_keychain(&org_id, &raw_url, &clean_token);
+    }
+
     drop(db_guard);
 
     *state.user_db.write().await = Some(user_db);
@@ -802,36 +1306,41 @@ pub async fn connect_user_db(
 
     crate::license::save_user_id(&org.owner_user_id);
 
-    log::info!("Connected to UserDB for org: {}", org_id);
+    log::info!("Connected to UserDB for target: {}", target_id);
     Ok(())
 }
 
 // ── Credential cache ─────────────────────────────────────────────────────────
 // macOS: OS keychain (primary) + encrypted file (backup)
-// iOS:   file-based cache in app sandbox (keychain may fail without entitlements)
+// iOS / Android: file-based cache in app sandbox with robust fallback dirs
 // Both are tried on write; either hit on read is accepted.
 
-
-/// Returns the per-app credential cache directory, creating it if needed.
-/// Cross-platform credential cache directory
-fn cred_cache_dir() -> Option<std::path::PathBuf> {
+/// Returns list of potential cross-platform credential cache directories.
+fn get_cred_cache_dirs() -> Vec<std::path::PathBuf> {
+    let mut dirs = Vec::new();
     if let Some(d) = dirs::data_local_dir() {
-        let dir = d.join("businesskit").join("creds");
-        let _ = std::fs::create_dir_all(&dir);
-        return Some(dir);
+        dirs.push(d.join("businesskit").join("creds"));
+    }
+    if let Some(d) = dirs::data_dir() {
+        dirs.push(d.join("businesskit").join("creds"));
     }
     if let Ok(home) = std::env::var("HOME") {
-        let dir = std::path::PathBuf::from(home).join("files").join("creds");
-        let _ = std::fs::create_dir_all(&dir);
-        return Some(dir);
+        dirs.push(std::path::PathBuf::from(&home).join(".businesskit").join("creds"));
+        dirs.push(std::path::PathBuf::from(&home).join("files").join("creds"));
+        dirs.push(std::path::PathBuf::from(&home).join("creds"));
     }
-    None
+    // Android application sandbox paths
+    dirs.push(std::path::PathBuf::from("/data/data/io.businesskit.desktop/files/creds"));
+    dirs.push(std::path::PathBuf::from("/data/data/io.businesskit.desktop.debug/files/creds"));
+    dirs.push(std::path::PathBuf::from("/data/user/0/io.businesskit.desktop/files/creds"));
+    dirs.push(std::path::PathBuf::from("/data/user/0/io.businesskit.desktop.debug/files/creds"));
+    // System temp fallback (accessible in all environments)
+    dirs.push(std::env::temp_dir().join("businesskit_creds"));
+    dirs
 }
 
 /// Write credentials to the file cache, encrypting the token at rest.
 fn store_in_file_cache(profile_id: &str, url: &str, token: &str) -> anyhow::Result<()> {
-    let dir = cred_cache_dir()
-        .ok_or_else(|| anyhow::anyhow!("cred_cache_dir unavailable"))?;
     let env_secret = std::env::var("ENCRYPTION_SECRET").ok();
     let secret = option_env!("ENCRYPTION_SECRET")
         .or(env_secret.as_deref())
@@ -839,33 +1348,58 @@ fn store_in_file_cache(profile_id: &str, url: &str, token: &str) -> anyhow::Resu
     let encrypted = crate::vault::encrypt(token, secret, profile_id)
         .map_err(|e| anyhow::anyhow!("vault encrypt: {}", e))?;
     let content = format!("{url}\n{encrypted}");
-    std::fs::write(dir.join(format!("userdb_{profile_id}.dat")), content)?;
-    Ok(())
+
+    let mut written = false;
+    let mut last_err = None;
+
+    for dir in get_cred_cache_dirs() {
+        if let Err(e) = std::fs::create_dir_all(&dir) {
+            last_err = Some(anyhow::anyhow!("create_dir_all({:?}): {}", dir, e));
+            continue;
+        }
+        let file_path = dir.join(format!("userdb_{profile_id}.dat"));
+        match std::fs::write(&file_path, &content) {
+            Ok(_) => {
+                written = true;
+            }
+            Err(e) => {
+                last_err = Some(anyhow::anyhow!("write({:?}): {}", file_path, e));
+            }
+        }
+    }
+
+    if written {
+        Ok(())
+    } else {
+        Err(last_err.unwrap_or_else(|| anyhow::anyhow!("No writable credential cache directory available")))
+    }
 }
 
 /// Read credentials from the file cache, decrypting the token.
 pub fn load_from_file_cache(profile_id: &str) -> anyhow::Result<(String, String)> {
-    let dir = cred_cache_dir()
-        .ok_or_else(|| anyhow::anyhow!("cred_cache_dir unavailable"))?;
-    let content = std::fs::read_to_string(dir.join(format!("userdb_{profile_id}.dat")))
-        .map_err(|e| anyhow::anyhow!("file cache read: {}", e))?;
-    let mut lines = content.splitn(2, '\n');
-    let url = lines
-        .next()
-        .ok_or_else(|| anyhow::anyhow!("missing url in file cache"))?
-        .to_string();
-    let enc = lines
-        .next()
-        .ok_or_else(|| anyhow::anyhow!("missing token in file cache"))?
-        .trim()
-        .to_string();
     let env_secret = std::env::var("ENCRYPTION_SECRET").ok();
     let secret = option_env!("ENCRYPTION_SECRET")
         .or(env_secret.as_deref())
         .unwrap_or("4def16e01e298d2a3cb2aec1da2622184af9b0430075bfa090b91bf6f3199598");
-    let token = crate::vault::decrypt(&enc, secret, profile_id)
-        .map_err(|e| anyhow::anyhow!("vault decrypt file cache: {}", e))?;
-    Ok((url, token))
+
+    for dir in get_cred_cache_dirs() {
+        let file_path = dir.join(format!("userdb_{profile_id}.dat"));
+        if let Ok(content) = std::fs::read_to_string(&file_path) {
+            let mut lines = content.splitn(2, '\n');
+            let url = match lines.next() {
+                Some(u) if !u.trim().is_empty() => u.trim().to_string(),
+                _ => continue,
+            };
+            let enc = match lines.next() {
+                Some(e) if !e.trim().is_empty() => e.trim().to_string(),
+                _ => continue,
+            };
+            if let Ok(token) = crate::vault::decrypt(&enc, secret, profile_id) {
+                return Ok((url, token));
+            }
+        }
+    }
+    Err(anyhow::anyhow!("No cached credentials found for profile {}", profile_id))
 }
 
 /// Store decrypted UserDB credentials.

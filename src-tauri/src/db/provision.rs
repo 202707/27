@@ -7,7 +7,8 @@ use super::user::UserDb;
 use anyhow::Result;
 
 /// Run all schema SQL against the user's Turso DB.
-/// Safe to call multiple times — all statements are CREATE IF NOT EXISTS.
+/// Core schema for base UserDB provisioning.
+/// Installable apps (Shop, Tax, Accounts, Payroll, Forms, Jobs, etc.) are installed on-demand via app_commands.
 pub fn get_all_schema_sql() -> Vec<&'static str> {
     let core_schema = SCHEMA_SQL.to_vec();
     [
@@ -15,17 +16,10 @@ pub fn get_all_schema_sql() -> Vec<&'static str> {
         crate::db::schema::content::SCHEMA_SQL,
         crate::db::schema::crm::SCHEMA_SQL,
         crate::db::schema::email::SCHEMA_SQL,
-        crate::db::schema::chat_agent::SCHEMA_SQL,
-        crate::db::schema::voice_calls::SCHEMA_SQL,
         crate::db::schema::product_triggers::SCHEMA_SQL,
         crate::db::schema::links::SCHEMA_SQL,
         crate::db::schema::pages::SCHEMA_SQL,
         crate::db::schema::products::SCHEMA_SQL,
-        crate::db::schema::shop::SHOP_SCHEMA,
-        crate::db::schema::shop_ops::SHOP_OPS_SCHEMA,
-        crate::db::schema::tax::TAX_SCHEMA,
-        crate::db::schema::accounts::ACCOUNTS_SCHEMA,
-        crate::db::schema::payroll::PAYROLL_SCHEMA,
     ]
     .concat()
 }
@@ -84,10 +78,9 @@ pub async fn provision_user_database(db: &UserDb) -> Result<()> {
 
     let all_schema_sql = get_all_schema_sql();
 
-    // Execute in chunks of 50 to avoid remote Turso batch limits
+    // Execute in chunks of 50 using execute_statements (which does NOT split triggers on semicolons)
     for chunk in all_schema_sql.chunks(50) {
-        let sql_batch = chunk.join(";\n");
-        if let Err(e) = conn.execute_batch(&sql_batch).await {
+        if let Err(e) = conn.execute_statements(chunk).await {
             log::warn!(
                 "Batch chunk failed ({}), falling back to sequential execution for this chunk...",
                 e
@@ -200,7 +193,7 @@ pub async fn run_migrations(db: &UserDb) -> Result<(usize, usize)> {
 // ── All CREATE TABLE / INDEX / TRIGGER SQL ────────────────────────────────────
 // Matches provision.ts SCHEMA_SQL array exactly.
 
-const SCHEMA_SQL: &[&str] = &[
+pub const SCHEMA_SQL: &[&str] = &[
     // ── _schema_migrations — P0-10 ────────────────────────────────────────────
     // Version tracking for UserDB schema evolution.
     // provisionUserDatabase() is idempotent; this table records what ran and when.
@@ -535,81 +528,6 @@ const SCHEMA_SQL: &[&str] = &[
     updated_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
   )"#,
     r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_profile_analytics_profile_id ON profile_analytics (profile_id)"#,
-    // ── visits_analytics (append-only per unique session visit — profile level) ──
-    // Raw visit log for the profile page and sub-pages.
-    // Mirrors views_analytics for content items. One row per visit session.
-    // Aggregated into profile_analytics.total_visits + visits_* breakdowns
-    // and cms_analytics.total_visits + visits_* breakdowns.
-    //
-    // cms_id     = FK to cms.id — which CMS hub section was active (Blog, Jobs, Newsletter…)
-    //              One of the DEFAULT_CMS_PAGES UUIDs. NULL for profile root visits.
-    // entity_type = what specific entity within the hub was visited
-    //   'profile'  → main profile page (/)
-    //   'product'  → a product page
-    //   'content'  → a specific post/article
-    //   'page'     → a custom landing page
-    //   'job'      → a job listing page
-    //   'form'     → a form page
-    //   'docs'     → a docs page
-    // entity_id   = FK to the specific item: products.id, content.id, pages.id, etc.
-    r#"CREATE TABLE IF NOT EXISTS visits_analytics (
-    id TEXT PRIMARY KEY,
-    profile_id TEXT NOT NULL,
-
-    -- CMS hub that was visited (FK to cms.id / DEFAULT_CMS_PAGES)
-    cms_id TEXT,
-    -- NULL = profile root visit; otherwise = cms.id of the section (Blog, Jobs, etc.)
-
-    -- Specific entity within the CMS hub
-    entity_type TEXT NOT NULL DEFAULT 'profile',
-    -- 'profile'|'product'|'content'|'page'|'job'|'form'|'docs'
-    entity_id TEXT,
-    -- FK to the specific item: products.id, content.id, pages.id, etc.
-
-    -- Visitor identity (best-effort, never guaranteed unique)
-    viewer_id TEXT,           -- auth user ID if signed in
-    session_id TEXT,          -- anonymous session fingerprint
-    ip_address TEXT,
-    user_name TEXT,           -- display name (from auth or crm lookup)
-    user_avatar TEXT,         -- avatar URL for map/feed display
-
-    -- Device context
-    device TEXT,
-    os TEXT,
-    browser TEXT,
-    user_agent TEXT,
-
-    -- Geo context (CF headers)
-    country TEXT,
-    city TEXT,
-    timezone TEXT,
-    latitude REAL,            -- CF-geo lat for map dot placement
-    longitude REAL,           -- CF-geo lng for map dot placement
-
-    -- Traffic source
-    referrer TEXT,
-    utm_source TEXT,
-    utm_medium TEXT,
-    utm_campaign TEXT,
-
-    -- Page context
-    page_title TEXT,          -- title of the page visited (for feed: "visited /blog")
-
-    -- Session lifecycle (for real-time "online now" detection)
-    last_seen_at TEXT,        -- updated on heartbeat; online = last_seen_at > now - 5min
-    duration_seconds INTEGER NOT NULL DEFAULT 0,
-    -- total seconds on site, incremented by heartbeat
-
-    is_bot INTEGER NOT NULL DEFAULT 0,
-    visited_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
-  )"#,
-    r#"CREATE INDEX IF NOT EXISTS idx_visits_analytics_profile   ON visits_analytics (profile_id, visited_at DESC)"#,
-    r#"CREATE INDEX IF NOT EXISTS idx_visits_analytics_cms       ON visits_analytics (profile_id, cms_id)"#,
-    r#"CREATE INDEX IF NOT EXISTS idx_visits_analytics_entity    ON visits_analytics (profile_id, entity_type, entity_id)"#,
-    r#"CREATE INDEX IF NOT EXISTS idx_visits_analytics_session   ON visits_analytics (session_id)"#,
-    r#"CREATE INDEX IF NOT EXISTS idx_visits_analytics_bot       ON visits_analytics (profile_id, is_bot)"#,
-    r#"CREATE INDEX IF NOT EXISTS idx_visits_analytics_realtime  ON visits_analytics (profile_id, last_seen_at DESC)"#,
-    // "online now" query: WHERE profile_id = ? AND last_seen_at > datetime('now', '-5 minutes')
     // ── sessions ──────────────────────────────────────────────────────────────
     r#"CREATE TABLE IF NOT EXISTS sessions (
     id TEXT PRIMARY KEY,

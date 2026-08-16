@@ -2,7 +2,8 @@ import { component$, useStylesScoped$, useSignal, $, useContext, useTask$ } from
 import { type DocumentHead } from "@builder.io/qwik-city";
 import { invoke } from "@tauri-apps/api/core";
 import { SettingsContext } from "../layout";
-import { LuLink, LuKey, LuUser, LuArrowRight, LuPencil, LuInfo, LuGlobe } from "@qwikest/icons/lucide";
+import { triggerHaptic } from "~/lib/haptics";
+import { LuLink, LuKey, LuUser, LuArrowRight, LuPencil, LuInfo, LuGlobe, LuLoader2 } from "@qwikest/icons/lucide";
 import tursoLogo from "~/assets/turso.svg?url";
 import workosLogo from "~/assets/workos.svg?url";
 import cloudflareLogo from "~/assets/cloudflare.svg?url";
@@ -74,6 +75,7 @@ export default component$(() => {
   const tursoUrlInput = useSignal("");
   const tursoTokenInput = useSignal("");
   const tursoLoading = useSignal(false);
+  const tursoStepMsg = useSignal("");
   const tursoSuccess = useSignal(false);
   const tursoError = useSignal<string | null>(null);
 
@@ -82,6 +84,7 @@ export default component$(() => {
   const workosApiKeyInput = useSignal("");
   const workosRedirectUriInput = useSignal("");
   const workosLoading = useSignal(false);
+  const workosStepMsg = useSignal("");
   const workosSuccess = useSignal(false);
   const workosError = useSignal<string | null>(null);
 
@@ -90,6 +93,7 @@ export default component$(() => {
   const cfAccountIdInput = useSignal("");
   const cfApiTokenInput = useSignal("");
   const cfLoading = useSignal(false);
+  const cfStepMsg = useSignal("");
   const cfSuccess = useSignal(false);
   const cfError = useSignal<string | null>(null);
 
@@ -175,35 +179,64 @@ export default component$(() => {
   const handleTursoUpdate = $(async () => {
     if (!tursoUrlInput.value.trim() || !tursoTokenInput.value.trim()) {
       tursoError.value = "URL and Token are required";
+      triggerHaptic("error");
       return;
     }
     tursoLoading.value = true;
     tursoError.value = null;
     tursoSuccess.value = false;
+    tursoStepMsg.value = "Testing...";
+    triggerHaptic("medium");
+
+    const saveTimer = setTimeout(() => {
+      if (tursoLoading.value) {
+        tursoStepMsg.value = "Saving...";
+        triggerHaptic("light");
+      }
+    }, 450);
 
     try {
       await invoke("update_turso_creds", {
         tursoUrl: tursoUrlInput.value.trim(),
         tursoToken: tursoTokenInput.value.trim(),
       });
+      clearTimeout(saveTimer);
+      tursoStepMsg.value = "Saving...";
+      await new Promise((r) => setTimeout(r, 200));
+
+      tursoStepMsg.value = "Saved!";
       tursoSuccess.value = true;
       tursoTokenInput.value = "";
+      triggerHaptic("success");
       await settingsCtx.refresh();
     } catch (e) {
+      clearTimeout(saveTimer);
       tursoError.value = String(e);
+      triggerHaptic("error");
     } finally {
       tursoLoading.value = false;
+      tursoStepMsg.value = "";
     }
   });
 
   const handleWorkosUpdate = $(async () => {
     if (!workosClientIdInput.value.trim() || !workosApiKeyInput.value.trim()) {
       workosError.value = "Client ID and API Key are required";
+      triggerHaptic("error");
       return;
     }
     workosLoading.value = true;
     workosError.value = null;
     workosSuccess.value = false;
+    workosStepMsg.value = "Testing...";
+    triggerHaptic("medium");
+
+    const saveTimer = setTimeout(() => {
+      if (workosLoading.value) {
+        workosStepMsg.value = "Saving...";
+        triggerHaptic("light");
+      }
+    }, 450);
 
     try {
       await invoke("update_workos_creds", {
@@ -211,24 +244,43 @@ export default component$(() => {
         apiKey: workosApiKeyInput.value.trim(),
         redirectUri: workosRedirectUriInput.value.trim(),
       });
+      clearTimeout(saveTimer);
+      workosStepMsg.value = "Saving...";
+      await new Promise((r) => setTimeout(r, 200));
+
+      workosStepMsg.value = "Saved!";
       workosSuccess.value = true;
       workosApiKeyInput.value = "";
+      triggerHaptic("success");
       await settingsCtx.refresh();
     } catch (e) {
+      clearTimeout(saveTimer);
       workosError.value = String(e);
+      triggerHaptic("error");
     } finally {
       workosLoading.value = false;
+      workosStepMsg.value = "";
     }
   });
 
   const handleCFUpdate = $(async () => {
     if (!cfAccountIdInput.value.trim() || !cfApiTokenInput.value.trim()) {
       cfError.value = "Account ID and API Token are required";
+      triggerHaptic("error");
       return;
     }
     cfLoading.value = true;
     cfError.value = null;
     cfSuccess.value = false;
+    cfStepMsg.value = "Testing...";
+    triggerHaptic("medium");
+
+    const saveTimer = setTimeout(() => {
+      if (cfLoading.value) {
+        cfStepMsg.value = "Saving...";
+        triggerHaptic("light");
+      }
+    }, 450);
 
     try {
       // Validate with Cloudflare first (like in deploy page)
@@ -251,16 +303,25 @@ export default component$(() => {
         }
       });
       
+      clearTimeout(saveTimer);
+      cfStepMsg.value = "Saving...";
+      await new Promise((r) => setTimeout(r, 200));
+
+      cfStepMsg.value = "Saved!";
       cfSuccess.value = true;
       cfApiTokenInput.value = "";
+      triggerHaptic("success");
       
       // refresh
       const cfConns: any[] = await invoke("list_connections", { service: "cloudflare" });
       if (cfConns && cfConns.length > 0) cfConnection.value = cfConns[0];
     } catch (e) {
+      clearTimeout(saveTimer);
       cfError.value = String(e);
+      triggerHaptic("error");
     } finally {
       cfLoading.value = false;
+      cfStepMsg.value = "";
     }
   });
 
@@ -431,26 +492,23 @@ export default component$(() => {
         {error.value && <div class="msg-error">{error.value}</div>}
 
         {loading ? null : creds && (
-          <>
-            {!creds.has_user_db && (
-              <div class="notice-banner">
-                <div style="font-size:2rem;">🗄️</div>
-                <p>No database connected yet. Contact admin to set up Turso.</p>
+          <div class="cred-grid">
+            {/* ── Turso Database ── */}
+            <div class="cred-section" style="margin-bottom: 0;">
+              <div class="section-header">
+                <span class="section-icon">
+                  <img src={tursoLogo} alt="Turso" width={24} height={24} />
+                </span>
+                <span class="section-title">Turso Database</span>
+                {creds.has_user_db ? (
+                  <span class="section-badge">Connected</span>
+                ) : (
+                  <span class="section-badge warn">Not connected</span>
+                )}
               </div>
-            )}
 
-            {creds.has_user_db && (
-              <div class="cred-grid">
-                {/* ── Turso Database ── */}
-                <div class="cred-section" style="margin-bottom: 0;">
-                  <div class="section-header">
-                    <span class="section-icon">
-                      <img src={tursoLogo} alt="Turso" width={24} height={24} />
-                    </span>
-                    <span class="section-title">Turso Database</span>
-                    <span class="section-badge">Connected</span>
-                  </div>
-
+              {creds.has_user_db ? (
+                <>
                   <div class="meta-row">
                     <LuLink style={iconStyle} />
                     <span class="meta-label">URL</span>
@@ -461,28 +519,39 @@ export default component$(() => {
                     <span class="meta-label">Token</span>
                     <span class="meta-value">{creds.turso_token_masked}</span>
                   </div>
+                </>
+              ) : (
+                <p style="font-size:0.85rem;color:var(--text-secondary);margin:0 0 1rem;">
+                  No database connected yet. Enter your Turso database credentials to store your products, members, and data.{" "}
+                  <a href="https://turso.tech" target="_blank" rel="noopener noreferrer"
+                    style="color:var(--accent);text-decoration:none;font-weight:600;">
+                    Get free database at turso.tech ↗
+                  </a>
+                </p>
+              )}
 
-                  <div style="flex: 1; min-height: 1rem;" />
+              <div style="flex: 1; min-height: 1rem;" />
 
-                  <details class="update-details">
-                    <summary><LuPencil style={iconStyle} /> Update Connection</summary>
-                    <div class="update-form-body">
-                      <div class="field">
-                        <label>Database URL</label>
-                        <input type="url" value={tursoUrlInput.value} onInput$={(e) => tursoUrlInput.value = (e.target as HTMLInputElement).value} required />
-                      </div>
-                      <div class="field">
-                        <label>New Auth Token</label>
-                        <input type="password" value={tursoTokenInput.value} onInput$={(e) => tursoTokenInput.value = (e.target as HTMLInputElement).value} placeholder="Paste new token to rotate" required />
-                      </div>
-                      {tursoError.value && <div class="msg-error">{tursoError.value}</div>}
-                      {tursoSuccess.value && <div class="msg-success">✓ Database updated &amp; cache invalidated</div>}
-                      <button onClick$={handleTursoUpdate} class="btn-save" disabled={tursoLoading.value}>
-                        {tursoLoading.value ? "Testing & saving…" : "Test & Save"}
-                      </button>
-                    </div>
-                  </details>
+              <details class="update-details" open={!creds.has_user_db}>
+                <summary><LuPencil style={iconStyle} /> {creds.has_user_db ? "Update Connection" : "Connect Turso Database"}</summary>
+                <div class="update-form-body">
+                  <div class="field">
+                    <label>Database URL</label>
+                    <input type="text" placeholder="libsql://your-db.turso.io" value={tursoUrlInput.value} onInput$={(e) => tursoUrlInput.value = (e.target as HTMLInputElement).value} required />
+                  </div>
+                  <div class="field">
+                    <label>{creds.has_user_db ? "New Auth Token" : "Auth Token"}</label>
+                    <input type="password" value={tursoTokenInput.value} onInput$={(e) => tursoTokenInput.value = (e.target as HTMLInputElement).value} placeholder={creds.has_user_db ? "Paste new token to rotate" : "Paste Turso auth token"} required />
+                  </div>
+                  {tursoError.value && <div class="msg-error">{tursoError.value}</div>}
+                  {tursoSuccess.value && <div class="msg-success">✓ Database {creds.has_user_db ? "updated" : "connected"} &amp; synchronized</div>}
+                  <button onClick$={handleTursoUpdate} class="btn-save" disabled={tursoLoading.value} style="display:flex; align-items:center; justify-content:center; gap:8px;">
+                    {tursoLoading.value && <LuLoader2 style="width:16px;height:16px;animation:spin 1s linear infinite;" />}
+                    <span>{tursoLoading.value ? (tursoStepMsg.value || "Testing & saving…") : creds.has_user_db ? "Test & Save" : "Test & Connect Database"}</span>
+                  </button>
                 </div>
+              </details>
+            </div>
 
                 {/* ── WorkOS Auth ── */}
                 <div class="cred-section" style="margin-bottom: 0;">
@@ -549,8 +618,9 @@ export default component$(() => {
                       </div>
                       {workosError.value && <div class="msg-error">{workosError.value}</div>}
                       {workosSuccess.value && <div class="msg-success">✓ WorkOS credentials saved</div>}
-                      <button onClick$={handleWorkosUpdate} class="btn-save" disabled={workosLoading.value}>
-                        {workosLoading.value ? "Saving…" : "Save"}
+                      <button onClick$={handleWorkosUpdate} class="btn-save" disabled={workosLoading.value} style="display:flex; align-items:center; justify-content:center; gap:8px;">
+                        {workosLoading.value && <LuLoader2 style="width:16px;height:16px;animation:spin 1s linear infinite;" />}
+                        <span>{workosLoading.value ? (workosStepMsg.value || "Saving…") : "Save"}</span>
                       </button>
                     </div>
                   </details>
@@ -749,8 +819,9 @@ export default component$(() => {
                       )}
                       {r2Error.value && <div class="msg-error">{r2Error.value}</div>}
                       {r2Success.value && <div class="msg-success">✓ Cloudflare R2 credentials saved</div>}
-                      <button onClick$={handleR2Update} class="btn-save" disabled={r2Loading.value}>
-                        {r2Loading.value ? (r2StepMsg.value || "Saving…") : "Save"}
+                      <button onClick$={handleR2Update} class="btn-save" disabled={r2Loading.value} style="display:flex; align-items:center; justify-content:center; gap:8px;">
+                        {r2Loading.value && <LuLoader2 style="width:16px;height:16px;animation:spin 1s linear infinite;" />}
+                        <span>{r2Loading.value ? (r2StepMsg.value || "Saving…") : "Save"}</span>
                       </button>
 
                       <div style="background:var(--surface-3); padding:0.75rem; border-radius:0.5rem; font-size:0.8rem; color:var(--text-secondary); display:flex; align-items:flex-start; gap:0.5rem; border:1px solid var(--border); margin-top:0.875rem;">
@@ -818,15 +889,14 @@ export default component$(() => {
                       </div>
                       {cfError.value && <div class="msg-error">{cfError.value}</div>}
                       {cfSuccess.value && <div class="msg-success">✓ Cloudflare API credentials saved</div>}
-                      <button onClick$={handleCFUpdate} class="btn-save" disabled={cfLoading.value}>
-                        {cfLoading.value ? "Testing & saving…" : "Test & Save"}
+                      <button onClick$={handleCFUpdate} class="btn-save" disabled={cfLoading.value} style="display:flex; align-items:center; justify-content:center; gap:8px;">
+                        {cfLoading.value && <LuLoader2 style="width:16px;height:16px;animation:spin 1s linear infinite;" />}
+                        <span>{cfLoading.value ? (cfStepMsg.value || "Testing & saving…") : "Test & Save"}</span>
                       </button>
                     </div>
                   </details>
                 </div>
               </div>
-            )}
-          </>
         )}
       </div>
     </>

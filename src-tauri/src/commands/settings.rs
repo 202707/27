@@ -188,23 +188,33 @@ pub async fn update_settings(
 
 /// Store a named API key in the OS keychain.
 /// key_name: "openai" | "anthropic" | "resend" | "google_oauth" | "paddle"
-#[tauri::command]
-fn settings_cache_dir() -> Option<std::path::PathBuf> {
+fn get_settings_cache_dirs() -> Vec<std::path::PathBuf> {
+    let mut dirs = Vec::new();
     if let Some(d) = dirs::data_local_dir() {
-        let dir = d.join("businesskit").join("settings");
-        let _ = std::fs::create_dir_all(&dir);
-        return Some(dir);
+        dirs.push(d.join("businesskit").join("settings"));
+    }
+    if let Some(d) = dirs::data_dir() {
+        dirs.push(d.join("businesskit").join("settings"));
     }
     if let Ok(home) = std::env::var("HOME") {
-        let dir = std::path::PathBuf::from(home).join("files").join("settings");
-        let _ = std::fs::create_dir_all(&dir);
-        return Some(dir);
+        dirs.push(std::path::PathBuf::from(&home).join(".businesskit").join("settings"));
+        dirs.push(std::path::PathBuf::from(&home).join("files").join("settings"));
+        dirs.push(std::path::PathBuf::from(&home).join("settings"));
     }
-    None
+    // Android application sandbox paths
+    dirs.push(std::path::PathBuf::from("/data/data/io.businesskit.desktop/files/settings"));
+    dirs.push(std::path::PathBuf::from("/data/data/io.businesskit.desktop.debug/files/settings"));
+    dirs.push(std::path::PathBuf::from("/data/user/0/io.businesskit.desktop/files/settings"));
+    dirs.push(std::path::PathBuf::from("/data/user/0/io.businesskit.desktop.debug/files/settings"));
+    // System temp fallback
+    dirs.push(std::env::temp_dir().join("businesskit_settings"));
+    dirs
 }
 
-fn get_secret() -> String {
+pub(crate) fn get_secret() -> String {
+    let env_secret = std::env::var("ENCRYPTION_SECRET").ok();
     option_env!("ENCRYPTION_SECRET")
+        .or(env_secret.as_deref())
         .unwrap_or("4def16e01e298d2a3cb2aec1da2622184af9b0430075bfa090b91bf6f3199598")
         .to_string()
 }
@@ -218,14 +228,22 @@ pub async fn save_api_key(
     state.require_license().await?;
     let profile_id = state.require_profile().await?;
 
-    let dir = settings_cache_dir().ok_or("Could not find cache dir")?;
     let keychain_key = format!("{}.{}", key_name, profile_id);
-    
     let encrypted = crate::vault::encrypt(&key_value, &get_secret(), &keychain_key)
         .map_err(|e| e.to_string())?;
-        
-    std::fs::write(dir.join(format!("{}.dat", keychain_key)), encrypted)
-        .map_err(|e| e.to_string())?;
+
+    let mut saved = false;
+    for dir in get_settings_cache_dirs() {
+        if std::fs::create_dir_all(&dir).is_ok() {
+            if std::fs::write(dir.join(format!("{}.dat", keychain_key)), &encrypted).is_ok() {
+                saved = true;
+            }
+        }
+    }
+
+    if !saved {
+        return Err("Failed to write API key to cache directory".to_string());
+    }
 
     log::info!("API key '{}' stored for profile {}", key_name, profile_id);
     Ok(())
@@ -241,20 +259,19 @@ pub async fn get_api_key(
     state.require_license().await?;
     let profile_id = state.require_profile().await?;
 
-    let dir = settings_cache_dir().ok_or("Could not find cache dir")?;
     let keychain_key = format!("{}.{}", key_name, profile_id);
-    
-    let path = dir.join(format!("{}.dat", keychain_key));
-    if !path.exists() {
-        return Ok(None);
+    for dir in get_settings_cache_dirs() {
+        let path = dir.join(format!("{}.dat", keychain_key));
+        if path.exists() {
+            if let Ok(encrypted) = std::fs::read_to_string(&path) {
+                if let Ok(decrypted) = crate::vault::decrypt(&encrypted, &get_secret(), &keychain_key) {
+                    return Ok(Some(decrypted));
+                }
+            }
+        }
     }
-    
-    let encrypted = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
-    
-    let decrypted = crate::vault::decrypt(&encrypted, &get_secret(), &keychain_key)
-        .map_err(|e| e.to_string())?;
-        
-    Ok(Some(decrypted))
+
+    Ok(None)
 }
 
 /// Delete a named API key from the encrypted file cache.
@@ -266,10 +283,10 @@ pub async fn delete_api_key(
     state.require_license().await?;
     let profile_id = state.require_profile().await?;
 
-    let dir = settings_cache_dir().ok_or("Could not find cache dir")?;
     let keychain_key = format!("{}.{}", key_name, profile_id);
-    
-    let _ = std::fs::remove_file(dir.join(format!("{}.dat", keychain_key)));
+    for dir in get_settings_cache_dirs() {
+        let _ = std::fs::remove_file(dir.join(format!("{}.dat", keychain_key)));
+    }
     Ok(())
 }
 
@@ -366,10 +383,12 @@ pub async fn update_turso_creds(
     let profile_id = state.require_profile().await?;
     let cdb_ref = state.cdb().await.map_err(|e| e.to_string())?;
 
-    let secret = option_env!("ENCRYPTION_SECRET").ok_or("ENCRYPTION_SECRET not set")?;
+    let raw_url = turso_url.trim().to_string();
+    let clean_token = turso_token.trim().to_string();
+    let secret = get_secret();
 
-    // Test the connection — use TursoConn (reqwest HTTP, no TLS issues on iOS)
-    let conn = crate::db::turso::TursoConn::new(&turso_url, &turso_token);
+    // Test the connection — use TursoConn (reqwest HTTP, normalizes libsql:// -> https:// internally)
+    let conn = crate::db::turso::TursoConn::new(&raw_url, &clean_token);
 
     // Verify write permissions
     conn.execute("CREATE TABLE IF NOT EXISTS _bk_write_test (id INTEGER)", vec![])
@@ -385,13 +404,21 @@ pub async fn update_turso_creds(
         .await
         .ok(); // Ignore drop errors
 
-    let encrypted = crate::vault::encrypt(&turso_token, secret, &profile_id)
+    let encrypted = crate::vault::encrypt(&clean_token, &secret, &profile_id)
         .map_err(|e| format!("Encryption error: {}", e))?;
 
     cdb_ref
-        .update_userdb_creds(&profile_id, &turso_url, &encrypted)
+        .update_userdb_creds(&profile_id, &raw_url, &encrypted)
         .await
         .map_err(|e| e.to_string())?;
+
+    // Also update local file cache
+    let _ = crate::commands::organization::store_in_keychain(&profile_id, &raw_url, &clean_token);
+
+    // Reconnect active UserDb
+    if let Ok(user_db) = crate::db::user::UserDb::connect(&raw_url, &clean_token).await {
+        *state.user_db.write().await = Some(user_db);
+    }
 
     Ok(())
 }
@@ -407,13 +434,14 @@ pub async fn update_workos_creds(
     let profile_id = state.require_profile().await?;
     let cdb_ref = state.cdb().await.map_err(|e| e.to_string())?;
 
-    let secret = option_env!("ENCRYPTION_SECRET").ok_or("ENCRYPTION_SECRET not set")?;
-    let encrypted = crate::vault::encrypt(&api_key, secret, &profile_id)
+    let secret = get_secret();
+    let clean_api_key = api_key.trim().to_string();
+    let encrypted = crate::vault::encrypt(&clean_api_key, &secret, &profile_id)
         .map_err(|e| format!("Encryption error: {}", e))?;
 
     let id = uuid::Uuid::new_v4().to_string();
     cdb_ref
-        .upsert_userauth_creds(&id, &profile_id, &client_id, &encrypted, &redirect_uri)
+        .upsert_userauth_creds(&id, &profile_id, &client_id.trim(), &encrypted, &redirect_uri.trim())
         .await
         .map_err(|e| e.to_string())?;
 

@@ -24,7 +24,7 @@ impl Clone for UserDb {
 impl UserDb {
     /// Connect to user's Turso database via HTTP API (no TLS root CA issues on iOS).
     pub async fn connect(turso_url: &str, turso_token: &str) -> Result<Self> {
-        let url = turso_url.replace("libsql://", "https://");
+        let url = crate::db::turso::normalize_turso_url(turso_url);
         Ok(Self {
             conn: TursoConn::new(&url, turso_token),
             turso_url: url,

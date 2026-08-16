@@ -225,16 +225,28 @@ async fn complete_login(
     let mut org_id = None;
     let mut has_org = false;
 
-    // Resolve the internal users.id from the central DB.
+    // Upsert user into Central DB to populate first_name, last_name, avatar, and last_login
     let mut internal_user_id = workos_id.clone(); // fallback if DB not ready
     if let Ok(db) = state.cdb().await {
-        match db.get_user_id_by_workos_id(&workos_id).await {
+        match db
+            .upsert_user(
+                &workos_id,
+                &email,
+                if first.is_empty() { None } else { Some(&first) },
+                if last.is_empty() { None } else { Some(&last) },
+                avatar.as_deref(),
+            )
+            .await
+        {
             Ok(uid) => {
-                log::info!("Resolved users.id: {} for workos_id: {}", uid, workos_id);
+                log::info!("Upserted users.id: {} for workos_id: {}", uid, workos_id);
                 internal_user_id = uid;
             }
             Err(e) => {
-                log::warn!("Could not resolve users.id from workos_id {}: {} — using workos_id as fallback", workos_id, e);
+                log::warn!("Could not upsert user from workos_id {}: {} — falling back", workos_id, e);
+                if let Ok(uid) = db.get_user_id_by_workos_id(&workos_id).await {
+                    internal_user_id = uid;
+                }
             }
         }
 

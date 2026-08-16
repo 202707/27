@@ -24,6 +24,7 @@
 pub mod ads;
 pub mod affiliate;
 pub mod agents;
+#[path = "chat-agent.rs"]
 pub mod chat_agent;
 pub mod community;
 pub mod community_triggers;
@@ -40,7 +41,6 @@ pub mod product_triggers;
 pub mod products;
 pub mod review;
 pub mod social;
-pub mod voice_calls;
 
 // ── Shop schema modules (Phase 0 — Foundation) ───────────────────────────────
 pub mod shop;

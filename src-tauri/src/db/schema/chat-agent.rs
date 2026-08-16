@@ -1,8 +1,7 @@
-// src-tauri/src/db/schema/chat_agent.rs
+// src-tauri/src/db/schema/chat-agent.rs
 use super::Migration;
 
-// ── Chat Sessions ──────────────────────────────────────────────────────────
-// Indexes created via CHAT_AGENT_SCHEMA_SQL in provision.ts (same pattern as rest of codebase)
+// ── Chat Sessions & Voice Calls ──────────────────────────────────────────────
 
 pub const SCHEMA_SQL: &[&str] = &[
     r#"CREATE TABLE IF NOT EXISTS chat_sessions (

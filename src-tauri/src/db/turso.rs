@@ -85,11 +85,33 @@ pub fn create_shared_http_client() -> reqwest::Client {
         .unwrap_or_else(|_| reqwest::Client::new())
 }
 
+pub fn normalize_turso_url(raw_url: &str) -> String {
+    let mut url = raw_url.trim().to_string();
+    if url.starts_with("libsql://") {
+        url = url.replacen("libsql://", "https://", 1);
+    } else if url.starts_with("libsqi://") {
+        url = url.replacen("libsqi://", "https://", 1);
+    } else if url.starts_with("ws://") {
+        url = url.replacen("ws://", "http://", 1);
+    } else if url.starts_with("wss://") {
+        url = url.replacen("wss://", "https://", 1);
+    } else if !url.starts_with("http://") && !url.starts_with("https://") {
+        url = format!("https://{}", url);
+    }
+    let mut cleaned = url.trim_end_matches('/').to_string();
+    if cleaned.ends_with("/v2/pipeline") {
+        cleaned = cleaned.trim_end_matches("/v2/pipeline").to_string();
+        cleaned = cleaned.trim_end_matches('/').to_string();
+    }
+    cleaned
+}
+
 impl TursoConn {
     pub fn new(url: &str, token: &str) -> Self {
+        let clean_base = normalize_turso_url(url);
         Self {
-            pipeline_url: format!("{}/v2/pipeline", url),
-            auth_header: format!("Bearer {}", token),
+            pipeline_url: format!("{}/v2/pipeline", clean_base),
+            auth_header: format!("Bearer {}", token.trim()),
             client: create_shared_http_client(),
         }
     }
@@ -155,6 +177,41 @@ impl TursoConn {
     }
 
     /// Execute multiple semicolon-separated statements (DDL batches, seeds, etc.)
+    /// Execute multiple full SQL statements without splitting on semicolons (safe for triggers)
+    pub async fn execute_statements(&self, stmts: &[&str]) -> Result<()> {
+        let requests: Vec<Value> = stmts
+            .iter()
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .map(|s| json!({ "type": "execute", "stmt": { "sql": s } }))
+            .chain(std::iter::once(json!({ "type": "close" })))
+            .collect();
+
+        if requests.len() <= 1 { return Ok(()); }
+
+        let body = json!({ "requests": requests });
+        let resp: Value = self
+            .client
+            .post(&self.pipeline_url)
+            .header("Authorization", &self.auth_header)
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| anyhow!("Turso batch HTTP failed: {}", e))?
+            .json()
+            .await
+            .map_err(|e| anyhow!("Turso batch parse failed: {}", e))?;
+
+        if let Some(results) = resp["results"].as_array() {
+            for r in results {
+                if r["type"] == "error" {
+                    log::warn!("execute_statements stmt error: {}", r["error"]["message"].as_str().unwrap_or("?"));
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub async fn execute_batch(&self, sql: &str) -> Result<()> {
         let stmts: Vec<Value> = sql
             .split(';')

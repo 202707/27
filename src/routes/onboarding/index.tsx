@@ -1,28 +1,30 @@
 // src/routes/onboarding/index.tsx
 //
-// WHAT:  First-launch onboarding wizard — 3 steps.
+// WHAT:  First-launch onboarding wizard — 2 steps.
 // HOW:   Step-based UI driven by local signal. Each step invokes Rust commands.
 //        No navigation between steps — same page, signal-controlled rendering.
 //
 // FLOW:
 //   Step 1: Create project   → invoke('create_project')  → success → step 2
-//   Step 2: Connect Turso DB → invoke('connect_user_db') → success → step 3
-//   Step 3: Add credentials  → invoke('save_api_key') per key → finish → /dashboard
+//   Step 2: Connect Turso DB → invoke('connect_user_db') → success → /dashboard
 
-import { $, component$, useSignal, useContext } from "@builder.io/qwik";
+import { $, component$, useSignal, useContext, useTask$ } from "@builder.io/qwik";
 import { useNavigate } from "@builder.io/qwik-city";
 import type { DocumentHead } from "@builder.io/qwik-city";
-import { connectUserDb, createProject, saveApiKey } from "~/lib/ipc";
+import { connectUserDb, createProject, switchProject, getProvisionStatus } from "~/lib/ipc";
 import { AppContext } from "~/lib/app-context";
-import { LuCheck, LuLoader2, LuArrowRight, LuDatabase, LuFolderOpen, LuKey } from "@qwikest/icons/lucide";
+import { triggerHaptic } from "~/lib/haptics";
+import { LuLoader2, LuArrowRight, LuDatabase, LuFolderOpen } from "@qwikest/icons/lucide";
 
-type Step = 1 | 2 | 3;
+type Step = 1 | 2;
 
 export default component$(() => {
   const ctx = useContext(AppContext);
   const nav = useNavigate();
   const step = useSignal<Step>(1);
   const loading = useSignal(false);
+  const cancelling = useSignal(false);
+  const exiting = useSignal(false);
   const error = useSignal<string | null>(null);
 
   // Step 1 — Turso DB
@@ -33,10 +35,40 @@ export default component$(() => {
   const projectName = useSignal("Personal");
   const projectSlug = useSignal("personal");
 
-  // Step 3 — Credentials (optional)
-  const openaiKey = useSignal("");
-  const anthropicKey = useSignal("");
-  const resendKey = useSignal("");
+  useTask$(({ track }) => {
+    track(() => ctx.profiles.value);
+    track(() => ctx.org.value);
+    track(() => ctx.activeProfileId.value);
+
+    // If project / org already exists, advance directly to Step 2 (Connect Database)
+    if (ctx.profiles.value.length > 0 || ctx.activeProfileId.value || ctx.org.value) {
+      step.value = 2;
+    }
+  });
+
+  const handleCancel = $(async () => {
+    if (cancelling.value) return;
+    cancelling.value = true;
+    triggerHaptic("light");
+
+    // If user has multiple profiles, switch to another profile before going to dashboard
+    if (ctx.profiles.value.length > 1) {
+      const otherProfile = ctx.profiles.value.find((p) => p.id !== ctx.activeProfileId.value) || ctx.profiles.value[0];
+      if (otherProfile) {
+        try {
+          await switchProject(otherProfile.id);
+          ctx.activeProfileId.value = otherProfile.id;
+          localStorage.setItem("bk-active-profile", otherProfile.id);
+        } catch (e) {
+          console.error("Failed to switch profile on cancel:", e);
+        }
+      }
+    }
+
+    exiting.value = true;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    nav("/dashboard");
+  });
 
   const handleStep1 = $(async () => {
     if (!projectName.value) {
@@ -56,46 +88,74 @@ export default component$(() => {
       step.value = 2;
     } catch (e) {
       error.value = String(e);
+      triggerHaptic("error");
     } finally {
       loading.value = false;
     }
   });
 
+  const connectStatusMsg = useSignal("");
+
   const handleStep2 = $(async () => {
     if (!tursoUrl.value || !tursoToken.value) {
       error.value = "Turso URL and token are required.";
+      triggerHaptic("error");
       return;
     }
     error.value = null;
     loading.value = true;
+    connectStatusMsg.value = "Testing...";
+    triggerHaptic("medium");
+
+    const saveTimer = setTimeout(() => {
+      if (loading.value) {
+        connectStatusMsg.value = "Saving...";
+        triggerHaptic("light");
+      }
+    }, 450);
+
     try {
       const orgId = ctx.org.value?.id;
       if (!orgId) {
         throw new Error("Organization not loaded. Please reload the page.");
       }
-      await connectUserDb(tursoUrl.value.trim(), tursoToken.value.trim(), orgId);
-      step.value = 3;
-    } catch (e) {
-      error.value = String(e);
-    } finally {
-      loading.value = false;
-    }
-  });
+      const activeProfile = ctx.profiles.value.find(p => p.id === ctx.activeProfileId.value) || ctx.profiles.value[0];
+      const targetProfileId = activeProfile?.id || ctx.activeProfileId.value || orgId;
+      await connectUserDb(tursoUrl.value.trim(), tursoToken.value.trim(), orgId, targetProfileId);
+      clearTimeout(saveTimer);
 
-  const handleStep3 = $(async () => {
-    loading.value = true;
-    error.value = null;
-    try {
-      const saves: Promise<void>[] = [];
-      if (openaiKey.value)    saves.push(saveApiKey("openai", openaiKey.value));
-      if (anthropicKey.value) saves.push(saveApiKey("anthropic", anthropicKey.value));
-      if (resendKey.value)    saves.push(saveApiKey("resend", resendKey.value));
-      await Promise.all(saves);
-      nav("/dashboard");
+      connectStatusMsg.value = "Saving...";
+      await new Promise((r) => setTimeout(r, 200));
+
+      connectStatusMsg.value = "Connected!";
+      triggerHaptic("success");
+
+      // Check if this profile has tables provisioned
+      localStorage.removeItem(`bk-provisioned-${targetProfileId}`);
+      let shouldGoToStatus = true;
+      try {
+        const ps = await getProvisionStatus();
+        if (ps.last_provisioned_at) {
+          shouldGoToStatus = false;
+          localStorage.setItem(`bk-provisioned-${targetProfileId}`, String(ps.last_provisioned_at));
+        }
+      } catch (e) {
+        console.warn("Failed to check provision status on onboarding finish:", e);
+      }
+
+      await new Promise((r) => setTimeout(r, 250));
+      if (shouldGoToStatus) {
+        nav("/dashboard/settings/status");
+      } else {
+        nav("/dashboard");
+      }
     } catch (e) {
+      clearTimeout(saveTimer);
       error.value = String(e);
+      triggerHaptic("error");
     } finally {
       loading.value = false;
+      connectStatusMsg.value = "";
     }
   });
 
@@ -108,7 +168,15 @@ export default component$(() => {
 
   return (
     <div class="auth-screen" style="align-items:flex-start;padding-top:40px">
-      <div class="auth-card" style="max-width:520px">
+      <div
+        class="auth-card"
+        style={{
+          "max-width": "520px",
+          "transition": "opacity 0.22s cubic-bezier(0.16, 1, 0.3, 1), transform 0.22s cubic-bezier(0.16, 1, 0.3, 1)",
+          "opacity": exiting.value ? "0" : "1",
+          "transform": exiting.value ? "translateY(-12px) scale(0.98)" : "translateY(0) scale(1)",
+        }}
+      >
         {/* Logo */}
         <div class="auth-logo">
           <div class="auth-logo-icon">
@@ -123,7 +191,7 @@ export default component$(() => {
 
         {/* Step indicator */}
         <div class="step-indicator">
-          {([1, 2, 3] as Step[]).map((s) => (
+          {([1, 2] as Step[]).map((s) => (
             <div
               key={s}
               class={
@@ -189,7 +257,7 @@ export default component$(() => {
             <button
               class="btn btn-primary w-full btn-lg"
               onClick$={handleStep1}
-              disabled={loading.value}
+              disabled={loading.value || cancelling.value}
               style="margin-top:8px"
             >
               {loading.value ? <LuLoader2 style="width:16px;height:16px" /> : null}
@@ -198,134 +266,100 @@ export default component$(() => {
             </button>
             <button
               class="btn w-full btn-lg"
-              onClick$={() => window.location.href = "/dashboard"}
-              disabled={loading.value}
-              style="margin-top:8px; background:transparent; border:1px solid var(--border); color:var(--text-secondary);"
+              onClick$={handleCancel}
+              disabled={loading.value || cancelling.value}
+              style="margin-top:8px; background:transparent; border:1px solid var(--border); color:var(--text-secondary); display:flex; align-items:center; justify-content:center; gap:8px;"
             >
-              Cancel
+              {cancelling.value && <LuLoader2 style="width:16px;height:16px;animation:spin 1s linear infinite;" />}
+              {cancelling.value ? "Returning to dashboard…" : "Cancel"}
             </button>
           </div>
         )}
 
         {/* ── Step 2: Connect Turso ── */}
-        {step.value === 2 && (
-          <div>
-            <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
-              <LuDatabase style="width:20px;height:20px;color:var(--accent)" />
-              <h2 style="font-size:1.25rem;font-weight:700;color:var(--text-primary)">
-                Connect your database
-              </h2>
-            </div>
-            <p class="text-sm text-secondary" style="margin-bottom:24px;line-height:1.6">
-              BusinessKit stores your data in your own Turso database. Create a free database at
-              <a href="https://turso.tech" target="_blank" style="color:var(--accent);margin-left:4px">turso.tech</a>.
-            </p>
-
-            <div class="form-group">
-              <label class="form-label">Database URL</label>
-              <input
-                class="form-input"
-                type="text"
-                placeholder="libsql://your-db.turso.io"
-                value={tursoUrl.value}
-                onInput$={(e) => (tursoUrl.value = (e.target as HTMLInputElement).value)}
-              />
-            </div>
-
-            <div class="form-group">
-              <label class="form-label">Auth Token</label>
-              <input
-                class="form-input"
-                type="password"
-                placeholder="eyJhbGciOiJFZERTQSJ9…"
-                value={tursoToken.value}
-                onInput$={(e) => (tursoToken.value = (e.target as HTMLInputElement).value)}
-              />
-              <p class="text-xs text-muted" style="margin-top:4px">
-                Found in Turso dashboard → your database → Generate token
+        {step.value === 2 && (() => {
+          const activeProfile = ctx.profiles.value.find(p => p.id === ctx.activeProfileId.value) || ctx.profiles.value[0];
+          return (
+            <div>
+              <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
+                <LuDatabase style="width:20px;height:20px;color:var(--accent)" />
+                <h2 style="font-size:1.25rem;font-weight:700;color:var(--text-primary)">
+                  Connect your database
+                </h2>
+              </div>
+              <p class="text-sm text-secondary" style="margin-bottom:16px;line-height:1.6">
+                BusinessKit stores your data in your own Turso database. Create a free database at
+                <a href="https://turso.tech" target="_blank" style="color:var(--accent);margin-left:4px">turso.tech</a>.
               </p>
-            </div>
 
-            <button
-              class="btn btn-primary w-full btn-lg"
-              onClick$={handleStep2}
-              disabled={loading.value}
-              style="margin-top:8px"
-            >
-              {loading.value ? <LuLoader2 style="width:16px;height:16px" /> : null}
-              {loading.value ? "Connecting…" : "Connect & Continue"}
-              {!loading.value && <LuArrowRight style="width:16px;height:16px" />}
-            </button>
-            <button
-              class="btn w-full btn-lg"
-              onClick$={() => window.location.href = "/dashboard"}
-              disabled={loading.value}
-              style="margin-top:8px; background:transparent; border:1px solid var(--border); color:var(--text-secondary);"
-            >
-              Cancel
-            </button>
-          </div>
-        )}
+              {activeProfile && (
+                <div style="background:var(--surface-3);border:1px solid var(--border);border-radius:var(--radius-sm);padding:10px 14px;margin-bottom:16px;display:flex;align-items:center;gap:12px;">
+                  <LuFolderOpen style="width:20px;height:20px;color:var(--accent);flex-shrink:0;" />
+                  <div style="display:flex;flex-direction:column;gap:2px;">
+                    <span style="font-size:0.7rem;text-transform:uppercase;letter-spacing:0.05em;color:var(--text-secondary);font-weight:700;">Adding Database For</span>
+                    <div style="display:flex;align-items:center;gap:6px;">
+                      <strong style="color:var(--text-primary);font-size:0.95rem;">{activeProfile.title}</strong>
+                      <span style="color:var(--text-muted);font-size:0.8rem;">({activeProfile.slug})</span>
+                    </div>
+                  </div>
+                </div>
+              )}
 
-        {/* ── Step 3: Credentials ── */}
-        {step.value === 3 && (
-          <div>
-            <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
-              <LuKey style="width:20px;height:20px;color:var(--accent)" />
-              <h2 style="font-size:1.25rem;font-weight:700;color:var(--text-primary)">
-                Add API keys <span style="font-size:0.875rem;font-weight:400;color:var(--text-muted)">(optional)</span>
-              </h2>
-            </div>
-            <p class="text-sm text-secondary" style="margin-bottom:24px;line-height:1.6">
-              Keys are stored securely in your Mac Keychain — never sent to any server.
-              You can add or change these later in Settings.
-            </p>
+              <div class="form-group">
+                <label class="form-label">Database URL</label>
+                <input
+                  class="form-input"
+                  type="text"
+                  placeholder="libsql://your-db.turso.io"
+                  value={tursoUrl.value}
+                  onInput$={(e) => (tursoUrl.value = (e.target as HTMLInputElement).value)}
+                />
+              </div>
 
-            {[
-              { key: openaiKey, label: "OpenAI API key", placeholder: "sk-proj-…", name: "openai" },
-              { key: anthropicKey, label: "Anthropic API key", placeholder: "sk-ant-…", name: "anthropic" },
-              { key: resendKey, label: "Resend API key", placeholder: "re_…", name: "resend" },
-            ].map(({ key, label, placeholder }) => (
-              <div class="form-group" key={label}>
-                <label class="form-label">{label}</label>
+              <div class="form-group">
+                <label class="form-label">Auth Token</label>
                 <input
                   class="form-input"
                   type="password"
-                  placeholder={placeholder}
-                  value={key.value}
-                  onInput$={(e) => (key.value = (e.target as HTMLInputElement).value)}
+                  placeholder="eyJhbGciOiJFZERTQSJ9…"
+                  value={tursoToken.value}
+                  onInput$={(e) => (tursoToken.value = (e.target as HTMLInputElement).value)}
                 />
+                <p class="text-xs text-muted" style="margin-top:4px">
+                  Found in Turso dashboard → your database → Generate token
+                </p>
               </div>
-            ))}
 
-            <div style="display:flex;gap:8px;margin-top:16px">
               <button
-                class="btn btn-secondary"
-                onClick$={() => (step.value = 2)}
-                disabled={loading.value}
+                class="btn btn-primary w-full btn-lg"
+                onClick$={handleStep2}
+                disabled={loading.value || cancelling.value}
+                style="margin-top:8px; display:flex; align-items:center; justify-content:center; gap:8px;"
               >
-                Back
+                {loading.value ? (
+                  <>
+                    <LuLoader2 style="width:18px;height:18px;animation:spin 1s linear infinite;" />
+                    <span>{connectStatusMsg.value || "Connecting database…"}</span>
+                  </>
+                ) : (
+                  <>
+                    <span>Connect &amp; Finish</span>
+                    <LuArrowRight style="width:16px;height:16px;" />
+                  </>
+                )}
               </button>
               <button
-                class="btn btn-ghost flex-1"
-                onClick$={() => nav("/dashboard")}
-                disabled={loading.value}
+                class="btn w-full btn-lg"
+                onClick$={handleCancel}
+                disabled={loading.value || cancelling.value}
+                style="margin-top:8px; background:transparent; border:1px solid var(--border); color:var(--text-secondary); display:flex; align-items:center; justify-content:center; gap:8px;"
               >
-                Skip for now
-              </button>
-              <button
-                class="btn btn-primary flex-1 btn-lg"
-                onClick$={handleStep3}
-                disabled={loading.value}
-              >
-                {loading.value
-                  ? <LuLoader2 style="width:16px;height:16px" />
-                  : <LuCheck style="width:16px;height:16px" />}
-                {loading.value ? "Saving…" : "Finish Setup"}
+                {cancelling.value && <LuLoader2 style="width:16px;height:16px;animation:spin 1s linear infinite;" />}
+                {cancelling.value ? "Returning to dashboard…" : "Cancel"}
               </button>
             </div>
-          </div>
-        )}
+          );
+        })()}
       </div>
     </div>
   );

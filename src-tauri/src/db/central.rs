@@ -71,6 +71,107 @@ impl CentralDb {
         }
     }
 
+    /// Upsert user in Central DB users table upon auth callback.
+    /// Populates first_name, last_name, profile_picture_url, and last_login.
+    /// Returns the internal users.id (UUID).
+    pub async fn upsert_user(
+        &self,
+        workos_id: &str,
+        email: &str,
+        first_name: Option<&str>,
+        last_name: Option<&str>,
+        profile_picture_url: Option<&str>,
+    ) -> Result<String> {
+        let conn = self.conn()?;
+        let now = chrono::Utc::now().timestamp();
+
+        // 1. Check if user already exists by workos_id
+        let mut rows = conn
+            .query(
+                "SELECT id FROM users WHERE workos_id = ?1 LIMIT 1",
+                crate::turso_params![workos_id],
+            )
+            .await?;
+
+        if let Some(row) = rows.next().await? {
+            let existing_id: String = row.get(0)?;
+            conn.execute(
+                "UPDATE users SET 
+                    email = ?1,
+                    first_name = COALESCE(?2, first_name),
+                    last_name = COALESCE(?3, last_name),
+                    profile_picture_url = COALESCE(?4, profile_picture_url),
+                    last_login = ?5,
+                    updated_at = ?5
+                 WHERE id = ?6",
+                crate::turso_params![
+                    email,
+                    first_name,
+                    last_name,
+                    profile_picture_url,
+                    now,
+                    &existing_id
+                ],
+            )
+            .await?;
+            return Ok(existing_id);
+        }
+
+        // 2. Check if user exists by email (e.g. pre-invited)
+        let mut email_rows = conn
+            .query(
+                "SELECT id FROM users WHERE email = ?1 LIMIT 1",
+                crate::turso_params![email],
+            )
+            .await?;
+
+        if let Some(row) = email_rows.next().await? {
+            let existing_id: String = row.get(0)?;
+            conn.execute(
+                "UPDATE users SET 
+                    workos_id = ?1,
+                    first_name = COALESCE(?2, first_name),
+                    last_name = COALESCE(?3, last_name),
+                    profile_picture_url = COALESCE(?4, profile_picture_url),
+                    last_login = ?5,
+                    updated_at = ?5
+                 WHERE id = ?6",
+                crate::turso_params![
+                    workos_id,
+                    first_name,
+                    last_name,
+                    profile_picture_url,
+                    now,
+                    &existing_id
+                ],
+            )
+            .await?;
+            return Ok(existing_id);
+        }
+
+        // 3. New user signup — insert full row
+        let new_user_id = uuid::Uuid::new_v4().to_string();
+        conn.execute(
+            "INSERT INTO users (
+                id, workos_id, email, first_name, last_name, username, bio,
+                social_links, profile_picture_url, created_at, updated_at, last_login, is_active
+            ) VALUES (?1, ?2, ?3, ?4, ?5, NULL, NULL, '[]', ?6, ?7, ?7, ?7, 1)",
+            crate::turso_params![
+                &new_user_id,
+                workos_id,
+                email,
+                first_name,
+                last_name,
+                profile_picture_url,
+                now
+            ],
+        )
+        .await?;
+
+        log::info!("Created Central DB user row: {} ({})", email, new_user_id);
+        Ok(new_user_id)
+    }
+
     pub async fn get_user_by_id(&self, user_id: &str) -> Result<crate::User> {
         let conn = self.conn()?;
         let mut rows = conn
@@ -469,11 +570,24 @@ impl CentralDb {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_secs() as i64;
-        conn.execute(
-            "UPDATE userdb SET turso_database_url = ?1, turso_auth_token = ?2, updated_at = ?3 WHERE profile_id = ?4",
-            crate::turso_params![url, token, now, profile_id],
-        )
-        .await?;
+        let mut rows = conn
+            .query("SELECT id FROM userdb WHERE profile_id = ?1 LIMIT 1", crate::turso_params![profile_id])
+            .await?;
+        if rows.next().await?.is_some() {
+            conn.execute(
+                "UPDATE userdb SET turso_database_url = ?1, turso_auth_token = ?2, updated_at = ?3 WHERE profile_id = ?4",
+                crate::turso_params![url, token, now, profile_id],
+            )
+            .await?;
+        } else {
+            let id = uuid::Uuid::new_v4().to_string();
+            conn.execute(
+                "INSERT INTO userdb (id, profile_id, turso_database_url, turso_auth_token, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
+                crate::turso_params![id, profile_id, url, token, now],
+            )
+            .await?;
+        }
         Ok(())
     }
 
@@ -527,12 +641,18 @@ impl CentralDb {
         let conn = self.conn()?;
         let mut rows = conn
             .query(
-                "SELECT last_provisioned_at, schema_version FROM userdb WHERE profile_id = ?1",
+                "SELECT last_provisioned_at, schema_version, turso_database_url FROM userdb WHERE profile_id = ?1",
                 crate::turso_params![profile_id],
             )
             .await?;
         if let Some(row) = rows.next().await? {
-            Ok((row.get(0).ok().flatten(), row.get(1).ok().flatten()))
+            let url: Option<String> = row.get(2).ok().flatten();
+            if let Some(u) = url {
+                if !u.trim().is_empty() {
+                    return Ok((row.get(0).ok().flatten(), row.get(1).ok().flatten()));
+                }
+            }
+            Err(anyhow!("UserDB url empty for profile: {}", profile_id))
         } else {
             Err(anyhow!("No userdb row for profile: {}", profile_id))
         }

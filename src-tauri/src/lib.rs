@@ -450,6 +450,8 @@ pub fn run() {
             commands::organization::provision_user_db_now,
             commands::organization::provision_migrations_now,
             commands::organization::recreate_user_table,
+            commands::organization::recreate_user_triggers,
+            commands::organization::recreate_single_trigger,
             commands::organization::get_organization,
             commands::organization::get_user_organizations,
             commands::organization::switch_organization,

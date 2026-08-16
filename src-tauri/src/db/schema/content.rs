@@ -193,6 +193,63 @@ pub const SCHEMA_SQL: &[&str] = &[
     r#"CREATE INDEX IF NOT EXISTS idx_views_analytics_visit    ON views_analytics (visit_id)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_views_analytics_link_page ON views_analytics (link_page_id)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_views_analytics_cms      ON views_analytics (profile_id, cms_id)"#,
+    r#"CREATE TABLE IF NOT EXISTS visits_analytics (
+    id TEXT PRIMARY KEY,
+    profile_id TEXT NOT NULL,
+
+    -- CMS hub that was visited (FK to cms.id / DEFAULT_CMS_PAGES)
+    cms_id TEXT,
+    -- NULL = profile root visit; otherwise = cms.id of the section (Blog, Jobs, etc.)
+
+    -- Specific entity within the CMS hub
+    entity_type TEXT NOT NULL DEFAULT 'profile',
+    -- 'profile'|'product'|'content'|'page'|'job'|'form'|'docs'
+    entity_id TEXT,
+    -- FK to the specific item: products.id, content.id, pages.id, etc.
+
+    -- Visitor identity (best-effort, never guaranteed unique)
+    viewer_id TEXT,           -- auth user ID if signed in
+    session_id TEXT,          -- anonymous session fingerprint
+    ip_address TEXT,
+    user_name TEXT,           -- display name (from auth or crm lookup)
+    user_avatar TEXT,         -- avatar URL for map/feed display
+
+    -- Device context
+    device TEXT,
+    os TEXT,
+    browser TEXT,
+    user_agent TEXT,
+
+    -- Geo context (CF headers)
+    country TEXT,
+    city TEXT,
+    timezone TEXT,
+    latitude REAL,            -- CF-geo lat for map dot placement
+    longitude REAL,           -- CF-geo lng for map dot placement
+
+    -- Traffic source
+    referrer TEXT,
+    utm_source TEXT,
+    utm_medium TEXT,
+    utm_campaign TEXT,
+
+    -- Page context
+    page_title TEXT,          -- title of the page visited (for feed: "visited /blog")
+
+    -- Session lifecycle (for real-time "online now" detection)
+    last_seen_at TEXT,        -- updated on heartbeat; online = last_seen_at > now - 5min
+    duration_seconds INTEGER NOT NULL DEFAULT 0,
+    -- total seconds on site, incremented by heartbeat
+
+    is_bot INTEGER NOT NULL DEFAULT 0,
+    visited_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
+  )"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_visits_analytics_profile   ON visits_analytics (profile_id, visited_at DESC)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_visits_analytics_cms       ON visits_analytics (profile_id, cms_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_visits_analytics_entity    ON visits_analytics (profile_id, entity_type, entity_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_visits_analytics_session   ON visits_analytics (session_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_visits_analytics_bot       ON visits_analytics (profile_id, is_bot)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_visits_analytics_realtime  ON visits_analytics (profile_id, last_seen_at DESC)"#,
     r#"CREATE TABLE IF NOT EXISTS content_analytics (
     id TEXT PRIMARY KEY,
     content_id TEXT NOT NULL UNIQUE,

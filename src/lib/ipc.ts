@@ -69,28 +69,28 @@ export const assignProfilePlan = (profileId: string, targetPlan: string) =>
 export const switchProject = (profileId: string) =>
   invoke<void>("switch_project", { profileId });    // ← camelCase
 
-export const getUserdbStatus = () =>
+export const getUserdbStatus = (force?: boolean) =>
   invoke<{
     profile_id: string;
     turso_url: string;
     last_provisioned_at: number | null;
     table_count: number;
     expected_table_count: number;
-    tables: { name: string; exists: boolean; rowCount: number | null; colCount: number | null; expectedCols: number }[];
+    tables: { name: string; module?: string; exists: boolean; rowCount: number | null; colCount: number | null; expectedCols: number }[];
     index_count: number;
     expected_index_count: number;
-    indexes: { name: string; table: string }[];
+    indexes: { name: string; table: string; module?: string; exists: boolean }[];
     trigger_count: number;
     expected_trigger_count: number;
-    triggers: { name: string; table: string }[];
+    triggers: { name: string; table: string; module?: string; exists: boolean }[];
     view_count: number;
     expected_view_count: number;
-    views: { name: string }[];
-  }>("get_userdb_status");
+    views: { name: string; module?: string }[];
+  }>("get_userdb_status", { force });
 
 /** Lightweight: Central DB only, no UserDB queries. Use for layout redirect check. */
 export const getProvisionStatus = () =>
-  invoke<{ last_provisioned_at: number | null }>("get_provision_status");
+  invoke<{ has_userdb: boolean; last_provisioned_at: number | null }>("get_provision_status");
 
 export const provisionUserDbNow = () =>
   invoke<string>("provision_user_db_now");
@@ -101,9 +101,15 @@ export const provisionMigrationsNow = () =>
 export const recreateUserTable = (tableName: string) =>
   invoke<string>("recreate_user_table", { tableName });
 
+export const recreateUserTriggers = (group?: string) =>
+  invoke<string>("recreate_user_triggers", { group });
+
+export const recreateSingleTrigger = (triggerName: string) =>
+  invoke<string>("recreate_single_trigger", { triggerName });
+
 // ── UserDB connect (manual) ───────────────────────────────────────────────────
-export const connectUserDb = (tursoUrl: string, tursoToken: string, orgId: string) =>
-  invoke<void>("connect_user_db", { tursoUrl, tursoToken, orgId });  // ← camelCase
+export const connectUserDb = (tursoUrl: string, tursoToken: string, orgId: string, profileId?: string) =>
+  invoke<void>("connect_user_db", { tursoUrl, tursoToken, orgId, profileId });
 
 // ── API Keys (keychain) ───────────────────────────────────────────────────────
 export const saveApiKey = (keyName: string, keyValue: string) =>
