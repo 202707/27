@@ -67,6 +67,14 @@ pub struct Invoice {
     // Enriched fields (joined at query time)
     pub customer_name: Option<String>,
     pub payment_mode: Option<String>,
+    pub customer_phone: Option<String>,
+    pub customer_email: Option<String>,
+    pub customer_gstin: Option<String>,
+    pub customer_pan: Option<String>,
+    pub customer_address: Option<String>,
+    pub customer_city: Option<String>,
+    pub customer_state: Option<String>,
+    pub customer_dl_no: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -419,6 +427,14 @@ pub async fn shop_create_invoice(
             .as_secs() as i64,
         customer_name: None,
         payment_mode: None,
+        customer_phone: None,
+        customer_email: None,
+        customer_gstin: None,
+        customer_pan: None,
+        customer_address: None,
+        customer_city: None,
+        customer_state: None,
+        customer_dl_no: None,
     };
 
     // 5. Journal entry: Debit AR / Credit Sales Revenue (soft-fail)
@@ -599,7 +615,10 @@ pub async fn shop_get_invoice(
          d.profit, d.notes, d.created_at, d.updated_at, \
          c.name as customer_name, \
          (SELECT payment_mode FROM shop_document_payments \
-          WHERE document_id = d.id ORDER BY created_at DESC LIMIT 1) as payment_mode \
+          WHERE document_id = d.id ORDER BY created_at DESC LIMIT 1) as payment_mode, \
+         c.phone as customer_phone, c.email as customer_email, c.gstin as customer_gstin, \
+         c.pan as customer_pan, c.billing_addr as customer_address, c.city as customer_city, \
+         c.state as customer_state, c.dl_no as customer_dl_no \
          FROM shop_documents d \
          LEFT JOIN shop_customers c ON c.id = d.customer_id AND c.profile_id = d.profile_id \
          WHERE d.id = ? AND d.profile_id = ? AND d.doc_type = 'invoice'",
@@ -630,6 +649,14 @@ pub async fn shop_get_invoice(
             updated_at: row.get(17).unwrap_or(0),
             customer_name: row.get(18).ok(),
             payment_mode: row.get(19).ok(),
+            customer_phone: row.get(20).ok(),
+            customer_email: row.get(21).ok(),
+            customer_gstin: row.get(22).ok(),
+            customer_pan: row.get(23).ok(),
+            customer_address: row.get(24).ok(),
+            customer_city: row.get(25).ok(),
+            customer_state: row.get(26).ok(),
+            customer_dl_no: row.get(27).ok(),
         }
     } else {
         return Err(format!("Invoice not found"));
@@ -730,7 +757,10 @@ pub async fn shop_list_invoices(
          d.profit, d.notes, d.created_at, d.updated_at, \
          c.name as customer_name, \
          (SELECT payment_mode FROM shop_document_payments \
-          WHERE document_id = d.id ORDER BY created_at DESC LIMIT 1) as payment_mode \
+          WHERE document_id = d.id ORDER BY created_at DESC LIMIT 1) as payment_mode, \
+         c.phone as customer_phone, c.email as customer_email, c.gstin as customer_gstin, \
+         c.pan as customer_pan, c.billing_addr as customer_address, c.city as customer_city, \
+         c.state as customer_state, c.dl_no as customer_dl_no \
          FROM shop_documents d \
          LEFT JOIN shop_customers c ON c.id = d.customer_id AND c.profile_id = d.profile_id \
          WHERE d.profile_id = ? AND d.doc_type = 'invoice' \
@@ -763,6 +793,14 @@ pub async fn shop_list_invoices(
             updated_at: row.get(17).unwrap_or(0),
             customer_name: row.get(18).ok(),
             payment_mode: row.get(19).ok(),
+            customer_phone: row.get(20).ok(),
+            customer_email: row.get(21).ok(),
+            customer_gstin: row.get(22).ok(),
+            customer_pan: row.get(23).ok(),
+            customer_address: row.get(24).ok(),
+            customer_city: row.get(25).ok(),
+            customer_state: row.get(26).ok(),
+            customer_dl_no: row.get(27).ok(),
         });
     }
 
@@ -1029,7 +1067,10 @@ pub async fn shop_update_invoice(
          d.profit, d.notes, d.created_at, d.updated_at, \
          c.name as customer_name, \
          (SELECT payment_mode FROM shop_document_payments \
-          WHERE document_id = d.id ORDER BY created_at DESC LIMIT 1) as payment_mode \
+          WHERE document_id = d.id ORDER BY created_at DESC LIMIT 1) as payment_mode, \
+         c.phone as customer_phone, c.email as customer_email, c.gstin as customer_gstin, \
+         c.pan as customer_pan, c.billing_addr as customer_address, c.city as customer_city, \
+         c.state as customer_state, c.dl_no as customer_dl_no \
          FROM shop_documents d \
          LEFT JOIN shop_customers c ON c.id = d.customer_id AND c.profile_id = d.profile_id \
          WHERE d.id = ? AND d.profile_id = ?",
@@ -1060,6 +1101,14 @@ pub async fn shop_update_invoice(
             updated_at: row.get(17).unwrap_or(0),
             customer_name: row.get(18).ok(),
             payment_mode: row.get(19).ok(),
+            customer_phone: row.get(20).ok(),
+            customer_email: row.get(21).ok(),
+            customer_gstin: row.get(22).ok(),
+            customer_pan: row.get(23).ok(),
+            customer_address: row.get(24).ok(),
+            customer_city: row.get(25).ok(),
+            customer_state: row.get(26).ok(),
+            customer_dl_no: row.get(27).ok(),
         }
     } else {
         return Err("Invoice not found after update".to_string());
@@ -1069,4 +1118,59 @@ pub async fn shop_update_invoice(
         invoice,
         lines: db_lines,
     })
+}
+
+#[tauri::command]
+pub async fn shop_open_pdf(file_name: String, base64_data: String) -> Result<String, String> {
+    use base64::Engine;
+    use std::io::Write;
+
+    let clean_data = if let Some(idx) = base64_data.find(',') {
+        &base64_data[idx + 1..]
+    } else {
+        &base64_data
+    };
+
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(clean_data)
+        .map_err(|e| format!("Base64 decode failed: {}", e))?;
+
+    let temp_dir = std::env::temp_dir();
+    let safe_name = if file_name.ends_with(".pdf") {
+        file_name
+    } else {
+        format!("{}.pdf", file_name)
+    };
+    let file_path = temp_dir.join(&safe_name);
+
+    let mut file = std::fs::File::create(&file_path).map_err(|e| e.to_string())?;
+    file.write_all(&bytes).map_err(|e| e.to_string())?;
+
+    let path_str = file_path.to_string_lossy().to_string();
+
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(&file_path)
+            .spawn()
+            .map_err(|e| format!("Failed to open PDF on macOS: {}", e))?;
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("cmd")
+            .args(["/C", "start", "", &path_str])
+            .spawn()
+            .map_err(|e| format!("Failed to open PDF on Windows: {}", e))?;
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(&file_path)
+            .spawn()
+            .map_err(|e| format!("Failed to open PDF on Linux: {}", e))?;
+    }
+
+    Ok(path_str)
 }

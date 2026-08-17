@@ -97,13 +97,14 @@ export const CategorySidebar = component$<Props>(
       <aside style={`
         position: fixed;
         left: var(--sidebar-width);
-        top: 2.1rem;
+        top: var(--titlebar-height, 2.1rem);
         display: flex;
         flex-direction: column;
         width: ${w};
         min-width: ${w};
         flex-shrink: 0;
-        height: calc(100vh - 2.1rem);
+        height: calc(100vh - var(--titlebar-height, 2.1rem));
+        height: calc(100dvh - var(--titlebar-height, 2.1rem));
         background: var(--surface-2);
         border-right: 1px solid var(--border);
         overflow: hidden;

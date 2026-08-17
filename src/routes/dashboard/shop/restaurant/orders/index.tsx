@@ -23,6 +23,7 @@ import { NewBillModal } from "~/components/shop/NewBillModal";
 import { TableOrderSlideOver } from "~/components/shop/restaurant/TableOrderSlideOver";
 import { SendKOTSlideOver } from "~/components/shop/restaurant/SendKOTSlideOver";
 import { BillingTable } from "~/components/shop/BillingTable";
+import { InvoicePrintModal, openWhatsAppInvoice } from "~/components/shop/InvoicePrintModal";
 import {
   InvoiceDetailSlideOver,
   type InvoiceBasic,
@@ -112,6 +113,61 @@ export default component$(() => {
   const pickedDetail = useSignal<InvoiceDetail | null>(null);
   const detailLoading = useSignal(false);
   const detailError = useSignal<string | null>(null);
+
+  // Print modal
+  const showPrintModal = useSignal(false);
+  const printInvoiceDetail = useSignal<InvoiceDetail | null>(null);
+
+  const handlePrintInvoice = $(async (inv: InvoiceBasic | InvoiceDetail) => {
+    try {
+      if ("lines" in inv && inv.lines && inv.lines.length > 0) {
+        printInvoiceDetail.value = inv as InvoiceDetail;
+      } else {
+        const detail = await invoke<InvoiceDetail>("shop_get_invoice", { invoiceId: inv.id });
+        printInvoiceDetail.value = detail;
+      }
+    } catch (err) {
+      console.error("Failed to load invoice for print:", err);
+      printInvoiceDetail.value = {
+        id: inv.id,
+        doc_number: inv.doc_number,
+        doc_date: inv.doc_date,
+        status: inv.status,
+        channel: "pos",
+        subtotal: inv.subtotal,
+        discount_amt: inv.discount_amt,
+        tax_amount: inv.tax_amount,
+        grand_total: inv.grand_total,
+        amount_paid: inv.amount_paid,
+        amount_due: inv.amount_due,
+        profit: inv.profit,
+        notes: null,
+        created_at: inv.doc_date,
+        customer_name: inv.customer_name ?? null,
+        payment_mode: inv.payment_mode ?? null,
+        lines: [],
+      };
+    } finally {
+      showPrintModal.value = true;
+    }
+  });
+
+  const handleWhatsAppInvoice = $(async (inv: InvoiceBasic | InvoiceDetail) => {
+    let customerPhone = (inv as any).customer_phone || "";
+    if (!customerPhone) {
+      try {
+        const detail = await invoke<InvoiceDetail>("shop_get_invoice", { invoiceId: inv.id });
+        customerPhone = detail.customer_phone || "";
+      } catch { /* noop */ }
+    }
+    let storeName = "Restaurant";
+    try {
+      const cfg = await invoke<any>("fin_get_tax_config").catch(() => null);
+      if (cfg?.legal_name) storeName = cfg.legal_name;
+    } catch { /* noop */ }
+
+    openWhatsAppInvoice(inv, customerPhone, storeName);
+  });
 
   const menuPrices = (() => {
     const priceMap: Record<string, number> = {};
@@ -490,6 +546,9 @@ export default component$(() => {
               alert(String(err));
             }
           })}
+          onPrintInvoice$={handlePrintInvoice}
+          onDownloadInvoice$={handlePrintInvoice}
+          onWhatsAppInvoice$={handleWhatsAppInvoice}
         />
       )}
 
@@ -504,7 +563,17 @@ export default component$(() => {
           showDetail.value = false;
           showBillModal.value = true;
         })}
+        onPrint$={handlePrintInvoice}
+        onDownload$={handlePrintInvoice}
+        onWhatsApp$={handleWhatsAppInvoice}
       />
+
+      {showPrintModal.value && (
+        <InvoicePrintModal
+          open={showPrintModal}
+          invoice={printInvoiceDetail}
+        />
+      )}
 
       {/* Table Order Breakdown SlideOver */}
       <TableOrderSlideOver

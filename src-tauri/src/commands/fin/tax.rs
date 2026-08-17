@@ -49,6 +49,17 @@ pub struct TaxConfig {
     pub dl_no: Option<String>,
     pub address: Option<String>,
     pub invoice_terms: Option<String>,
+    pub phone: Option<String>,
+    pub state_code: Option<String>,
+    pub default_bill_design: Option<String>,
+    pub header_top_text: Option<String>,
+    pub invoice_title_text: Option<String>,
+    pub digital_sign_url: Option<String>,
+    pub signatory_name: Option<String>,
+    pub jurisdiction_city: Option<String>,
+    pub auto_print_enabled: i64,
+    pub pos_printer_type: Option<String>,
+    pub pos_printer_ip: Option<String>,
     pub einvoice_enabled: i64,
     pub eway_enabled: i64,
     pub created_at: i64,
@@ -80,7 +91,10 @@ pub async fn fin_get_tax_config(
         .prepare(
             "SELECT id, profile_id, regime, country, currency, gstin, legal_name,
                     dl_no, address, invoice_terms,
-                    einvoice_enabled, eway_enabled, created_at, updated_at
+                    einvoice_enabled, eway_enabled, created_at, updated_at,
+                    phone, state_code, default_bill_design, header_top_text,
+                    invoice_title_text, digital_sign_url, signatory_name, jurisdiction_city,
+                    auto_print_enabled, pos_printer_type, pos_printer_ip
              FROM fin_tax_configs WHERE profile_id = ?1 LIMIT 1",
         )
         .await
@@ -107,6 +121,17 @@ pub async fn fin_get_tax_config(
             eway_enabled: row.get::<i64>(11).unwrap_or(0),
             created_at: row.get::<i64>(12).unwrap_or(0),
             updated_at: row.get::<i64>(13).unwrap_or(0),
+            phone: row.get::<String>(14).ok(),
+            state_code: row.get::<String>(15).ok(),
+            default_bill_design: row.get::<String>(16).ok(),
+            header_top_text: row.get::<String>(17).ok(),
+            invoice_title_text: row.get::<String>(18).ok(),
+            digital_sign_url: row.get::<String>(19).ok(),
+            signatory_name: row.get::<String>(20).ok(),
+            jurisdiction_city: row.get::<String>(21).ok(),
+            auto_print_enabled: row.get::<i64>(22).unwrap_or(0),
+            pos_printer_type: row.get::<String>(23).ok(),
+            pos_printer_ip: row.get::<String>(24).ok(),
         })),
         _ => Ok(None),
     }
@@ -124,6 +149,17 @@ pub struct SetTaxRegimeArgs {
     pub dl_no: Option<String>,
     pub address: Option<String>,
     pub invoice_terms: Option<String>,
+    pub phone: Option<String>,
+    pub state_code: Option<String>,
+    pub default_bill_design: Option<String>,
+    pub header_top_text: Option<String>,
+    pub invoice_title_text: Option<String>,
+    pub digital_sign_url: Option<String>,
+    pub signatory_name: Option<String>,
+    pub jurisdiction_city: Option<String>,
+    pub auto_print_enabled: Option<bool>,
+    pub pos_printer_type: Option<String>,
+    pub pos_printer_ip: Option<String>,
     pub einvoice_enabled: Option<bool>,
     pub eway_enabled: Option<bool>,
 }
@@ -143,13 +179,26 @@ pub async fn fin_set_tax_regime(
         "INSERT INTO fin_tax_configs
              (id, profile_id, regime, country, currency, gstin, legal_name,
               dl_no, address, invoice_terms,
+              phone, state_code, default_bill_design, header_top_text,
+              invoice_title_text, digital_sign_url, signatory_name, jurisdiction_city,
+              auto_print_enabled, pos_printer_type, pos_printer_ip,
               einvoice_enabled, eway_enabled, created_at, updated_at)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?13)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?24)
          ON CONFLICT(profile_id) DO UPDATE SET
            regime=excluded.regime, country=excluded.country, currency=excluded.currency,
            gstin=excluded.gstin, legal_name=excluded.legal_name,
            dl_no=excluded.dl_no, address=excluded.address,
            invoice_terms=excluded.invoice_terms,
+           phone=excluded.phone, state_code=excluded.state_code,
+           default_bill_design=excluded.default_bill_design,
+           header_top_text=excluded.header_top_text,
+           invoice_title_text=excluded.invoice_title_text,
+           digital_sign_url=excluded.digital_sign_url,
+           signatory_name=excluded.signatory_name,
+           jurisdiction_city=excluded.jurisdiction_city,
+           auto_print_enabled=excluded.auto_print_enabled,
+           pos_printer_type=excluded.pos_printer_type,
+           pos_printer_ip=excluded.pos_printer_ip,
            einvoice_enabled=excluded.einvoice_enabled, eway_enabled=excluded.eway_enabled,
            updated_at=excluded.updated_at",
         crate::turso_params![
@@ -163,6 +212,17 @@ pub async fn fin_set_tax_regime(
             args.dl_no.clone(),
             args.address.clone(),
             args.invoice_terms.clone(),
+            args.phone.clone(),
+            args.state_code.clone(),
+            args.default_bill_design.clone().unwrap_or_else(|| "dotmatrix".to_string()),
+            args.header_top_text.clone().unwrap_or_else(|| "[ OM ]".to_string()),
+            args.invoice_title_text.clone().unwrap_or_else(|| "[ GST INVOICE ]".to_string()),
+            args.digital_sign_url.clone(),
+            args.signatory_name.clone(),
+            args.jurisdiction_city.clone(),
+            args.auto_print_enabled.unwrap_or(false) as i64,
+            args.pos_printer_type.clone().unwrap_or_else(|| "system".to_string()),
+            args.pos_printer_ip.clone().unwrap_or_default(),
             args.einvoice_enabled.unwrap_or(false) as i64,
             args.eway_enabled.unwrap_or(false) as i64,
             now,
@@ -187,6 +247,17 @@ pub async fn fin_set_tax_regime(
         dl_no: args.dl_no,
         address: args.address,
         invoice_terms: args.invoice_terms,
+        phone: args.phone,
+        state_code: args.state_code,
+        default_bill_design: args.default_bill_design,
+        header_top_text: args.header_top_text,
+        invoice_title_text: args.invoice_title_text,
+        digital_sign_url: args.digital_sign_url,
+        signatory_name: args.signatory_name,
+        jurisdiction_city: args.jurisdiction_city,
+        auto_print_enabled: args.auto_print_enabled.unwrap_or(false) as i64,
+        pos_printer_type: args.pos_printer_type,
+        pos_printer_ip: args.pos_printer_ip,
         einvoice_enabled: args.einvoice_enabled.unwrap_or(false) as i64,
         eway_enabled: args.eway_enabled.unwrap_or(false) as i64,
         created_at: now,
@@ -202,22 +273,23 @@ async fn seed_gst_rates_internal(
     now: i64,
 ) -> Result<(), String> {
     let presets = [
-        ("Exempt / Nil", 0.0, r#"{"cgst":0,"sgst":0}"#),
-        ("GST 5%", 5.0, r#"{"cgst":2.5,"sgst":2.5}"#),
-        ("GST 12%", 12.0, r#"{"cgst":6,"sgst":6}"#),
-        ("GST 18%", 18.0, r#"{"cgst":9,"sgst":9}"#),
-        ("GST 28%", 28.0, r#"{"cgst":14,"sgst":14}"#),
+        ("exempt", "Exempt / Nil", 0.0, r#"{"cgst":0,"sgst":0}"#),
+        ("gst_5", "GST 5%", 5.0, r#"{"cgst":2.5,"sgst":2.5}"#),
+        ("gst_12", "GST 12%", 12.0, r#"{"cgst":6,"sgst":6}"#),
+        ("gst_18", "GST 18%", 18.0, r#"{"cgst":9,"sgst":9}"#),
+        ("gst_28", "GST 28%", 28.0, r#"{"cgst":14,"sgst":14}"#),
     ];
 
-    for (name, rate, components) in presets {
-        let rate_id = format!(
-            "tr-gst-{}-{}",
-            (rate * 10.0) as u32,
-            &profile_id[..8.min(profile_id.len())]
-        );
+    for (slug, name, rate, components) in presets {
+        let rate_id = format!("{}_{}", profile_id, slug);
         conn.execute(
-            "INSERT OR IGNORE INTO fin_tax_rates (id, profile_id, name, rate_pct, components, is_active, created_at)
-             VALUES (?1,?2,?3,?4,?5,1,?6)",
+            "INSERT INTO fin_tax_rates (id, profile_id, name, rate_pct, components, is_active, created_at)
+             VALUES (?1,?2,?3,?4,?5,1,?6)
+             ON CONFLICT(id) DO UPDATE SET
+               name=excluded.name,
+               rate_pct=excluded.rate_pct,
+               components=excluded.components,
+               is_active=1",
             crate::turso_params![rate_id, profile_id, name, rate, components, now],
         )
         .await

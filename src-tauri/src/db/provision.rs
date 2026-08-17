@@ -121,6 +121,17 @@ pub async fn provision_user_database(db: &UserDb) -> Result<()> {
     Ok(())
 }
 
+fn extract_target_column(sql: &str) -> Option<&str> {
+    let tokens: Vec<&str> = sql.split_whitespace().collect();
+    let mut iter = tokens.iter();
+    while let Some(tok) = iter.next() {
+        if tok.eq_ignore_ascii_case("COLUMN") {
+            return iter.next().copied();
+        }
+    }
+    None
+}
+
 pub async fn run_migrations(db: &UserDb) -> Result<(usize, usize)> {
     let conn = db.conn()?;
 
@@ -135,55 +146,114 @@ pub async fn run_migrations(db: &UserDb) -> Result<(usize, usize)> {
     )
     .await?;
 
-    let mut applied_ids = std::collections::HashSet::new();
-    if let Ok(mut rows) = conn
-        .query("SELECT id FROM _schema_migrations", crate::turso_params![])
-        .await
-    {
-        while let Ok(Some(row)) = rows.next().await {
-            if let Ok(id) = row.get::<String>(0) {
-                applied_ids.insert(id);
-            }
-        }
-    }
-
-    let mut pending = Vec::new();
-    for m in all_migrations {
-        if !applied_ids.contains(m.id) {
-            pending.push(*m);
-        }
-    }
-
     let mut newly_added = 0;
     let mut already_existed = 0;
 
-    if !pending.is_empty() {
-        for m in pending {
-            let mut is_existing = false;
-            if let Err(e) = conn.execute(m.sql, crate::turso_params![]).await {
-                log::warn!("Migration {} failed: {}", m.id, e);
-                let err_str = e.to_string().to_lowercase();
-                if !err_str.contains("duplicate column")
-                    && !err_str.contains("already exists")
-                    && !err_str.contains("no such column")
-                {
-                    continue; // real error — don't mark as applied, retry next launch
-                }
-                is_existing = true;
-            }
+    // Cache table columns per table to avoid duplicate PRAGMA calls
+    let mut table_cols_cache: std::collections::HashMap<String, std::collections::HashSet<String>> =
+        std::collections::HashMap::new();
 
-            if is_existing {
-                already_existed += 1;
+    for m in all_migrations {
+        let table_name = m.table.to_lowercase();
+
+        // 1. Check if table exists and inspect its real columns
+        let table_exists = if table_cols_cache.contains_key(&table_name) {
+            true
+        } else {
+            let chk_sql = format!(
+                "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='{}'",
+                table_name
+            );
+            let mut count = 0i64;
+            if let Ok(mut rows) = conn.query(&chk_sql, crate::turso_params![]).await {
+                if let Ok(Some(row)) = rows.next().await {
+                    count = row.get::<i64>(0).unwrap_or(0);
+                }
+            }
+            if count > 0 {
+                let pragma_sql = format!("SELECT name FROM pragma_table_info('{}')", table_name);
+                let mut cols = std::collections::HashSet::new();
+                if let Ok(mut rows) = conn.query(&pragma_sql, crate::turso_params![]).await {
+                    while let Ok(Some(row)) = rows.next().await {
+                        if let Ok(col_name) = row.get::<String>(0) {
+                            cols.insert(col_name.to_lowercase());
+                        }
+                    }
+                }
+                table_cols_cache.insert(table_name.clone(), cols);
+                true
             } else {
+                false
+            }
+        };
+
+        if !table_exists {
+            // Table doesn't exist yet (e.g. app not installed yet). Do NOT mark as applied.
+            continue;
+        }
+
+        let existing_cols = table_cols_cache.get(&table_name).unwrap();
+        let target_col = extract_target_column(m.sql).map(|c| c.to_lowercase());
+
+        if let Some(ref col) = target_col {
+            if existing_cols.contains(col) {
+                // Column ALREADY exists in the real table!
+                let _ = conn
+                    .execute(
+                        "INSERT OR IGNORE INTO _schema_migrations (id) VALUES (?)",
+                        crate::turso_params![m.id],
+                    )
+                    .await;
+                already_existed += 1;
+                continue;
+            }
+        }
+
+        // Column is MISSING in real table -> execute ALTER TABLE!
+        match conn.execute(m.sql, crate::turso_params![]).await {
+            Ok(_) => {
+                log::info!("Successfully applied migration {}: {}", m.id, m.sql);
+                let _ = conn
+                    .execute(
+                        "INSERT OR REPLACE INTO _schema_migrations (id) VALUES (?)",
+                        crate::turso_params![m.id],
+                    )
+                    .await;
+                // Update local cache
+                if let Some(col) = target_col {
+                    if let Some(cols) = table_cols_cache.get_mut(&table_name) {
+                        cols.insert(col);
+                    }
+                }
                 newly_added += 1;
             }
-
-            let _ = conn
-                .execute(
-                    "INSERT OR IGNORE INTO _schema_migrations (id) VALUES (?)",
-                    crate::turso_params![m.id],
-                )
-                .await;
+            Err(e) => {
+                let err_str = e.to_string().to_lowercase();
+                if err_str.contains("duplicate column") || err_str.contains("already exists") {
+                    log::info!("Migration {} column already existed: {}", m.id, e);
+                    let _ = conn
+                        .execute(
+                            "INSERT OR REPLACE INTO _schema_migrations (id) VALUES (?)",
+                            crate::turso_params![m.id],
+                        )
+                        .await;
+                    if let Some(col) = target_col {
+                        if let Some(cols) = table_cols_cache.get_mut(&table_name) {
+                            cols.insert(col);
+                        }
+                    }
+                    already_existed += 1;
+                } else {
+                    log::warn!("Migration {} failed to apply: {}", m.id, e);
+                    // Clear false positive from _schema_migrations so it can retry
+                    let _ = conn
+                        .execute(
+                            "DELETE FROM _schema_migrations WHERE id = ?",
+                            crate::turso_params![m.id],
+                        )
+                        .await;
+                }
+            }
         }
     }
 

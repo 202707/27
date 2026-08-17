@@ -311,10 +311,10 @@ export default component$(() => {
   const canCreateOrg = ctx.organizations.value.length < maxOrgs;
 
   return (
-    <aside style={`position:fixed;left:0;top:2.1rem;height:calc(100% - 2.1rem);height:calc(100dvh - 2.1rem);width:var(--sidebar-width);max-width:var(--sidebar-width);display:flex;flex-direction:column;align-items:${isExpanded ? "stretch" : "center"};background-color:${p.surface};border-right:1px solid ${p.border};border-top:0px solid ${p.border};z-index:30;box-sizing:border-box;transition:width 0.2s ease;`}>
+    <aside style={`position:fixed;left:0;top:var(--titlebar-height, 2.1rem);height:calc(100% - var(--titlebar-height, 2.1rem));height:calc(100dvh - var(--titlebar-height, 2.1rem));width:var(--sidebar-width);max-width:var(--sidebar-width);display:flex;flex-direction:column;align-items:${isExpanded ? "stretch" : "center"};background-color:${p.surface};border-right:1px solid ${p.border};border-top:0px solid ${p.border};z-index:30;box-sizing:border-box;transition:width 0.2s ease;`}>
 
       {/* ── Logo header ────────────────────────────────────────────────── */}
-      <div style={`width:100%;height:var(--header-box-height, 3.4rem);min-height:var(--header-box-height, 3.4rem);max-height:var(--header-box-height, 3.4rem);flex-shrink:0;display:flex;align-items:center;justify-content:${isExpanded ? "flex-start" : "center"};padding:${isExpanded ? "0 1rem" : "0"};border-bottom:1px solid ${p.border};box-sizing:border-box;`}>
+      <div style={`width:100%;height:calc(var(--header-box-height, 3.4rem) + env(safe-area-inset-top, 0px));min-height:calc(var(--header-box-height, 3.4rem) + env(safe-area-inset-top, 0px));max-height:calc(var(--header-box-height, 3.4rem) + env(safe-area-inset-top, 0px));padding-top:env(safe-area-inset-top, 0px);flex-shrink:0;display:flex;align-items:center;justify-content:${isExpanded ? "flex-start" : "center"};padding-left:${isExpanded ? "1rem" : "0"};padding-right:${isExpanded ? "1rem" : "0"};border-bottom:1px solid ${p.border};box-sizing:border-box;`}>
         <Link href="/dashboard" style={`display:flex;align-items:center;gap:0.625rem;color:${p.iconActive};text-decoration:none;`}>
           {isExpanded ? (
             /* Apple-style icon (no glow) when open */

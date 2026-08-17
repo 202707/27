@@ -1,20 +1,13 @@
 // src/routes/dashboard/tax/settings/index.tsx
-// Tax regime setup + GST rate seeding + default rate picker.
-//
-// Flow:
-//   1. Pick regime (GST / VAT / SalesTax / None)
-//   2. Fill in GSTIN + legal name (GST only)
-//   3. Toggle E-Invoice / E-Way (GST only)
-//   4. Set home currency + country
-//   5. Save → fin_set_tax_regime → fin_seed_default_accounts
-//   6. Seed GST rates → fin_seed_gst_rates → shows rate list
-//   7. Pick default rate → fin_assign_tax_rate_to_item not needed here;
-//      the default is stored in fin_tax_configs.default_tax_rate_id
-//      (or shown as a UI hint for products).
+// Tax regime setup + GST rate seeding + invoice branding/print settings.
 
 import { component$, useSignal, useStore, useVisibleTask$, $ } from "@builder.io/qwik";
 import { useNavigate } from "@builder.io/qwik-city";
 import { invoke } from "@tauri-apps/api/core";
+import { CountrySelect } from "~/components/common/Country";
+import { CountryCurrencySelect } from "~/components/common/CountryCurrency";
+import { MediaPickerModal, type MediaItem } from "~/components/media/MediaPickerModal";
+import { LuTrash2, LuPrinter, LuBuilding, LuReceipt, LuFolderOpen } from "@qwikest/icons/lucide";
 
 const REGIMES = [
   {
@@ -47,31 +40,40 @@ const REGIMES = [
   },
 ];
 
-const inputStyle = "width:100%;padding:0.5rem 0.75rem;border:1px solid var(--border);border-radius:0.375rem;background:var(--field-fill,var(--surface-2));color:var(--text-primary);font-size:0.875rem;box-sizing:border-box;";
-const labelStyle = { display: "block", fontSize: "0.8125rem", color: "var(--text-secondary)", marginBottom: "0.375rem" };
-
 export default component$(() => {
-  const nav        = useNavigate();
-  const saving     = useSignal(false);
-  const done       = useSignal(false);
-  const err        = useSignal<string | null>(null);
-  const seeding     = useSignal(false);
-  const seedDone    = useSignal(false);
-  const taxRates    = useSignal<{ id: string; name: string; rate_pct: number }[]>([]);
-  const defaultRate  = useSignal("");
-  const defaultSaved = useSignal(false);
+  const nav            = useNavigate();
+  const saving         = useSignal(false);
+  const done           = useSignal(false);
+  const err            = useSignal<string | null>(null);
+  const seeding        = useSignal(false);
+  const seedDone       = useSignal(false);
+  const taxRates       = useSignal<{ id: string; name: string; rate_pct: number }[]>([]);
+  const defaultRate    = useSignal("");
+  const defaultSaved   = useSignal(false);
+  const showSignPicker = useSignal(false);
 
   const form = useStore({
-    regime:           "",
-    country:          "IN",
-    currency:         "INR",
-    gstin:            "",
-    legal_name:       "",
-    dl_no:            "",
-    address:          "",
-    invoice_terms:    "",
-    einvoice_enabled: false,
-    eway_enabled:     false,
+    regime:              "",
+    country:             "IN",
+    currency:            "INR",
+    gstin:               "",
+    legal_name:          "",
+    dl_no:               "",
+    address:             "",
+    phone:               "",
+    state_code:          "",
+    default_bill_design: "dotmatrix",
+    header_top_text:     "[ OM ]",
+    invoice_title_text:  "[ GST INVOICE ]",
+    digital_sign_url:    "",
+    signatory_name:      "",
+    jurisdiction_city:   "",
+    invoice_terms:       "",
+    auto_print_enabled:  false,
+    pos_printer_type:    "system",
+    pos_printer_ip:      "",
+    einvoice_enabled:    false,
+    eway_enabled:        false,
   });
 
   const loadRates = $(async () => {
@@ -92,16 +94,27 @@ export default component$(() => {
 
       if (cfg) {
         const c = cfg as any;
-        form.regime           = c.regime;
-        form.country          = c.country;
-        form.currency         = c.currency;
-        form.gstin            = c.gstin ?? "";
-        form.legal_name       = c.legal_name ?? "";
-        form.dl_no            = c.dl_no ?? "";
-        form.address          = c.address ?? "";
-        form.invoice_terms    = c.invoice_terms ?? "";
-        form.einvoice_enabled = !!c.einvoice_enabled;
-        form.eway_enabled     = !!c.eway_enabled;
+        form.regime              = c.regime;
+        form.country             = c.country;
+        form.currency            = c.currency;
+        form.gstin               = c.gstin ?? "";
+        form.legal_name          = c.legal_name ?? "";
+        form.dl_no               = c.dl_no ?? "";
+        form.address             = c.address ?? "";
+        form.phone               = c.phone ?? "";
+        form.state_code          = c.state_code ?? "";
+        form.default_bill_design = c.default_bill_design ?? "dotmatrix";
+        form.header_top_text     = c.header_top_text ?? "[ OM ]";
+        form.invoice_title_text  = c.invoice_title_text ?? "[ GST INVOICE ]";
+        form.digital_sign_url    = c.digital_sign_url ?? "";
+        form.signatory_name      = c.signatory_name ?? "";
+        form.jurisdiction_city   = c.jurisdiction_city ?? "";
+        form.invoice_terms       = c.invoice_terms ?? "";
+        form.auto_print_enabled  = !!c.auto_print_enabled;
+        form.pos_printer_type    = c.pos_printer_type ?? "system";
+        form.pos_printer_ip      = c.pos_printer_ip ?? "";
+        form.einvoice_enabled    = !!c.einvoice_enabled;
+        form.eway_enabled        = !!c.eway_enabled;
       } else if (settings) {
         const country = settings.country ?? "IN";
         form.country  = country;
@@ -126,16 +139,27 @@ export default component$(() => {
     try {
       await invoke("fin_set_tax_regime", {
         args: {
-          regime:           form.regime,
-          country:          form.country,
-          currency:         form.currency,
-          gstin:            form.gstin      || null,
-          legal_name:       form.legal_name || null,
-          dl_no:            form.dl_no      || null,
-          address:          form.address    || null,
-          invoice_terms:    form.invoice_terms || null,
-          einvoice_enabled: form.einvoice_enabled,
-          eway_enabled:     form.eway_enabled,
+          regime:              form.regime,
+          country:             form.country,
+          currency:            form.currency,
+          gstin:               form.gstin               || null,
+          legal_name:          form.legal_name          || null,
+          dl_no:               form.dl_no               || null,
+          address:             form.address             || null,
+          phone:               form.phone               || null,
+          state_code:          form.state_code          || null,
+          default_bill_design: form.default_bill_design || "dotmatrix",
+          header_top_text:     form.header_top_text     || "[ OM ]",
+          invoice_title_text:  form.invoice_title_text  || "[ GST INVOICE ]",
+          digital_sign_url:    form.digital_sign_url    || null,
+          signatory_name:      form.signatory_name      || null,
+          jurisdiction_city:   form.jurisdiction_city   || null,
+          invoice_terms:       form.invoice_terms       || null,
+          auto_print_enabled:  form.auto_print_enabled,
+          pos_printer_type:    form.pos_printer_type,
+          pos_printer_ip:      form.pos_printer_ip      || null,
+          einvoice_enabled:    form.einvoice_enabled,
+          eway_enabled:        form.eway_enabled,
         },
       });
       // Seed chart of accounts (idempotent)
@@ -169,64 +193,108 @@ export default component$(() => {
   });
 
   return (
-    <div>
-      <h1 style={{ fontSize: "1.25rem", fontWeight: 700, margin: "0 0 0.375rem 0" }}>Tax Setup</h1>
-      <p style={{ color: "var(--text-secondary)", margin: "0 0 2rem 0", fontSize: "0.875rem" }}>
-        Choose the tax system your business uses. This setting changes how tax is calculated on every invoice.
-        You can update it later from this screen.
+    <div style={{ maxWidth: "900px", paddingBottom: "3rem" }}>
+      <h1 style={{ fontSize: "1.25rem", fontWeight: 700, margin: "0 0 0.375rem 0" }}>Tax &amp; Invoice Settings</h1>
+      <p style={{ color: "var(--text-secondary)", margin: "0 0 1.5rem 0", fontSize: "0.875rem" }}>
+        Configure tax calculation, business invoice headers, default print templates, and hardware thermal POS auto-printing.
       </p>
 
-      {/* Regime selector */}
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem", marginBottom: "2rem" }}>
-        {REGIMES.map(r => {
-          const selected = form.regime === r.id;
-          return (
-            <button key={r.id} type="button"
-              onClick$={() => { form.regime = r.id; }}
-              style={{
-                padding: "1.25rem",
-                border: selected ? "2px solid var(--button-primary-bg,var(--text-primary))" : "1px solid var(--border)",
-                borderRadius: "0.75rem",
-                background: selected ? "var(--surface-3)" : "var(--surface-2)",
-                cursor: "pointer",
-                textAlign: "left",
-                transition: "all 150ms",
-              }}>
-              <div style={{ fontSize: "1.5rem", marginBottom: "0.5rem" }}>{r.flag}</div>
-              <div style={{ fontWeight: 700, fontSize: "0.9375rem",
-                color: selected ? "var(--button-primary-bg,var(--text-primary))" : "var(--text-primary)",
-                marginBottom: "0.25rem" }}>{r.label}</div>
-              <div style={{ fontSize: "0.8125rem", color: "var(--text-secondary)", lineHeight: 1.4 }}>{r.desc}</div>
-            </button>
-          );
-        })}
+      {/* ───────────────────────────────────────────────────────────────── */}
+      {/* BOX 1: TAX REGIME & CURRENCY                                      */}
+      {/* ───────────────────────────────────────────────────────────────── */}
+      <div style={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.75rem", padding: "1.25rem", marginBottom: "1.5rem" }}>
+        <h3 style={{ fontSize: "0.9375rem", fontWeight: 600, margin: "0 0 1rem 0", display: "flex", alignItems: "center", gap: "0.5rem" }}>
+          <span>🌐</span> Tax Regime &amp; Regional Setup
+        </h3>
+
+        {/* Regime selector */}
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "0.875rem", marginBottom: "1.25rem" }}>
+          {REGIMES.map(r => {
+            const selected = form.regime === r.id;
+            return (
+              <button key={r.id} type="button"
+                onClick$={() => { form.regime = r.id; }}
+                style={{
+                  padding: "1rem",
+                  border: selected ? "2px solid var(--accent)" : "1px solid var(--border)",
+                  borderRadius: "0.5rem",
+                  background: selected ? "rgba(99,102,241,0.08)" : "var(--surface-1)",
+                  cursor: "pointer",
+                  textAlign: "left",
+                  transition: "all 150ms",
+                }}>
+                <div style={{ fontSize: "1.375rem", marginBottom: "0.375rem" }}>{r.flag}</div>
+                <div style={{ fontWeight: 700, fontSize: "0.875rem", color: selected ? "var(--accent)" : "var(--text-primary)", marginBottom: "0.25rem" }}>{r.label}</div>
+                <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", lineHeight: 1.35 }}>{r.desc}</div>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Country + Currency row */}
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem" }}>
+          <div>
+            <label style={{ display: "block", fontSize: "0.8125rem", color: "var(--text-secondary)", marginBottom: "0.375rem" }}>Country</label>
+            <CountrySelect
+              value={form.country}
+              onChange$={$((val: string) => {
+                form.country = val;
+                const suggestion = REGIMES.find(r => r.suggest.includes(val));
+                if (suggestion) form.regime = suggestion.id;
+              })}
+              style={{ width: "100%", height: "2.375rem", padding: "0 0.75rem", border: "1px solid var(--border)", borderRadius: "0.375rem", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.875rem", boxSizing: "border-box" }}
+            />
+          </div>
+          <div>
+            <label style={{ display: "block", fontSize: "0.8125rem", color: "var(--text-secondary)", marginBottom: "0.375rem" }}>Home Currency</label>
+            <CountryCurrencySelect
+              value={form.currency}
+              onChange$={$((val: string) => { form.currency = val; })}
+              style={{ width: "100%", height: "2.375rem", padding: "0 0.75rem", border: "1px solid var(--border)", borderRadius: "0.375rem", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.875rem", boxSizing: "border-box" }}
+            />
+          </div>
+        </div>
       </div>
 
-      {/* GST-specific fields */}
-      {form.regime === "GST" && (
-        <div style={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.75rem", padding: "1.25rem", marginBottom: "1.5rem" }}>
-          <h3 style={{ fontSize: "0.9rem", fontWeight: 600, margin: "0 0 1rem 0" }}>GST Details (Optional)</h3>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem" }}>
+      {/* ───────────────────────────────────────────────────────────────── */}
+      {/* BOX 2: TAX COMPLIANCE & LEGAL IDs (GST / DL NO)                  */}
+      {/* ───────────────────────────────────────────────────────────────── */}
+      <div style={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.75rem", padding: "1.25rem", marginBottom: "1.5rem" }}>
+        <h3 style={{ fontSize: "0.9375rem", fontWeight: 600, margin: "0 0 1rem 0", display: "flex", alignItems: "center", gap: "0.5rem" }}>
+          <LuReceipt class="w-4 h-4 text-accent" /> Tax Compliance &amp; Registration
+        </h3>
+
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem" }}>
+          {form.regime === "GST" && (
             <div>
-              <label style={labelStyle}>GSTIN</label>
+              <label style={{ display: "block", fontSize: "0.8125rem", color: "var(--text-secondary)", marginBottom: "0.375rem" }}>
+                GSTIN / Tax Registration No.
+              </label>
               <input
                 value={form.gstin}
                 onInput$={(e) => { form.gstin = (e.target as HTMLInputElement).value; }}
                 placeholder="22AAAAA0000A1Z5"
-                style={inputStyle}
+                style={{ width: "100%", padding: "0.5rem 0.75rem", border: "1px solid var(--border)", borderRadius: "0.375rem", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.875rem", boxSizing: "border-box" }}
               />
             </div>
-            <div>
-              <label style={labelStyle}>Legal Business Name</label>
-              <input
-                value={form.legal_name}
-                onInput$={(e) => { form.legal_name = (e.target as HTMLInputElement).value; }}
-                placeholder="Acme Traders Pvt Ltd"
-                style={inputStyle}
-              />
-            </div>
+          )}
+
+          <div>
+            <label style={{ display: "block", fontSize: "0.8125rem", color: "var(--text-secondary)", marginBottom: "0.375rem" }}>
+              Drug License No. (DL No.)
+              <span style={{ fontSize: "0.7rem", marginLeft: "0.375rem", color: "var(--text-secondary)" }}>(pharma/medical businesses)</span>
+            </label>
+            <input
+              value={form.dl_no}
+              onInput$={(e) => { form.dl_no = (e.target as HTMLInputElement).value; }}
+              placeholder="BR-PAT139474/139475"
+              style={{ width: "100%", padding: "0.5rem 0.75rem", border: "1px solid var(--border)", borderRadius: "0.375rem", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.875rem", boxSizing: "border-box" }}
+            />
           </div>
-          <div style={{ display: "flex", gap: "1.5rem", marginTop: "1rem" }}>
+        </div>
+
+        {form.regime === "GST" && (
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "1.5rem", marginTop: "1rem", paddingTop: "0.875rem", borderTop: "1px dashed var(--border)" }}>
             <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", cursor: "pointer", fontSize: "0.875rem" }}>
               <input type="checkbox" checked={form.einvoice_enabled}
                 onChange$={(e) => { form.einvoice_enabled = (e.target as HTMLInputElement).checked; }} />
@@ -238,74 +306,317 @@ export default component$(() => {
               E-Way Bill required (goods &gt; ₹50K)
             </label>
           </div>
+        )}
+      </div>
 
-          {/* Drug License + Address row */}
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem", marginTop: "1rem" }}>
-            <div>
-              <label style={{ display: "block", fontSize: "0.8125rem", color: "var(--text-secondary)", marginBottom: "0.375rem" }}>
-                Drug License No. (DL No.)
-                <span style={{ fontSize: "0.7rem", marginLeft: "0.375rem", color: "var(--text-secondary)" }}>(pharma/medical)</span>
-              </label>
-              <input
-                value={form.dl_no}
-                onInput$={(e) => { form.dl_no = (e.target as HTMLInputElement).value; }}
-                placeholder="DL-MH-123456"
-                style={{ width: "100%", padding: "0.5rem 0.75rem", border: "1px solid var(--border)", borderRadius: "0.375rem", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.875rem", boxSizing: "border-box" }}
-              />
-            </div>
-            <div>
-              <label style={{ display: "block", fontSize: "0.8125rem", color: "var(--text-secondary)", marginBottom: "0.375rem" }}>Business Address (printed on invoices)</label>
-              <input
-                value={form.address}
-                onInput$={(e) => { form.address = (e.target as HTMLInputElement).value; }}
-                placeholder="123 Main St, City, State - 400001"
-                style={{ width: "100%", padding: "0.5rem 0.75rem", border: "1px solid var(--border)", borderRadius: "0.375rem", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.875rem", boxSizing: "border-box" }}
-              />
-            </div>
-          </div>
-
-          {/* Invoice Terms */}
-          <div style={{ marginTop: "1rem" }}>
+      {/* ───────────────────────────────────────────────────────────────── */}
+      {/* BOX 3: BUSINESS PROFILE & INVOICE HEADER                          */}
+      {/* ───────────────────────────────────────────────────────────────── */}
+      <div style={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.75rem", padding: "1.25rem", marginBottom: "1.5rem" }}>
+        <h3 style={{ fontSize: "0.9375rem", fontWeight: 600, margin: "0 0 1rem 0", display: "flex", alignItems: "center", gap: "0.5rem" }}>
+          <LuBuilding class="w-4 h-4 text-accent" /> Business Details &amp; Invoice Header
+        </h3>
+        
+        {/* Legal Name + Phone row */}
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem" }}>
+          <div>
             <label style={{ display: "block", fontSize: "0.8125rem", color: "var(--text-secondary)", marginBottom: "0.375rem" }}>
-              Invoice Terms &amp; Conditions
-              <span style={{ fontSize: "0.7rem", marginLeft: "0.375rem", color: "var(--text-secondary)" }}>(printed at bottom of every invoice)</span>
+              Legal Business Name / Firm Name
             </label>
-            <textarea
-              value={form.invoice_terms}
-              onInput$={(e) => { form.invoice_terms = (e.target as HTMLTextAreaElement).value; }}
-              rows={4}
-              placeholder={`Payment is due within 30 days of invoice date. Goods once sold are not returnable unless defective. All disputes are subject to local jurisdiction. E. & O. E. (Errors and Omissions Excepted). We are not responsible for delays caused by circumstances beyond our control. GST as applicable. Interest at 2% per month will be charged on overdue amounts. Thank you for your business.`}
-              style={{ width: "100%", padding: "0.5rem 0.75rem", border: "1px solid var(--border)", borderRadius: "0.375rem", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.8125rem", lineHeight: "1.5", resize: "vertical", minHeight: "6rem", boxSizing: "border-box", fontFamily: "inherit" }}
+            <input
+              value={form.legal_name}
+              onInput$={(e) => { form.legal_name = (e.target as HTMLInputElement).value; }}
+              placeholder="MAA JAGDAMBA PHARMA"
+              style={{ width: "100%", padding: "0.5rem 0.75rem", border: "1px solid var(--border)", borderRadius: "0.375rem", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.875rem", boxSizing: "border-box" }}
+            />
+          </div>
+          <div>
+            <label style={{ display: "block", fontSize: "0.8125rem", color: "var(--text-secondary)", marginBottom: "0.375rem" }}>
+              Business Contact Phone / Mobile
+            </label>
+            <input
+              value={form.phone}
+              onInput$={(e) => { form.phone = (e.target as HTMLInputElement).value; }}
+              placeholder="9051427807, 7250325147"
+              style={{ width: "100%", padding: "0.5rem 0.75rem", border: "1px solid var(--border)", borderRadius: "0.375rem", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.875rem", boxSizing: "border-box" }}
             />
           </div>
         </div>
-      )}
 
-      {/* Currency + Country row */}
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem", marginBottom: "1.5rem" }}>
-        <div>
-          <label style={labelStyle}>Home Currency</label>
+        {/* Address */}
+        <div style={{ marginTop: "1rem" }}>
+          <label style={{ display: "block", fontSize: "0.8125rem", color: "var(--text-secondary)", marginBottom: "0.375rem" }}>
+            Full Business Address (printed on invoices)
+          </label>
           <input
-            value={form.currency}
-            onInput$={(e) => { form.currency = (e.target as HTMLInputElement).value.toUpperCase(); }}
-            placeholder="INR"
-            maxLength={3}
-            style={inputStyle}
+            value={form.address}
+            onInput$={(e) => { form.address = (e.target as HTMLInputElement).value; }}
+            placeholder="RC PLACE G.M ROAD, PATNA"
+            style={{ width: "100%", padding: "0.5rem 0.75rem", border: "1px solid var(--border)", borderRadius: "0.375rem", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.875rem", boxSizing: "border-box" }}
           />
         </div>
+
+        {/* State Code + Jurisdiction City */}
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem", marginTop: "1rem" }}>
+          <div>
+            <label style={{ display: "block", fontSize: "0.8125rem", color: "var(--text-secondary)", marginBottom: "0.375rem" }}>
+              State &amp; State Code
+              <span style={{ fontSize: "0.7rem", marginLeft: "0.375rem", color: "var(--text-secondary)" }}>(e.g. BIHAR[10], MH[27])</span>
+            </label>
+            <input
+              value={form.state_code}
+              onInput$={(e) => { form.state_code = (e.target as HTMLInputElement).value; }}
+              placeholder="BIHAR[10]"
+              style={{ width: "100%", padding: "0.5rem 0.75rem", border: "1px solid var(--border)", borderRadius: "0.375rem", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.875rem", boxSizing: "border-box" }}
+            />
+          </div>
+          <div>
+            <label style={{ display: "block", fontSize: "0.8125rem", color: "var(--text-secondary)", marginBottom: "0.375rem" }}>
+              Jurisdiction City
+              <span style={{ fontSize: "0.7rem", marginLeft: "0.375rem", color: "var(--text-secondary)" }}>(e.g. PATNA for "Subject to PATNA Jurisdiction")</span>
+            </label>
+            <input
+              value={form.jurisdiction_city}
+              onInput$={(e) => { form.jurisdiction_city = (e.target as HTMLInputElement).value; }}
+              placeholder="PATNA"
+              style={{ width: "100%", padding: "0.5rem 0.75rem", border: "1px solid var(--border)", borderRadius: "0.375rem", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.875rem", boxSizing: "border-box" }}
+            />
+          </div>
+        </div>
+
+        {/* Top Header Inscription + Invoice Title */}
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem", marginTop: "1rem" }}>
+          <div>
+            <label style={{ display: "block", fontSize: "0.8125rem", color: "var(--text-secondary)", marginBottom: "0.375rem" }}>
+              Top Header Inscription
+              <span style={{ fontSize: "0.7rem", marginLeft: "0.375rem", color: "var(--text-secondary)" }}>(e.g. [ OM ], [ ॐ ], [ SHREE ])</span>
+            </label>
+            <input
+              value={form.header_top_text}
+              onInput$={(e) => { form.header_top_text = (e.target as HTMLInputElement).value; }}
+              placeholder="[ OM ]"
+              style={{ width: "100%", padding: "0.5rem 0.75rem", border: "1px solid var(--border)", borderRadius: "0.375rem", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.875rem", boxSizing: "border-box" }}
+            />
+          </div>
+          <div>
+            <label style={{ display: "block", fontSize: "0.8125rem", color: "var(--text-secondary)", marginBottom: "0.375rem" }}>
+              Invoice Title
+              <span style={{ fontSize: "0.7rem", marginLeft: "0.375rem", color: "var(--text-secondary)" }}>(e.g. [ GST INVOICE ], TAX INVOICE)</span>
+            </label>
+            <input
+              value={form.invoice_title_text}
+              onInput$={(e) => { form.invoice_title_text = (e.target as HTMLInputElement).value; }}
+              placeholder="[ GST INVOICE ]"
+              style={{ width: "100%", padding: "0.5rem 0.75rem", border: "1px solid var(--border)", borderRadius: "0.375rem", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.875rem", boxSizing: "border-box" }}
+            />
+          </div>
+        </div>
+
+        {/* Signatory + Digital Signature with MediaPickerModal */}
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem", marginTop: "1rem" }}>
+          <div>
+            <label style={{ display: "block", fontSize: "0.8125rem", color: "var(--text-secondary)", marginBottom: "0.375rem" }}>
+              Signatory Name / Label
+              <span style={{ fontSize: "0.7rem", marginLeft: "0.375rem", color: "var(--text-secondary)" }}>(e.g. For: MAA JAGDAMBA PHARMA)</span>
+            </label>
+            <input
+              value={form.signatory_name}
+              onInput$={(e) => { form.signatory_name = (e.target as HTMLInputElement).value; }}
+              placeholder="For: MAA JAGDAMBA PHARMA"
+              style={{ width: "100%", padding: "0.5rem 0.75rem", border: "1px solid var(--border)", borderRadius: "0.375rem", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.875rem", boxSizing: "border-box" }}
+            />
+          </div>
+
+          <div>
+            <label style={{ display: "block", fontSize: "0.8125rem", color: "var(--text-secondary)", marginBottom: "0.375rem" }}>
+              Digital Signature Image / Stamp
+            </label>
+            <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
+              <input
+                value={form.digital_sign_url}
+                onInput$={(e) => { form.digital_sign_url = (e.target as HTMLInputElement).value; }}
+                placeholder="Image URL or choose from Media"
+                style={{ flex: 1, padding: "0.5rem 0.75rem", border: "1px solid var(--border)", borderRadius: "0.375rem", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.875rem", boxSizing: "border-box" }}
+              />
+              <button
+                type="button"
+                onClick$={() => { showSignPicker.value = true; }}
+                class="btn btn-secondary"
+                style={{ display: "flex", alignItems: "center", gap: "0.375rem", padding: "0.5rem 0.75rem", fontSize: "0.8125rem", whiteSpace: "nowrap" }}
+                title="Browse Media Library for Signature"
+              >
+                <LuFolderOpen class="w-4 h-4" />
+                Browse
+              </button>
+              {form.digital_sign_url && (
+                <button
+                  type="button"
+                  onClick$={() => { form.digital_sign_url = ""; }}
+                  class="btn btn-ghost"
+                  style={{ padding: "0.5rem", color: "#ef4444" }}
+                  title="Remove Signature"
+                >
+                  <LuTrash2 class="w-4 h-4" />
+                </button>
+              )}
+            </div>
+
+            {/* Signature Preview Thumbnail */}
+            {form.digital_sign_url && (
+              <div style={{ marginTop: "0.5rem", display: "flex", alignItems: "center", gap: "0.75rem", padding: "0.375rem 0.75rem", background: "var(--surface-1)", border: "1px solid var(--border)", borderRadius: "0.375rem" }}>
+                <img
+                  src={form.digital_sign_url}
+                  alt="Sign preview"
+                  width={120}
+                  height={36}
+                  style={{ maxHeight: "36px", maxWidth: "120px", objectFit: "contain", background: "#ffffff", padding: "2px", borderRadius: "2px", border: "1px solid var(--border)" }}
+                />
+                <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>Signature Preview</span>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* ───────────────────────────────────────────────────────────────── */}
+      {/* BOX 4: INVOICE & POS HARDWARE PRINT SETTINGS                      */}
+      {/* ───────────────────────────────────────────────────────────────── */}
+      <div style={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.75rem", padding: "1.25rem", marginBottom: "1.5rem" }}>
+        <h3 style={{ fontSize: "0.9375rem", fontWeight: 600, margin: "0 0 1rem 0", display: "flex", alignItems: "center", gap: "0.5rem" }}>
+          <LuPrinter class="w-4 h-4 text-accent" /> Invoice Design &amp; POS Hardware Print Settings
+        </h3>
+
+        {/* Default Bill Format Selector */}
         <div>
-          <label style={labelStyle}>Country (ISO-2)</label>
-          <input
-            value={form.country}
-            onInput$={(e) => { form.country = (e.target as HTMLInputElement).value.toUpperCase(); }}
-            placeholder="IN"
-            maxLength={2}
-            style={inputStyle}
+          <label style={{ display: "block", fontSize: "0.8125rem", fontWeight: 600, color: "var(--text-primary)", marginBottom: "0.5rem" }}>
+            Default Bill Print Template
+          </label>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "0.75rem" }}>
+            {[
+              { id: "dotmatrix", label: "Dot Matrix / Pharma", desc: "Continuous tractor-feed paper with side punch hole margins, batch & expiry columns", icon: "🖨️" },
+              { id: "thermal",   label: "Thermal POS Roll", desc: "80mm/58mm vertical receipt roll for retail, mall & restaurant counters", icon: "🧾" },
+              { id: "standard",  label: "Standard Business (A4)", desc: "Classic corporate invoice with full tax breakdown & clean styling", icon: "📄" },
+            ].map(d => {
+              const isSel = form.default_bill_design === d.id;
+              return (
+                <button
+                  key={d.id}
+                  type="button"
+                  onClick$={() => { form.default_bill_design = d.id; }}
+                  style={{
+                    padding: "0.875rem",
+                    border: isSel ? "2px solid var(--accent)" : "1px solid var(--border)",
+                    borderRadius: "0.5rem",
+                    background: isSel ? "rgba(99,102,241,0.08)" : "var(--surface-1)",
+                    cursor: "pointer",
+                    textAlign: "left",
+                    transition: "all 120ms",
+                  }}
+                >
+                  <div style={{ fontSize: "1.25rem", marginBottom: "0.25rem" }}>{d.icon}</div>
+                  <div style={{ fontWeight: 700, fontSize: "0.875rem", color: isSel ? "var(--accent)" : "var(--text-primary)" }}>{d.label}</div>
+                  <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.25rem", lineHeight: 1.35 }}>{d.desc}</div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* POS Receipt Auto-Print & Hardware Card */}
+        <div style={{ marginTop: "1.25rem", padding: "1rem", background: "var(--surface-1)", border: "1px solid var(--border)", borderRadius: "0.5rem" }}>
+          <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "1rem" }}>
+            <div>
+              <div style={{ fontWeight: 700, fontSize: "0.875rem", color: "var(--text-primary)", display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                <span>⚡</span> Auto-Print Receipt on POS Settlement (Zero-Click)
+              </div>
+              <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.25rem", lineHeight: 1.4 }}>
+                Automatically send the bill to the printer and trigger mechanical auto-cut immediately when a sale is charged, without opening manual print popups.
+              </div>
+            </div>
+            <label style={{ display: "flex", alignItems: "center", cursor: "pointer", flexShrink: 0 }}>
+              <div style={{
+                position: "relative",
+                width: "42px",
+                height: "24px",
+                background: form.auto_print_enabled ? "#10b981" : "rgba(128,128,128,0.35)",
+                borderRadius: "24px",
+                transition: "background 0.25s ease",
+                border: "1px solid var(--border)",
+              }}>
+                <input
+                  type="checkbox"
+                  checked={form.auto_print_enabled}
+                  onChange$={(e) => { form.auto_print_enabled = (e.target as HTMLInputElement).checked; }}
+                  style={{ position: "absolute", opacity: 0, width: "100%", height: "100%", cursor: "pointer", zIndex: 1, margin: 0 }}
+                />
+                <div style={{
+                  position: "absolute",
+                  top: "2px",
+                  left: form.auto_print_enabled ? "20px" : "2px",
+                  width: "18px",
+                  height: "18px",
+                  background: "#ffffff",
+                  borderRadius: "50%",
+                  transition: "left 0.25s ease",
+                  boxShadow: "0 2px 4px rgba(0,0,0,0.35)",
+                  pointerEvents: "none",
+                }} />
+              </div>
+            </label>
+          </div>
+
+          {form.auto_print_enabled && (
+            <div style={{ marginTop: "1rem", paddingTop: "0.875rem", borderTop: "1px dashed var(--border)", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "0.875rem" }}>
+              <div>
+                <label style={{ display: "block", fontSize: "0.8125rem", color: "var(--text-secondary)", marginBottom: "0.375rem" }}>
+                  POS Printer Connection
+                </label>
+                <select
+                  value={form.pos_printer_type}
+                  onChange$={(e) => { form.pos_printer_type = (e.target as HTMLSelectElement).value; }}
+                  style={{ width: "100%", padding: "0.5rem 0.75rem", border: "1px solid var(--border)", borderRadius: "0.375rem", background: "var(--surface-2)", color: "var(--text-primary)", fontSize: "0.875rem" }}
+                >
+                  <option value="system">OS System Default Printer (AirPrint / USB / Bluetooth / Preview)</option>
+                  <option value="escpos_network">Network Thermal Printer (Direct TCP RAW Socket e.g. Port 9100)</option>
+                </select>
+              </div>
+
+              {form.pos_printer_type === "escpos_network" && (
+                <div>
+                  <label style={{ display: "block", fontSize: "0.8125rem", color: "var(--text-secondary)", marginBottom: "0.375rem" }}>
+                    Printer IP Address &amp; Port
+                  </label>
+                  <input
+                    value={form.pos_printer_ip}
+                    onInput$={(e) => { form.pos_printer_ip = (e.target as HTMLInputElement).value; }}
+                    placeholder="192.168.1.100:9100"
+                    style={{ width: "100%", padding: "0.5rem 0.75rem", border: "1px solid var(--border)", borderRadius: "0.375rem", background: "var(--surface-2)", color: "var(--text-primary)", fontSize: "0.875rem", boxSizing: "border-box" }}
+                  />
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Invoice Terms */}
+        <div style={{ marginTop: "1.25rem" }}>
+          <label style={{ display: "block", fontSize: "0.8125rem", color: "var(--text-secondary)", marginBottom: "0.375rem" }}>
+            Invoice Terms &amp; Conditions
+            <span style={{ fontSize: "0.7rem", marginLeft: "0.375rem", color: "var(--text-secondary)" }}>(printed at bottom of every invoice)</span>
+          </label>
+          <textarea
+            value={form.invoice_terms}
+            onInput$={(e) => { form.invoice_terms = (e.target as HTMLTextAreaElement).value; }}
+            rows={4}
+            placeholder={`Payment is due within 30 days of invoice date. Goods once sold are not returnable unless defective. All disputes are subject to local jurisdiction. E. & O. E. (Errors and Omissions Excepted). We are not responsible for delays caused by circumstances beyond our control. GST as applicable. Interest at 2% per month will be charged on overdue amounts. Thank you for your business.`}
+            style={{ width: "100%", padding: "0.5rem 0.75rem", border: "1px solid var(--border)", borderRadius: "0.375rem", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.8125rem", lineHeight: "1.5", resize: "vertical", minHeight: "5.5rem", boxSizing: "border-box", fontFamily: "inherit" }}
           />
         </div>
       </div>
 
-      {/* GST Rates section */}
+      {/* ───────────────────────────────────────────────────────────────── */}
+      {/* BOX 5: GST RATE SLABS (WHEN GST IS ACTIVE)                         */}
+      {/* ───────────────────────────────────────────────────────────────── */}
       {(form.regime === "GST" || taxRates.value.length > 0) && (
         <div style={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.75rem", padding: "1.25rem", marginBottom: "1.5rem" }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: taxRates.value.length > 0 ? "1rem" : 0 }}>
@@ -343,7 +654,7 @@ export default component$(() => {
 
               {/* Default rate picker */}
               <div>
-                <label style={labelStyle}>Default Rate for New Products</label>
+                <label style={{ display: "block", fontSize: "0.8125rem", color: "var(--text-secondary)", marginBottom: "0.375rem" }}>Default Rate for New Products</label>
                 <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
                   <select
                     value={defaultRate.value}
@@ -359,7 +670,7 @@ export default component$(() => {
                         } catch { /* noop */ }
                       }
                     })}
-                    style={{ ...Object.fromEntries(inputStyle.split(";").filter(Boolean).map(s => { const [k,...v]=s.split(":"); return [k.trim().replace(/-([a-z])/g,(_,c)=>c.toUpperCase()), v.join(":").trim()]; })), height: "38px" }}
+                    style={{ width: "100%", height: "2.375rem", padding: "0 0.75rem", border: "1px solid var(--border)", borderRadius: "0.375rem", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.875rem", boxSizing: "border-box" }}
                   >
                     <option value="">— No default (set per-product) —</option>
                     {taxRates.value.map(r => (
@@ -389,14 +700,26 @@ export default component$(() => {
 
       {done.value && (
         <div style={{ background: "rgba(16,185,129,0.08)", border: "1px solid rgba(16,185,129,0.25)", borderRadius: "0.5rem", padding: "0.75rem 1rem", color: "#10b981", fontSize: "0.875rem", marginBottom: "1rem" }}>
-          ✓ Tax regime saved. Chart of accounts seeded. Rates seeded. Redirecting…
+          ✓ Tax regime &amp; print configuration saved. Redirecting…
         </div>
       )}
 
       <button type="button" class="btn btn-primary" onClick$={handleSave}
-        disabled={saving.value || !form.regime}>
+        disabled={saving.value || !form.regime}
+        style={{ padding: "0.625rem 1.5rem", fontSize: "0.9375rem" }}
+      >
         {saving.value ? "Saving…" : "Save & Continue →"}
       </button>
+
+      {/* Media Picker Modal for Signature Image */}
+      <MediaPickerModal
+        open={showSignPicker}
+        filterType="image"
+        onSelected$={$((media: MediaItem) => {
+          form.digital_sign_url = media.url || media.local_url || "";
+          showSignPicker.value = false;
+        })}
+      />
     </div>
   );
 });

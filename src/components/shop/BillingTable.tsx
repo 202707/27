@@ -10,7 +10,10 @@ import {
   LuPencil,
   LuTrash2,
   LuChevronDown,
+  LuPrinter,
+  LuDownload,
 } from "@qwikest/icons/lucide";
+import { WhatsAppIcon } from "./InvoicePrintModal";
 import type { InvoiceBasic } from "./InvoiceDetailSlideOver";
 import { fmtMoney } from "~/lib/fin-format";
 
@@ -24,14 +27,17 @@ export interface BillingTableProps {
   onSelectInvoice$?: PropFunction<(invoice: InvoiceBasic) => void>;
   onEditInvoice$?: PropFunction<(invoice: InvoiceBasic) => void>;
   onDeleteInvoice$?: PropFunction<(invoice: InvoiceBasic) => void>;
+  onPrintInvoice$?: PropFunction<(invoice: InvoiceBasic) => void>;
+  onDownloadInvoice$?: PropFunction<(invoice: InvoiceBasic) => void>;
+  onWhatsAppInvoice$?: PropFunction<(invoice: InvoiceBasic) => void>;
 }
 
 const statusColors: Record<string, { bg: string; text: string }> = {
-  paid:      { bg: "rgba(16,185,129,0.12)", text: "#10b981" },
+  paid: { bg: "rgba(16,185,129,0.12)", text: "#10b981" },
   confirmed: { bg: "rgba(59,130,246,0.12)", text: "#3b82f6" },
-  draft:     { bg: "rgba(107,114,128,0.12)", text: "#6b7280" },
+  draft: { bg: "rgba(107,114,128,0.12)", text: "#6b7280" },
   cancelled: { bg: "rgba(239,68,68,0.12)", text: "#ef4444" },
-  refunded:  { bg: "rgba(245,158,11,0.12)", text: "#f59e0b" },
+  refunded: { bg: "rgba(245,158,11,0.12)", text: "#f59e0b" },
 };
 
 const PAY_ICON: Record<string, string> = {
@@ -54,6 +60,9 @@ export const BillingTable = component$<BillingTableProps>(({
   onSelectInvoice$,
   onEditInvoice$,
   onDeleteInvoice$,
+  onPrintInvoice$,
+  onDownloadInvoice$,
+  onWhatsAppInvoice$,
 }) => {
   if (loading) {
     return (
@@ -135,7 +144,7 @@ export const BillingTable = component$<BillingTableProps>(({
                 Date
               </th>
               <th style={{ textAlign: "left", fontSize: "0.75rem", fontWeight: 600, color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: "0.04em", padding: "0.5rem 0.875rem", borderBottom: "1px solid var(--border)", whiteSpace: "nowrap" }}>
-                Customer / Table
+                Customer
               </th>
               <th style={{ textAlign: "left", fontSize: "0.75rem", fontWeight: 600, color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: "0.04em", padding: "0.5rem 0.875rem", borderBottom: "1px solid var(--border)", whiteSpace: "nowrap" }}>
                 Pay
@@ -248,6 +257,29 @@ export const BillingTable = component$<BillingTableProps>(({
 
                   <td style={{ padding: "0.6875rem 0.5rem", textAlign: "right", whiteSpace: "nowrap" }}>
                     <div style={{ display: "flex", alignItems: "center", gap: "0.25rem", justifyContent: "flex-end" }}>
+                      {inv.status === "draft" && onDeleteInvoice$ && (
+                        <button
+                          type="button"
+                          title="Delete draft"
+                          onClick$={$((e: Event) => {
+                            e.stopPropagation();
+                            onDeleteInvoice$(inv);
+                          })}
+                          style={{
+                            background: "transparent",
+                            border: "none",
+                            color: "var(--error, #ef4444)",
+                            cursor: "pointer",
+                            padding: "0.25rem",
+                            borderRadius: "0.25rem",
+                            display: "inline-flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                          }}
+                        >
+                          <LuTrash2 style={{ width: "0.875rem", height: "0.875rem" }} />
+                        </button>
+                      )}
                       {inv.status !== "paid" && onEditInvoice$ && (
                         <button
                           type="button"
@@ -271,18 +303,18 @@ export const BillingTable = component$<BillingTableProps>(({
                           <LuPencil style={{ width: "0.875rem", height: "0.875rem" }} />
                         </button>
                       )}
-                      {inv.status === "draft" && onDeleteInvoice$ && (
+                      {inv.status !== "draft" && onWhatsAppInvoice$ && (
                         <button
                           type="button"
-                          title="Delete draft"
+                          title="Send via WhatsApp"
                           onClick$={$((e: Event) => {
                             e.stopPropagation();
-                            onDeleteInvoice$(inv);
+                            onWhatsAppInvoice$(inv);
                           })}
                           style={{
                             background: "transparent",
                             border: "none",
-                            color: "var(--error, #ef4444)",
+                            color: "#25D366",
                             cursor: "pointer",
                             padding: "0.25rem",
                             borderRadius: "0.25rem",
@@ -291,7 +323,53 @@ export const BillingTable = component$<BillingTableProps>(({
                             justifyContent: "center",
                           }}
                         >
-                          <LuTrash2 style={{ width: "0.875rem", height: "0.875rem" }} />
+                          <WhatsAppIcon style={{ width: "0.9375rem", height: "0.9375rem" }} />
+                        </button>
+                      )}
+                      {inv.status !== "draft" && onDownloadInvoice$ && (
+                        <button
+                          type="button"
+                          title="Download invoice as PDF"
+                          onClick$={$((e: Event) => {
+                            e.stopPropagation();
+                            onDownloadInvoice$(inv);
+                          })}
+                          style={{
+                            background: "transparent",
+                            border: "none",
+                            color: "var(--text-secondary)",
+                            cursor: "pointer",
+                            padding: "0.25rem",
+                            borderRadius: "0.25rem",
+                            display: "inline-flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                          }}
+                        >
+                          <LuDownload style={{ width: "0.875rem", height: "0.875rem" }} />
+                        </button>
+                      )}
+                      {inv.status !== "draft" && onPrintInvoice$ && (
+                        <button
+                          type="button"
+                          title="Print invoice"
+                          onClick$={$((e: Event) => {
+                            e.stopPropagation();
+                            onPrintInvoice$(inv);
+                          })}
+                          style={{
+                            background: "transparent",
+                            border: "none",
+                            color: "var(--text-secondary)",
+                            cursor: "pointer",
+                            padding: "0.25rem",
+                            borderRadius: "0.25rem",
+                            display: "inline-flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                          }}
+                        >
+                          <LuPrinter style={{ width: "0.875rem", height: "0.875rem" }} />
                         </button>
                       )}
                     </div>

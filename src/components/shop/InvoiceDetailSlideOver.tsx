@@ -7,6 +7,8 @@ import {
   type Signal,
   type PropFunction,
 } from "@builder.io/qwik";
+import { LuPrinter, LuDownload } from "@qwikest/icons/lucide";
+import { WhatsAppIcon } from "./InvoicePrintModal";
 import { SlideOver } from "~/components/SlideOver";
 import { fmtMoney } from "~/lib/fin-format";
 
@@ -62,6 +64,14 @@ export interface InvoiceDetail {
   created_at: number;
   customer_name: string | null;
   payment_mode:  string | null;
+  customer_phone?: string | null;
+  customer_email?: string | null;
+  customer_gstin?: string | null;
+  customer_pan?:   string | null;
+  customer_address?: string | null;
+  customer_city?:    string | null;
+  customer_state?:   string | null;
+  customer_dl_no?:   string | null;
   lines: InvoiceLine[];
 }
 
@@ -72,6 +82,9 @@ export interface InvoiceDetailSlideOverProps {
   loading: Signal<boolean>;
   error:   Signal<string | null>;
   onEdit$?: PropFunction<(detail: InvoiceDetail) => void>;
+  onPrint$?: PropFunction<(detail: InvoiceDetail) => void>;
+  onDownload$?: PropFunction<(detail: InvoiceDetail) => void>;
+  onWhatsApp$?: PropFunction<(detail: InvoiceDetail) => void>;
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -97,7 +110,7 @@ const PAY_ICON: Record<string, string> = {
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export const InvoiceDetailSlideOver = component$<InvoiceDetailSlideOverProps>(
-  ({ open, invoice, detail, loading, error, onEdit$ }) => {
+  ({ open, invoice, detail, loading, error, onEdit$, onPrint$, onDownload$, onWhatsApp$ }) => {
     const inv = invoice.value;
     const sc  = STATUS_COLORS[inv?.status ?? "draft"] ?? STATUS_COLORS.draft;
 
@@ -150,8 +163,8 @@ export const InvoiceDetailSlideOver = component$<InvoiceDetailSlideOverProps>(
               ))}
             </div>
 
-            {/* Status badge + channel + Edit button */}
-            <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+            {/* Status badge + channel + Print & Edit buttons */}
+            <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
               <span style={{ display: "inline-block", padding: "0.2rem 0.8rem", borderRadius: "9999px", fontSize: "0.75rem", fontWeight: "700", textTransform: "capitalize", background: sc.bg, color: sc.text }}>
                 {inv.status}
               </span>
@@ -159,20 +172,59 @@ export const InvoiceDetailSlideOver = component$<InvoiceDetailSlideOverProps>(
                 <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>via {detail.value.channel}</span>
               )}
               {profit !== null && (
-                <span style={{ marginLeft: "auto", fontSize: "0.75rem", fontWeight: "600", color: profit >= 0 ? "#10b981" : "#ef4444" }}>
+                <span style={{ fontSize: "0.75rem", fontWeight: "600", color: profit >= 0 ? "#10b981" : "#ef4444" }}>
                   Profit {fmt(profit)}{margin !== null ? ` (${margin.toFixed(1)}%)` : ""}
                 </span>
               )}
-              {/* Edit button — only for non-paid invoices once detail is loaded */}
-              {detail.value && inv.status !== "paid" && onEdit$ && (
-                <button
-                  type="button"
-                  onClick$={() => onEdit$!(detail.value!)}
-                  style={{ marginLeft: profit !== null ? "0.5rem" : "auto", padding: "0.2rem 0.75rem", background: "var(--surface-3)", border: "1px solid var(--border)", borderRadius: "0.375rem", fontSize: "0.75rem", fontWeight: "600", color: "var(--text-secondary)", cursor: "pointer" }}
-                >
-                  Edit
-                </button>
-              )}
+              
+              <div style={{ marginLeft: "auto", display: "flex", gap: "0.375rem" }}>
+                {/* Edit button — only for non-paid invoices once detail is loaded */}
+                {detail.value && inv.status !== "paid" && onEdit$ && (
+                  <button
+                    type="button"
+                    onClick$={() => onEdit$!(detail.value!)}
+                    style={{ padding: "0.25rem 0.75rem", background: "var(--surface-3)", border: "1px solid var(--border)", borderRadius: "0.375rem", fontSize: "0.75rem", fontWeight: "600", color: "var(--text-secondary)", cursor: "pointer" }}
+                  >
+                    Edit
+                  </button>
+                )}
+
+                {/* WhatsApp button */}
+                {detail.value && inv.status !== "draft" && onWhatsApp$ && (
+                  <button
+                    type="button"
+                    onClick$={() => onWhatsApp$!(detail.value!)}
+                    style={{ padding: "0.25rem 0.75rem", background: "#25D366", color: "#ffffff", border: "none", borderRadius: "0.375rem", fontSize: "0.75rem", fontWeight: "600", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "0.3rem" }}
+                  >
+                    <WhatsAppIcon style={{ width: "0.75rem", height: "0.75rem" }} />
+                    WhatsApp
+                  </button>
+                )}
+
+                {/* Download PDF button */}
+                {detail.value && inv.status !== "draft" && onDownload$ && (
+                  <button
+                    type="button"
+                    onClick$={() => onDownload$!(detail.value!)}
+                    style={{ padding: "0.25rem 0.75rem", background: "var(--surface-3)", color: "var(--text-primary)", border: "1px solid var(--border)", borderRadius: "0.375rem", fontSize: "0.75rem", fontWeight: "600", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "0.3rem" }}
+                  >
+                    <LuDownload style="width:0.75rem;height:0.75rem;" />
+                    PDF
+                  </button>
+                )}
+
+                {/* Print button */}
+                {detail.value && inv.status !== "draft" && onPrint$ && (
+                  <button
+                    type="button"
+                    onClick$={() => onPrint$!(detail.value!)}
+                    style={{ padding: "0.25rem 0.75rem", background: "var(--button-primary-bg)", color: "var(--button-primary-text)", border: "none", borderRadius: "0.375rem", fontSize: "0.75rem", fontWeight: "600", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "0.3rem" }}
+                  >
+                    <LuPrinter style="width:0.75rem;height:0.75rem;" />
+                    Print
+                  </button>
+                )}
+              </div>
             </div>
 
             {/* ── Line items ─────────────────────────────────────────── */}

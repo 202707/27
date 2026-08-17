@@ -37,6 +37,12 @@ export interface CustomerBasic {
   name:  string;
   phone: string | null;
   email: string | null;
+  gstin?: string | null;
+  pan?: string | null;
+  dl_no?: string | null;
+  billing_addr?: string | null;
+  city?: string | null;
+  state?: string | null;
 }
 
 export interface CustomerLookupSlideOverProps {
@@ -97,20 +103,32 @@ export const CustomerLookupSlideOver = component$<CustomerLookupSlideOverProps>(
     const error    = useSignal<string | null>(null);
 
     // New-customer form fields
-    const fname  = useSignal("");
-    const fphone = useSignal("");
-    const femail = useSignal("");
+    const fname         = useSignal("");
+    const fphone        = useSignal("");
+    const femail        = useSignal("");
+    const fgstin        = useSignal("");
+    const fdl_no        = useSignal("");
+    const fpan          = useSignal("");
+    const fbilling_addr = useSignal("");
+    const fcity         = useSignal("");
+    const fstate        = useSignal("");
 
     // Reset form on close
     useTask$(({ track }) => {
       const isOpen = track(() => open.value);
       if (!isOpen) {
-        search.value  = "";
-        showAdd.value = false;
-        fname.value   = "";
-        fphone.value  = "";
-        femail.value  = "";
-        error.value   = null;
+        search.value        = "";
+        showAdd.value       = false;
+        fname.value         = "";
+        fphone.value        = "";
+        femail.value        = "";
+        fgstin.value        = "";
+        fdl_no.value        = "";
+        fpan.value          = "";
+        fbilling_addr.value = "";
+        fcity.value         = "";
+        fstate.value        = "";
+        error.value         = null;
       }
     });
 
@@ -120,7 +138,9 @@ export const CustomerLookupSlideOver = component$<CustomerLookupSlideOverProps>(
       return customers.value.filter(c =>
         c.name.toLowerCase().includes(q) ||
         (c.phone ?? "").includes(q) ||
-        (c.email ?? "").toLowerCase().includes(q)
+        (c.email ?? "").toLowerCase().includes(q) ||
+        (c.gstin ?? "").toLowerCase().includes(q) ||
+        (c.dl_no ?? "").toLowerCase().includes(q)
       );
     });
 
@@ -136,9 +156,15 @@ export const CustomerLookupSlideOver = component$<CustomerLookupSlideOverProps>(
       try {
         const created = await invoke<CustomerBasic>("shop_create_customer", {
           data: {
-            name:  fname.value.trim(),
-            phone: fphone.value.trim() || null,
-            email: femail.value.trim() || null,
+            name:         fname.value.trim(),
+            phone:        fphone.value.trim() || null,
+            email:        femail.value.trim() || null,
+            gstin:        fgstin.value.trim() || null,
+            dl_no:        fdl_no.value.trim() || null,
+            pan:          fpan.value.trim() || null,
+            billing_addr: fbilling_addr.value.trim() || null,
+            city:         fcity.value.trim() || null,
+            state:        fstate.value.trim() || null,
           },
         });
         // Let parent update its cache (so the list is fresh)
@@ -254,22 +280,64 @@ export const CustomerLookupSlideOver = component$<CustomerLookupSlideOverProps>(
             {showAdd.value && (
               <div style={{ marginTop: "0.875rem", display: "flex", flexDirection: "column", gap: "1rem", padding: "1rem", background: "var(--surface-3)", border: "1px solid var(--border)", borderRadius: "0.375rem" }}>
                 <div>
-                  <label style={labelStyle}>Name <span style="color:var(--error)">*</span></label>
+                  <label style={labelStyle}>Name / Firm Name <span style="color:var(--error)">*</span></label>
                   <input type="text" value={fname.value}
                     onInput$={(e) => { fname.value = (e.target as HTMLInputElement).value; }}
-                    placeholder="Customer name" style={inputStyle} />
+                    placeholder="e.g. M/S VISHAL ENTERPRISES" style={inputStyle} />
+                </div>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem" }}>
+                  <div>
+                    <label style={labelStyle}>Phone</label>
+                    <input type="tel" value={fphone.value}
+                      onInput$={(e) => { fphone.value = (e.target as HTMLInputElement).value; }}
+                      placeholder="9876543210" style={inputStyle} />
+                  </div>
+                  <div>
+                    <label style={labelStyle}>Email</label>
+                    <input type="email" value={femail.value}
+                      onInput$={(e) => { femail.value = (e.target as HTMLInputElement).value; }}
+                      placeholder="customer@email.com" style={inputStyle} />
+                  </div>
+                </div>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem" }}>
+                  <div>
+                    <label style={labelStyle}>GSTIN</label>
+                    <input type="text" value={fgstin.value}
+                      onInput$={(e) => { fgstin.value = (e.target as HTMLInputElement).value; }}
+                      placeholder="10ECBPK4595M1ZE" style={inputStyle} />
+                  </div>
+                  <div>
+                    <label style={labelStyle}>DL No. (Pharma/Medical)</label>
+                    <input type="text" value={fdl_no.value}
+                      onInput$={(e) => { fdl_no.value = (e.target as HTMLInputElement).value; }}
+                      placeholder="BR-PAT139474/139475" style={inputStyle} />
+                  </div>
                 </div>
                 <div>
-                  <label style={labelStyle}>Phone</label>
-                  <input type="tel" value={fphone.value}
-                    onInput$={(e) => { fphone.value = (e.target as HTMLInputElement).value; }}
-                    placeholder="9876543210" style={inputStyle} />
+                  <label style={labelStyle}>PAN No.</label>
+                  <input type="text" value={fpan.value}
+                    onInput$={(e) => { fpan.value = (e.target as HTMLInputElement).value; }}
+                    placeholder="AAAAA0000A" style={inputStyle} />
                 </div>
                 <div>
-                  <label style={labelStyle}>Email</label>
-                  <input type="email" value={femail.value}
-                    onInput$={(e) => { femail.value = (e.target as HTMLInputElement).value; }}
-                    placeholder="customer@email.com" style={inputStyle} />
+                  <label style={labelStyle}>Billing Address</label>
+                  <input type="text" value={fbilling_addr.value}
+                    onInput$={(e) => { fbilling_addr.value = (e.target as HTMLInputElement).value; }}
+                    placeholder="RC PLACE G.M ROAD" style={inputStyle} />
+                </div>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem" }}>
+                  <div>
+                    <label style={labelStyle}>City</label>
+                    <input type="text" value={fcity.value}
+                      onInput$={(e) => { fcity.value = (e.target as HTMLInputElement).value; }}
+                      placeholder="PATNA" style={inputStyle} />
+                  </div>
+                  <div>
+                    <label style={labelStyle}>State</label>
+                    <input type="text" value={fstate.value}
+                      onInput$={(e) => { fstate.value = (e.target as HTMLInputElement).value; }}
+                      placeholder="BIHAR" style={inputStyle} />
+                  </div>
                 </div>
               </div>
             )}

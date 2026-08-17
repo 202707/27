@@ -168,7 +168,7 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
 
 
 
-  // TopBar height = 3.2rem (mobile) / 3.4rem (desktop). Sticky so it stays visible while scrolling.
+  // TopBar height = 3.2rem (mobile) / 3.4rem (desktop) + safe area inset. Sticky so it stays visible while scrolling.
   // Left = 0 (width 100%) — app-main already has margin-left so no need to offset here.
   const topbarStyle = `
     position: sticky;
@@ -179,10 +179,12 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
     display: flex;
     align-items: center;
     justify-content: space-between;
-    height: var(--header-box-height, 3.4rem);
-    min-height: var(--header-box-height, 3.4rem);
-    max-height: var(--header-box-height, 3.4rem);
-    padding: 0 1.5rem;
+    height: calc(var(--header-box-height, 3.4rem) + env(safe-area-inset-top, 0px));
+    min-height: calc(var(--header-box-height, 3.4rem) + env(safe-area-inset-top, 0px));
+    max-height: calc(var(--header-box-height, 3.4rem) + env(safe-area-inset-top, 0px));
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-left: 1.5rem;
+    padding-right: 1.5rem;
     background: var(--surface-2);
     border-bottom: 1px solid var(--border);
     box-sizing: border-box;

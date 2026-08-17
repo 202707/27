@@ -11,7 +11,6 @@ import {
   LuMessageSquare,
   LuStickyNote,
   LuGraduationCap,
-  LuLink2,
   LuRss,
   LuTicket,
   LuUsers,

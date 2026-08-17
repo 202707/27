@@ -794,6 +794,7 @@ pub fn run() {
             commands::shop::billing::shop_list_invoices,
             commands::shop::billing::shop_today_profit,
             commands::shop::billing::shop_delete_invoice,
+            commands::shop::billing::shop_open_pdf,
             commands::shop::shop_analytics::shop_get_billing_analytics,
             commands::shop::shop_analytics::shop_aggregate_billing_analytics,
             commands::shop::shop_analytics::shop_get_item_billing_analytics,

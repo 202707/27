@@ -57,6 +57,17 @@ pub const TAX_SCHEMA: &[&str] = &[
     dl_no               TEXT,                              -- Drug License No. (pharma/medical businesses)
     address             TEXT,                              -- Full business address printed on invoices
     invoice_terms       TEXT,                              -- Payment/delivery terms printed at invoice footer
+    phone               TEXT,                              -- Business contact number printed on invoices
+    state_code          TEXT,                              -- e.g. "BIHAR[10]"
+    default_bill_design TEXT NOT NULL DEFAULT 'dotmatrix', -- dotmatrix | thermal | standard
+    header_top_text     TEXT NOT NULL DEFAULT '[ OM ]',    -- e.g. "[ OM ]"
+    invoice_title_text  TEXT NOT NULL DEFAULT '[ GST INVOICE ]', -- e.g. "[ GST INVOICE ]"
+    digital_sign_url    TEXT,                              -- Digital signature image URL or data
+    signatory_name      TEXT,                              -- Name printed under signature
+    jurisdiction_city   TEXT,                              -- e.g. "PATNA"
+    auto_print_enabled  INTEGER NOT NULL DEFAULT 0,        -- 1 = Auto-print receipt on POS bill settlement
+    pos_printer_type    TEXT NOT NULL DEFAULT 'system',    -- system | escpos_network
+    pos_printer_ip      TEXT NOT NULL DEFAULT '',          -- IP:port for ESC/POS network thermal printer
     filing_frequency    TEXT NOT NULL DEFAULT 'monthly',
     einvoice_enabled    INTEGER NOT NULL DEFAULT 0,
     eway_enabled        INTEGER NOT NULL DEFAULT 0,
@@ -277,6 +288,3 @@ pub const TAX_SCHEMA: &[&str] = &[
     r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_fin_currency_rates_date
      ON fin_currency_rates (profile_id, from_currency, to_currency, rate_date)"#,
 ];
-use super::Migration;
-
-pub const MIGRATIONS_SQL: &[Migration] = &[];

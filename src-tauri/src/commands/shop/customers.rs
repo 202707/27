@@ -33,6 +33,11 @@ pub struct Customer {
     pub phone: Option<String>,
     pub email: Option<String>,
     pub gstin: Option<String>,
+    pub pan: Option<String>,
+    pub dl_no: Option<String>,
+    pub billing_addr: Option<String>,
+    pub city: Option<String>,
+    pub state: Option<String>,
     pub credit_limit: f64,
     pub credit_used: f64,
     pub loyalty_pts: f64,
@@ -64,6 +69,11 @@ pub struct CreateCustomerData {
     pub phone: Option<String>,
     pub email: Option<String>,
     pub gstin: Option<String>,
+    pub pan: Option<String>,
+    pub dl_no: Option<String>,
+    pub billing_addr: Option<String>,
+    pub city: Option<String>,
+    pub state: Option<String>,
     pub credit_limit: Option<f64>,
 }
 
@@ -74,6 +84,11 @@ pub struct UpdateCustomerData {
     pub phone: Option<String>,
     pub email: Option<String>,
     pub gstin: Option<String>,
+    pub pan: Option<String>,
+    pub dl_no: Option<String>,
+    pub billing_addr: Option<String>,
+    pub city: Option<String>,
+    pub state: Option<String>,
     pub credit_limit: Option<f64>,
 }
 
@@ -114,8 +129,8 @@ pub async fn shop_create_customer(
     // 2. Insert shop_customers
     conn.execute(
         "INSERT INTO shop_customers \
-         (id, profile_id, contact_id, name, phone, email, gstin, credit_limit, is_active) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)",
+         (id, profile_id, contact_id, name, phone, email, gstin, pan, dl_no, billing_addr, city, state, credit_limit, is_active) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
         crate::turso_params![
             customer_id.clone(),
             profile_id.clone(),
@@ -124,6 +139,11 @@ pub async fn shop_create_customer(
             data.phone.clone().unwrap_or_default(),
             data.email.clone().unwrap_or_default(),
             data.gstin.clone().unwrap_or_default(),
+            data.pan.clone().unwrap_or_default(),
+            data.dl_no.clone().unwrap_or_default(),
+            data.billing_addr.clone().unwrap_or_default(),
+            data.city.clone().unwrap_or_default(),
+            data.state.clone().unwrap_or_default(),
             data.credit_limit.unwrap_or(0.0)
         ],
     )
@@ -137,6 +157,11 @@ pub async fn shop_create_customer(
         phone: data.phone,
         email: data.email,
         gstin: data.gstin,
+        pan: data.pan,
+        dl_no: data.dl_no,
+        billing_addr: data.billing_addr,
+        city: data.city,
+        state: data.state,
         credit_limit: data.credit_limit.unwrap_or(0.0),
         credit_used: 0.0,
         loyalty_pts: 0.0,
@@ -159,7 +184,7 @@ pub async fn shop_list_customers(state: State<'_, Arc<AppState>>) -> Result<Vec<
 
     let mut rows = conn
         .query(
-            "SELECT id, contact_id, name, phone, email, gstin, \
+            "SELECT id, contact_id, name, phone, email, gstin, pan, dl_no, billing_addr, city, state, \
                 credit_limit, credit_used, loyalty_pts, total_orders, total_spent, \
                 is_active, created_at \
          FROM shop_customers \
@@ -179,13 +204,18 @@ pub async fn shop_list_customers(state: State<'_, Arc<AppState>>) -> Result<Vec<
             phone: row.get::<String>(3).ok().filter(|s| !s.is_empty()),
             email: row.get::<String>(4).ok().filter(|s| !s.is_empty()),
             gstin: row.get::<String>(5).ok().filter(|s| !s.is_empty()),
-            credit_limit: row.get(6).unwrap_or(0.0),
-            credit_used: row.get(7).unwrap_or(0.0),
-            loyalty_pts: row.get(8).unwrap_or(0.0),
-            total_orders: row.get(9).unwrap_or(0),
-            total_spent: row.get(10).unwrap_or(0.0),
-            is_active: row.get(11).unwrap_or(1),
-            created_at: row.get(12).unwrap_or(0),
+            pan: row.get::<String>(6).ok().filter(|s| !s.is_empty()),
+            dl_no: row.get::<String>(7).ok().filter(|s| !s.is_empty()),
+            billing_addr: row.get::<String>(8).ok().filter(|s| !s.is_empty()),
+            city: row.get::<String>(9).ok().filter(|s| !s.is_empty()),
+            state: row.get::<String>(10).ok().filter(|s| !s.is_empty()),
+            credit_limit: row.get(11).unwrap_or(0.0),
+            credit_used: row.get(12).unwrap_or(0.0),
+            loyalty_pts: row.get(13).unwrap_or(0.0),
+            total_orders: row.get(14).unwrap_or(0),
+            total_spent: row.get(15).unwrap_or(0.0),
+            is_active: row.get(16).unwrap_or(1),
+            created_at: row.get(17).unwrap_or(0),
         });
     }
     Ok(out)
@@ -204,14 +234,14 @@ pub async fn shop_search_customers(
     let pattern = format!("%{}%", query.to_lowercase());
     let mut rows = conn
         .query(
-            "SELECT id, contact_id, name, phone, email, gstin, \
+            "SELECT id, contact_id, name, phone, email, gstin, pan, dl_no, billing_addr, city, state, \
                 credit_limit, credit_used, loyalty_pts, total_orders, total_spent, \
                 is_active, created_at \
          FROM shop_customers \
          WHERE profile_id = ? AND is_active = 1 \
-           AND (LOWER(name) LIKE ? OR phone LIKE ?) \
+           AND (LOWER(name) LIKE ? OR phone LIKE ? OR gstin LIKE ? OR dl_no LIKE ?) \
          ORDER BY name ASC LIMIT 10",
-            crate::turso_params![profile_id, pattern.clone(), pattern],
+            crate::turso_params![profile_id, pattern.clone(), pattern.clone(), pattern.clone(), pattern],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -225,13 +255,18 @@ pub async fn shop_search_customers(
             phone: row.get::<String>(3).ok().filter(|s| !s.is_empty()),
             email: row.get::<String>(4).ok().filter(|s| !s.is_empty()),
             gstin: row.get::<String>(5).ok().filter(|s| !s.is_empty()),
-            credit_limit: row.get(6).unwrap_or(0.0),
-            credit_used: row.get(7).unwrap_or(0.0),
-            loyalty_pts: row.get(8).unwrap_or(0.0),
-            total_orders: row.get(9).unwrap_or(0),
-            total_spent: row.get(10).unwrap_or(0.0),
-            is_active: row.get(11).unwrap_or(1),
-            created_at: row.get(12).unwrap_or(0),
+            pan: row.get::<String>(6).ok().filter(|s| !s.is_empty()),
+            dl_no: row.get::<String>(7).ok().filter(|s| !s.is_empty()),
+            billing_addr: row.get::<String>(8).ok().filter(|s| !s.is_empty()),
+            city: row.get::<String>(9).ok().filter(|s| !s.is_empty()),
+            state: row.get::<String>(10).ok().filter(|s| !s.is_empty()),
+            credit_limit: row.get(11).unwrap_or(0.0),
+            credit_used: row.get(12).unwrap_or(0.0),
+            loyalty_pts: row.get(13).unwrap_or(0.0),
+            total_orders: row.get(14).unwrap_or(0),
+            total_spent: row.get(15).unwrap_or(0.0),
+            is_active: row.get(16).unwrap_or(1),
+            created_at: row.get(17).unwrap_or(0),
         });
     }
     Ok(out)
@@ -249,7 +284,7 @@ pub async fn shop_get_customer_detail(
 
     let mut rows = conn
         .query(
-            "SELECT id, contact_id, name, phone, email, gstin, \
+            "SELECT id, contact_id, name, phone, email, gstin, pan, dl_no, billing_addr, city, state, \
                 credit_limit, credit_used, loyalty_pts, total_orders, total_spent, \
                 is_active, created_at \
          FROM shop_customers WHERE id = ? AND profile_id = ? LIMIT 1",
@@ -266,13 +301,18 @@ pub async fn shop_get_customer_detail(
             phone: row.get::<String>(3).ok().filter(|s| !s.is_empty()),
             email: row.get::<String>(4).ok().filter(|s| !s.is_empty()),
             gstin: row.get::<String>(5).ok().filter(|s| !s.is_empty()),
-            credit_limit: row.get(6).unwrap_or(0.0),
-            credit_used: row.get(7).unwrap_or(0.0),
-            loyalty_pts: row.get(8).unwrap_or(0.0),
-            total_orders: row.get(9).unwrap_or(0),
-            total_spent: row.get(10).unwrap_or(0.0),
-            is_active: row.get(11).unwrap_or(1),
-            created_at: row.get(12).unwrap_or(0),
+            pan: row.get::<String>(6).ok().filter(|s| !s.is_empty()),
+            dl_no: row.get::<String>(7).ok().filter(|s| !s.is_empty()),
+            billing_addr: row.get::<String>(8).ok().filter(|s| !s.is_empty()),
+            city: row.get::<String>(9).ok().filter(|s| !s.is_empty()),
+            state: row.get::<String>(10).ok().filter(|s| !s.is_empty()),
+            credit_limit: row.get(11).unwrap_or(0.0),
+            credit_used: row.get(12).unwrap_or(0.0),
+            loyalty_pts: row.get(13).unwrap_or(0.0),
+            total_orders: row.get(14).unwrap_or(0),
+            total_spent: row.get(15).unwrap_or(0.0),
+            is_active: row.get(16).unwrap_or(1),
+            created_at: row.get(17).unwrap_or(0),
         }
     } else {
         return Err("Customer not found".into());
@@ -322,13 +362,18 @@ pub async fn shop_update_customer(
 
     conn.execute(
         "UPDATE shop_customers \
-         SET name = ?, phone = ?, email = ?, gstin = ?, credit_limit = ?, updated_at = strftime('%s','now') \
+         SET name = ?, phone = ?, email = ?, gstin = ?, pan = ?, dl_no = ?, billing_addr = ?, city = ?, state = ?, credit_limit = ?, updated_at = strftime('%s','now') \
          WHERE id = ? AND profile_id = ?",
         crate::turso_params![
             data.name.trim().to_string(),
             data.phone.unwrap_or_default(),
             data.email.unwrap_or_default(),
             data.gstin.unwrap_or_default(),
+            data.pan.unwrap_or_default(),
+            data.dl_no.unwrap_or_default(),
+            data.billing_addr.unwrap_or_default(),
+            data.city.unwrap_or_default(),
+            data.state.unwrap_or_default(),
             data.credit_limit.unwrap_or(0.0),
             data.id,
             profile_id

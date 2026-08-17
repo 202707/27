@@ -7,11 +7,12 @@ import {
 } from "@builder.io/qwik";
 import { useNavigate, type DocumentHead } from "@builder.io/qwik-city";
 import { invoke } from "@tauri-apps/api/core";
-import { LuPlus, LuCheckCircle2, LuBarChart2 } from "@qwikest/icons/lucide";
+import { LuPlus, LuCheckCircle2, LuBarChart2, LuPrinter } from "@qwikest/icons/lucide";
 import { NewBillModal, type BilledResult } from "~/components/shop/NewBillModal";
 import type { CustomerBasic } from "~/components/shop/CustomerLookupSlideOver";
 import { InvoiceDetailSlideOver, type InvoiceBasic, type InvoiceDetail } from "~/components/shop/InvoiceDetailSlideOver";
 import { BillingTable } from "~/components/shop/BillingTable";
+import { InvoicePrintModal, openWhatsAppInvoice } from "~/components/shop/InvoicePrintModal";
 import { fmtMoney } from "~/lib/fin-format";
 
 const PAGE = 30;
@@ -100,6 +101,62 @@ export default component$(() => {
   const detailLoading = useSignal(false);
   const detailError   = useSignal<string | null>(null);
 
+  // Print modal
+  const showPrintModal = useSignal(false);
+  const printInvoiceDetail = useSignal<InvoiceDetail | null>(null);
+
+  const handlePrintInvoice = $(async (inv: InvoiceBasic | InvoiceDetail) => {
+    try {
+      if ("lines" in inv && inv.lines && inv.lines.length > 0) {
+        printInvoiceDetail.value = inv as InvoiceDetail;
+      } else {
+        const detail = await invoke<InvoiceDetail>("shop_get_invoice", { invoiceId: inv.id });
+        printInvoiceDetail.value = detail;
+      }
+    } catch (err) {
+      console.error("Failed to load invoice for print:", err);
+      // Fallback detail so print preview always renders
+      printInvoiceDetail.value = {
+        id:           inv.id,
+        doc_number:   inv.doc_number,
+        doc_date:     inv.doc_date,
+        status:       inv.status,
+        channel:      "pos",
+        subtotal:     inv.subtotal,
+        discount_amt: inv.discount_amt,
+        tax_amount:   inv.tax_amount,
+        grand_total:  inv.grand_total,
+        amount_paid:  inv.amount_paid,
+        amount_due:   inv.amount_due,
+        profit:       inv.profit,
+        notes:        null,
+        created_at:   inv.doc_date,
+        customer_name: inv.customer_name ?? null,
+        payment_mode:  inv.payment_mode ?? null,
+        lines:        [],
+      };
+    } finally {
+      showPrintModal.value = true;
+    }
+  });
+
+  const handleWhatsAppInvoice = $(async (inv: InvoiceBasic | InvoiceDetail) => {
+    let customerPhone = (inv as any).customer_phone || "";
+    if (!customerPhone) {
+      try {
+        const detail = await invoke<InvoiceDetail>("shop_get_invoice", { invoiceId: inv.id });
+        customerPhone = detail.customer_phone || "";
+      } catch { /* noop */ }
+    }
+    let storeName = "Our Store";
+    try {
+      const cfg = await invoke<any>("fin_get_tax_config").catch(() => null);
+      if (cfg?.legal_name) storeName = cfg.legal_name;
+    } catch { /* noop */ }
+
+    openWhatsAppInvoice(inv, customerPhone, storeName);
+  });
+
   // Success toast
   const lastBilled = useSignal<BilledResult | null>(null);
 
@@ -174,7 +231,17 @@ export default component$(() => {
           editInvoiceForModal.value = detail;
           showBillModal.value = true;
         })}
+        onPrint$={handlePrintInvoice}
+        onDownload$={handlePrintInvoice}
+        onWhatsApp$={handleWhatsAppInvoice}
       />
+
+      {showPrintModal.value && (
+        <InvoicePrintModal
+          open={showPrintModal}
+          invoice={printInvoiceDetail}
+        />
+      )}
 
       {/* Success toast */}
       {lastBilled.value && (
@@ -184,6 +251,18 @@ export default component$(() => {
             <div style={{ fontSize: "0.875rem", fontWeight: "600", color: "var(--text-primary)" }}>Payment recorded</div>
             <div style={{ fontSize: "0.8125rem", color: "var(--text-secondary)" }}>{lastBilled.value.docNumber} · {fmt(lastBilled.value.total)}</div>
           </div>
+          <button
+            type="button"
+            onClick$={$(() => {
+              if (lastBilled.value?.invoiceId) {
+                handlePrintInvoice({ id: lastBilled.value.invoiceId } as any);
+              }
+            })}
+            style={{ padding: "0.25rem 0.6rem", background: "var(--surface-3)", border: "1px solid var(--border)", borderRadius: "0.375rem", fontSize: "0.75rem", fontWeight: "600", color: "var(--text-primary)", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "0.25rem" }}
+          >
+            <LuPrinter style="width:0.875rem;height:0.875rem;" />
+            Print
+          </button>
           <button type="button" onClick$={$(() => { lastBilled.value = null; })}
             style={{ background: "transparent", border: "none", color: "var(--text-secondary)", cursor: "pointer", fontSize: "1.25rem", lineHeight: 1, marginLeft: "0.25rem" }}>×</button>
         </div>
@@ -291,6 +370,9 @@ export default component$(() => {
             alert(String(err));
           }
         })}
+        onPrintInvoice$={handlePrintInvoice}
+        onDownloadInvoice$={handlePrintInvoice}
+        onWhatsAppInvoice$={handleWhatsAppInvoice}
       />
     </>
   );

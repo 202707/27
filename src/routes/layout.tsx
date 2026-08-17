@@ -539,7 +539,7 @@ export default component$(() => {
       : "14rem";
 
   return (
-    <div class="app-layout" style={`padding-top: 2.1rem; --sidebar-width: ${sidebarWidthVal};`}>
+    <div class="app-layout" style={`--sidebar-width: ${sidebarWidthVal};`}>
       <TitleBar title={pageTitle} />
       <AppSidebar />
       <div class="app-main" style={`padding-left: ${catWidth}; transition: padding-left 0.2s ease, margin-left 0.2s ease;`}>
