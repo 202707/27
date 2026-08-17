@@ -10,8 +10,30 @@ export const MobileDock = component$<MobileDockProps>((props) => {
 
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(() => {
+    // 1. Android 3-button navigation bar detection
+    const updateNavDetection = () => {
+      const isAndroid = /Android/i.test(navigator.userAgent);
+      if (isAndroid) {
+        // On Android with 3 buttons, screen.height - innerHeight is >= 36px
+        // or window.screen.availHeight < window.screen.height - 30
+        const diff = window.screen.height - window.innerHeight;
+        const has3Buttons = diff >= 36 || (window.screen.availHeight < window.screen.height - 30);
+        if (has3Buttons) {
+          document.documentElement.classList.add("has-android-3button");
+        } else {
+          document.documentElement.classList.remove("has-android-3button");
+        }
+      }
+    };
+
+    updateNavDetection();
+    window.addEventListener("resize", updateNavDetection, { passive: true });
+
+    // 2. Scroll detection for dock auto-hide
     const scrollContainer = document.querySelector(".app-content");
-    if (!scrollContainer) return;
+    if (!scrollContainer) {
+      return () => window.removeEventListener("resize", updateNavDetection);
+    }
 
     const handleScroll = () => {
       const currentScrollY = scrollContainer.scrollTop;
@@ -26,7 +48,10 @@ export const MobileDock = component$<MobileDockProps>((props) => {
     };
 
     scrollContainer.addEventListener("scroll", handleScroll, { passive: true });
-    return () => scrollContainer.removeEventListener("scroll", handleScroll);
+    return () => {
+      window.removeEventListener("resize", updateNavDetection);
+      scrollContainer.removeEventListener("scroll", handleScroll);
+    };
   });
 
   return (

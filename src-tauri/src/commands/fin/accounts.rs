@@ -14,6 +14,15 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tauri::State;
 
+fn new_id(prefix: &str) -> String {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_micros();
+    format!("{}-{}", prefix, ts)
+}
+
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -212,13 +221,22 @@ pub async fn fin_seed_default_accounts(
     let mut created = Vec::new();
 
     for (suffix, code, name, acc_type, subtype, desc, sort) in defaults {
-        let id = format!("acc-{}-{}", suffix, &profile_id[..8.min(profile_id.len())]);
+        let id = format!("{}_{}", profile_id, suffix);
 
         conn.execute(
-            "INSERT OR IGNORE INTO fin_accounts
+            "INSERT INTO fin_accounts
              (id, profile_id, name, account_code, account_type, account_subtype,
               description, is_system, is_active, sort_order, created_at)
-             VALUES (?1,?2,?3,?4,?5,?6,?7,1,1,?8,?9)",
+             VALUES (?1,?2,?3,?4,?5,?6,?7,1,1,?8,?9)
+             ON CONFLICT(id) DO UPDATE SET
+               name=excluded.name,
+               account_code=excluded.account_code,
+               account_type=excluded.account_type,
+               account_subtype=excluded.account_subtype,
+               description=excluded.description,
+               is_system=1,
+               is_active=1,
+               sort_order=excluded.sort_order",
             crate::turso_params![
                 id.clone(),
                 profile_id.clone(),
@@ -317,8 +335,8 @@ pub async fn fin_create_account(
     let conn = db.conn().map_err(|e| e.to_string())?;
     let now = Utc::now().timestamp();
 
-    // Simple ID
-    let id = format!("acc-{:x}", now as u32 ^ profile_id.len() as u32);
+    // Unique ID
+    let id = new_id("acc");
 
     conn.execute(
         "INSERT INTO fin_accounts (id, profile_id, parent_id, name, account_code, account_type,

@@ -11,6 +11,15 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tauri::State;
 
+fn new_id(prefix: &str) -> String {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_micros();
+    format!("{}-{}", prefix, ts)
+}
+
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -77,22 +86,24 @@ pub async fn fin_create_expense(
     let tax_amount = args.tax_amount.unwrap_or(0.0);
     let total_amount = args.amount + tax_amount;
     let payment_mode = args.payment_mode.as_deref().unwrap_or("cash").to_string();
-    let id = format!("exp-{:x}", now as u32 ^ profile_id.len() as u32);
+    let id = new_id("exp");
 
     // Resolve account IDs for journal entry
     let exp_code = expense_account_code(&args.category);
     let pay_code = payment_mode_account_code(&payment_mode);
+    let exp_suffix = match exp_code {
+        "5100" => "rent",
+        "5200" => "sal",
+        "5300" => "util",
+        "5400" => "mktg",
+        "5500" => "travel",
+        "5001" => "cogs",
+        _ => "misc",
+    };
     let exp_acc = args
         .account_id
         .clone()
-        .or_else(|| None) // use account from args if given
-        .unwrap_or_else(|| {
-            format!(
-                "acc-{}-{}",
-                exp_code,
-                &profile_id[..8.min(profile_id.len())]
-            )
-        });
+        .unwrap_or_else(|| format!("{}_{}", profile_id, exp_suffix));
 
     // Try to get proper account ID from DB, fall back to constructed id
     let expense_account_id = account_id_by_code(&conn, &profile_id, exp_code)
@@ -100,7 +111,13 @@ pub async fn fin_create_expense(
         .unwrap_or(exp_acc);
     let payment_account_id = account_id_by_code(&conn, &profile_id, pay_code)
         .await
-        .unwrap_or_else(|| format!("acc-cash-{}", &profile_id[..8.min(profile_id.len())]));
+        .unwrap_or_else(|| {
+            if pay_code == "1002" {
+                format!("{}_bank", profile_id)
+            } else {
+                format!("{}_cash", profile_id)
+            }
+        });
 
     let narration = format!(
         "{} — {}",

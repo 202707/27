@@ -21,6 +21,7 @@ export interface ShopUnit {
   symbol: string;
   unit_type: string;
   is_decimal: number;
+  is_default?: number;
   is_active: number;
 }
 

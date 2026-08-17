@@ -215,7 +215,7 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
             <Link
               href="/dashboard"
               title="BusinessKit"
-              style="display:flex;align-items:center;justify-content:center;width:var(--header-box-height, 3.4rem);height:var(--header-box-height, 3.4rem);margin-left:-1.5rem;border-right:1px solid var(--border);color:var(--text-primary);text-decoration:none;flex-shrink:0;box-sizing:border-box;"
+              style="display:flex;align-items:center;justify-content:center;width:var(--header-box-height, 3.4rem);height:var(--header-box-height, 3.4rem);margin-left:calc(-1 * var(--topbar-padding-x, 1.5rem));border-right:1px solid var(--border);color:var(--text-primary);text-decoration:none;flex-shrink:0;box-sizing:border-box;"
             >
               <div style="width:1.85rem;height:1.85rem;border-radius:0.55rem;overflow:hidden;display:flex;align-items:center;justify-content:center;">
                 <svg width="24" height="24" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:100%;">

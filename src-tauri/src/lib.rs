@@ -768,6 +768,7 @@ pub fn run() {
             commands::shop::categories::shop_seed_categories,
             commands::shop::categories::shop_create_category,
             commands::shop::categories::shop_update_category,
+            commands::shop::categories::shop_set_default_category,
             commands::shop::categories::shop_delete_category,
             // Shop — Phase 1: Collections
             commands::shop::collections::shop_list_collections,
@@ -779,6 +780,7 @@ pub fn run() {
             commands::shop::units::shop_seed_units,
             commands::shop::units::shop_create_unit,
             commands::shop::units::shop_update_unit,
+            commands::shop::units::shop_set_default_unit,
             commands::shop::units::shop_delete_unit,
             // Shop — Phase 1: Item Variants
             commands::shop::variants::shop_list_variants,

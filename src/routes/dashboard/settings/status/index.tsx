@@ -68,7 +68,7 @@ export default component$(() => {
       provisionMsg.value = { ok: true, msg };
       const pid = ctx.activeProfileId.value;
       if (pid) localStorage.removeItem(`bk-provisioned-${pid}`);
-      await refresh();
+      await refresh(true);
       if (status.value?.last_provisioned_at && pid) {
         localStorage.setItem(`bk-provisioned-${pid}`, String(status.value.last_provisioned_at));
       }
@@ -85,7 +85,7 @@ export default component$(() => {
     try {
       const msg = await provisionMigrationsNow();
       provisionMsg.value = { ok: true, msg };
-      await refresh();
+      await refresh(true);
     } catch (e: any) {
       provisionMsg.value = { ok: false, msg: String(e) };
     } finally {
@@ -99,7 +99,7 @@ export default component$(() => {
     try {
       const msg = await recreateUserTable(tableName);
       provisionMsg.value = { ok: true, msg };
-      await refresh();
+      await refresh(true);
     } catch (e: any) {
       provisionMsg.value = { ok: false, msg: String(e) };
     } finally {
@@ -113,7 +113,7 @@ export default component$(() => {
     try {
       const msg = await recreateUserTriggers(group);
       provisionMsg.value = { ok: true, msg };
-      await refresh();
+      await refresh(true);
     } catch (e: any) {
       provisionMsg.value = { ok: false, msg: String(e) };
     } finally {
@@ -127,7 +127,7 @@ export default component$(() => {
     try {
       const msg = await recreateSingleTrigger(triggerName);
       provisionMsg.value = { ok: true, msg };
-      await refresh();
+      await refresh(true);
     } catch (e: any) {
       provisionMsg.value = { ok: false, msg: String(e) };
     } finally {

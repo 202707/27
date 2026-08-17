@@ -74,7 +74,7 @@ pub async fn fin_create_bank_account(
     let acc_id = args
         .fin_account_id
         .clone()
-        .unwrap_or_else(|| format!("acc-bank-{}", &profile_id[..8.min(profile_id.len())]));
+        .unwrap_or_else(|| format!("{}_bank", profile_id));
 
     conn.execute(
         "INSERT INTO fin_bank_accounts

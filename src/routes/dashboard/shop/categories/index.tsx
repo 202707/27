@@ -20,6 +20,7 @@ interface ShopCategory {
   slug: string;
   parent_id?: string | null;
   sort_order: number;
+  is_default?: number;
   is_active: number;
 }
 

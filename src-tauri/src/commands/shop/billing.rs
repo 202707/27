@@ -281,7 +281,7 @@ pub async fn shop_create_invoice(
          (id, profile_id, user_id, updated_by, doc_type, doc_number, channel, status, \
           subtotal, discount_amt, taxable_amt, tax_amount, grand_total, \
           amount_paid, amount_due, profit, notes, customer_id, vendor_id) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)",
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         crate::turso_params![
             doc_id.clone(),
             profile_id.clone(),
@@ -299,6 +299,7 @@ pub async fn shop_create_invoice(
             grand_total,
             amount_paid_init,
             amount_due_init,
+            0.0_f64,
             data.notes.clone(),
             data.customer_id.clone(),
             data.vendor_id.clone()

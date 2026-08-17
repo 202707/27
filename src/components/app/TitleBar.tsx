@@ -56,7 +56,7 @@ const STYLES = `
     color: #ffffff !important;
   }
 
-  @media (max-width: 768px) {
+  @media (max-width: 768px), (hover: none) and (pointer: coarse) {
     .app-titlebar {
       display: none !important;
     }
@@ -70,18 +70,25 @@ export default component$<TitleBarProps>(({ title }) => {
   const activeProfile = ctx.profiles.value.find((p: any) => p.id === ctx.activeProfileId.value);
   const profileName = activeProfile?.title ?? ctx.org.value?.name ?? "";
 
+  const isDesktop = useSignal(true);
   const isWindows = useSignal(false);
   const isMaximized = useSignal(false);
 
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async () => {
-    // Detect Windows / non-Mac desktop
+    // Detect mobile / tablet vs desktop
     const userAgent = navigator.userAgent || "";
     const platform = (navigator as any).userAgentData?.platform || navigator.platform || "";
+    const isTouchOrMobile =
+      /Android|iPhone|iPad|iPod|Mobile|Tablet/i.test(userAgent) ||
+      (typeof navigator.maxTouchPoints === "number" && navigator.maxTouchPoints > 2 && /Macintosh/i.test(userAgent));
+
+    isDesktop.value = !isTouchOrMobile;
+
     const isWin =
       userAgent.includes("Windows") ||
       platform.includes("Win") ||
-      (!userAgent.includes("Mac") && !userAgent.includes("Android") && !userAgent.includes("iPhone"));
+      (!userAgent.includes("Mac") && !userAgent.includes("Android") && !userAgent.includes("iPhone") && !isTouchOrMobile);
 
     isWindows.value = isWin;
 

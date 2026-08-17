@@ -88,11 +88,13 @@ export interface ShopUnit {
   id: string;
   name: string;
   symbol: string;
+  is_default?: number;
 }
 
 export interface ShopCategory {
   id: string;
   name: string;
+  is_default?: number;
 }
 
 export interface ShopProductTableProps {

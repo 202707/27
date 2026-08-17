@@ -47,11 +47,74 @@ const STYLES = `
     height: 100dvh;
     max-height: 100dvh;
     background: var(--surface-2);
+    border-left: 1px solid var(--border);
     z-index: 401;
     display: flex;
     flex-direction: column;
+    overflow: hidden;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
     will-change: transform;
     transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 200ms ease;
+  }
+
+  .slideover-panel::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+
+  .slideover-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 1.5rem;
+    height: 3.5rem;
+    min-height: 3.5rem;
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+    box-sizing: border-box;
+  }
+
+  .slideover-body {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    overflow-y: auto;
+    overflow-x: hidden;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+    padding: 1.5rem;
+    min-height: 0;
+    box-sizing: border-box;
+    position: relative;
+    z-index: 1;
+  }
+
+  .slideover-body::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+
+  .slideover-footer {
+    flex-shrink: 0;
+    background: var(--surface-2);
+    box-sizing: border-box;
+    position: relative;
+    z-index: 200;
+  }
+
+  /* Tablet / iPad (Both Portrait & Landscape up to 1280px, and touch devices): Title bar top padding + Save button bottom padding */
+  @media (min-width: 641px) and (max-width: 1280px), (min-width: 641px) and (hover: none) and (pointer: coarse) {
+    .slideover-header {
+      padding-top: 1rem !important;
+      min-height: calc(3.5rem + 1rem) !important;
+      height: auto !important;
+    }
+    .slideover-footer {
+      padding-bottom: 1.25rem !important;
+    }
   }
 
   @media (max-width: 640px) {
@@ -61,7 +124,18 @@ const STYLES = `
       left: 0 !important;
       right: 0 !important;
       border-left: none !important;
-      border-radius: 0 !important;
+    }
+    .slideover-header {
+      padding: 0 1.25rem !important;
+      padding-top: env(safe-area-inset-top, 0px) !important;
+      min-height: calc(3.5rem + env(safe-area-inset-top, 0px)) !important;
+      height: auto !important;
+    }
+    .slideover-body {
+      padding: 1.25rem !important;
+    }
+    .slideover-footer {
+      padding-bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px)) !important;
     }
   }
 `;
@@ -119,19 +193,7 @@ export const SlideOver = component$<SlideOverProps>(({ open, title, subtitle, wi
         }}
       >
         {/* ── Header ──────────────────────────────────────────────────────── */}
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            padding: "0 1.5rem",
-            paddingTop: "env(safe-area-inset-top, 0px)",
-            minHeight: "calc(3.5rem + env(safe-area-inset-top, 0px))",
-            borderBottom: "1px solid var(--border)",
-            flexShrink: "0",
-            boxSizing: "border-box",
-          }}
-        >
+        <div class="slideover-header">
           <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", minWidth: "0" }}>
             {icon === "book" && <LuBookOpen style="width:1.25rem;height:1.25rem;color:var(--brand-primary);flex-shrink:0;" />}
             {icon === "flame" && <LuFlame style="width:1.25rem;height:1.25rem;color:#d97706;flex-shrink:0;" />}
@@ -206,28 +268,12 @@ export const SlideOver = component$<SlideOverProps>(({ open, title, subtitle, wi
         </div>
 
         {/* ── Body (scrollable) ───────────────────────────────────────────── */}
-        <div
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            flex: "1",
-            overflowY: "auto",
-            padding: "1.5rem",
-            paddingBottom: "calc(1.5rem + env(safe-area-inset-bottom, 0px))",
-            minHeight: 0,
-          }}
-        >
+        <div class="slideover-body">
           <Slot />
         </div>
 
         {/* ── Footer (pinned below scroll area) ───────────────────────────── */}
-        <div
-          style={{
-            flexShrink: "0",
-            paddingBottom: "env(safe-area-inset-bottom, 0px)",
-            background: "var(--surface-2)",
-          }}
-        >
+        <div class="slideover-footer">
           <Slot name="footer" />
         </div>
       </div>

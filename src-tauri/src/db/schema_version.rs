@@ -1,6 +1,6 @@
 // src-tauri/src/db/schema_version.rs
 
-pub const SCHEMA_VERSION: &str = "2026-08-17c";
+pub const SCHEMA_VERSION: &str = "2026-08-17d";
 
 pub const CORE_MIGRATIONS: &[crate::db::schema::Migration] = &[
     crate::db::schema::Migration {
@@ -63,5 +63,16 @@ pub const CORE_MIGRATIONS: &[crate::db::schema::Migration] = &[
         id: "fin_tax_configs_pos_printer_ip_v1",
         table: "fin_tax_configs",
         sql: "ALTER TABLE fin_tax_configs ADD COLUMN pos_printer_ip TEXT NOT NULL DEFAULT ''",
+    },
+    // ── shop_categories & shop_units is_default ──────────────────────────────
+    crate::db::schema::Migration {
+        id: "shop_categories_is_default_v1",
+        table: "shop_categories",
+        sql: "ALTER TABLE shop_categories ADD COLUMN is_default INTEGER NOT NULL DEFAULT 0",
+    },
+    crate::db::schema::Migration {
+        id: "shop_units_is_default_v1",
+        table: "shop_units",
+        sql: "ALTER TABLE shop_units ADD COLUMN is_default INTEGER NOT NULL DEFAULT 0",
     },
 ];

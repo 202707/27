@@ -29,6 +29,7 @@ pub const SHOP_SCHEMA: &[&str] = &[
     description TEXT,
     media_id    TEXT,
     sort_order  INTEGER NOT NULL DEFAULT 0,
+    is_default  INTEGER NOT NULL DEFAULT 0,
     is_active   INTEGER NOT NULL DEFAULT 1,
     attributes  TEXT NOT NULL DEFAULT '[]',
     created_at  INTEGER NOT NULL DEFAULT (strftime('%s','now'))
@@ -83,6 +84,7 @@ pub const SHOP_SCHEMA: &[&str] = &[
     symbol     TEXT NOT NULL,
     unit_type  TEXT NOT NULL DEFAULT 'count',
     is_decimal INTEGER NOT NULL DEFAULT 0,
+    is_default INTEGER NOT NULL DEFAULT 0,
     is_active  INTEGER NOT NULL DEFAULT 1
   )"#,
     r#"CREATE INDEX IF NOT EXISTS idx_shop_units_profile

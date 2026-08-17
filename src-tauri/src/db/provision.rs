@@ -9,7 +9,7 @@ use anyhow::Result;
 /// Run all schema SQL against the user's Turso DB.
 /// Core schema for base UserDB provisioning.
 /// Installable apps (Shop, Tax, Accounts, Payroll, Forms, Jobs, etc.) are installed on-demand via app_commands.
-pub fn get_all_schema_sql() -> Vec<&'static str> {
+pub fn get_core_schema_sql() -> Vec<&'static str> {
     let core_schema = SCHEMA_SQL.to_vec();
     [
         core_schema.as_slice(),
@@ -24,50 +24,157 @@ pub fn get_all_schema_sql() -> Vec<&'static str> {
     .concat()
 }
 
+pub fn get_all_known_schema_sql() -> Vec<&'static str> {
+    let core_schema = SCHEMA_SQL.to_vec();
+    [
+        core_schema.as_slice(),
+        crate::db::schema::content::SCHEMA_SQL,
+        crate::db::schema::crm::SCHEMA_SQL,
+        crate::db::schema::email::SCHEMA_SQL,
+        crate::db::schema::product_triggers::SCHEMA_SQL,
+        crate::db::schema::links::SCHEMA_SQL,
+        crate::db::schema::pages::SCHEMA_SQL,
+        crate::db::schema::products::SCHEMA_SQL,
+        crate::db::schema::shop::SHOP_SCHEMA,
+        crate::db::schema::shop_ops::SHOP_OPS_SCHEMA,
+        crate::db::schema::tax::TAX_SCHEMA,
+        crate::db::schema::accounts::ACCOUNTS_SCHEMA,
+        crate::db::schema::payroll::PAYROLL_SCHEMA,
+        crate::db::schema::chat_agent::SCHEMA_SQL,
+        crate::db::schema::social::SCHEMA_SQL,
+        crate::db::schema::community::SCHEMA_SQL,
+        crate::db::schema::community_triggers::SCHEMA_SQL,
+        crate::db::schema::agents::SCHEMA_SQL,
+        crate::db::schema::gsc::SCHEMA_SQL,
+        crate::db::schema::feedback::SCHEMA_SQL,
+        crate::db::schema::review::SCHEMA_SQL,
+        crate::db::schema::ads::SCHEMA_SQL,
+        crate::db::schema::affiliate::SCHEMA_SQL,
+        crate::db::schema::forms::SCHEMA_SQL,
+        crate::db::schema::jobs::SCHEMA_SQL,
+    ]
+    .concat()
+}
+
+/// Run all schema SQL across all modules against the user's Turso DB.
+pub fn get_all_schema_sql() -> Vec<&'static str> {
+    get_all_known_schema_sql()
+}
+
 pub async fn provision_single_table(db: &UserDb, target_table: &str) -> Result<()> {
     let conn = db.conn()?;
-    let target = target_table.to_lowercase();
+    let target = target_table
+        .trim()
+        .trim_matches('"')
+        .trim_matches('`')
+        .to_lowercase();
 
     let mut matched_count = 0;
-    for sql in get_all_schema_sql() {
-        let stmt_trimmed = sql.trim().to_lowercase();
-        let is_match = if stmt_trimmed.starts_with("create table if not exists ") {
-            if let Some(paren_idx) = stmt_trimmed.find('(') {
-                let name_part = stmt_trimmed[27..paren_idx].trim().trim_matches('"');
-                name_part == target
-            } else {
-                false
-            }
-        } else if stmt_trimmed.starts_with("create index ")
-            || stmt_trimmed.starts_with("create unique index ")
-        {
-            stmt_trimmed.contains(&format!(" on {} ", target))
-                || stmt_trimmed.contains(&format!(" on {}(", target))
-                || stmt_trimmed.contains(&format!(" on {} (", target))
-        } else if stmt_trimmed.starts_with("create trigger ") {
-            stmt_trimmed.contains(&format!(" on {} ", target))
-                || stmt_trimmed.contains(&format!(" on {}(", target))
-                || stmt_trimmed.contains(&format!(" on {} (", target))
-        } else {
-            false
-        };
+    let mut table_created = false;
 
-        if is_match {
-            matched_count += 1;
-            println!(
-                "Provisioning single table {} executing: {}",
-                target,
-                &sql[0..std::cmp::min(sql.len(), 50)]
-            );
-            if let Err(e) = conn.execute(sql, crate::turso_params![]).await {
-                log::warn!("Single table provision stmt failed: {}", e);
+    for sql in get_all_known_schema_sql() {
+        let s = sql.trim();
+        let upper = s.to_uppercase();
+
+        // 1. Match CREATE TABLE statement
+        if upper.starts_with("CREATE TABLE") {
+            if let Some(paren_idx) = s.find('(') {
+                let before_paren = &s[..paren_idx];
+                let tokens: Vec<&str> = before_paren.split_whitespace().collect();
+                if let Some(tbl_name) = tokens.last() {
+                    let clean_tbl = tbl_name
+                        .trim_matches('"')
+                        .trim_matches('`')
+                        .to_lowercase();
+                    if clean_tbl == target {
+                        matched_count += 1;
+                        table_created = true;
+                        log::info!(
+                            "Executing CREATE TABLE for '{}': {}",
+                            target,
+                            &s[0..std::cmp::min(s.len(), 60)]
+                        );
+                        conn.execute(sql, crate::turso_params![]).await?;
+                    }
+                }
+            }
+        }
+        // 2. Match CREATE INDEX / CREATE UNIQUE INDEX
+        else if upper.starts_with("CREATE INDEX") || upper.starts_with("CREATE UNIQUE INDEX") {
+            let tokens: Vec<&str> = s.split_whitespace().collect();
+            let mut i = 0;
+            while i < tokens.len() && !tokens[i].eq_ignore_ascii_case("ON") {
+                i += 1;
+            }
+            if i + 1 < tokens.len() {
+                let on_tbl = tokens[i + 1]
+                    .split('(')
+                    .next()
+                    .unwrap_or("")
+                    .trim_matches('"')
+                    .trim_matches('`')
+                    .to_lowercase();
+                if on_tbl == target {
+                    matched_count += 1;
+                    log::info!(
+                        "Executing CREATE INDEX for '{}': {}",
+                        target,
+                        &s[0..std::cmp::min(s.len(), 60)]
+                    );
+                    let _ = conn.execute(sql, crate::turso_params![]).await;
+                }
+            }
+        }
+        // 3. Match CREATE TRIGGER
+        else if upper.starts_with("CREATE TRIGGER") {
+            let tokens: Vec<&str> = s.split_whitespace().collect();
+            let mut i = 0;
+            while i < tokens.len() && !tokens[i].eq_ignore_ascii_case("ON") {
+                i += 1;
+            }
+            if i + 1 < tokens.len() {
+                let on_tbl = tokens[i + 1]
+                    .split('(')
+                    .next()
+                    .unwrap_or("")
+                    .trim_matches('"')
+                    .trim_matches('`')
+                    .to_lowercase();
+                if on_tbl == target {
+                    matched_count += 1;
+                    log::info!(
+                        "Executing CREATE TRIGGER for '{}': {}",
+                        target,
+                        &s[0..std::cmp::min(s.len(), 60)]
+                    );
+                    let _ = conn.execute(sql, crate::turso_params![]).await;
+                }
             }
         }
     }
 
-    println!(
+    if !table_created {
+        return Err(anyhow::anyhow!(
+            "Table definition for '{}' not found in any schema module",
+            target_table
+        ));
+    }
+
+    // Clear recorded migration history for this table so ALTER TABLE migrations can re-apply cleanly
+    let _ = conn
+        .execute(
+            "DELETE FROM _schema_migrations WHERE id IN (SELECT id FROM _schema_migrations WHERE id LIKE ?1)",
+            crate::turso_params![format!("{}%", target)],
+        )
+        .await;
+
+    // Run migrations to apply any ALTER TABLE columns added via migrations
+    let _ = run_migrations(db).await;
+
+    log::info!(
         "provision_single_table for '{}' executed {} statements.",
-        target, matched_count
+        target,
+        matched_count
     );
     Ok(())
 }
@@ -76,10 +183,10 @@ pub async fn provision_user_database(db: &UserDb) -> Result<()> {
     log::info!("Provisioning UserDB schema...");
     let conn = db.conn()?;
 
-    let all_schema_sql = get_all_schema_sql();
+    let core_schema_sql = get_core_schema_sql();
 
     // Execute in chunks of 50 using execute_statements (which does NOT split triggers on semicolons)
-    for chunk in all_schema_sql.chunks(50) {
+    for chunk in core_schema_sql.chunks(50) {
         if let Err(e) = conn.execute_statements(chunk).await {
             log::warn!(
                 "Batch chunk failed ({}), falling back to sequential execution for this chunk...",
@@ -95,7 +202,7 @@ pub async fn provision_user_database(db: &UserDb) -> Result<()> {
 
     log::info!(
         "UserDB core provisioning complete ({} statements)",
-        all_schema_sql.len()
+        core_schema_sql.len()
     );
 
     // ── Migrations runner ────────────────────────────────────────────────────────

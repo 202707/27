@@ -311,7 +311,7 @@ export default component$(() => {
   const canCreateOrg = ctx.organizations.value.length < maxOrgs;
 
   return (
-    <aside style={`position:fixed;left:0;top:var(--titlebar-height, 2.1rem);height:calc(100% - var(--titlebar-height, 2.1rem));height:calc(100dvh - var(--titlebar-height, 2.1rem));width:var(--sidebar-width);max-width:var(--sidebar-width);display:flex;flex-direction:column;align-items:${isExpanded ? "stretch" : "center"};background-color:${p.surface};border-right:1px solid ${p.border};border-top:0px solid ${p.border};z-index:30;box-sizing:border-box;transition:width 0.2s ease;`}>
+    <aside style={`position:fixed;left:0;top:var(--titlebar-height, 2.1rem);height:calc(100% - var(--titlebar-height, 2.1rem));height:calc(100dvh - var(--titlebar-height, 2.1rem));width:var(--sidebar-width);max-width:var(--sidebar-width);display:flex;flex-direction:column;align-items:${isExpanded ? "stretch" : "center"};background-color:${p.surface};border-right:1px solid ${p.border};border-top:0px solid ${p.border};z-index:100;box-sizing:border-box;transition:width 0.2s ease;`}>
 
       {/* ── Logo header ────────────────────────────────────────────────── */}
       <div style={`width:100%;height:calc(var(--header-box-height, 3.4rem) + env(safe-area-inset-top, 0px));min-height:calc(var(--header-box-height, 3.4rem) + env(safe-area-inset-top, 0px));max-height:calc(var(--header-box-height, 3.4rem) + env(safe-area-inset-top, 0px));padding-top:env(safe-area-inset-top, 0px);flex-shrink:0;display:flex;align-items:center;justify-content:${isExpanded ? "flex-start" : "center"};padding-left:${isExpanded ? "1rem" : "0"};padding-right:${isExpanded ? "1rem" : "0"};border-bottom:1px solid ${p.border};box-sizing:border-box;`}>
@@ -320,12 +320,12 @@ export default component$(() => {
             /* Apple-style icon (no glow) when open */
             <div style="width:1.85rem;height:1.85rem;border-radius:0.55rem;overflow:hidden;flex-shrink:0;display:flex;align-items:center;justify-content:center;">
               <svg width="28" height="28" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:100%;">
-                <rect width="512" height="512" fill="url(#bk_logo_grad_sidebar)"/>
-                <path d="M256 128C233.909 128 216 145.909 216 168C216 190.091 233.909 208 256 208C278.091 208 296 190.091 296 168C296 145.909 278.091 128 256 128ZM256 128V96M400 303C364.819 342.86 313.345 368 256 368C198.655 368 147.181 342.86 112 303M235.917 202.587L112 416M276.083 202.587L400 416" stroke="#F4F4F4" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/>
+                <rect width="512" height="512" fill="url(#bk_logo_grad_sidebar)" />
+                <path d="M256 128C233.909 128 216 145.909 216 168C216 190.091 233.909 208 256 208C278.091 208 296 190.091 296 168C296 145.909 278.091 128 256 128ZM256 128V96M400 303C364.819 342.86 313.345 368 256 368C198.655 368 147.181 342.86 112 303M235.917 202.587L112 416M276.083 202.587L400 416" stroke="#F4F4F4" stroke-width="36" stroke-linecap="round" stroke-linejoin="round" />
                 <defs>
                   <linearGradient id="bk_logo_grad_sidebar" x1="256" y1="0" x2="256" y2="512" gradientUnits="userSpaceOnUse">
-                    <stop stop-color="#BF2F00"/>
-                    <stop offset="1" stop-color="#D97757"/>
+                    <stop stop-color="#BF2F00" />
+                    <stop offset="1" stop-color="#D97757" />
                   </linearGradient>
                 </defs>
               </svg>
@@ -344,7 +344,7 @@ export default component$(() => {
       </div>
 
       {/* ── Profile switcher (top of nav — mirrors ThinSidebar) ────────── */}
-      <div style={`position:relative;width:100%;margin-top:0.75rem;display:flex;justify-content:${isExpanded ? "stretch" : "center"};padding:${isExpanded ? "0 0.625rem" : "0"};box-sizing:border-box;`}>
+      <div style={`position:relative;width:100%;margin-top:1rem;margin-bottom:0.65rem;display:flex;justify-content:${isExpanded ? "stretch" : "center"};padding:${isExpanded ? "0 0.625rem" : "0"};box-sizing:border-box;`}>
         <button
           ref={profileBtnRef}
           class="bk-profile-btn"
@@ -387,8 +387,8 @@ export default component$(() => {
             ref={profileRef}
             class="bk-dropdown-menu"
             style={isExpanded
-              ? "position:absolute;top:100%;left:0.625rem;right:0.625rem;margin-top:0.35rem;min-width:13rem;background-color:var(--surface-2);border:1px solid var(--border);border-radius:0.5rem;box-shadow:var(--shadow-md);display:flex;flex-direction:column;z-index:50;"
-              : "position:absolute;top:0;left:100%;margin-left:0.5rem;min-width:13rem;background-color:var(--surface-2);border:1px solid var(--border);border-radius:0.5rem;box-shadow:var(--shadow-md);display:flex;flex-direction:column;z-index:50;"}
+              ? "position:absolute;top:100%;left:0.625rem;right:0.625rem;margin-top:0.35rem;min-width:13rem;background-color:var(--surface-2);border:1px solid var(--border);border-radius:0.5rem;box-shadow:0 10px 30px rgba(0,0,0,0.35);display:flex;flex-direction:column;z-index:10001;"
+              : "position:absolute;top:0;left:100%;margin-left:0.5rem;min-width:13rem;background-color:var(--surface-2);border:1px solid var(--border);border-radius:0.5rem;box-shadow:0 10px 30px rgba(0,0,0,0.35);display:flex;flex-direction:column;z-index:10001;"}
           >
             {/* Organization Header */}
             {ctx.org.value && (
@@ -616,7 +616,7 @@ export default component$(() => {
       </div>
 
       {/* ── Main nav (flex-1) ─────────────────── */}
-      <nav style={`flex:1;display:flex;flex-direction:column;align-items:${isExpanded ? "stretch" : "center"};width:100%;padding:${isExpanded ? "0.75rem 0.625rem" : "1rem 0"};overflow-y:auto;min-height:0;row-gap:0.25rem;box-sizing:border-box;`}>
+      <nav style={`flex:1;display:flex;flex-direction:column;align-items:${isExpanded ? "stretch" : "center"};width:100%;padding:${isExpanded ? "0 0.625rem 0.75rem" : "0 0 0.75rem"};overflow-y:auto;min-height:0;row-gap:0.25rem;box-sizing:border-box;`}>
         {NAV_ITEMS.map(({ id, icon, href, label }) => {
           const isActive = id === activeId;
           const bg = isActive ? p.activeBackground : "transparent";
@@ -694,7 +694,7 @@ export default component$(() => {
       </nav>
 
       {/* ── Bottom controls ────────────────────────────────────── */}
-      <div style={`margin-top:auto;display:flex;flex-direction:column;align-items:${isExpanded ? "stretch" : "center"};width:100%;flex-shrink:0;row-gap:0.25rem;padding:${isExpanded ? "0.75rem 0.625rem calc(1.5rem + env(safe-area-inset-bottom, 0px))" : "0.75rem 0 calc(1.5rem + env(safe-area-inset-bottom, 0px))"};box-sizing:border-box;border-top:1px solid ${p.border};`}>
+      <div style={`margin-top:auto;display:flex;flex-direction:column;align-items:${isExpanded ? "stretch" : "center"};width:100%;flex-shrink:0;row-gap:0.25rem;padding:${isExpanded ? "0.75rem 0.625rem calc(2.75rem + env(safe-area-inset-bottom, 0px))" : "0.75rem 0 calc(2.75rem + env(safe-area-inset-bottom, 0px))"};box-sizing:border-box;border-top:1px solid ${p.border};`}>
         {/* Refresh App button */}
         <button
           onClick$={$(() => window.location.reload())}
@@ -745,7 +745,7 @@ export default component$(() => {
           {menuOpen.value && (
             <div
               ref={menuRef}
-              style="position:absolute;bottom:0;left:100%;margin-left:0.5rem;margin-bottom:0.5rem;min-width:11rem;background-color:var(--surface-2);border:1px solid var(--border);border-radius:0.5rem;box-shadow:var(--shadow-md);display:flex;flex-direction:column;z-index:50;"
+              style="position:absolute;bottom:0.25rem;left:100%;margin-left:0.5rem;min-width:11rem;background-color:var(--surface-2);border:1px solid var(--border);border-radius:0.5rem;box-shadow:0 10px 30px rgba(0,0,0,0.35);display:flex;flex-direction:column;z-index:10001;"
             >
               {/* 1 — signed in as */}
               {userEmail.value && (

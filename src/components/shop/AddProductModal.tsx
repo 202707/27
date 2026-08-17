@@ -87,6 +87,7 @@ export interface ShopCategory {
   slug: string;
   parent_id?: string | null;
   sort_order: number;
+  is_default?: number;
   is_active: number;
 }
 
@@ -94,6 +95,7 @@ export interface ShopUnit {
   id: string;
   name: string;
   symbol: string;
+  is_default?: number;
 }
 
 export interface AddProductModalProps {
@@ -2610,51 +2612,54 @@ export const AddProductModal = component$<AddProductModalProps>(
               </div>
             </div>
 
-            {/* ── Sticky save footer ─────────────────────────────────────────── */}
-            <div
+          </div>
+
+          {/* ── Pinned Save Footer ─────────────────────────────────────────── */}
+          <div
+            q:slot="footer"
+            style={{
+              position: "relative",
+              zIndex: "200",
+              padding: "1rem 1.5rem",
+              background: "var(--surface-2)",
+              borderTop: "1px solid var(--border)",
+              boxSizing: "border-box",
+              width: "100%",
+            }}
+          >
+            <button
+              type="button"
+              onClick$={handleSave$}
+              disabled={saving.value}
               style={{
-                position: "sticky",
-                bottom: "-1.5rem",
-                margin: "0 -1.5rem -1.5rem",
-                padding: "1rem 1.5rem",
-                background: "var(--surface-2)",
-                borderTop: "1px solid var(--border)",
+                width: "100%",
+                height: "2.625rem",
+                background: saving.value ? "var(--muted)" : "var(--button-primary-bg)",
+                color: saving.value ? "var(--text-secondary)" : "var(--button-primary-text)",
+                border: "none",
+                borderRadius: "0.375rem",
+                fontSize: "0.875rem",
+                fontWeight: "600",
+                cursor: saving.value ? "not-allowed" : "pointer",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: "0.5rem",
+                transition: "background 150ms ease, opacity 150ms ease",
               }}
             >
-              <button
-                type="button"
-                onClick$={handleSave$}
-                disabled={saving.value}
-                style={{
-                  width: "100%",
-                  height: "2.625rem",
-                  background: saving.value ? "var(--muted)" : "var(--button-primary-bg)",
-                  color: saving.value ? "var(--text-secondary)" : "var(--button-primary-text)",
-                  border: "none",
-                  borderRadius: "0.375rem",
-                  fontSize: "0.875rem",
-                  fontWeight: "600",
-                  cursor: saving.value ? "not-allowed" : "pointer",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: "0.5rem",
-                  transition: "background 150ms ease, opacity 150ms ease",
-                }}
-              >
-                {saving.value ? (
-                  <>
-                    <LuLoader style="width:1rem;height:1rem;animation:spin 1s linear infinite;" stroke-width="1" />
-                    Saving…
-                  </>
-                ) : (
-                  <>
-                    <LuSave style="width:1rem;height:1rem;" stroke-width="1" />
-                    {isEdit.value ? "Save Changes" : "Add Product"}
-                  </>
-                )}
-              </button>
-            </div>
+              {saving.value ? (
+                <>
+                  <LuLoader style="width:1rem;height:1rem;animation:spin 1s linear infinite;" stroke-width="1" />
+                  Saving…
+                </>
+              ) : (
+                <>
+                  <LuSave style="width:1rem;height:1rem;" stroke-width="1" />
+                  {isEdit.value ? "Save Changes" : "Add Product"}
+                </>
+              )}
+            </button>
           </div>
         </SlideOver>
 

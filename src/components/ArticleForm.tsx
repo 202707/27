@@ -436,19 +436,19 @@ export const ArticleForm = component$<ArticleFormProps>((props) => {
           {showExtraFields && (
             <div>
               <label style="display:block;font-size:0.8125rem;font-weight:500;color:var(--text-primary);margin-bottom:0.4rem;">CTA Button</label>
-              <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.75rem;">
+              <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(140px, 1fr));gap:0.75rem;">
                 <input
                   type="text"
                   value={props.ctaButtonText.value}
                   onInput$={(e) => { props.ctaButtonText.value = (e.target as HTMLInputElement).value; }}
-                  style="padding:0.625rem;background:var(--background);border:1px solid var(--border);border-radius:0.375rem;color:var(--text-primary);font-size:0.875rem;"
+                  style="width:100%;min-width:0;box-sizing:border-box;padding:0.625rem;background:var(--background);border:1px solid var(--border);border-radius:0.375rem;color:var(--text-primary);font-size:0.875rem;"
                   placeholder="Button text"
                 />
                 <input
                   type="url"
                   value={props.ctaButtonUrl.value}
                   onInput$={(e) => { props.ctaButtonUrl.value = (e.target as HTMLInputElement).value; }}
-                  style="padding:0.625rem;background:var(--background);border:1px solid var(--border);border-radius:0.375rem;color:var(--text-primary);font-size:0.875rem;"
+                  style="width:100%;min-width:0;box-sizing:border-box;padding:0.625rem;background:var(--background);border:1px solid var(--border);border-radius:0.375rem;color:var(--text-primary);font-size:0.875rem;"
                   placeholder="https://example.com"
                 />
               </div>
@@ -462,7 +462,7 @@ export const ArticleForm = component$<ArticleFormProps>((props) => {
               <p style="margin:0 0 0.625rem;font-size:0.75rem;color:var(--text-secondary);">Key-value pairs shown on post page (e.g. Reading Time: 5 min)</p>
               <div style="display:flex;flex-direction:column;gap:0.5rem;">
                 {props.additionalDetails.value.map((detail, index) => (
-                  <div key={index} style="display:flex;gap:0.5rem;align-items:center;">
+                  <div key={index} style="display:flex;gap:0.5rem;align-items:center;width:100%;box-sizing:border-box;">
                     <input
                       type="text"
                       value={detail.key}
@@ -471,7 +471,7 @@ export const ArticleForm = component$<ArticleFormProps>((props) => {
                         nd[index] = { ...nd[index], key: (e.target as HTMLInputElement).value };
                         props.additionalDetails.value = nd;
                       }}
-                      style="flex:1;padding:0.5rem;background:var(--background);border:1px solid var(--border);border-radius:0.375rem;color:var(--text-primary);font-size:0.875rem;"
+                      style="flex:1;min-width:0;box-sizing:border-box;padding:0.5rem;background:var(--background);border:1px solid var(--border);border-radius:0.375rem;color:var(--text-primary);font-size:0.875rem;"
                       placeholder="Key (e.g. Reading Time)"
                     />
                     <input
@@ -482,13 +482,13 @@ export const ArticleForm = component$<ArticleFormProps>((props) => {
                         nd[index] = { ...nd[index], value: (e.target as HTMLInputElement).value };
                         props.additionalDetails.value = nd;
                       }}
-                      style="flex:1;padding:0.5rem;background:var(--background);border:1px solid var(--border);border-radius:0.375rem;color:var(--text-primary);font-size:0.875rem;"
+                      style="flex:1;min-width:0;box-sizing:border-box;padding:0.5rem;background:var(--background);border:1px solid var(--border);border-radius:0.375rem;color:var(--text-primary);font-size:0.875rem;"
                       placeholder="Value (e.g. 5 min)"
                     />
                     <button
                       type="button"
                       onClick$={() => { props.additionalDetails.value = props.additionalDetails.value.filter((_, i) => i !== index); }}
-                      style="padding:0.5rem;background:var(--surface-2);border:1px solid var(--border);border-radius:0.375rem;color:var(--error,#ef4444);cursor:pointer;display:flex;align-items:center;"
+                      style="padding:0.5rem;background:var(--surface-2);border:1px solid var(--border);border-radius:0.375rem;color:var(--error,#ef4444);cursor:pointer;display:flex;align-items:center;flex-shrink:0;"
                     >
                       <LuTrash2 style="width:15px;height:15px;" />
                     </button>
@@ -555,18 +555,20 @@ export const ArticleForm = component$<ArticleFormProps>((props) => {
           </div>
       </div>
 
-        {/* Footer — published toggle + actions */}
+        {/* Actions — pinned in SlideOver footer */}
         <div
+          q:slot="footer"
           style={{
-            position: "sticky",
-            bottom: "-1.5rem",
-            margin: "0 -1.5rem -1.5rem",
+            position: "relative",
+            zIndex: "200",
             padding: "1rem 1.5rem",
             background: "var(--surface-2)",
             borderTop: "1px solid var(--border)",
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
+            boxSizing: "border-box",
+            width: "100%",
           }}
         >
           <PillToggle on={props.published} label="Published" />
@@ -575,7 +577,7 @@ export const ArticleForm = component$<ArticleFormProps>((props) => {
             <button
               type="button"
               onClick$={props.onCancel$}
-              style={{ padding: "0", height: "2rem", width: "6rem", background: "var(--surface-1)", border: "1px solid var(--border)", borderRadius: "0.375rem", color: "var(--text-primary)", fontSize: "0.875rem", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: "500" }}
+              style={{ padding: "0", height: "2.25rem", width: "6rem", background: "var(--surface-1)", border: "1px solid var(--border)", borderRadius: "0.375rem", color: "var(--text-primary)", fontSize: "0.875rem", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: "500" }}
             >
               Cancel
             </button>
@@ -584,7 +586,7 @@ export const ArticleForm = component$<ArticleFormProps>((props) => {
               class="btn-animated"
               onClick$={props.onSave$}
               disabled={props.isSaving}
-              style={{ padding: "0 1.25rem", height: "2rem", background: "var(--button-primary-bg)", border: "none", borderRadius: "0.375rem", color: "var(--button-primary-text)", fontSize: "0.875rem", fontWeight: "600", cursor: props.isSaving ? "not-allowed" : "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: "0.5rem", opacity: props.isSaving ? 0.7 : 1 }}
+              style={{ padding: "0 1.25rem", height: "2.25rem", background: "var(--button-primary-bg)", border: "none", borderRadius: "0.375rem", color: "var(--button-primary-text)", fontSize: "0.875rem", fontWeight: "600", cursor: props.isSaving ? "not-allowed" : "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: "0.5rem", opacity: props.isSaving ? 0.7 : 1 }}
             >
               {props.isSaving ? (
                 <>

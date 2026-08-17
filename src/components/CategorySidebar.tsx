@@ -117,12 +117,14 @@ export const CategorySidebar = component$<Props>(
           display: flex;
           align-items: center;
           justify-content: ${isCollapsed ? "center" : "space-between"};
-          height: var(--header-box-height, 3.4rem);
-          min-height: var(--header-box-height, 3.4rem);
-          max-height: var(--header-box-height, 3.4rem);
+          height: calc(var(--header-box-height, 3.4rem) + env(safe-area-inset-top, 0px));
+          min-height: calc(var(--header-box-height, 3.4rem) + env(safe-area-inset-top, 0px));
+          max-height: calc(var(--header-box-height, 3.4rem) + env(safe-area-inset-top, 0px));
+          padding-top: env(safe-area-inset-top, 0px);
           flex-shrink: 0;
           border-bottom: 1px solid var(--border);
-          padding: ${isCollapsed ? "0 0.5rem" : "0 1.5rem"};
+          padding-left: ${isCollapsed ? "0.5rem" : "1.5rem"};
+          padding-right: ${isCollapsed ? "0.5rem" : "1.5rem"};
           box-sizing: border-box;
         `}>
           {!isCollapsed && (
@@ -141,7 +143,7 @@ export const CategorySidebar = component$<Props>(
         </div>
 
         {/* ── Nav list ── */}
-        <div style={`flex:1;overflow-y:auto;padding:${isCollapsed ? "0.5rem 0" : "0.5rem 0.75rem 1rem"};`}>
+        <div style={`flex:1;overflow-y:auto;padding:${isCollapsed ? "0.5rem 0 calc(3.5rem + env(safe-area-inset-bottom, 0px))" : "0.5rem 0.75rem calc(3.5rem + env(safe-area-inset-bottom, 0px))"};box-sizing:border-box;`}>
           <nav style="display:flex;flex-direction:column;gap:0.125rem;">
 
             {/* ── Enabled category links ── */}

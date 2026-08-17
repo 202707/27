@@ -3,7 +3,7 @@ import {
   LuBold, LuItalic, LuUnderline, LuStrikethrough, 
   LuList, LuListOrdered, LuCheckSquare, 
   LuQuote, LuCode, LuLink, LuImage, LuVideo, 
-  LuUndo, LuRedo, LuChevronDown 
+  LuUndo, LuRedo, LuChevronDown, LuMaximize
 } from "@qwikest/icons/lucide";
 import { designSystem } from "~/lib/design-system";
 
@@ -23,6 +23,50 @@ export const TipTapEditor = component$<TipTapEditorProps>(({ value, placeholder 
   const canUndo = useSignal(false);
   const canRedo = useSignal(false);
   const currentHeading = useSignal<string>('Normal');
+  const editorHeight = useSignal<number>(240);
+  const isResizing = useSignal<boolean>(false);
+  const isEnlarged = useSignal<boolean>(false);
+
+  const handleResizePointerDown$ = $((e: PointerEvent) => {
+    if (e.button !== 0 && e.pointerType === "mouse") return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    const startY = e.clientY;
+    const startH = editorHeight.value;
+    isResizing.value = true;
+
+    const onPointerMove = (moveEvent: PointerEvent) => {
+      if (moveEvent.buttons === 0 && moveEvent.pointerType === "mouse") {
+        onPointerUp();
+        return;
+      }
+      const delta = moveEvent.clientY - startY;
+      const newHeight = Math.max(160, Math.min(1000, Math.round(startH + delta)));
+      editorHeight.value = newHeight;
+    };
+
+    const onPointerUp = () => {
+      isResizing.value = false;
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+      window.removeEventListener("pointercancel", onPointerUp);
+    };
+
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", onPointerUp);
+    window.addEventListener("pointercancel", onPointerUp);
+  });
+
+  const toggleEnlarge$ = $(() => {
+    if (isEnlarged.value) {
+      editorHeight.value = 240;
+      isEnlarged.value = false;
+    } else {
+      editorHeight.value = 520;
+      isEnlarged.value = true;
+    }
+  });
 
   useOnDocument(
     'click',
@@ -221,10 +265,8 @@ export const TipTapEditor = component$<TipTapEditorProps>(({ value, placeholder 
           flex-wrap: wrap;
           gap: 0.25rem;
           max-width: 100%;
-          position: sticky;
-          top: -1.5rem;
-          z-index: 100;
-          box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+          position: relative;
+          z-index: 2;
         }
         
         .tiptap-toolbar-group {
@@ -317,7 +359,7 @@ export const TipTapEditor = component$<TipTapEditorProps>(({ value, placeholder 
           border-radius: ${borderRadius.md};
           box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
           min-width: 120px;
-          z-index: 10000;
+          z-index: 50;
           padding: 4px 0;
         }
 
@@ -346,17 +388,18 @@ export const TipTapEditor = component$<TipTapEditorProps>(({ value, placeholder 
           background: var(--surface-1);
           font-family: inherit;
           font-size: ${typography.sizes.sm};
-          height: calc(100% - 42px);
           position: relative;
           z-index: 1;
         }
         
         .tiptap-editor-content {
-          min-height: 220px;
+          min-height: 140px;
           height: 100%;
           color: var(--text-primary);
           padding: ${spacing.md};
           outline: none;
+          overflow-y: auto;
+          box-sizing: border-box;
         }
 
         /* Placeholder */
@@ -644,10 +687,64 @@ export const TipTapEditor = component$<TipTapEditorProps>(({ value, placeholder 
             <LuRedo style="width:16px;height:16px;" />
           </button>
         </div>
+
+        <div class="tiptap-toolbar-group" style={{ marginLeft: "auto" }}>
+          <button
+            type="button"
+            class={`tiptap-btn ${isEnlarged.value ? "is-active" : ""}`}
+            onClick$={toggleEnlarge$}
+            title={isEnlarged.value ? "Collapse editor" : "Enlarge editor"}
+          >
+            <LuMaximize style="width:15px;height:15px;" />
+          </button>
+        </div>
       </div>
 
-      <div class="tiptap-editor-container">
-        <div ref={editorRef} />
+      <div
+        class="tiptap-editor-container"
+        style={{
+          height: `${editorHeight.value}px`,
+          minHeight: "160px",
+          position: "relative",
+          display: "flex",
+          flexDirection: "column",
+        }}
+      >
+        <div
+          ref={editorRef}
+          style={{
+            flex: "1 1 auto",
+            height: "100%",
+            overflowY: "auto",
+          }}
+        />
+
+        {/* Bottom Right Corner Resize Handle */}
+        <div
+          title="Drag to resize / Double-click to toggle enlarge"
+          onPointerDown$={handleResizePointerDown$}
+          onDblClick$={toggleEnlarge$}
+          style={{
+            position: "absolute",
+            right: "3px",
+            bottom: "3px",
+            width: "16px",
+            height: "16px",
+            cursor: "se-resize",
+            display: "flex",
+            alignItems: "flex-end",
+            justifyContent: "flex-end",
+            color: isResizing.value ? "var(--accent)" : "var(--text-secondary)",
+            opacity: isResizing.value ? 1 : 0.5,
+            zIndex: 10,
+            touchAction: "none",
+            userSelect: "none",
+          }}
+        >
+          <svg width="11" height="11" viewBox="0 0 11 11" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M10 2L2 10M10 6L6 10M10 10L10 10" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" />
+          </svg>
+        </div>
       </div>
     </div>
   );
