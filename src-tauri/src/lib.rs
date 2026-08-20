@@ -806,6 +806,10 @@ pub fn run() {
             commands::shop::payments::shop_get_payment_status,
             // Shop — Phase 2: Stock / Inventory
             commands::shop::stock::shop_list_warehouses,
+            commands::shop::stock::shop_seed_warehouses,
+            commands::shop::stock::shop_create_warehouse,
+            commands::shop::stock::shop_update_warehouse,
+            commands::shop::stock::shop_delete_warehouse,
             commands::shop::stock::shop_get_stock_position,
             commands::shop::stock::shop_receive_stock,
             commands::shop::stock::shop_adjust_stock,

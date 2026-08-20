@@ -466,21 +466,52 @@ pub async fn shop_create_invoice(
 
     // 5. Write stock ledger rows for tracked items (Phase 2)
     // Look up the default warehouse once, then check track_inventory per item.
-    let mut wh_rows = conn
-        .query(
-            "SELECT id FROM shop_warehouses WHERE profile_id = ? AND is_default = 1 LIMIT 1",
-            crate::turso_params![profile_id_for_ledger.clone()],
-        )
-        .await
-        .ok();
-    let default_wh: Option<String> = if let Some(ref mut r) = wh_rows {
-        if let Ok(Some(row)) = r.next().await {
-            row.get::<String>(0).ok()
+    let default_wh: Option<String> = {
+        let mut wh_rows = conn
+            .query(
+                "SELECT id FROM shop_warehouses WHERE profile_id = ? AND is_default = 1 AND is_active = 1 LIMIT 1",
+                crate::turso_params![profile_id_for_ledger.clone()],
+            )
+            .await
+            .ok();
+        let found = if let Some(ref mut r) = wh_rows {
+            if let Ok(Some(row)) = r.next().await {
+                while r.next().await.map(|r| r.is_some()).unwrap_or(false) {}
+                row.get::<String>(0).ok()
+            } else {
+                None
+            }
         } else {
             None
+        };
+        if found.is_some() {
+            found
+        } else {
+            let mut any_rows = conn
+                .query(
+                    "SELECT id FROM shop_warehouses WHERE profile_id = ? AND is_active = 1 ORDER BY name ASC LIMIT 1",
+                    crate::turso_params![profile_id_for_ledger.clone()],
+                )
+                .await
+                .ok();
+            if let Some(ref mut r) = any_rows {
+                if let Ok(Some(row)) = r.next().await {
+                    while r.next().await.map(|r| r.is_some()).unwrap_or(false) {}
+                    row.get::<String>(0).ok()
+                } else {
+                    let fallback_id = format!("{}_main", profile_id_for_ledger);
+                    let _ = conn.execute(
+                        "INSERT INTO shop_warehouses (id, profile_id, name, warehouse_type, is_default, is_active) \
+                         VALUES (?1, ?2, 'Main Warehouse', 'store', 1, 1) \
+                         ON CONFLICT(id) DO UPDATE SET is_active = 1",
+                        crate::turso_params![fallback_id.clone(), profile_id_for_ledger.clone()]
+                    ).await;
+                    Some(fallback_id)
+                }
+            } else {
+                None
+            }
         }
-    } else {
-        None
     };
 
     if let Some(wh_id) = default_wh {

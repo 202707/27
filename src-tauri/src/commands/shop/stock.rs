@@ -117,6 +117,38 @@ pub struct FoundItem {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
+#[derive(Debug, Deserialize)]
+pub struct CreateWarehouseData {
+    pub name: String,
+    pub warehouse_type: Option<String>,
+    pub address: Option<String>,
+    pub is_default: Option<i64>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpdateWarehouseData {
+    pub name: String,
+    pub warehouse_type: Option<String>,
+    pub address: Option<String>,
+    pub is_default: Option<i64>,
+}
+
+pub struct PresetWarehouse {
+    pub suffix: &'static str,
+    pub name: &'static str,
+    pub warehouse_type: &'static str,
+    pub is_default: i64,
+}
+
+pub const PRESET_SHOP_WAREHOUSES: &[PresetWarehouse] = &[
+    PresetWarehouse {
+        suffix: "main",
+        name: "Main Warehouse",
+        warehouse_type: "store",
+        is_default: 1,
+    },
+];
+
 fn new_id(prefix: &str) -> String {
     use std::time::{SystemTime, UNIX_EPOCH};
     let ts = SystemTime::now()
@@ -126,11 +158,11 @@ fn new_id(prefix: &str) -> String {
     format!("{}-{}", prefix, ts)
 }
 
-/// Get the default warehouse id, falling back to any active one.
+/// Get the default warehouse id, falling back to any active one, or auto-seeding default if none exists.
 /// IMPORTANT: returns immediately after consuming all rows so the
 /// connection is free for the next query.
 async fn get_default_warehouse(conn: &crate::db::turso::TursoConn, profile_id: &str) -> Option<String> {
-    // Scope ensures `rows` is dropped before caller does its next query.
+    // 1. Look for explicit is_default = 1
     let id = {
         let mut rows = conn
             .query(
@@ -141,19 +173,18 @@ async fn get_default_warehouse(conn: &crate::db::turso::TursoConn, profile_id: &
             .await
             .ok()?;
         if let Ok(Some(row)) = rows.next().await {
-            // Drain remaining rows so the cursor is closed
             while rows.next().await.map(|r| r.is_some()).unwrap_or(false) {}
             row.get::<String>(0).ok()
         } else {
             None
         }
-    }; // rows dropped here
+    };
 
     if id.is_some() {
         return id;
     }
 
-    // Fall back to any active warehouse
+    // 2. Fall back to any active warehouse
     let id2 = {
         let mut rows2 = conn
             .query(
@@ -169,8 +200,24 @@ async fn get_default_warehouse(conn: &crate::db::turso::TursoConn, profile_id: &
         } else {
             None
         }
-    }; // rows2 dropped here
-    id2
+    };
+
+    if id2.is_some() {
+        return id2;
+    }
+
+    // 3. None exist yet — auto-insert default Main Warehouse
+    let default_id = format!("{}_main", profile_id);
+    let _ = conn
+        .execute(
+            "INSERT INTO shop_warehouses (id, profile_id, name, warehouse_type, is_default, is_active) \
+             VALUES (?1, ?2, 'Main Warehouse', 'store', 1, 1) \
+             ON CONFLICT(id) DO UPDATE SET is_active = 1",
+            crate::turso_params![default_id.clone(), profile_id.to_string()],
+        )
+        .await;
+
+    Some(default_id)
 }
 
 /// Get current balance for item+warehouse from the ledger.
@@ -199,7 +246,63 @@ async fn get_balance(conn: &crate::db::turso::TursoConn, item_id: &str, warehous
 
 // ── Commands ──────────────────────────────────────────────────────────────────
 
+/// Seed default preset warehouse ("Main Warehouse") for the active profile.
+#[tauri::command]
+pub async fn shop_seed_warehouses(
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<Warehouse>, String> {
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    for wh in PRESET_SHOP_WAREHOUSES.iter() {
+        let wh_id = format!("{}_{}", profile_id, wh.suffix);
+        let _ = conn
+            .execute(
+                "INSERT INTO shop_warehouses \
+                 (id, profile_id, name, warehouse_type, is_default, is_active) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, 1) \
+                 ON CONFLICT(id) DO UPDATE SET \
+                   name=excluded.name, \
+                   warehouse_type=excluded.warehouse_type, \
+                   is_default=excluded.is_default, \
+                   is_active=1",
+                crate::turso_params![
+                    wh_id,
+                    profile_id.clone(),
+                    wh.name.to_string(),
+                    wh.warehouse_type.to_string(),
+                    wh.is_default
+                ],
+            )
+            .await;
+    }
+
+    let mut rows = conn
+        .query(
+            "SELECT id, profile_id, name, warehouse_type, is_default, is_active \
+             FROM shop_warehouses WHERE profile_id = ? AND is_active = 1 ORDER BY is_default DESC, name ASC",
+            crate::turso_params![profile_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let mut out = Vec::new();
+    while let Ok(Some(row)) = rows.next().await {
+        out.push(Warehouse {
+            id: row.get(0).unwrap_or_default(),
+            profile_id: row.get(1).unwrap_or_default(),
+            name: row.get(2).unwrap_or_default(),
+            warehouse_type: row.get(3).unwrap_or_else(|_| "store".into()),
+            is_default: row.get(4).unwrap_or(0),
+            is_active: row.get(5).unwrap_or(1),
+        });
+    }
+    Ok(out)
+}
+
 /// List all warehouses for the active profile.
+/// Auto-seeds "Main Warehouse" if no warehouses exist yet.
 #[tauri::command]
 pub async fn shop_list_warehouses(
     state: State<'_, Arc<AppState>>,
@@ -225,7 +328,129 @@ pub async fn shop_list_warehouses(
             is_active: row.get(5).unwrap_or(1),
         });
     }
+
+    if out.is_empty() {
+        return shop_seed_warehouses(state).await;
+    }
+
     Ok(out)
+}
+
+/// Create a new warehouse.
+#[tauri::command]
+pub async fn shop_create_warehouse(
+    data: CreateWarehouseData,
+    state: State<'_, Arc<AppState>>,
+) -> Result<Warehouse, String> {
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let id = new_id("wh");
+    let wh_type = data.warehouse_type.unwrap_or_else(|| "store".to_string());
+    let is_default = data.is_default.unwrap_or(0);
+
+    if is_default == 1 {
+        let _ = conn
+            .execute(
+                "UPDATE shop_warehouses SET is_default = 0 WHERE profile_id = ?",
+                crate::turso_params![profile_id.clone()],
+            )
+            .await;
+    }
+
+    conn.execute(
+        "INSERT INTO shop_warehouses (id, profile_id, name, warehouse_type, address, is_default, is_active) \
+         VALUES (?, ?, ?, ?, ?, ?, 1)",
+        crate::turso_params![
+            id.clone(),
+            profile_id.clone(),
+            data.name.clone(),
+            wh_type.clone(),
+            data.address,
+            is_default,
+        ],
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+
+    Ok(Warehouse {
+        id,
+        profile_id,
+        name: data.name,
+        warehouse_type: wh_type,
+        is_default,
+        is_active: 1,
+    })
+}
+
+/// Update an existing warehouse.
+#[tauri::command]
+pub async fn shop_update_warehouse(
+    warehouse_id: String,
+    data: UpdateWarehouseData,
+    state: State<'_, Arc<AppState>>,
+) -> Result<Warehouse, String> {
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let wh_type = data.warehouse_type.unwrap_or_else(|| "store".to_string());
+    let is_default = data.is_default.unwrap_or(0);
+
+    if is_default == 1 {
+        let _ = conn
+            .execute(
+                "UPDATE shop_warehouses SET is_default = 0 WHERE profile_id = ?",
+                crate::turso_params![profile_id.clone()],
+            )
+            .await;
+    }
+
+    conn.execute(
+        "UPDATE shop_warehouses \
+         SET name = ?, warehouse_type = ?, address = ?, is_default = ? \
+         WHERE id = ? AND profile_id = ?",
+        crate::turso_params![
+            data.name.clone(),
+            wh_type.clone(),
+            data.address,
+            is_default,
+            warehouse_id.clone(),
+            profile_id.clone(),
+        ],
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+
+    Ok(Warehouse {
+        id: warehouse_id,
+        profile_id,
+        name: data.name,
+        warehouse_type: wh_type,
+        is_default,
+        is_active: 1,
+    })
+}
+
+/// Soft-delete a warehouse (sets is_active = 0).
+#[tauri::command]
+pub async fn shop_delete_warehouse(
+    warehouse_id: String,
+    state: State<'_, Arc<AppState>>,
+) -> Result<(), String> {
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    conn.execute(
+        "UPDATE shop_warehouses SET is_active = 0 WHERE id = ? AND profile_id = ?",
+        crate::turso_params![warehouse_id, profile_id],
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+
+    Ok(())
 }
 
 /// Get current stock position for all tracked items.

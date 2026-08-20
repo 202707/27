@@ -89,6 +89,17 @@ pub const PRESET_SHOP_CATEGORIES: &[PresetCategory] = &[
     PresetCategory { id: "furniture", parent_id: None, name: "Furniture", slug: "furniture" },
     PresetCategory { id: "hardware", parent_id: None, name: "Hardware", slug: "hardware" },
     PresetCategory { id: "health_beauty", parent_id: None, name: "Health & Beauty", slug: "health-beauty" },
+    PresetCategory { id: "health_personal_care", parent_id: Some("health_beauty"), name: "Personal Care & Hygiene", slug: "personal-care-hygiene" },
+    PresetCategory { id: "health_cosmetics", parent_id: Some("health_beauty"), name: "Cosmetics & Skincare", slug: "cosmetics-skincare" },
+
+    // ── Medicine, Pharmacy & Healthcare ──
+    PresetCategory { id: "medical_pharma", parent_id: None, name: "Medicine & Pharmacy", slug: "medicine-pharmacy" },
+    PresetCategory { id: "med_rx", parent_id: Some("medical_pharma"), name: "Prescription Medicines (Rx)", slug: "prescription-medicines" },
+    PresetCategory { id: "med_otc", parent_id: Some("medical_pharma"), name: "Over-the-Counter (OTC)", slug: "over-the-counter" },
+    PresetCategory { id: "med_supplements", parent_id: Some("medical_pharma"), name: "Vitamins & Supplements", slug: "vitamins-supplements" },
+    PresetCategory { id: "med_supplies", parent_id: Some("medical_pharma"), name: "Medical Devices & Supplies", slug: "medical-devices-supplies" },
+    PresetCategory { id: "med_first_aid", parent_id: Some("medical_pharma"), name: "First Aid & Wound Care", slug: "first-aid-wound-care" },
+    PresetCategory { id: "med_ayurveda", parent_id: Some("medical_pharma"), name: "Ayurvedic & Herbal Care", slug: "ayurvedic-herbal-care" },
 
     PresetCategory { id: "home_garden", parent_id: None, name: "Home & Garden", slug: "home-garden" },
     PresetCategory { id: "home_decor", parent_id: Some("home_garden"), name: "Furniture & Decor", slug: "furniture-decor" },

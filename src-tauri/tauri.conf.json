@@ -67,7 +67,7 @@
       "entitlements": "./entitlements.mac.plist",
       "exceptionDomain": "",
       "frameworks": [],
-      "minimumSystemVersion": "12.0",
+      "minimumSystemVersion": "10.15",
       "dmg": {
         "appPosition": {
           "x": 180,

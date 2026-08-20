@@ -310,6 +310,10 @@ pub async fn fin_list_accounts(state: State<'_, Arc<AppState>>) -> Result<Vec<Ac
         });
     }
 
+    if out.is_empty() {
+        return fin_seed_default_accounts(state).await;
+    }
+
     Ok(out)
 }
 
