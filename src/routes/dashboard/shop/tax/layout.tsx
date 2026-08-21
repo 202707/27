@@ -40,7 +40,7 @@ export default component$(() => {
   });
 
   return (
-    <div style={{ minHeight: "100vh", background: "var(--bg)" }}>
+    <div style={{ minHeight: "100%", background: "var(--bg)" }}>
       {/* Tab bar */}
       <div style={{
         borderBottom: "1px solid var(--border)",

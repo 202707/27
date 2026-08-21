@@ -32,7 +32,7 @@ export default component$(() => {
   });
 
   return (
-    <div style={{ minHeight: "100vh", background: "var(--bg)" }}>
+    <div style={{ minHeight: "100%", background: "var(--bg)" }}>
       {/* Tab bar — same topbar pattern as Product / Billing pages */}
       <div style={{
         borderBottom: "1px solid var(--border)",
