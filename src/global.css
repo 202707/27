@@ -260,11 +260,10 @@ body {
   border-right: 1px solid var(--sidebar-border);
   display: flex;
   flex-direction: column;
-  height: calc(100vh - var(--titlebar-height, 2.1rem));
-  height: calc(100dvh - var(--titlebar-height, 2.1rem));
   position: fixed;
   left: 0;
   top: var(--titlebar-height, 2.1rem);
+  bottom: 0;
   z-index: var(--z-sidebar);
   overflow: hidden;
 }
