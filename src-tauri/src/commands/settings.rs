@@ -412,8 +412,8 @@ pub async fn update_turso_creds(
         .await
         .map_err(|e| e.to_string())?;
 
-    // Also update local file cache
-    let _ = crate::commands::organization::store_in_keychain(&profile_id, &raw_url, &clean_token);
+    // Also update in-memory RAM cache
+    state.in_memory_creds.write().await.insert(profile_id.clone(), (raw_url.clone(), clean_token.clone()));
 
     // Reconnect active UserDb
     if let Ok(user_db) = crate::db::user::UserDb::connect(&raw_url, &clean_token).await {
