@@ -374,7 +374,7 @@ pub fn run() {
                 }
             });
 
-            #[cfg(target_os = "windows")]
+            #[cfg(any(target_os = "windows", target_os = "linux"))]
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.set_decorations(false);
             }
@@ -446,6 +446,11 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            // Window controls
+            commands::window::app_minimize_window,
+            commands::window::app_toggle_maximize_window,
+            commands::window::app_close_window,
+            commands::window::app_is_maximized,
             // Auth (exempt from license gate)
             commands::auth::sign_in,
             commands::auth::auth_status,

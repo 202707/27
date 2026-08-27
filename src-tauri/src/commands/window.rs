@@ -46,6 +46,30 @@ pub async fn toggle_fullscreen(#[allow(unused_variables)] window: WebviewWindow)
     Ok(())
 }
 
+#[tauri::command]
+pub async fn app_minimize_window(window: WebviewWindow) -> Result<(), String> {
+    window.minimize().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn app_toggle_maximize_window(window: WebviewWindow) -> Result<(), String> {
+    if window.is_maximized().unwrap_or(false) {
+        window.unmaximize().map_err(|e| e.to_string())
+    } else {
+        window.maximize().map_err(|e| e.to_string())
+    }
+}
+
+#[tauri::command]
+pub async fn app_close_window(window: WebviewWindow) -> Result<(), String> {
+    window.close().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn app_is_maximized(window: WebviewWindow) -> Result<bool, String> {
+    window.is_maximized().map_err(|e| e.to_string())
+}
+
 /// Intercept the green ● button (native macOS fullscreen) and redirect to
 /// simple fullscreen so traffic lights stay visible. Call once in setup.
 #[cfg(target_os = "macos")]

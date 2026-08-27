@@ -71,7 +71,7 @@ export default component$<TitleBarProps>(({ title }) => {
   const profileName = activeProfile?.title ?? ctx.org.value?.name ?? "";
 
   const isDesktop = useSignal(true);
-  const isWindows = useSignal(false);
+  const showControls = useSignal(false);
   const isMaximized = useSignal(false);
 
   // eslint-disable-next-line qwik/no-use-visible-task
@@ -85,67 +85,86 @@ export default component$<TitleBarProps>(({ title }) => {
 
     isDesktop.value = !isTouchOrMobile;
 
-    const isWin =
-      userAgent.includes("Windows") ||
-      platform.includes("Win") ||
-      (!userAgent.includes("Mac") && !userAgent.includes("Android") && !userAgent.includes("iPhone") && !isTouchOrMobile);
-
-    isWindows.value = isWin;
+    const isMac = userAgent.includes("Mac") || platform.includes("Mac");
+    showControls.value = !isTouchOrMobile && !isMac;
 
     try {
-      const { getCurrentWindow } = await import("@tauri-apps/api/window");
-      const appWin = getCurrentWindow();
-      isMaximized.value = await appWin.isMaximized();
-
-      const unlisten = await appWin.onResized(async () => {
-        try {
-          isMaximized.value = await appWin.isMaximized();
-        } catch { /* ignore */ }
-      });
-
-      return () => {
-        unlisten();
-      };
+      const { invoke } = await import("@tauri-apps/api/core");
+      const maxState = await invoke("app_is_maximized") as boolean;
+      isMaximized.value = !!maxState;
     } catch {
-      // Running outside Tauri or web preview
+      try {
+        const { getCurrentWindow } = await import("@tauri-apps/api/window");
+        const appWin = getCurrentWindow();
+        isMaximized.value = await appWin.isMaximized();
+
+        const unlisten = await appWin.onResized(async () => {
+          try {
+            isMaximized.value = await appWin.isMaximized();
+          } catch { /* ignore */ }
+        });
+
+        return () => {
+          unlisten();
+        };
+      } catch {
+        // Running outside Tauri or web preview
+      }
     }
   });
 
   const handleMinimize$ = $(async () => {
     try {
-      const { getCurrentWindow } = await import("@tauri-apps/api/window");
-      await getCurrentWindow().minimize();
+      const { invoke } = await import("@tauri-apps/api/core");
+      await invoke("app_minimize_window");
     } catch (e) {
-      console.warn("[TitleBar] minimize error:", e);
+      try {
+        const { getCurrentWindow } = await import("@tauri-apps/api/window");
+        await getCurrentWindow().minimize();
+      } catch (err) {
+        console.warn("[TitleBar] minimize error:", e, err);
+      }
     }
   });
 
   const handleMaximize$ = $(async () => {
     try {
-      const { getCurrentWindow } = await import("@tauri-apps/api/window");
-      await getCurrentWindow().toggleMaximize();
+      const { invoke } = await import("@tauri-apps/api/core");
+      await invoke("app_toggle_maximize_window");
+      isMaximized.value = !isMaximized.value;
     } catch (e) {
-      console.warn("[TitleBar] toggleMaximize error:", e);
+      try {
+        const { getCurrentWindow } = await import("@tauri-apps/api/window");
+        await getCurrentWindow().toggleMaximize();
+        isMaximized.value = await getCurrentWindow().isMaximized();
+      } catch (err) {
+        console.warn("[TitleBar] toggleMaximize error:", e, err);
+      }
     }
   });
 
   const handleClose$ = $(async () => {
     try {
-      const { getCurrentWindow } = await import("@tauri-apps/api/window");
-      await getCurrentWindow().close();
+      const { invoke } = await import("@tauri-apps/api/core");
+      await invoke("app_close_window");
     } catch (e) {
-      console.warn("[TitleBar] close error:", e);
+      try {
+        const { getCurrentWindow } = await import("@tauri-apps/api/window");
+        await getCurrentWindow().close();
+      } catch (err) {
+        console.warn("[TitleBar] close error:", e, err);
+      }
     }
   });
 
   return (
     <div class="app-titlebar" data-tauri-drag-region>
-      {/* Left section: on Windows show Logo + App Name, on macOS keep empty spacer for traffic lights */}
+      {/* Left section: on Windows/Linux show Logo + App Name, on macOS keep empty spacer for traffic lights */}
       <div
         style="height: 100%; display: flex; align-items: center; padding-left: 0.75rem; gap: 0.5rem; flex-shrink: 0; min-width: 5rem;"
         data-tauri-drag-region
       >
-        {isWindows.value && (
+        {showControls.value && (
           <div style="display: flex; align-items: center; gap: 0.45rem; pointer-events: none;" data-tauri-drag-region>
             <div style="width: 1.15rem; height: 1.15rem; border-radius: 0.3rem; overflow: hidden; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
               <svg width="18" height="18" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:100%;">
@@ -183,9 +202,9 @@ export default component$<TitleBarProps>(({ title }) => {
         )}
       </div>
 
-      {/* Right slot: Windows window controls on Windows/Linux, or empty spacer on macOS */}
+      {/* Right slot: window controls on Windows/Linux, or empty spacer on macOS */}
       <div style="min-width: 5rem; height: 100%; display: flex; justify-content: flex-end;" data-tauri-drag-region>
-        {isWindows.value && (
+        {showControls.value && (
           <div class="win-controls">
             {/* Minimize */}
             <button
