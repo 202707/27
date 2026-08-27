@@ -147,8 +147,6 @@ pub struct AppState {
     pub setup_error: Arc<RwLock<Option<String>>>,
     /// Cached auth session in RAM to avoid expensive disk/keychain reads on every call
     pub auth_session: Arc<RwLock<Option<crate::commands::auth::AuthInfo>>>,
-    /// In-memory credentials cache (profile_id -> (url, token)) stored ONLY in RAM (zero disk writes)
-    pub in_memory_creds: Arc<RwLock<std::collections::HashMap<String, (String, String)>>>,
 }
 
 impl AppState {
@@ -170,7 +168,6 @@ impl AppState {
             schema_cache: Arc::new(RwLock::new(std::collections::HashMap::new())),
             setup_error: Arc::new(RwLock::new(None)),
             auth_session: Arc::new(RwLock::new(None)),
-            in_memory_creds: Arc::new(RwLock::new(std::collections::HashMap::new())),
         }
     }
 
@@ -277,7 +274,7 @@ impl AppState {
 
         if let Some(pid) = profile_id {
             log::info!("require_user_db: user_db is None, auto-connecting profile {}", pid);
-            if let Some(creds) = self.in_memory_creds.read().await.get(&pid).cloned() {
+            if let Ok(creds) = commands::organization::load_from_keychain(&pid) {
                 if let Ok(db) = db::user::UserDb::connect(&creds.0, &creds.1).await {
                     *self.active_profile_id.write().await = Some(pid);
                     *self.user_db.write().await = Some(db.clone());

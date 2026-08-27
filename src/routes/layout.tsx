@@ -391,33 +391,43 @@ export default component$(() => {
       if (resolvedId) {
         bootStep.value = "Connecting to profile...";
         try {
-          await switchProject(resolvedId);
+          await Promise.race([
+            switchProject(resolvedId),
+            new Promise((_, reject) => setTimeout(() => reject(new Error("switchProject timeout")), 6000)),
+          ]);
           console.log("[boot] switchProject OK for:", resolvedId);
-          // Fetch installed apps ONLY AFTER Rust state has the correct profile!
-          bootStep.value = "Fetching apps...";
-          try {
-            const { invoke } = await import("@tauri-apps/api/core");
-            const [apps, s] = await Promise.all([
+        } catch (e) {
+          console.warn("[boot] switchProject notice:", e);
+        }
+
+        // Fetch installed apps
+        bootStep.value = "Fetching apps...";
+        try {
+          const { invoke } = await import("@tauri-apps/api/core");
+          const [apps, s] = await Promise.race([
+            Promise.all([
               invoke<string[]>("get_installed_apps").catch(() => []),
               invoke<any>("get_settings").catch(() => null),
-            ]);
-            installedApps.value = apps;
-            if (s?.currency) {
-              const { setGlobalCurrency } = await import("~/lib/fin-format");
-              setGlobalCurrency(s.currency);
-            }
-          } catch (e) {
-            console.error("[boot] get_installed_apps FAILED:", e);
-            installedApps.value = [];
+            ]),
+            new Promise<any>((resolve) => setTimeout(() => resolve([[], null]), 4000)),
+          ]);
+          installedApps.value = apps || [];
+          if (s?.currency) {
+            const { setGlobalCurrency } = await import("~/lib/fin-format");
+            setGlobalCurrency(s.currency);
           }
         } catch (e) {
-          console.error("[boot] switchProject FAILED:", e);
+          console.error("[boot] get_installed_apps FAILED:", e);
           installedApps.value = [];
         }
+
         // Log full Rust state so we can diagnose which guard is None
         try {
-          const debug = await (window as any).__TAURI__?.core?.invoke?.("get_app_debug") ??
-            await import("@tauri-apps/api/core").then(m => m.invoke("get_app_debug"));
+          const debug = await Promise.race([
+            (window as any).__TAURI__?.core?.invoke?.("get_app_debug") ??
+              import("@tauri-apps/api/core").then(m => m.invoke("get_app_debug")),
+            new Promise<string>((resolve) => setTimeout(() => resolve("timeout"), 2000)),
+          ]);
           console.log("[boot] Rust state:", debug);
         } catch (e) { /* web mode — ignore */ }
       }
@@ -431,7 +441,10 @@ export default component$(() => {
         const onboardingPath = "/onboarding";
         if (path !== statusPath && path !== credsPath && path !== onboardingPath) {
           try {
-            const ps = await getProvisionStatus();
+            const ps = await Promise.race([
+              getProvisionStatus(),
+              new Promise<any>((_, reject) => setTimeout(() => reject(new Error("getProvisionStatus timeout")), 4000)),
+            ]);
             if (ps.has_userdb === false) {
               localStorage.removeItem(`bk-provisioned-${resolvedId}`);
               nav(onboardingPath);

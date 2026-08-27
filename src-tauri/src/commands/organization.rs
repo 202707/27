@@ -1286,15 +1286,15 @@ pub async fn connect_user_db(
         .or(active_prof)
         .unwrap_or_else(|| org_id.clone());
 
-    // Save credentials specifically for this target profile in RAM (zero disk writes)
-    state.in_memory_creds.write().await.insert(target_id.clone(), (raw_url.clone(), clean_token.clone()));
+    // Save credentials specifically for this target profile
+    let _ = store_in_keychain(&target_id, &raw_url, &clean_token);
 
     if let Ok(encrypted) = crate::vault::encrypt(&clean_token, &secret, &target_id) {
         let _ = db_guard.update_userdb_creds(&target_id, &raw_url, &encrypted).await;
     }
 
     if target_id != org_id {
-        state.in_memory_creds.write().await.insert(org_id.clone(), (raw_url.clone(), clean_token.clone()));
+        let _ = store_in_keychain(&org_id, &raw_url, &clean_token);
     }
 
     drop(db_guard);
@@ -1313,6 +1313,94 @@ pub async fn connect_user_db(
 // macOS: OS keychain (primary) + encrypted file (backup)
 // iOS / Android: file-based cache in app sandbox with robust fallback dirs
 // Both are tried on write; either hit on read is accepted.
+
+/// Returns list of potential cross-platform credential cache directories.
+pub fn get_cred_cache_dirs() -> Vec<std::path::PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(d) = dirs::data_local_dir() {
+        dirs.push(d.join("businesskit").join("creds"));
+    }
+    if let Some(d) = dirs::data_dir() {
+        dirs.push(d.join("businesskit").join("creds"));
+    }
+    if let Ok(home) = std::env::var("HOME") {
+        dirs.push(std::path::PathBuf::from(&home).join(".businesskit").join("creds"));
+    }
+    // Android application sandbox paths
+    dirs.push(std::path::PathBuf::from("/data/data/io.businesskit.desktop/files/creds"));
+    dirs.push(std::path::PathBuf::from("/data/data/io.businesskit.desktop.debug/files/creds"));
+    dirs.push(std::path::PathBuf::from("/data/user/0/io.businesskit.desktop/files/creds"));
+    dirs.push(std::path::PathBuf::from("/data/user/0/io.businesskit.desktop.debug/files/creds"));
+    // System temp fallback (accessible in all environments)
+    dirs.push(std::env::temp_dir().join("businesskit_creds"));
+    dirs
+}
+
+/// Write credentials to the file cache, encrypting the token at rest.
+pub fn store_in_file_cache(profile_id: &str, url: &str, token: &str) -> anyhow::Result<()> {
+    let secret = crate::commands::settings::get_secret();
+    let encrypted = crate::vault::encrypt(token, &secret, profile_id)
+        .map_err(|e| anyhow::anyhow!("vault encrypt: {}", e))?;
+    let content = format!("{url}\n{encrypted}");
+
+    let mut written = false;
+    let mut last_err = None;
+
+    for dir in get_cred_cache_dirs() {
+        let _ = crate::license::ensure_secure_dir(&dir);
+        let file_path = dir.join(format!("userdb_{profile_id}.dat"));
+        match crate::license::write_secure_file(&file_path, &content) {
+            Ok(_) => {
+                written = true;
+            }
+            Err(e) => {
+                last_err = Some(anyhow::anyhow!("write({:?}): {}", file_path, e));
+            }
+        }
+    }
+
+    if written {
+        Ok(())
+    } else {
+        Err(last_err.unwrap_or_else(|| anyhow::anyhow!("No writable credential cache directory available")))
+    }
+}
+
+/// Read credentials from the file cache, decrypting the token.
+pub fn load_from_file_cache(profile_id: &str) -> anyhow::Result<(String, String)> {
+    let secret = crate::commands::settings::get_secret();
+
+    for dir in get_cred_cache_dirs() {
+        let file_path = dir.join(format!("userdb_{profile_id}.dat"));
+        if let Ok(content) = std::fs::read_to_string(&file_path) {
+            let mut lines = content.splitn(2, '\n');
+            let url = match lines.next() {
+                Some(u) if !u.trim().is_empty() => u.trim().to_string(),
+                _ => continue,
+            };
+            let enc = match lines.next() {
+                Some(e) if !e.trim().is_empty() => e.trim().to_string(),
+                _ => continue,
+            };
+            if let Ok(token) = crate::vault::decrypt(&enc, &secret, profile_id) {
+                return Ok((url, token));
+            }
+        }
+    }
+    Err(anyhow::anyhow!("No cached credentials found for profile {}", profile_id))
+}
+
+pub fn store_in_keychain(
+    profile_id: &str,
+    turso_url: &str,
+    turso_token: &str,
+) -> anyhow::Result<()> {
+    store_in_file_cache(profile_id, turso_url, turso_token)
+}
+
+pub fn load_from_keychain(profile_id: &str) -> anyhow::Result<(String, String)> {
+    load_from_file_cache(profile_id)
+}
 
 /// Public entry point called from setup_app at boot to restore user DB connection.
 pub async fn connect_from_keychain_pub(
@@ -1341,9 +1429,9 @@ async fn connect_from_keychain(state: &Arc<AppState>, profile_id: &str) -> anyho
     // Re-switches skip ALL guard queries (Central DB + UserDB seed check).
     let already_ready = state.ready_profiles.read().await.contains(profile_id);
     if already_ready {
-        if let Some(creds) = state.in_memory_creds.read().await.get(profile_id).cloned() {
+        if let Ok(creds) = load_from_keychain(profile_id) {
             log::debug!(
-                "Profile {} is ready (in RAM) — reconnecting only",
+                "Profile {} is ready (cached) — reconnecting only",
                 profile_id
             );
             let user_db = UserDb::connect(&creds.0, &creds.1).await?;
@@ -1357,10 +1445,10 @@ async fn connect_from_keychain(state: &Arc<AppState>, profile_id: &str) -> anyho
         .await
         .map_err(|e| anyhow::anyhow!("Central DB not ready: {}", e))?;
 
-    // ── Step 1 + 2: RAM hit or Central DB decrypt (slow path) ──
+    // ── Step 1 + 2: Keychain (fast path) or Central DB decrypt (slow path) ──
     let (url, token, last_provisioned_at, schema_version) =
-        if let Some(creds) = state.in_memory_creds.read().await.get(profile_id).cloned() {
-            log::debug!("UserDB creds from RAM cache for profile {}", profile_id);
+        if let Ok(creds) = load_from_keychain(profile_id) {
+            log::debug!("UserDB creds from keychain for profile {}", profile_id);
             let (lpa, sv) = db
                 .get_provision_status_light(profile_id)
                 .await
@@ -1368,21 +1456,19 @@ async fn connect_from_keychain(state: &Arc<AppState>, profile_id: &str) -> anyho
             (creds.0, creds.1, lpa, sv)
         } else {
             log::info!(
-                "RAM cache miss — fetching UserDB creds for profile {}",
+                "Keychain miss — fetching full UserDB creds for profile {}",
                 profile_id
             );
             let (turso_url, encrypted_token, lpa, sv) = db
                 .get_userdb_creds_full(profile_id)
                 .await
                 .map_err(|e| anyhow::anyhow!("No creds for profile {}: {}", profile_id, e))?;
-            let secret = option_env!("ENCRYPTION_SECRET")
-                .ok_or_else(|| anyhow::anyhow!("ENCRYPTION_SECRET not baked into binary"))?;
-            let plaintext = crate::vault::decrypt(&encrypted_token, secret, profile_id)
+            let secret = crate::commands::settings::get_secret();
+            let plaintext = crate::vault::decrypt(&encrypted_token, &secret, profile_id)
                 .map_err(|e| anyhow::anyhow!("Decrypt failed for profile {}: {}", profile_id, e))?;
-            
-            // Store credentials strictly in RAM for this session (zero disk writes)
-            state.in_memory_creds.write().await.insert(profile_id.to_string(), (turso_url.clone(), plaintext.clone()));
-
+            if let Err(e) = store_in_keychain(profile_id, &turso_url, &plaintext) {
+                log::warn!("Keychain save failed for profile {}: {}", profile_id, e);
+            }
             (turso_url, plaintext, lpa, sv)
         };
 

@@ -392,11 +392,11 @@ pub async fn deploy_frontend(
         });
     }
 
-    // ── Step 2: Load Turso creds from RAM cache or Central DB ──────────
-    let (turso_url, turso_token) = match state.in_memory_creds.read().await.get(&profile_id).cloned() {
-        Some((url, token)) => (url, token),
-        None => {
-            log::info!("RAM miss during deploy — fetching full UserDB creds from Central DB for profile {}", profile_id);
+    // ── Step 2: Load Turso creds from keychain or Central DB ──────────
+    let (turso_url, turso_token) = match crate::commands::organization::load_from_file_cache(&profile_id) {
+        Ok((url, token)) => (url, token),
+        _ => {
+            log::info!("Keychain miss during deploy — fetching full UserDB creds from Central DB for profile {}", profile_id);
             let (url, encrypted_token, _, _) = state
                 .cdb()
                 .await?
@@ -404,13 +404,11 @@ pub async fn deploy_frontend(
                 .await
                 .map_err(|e| format!("Failed to get DB creds from Central DB: {}", e))?;
 
-            let secret = option_env!("ENCRYPTION_SECRET")
-                .ok_or_else(|| "ENCRYPTION_SECRET not baked into binary".to_string())?;
-
-            let plaintext_token = crate::vault::decrypt(&encrypted_token, secret, &profile_id)
+            let secret = crate::commands::settings::get_secret();
+            let plaintext_token = crate::vault::decrypt(&encrypted_token, &secret, &profile_id)
                 .map_err(|e| format!("Decrypt failed for profile {}: {}", profile_id, e))?;
 
-            state.in_memory_creds.write().await.insert(profile_id.clone(), (url.clone(), plaintext_token.clone()));
+            let _ = crate::commands::organization::store_in_file_cache(&profile_id, &url, &plaintext_token);
 
             (url, plaintext_token)
         }
@@ -767,23 +765,7 @@ pub async fn add_custom_domain(
         .map_err(|e| e.to_string())?;
 
     // 3. Register in User's Turso DB
-    let user_creds: Option<(String, String)> = if let Some(creds) = state.in_memory_creds.read().await.get(&profile_id).cloned() {
-        Some(creds)
-    } else if let Ok((url, encrypted_token, _, _)) = state.cdb().await?.get_userdb_creds_full(&profile_id).await {
-        if let Some(secret) = option_env!("ENCRYPTION_SECRET") {
-            if let Ok(token) = crate::vault::decrypt(&encrypted_token, secret, &profile_id) {
-                Some((url, token))
-            } else {
-                None
-            }
-        } else {
-            None
-        }
-    } else {
-        None
-    };
-
-    if let Some((turso_url, turso_token)) = user_creds {
+    if let Ok((turso_url, turso_token)) = crate::commands::organization::load_from_file_cache(&profile_id) {
         let conn = crate::db::turso::TursoConn::new(&turso_url, &turso_token);
         let _ = conn.execute(
             "INSERT INTO custom_domains (id, profile_id, domain, is_verified, ssl_status) 
