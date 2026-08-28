@@ -1,8 +1,8 @@
 // src/routes/dashboard/shop/customers/index.tsx
 //
-// Phase 3 — Customer list + Add Customer + detail slide-out
+// Phase 3 & Phase 4C — Customer list + Add Customer + detail slide-out
 //
-// IPC: shop_list_customers, shop_create_customer, shop_get_customer_detail
+// IPC: shop_list_customers, shop_create_customer, shop_get_customer_detail, shop_update_customer_preferences
 
 import {
   component$,
@@ -12,20 +12,10 @@ import {
   $,
 } from "@builder.io/qwik";
 import { invoke } from "@tauri-apps/api/core";
-import { SlideOver } from "~/components/SlideOver";
+import { CustomerDetailSlideOver } from "~/components/shop/CustomerDetailSlideOver";
+import type { CustomerBasic } from "~/components/shop/CustomerLookupSlideOver";
 
-interface Customer {
-  id: string;
-  name: string;
-  phone?: string;
-  email?: string;
-  gstin?: string;
-  pan?: string;
-  dl_no?: string;
-  billing_addr?: string;
-  city?: string;
-  state?: string;
-  country?: string;
+interface Customer extends CustomerBasic {
   credit_limit: number;
   credit_used: number;
   loyalty_pts: number;
@@ -33,10 +23,12 @@ interface Customer {
   total_spent: number;
   is_active: number;
   created_at: number;
-}
-
-interface CustomerDetail extends Customer {
-  recent_invoices: Array<{ id: string; doc_number: string; doc_date: number; grand_total: number; status: string }>;
+  store_credit?: number;
+  tags?: string;
+  notes?: string;
+  collect_taxes?: number;
+  accepts_email_marketing?: number;
+  accepts_sms_marketing?: number;
 }
 
 const inp = {
@@ -55,10 +47,8 @@ export default component$(() => {
   const loading       = useSignal(true);
   const search        = useSignal("");
   const showAdd       = useSignal(false);
-  const showDetail    = useSignal(false);        // controls SlideOver open state
-  const detail        = useSignal<CustomerDetail | null>(null);
-  const detailBasic   = useSignal<Customer | null>(null);  // shown instantly from row
-  const detailLoading = useSignal(false);
+  const showDetail    = useSignal(false);        // controls CustomerDetailSlideOver open state
+  const selectedCust  = useSignal<CustomerBasic | null>(null);
   const saving        = useSignal(false);
   const error         = useSignal<string | null>(null);
 
@@ -73,6 +63,12 @@ export default component$(() => {
   const fcity         = useSignal("");
   const fstate        = useSignal("");
   const flimit        = useSignal("0");
+  const fstoreCredit  = useSignal("0");
+  const fnotes        = useSignal("");
+  const ftags         = useSignal("");
+  const fcollectTaxes = useSignal(true);
+  const femailMarketing = useSignal(false);
+  const fsmsMarketing = useSignal(false);
 
   const load = $(async () => {
     loading.value = true;
@@ -93,27 +89,24 @@ export default component$(() => {
       (c.email ?? "").toLowerCase().includes(q) ||
       (c.gstin ?? "").toLowerCase().includes(q) ||
       (c.dl_no ?? "").toLowerCase().includes(q) ||
-      (c.city ?? "").toLowerCase().includes(q)
+      (c.city ?? "").toLowerCase().includes(q) ||
+      (c.tags ?? "").toLowerCase().includes(q)
     );
   });
 
-  // Open detail panel instantly from row data, then fetch full detail in background
   const openDetail = $((c: Customer) => {
-    detailBasic.value   = c;
-    detail.value        = null;    // clear stale detail
-    showDetail.value    = true;    // SlideOver opens NOW — no await
-    detailLoading.value = true;
-    // Async load in background — panel is already visible
-    invoke<CustomerDetail>("shop_get_customer_detail", { customerId: c.id })
-      .then(d  => { detail.value = d; })
-      .catch(e => console.error("[CustomerDetail]", e))
-      .finally(() => { detailLoading.value = false; });
+    selectedCust.value = c;
+    showDetail.value = true;
   });
 
   const handleAdd = $(async () => {
     if (!fname.value.trim()) { error.value = "Name / Firm Name is required"; return; }
     saving.value = true; error.value = null;
     try {
+      const parsedTags = ftags.value.trim()
+        ? JSON.stringify(ftags.value.split(",").map(t => t.trim()).filter(Boolean))
+        : "[]";
+
       await invoke("shop_create_customer", {
         data: {
           name:         fname.value.trim(),
@@ -126,22 +119,27 @@ export default component$(() => {
           city:         fcity.value.trim() || null,
           state:        fstate.value.trim() || null,
           credit_limit: parseFloat(flimit.value) || 0,
+          store_credit: parseFloat(fstoreCredit.value) || 0,
+          notes:        fnotes.value.trim() || null,
+          tags:         parsedTags,
+          collect_taxes: fcollectTaxes.value ? 1 : 0,
+          accepts_email_marketing: femailMarketing.value ? 1 : 0,
+          accepts_sms_marketing: fsmsMarketing.value ? 1 : 0,
+          addresses:    "[]",
         },
       });
       showAdd.value = false;
       fname.value = ""; fphone.value = ""; femail.value = "";
       fgstin.value = ""; fdl_no.value = ""; fpan.value = "";
       fbilling_addr.value = ""; fcity.value = ""; fstate.value = "";
-      flimit.value = "0";
+      flimit.value = "0"; fstoreCredit.value = "0"; fnotes.value = ""; ftags.value = "";
+      fcollectTaxes.value = true; femailMarketing.value = false; fsmsMarketing.value = false;
       await load();
     } catch (e) { error.value = String(e); }
     finally { saving.value = false; }
   });
 
   const fmtMoney = (n: number) => `₹${n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-  const fmtDate  = (ts: number) => ts
-    ? new Date(ts * 1000).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })
-    : "—";
 
   return (
     <>
@@ -149,7 +147,7 @@ export default component$(() => {
       <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", marginBottom: "1.25rem" }}>
         <div style={{ position: "relative", flex: 1, maxWidth: "22rem" }}>
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style={{ position: "absolute", left: "0.65rem", top: "50%", transform: "translateY(-50%)", color: "var(--text-secondary)" }}><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
-          <input type="search" placeholder="Search name, phone, GSTIN, DL No, city…" value={search.value}
+          <input type="search" placeholder="Search name, phone, GSTIN, tags, city…" value={search.value}
             onInput$={(e) => { search.value = (e.target as HTMLInputElement).value; }}
             style={{ ...inp, paddingLeft: "2rem" }} />
         </div>
@@ -210,7 +208,36 @@ export default component$(() => {
               <label style={lbl}>Credit Limit (₹)</label>
               <input type="number" min="0" value={flimit.value} onInput$={(e) => { flimit.value = (e.target as HTMLInputElement).value; }} placeholder="0" style={inp} />
             </div>
+            <div>
+              <label style={lbl}>Store Credit / Wallet (₹)</label>
+              <input type="number" min="0" value={fstoreCredit.value} onInput$={(e) => { fstoreCredit.value = (e.target as HTMLInputElement).value; }} placeholder="0" style={inp} />
+            </div>
+            <div>
+              <label style={lbl}>Tags (comma separated)</label>
+              <input type="text" value={ftags.value} onInput$={(e) => { ftags.value = (e.target as HTMLInputElement).value; }} placeholder="VIP, Wholesale, Retail" style={inp} />
+            </div>
+            <div>
+              <label style={lbl}>Notes</label>
+              <input type="text" value={fnotes.value} onInput$={(e) => { fnotes.value = (e.target as HTMLInputElement).value; }} placeholder="Customer preferences or delivery notes…" style={inp} />
+            </div>
           </div>
+
+          {/* Preferences checkboxes */}
+          <div style={{ display: "flex", gap: "1.5rem", margin: "1rem 0", flexWrap: "wrap" }}>
+            <label style={{ display: "flex", alignItems: "center", gap: "0.4rem", fontSize: "0.8125rem", color: "var(--text-primary)", cursor: "pointer" }}>
+              <input type="checkbox" checked={fcollectTaxes.value} onChange$={(e) => { fcollectTaxes.value = (e.target as HTMLInputElement).checked; }} style={{ accentColor: "var(--accent)" }} />
+              Collect Taxes (Uncheck for tax-exempt)
+            </label>
+            <label style={{ display: "flex", alignItems: "center", gap: "0.4rem", fontSize: "0.8125rem", color: "var(--text-primary)", cursor: "pointer" }}>
+              <input type="checkbox" checked={femailMarketing.value} onChange$={(e) => { femailMarketing.value = (e.target as HTMLInputElement).checked; }} style={{ accentColor: "var(--accent)" }} />
+              Email Marketing Opt-in
+            </label>
+            <label style={{ display: "flex", alignItems: "center", gap: "0.4rem", fontSize: "0.8125rem", color: "var(--text-primary)", cursor: "pointer" }}>
+              <input type="checkbox" checked={fsmsMarketing.value} onChange$={(e) => { fsmsMarketing.value = (e.target as HTMLInputElement).checked; }} style={{ accentColor: "var(--accent)" }} />
+              SMS Marketing Opt-in
+            </label>
+          </div>
+
           <div style={{ display: "flex", gap: "0.5rem", justifyContent: "flex-end" }}>
             <button type="button" onClick$={() => { showAdd.value = false; error.value = null; }}
               style={{ padding: "0 1rem", height: "2.25rem", background: "transparent", border: "1px solid var(--border)", borderRadius: "0.375rem", color: "var(--text-secondary)", cursor: "pointer", fontSize: "0.875rem" }}>
@@ -224,147 +251,92 @@ export default component$(() => {
         </div>
       )}
 
-      {/* List */}
+      {/* Table */}
       {loading.value ? (
-        <div style={{ textAlign: "center", padding: "3rem 0", color: "var(--text-secondary)", fontSize: "0.875rem" }}>Loading customers…</div>
+        <div style={{ textAlign: "center", padding: "3rem", color: "var(--text-secondary)" }}>Loading customers…</div>
       ) : filtered.value.length === 0 ? (
-        <div style={{ textAlign: "center", padding: "4rem 0" }}>
-          <div style={{ fontSize: "2.5rem", marginBottom: "0.5rem" }}>👥</div>
-          <div style={{ fontWeight: "500", color: "var(--text-primary)", marginBottom: "0.25rem" }}>No customers yet</div>
-          <div style={{ fontSize: "0.8125rem", color: "var(--text-secondary)" }}>Add a customer to start tracking orders and loyalty.</div>
+        <div style={{ textAlign: "center", padding: "3rem", color: "var(--text-secondary)", background: "var(--surface-2)", borderRadius: "0.5rem", border: "1px solid var(--border)" }}>
+          {search.value ? "No customers match your search." : "No customers added yet."}
         </div>
       ) : (
-        <div style={{ overflowX: "auto", background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.5rem" }}>
+        <div style={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.5rem", overflow: "hidden" }}>
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.875rem" }}>
             <thead>
               <tr style={{ background: "var(--surface-3)", borderBottom: "1px solid var(--border)" }}>
-                {["Name / Firm", "Phone / Contact", "GSTIN / DL No", "Location", "Orders", "Total Spent", "Loyalty / Credit"].map(h => (
+                {["Name / Firm", "Phone / Contact", "GSTIN / DL No", "Location", "Orders", "Total Spent", "Store Credit / Limit"].map(h => (
                   <th key={h} style={{ padding: "0.625rem 0.875rem", textAlign: "left", fontWeight: "600", color: "var(--text-secondary)", fontSize: "0.75rem", textTransform: "uppercase", letterSpacing: "0.04em" }}>{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
-              {filtered.value.map(c => (
-                <tr key={c.id}
-                  onClick$={$(() => openDetail(c))}
-                  style={{ borderBottom: "1px solid var(--border)", cursor: "pointer", transition: "background 120ms" }}>
-                  <td style={{ padding: "0.625rem 0.875rem", fontWeight: "500", color: "var(--text-primary)" }}>
-                    {c.name}
-                    {c.pan && <div style={{ fontSize: "0.725rem", color: "var(--text-secondary)" }}>PAN: {c.pan}</div>}
-                  </td>
-                  <td style={{ padding: "0.625rem 0.875rem", color: "var(--text-secondary)" }}>
-                    <div>{c.phone ?? "—"}</div>
-                    {c.email && <div style={{ fontSize: "0.725rem", color: "var(--text-secondary)" }}>{c.email}</div>}
-                  </td>
-                  <td style={{ padding: "0.625rem 0.875rem", color: "var(--text-secondary)", fontSize: "0.8125rem" }}>
-                    {c.gstin && <div style={{ fontWeight: "500", color: "var(--text-primary)" }}>GST: {c.gstin}</div>}
-                    {c.dl_no && <div>DL: {c.dl_no}</div>}
-                    {!c.gstin && !c.dl_no && <span>—</span>}
-                  </td>
-                  <td style={{ padding: "0.625rem 0.875rem", color: "var(--text-secondary)", fontSize: "0.8125rem" }}>
-                    {c.city || c.state ? `${c.city ?? ""}${c.state ? `, ${c.state}` : ""}` : "—"}
-                  </td>
-                  <td style={{ padding: "0.625rem 0.875rem", color: "var(--text-secondary)", fontVariantNumeric: "tabular-nums" }}>{c.total_orders}</td>
-                  <td style={{ padding: "0.625rem 0.875rem", color: "var(--text-primary)", fontVariantNumeric: "tabular-nums", fontWeight: "500" }}>{fmtMoney(c.total_spent)}</td>
-                  <td style={{ padding: "0.625rem 0.875rem", color: "var(--text-secondary)", fontVariantNumeric: "tabular-nums", fontSize: "0.8125rem" }}>
-                    <div>{c.loyalty_pts.toFixed(0)} pts</div>
-                    {c.credit_limit > 0 && <div style={{ fontSize: "0.725rem", color: "var(--text-secondary)" }}>Limit: {fmtMoney(c.credit_limit)}</div>}
-                  </td>
-                </tr>
-              ))}
+              {filtered.value.map(c => {
+                let parsedTags: string[] = [];
+                try {
+                  if (c.tags) {
+                    const t = JSON.parse(c.tags);
+                    if (Array.isArray(t)) parsedTags = t;
+                  }
+                } catch {
+                  if (c.tags) parsedTags = c.tags.split(",").map(t => t.trim()).filter(Boolean);
+                }
+
+                return (
+                  <tr key={c.id}
+                    onClick$={$(() => openDetail(c))}
+                    style={{ borderBottom: "1px solid var(--border)", cursor: "pointer", transition: "background 120ms" }}>
+                    <td style={{ padding: "0.625rem 0.875rem", fontWeight: "500", color: "var(--text-primary)" }}>
+                      <div>{c.name}</div>
+                      {parsedTags.length > 0 && (
+                        <div style={{ display: "flex", gap: "0.25rem", flexWrap: "wrap", marginTop: "0.2rem" }}>
+                          {parsedTags.map(tag => (
+                            <span key={tag} style={{ fontSize: "0.68rem", padding: "0.1rem 0.35rem", background: "var(--surface-3)", border: "1px solid var(--border)", borderRadius: "0.2rem", color: "var(--text-secondary)" }}>
+                              {tag}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      {c.pan && <div style={{ fontSize: "0.725rem", color: "var(--text-secondary)", marginTop: "0.1rem" }}>PAN: {c.pan}</div>}
+                    </td>
+                    <td style={{ padding: "0.625rem 0.875rem", color: "var(--text-secondary)" }}>
+                      <div>{c.phone ?? "—"}</div>
+                      {c.email && <div style={{ fontSize: "0.725rem", color: "var(--text-secondary)" }}>{c.email}</div>}
+                      {(c.accepts_email_marketing === 1 || c.accepts_sms_marketing === 1) && (
+                        <span style={{ fontSize: "0.68rem", color: "#10b981", fontWeight: "600" }}>Marketing ✓</span>
+                      )}
+                    </td>
+                    <td style={{ padding: "0.625rem 0.875rem", color: "var(--text-secondary)", fontSize: "0.8125rem" }}>
+                      {c.gstin && <div style={{ fontWeight: "500", color: "var(--text-primary)" }}>GST: {c.gstin}</div>}
+                      {c.dl_no && <div>DL: {c.dl_no}</div>}
+                      {!c.gstin && !c.dl_no && <span>—</span>}
+                    </td>
+                    <td style={{ padding: "0.625rem 0.875rem", color: "var(--text-secondary)", fontSize: "0.8125rem" }}>
+                      {c.city || c.state ? `${c.city ?? ""}${c.state ? `, ${c.state}` : ""}` : "—"}
+                    </td>
+                    <td style={{ padding: "0.625rem 0.875rem", color: "var(--text-secondary)", fontVariantNumeric: "tabular-nums" }}>{c.total_orders}</td>
+                    <td style={{ padding: "0.625rem 0.875rem", color: "var(--text-primary)", fontVariantNumeric: "tabular-nums", fontWeight: "500" }}>{fmtMoney(c.total_spent)}</td>
+                    <td style={{ padding: "0.625rem 0.875rem", color: "var(--text-secondary)", fontVariantNumeric: "tabular-nums", fontSize: "0.8125rem" }}>
+                      {c.store_credit && c.store_credit > 0 ? (
+                        <div style={{ fontWeight: "600", color: "#10b981" }}>Credit: {fmtMoney(c.store_credit)}</div>
+                      ) : null}
+                      {c.credit_limit > 0 && <div style={{ fontSize: "0.725rem", color: "var(--text-secondary)" }}>Limit: {fmtMoney(c.credit_limit)}</div>}
+                      {!c.store_credit && !c.credit_limit && <div>{c.loyalty_pts.toFixed(0)} pts</div>}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
       )}
 
-      {/* Detail SlideOver — opens instantly, detail loads in background */}
-      <SlideOver open={showDetail}
-        title={detailBasic.value?.name ?? "Customer"}
-        subtitle={detailBasic.value?.phone ?? detailBasic.value?.email ?? ""}
-        width="440px">
-        <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
-
-          {/* Compliance & Address Info Card */}
-          {detailBasic.value && (detailBasic.value.gstin || detailBasic.value.dl_no || detailBasic.value.pan || detailBasic.value.billing_addr || detailBasic.value.city) && (
-            <div style={{ background: "var(--surface-3)", border: "1px solid var(--border)", borderRadius: "0.375rem", padding: "0.75rem 0.875rem", fontSize: "0.8125rem" }}>
-              <div style={{ fontSize: "0.75rem", fontWeight: "600", color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: "0.5rem" }}>
-                Tax &amp; Address Info
-              </div>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.5rem" }}>
-                {detailBasic.value.gstin && (
-                  <div>
-                    <span style={{ color: "var(--text-secondary)" }}>GSTIN: </span>
-                    <strong style={{ color: "var(--text-primary)" }}>{detailBasic.value.gstin}</strong>
-                  </div>
-                )}
-                {detailBasic.value.dl_no && (
-                  <div>
-                    <span style={{ color: "var(--text-secondary)" }}>DL No: </span>
-                    <strong style={{ color: "var(--text-primary)" }}>{detailBasic.value.dl_no}</strong>
-                  </div>
-                )}
-                {detailBasic.value.pan && (
-                  <div>
-                    <span style={{ color: "var(--text-secondary)" }}>PAN: </span>
-                    <strong style={{ color: "var(--text-primary)" }}>{detailBasic.value.pan}</strong>
-                  </div>
-                )}
-                {(detailBasic.value.city || detailBasic.value.state) && (
-                  <div>
-                    <span style={{ color: "var(--text-secondary)" }}>City/State: </span>
-                    <strong style={{ color: "var(--text-primary)" }}>{detailBasic.value.city ?? ""}{detailBasic.value.state ? `, ${detailBasic.value.state}` : ""}</strong>
-                  </div>
-                )}
-              </div>
-              {detailBasic.value.billing_addr && (
-                <div style={{ marginTop: "0.375rem", color: "var(--text-secondary)" }}>
-                  <span>Address: </span>
-                  <span style={{ color: "var(--text-primary)" }}>{detailBasic.value.billing_addr}</span>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Stats — available immediately from row */}
-          {detailBasic.value && (
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.625rem" }}>
-              {[
-                { label: "Total Orders", value: String(detailBasic.value.total_orders) },
-                { label: "Total Spent",  value: fmtMoney(detailBasic.value.total_spent) },
-                { label: "Loyalty Points", value: `${detailBasic.value.loyalty_pts.toFixed(0)} pts` },
-                { label: "Credit Used / Limit", value: `${fmtMoney(detailBasic.value.credit_used)} / ${fmtMoney(detailBasic.value.credit_limit)}` },
-              ].map(s => (
-                <div key={s.label} style={{ background: "var(--surface-3)", border: "1px solid var(--border)", borderRadius: "0.375rem", padding: "0.625rem 0.75rem" }}>
-                  <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>{s.label}</div>
-                  <div style={{ fontSize: "0.9375rem", fontWeight: "600", color: "var(--text-primary)", marginTop: "0.2rem" }}>{s.value}</div>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {/* Recent invoices — loads async after panel opens */}
-          <div>
-            <div style={{ fontSize: "0.75rem", fontWeight: "600", color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: "0.625rem", paddingBottom: "0.5rem", borderBottom: "1px solid var(--border)" }}>Recent Invoices</div>
-            {detailLoading.value ? (
-              <div style={{ fontSize: "0.8125rem", color: "var(--text-secondary)", padding: "0.5rem 0" }}>Loading invoices…</div>
-            ) : !detail.value ? null
-              : detail.value.recent_invoices.length === 0 ? (
-              <div style={{ fontSize: "0.8125rem", color: "var(--text-secondary)" }}>No invoices yet.</div>
-            ) : detail.value.recent_invoices.map(inv => (
-              <div key={inv.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "0.5rem 0", borderBottom: "1px solid var(--border)" }}>
-                <div>
-                  <div style={{ fontWeight: "500", color: "var(--text-primary)", fontSize: "0.875rem" }}>{inv.doc_number}</div>
-                  <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>{fmtDate(inv.doc_date)}</div>
-                </div>
-                <div style={{ textAlign: "right" }}>
-                  <div style={{ fontWeight: "600", color: "var(--text-primary)", fontVariantNumeric: "tabular-nums", fontSize: "0.875rem" }}>{fmtMoney(inv.grand_total)}</div>
-                  <div style={{ fontSize: "0.7rem", color: "var(--text-secondary)", textTransform: "uppercase" }}>{inv.status}</div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </SlideOver>
+      {/* Customer Detail Drawer */}
+      <CustomerDetailSlideOver
+        open={showDetail}
+        customer={selectedCust}
+        onCustomerUpdated$={$(async () => {
+          await load();
+        })}
+      />
     </>
   );
 });

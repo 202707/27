@@ -43,11 +43,23 @@ export interface CustomerBasic {
   billing_addr?: string | null;
   city?: string | null;
   state?: string | null;
+  credit_limit?: number;
+  credit_used?: number;
+  store_credit?: number;
+  collect_taxes?: number;
+  accepts_email_marketing?: number;
+  accepts_sms_marketing?: number;
+  notes?: string | null;
+  tags?: string | null;
+  addresses?: string | null;
+  total_spent?: number;
+  total_orders?: number;
 }
 
 export interface CustomerLookupSlideOverProps {
   open:      Signal<boolean>;
   customers: Signal<CustomerBasic[]>;     // pre-loaded by parent — no loading here
+  zIndex?:   number;
   onPicked$: PropFunction<(customer: CustomerBasic) => void>;
   onCreated$: PropFunction<(customer: CustomerBasic) => void>; // parent updates its cache
 }
@@ -96,7 +108,7 @@ function SectionTitle({ children }: { children: string }) {
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export const CustomerLookupSlideOver = component$<CustomerLookupSlideOverProps>(
-  ({ open, customers, onPicked$, onCreated$ }) => {
+  ({ open, customers, zIndex = 500, onPicked$, onCreated$ }) => {
     const search   = useSignal("");
     const showAdd  = useSignal(false);
     const saving   = useSignal(false);
@@ -180,7 +192,7 @@ export const CustomerLookupSlideOver = component$<CustomerLookupSlideOverProps>(
     });
 
     return (
-      <SlideOver open={open} title="Pick Customer" subtitle="Search contacts or add a new one." width="420px">
+      <SlideOver open={open} title="Pick Customer" subtitle="Search contacts or add a new one." width="420px" zIndex={zIndex}>
         <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
 
           {/* ── Error banner ─────────────────────────────────────────────── */}

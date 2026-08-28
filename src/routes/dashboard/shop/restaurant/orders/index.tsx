@@ -566,6 +566,9 @@ export default component$(() => {
         onPrint$={handlePrintInvoice}
         onDownload$={handlePrintInvoice}
         onWhatsApp$={handleWhatsAppInvoice}
+        onPaymentRecorded$={$(async () => {
+          await ctx.loadData();
+        })}
       />
 
       {showPrintModal.value && (

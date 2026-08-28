@@ -53,37 +53,58 @@ pub async fn shop_record_payment(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    // 1. Read current document totals
+    // 1. Read current document totals and customer_id
     let mut rows = conn
         .query(
-            "SELECT grand_total, amount_paid, amount_due, doc_number, status \
-         FROM shop_documents WHERE id = ? AND profile_id = ? AND doc_type = 'invoice'",
+            "SELECT grand_total, amount_paid, amount_due, doc_number, status, customer_id \
+         FROM shop_documents WHERE id = ? AND profile_id = ?",
             crate::turso_params![data.invoice_id.clone(), profile_id.clone()],
         )
         .await
         .map_err(|e| e.to_string())?;
 
-    let (grand_total, prev_paid, prev_due, doc_number, _status) =
+    let (grand_total, prev_paid, prev_due, doc_number, _status, customer_id) =
         if let Ok(Some(row)) = rows.next().await {
             let gt: f64 = row.get(0).unwrap_or(0.0);
             let pp: f64 = row.get(1).unwrap_or(0.0);
             let pd: f64 = row.get(2).unwrap_or(0.0);
             let dn: String = row.get(3).unwrap_or_default();
             let st: String = row.get(4).unwrap_or_default();
-            (gt, pp, pd, dn, st)
+            let cid: Option<String> = row.get(5).ok().flatten();
+            (gt, pp, pd, dn, st, cid)
         } else {
             return Err("Invoice not found".to_string());
         };
 
-    if prev_due <= 0.0 {
-        return Err("Invoice is already fully paid".to_string());
-    }
+    let is_refund = data.amount < 0.0;
 
-    // 2. Clamp payment to what's actually due
-    let amount = data.amount.min(prev_due);
-    let new_paid = prev_paid + amount;
-    let new_due = (grand_total - new_paid).max(0.0);
-    let new_status = if new_due < 0.005 { "paid" } else { "partial" };
+    // 2. Compute amount and new balances
+    let (amount, new_paid, new_due, new_status) = if is_refund {
+        if prev_paid <= 0.0 {
+            return Err("No payments recorded to refund".to_string());
+        }
+        let refund_amt = data.amount.abs().min(prev_paid);
+        let actual_amt = -refund_amt;
+        let np = prev_paid - refund_amt;
+        let nd = (grand_total - np).max(0.0);
+        let ns = if np <= 0.005 {
+            if grand_total <= 0.005 { "paid" } else { "confirmed" }
+        } else if nd < 0.005 {
+            "paid"
+        } else {
+            "partial"
+        };
+        (actual_amt, np, nd, ns)
+    } else {
+        if prev_due <= 0.0 {
+            return Err("Invoice is already fully paid".to_string());
+        }
+        let pay_amt = data.amount.min(prev_due);
+        let np = prev_paid + pay_amt;
+        let nd = (grand_total - np).max(0.0);
+        let ns = if nd < 0.005 { "paid" } else { "partial" };
+        (pay_amt, np, nd, ns)
+    };
 
     // 3. Insert payment row
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -102,7 +123,7 @@ pub async fn shop_record_payment(
          (id, profile_id, document_id, amount, currency, payment_mode, reference, notes) \
          VALUES (?, ?, ?, ?, 'INR', ?, ?, ?)",
         crate::turso_params![
-            payment_id,
+            payment_id.clone(),
             profile_id.clone(),
             data.invoice_id.clone(),
             amount,
@@ -130,12 +151,72 @@ pub async fn shop_record_payment(
     .await
     .map_err(|e| e.to_string())?;
 
-    // 5. Phase 4 — Journal entry: Debit Cash/Bank · Credit Accounts Receivable
-    //    Account codes from fin_seed_default_accounts:
-    //      1100 = Accounts Receivable
-    //      1001 = Cash                 (cash / upi)
-    //      1002 = Bank Account         (card / bank / cheque)
+    // 5. If payment_mode is store_credit, update customer balance & append to ledger
+    if mode == "store_credit" {
+        if let Some(ref cust_id) = customer_id {
+            if !cust_id.is_empty() {
+                // Fetch current store credit
+                let mut c_rows = conn
+                    .query(
+                        "SELECT store_credit FROM shop_customers WHERE id = ? AND profile_id = ?",
+                        crate::turso_params![cust_id.clone(), profile_id.clone()],
+                    )
+                    .await
+                    .map_err(|e| e.to_string())?;
+
+                let curr_credit: f64 = if let Ok(Some(row)) = c_rows.next().await {
+                    row.get(0).unwrap_or(0.0)
+                } else {
+                    0.0
+                };
+
+                let (credit_delta, new_credit_bal, entry_type, note_text) = if is_refund {
+                    let delta = amount.abs();
+                    let nb = curr_credit + delta;
+                    (delta, nb, "refund", format!("Refund credit for invoice {}", doc_number))
+                } else {
+                    let delta = -amount.abs();
+                    let nb = (curr_credit - amount.abs()).max(0.0);
+                    (delta, nb, "redemption", format!("Redeemed against invoice {}", doc_number))
+                };
+
+                // Update customer table
+                let _ = conn
+                    .execute(
+                        "UPDATE shop_customers SET store_credit = ?, updated_at = strftime('%s','now') WHERE id = ? AND profile_id = ?",
+                        crate::turso_params![new_credit_bal, cust_id.clone(), profile_id.clone()],
+                    )
+                    .await;
+
+                // Append to append-only credit ledger
+                let ledger_id = format!("scl-{}", ts);
+                let _ = conn
+                    .execute(
+                        "INSERT INTO shop_customer_credit_ledger \
+                         (id, profile_id, customer_id, entry_type, amount, balance_after, document_id, payment_id, notes) \
+                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        crate::turso_params![
+                            ledger_id,
+                            profile_id.clone(),
+                            cust_id.clone(),
+                            entry_type,
+                            credit_delta,
+                            new_credit_bal,
+                            data.invoice_id.clone(),
+                            payment_id.clone(),
+                            note_text
+                        ],
+                    )
+                    .await;
+            }
+        }
+    }
+
+    // 6. Journal entry:
+    //    Payment: Debit Cash/Bank/StoreCredit · Credit Accounts Receivable
+    //    Refund:  Debit Accounts Receivable · Credit Cash/Bank/StoreCredit
     let cash_code = match mode.as_str() {
+        "store_credit" => "2150",
         "card" | "bank" | "cheque" => "1002",
         _ => "1001", // cash / upi
     };
@@ -144,12 +225,25 @@ pub async fn shop_record_payment(
     let cash_id = account_id_by_code(&conn, &profile_id, cash_code).await;
 
     if let (Some(ar), Some(cash)) = (ar_id, cash_id) {
-        let narration = format!("Payment received: {} — {}", doc_number, mode);
-        let lines = vec![
-            (cash, amount, 0.0_f64, Some(format!("Receipt via {}", mode))),
-            (ar, 0.0_f64, amount, Some(format!("Settle {}", doc_number))),
-        ];
-        // Ignore journal errors — financial data is not corrupted if journal fails
+        let abs_amt = amount.abs();
+        let (narration, lines) = if is_refund {
+            (
+                format!("Refund issued: {} — {}", doc_number, mode),
+                vec![
+                    (ar, abs_amt, 0.0_f64, Some(format!("Refund settlement for {}", doc_number))),
+                    (cash, 0.0_f64, abs_amt, Some(format!("Refund via {}", mode))),
+                ],
+            )
+        } else {
+            (
+                format!("Payment received: {} — {}", doc_number, mode),
+                vec![
+                    (cash, abs_amt, 0.0_f64, Some(format!("Receipt via {}", mode))),
+                    (ar, 0.0_f64, abs_amt, Some(format!("Settle {}", doc_number))),
+                ],
+            )
+        };
+
         let _ = post_journal_entry(
             &conn,
             &profile_id,

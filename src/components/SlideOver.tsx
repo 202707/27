@@ -34,6 +34,7 @@ export interface SlideOverProps {
   subtitle?: string;
   width?: string; // default "480px"
   icon?: SlideOverIcon;
+  zIndex?: number;
   onClose$?: import("@builder.io/qwik").PropFunction<() => void>;
 }
 
@@ -48,7 +49,6 @@ const STYLES = `
     max-height: 100dvh;
     background: var(--surface-2);
     border-left: 1px solid var(--border);
-    z-index: 401;
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -140,8 +140,11 @@ const STYLES = `
   }
 `;
 
-export const SlideOver = component$<SlideOverProps>(({ open, title, subtitle, width = "480px", icon, onClose$ }) => {
+export const SlideOver = component$<SlideOverProps>(({ open, title, subtitle, width = "480px", icon, zIndex, onClose$ }) => {
   useStylesScoped$(STYLES);
+
+  const backdropZ = zIndex ? String(zIndex - 1) : "400";
+  const panelZ    = zIndex ? String(zIndex) : "401";
 
   // Backdrop click: if parent provides onClose$, let parent decide whether to close.
   // Parent can inspect state and return early to block accidental close.
@@ -171,7 +174,7 @@ export const SlideOver = component$<SlideOverProps>(({ open, title, subtitle, wi
           position: "fixed",
           inset: "0",
           background: "rgba(0,0,0,0.35)",
-          zIndex: "400",
+          zIndex: backdropZ,
           opacity: open.value ? "1" : "0",
           pointerEvents: open.value ? "auto" : "none",
           display: open.value ? "block" : "none",
@@ -185,6 +188,7 @@ export const SlideOver = component$<SlideOverProps>(({ open, title, subtitle, wi
         style={{
           width: width,
           maxWidth: "100vw",
+          zIndex: panelZ,
           borderLeft: open.value ? "1px solid var(--border)" : "none",
           boxShadow: open.value ? "-18px 0 38px rgba(14,14,24,0.18)" : "none",
           transform: open.value ? "translateX(0)" : "translateX(calc(100% + 80px))",

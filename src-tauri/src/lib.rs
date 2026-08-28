@@ -826,12 +826,18 @@ pub fn run() {
             commands::shop::stock::shop_set_reorder_rule,
             commands::shop::stock::shop_find_item_by_barcode,
             commands::shop::stock::shop_get_stock_ledger,
-            // Shop — Phase 3: Customers
+            // Shop — Phase 3: Customers & CRM
             commands::shop::customers::shop_create_customer,
             commands::shop::customers::shop_list_customers,
             commands::shop::customers::shop_search_customers,
             commands::shop::customers::shop_get_customer_detail,
+            commands::shop::customers::shop_get_customer_billing_context,
             commands::shop::customers::shop_update_customer,
+            commands::shop::customers::shop_update_customer_preferences,
+            commands::shop::customers::shop_adjust_customer_credit,
+            commands::shop::customers::shop_get_customer_credit_ledger,
+            commands::shop::customers::shop_list_tags,
+            commands::shop::customers::shop_create_tag,
             // Shop — Phase 3: Vendors
             commands::shop::vendors::shop_create_vendor,
             commands::shop::vendors::shop_list_vendors,
@@ -902,8 +908,10 @@ pub fn run() {
             commands::fin::accounts::fin_seed_default_accounts,
             commands::fin::accounts::fin_list_accounts,
             commands::fin::accounts::fin_create_account,
-            // ── Phase 4: Money Matters — Journal Entries (read-only) ──────────
+            // ── Phase 4: Money Matters — Journal Entries ──────────────────────
             commands::fin::journal::fin_list_journal_entries,
+            commands::fin::journal::fin_get_journal_entry,
+            commands::fin::journal::fin_post_document,
             // ── Phase 4: Money Matters — Bank Reconciliation ──────────────────
             commands::fin::bank::fin_create_bank_account,
             commands::fin::bank::fin_list_bank_accounts,
@@ -923,8 +931,9 @@ pub fn run() {
             commands::fin::currency::fin_list_currency_rates,
             commands::fin::currency::fin_set_currency_rate,
             commands::fin::currency::fin_seed_currency_rates,
-            // ── Phase 4: Money Matters — India Compliance ─────────────────────
+            // ── Phase 4: Money Matters — India Compliance & GST ───────────────
             commands::fin::gst::fin_get_gst_return_summary,
+            commands::fin::gst::fin_get_vendor_itc_summary,
             commands::fin::gst::fin_mark_return_filed,
             commands::fin::einvoice::fin_generate_einvoice,
             commands::fin::einvoice::fin_get_einvoice_status,
@@ -932,6 +941,11 @@ pub fn run() {
             commands::fin::tds::fin_log_tds_entry,
             commands::fin::tds::fin_log_tcs_entry,
             commands::fin::tds::fin_list_tds_entries,
+            // ── Phase 4B: Payment Gateways & Reconciliation ──────────────────
+            commands::fin::gateway::fin_record_gateway_transaction,
+            commands::fin::gateway::fin_list_gateway_transactions,
+            commands::fin::gateway::fin_match_gateway_transaction,
+            commands::fin::gateway::fin_reconcile_gateway_transactions,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

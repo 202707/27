@@ -37,6 +37,7 @@ pub struct Vendor {
     pub payment_terms: String,
     pub lead_time_days: i64,
     pub credit_used: f64,
+    pub gst_compliance_rating: Option<i64>,
     pub is_active: i64,
     pub created_at: i64,
 }
@@ -72,6 +73,7 @@ pub struct CreateVendorData {
     pub email: Option<String>,
     pub gstin: Option<String>,
     pub payment_terms: Option<String>,
+    pub gst_compliance_rating: Option<i64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -82,6 +84,7 @@ pub struct UpdateVendorData {
     pub email: Option<String>,
     pub gstin: Option<String>,
     pub payment_terms: Option<String>,
+    pub gst_compliance_rating: Option<i64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -134,8 +137,8 @@ pub async fn shop_create_vendor(
     // 2. shop_vendors
     conn.execute(
         "INSERT INTO shop_vendors \
-         (id, profile_id, contact_id, name, phone, email, gstin, payment_terms, is_active) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)",
+         (id, profile_id, contact_id, name, phone, email, gstin, payment_terms, gst_compliance_rating, is_active) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
         crate::turso_params![
             vendor_id.clone(),
             profile_id.clone(),
@@ -144,7 +147,8 @@ pub async fn shop_create_vendor(
             data.phone.clone().unwrap_or_default(),
             data.email.clone().unwrap_or_default(),
             data.gstin.clone().unwrap_or_default(),
-            terms.clone()
+            terms.clone(),
+            data.gst_compliance_rating
         ],
     )
     .await
@@ -160,6 +164,7 @@ pub async fn shop_create_vendor(
         payment_terms: terms,
         lead_time_days: 3,
         credit_used: 0.0,
+        gst_compliance_rating: data.gst_compliance_rating,
         is_active: 1,
         created_at: std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -178,7 +183,7 @@ pub async fn shop_list_vendors(state: State<'_, Arc<AppState>>) -> Result<Vec<Ve
     let mut rows = conn
         .query(
             "SELECT id, contact_id, name, phone, email, gstin, \
-                payment_terms, lead_time_days, credit_used, is_active, created_at \
+                payment_terms, lead_time_days, credit_used, gst_compliance_rating, is_active, created_at \
          FROM shop_vendors \
          WHERE profile_id = ? AND is_active = 1 \
          ORDER BY name ASC",
@@ -199,8 +204,9 @@ pub async fn shop_list_vendors(state: State<'_, Arc<AppState>>) -> Result<Vec<Ve
             payment_terms: row.get(6).unwrap_or_else(|_| "immediate".into()),
             lead_time_days: row.get(7).unwrap_or(3),
             credit_used: row.get(8).unwrap_or(0.0),
-            is_active: row.get(9).unwrap_or(1),
-            created_at: row.get(10).unwrap_or(0),
+            gst_compliance_rating: row.get(9).ok(),
+            is_active: row.get(10).unwrap_or(1),
+            created_at: row.get(11).unwrap_or(0),
         });
     }
     Ok(out)
@@ -219,7 +225,7 @@ pub async fn shop_get_vendor_detail(
     let mut rows = conn
         .query(
             "SELECT id, contact_id, name, phone, email, gstin, \
-                payment_terms, lead_time_days, credit_used, is_active, created_at \
+                payment_terms, lead_time_days, credit_used, gst_compliance_rating, is_active, created_at \
          FROM shop_vendors WHERE id = ? AND profile_id = ? LIMIT 1",
             crate::turso_params![vendor_id.clone(), profile_id.clone()],
         )
@@ -237,8 +243,9 @@ pub async fn shop_get_vendor_detail(
             payment_terms: row.get(6).unwrap_or_else(|_| "immediate".into()),
             lead_time_days: row.get(7).unwrap_or(3),
             credit_used: row.get(8).unwrap_or(0.0),
-            is_active: row.get(9).unwrap_or(1),
-            created_at: row.get(10).unwrap_or(0),
+            gst_compliance_rating: row.get(9).ok(),
+            is_active: row.get(10).unwrap_or(1),
+            created_at: row.get(11).unwrap_or(0),
         }
     } else {
         return Err("Vendor not found".into());
@@ -312,7 +319,7 @@ pub async fn shop_update_vendor(
 
     conn.execute(
         "UPDATE shop_vendors \
-         SET name = ?, phone = ?, email = ?, gstin = ?, payment_terms = ?, updated_at = strftime('%s','now') \
+         SET name = ?, phone = ?, email = ?, gstin = ?, payment_terms = ?, gst_compliance_rating = ?, updated_at = strftime('%s','now') \
          WHERE id = ? AND profile_id = ?",
         crate::turso_params![
             data.name.trim().to_string(),
@@ -320,6 +327,7 @@ pub async fn shop_update_vendor(
             data.email.unwrap_or_default(),
             data.gstin.unwrap_or_default(),
             data.payment_terms.unwrap_or_else(|| "immediate".into()),
+            data.gst_compliance_rating,
             data.id,
             profile_id
         ],

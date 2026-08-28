@@ -152,34 +152,71 @@ pub const SHOP_OPS_SCHEMA: &[&str] = &[
     // credit_used tracks outstanding amount owed to you.
     // loyalty_points for retail reward programs.
     r#"CREATE TABLE IF NOT EXISTS shop_customers (
-    id            TEXT PRIMARY KEY,
-    profile_id    TEXT NOT NULL,
-    contact_id    TEXT,
-    name          TEXT NOT NULL,
-    phone         TEXT,
-    email         TEXT,
-    gstin         TEXT,
-    pan           TEXT,
-    billing_addr  TEXT NOT NULL DEFAULT '{}',
-    city          TEXT,
-    state         TEXT,
-    country       TEXT,
-    price_list_id TEXT,
-    credit_limit  REAL NOT NULL DEFAULT 0,
-    credit_used   REAL NOT NULL DEFAULT 0,
-    loyalty_pts   REAL NOT NULL DEFAULT 0,
-    total_orders  INTEGER NOT NULL DEFAULT 0,
-    total_spent   REAL NOT NULL DEFAULT 0,
-    notes         TEXT,
-    dl_no         TEXT,                                          -- Drug License No. (pharma/medical invoices)
-    is_active     INTEGER NOT NULL DEFAULT 1,
-    created_at    INTEGER NOT NULL DEFAULT (strftime('%s','now')),
-    updated_at    INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+    id                      TEXT PRIMARY KEY,
+    profile_id              TEXT NOT NULL,
+    contact_id              TEXT,
+    name                    TEXT NOT NULL,
+    phone                   TEXT,
+    email                   TEXT,
+    gstin                   TEXT,
+    pan                     TEXT,
+    billing_addr            TEXT NOT NULL DEFAULT '{}',
+    city                    TEXT,
+    state                   TEXT,
+    country                 TEXT,
+    price_list_id           TEXT,
+    credit_limit            REAL NOT NULL DEFAULT 0,
+    credit_used             REAL NOT NULL DEFAULT 0,
+    store_credit            REAL NOT NULL DEFAULT 0,
+    loyalty_pts             REAL NOT NULL DEFAULT 0,
+    total_orders            INTEGER NOT NULL DEFAULT 0,
+    total_spent             REAL NOT NULL DEFAULT 0,
+    notes                   TEXT,
+    tags                    TEXT NOT NULL DEFAULT '[]',
+    collect_taxes           INTEGER NOT NULL DEFAULT 1,
+    accepts_email_marketing INTEGER NOT NULL DEFAULT 0,
+    accepts_sms_marketing   INTEGER NOT NULL DEFAULT 0,
+    addresses               TEXT NOT NULL DEFAULT '[]',
+    dl_no                   TEXT,                                          -- Drug License No. (pharma/medical invoices)
+    is_active               INTEGER NOT NULL DEFAULT 1,
+    created_at              INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+    updated_at              INTEGER NOT NULL DEFAULT (strftime('%s','now'))
   )"#,
     r#"CREATE INDEX IF NOT EXISTS idx_shop_customers_profile
      ON shop_customers (profile_id)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_shop_customers_contact
      ON shop_customers (contact_id)"#,
+    // ── shop_tags ───────────────────────────────────────────────────────────
+    r#"CREATE TABLE IF NOT EXISTS shop_tags (
+    id         TEXT PRIMARY KEY,
+    profile_id TEXT NOT NULL,
+    name       TEXT NOT NULL,
+    color      TEXT,
+    tag_type   TEXT NOT NULL DEFAULT 'customer',
+    created_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+  )"#,
+    r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_shop_tags_uniq
+     ON shop_tags (profile_id, name, tag_type)"#,
+    // ── shop_customer_credit_ledger ──────────────────────────────────────────
+    // Append-only store credit ledger tracking every issuance, redemption,
+    // refund, and adjustment.
+    // balance_after is the customer's store_credit balance after this entry.
+    r#"CREATE TABLE IF NOT EXISTS shop_customer_credit_ledger (
+    id            TEXT PRIMARY KEY,
+    profile_id    TEXT NOT NULL,
+    customer_id   TEXT NOT NULL,
+    entry_type    TEXT NOT NULL,
+    amount        REAL NOT NULL,
+    balance_after REAL NOT NULL,
+    document_id   TEXT,
+    payment_id    TEXT,
+    notes         TEXT,
+    created_at    INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+  )"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_shop_customer_credit_ledger_cust
+     ON shop_customer_credit_ledger (customer_id, created_at)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_shop_customer_credit_ledger_doc
+     ON shop_customer_credit_ledger (document_id)"#,
     // ── shop_vendors ─────────────────────────────────────────────────────────
     // The supplying side of a person. Extends crm_contacts (contact_id FK).
     // payment_terms: immediate | net7 | net15 | net30 | net60
@@ -205,6 +242,7 @@ pub const SHOP_OPS_SCHEMA: &[&str] = &[
     country           TEXT,
     bank_details      TEXT NOT NULL DEFAULT '{}',
     rating            INTEGER NOT NULL DEFAULT 0,
+    gst_compliance_rating INTEGER,
     on_time_pct       REAL NOT NULL DEFAULT 0,
     defect_rate_pct   REAL NOT NULL DEFAULT 0,
     price_variance_pct REAL NOT NULL DEFAULT 0,
@@ -361,6 +399,7 @@ pub const SHOP_OPS_SCHEMA: &[&str] = &[
     item_id       TEXT NOT NULL,
     variant_id    TEXT,
     batch_id      TEXT,
+    imei          TEXT,
     description   TEXT,
     hsn_sac_code  TEXT,
     qty           REAL NOT NULL DEFAULT 1,
@@ -388,6 +427,8 @@ pub const SHOP_OPS_SCHEMA: &[&str] = &[
      ON shop_document_lines (document_id, tax_inclusive)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_shop_document_lines_item
      ON shop_document_lines (item_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_shop_document_lines_imei
+     ON shop_document_lines (imei) WHERE imei IS NOT NULL"#,
     // ── shop_document_payments ───────────────────────────────────────────────
     // Payment records per document. Supports partial and split payments.
     // Multiple rows per document when paid in instalments or split modes.
@@ -410,6 +451,8 @@ pub const SHOP_OPS_SCHEMA: &[&str] = &[
   )"#,
     r#"CREATE INDEX IF NOT EXISTS idx_shop_document_payments_doc
      ON shop_document_payments (document_id)"#,
+    r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_shop_document_payments_gateway_ref
+     ON shop_document_payments (profile_id, reference) WHERE reference IS NOT NULL"#,
     // ══════════════════════════════════════════════════════════════════════════
     // STOREFRONT — online shop layer (Qwik web deployed to user's CF account)
     // ══════════════════════════════════════════════════════════════════════════
@@ -449,6 +492,7 @@ pub const SHOP_OPS_SCHEMA: &[&str] = &[
     shipping_addr      TEXT NOT NULL DEFAULT '{}',
     billing_addr       TEXT NOT NULL DEFAULT '{}',
     document_id        TEXT,
+    gateway_payment_id TEXT,
     notes              TEXT,
     meta               TEXT NOT NULL DEFAULT '{}',
     placed_at          INTEGER NOT NULL DEFAULT (strftime('%s','now')),

@@ -199,6 +199,28 @@ pub const ACCOUNTS_SCHEMA: &[&str] = &[
   )"#,
     r#"CREATE INDEX IF NOT EXISTS idx_fin_expenses_profile
      ON fin_expenses (profile_id, expense_date)"#,
+    // ── fin_gateway_transactions ─────────────────────────────────────────────
+    // Staging table for payment gateway webhooks & terminal transactions.
+    // Match-only — never posts directly to journal. Reconciled against shop_document_payments.
+    // connection_id links to connections table.
+    // match_status: unmatched | matched | auto_created
+    r#"CREATE TABLE IF NOT EXISTS fin_gateway_transactions (
+    id                   TEXT PRIMARY KEY,
+    profile_id           TEXT NOT NULL,
+    connection_id        TEXT NOT NULL,
+    provider             TEXT NOT NULL,
+    provider_txn_id      TEXT NOT NULL,
+    amount               REAL NOT NULL,
+    currency             TEXT NOT NULL DEFAULT 'INR',
+    status               TEXT NOT NULL DEFAULT 'success',
+    match_status         TEXT NOT NULL DEFAULT 'unmatched',
+    matched_document_id  TEXT,
+    matched_payment_id   TEXT,
+    received_at          INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+    raw_payload          TEXT
+  )"#,
+    r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_fin_gateway_txn_provider_ref
+     ON fin_gateway_transactions (profile_id, provider, provider_txn_id)"#,
 ];
 use super::Migration;
 

@@ -21,6 +21,7 @@ pub mod currency;
 pub mod einvoice;
 pub mod eway;
 pub mod expenses;
+pub mod gateway;
 pub mod gst;
 pub mod journal;
 pub mod reports;

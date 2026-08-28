@@ -17,6 +17,7 @@
 //        Icons inline only (no icon props — Qwik serialization).
 
 import { CustomerLookupSlideOver, type CustomerBasic } from "~/components/shop/CustomerLookupSlideOver";
+import { CustomerDetailSlideOver, type CustomerAddress } from "~/components/shop/CustomerDetailSlideOver";
 import {
   component$,
   useSignal,
@@ -36,6 +37,7 @@ import {
   LuSave,
   LuLoader,
   LuChevronLeft,
+  LuChevronRight,
 } from "@qwikest/icons/lucide";
 import { SlideOver } from "~/components/SlideOver";
 import { invoke } from "@tauri-apps/api/core";
@@ -158,12 +160,47 @@ export const NewBillModal = component$<NewBillModalProps>(({
   // item_id → qty_on_hand (for stock badge)
   const stockMap  = useSignal<Record<string, number>>({});
 
+interface OutstandingInvoiceSummary {
+  document_id: string;
+  doc_number: string;
+  grand_total: number;
+  amount_paid: number;
+  amount_due: number;
+  doc_date: number;
+}
+
+interface CustomerBillingContext {
+  customer_id: string;
+  customer_name: string;
+  email?: string | null;
+  phone?: string | null;
+  credit_limit: number;
+  credit_used: number;
+  store_credit: number;
+  collect_taxes: number;
+  accepts_email_marketing: number;
+  accepts_sms_marketing: number;
+  notes?: string | null;
+  tags?: string | null;
+  addresses?: string | null;
+  total_spent: number;
+  total_orders: number;
+  available_credit: number;
+  is_over_limit: boolean;
+  outstanding_invoices: OutstandingInvoiceSummary[];
+}
+
   // "pay" step toggle (inside the same panel)
   const payStep      = useSignal(false);
   const payMode      = useSignal<"cash" | "card" | "upi" | "bank" | "cheque">("cash");
   const customerName    = useSignal("");   // kept for walk-in free-text
   const pickedCustomer  = useSignal<CustomerBasic | null>(null);
+  const creditContext   = useSignal<CustomerBillingContext | null>(null);
+  const showOutstanding = useSignal(false);
   const showCustPicker  = useSignal(false);
+  const showCustomerDetail = useSignal(false);
+  const applyStoreCredit = useSignal(false);
+  const selectedShippingAddress = useSignal<CustomerAddress | null>(null);
   const processing   = useSignal(false);
   const error        = useSignal<string | null>(null);
 
@@ -178,6 +215,11 @@ export const NewBillModal = component$<NewBillModalProps>(({
       payMode.value        = "cash";
       customerName.value   = "";
       pickedCustomer.value = null;
+      creditContext.value  = null;
+      showOutstanding.value = false;
+      showCustomerDetail.value = false;
+      applyStoreCredit.value = false;
+      selectedShippingAddress.value = null;
       error.value          = null;
     }
   });
@@ -323,6 +365,15 @@ export const NewBillModal = component$<NewBillModalProps>(({
   // grand total after discount (tax applied server-side on save)
   const total = useComputed$(() => subtotal.value - totalDiscount.value);
 
+  // Store credit applied amount
+  const appliedCreditAmt = useComputed$(() => {
+    if (!applyStoreCredit.value || !creditContext.value || creditContext.value.store_credit <= 0) return 0;
+    return Math.min(total.value, creditContext.value.store_credit);
+  });
+
+  // Net payable amount after store credit deduction
+  const payableTotal = useComputed$(() => Math.max(0, total.value - appliedCreditAmt.value));
+
   const addItem = $((item: ShopItem) => {
     const existing = bill.value.findIndex(l => l.item.id === item.id);
     // Add or increment item in bill — carry product's discount_pct
@@ -432,15 +483,29 @@ export const NewBillModal = component$<NewBillModalProps>(({
           }
         );
 
-        // For draft edits: also record payment to confirm the invoice
+        // For draft edits: record payments to confirm the invoice
         if (isDraftEdit) {
-          await invoke("shop_record_payment", {
-            data: {
-              invoice_id:   updated.id,
-              amount:       updated.grand_total,
-              payment_mode: payMode.value,
-            },
-          });
+          if (pickedCustomer.value && appliedCreditAmt.value > 0) {
+            await invoke("shop_record_payment", {
+              data: {
+                invoice_id:   updated.id,
+                amount:       appliedCreditAmt.value,
+                payment_mode: "store_credit",
+                reference:    "STORE-CREDIT-REDEEM",
+                notes:        `Store credit applied by ${pickedCustomer.value.name}`,
+              },
+            });
+          }
+          const draftPayAmt = Math.max(0, updated.grand_total - appliedCreditAmt.value);
+          if (draftPayAmt > 0.005) {
+            await invoke("shop_record_payment", {
+              data: {
+                invoice_id:   updated.id,
+                amount:       draftPayAmt,
+                payment_mode: payMode.value,
+              },
+            });
+          }
         }
 
         open.value = false;
@@ -472,19 +537,36 @@ export const NewBillModal = component$<NewBillModalProps>(({
               channel:     "pos",
               customer_id: pickedCustomer.value?.id ?? null,
               notes: pickedCustomer.value
-                ? pickedCustomer.value.name
+                ? `${pickedCustomer.value.name}${selectedShippingAddress.value ? ` | Ship to: ${selectedShippingAddress.value.address1}, ${selectedShippingAddress.value.city}` : ""}`
                 : customerName.value.trim() || undefined,
             },
           }
         );
 
-        await invoke("shop_record_payment", {
-          data: {
-            invoice_id:   inv.id,
-            amount:       inv.grand_total,
-            payment_mode: payMode.value,
-          },
-        });
+        // Record split payment: Store Credit redemption
+        if (pickedCustomer.value && appliedCreditAmt.value > 0) {
+          await invoke("shop_record_payment", {
+            data: {
+              invoice_id:   inv.id,
+              amount:       appliedCreditAmt.value,
+              payment_mode: "store_credit",
+              reference:    "STORE-CREDIT-REDEEM",
+              notes:        `Store credit applied by ${pickedCustomer.value.name}`,
+            },
+          });
+        }
+
+        // Record payment for net payable balance
+        const payAmount = Math.max(0, inv.grand_total - appliedCreditAmt.value);
+        if (payAmount > 0.005) {
+          await invoke("shop_record_payment", {
+            data: {
+              invoice_id:   inv.id,
+              amount:       payAmount,
+              payment_mode: payMode.value,
+            },
+          });
+        }
 
         open.value = false;
         await onBilled$({
@@ -541,7 +623,8 @@ export const NewBillModal = component$<NewBillModalProps>(({
   const fmt = (n: number) => fmtMoney(n);
 
   return (
-    <SlideOver
+    <>
+      <SlideOver
       open={open}
       title={
         payStep.value
@@ -748,23 +831,113 @@ export const NewBillModal = component$<NewBillModalProps>(({
 
           {/* Right — bill panel */}
           <div class="bill-right-panel">
-            <div
-              style={{
-                padding: "0.75rem 1rem",
-                borderBottom: "1px solid var(--border)",
-                fontSize: "0.8125rem",
-                fontWeight: "600",
-                color: "var(--text-primary)",
-                flexShrink: 0,
-              }}
-            >
-              Bill
-              {bill.value.length > 0 && (
-                <span style={{ color: "var(--text-secondary)", fontWeight: "400", marginLeft: "0.4rem" }}>
-                  ({bill.value.length})
-                </span>
-              )}
-            </div>
+            {/* Customer Area at top of bill panel */}
+            {pickedCustomer.value ? (
+              <div
+                onClick$={() => { showCustomerDetail.value = true; }}
+                style={{
+                  padding: "0.625rem 0.875rem",
+                  borderBottom: "1px solid var(--border)",
+                  cursor: "pointer",
+                  flexShrink: 0,
+                  transition: "background 150ms ease",
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                  <div style={{ fontWeight: "600", fontSize: "0.875rem", color: "var(--text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {pickedCustomer.value.name}
+                  </div>
+                  <LuChevronRight style={{ width: "1rem", height: "1rem", color: "var(--text-secondary)", flexShrink: 0 }} />
+                </div>
+                {pickedCustomer.value.email && (
+                  <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.1rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {pickedCustomer.value.email}
+                  </div>
+                )}
+
+                {/* Store credit row if customer has credit */}
+                {creditContext.value && creditContext.value.store_credit > 0 && (
+                  <div
+                    style={{
+                      marginTop: "0.35rem",
+                      padding: "0.3rem 0.5rem",
+                      background: "var(--field-fill)",
+                      border: "1px solid var(--border)",
+                      borderRadius: "0.25rem",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      fontSize: "0.72rem",
+                    }}
+                    onClick$={(e) => e.stopPropagation()}
+                  >
+                    <div>
+                      <span style={{ color: "var(--text-secondary)" }}>Store credit: </span>
+                      <span style={{ fontWeight: "600", color: "#10b981" }}>{fmt(creditContext.value.store_credit)}</span>
+                      <span style={{ color: "var(--text-secondary)", marginLeft: "0.2rem" }}>available</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick$={() => { applyStoreCredit.value = !applyStoreCredit.value; }}
+                      style={{
+                        background: applyStoreCredit.value ? "#10b981" : "transparent",
+                        color: applyStoreCredit.value ? "#ffffff" : "var(--accent)",
+                        border: applyStoreCredit.value ? "none" : "1px solid var(--accent)",
+                        borderRadius: "0.25rem",
+                        padding: "0.1rem 0.45rem",
+                        fontSize: "0.68rem",
+                        fontWeight: "600",
+                        cursor: "pointer",
+                      }}
+                    >
+                      {applyStoreCredit.value ? "Applied ✓" : "Apply"}
+                    </button>
+                  </div>
+                )}
+
+                {/* Shipping address info */}
+                <div style={{ marginTop: "0.3rem", fontSize: "0.72rem", color: selectedShippingAddress.value ? "var(--text-secondary)" : "var(--accent)" }}>
+                  {selectedShippingAddress.value
+                    ? `Ship to: ${selectedShippingAddress.value.city || selectedShippingAddress.value.address1}`
+                    : "Add shipping address"}
+                </div>
+              </div>
+            ) : (
+              <div
+                style={{
+                  padding: "0.5rem 0.75rem",
+                  borderBottom: "1px solid var(--border)",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  flexShrink: 0,
+                }}
+              >
+                <div style={{ fontSize: "0.8125rem", fontWeight: "600", color: "var(--text-primary)" }}>
+                  Cart {bill.value.length > 0 && `(${bill.value.length})`}
+                </div>
+                <button
+                  type="button"
+                  onClick$={() => { showCustPicker.value = true; }}
+                  style={{
+                    padding: "0.25rem 0.6rem",
+                    background: "var(--surface-2)",
+                    border: "1px solid var(--border)",
+                    borderRadius: "0.375rem",
+                    color: "var(--text-primary)",
+                    fontSize: "0.75rem",
+                    fontWeight: "600",
+                    cursor: "pointer",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "0.25rem",
+                  }}
+                >
+                  <LuPlus style={{ width: "0.75rem", height: "0.75rem" }} />
+                  Add customer
+                </button>
+              </div>
+            )}
 
             <div style={{ flex: 1, overflowY: "auto", padding: "0.375rem 0" }}>
               {bill.value.length === 0 ? (
@@ -917,10 +1090,18 @@ export const NewBillModal = component$<NewBillModalProps>(({
                   </span>
                 </div>
               )}
+              {appliedCreditAmt.value > 0 && (
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.3rem" }}>
+                  <span style={{ fontSize: "0.8125rem", color: "#10b981" }}>Store Credit</span>
+                  <span style={{ fontSize: "0.9375rem", color: "#10b981", fontVariantNumeric: "tabular-nums" }}>
+                    −{fmt(appliedCreditAmt.value)}
+                  </span>
+                </div>
+              )}
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderTop: "1px solid var(--border)", paddingTop: "0.4rem", marginBottom: "0.625rem" }}>
                 <span style={{ fontSize: "0.8125rem", color: "var(--text-secondary)" }}>Total</span>
                 <span style={{ fontSize: "1.25rem", fontWeight: "700", color: "var(--text-primary)", fontVariantNumeric: "tabular-nums" }}>
-                  {fmt(total.value)}
+                  {fmt(payableTotal.value)}
                 </span>
               </div>
               {
@@ -964,7 +1145,7 @@ export const NewBillModal = component$<NewBillModalProps>(({
                       transition: "background 150ms ease",
                     }}
                   >
-                    Charge {bill.value.length > 0 ? fmt(total.value) : ""}
+                    Charge {bill.value.length > 0 ? fmt(payableTotal.value) : ""}
                   </button>
                 )
               }
@@ -998,25 +1179,84 @@ export const NewBillModal = component$<NewBillModalProps>(({
             Back to bill
           </button>
 
-          {/* Customer picker — instant open: data was loaded on billing page mount */}
-          <CustomerLookupSlideOver
-            open={showCustPicker}
-            customers={customers}
-            onPicked$={$((c: CustomerBasic) => { pickedCustomer.value = c; })}
-            onCreated$={$((c: CustomerBasic) => { customers.value = [c, ...customers.value]; })} />
-
           {/* Customer section */}
           <div>
             <SectionTitle>Customer</SectionTitle>
             {pickedCustomer.value ? (
-              /* Picked from contacts — show chip with clear */
-              <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                <div style={{ flex: 1, padding: "0.4rem 0.75rem", background: "var(--surface-3)", border: "1px solid var(--border)", borderRadius: "0.375rem", fontSize: "0.875rem" }}>
-                  <div style={{ fontWeight: "500", color: "var(--text-primary)" }}>{pickedCustomer.value.name}</div>
-                  {pickedCustomer.value.phone && <div style={{ fontSize: "0.72rem", color: "var(--text-secondary)" }}>{pickedCustomer.value.phone}</div>}
+              /* Picked from contacts — show card with open drawer & clear */
+              <div>
+                <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                  <div
+                    onClick$={() => { showCustomerDetail.value = true; }}
+                    style={{
+                      flex: 1,
+                      padding: "0.5rem 0.75rem",
+                      background: "var(--field-fill)",
+                      border: "1px solid var(--border)",
+                      borderRadius: "0.375rem",
+                      fontSize: "0.875rem",
+                      cursor: "pointer",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontWeight: "600", color: "var(--text-primary)" }}>{pickedCustomer.value.name}</div>
+                      {pickedCustomer.value.phone && <div style={{ fontSize: "0.72rem", color: "var(--text-secondary)" }}>{pickedCustomer.value.phone}</div>}
+                      {pickedCustomer.value.email && <div style={{ fontSize: "0.72rem", color: "var(--text-secondary)" }}>{pickedCustomer.value.email}</div>}
+                    </div>
+                    <LuChevronRight style={{ width: "1rem", height: "1rem", color: "var(--text-secondary)" }} />
+                  </div>
+                  <button type="button" onClick$={() => { pickedCustomer.value = null; creditContext.value = null; showOutstanding.value = false; applyStoreCredit.value = false; selectedShippingAddress.value = null; }}
+                    style={{ background: "transparent", border: "1px solid var(--border)", borderRadius: "0.375rem", width: "2.25rem", height: "2.25rem", cursor: "pointer", color: "var(--text-secondary)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>✕</button>
                 </div>
-                <button type="button" onClick$={() => { pickedCustomer.value = null; }}
-                  style={{ background: "transparent", border: "1px solid var(--border)", borderRadius: "0.375rem", width: "2rem", height: "2rem", cursor: "pointer", color: "var(--text-secondary)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>✕</button>
+
+                {/* Customer credit line & prior dues (shown if credit_limit > 0) */}
+                {creditContext.value && creditContext.value.credit_limit > 0 && (
+                  <div style={{ marginTop: "0.5rem", background: "var(--field-fill)", border: "1px solid var(--border)", borderRadius: "0.375rem", padding: "0.5rem 0.65rem", fontSize: "0.78rem" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "0.2rem" }}>
+                      <span style={{ color: "var(--text-secondary)" }}>Credit Limit:</span>
+                      <span style={{ fontWeight: "600", color: "var(--text-primary)" }}>{fmt(creditContext.value.credit_limit)}</span>
+                    </div>
+                    <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "0.2rem" }}>
+                      <span style={{ color: "var(--text-secondary)" }}>Prior Dues:</span>
+                      <span style={{ fontWeight: "600", color: creditContext.value.credit_used > 0 ? "var(--error, #ef4444)" : "var(--text-secondary)" }}>{fmt(creditContext.value.credit_used)}</span>
+                    </div>
+                    <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "0.2rem" }}>
+                      <span style={{ color: "var(--text-secondary)" }}>Available Credit:</span>
+                      <span style={{ fontWeight: "700", color: creditContext.value.available_credit > 0 ? "#10b981" : "var(--error, #ef4444)" }}>{fmt(creditContext.value.available_credit)}</span>
+                    </div>
+
+                    {(creditContext.value.is_over_limit || total.value > creditContext.value.available_credit) && (
+                      <div style={{ marginTop: "0.35rem", padding: "0.25rem 0.5rem", background: "rgba(239,68,68,0.1)", border: "1px solid rgba(239,68,68,0.25)", borderRadius: "0.25rem", color: "#ef4444", fontSize: "0.72rem", fontWeight: "500" }}>
+                        ⚠️ This sale ({fmt(total.value)}) exceeds available credit ({fmt(creditContext.value.available_credit)})
+                      </div>
+                    )}
+
+                    {creditContext.value.outstanding_invoices.length > 0 && (
+                      <div style={{ marginTop: "0.35rem", borderTop: "1px solid var(--border)", paddingTop: "0.35rem" }}>
+                        <button
+                          type="button"
+                          onClick$={() => { showOutstanding.value = !showOutstanding.value; }}
+                          style={{ background: "transparent", border: "none", color: "var(--text-secondary)", fontSize: "0.72rem", cursor: "pointer", padding: 0, textDecoration: "underline" }}
+                        >
+                          {showOutstanding.value ? "Hide prior unpaid invoices" : `View ${creditContext.value.outstanding_invoices.length} prior unpaid invoice(s)`}
+                        </button>
+                        {showOutstanding.value && (
+                          <div style={{ marginTop: "0.35rem", display: "flex", flexDirection: "column", gap: "0.25rem", maxHeight: "100px", overflowY: "auto" }}>
+                            {creditContext.value.outstanding_invoices.map((inv) => (
+                              <div key={inv.document_id} style={{ display: "flex", justifyContent: "space-between", fontSize: "0.72rem", color: "var(--text-secondary)" }}>
+                                <span>{inv.doc_number}</span>
+                                <span style={{ color: "var(--error, #ef4444)", fontWeight: "600" }}>Due: {fmt(inv.amount_due)}</span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             ) : (
               /* Walk-in or search existing */
@@ -1026,7 +1266,7 @@ export const NewBillModal = component$<NewBillModalProps>(({
                   onInput$={(e) => { customerName.value = (e.target as HTMLInputElement).value; }}
                   style={{ flex: 1, height: "2.25rem", padding: "0 0.75rem", background: "var(--field-fill)", border: "1px solid var(--border)", borderRadius: "0.375rem", color: "var(--text-primary)", fontSize: "0.875rem", outline: "none", boxSizing: "border-box" as const }} />
                 <button type="button" onClick$={() => { showCustPicker.value = true; }}
-                  style={{ flexShrink: 0, background: "var(--surface-3)", border: "1px solid var(--border)", borderRadius: "0.375rem", padding: "0 0.75rem", height: "2.25rem", fontSize: "0.8125rem", color: "var(--text-secondary)", cursor: "pointer", whiteSpace: "nowrap" }}>
+                  style={{ flexShrink: 0, background: "var(--field-fill)", border: "1px solid var(--border)", borderRadius: "0.375rem", padding: "0 0.75rem", height: "2.25rem", fontSize: "0.8125rem", color: "var(--text-secondary)", cursor: "pointer", whiteSpace: "nowrap" }}>
                   Pick existing
                 </button>
               </div>
@@ -1038,15 +1278,20 @@ export const NewBillModal = component$<NewBillModalProps>(({
             <SectionTitle>Amount Due</SectionTitle>
             <div style={{ textAlign: "center", padding: "0.5rem 0" }}>
               <div style={{ fontSize: "2.5rem", fontWeight: "700", color: "var(--text-primary)", fontVariantNumeric: "tabular-nums", letterSpacing: "-0.02em" }}>
-                {fmt(total.value)}
+                {fmt(payableTotal.value)}
               </div>
+              {appliedCreditAmt.value > 0 && (
+                <div style={{ fontSize: "0.8125rem", color: "#10b981", marginTop: "0.2rem" }}>
+                  −{fmt(appliedCreditAmt.value)} Store credit applied
+                </div>
+              )}
               {totalDiscount.value > 0 && (
                 <div style={{ fontSize: "0.8125rem", color: "#10b981", marginTop: "0.2rem" }}>
                   {fmt(totalDiscount.value)} discount applied
                 </div>
               )}
               <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.25rem", fontStyle: "italic" }}>
-                GST / tax will be added on save
+                {creditContext.value?.collect_taxes === 0 ? "Customer is tax-exempt" : "GST / tax will be added on save"}
               </div>
             </div>
           </div>
@@ -1072,10 +1317,10 @@ export const NewBillModal = component$<NewBillModalProps>(({
                       flex: "1 1 calc(33% - 0.5rem)",
                       minWidth: "4.5rem",
                       height: "2.625rem",
-                      border: `1.5px solid ${active ? "var(--border)" : "var(--border)"}`,
+                      border: `1.5px solid ${active ? "var(--accent)" : "var(--border)"}`,
                       borderRadius: "0.375rem",
-                      background: active ? "var(--button-primary-bg, var(--text-primary))" : "var(--surface-2)",
-                      color: active ? "var(--button-primary-text, var(--surface-1))" : "var(--text-secondary)",
+                      background: active ? "var(--field-fill)" : "transparent",
+                      color: active ? "var(--text-primary)" : "var(--text-secondary)",
                       fontWeight: active ? "700" : "500",
                       fontSize: "0.8125rem",
                       cursor: "pointer",
@@ -1131,30 +1376,52 @@ export const NewBillModal = component$<NewBillModalProps>(({
               <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.9375rem", fontWeight: "700", borderTop: "1px solid var(--border)", paddingTop: "0.5rem", marginTop: "0.25rem" }}>
                 <span style={{ color: "var(--text-primary)" }}>Total</span>
                 <span style={{ color: "var(--text-primary)", fontVariantNumeric: "tabular-nums" }}>
-                  {fmt(total.value)}
+                  {fmt(payableTotal.value)}
                 </span>
               </div>
             </div>
           </div>
+
         </div>
       )}
 
-      {/* Footer — pinned, outside scroll area */}
+      {/* ── SlideOver footer ─────────────────────────────────────────── */}
       {payStep.value && (
-        <div q:slot="footer" style={{ padding: "1rem 1.5rem", borderTop: "1px solid var(--border)", background: "var(--surface-2)", display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+        <div
+          q:slot="footer"
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: "0.5rem",
+            padding: "1rem 1.5rem",
+            borderTop: "1px solid var(--border)",
+            background: "var(--surface-2)",
+          }}
+        >
           {error.value && (
-            <div style={{ fontSize: "0.8125rem", color: "#ef4444", marginBottom: "0.25rem" }}>{error.value}</div>
+            <div
+              style={{
+                fontSize: "0.8125rem",
+                color: "var(--error, #ef4444)",
+                padding: "0.35rem 0.6rem",
+                background: "rgba(239,68,68,0.1)",
+                borderRadius: "0.25rem",
+                border: "1px solid rgba(239,68,68,0.2)",
+              }}
+            >
+              {error.value}
+            </div>
           )}
-          {/* Primary action */}
+          {/* Main action: Confirm payment or Update Invoice */}
           <button
             type="button"
-            disabled={processing.value}
+            disabled={processing.value || (isEditMode.value ? bill.value.length === 0 : payableTotal.value <= 0 && appliedCreditAmt.value <= 0)}
             onClick$={handleConfirm}
             style={{
               width: "100%",
-              height: "2.625rem",
+              height: "2.75rem",
               background: processing.value ? "var(--muted)" : "var(--button-primary-bg)",
-              color:      processing.value ? "var(--text-secondary)" : "var(--button-primary-text)",
+              color: "var(--button-primary-text)",
               border: "none",
               borderRadius: "0.375rem",
               fontSize: "0.9375rem",
@@ -1164,7 +1431,6 @@ export const NewBillModal = component$<NewBillModalProps>(({
               alignItems: "center",
               justifyContent: "center",
               gap: "0.5rem",
-              transition: "background 150ms ease",
             }}
           >
             {processing.value ? (
@@ -1180,7 +1446,7 @@ export const NewBillModal = component$<NewBillModalProps>(({
             ) : (
               <>
                 <LuSave style="width:1rem;height:1rem;" stroke-width="1" />
-                Confirm {fmt(total.value)}
+                Confirm {fmt(payableTotal.value)}
               </>
             )}
           </button>
@@ -1212,5 +1478,56 @@ export const NewBillModal = component$<NewBillModalProps>(({
         </div>
       )}
     </SlideOver>
+
+    {/* Customer picker — instant open from Step 1 (cart tab) or Step 2 (charge tab) */}
+    <CustomerLookupSlideOver
+      open={showCustPicker}
+      customers={customers}
+      zIndex={500}
+      onPicked$={$((c: CustomerBasic) => {
+        pickedCustomer.value = c;
+        invoke<CustomerBillingContext>("shop_get_customer_billing_context", { customerId: c.id })
+          .then((ctx) => { creditContext.value = ctx; })
+          .catch(() => { creditContext.value = null; });
+      })}
+      onCreated$={$((c: CustomerBasic) => { customers.value = [c, ...customers.value]; })}
+    />
+
+    {/* Customer detail & management slide-over */}
+    <CustomerDetailSlideOver
+      open={showCustomerDetail}
+      customer={pickedCustomer}
+      zIndex={500}
+      onRemoveFromCart$={$(() => {
+        pickedCustomer.value = null;
+        creditContext.value = null;
+        showOutstanding.value = false;
+        applyStoreCredit.value = false;
+        selectedShippingAddress.value = null;
+      })}
+      onCustomerUpdated$={$((updated: CustomerBasic) => {
+        pickedCustomer.value = updated;
+        if (creditContext.value) {
+          creditContext.value = {
+            ...creditContext.value,
+            customer_name: updated.name,
+            email: updated.email,
+            phone: updated.phone,
+            store_credit: updated.store_credit ?? creditContext.value.store_credit,
+            collect_taxes: updated.collect_taxes ?? creditContext.value.collect_taxes,
+            accepts_email_marketing: updated.accepts_email_marketing ?? creditContext.value.accepts_email_marketing,
+            accepts_sms_marketing: updated.accepts_sms_marketing ?? creditContext.value.accepts_sms_marketing,
+            notes: updated.notes ?? creditContext.value.notes,
+            tags: updated.tags ?? creditContext.value.tags,
+            addresses: updated.addresses ?? creditContext.value.addresses,
+          };
+        }
+      })}
+      onSelectShippingAddress$={$((addr: CustomerAddress) => {
+        selectedShippingAddress.value = addr;
+        showCustomerDetail.value = false;
+      })}
+    />
+  </>
   );
 });

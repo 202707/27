@@ -19,7 +19,7 @@
 // Tables used: shop_documents, shop_document_lines
 // Commands: create_invoice, get_invoice, list_invoices
 
-use crate::commands::fin::journal::{account_id_by_code, post_journal_entry};
+use crate::commands::fin::journal::post_document_to_journal;
 use crate::AppState;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -78,10 +78,23 @@ pub struct Invoice {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DocumentPayment {
+    pub id: String,
+    pub amount: f64,
+    pub currency: String,
+    pub payment_mode: String,
+    pub reference: Option<String>,
+    pub payment_date: i64,
+    pub notes: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InvoiceWithLines {
     #[serde(flatten)]
     pub invoice: Invoice,
     pub lines: Vec<InvoiceLine>,
+    #[serde(default)]
+    pub payments: Vec<DocumentPayment>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -191,6 +204,28 @@ pub async fn shop_create_invoice(
         igst: f64,
     }
 
+    // Check customer tax exemption status
+    let collect_taxes: i64 = if let Some(ref cid) = data.customer_id {
+        let mut r = conn
+            .query(
+                "SELECT COALESCE(collect_taxes, 1) FROM shop_customers WHERE id = ? AND profile_id = ? LIMIT 1",
+                crate::turso_params![cid.clone(), profile_id.clone()],
+            )
+            .await
+            .ok();
+        if let Some(ref mut rows) = r {
+            if let Ok(Some(row)) = rows.next().await {
+                row.get(0).unwrap_or(1)
+            } else {
+                1
+            }
+        } else {
+            1
+        }
+    } else {
+        1
+    };
+
     let mut subtotal = 0.0_f64;
     let mut total_discount = 0.0_f64;
     let mut total_tax = 0.0_f64;
@@ -202,8 +237,10 @@ pub async fn shop_create_invoice(
         let disc_amt = line.unit_price * line.qty * disc_pct / 100.0;
         let line_gross = line.unit_price * line.qty - disc_amt;
 
-        // Per-item tax rate + tax_inclusive stored in shop_items
-        let tax_info: Option<(f64, String, i64)> = {
+        // Per-item tax rate + tax_inclusive stored in shop_items (if customer collects taxes)
+        let tax_info: Option<(f64, String, i64)> = if collect_taxes == 0 {
+            None
+        } else {
             let mut r = conn
                 .query(
                     "SELECT tr.rate_pct, tr.components, COALESCE(si.tax_inclusive, 0) \
@@ -438,31 +475,8 @@ pub async fn shop_create_invoice(
         customer_dl_no: None,
     };
 
-    // 5. Journal entry: Debit AR / Credit Sales Revenue (soft-fail)
-    //    1100 = Accounts Receivable
-    //    4000 = Sales Revenue
-    let ar_id = account_id_by_code(&conn, &profile_id_for_ledger, "1100").await;
-    let sales_id = account_id_by_code(&conn, &profile_id_for_ledger, "4001").await;
-    if let (Some(ar), Some(sales)) = (ar_id, sales_id) {
-        let narration = format!("Invoice raised: {}", invoice.doc_number);
-        let lines = vec![
-            (
-                ar,
-                grand_total,
-                0.0_f64,
-                Some("Accounts Receivable".to_string()),
-            ),
-            (sales, 0.0_f64, subtotal, Some("Sales Revenue".to_string())),
-        ];
-        let _ = post_journal_entry(
-            &conn,
-            &profile_id_for_ledger,
-            &narration,
-            Some(&doc_id_for_ledger),
-            &lines,
-        )
-        .await;
-    }
+    // 5. Journal entry: Auto-post to double-entry ledger via Phase 4B posting engine
+    let _ = post_document_to_journal(&conn, &profile_id_for_ledger, &doc_id_for_ledger).await;
 
     // 5. Write stock ledger rows for tracked items (Phase 2)
     // Look up the default warehouse once, then check track_inventory per item.
@@ -576,6 +590,7 @@ pub async fn shop_create_invoice(
     Ok(InvoiceWithLines {
         invoice,
         lines: db_lines,
+        payments: Vec::new(),
     })
 }
 
@@ -700,7 +715,7 @@ pub async fn shop_get_invoice(
          discount_pct, discount_amt, tax_amount, line_meta, line_total, sort_order \
          FROM shop_document_lines WHERE document_id = ? \
          ORDER BY sort_order ASC",
-            crate::turso_params![invoice_id],
+            crate::turso_params![invoice_id.clone()],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -724,7 +739,31 @@ pub async fn shop_get_invoice(
         });
     }
 
-    Ok(InvoiceWithLines { invoice, lines })
+    let mut pay_rows = conn
+        .query(
+            "SELECT id, amount, currency, payment_mode, reference, payment_date, notes \
+             FROM shop_document_payments \
+             WHERE document_id = ? \
+             ORDER BY payment_date ASC, created_at ASC",
+            crate::turso_params![invoice_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let mut payments = Vec::new();
+    while let Ok(Some(row)) = pay_rows.next().await {
+        payments.push(DocumentPayment {
+            id: row.get(0).unwrap_or_default(),
+            amount: row.get(1).unwrap_or(0.0),
+            currency: row.get(2).unwrap_or_else(|_| "INR".to_string()),
+            payment_mode: row.get(3).unwrap_or_else(|_| "cash".to_string()),
+            reference: row.get(4).ok(),
+            payment_date: row.get(5).unwrap_or(0),
+            notes: row.get(6).ok(),
+        });
+    }
+
+    Ok(InvoiceWithLines { invoice, lines, payments })
 }
 
 /// Return today's profit: SUM((unit_price - unit_cost) * qty)
@@ -1091,6 +1130,11 @@ pub async fn shop_update_invoice(
     .await
     .map_err(|e| e.to_string())?;
 
+    // Auto-post to double-entry ledger if confirmed/paid
+    if new_status == "confirmed" || new_status == "paid" || new_status == "partial" {
+        let _ = post_document_to_journal(&conn, &profile_id, &data.invoice_id).await;
+    }
+
     // 6. Re-fetch enriched invoice header to return
     let mut hdr = conn
         .query(
@@ -1149,6 +1193,7 @@ pub async fn shop_update_invoice(
     Ok(InvoiceWithLines {
         invoice,
         lines: db_lines,
+        payments: Vec::new(),
     })
 }
 

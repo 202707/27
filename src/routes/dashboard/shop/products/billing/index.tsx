@@ -234,6 +234,17 @@ export default component$(() => {
         onPrint$={handlePrintInvoice}
         onDownload$={handlePrintInvoice}
         onWhatsApp$={handleWhatsAppInvoice}
+        onPaymentRecorded$={$(async () => {
+          try {
+            const [fresh, profit] = await Promise.all([
+              invoke<Invoice[]>("shop_list_invoices", { limit: PAGE, offset: 0 }),
+              invoke<number>("shop_today_profit", {}).catch(() => null),
+            ]);
+            invoices.value    = fresh;
+            hasMore.value     = fresh.length === PAGE;
+            todayProfit.value = profit;
+          } catch { /* ignore */ }
+        })}
       />
 
       {showPrintModal.value && (
