@@ -77,6 +77,7 @@ pub struct Customer {
     pub accepts_email_marketing: i64,
     pub accepts_sms_marketing: i64,
     pub addresses: Option<String>,
+    pub gst_supply_type: Option<String>,
     pub is_active: i64,
     pub created_at: i64,
 }
@@ -116,6 +117,7 @@ pub struct CreateCustomerData {
     pub accepts_email_marketing: Option<i64>,
     pub accepts_sms_marketing: Option<i64>,
     pub addresses: Option<String>,
+    pub gst_supply_type: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -138,6 +140,7 @@ pub struct UpdateCustomerData {
     pub accepts_email_marketing: Option<i64>,
     pub accepts_sms_marketing: Option<i64>,
     pub addresses: Option<String>,
+    pub gst_supply_type: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -150,6 +153,7 @@ pub struct UpdateCustomerPreferencesData {
     pub notes: Option<String>,
     pub tags: Option<String>,
     pub addresses: Option<String>,
+    pub gst_supply_type: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -199,14 +203,15 @@ pub async fn shop_create_customer(
     let collect_taxes = data.collect_taxes.unwrap_or(1);
     let accepts_email_marketing = data.accepts_email_marketing.unwrap_or(0);
     let accepts_sms_marketing = data.accepts_sms_marketing.unwrap_or(0);
+    let gst_supply_type = data.gst_supply_type.unwrap_or_else(|| "regular".to_string());
     let store_credit = data.store_credit.unwrap_or(0.0);
 
     // 2. Insert shop_customers
     conn.execute(
         "INSERT INTO shop_customers \
          (id, profile_id, contact_id, name, phone, email, gstin, pan, dl_no, billing_addr, city, state, \
-          credit_limit, store_credit, notes, tags, collect_taxes, accepts_email_marketing, accepts_sms_marketing, addresses, is_active) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
+          credit_limit, store_credit, notes, tags, collect_taxes, accepts_email_marketing, accepts_sms_marketing, addresses, gst_supply_type, is_active) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
         crate::turso_params![
             customer_id.clone(),
             profile_id.clone(),
@@ -227,7 +232,8 @@ pub async fn shop_create_customer(
             collect_taxes,
             accepts_email_marketing,
             accepts_sms_marketing,
-            addresses.clone()
+            addresses.clone(),
+            gst_supply_type.clone()
         ],
     )
     .await
@@ -257,6 +263,7 @@ pub async fn shop_create_customer(
         accepts_email_marketing,
         accepts_sms_marketing,
         addresses: Some(addresses),
+        gst_supply_type: Some(gst_supply_type),
         is_active: 1,
         created_at: std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -281,7 +288,7 @@ pub async fn shop_list_customers(state: State<'_, Arc<AppState>>) -> Result<Vec<
                 COALESCE(store_credit, 0.0), notes, COALESCE(tags, '[]'), \
                 COALESCE(collect_taxes, 1), \
                 COALESCE(accepts_email_marketing, 0), COALESCE(accepts_sms_marketing, 0), \
-                COALESCE(addresses, '[]') \
+                COALESCE(addresses, '[]'), COALESCE(gst_supply_type, 'regular') \
          FROM shop_customers \
          WHERE profile_id = ? AND is_active = 1 \
          ORDER BY name ASC",
@@ -318,6 +325,7 @@ pub async fn shop_list_customers(state: State<'_, Arc<AppState>>) -> Result<Vec<
             accepts_email_marketing: row.get::<Option<i64>>(22).ok().flatten().unwrap_or(0),
             accepts_sms_marketing: row.get::<Option<i64>>(23).ok().flatten().unwrap_or(0),
             addresses: row.get::<Option<String>>(24).ok().flatten(),
+            gst_supply_type: row.get::<Option<String>>(25).ok().flatten().or_else(|| Some("regular".to_string())),
         });
     }
     Ok(out)
@@ -343,7 +351,7 @@ pub async fn shop_search_customers(
                 COALESCE(store_credit, 0.0), notes, COALESCE(tags, '[]'), \
                 COALESCE(collect_taxes, 1), \
                 COALESCE(accepts_email_marketing, 0), COALESCE(accepts_sms_marketing, 0), \
-                COALESCE(addresses, '[]') \
+                COALESCE(addresses, '[]'), COALESCE(gst_supply_type, 'regular') \
          FROM shop_customers \
          WHERE profile_id = ? AND is_active = 1 \
            AND (LOWER(name) LIKE ? OR phone LIKE ? OR gstin LIKE ? OR dl_no LIKE ?) \
@@ -381,6 +389,7 @@ pub async fn shop_search_customers(
             accepts_email_marketing: row.get::<Option<i64>>(22).ok().flatten().unwrap_or(0),
             accepts_sms_marketing: row.get::<Option<i64>>(23).ok().flatten().unwrap_or(0),
             addresses: row.get::<Option<String>>(24).ok().flatten(),
+            gst_supply_type: row.get::<Option<String>>(25).ok().flatten().or_else(|| Some("regular".to_string())),
         });
     }
     Ok(out)
@@ -405,7 +414,7 @@ pub async fn shop_get_customer_detail(
                 COALESCE(store_credit, 0.0), notes, COALESCE(tags, '[]'), \
                 COALESCE(collect_taxes, 1), \
                 COALESCE(accepts_email_marketing, 0), COALESCE(accepts_sms_marketing, 0), \
-                COALESCE(addresses, '[]') \
+                COALESCE(addresses, '[]'), COALESCE(gst_supply_type, 'regular') \
          FROM shop_customers WHERE id = ? AND profile_id = ? LIMIT 1",
             crate::turso_params![customer_id.clone(), profile_id.clone()],
         )
@@ -439,6 +448,7 @@ pub async fn shop_get_customer_detail(
             accepts_email_marketing: row.get::<Option<i64>>(22).ok().flatten().unwrap_or(0),
             accepts_sms_marketing: row.get::<Option<i64>>(23).ok().flatten().unwrap_or(0),
             addresses: row.get::<Option<String>>(24).ok().flatten(),
+            gst_supply_type: row.get::<Option<String>>(25).ok().flatten().or_else(|| Some("regular".to_string())),
         }
     } else {
         return Err("Customer not found".into());
@@ -493,7 +503,9 @@ pub async fn shop_update_customer(
              tags = COALESCE(?, tags), collect_taxes = COALESCE(?, collect_taxes), \
              accepts_email_marketing = COALESCE(?, accepts_email_marketing), \
              accepts_sms_marketing = COALESCE(?, accepts_sms_marketing), \
-             addresses = COALESCE(?, addresses), updated_at = strftime('%s','now') \
+             addresses = COALESCE(?, addresses), \
+             gst_supply_type = COALESCE(?, gst_supply_type), \
+             updated_at = strftime('%s','now') \
          WHERE id = ? AND profile_id = ?",
         crate::turso_params![
             data.name.trim().to_string(),
@@ -513,6 +525,7 @@ pub async fn shop_update_customer(
             data.accepts_email_marketing,
             data.accepts_sms_marketing,
             data.addresses,
+            data.gst_supply_type,
             data.id,
             profile_id
         ],
@@ -521,7 +534,7 @@ pub async fn shop_update_customer(
     Ok(())
 }
 
-/// Atomic update for CRM preferences (marketing toggles, tax collection, notes, tags, store credit, addresses).
+/// Atomic update for CRM preferences (marketing toggles, tax collection, notes, tags, store credit, addresses, GST supply type).
 #[tauri::command]
 pub async fn shop_update_customer_preferences(
     data: UpdateCustomerPreferencesData,
@@ -540,6 +553,7 @@ pub async fn shop_update_customer_preferences(
              notes = COALESCE(?, notes), \
              tags = COALESCE(?, tags), \
              addresses = COALESCE(?, addresses), \
+             gst_supply_type = COALESCE(?, gst_supply_type), \
              updated_at = strftime('%s','now') \
          WHERE id = ? AND profile_id = ?",
         crate::turso_params![
@@ -550,6 +564,7 @@ pub async fn shop_update_customer_preferences(
             data.notes,
             data.tags,
             data.addresses,
+            data.gst_supply_type,
             data.customer_id.clone(),
             profile_id.clone()
         ],
@@ -587,6 +602,7 @@ pub struct CustomerBillingContext {
     pub notes: Option<String>,
     pub tags: Option<String>,
     pub addresses: Option<String>,
+    pub gst_supply_type: String,
     pub total_spent: f64,
     pub total_orders: i64,
     pub available_credit: f64,
@@ -608,7 +624,7 @@ pub async fn shop_get_customer_billing_context(
         .query(
             "SELECT name, email, phone, credit_limit, store_credit, collect_taxes, \
                     accepts_email_marketing, accepts_sms_marketing, notes, tags, addresses, \
-                    total_spent, total_orders \
+                    total_spent, total_orders, COALESCE(gst_supply_type, 'regular') \
              FROM shop_customers WHERE id = ? AND profile_id = ? LIMIT 1",
             crate::turso_params![customer_id.clone(), profile_id.clone()],
         )
@@ -629,6 +645,7 @@ pub async fn shop_get_customer_billing_context(
         addresses,
         total_spent,
         total_orders,
+        gst_supply_type,
     ) = if let Ok(Some(row)) = cust_rows.next().await {
         (
             row.get::<String>(0).unwrap_or_default(),
@@ -644,6 +661,7 @@ pub async fn shop_get_customer_billing_context(
             row.get::<String>(10).ok(),
             row.get::<f64>(11).unwrap_or(0.0),
             row.get::<i64>(12).unwrap_or(0),
+            row.get::<String>(13).unwrap_or_else(|_| "regular".to_string()),
         )
     } else {
         return Err("Customer not found".into());
@@ -658,7 +676,7 @@ pub async fn shop_get_customer_billing_context(
                AND doc_type IN ('invoice', 'pos', 'sales_order') \
                AND status IN ('confirmed', 'partial') \
                AND amount_due > 0.005 \
-             ORDER BY doc_date ASC",
+              ORDER BY doc_date ASC",
             crate::turso_params![profile_id.clone(), customer_id.clone()],
         )
         .await
@@ -701,6 +719,7 @@ pub async fn shop_get_customer_billing_context(
         notes,
         tags,
         addresses,
+        gst_supply_type,
         total_spent,
         total_orders,
         available_credit,
@@ -943,7 +962,7 @@ pub async fn shop_adjust_customer_credit(
                 COALESCE(store_credit, 0.0), notes, COALESCE(tags, '[]'), \
                 COALESCE(collect_taxes, 1), \
                 COALESCE(accepts_email_marketing, 0), COALESCE(accepts_sms_marketing, 0), \
-                COALESCE(addresses, '[]') \
+                COALESCE(addresses, '[]'), COALESCE(gst_supply_type, 'regular') \
          FROM shop_customers WHERE id = ? AND profile_id = ? LIMIT 1",
             crate::turso_params![data.customer_id.clone(), profile_id.clone()],
         )
@@ -977,6 +996,7 @@ pub async fn shop_adjust_customer_credit(
             accepts_email_marketing: row.get::<Option<i64>>(22).ok().flatten().unwrap_or(0),
             accepts_sms_marketing: row.get::<Option<i64>>(23).ok().flatten().unwrap_or(0),
             addresses: row.get::<Option<String>>(24).ok().flatten(),
+            gst_supply_type: row.get::<Option<String>>(25).ok().flatten().or_else(|| Some("regular".to_string())),
         })
     } else {
         Err("Customer not found".into())

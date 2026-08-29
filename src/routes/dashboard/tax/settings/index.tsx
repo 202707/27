@@ -62,6 +62,8 @@ export default component$(() => {
     address:             "",
     phone:               "",
     state_code:          "",
+    lut_number:          "",
+    lut_valid_until:     "",
     default_bill_design: "dotmatrix",
     header_top_text:     "[ OM ]",
     invoice_title_text:  "[ GST INVOICE ]",
@@ -103,6 +105,8 @@ export default component$(() => {
         form.address             = c.address ?? "";
         form.phone               = c.phone ?? "";
         form.state_code          = c.state_code ?? "";
+        form.lut_number          = c.lut_number ?? "";
+        form.lut_valid_until     = c.lut_valid_until ? new Date(c.lut_valid_until * 1000).toISOString().slice(0, 10) : "";
         form.default_bill_design = c.default_bill_design ?? "dotmatrix";
         form.header_top_text     = c.header_top_text ?? "[ OM ]";
         form.invoice_title_text  = c.invoice_title_text ?? "[ GST INVOICE ]";
@@ -137,6 +141,7 @@ export default component$(() => {
     saving.value = true;
     err.value    = null;
     try {
+      const lutTimestamp = form.lut_valid_until ? Math.floor(new Date(form.lut_valid_until).getTime() / 1000) : null;
       await invoke("fin_set_tax_regime", {
         args: {
           regime:              form.regime,
@@ -148,6 +153,8 @@ export default component$(() => {
           address:             form.address             || null,
           phone:               form.phone               || null,
           state_code:          form.state_code          || null,
+          lut_number:          form.lut_number.trim()   || null,
+          lut_valid_until:     lutTimestamp,
           default_bill_design: form.default_bill_design || "dotmatrix",
           header_top_text:     form.header_top_text     || "[ OM ]",
           invoice_title_text:  form.invoice_title_text  || "[ GST INVOICE ]",
@@ -294,18 +301,63 @@ export default component$(() => {
         </div>
 
         {form.regime === "GST" && (
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "1.5rem", marginTop: "1rem", paddingTop: "0.875rem", borderTop: "1px dashed var(--border)" }}>
-            <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", cursor: "pointer", fontSize: "0.875rem" }}>
-              <input type="checkbox" checked={form.einvoice_enabled}
-                onChange$={(e) => { form.einvoice_enabled = (e.target as HTMLInputElement).checked; }} />
-              E-Invoice required (turnover &gt; ₹5Cr)
-            </label>
-            <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", cursor: "pointer", fontSize: "0.875rem" }}>
-              <input type="checkbox" checked={form.eway_enabled}
-                onChange$={(e) => { form.eway_enabled = (e.target as HTMLInputElement).checked; }} />
-              E-Way Bill required (goods &gt; ₹50K)
-            </label>
-          </div>
+          <>
+            {/* Letter of Undertaking (LUT) for Zero-Rated Exports & SEZ */}
+            <div style={{ marginTop: "1rem", paddingTop: "0.875rem", borderTop: "1px dashed var(--border)" }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "0.5rem" }}>
+                <div style={{ fontWeight: 600, fontSize: "0.875rem", color: "var(--text-primary)" }}>
+                  Letter of Undertaking (LUT) — Zero-Rated Exports &amp; SEZ
+                </div>
+                {form.lut_number && (
+                  <span style={{ fontSize: "0.7rem", fontWeight: 600, padding: "0.15rem 0.5rem", borderRadius: "1rem", background: "rgba(16, 185, 129, 0.12)", color: "#10b981" }}>
+                    LUT Active
+                  </span>
+                )}
+              </div>
+              <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginBottom: "0.75rem", lineHeight: 1.4 }}>
+                Under Indian GST law, exporting goods/services or supplying to SEZ units without paying IGST requires a valid Letter of Undertaking (LUT). The LUT reference will automatically print on export/SEZ invoices.
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem" }}>
+                <div>
+                  <label style={{ display: "block", fontSize: "0.8125rem", color: "var(--text-secondary)", marginBottom: "0.375rem" }}>
+                    LUT Application ARN / Number
+                    <span style={{ fontSize: "0.7rem", marginLeft: "0.375rem", color: "var(--text-secondary)" }}>(e.g. AD270324000123A)</span>
+                  </label>
+                  <input
+                    value={form.lut_number}
+                    onInput$={(e) => { form.lut_number = (e.target as HTMLInputElement).value; }}
+                    placeholder="AD270324000123A"
+                    style={{ width: "100%", padding: "0.5rem 0.75rem", border: "1px solid var(--border)", borderRadius: "0.375rem", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.875rem", boxSizing: "border-box" }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: "block", fontSize: "0.8125rem", color: "var(--text-secondary)", marginBottom: "0.375rem" }}>
+                    LUT Valid Until
+                    <span style={{ fontSize: "0.7rem", marginLeft: "0.375rem", color: "var(--text-secondary)" }}>(usually end of financial year)</span>
+                  </label>
+                  <input
+                    type="date"
+                    value={form.lut_valid_until}
+                    onInput$={(e) => { form.lut_valid_until = (e.target as HTMLInputElement).value; }}
+                    style={{ width: "100%", padding: "0.45rem 0.75rem", border: "1px solid var(--border)", borderRadius: "0.375rem", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.875rem", boxSizing: "border-box" }}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "1.5rem", marginTop: "1rem", paddingTop: "0.875rem", borderTop: "1px dashed var(--border)" }}>
+              <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", cursor: "pointer", fontSize: "0.875rem" }}>
+                <input type="checkbox" checked={form.einvoice_enabled}
+                  onChange$={(e) => { form.einvoice_enabled = (e.target as HTMLInputElement).checked; }} />
+                E-Invoice required (turnover &gt; ₹5Cr)
+              </label>
+              <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", cursor: "pointer", fontSize: "0.875rem" }}>
+                <input type="checkbox" checked={form.eway_enabled}
+                  onChange$={(e) => { form.eway_enabled = (e.target as HTMLInputElement).checked; }} />
+                E-Way Bill required (goods &gt; ₹50K)
+              </label>
+            </div>
+          </>
         )}
       </div>
 

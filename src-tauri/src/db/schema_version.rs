@@ -1,6 +1,6 @@
 // src-tauri/src/db/schema_version.rs
 
-pub const SCHEMA_VERSION: &str = "2026-08-29c";
+pub const SCHEMA_VERSION: &str = "2026-08-29d";
 
 pub const CORE_MIGRATIONS: &[crate::db::schema::Migration] = &[
     crate::db::schema::Migration {
@@ -153,9 +153,20 @@ pub const CORE_MIGRATIONS: &[crate::db::schema::Migration] = &[
         table: "shop_customer_credit_ledger",
         sql: "CREATE INDEX IF NOT EXISTS idx_shop_customer_credit_ledger_cust ON shop_customer_credit_ledger (customer_id, created_at)",
     },
+    // ── Phase 4E: IGST Export & SEZ Zero-Rating Compliance (LUT) ─────────────
     crate::db::schema::Migration {
-        id: "shop_customer_credit_ledger_doc_idx_v1",
-        table: "shop_customer_credit_ledger",
-        sql: "CREATE INDEX IF NOT EXISTS idx_shop_customer_credit_ledger_doc ON shop_customer_credit_ledger (document_id)",
+        id: "shop_customers_gst_supply_type_v1",
+        table: "shop_customers",
+        sql: "ALTER TABLE shop_customers ADD COLUMN gst_supply_type TEXT NOT NULL DEFAULT 'regular'",
+    },
+    crate::db::schema::Migration {
+        id: "fin_tax_configs_lut_number_v1",
+        table: "fin_tax_configs",
+        sql: "ALTER TABLE fin_tax_configs ADD COLUMN lut_number TEXT",
+    },
+    crate::db::schema::Migration {
+        id: "fin_tax_configs_lut_valid_until_v1",
+        table: "fin_tax_configs",
+        sql: "ALTER TABLE fin_tax_configs ADD COLUMN lut_valid_until INTEGER",
     },
 ];

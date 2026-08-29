@@ -60,6 +60,8 @@ pub struct TaxConfig {
     pub auto_print_enabled: i64,
     pub pos_printer_type: Option<String>,
     pub pos_printer_ip: Option<String>,
+    pub lut_number: Option<String>,
+    pub lut_valid_until: Option<i64>,
     pub einvoice_enabled: i64,
     pub eway_enabled: i64,
     pub created_at: i64,
@@ -94,7 +96,8 @@ pub async fn fin_get_tax_config(
                     einvoice_enabled, eway_enabled, created_at, updated_at,
                     phone, state_code, default_bill_design, header_top_text,
                     invoice_title_text, digital_sign_url, signatory_name, jurisdiction_city,
-                    auto_print_enabled, pos_printer_type, pos_printer_ip
+                    auto_print_enabled, pos_printer_type, pos_printer_ip,
+                    lut_number, lut_valid_until
              FROM fin_tax_configs WHERE profile_id = ?1 LIMIT 1",
         )
         .await
@@ -132,6 +135,8 @@ pub async fn fin_get_tax_config(
             auto_print_enabled: row.get::<i64>(22).unwrap_or(0),
             pos_printer_type: row.get::<String>(23).ok(),
             pos_printer_ip: row.get::<String>(24).ok(),
+            lut_number: row.get::<String>(25).ok().filter(|s| !s.trim().is_empty()),
+            lut_valid_until: row.get::<i64>(26).ok(),
         })),
         _ => Ok(None),
     }
@@ -160,6 +165,8 @@ pub struct SetTaxRegimeArgs {
     pub auto_print_enabled: Option<bool>,
     pub pos_printer_type: Option<String>,
     pub pos_printer_ip: Option<String>,
+    pub lut_number: Option<String>,
+    pub lut_valid_until: Option<i64>,
     pub einvoice_enabled: Option<bool>,
     pub eway_enabled: Option<bool>,
 }
@@ -182,8 +189,9 @@ pub async fn fin_set_tax_regime(
               phone, state_code, default_bill_design, header_top_text,
               invoice_title_text, digital_sign_url, signatory_name, jurisdiction_city,
               auto_print_enabled, pos_printer_type, pos_printer_ip,
+              lut_number, lut_valid_until,
               einvoice_enabled, eway_enabled, created_at, updated_at)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?24)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?26)
          ON CONFLICT(profile_id) DO UPDATE SET
            regime=excluded.regime, country=excluded.country, currency=excluded.currency,
            gstin=excluded.gstin, legal_name=excluded.legal_name,
@@ -199,6 +207,8 @@ pub async fn fin_set_tax_regime(
            auto_print_enabled=excluded.auto_print_enabled,
            pos_printer_type=excluded.pos_printer_type,
            pos_printer_ip=excluded.pos_printer_ip,
+           lut_number=excluded.lut_number,
+           lut_valid_until=excluded.lut_valid_until,
            einvoice_enabled=excluded.einvoice_enabled, eway_enabled=excluded.eway_enabled,
            updated_at=excluded.updated_at",
         crate::turso_params![
@@ -223,6 +233,8 @@ pub async fn fin_set_tax_regime(
             args.auto_print_enabled.unwrap_or(false) as i64,
             args.pos_printer_type.clone().unwrap_or_else(|| "system".to_string()),
             args.pos_printer_ip.clone().unwrap_or_default(),
+            args.lut_number.clone(),
+            args.lut_valid_until,
             args.einvoice_enabled.unwrap_or(false) as i64,
             args.eway_enabled.unwrap_or(false) as i64,
             now,
@@ -258,6 +270,8 @@ pub async fn fin_set_tax_regime(
         auto_print_enabled: args.auto_print_enabled.unwrap_or(false) as i64,
         pos_printer_type: args.pos_printer_type,
         pos_printer_ip: args.pos_printer_ip,
+        lut_number: args.lut_number,
+        lut_valid_until: args.lut_valid_until,
         einvoice_enabled: args.einvoice_enabled.unwrap_or(false) as i64,
         eway_enabled: args.eway_enabled.unwrap_or(false) as i64,
         created_at: now,

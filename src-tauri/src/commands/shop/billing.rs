@@ -75,6 +75,8 @@ pub struct Invoice {
     pub customer_city: Option<String>,
     pub customer_state: Option<String>,
     pub customer_dl_no: Option<String>,
+    pub customer_gst_supply_type: Option<String>,
+    pub customer_country: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -473,6 +475,8 @@ pub async fn shop_create_invoice(
         customer_city: None,
         customer_state: None,
         customer_dl_no: None,
+        customer_gst_supply_type: None,
+        customer_country: None,
     };
 
     // 5. Journal entry: Auto-post to double-entry ledger via Phase 4B posting engine
@@ -645,6 +649,7 @@ pub async fn shop_delete_invoice(
 
     Ok(())
 }
+
 /// Get a single invoice with all its lines (includes unit_cost for profit, customer name, payment mode).
 #[tauri::command]
 pub async fn shop_get_invoice(
@@ -665,7 +670,9 @@ pub async fn shop_get_invoice(
           WHERE document_id = d.id ORDER BY created_at DESC LIMIT 1) as payment_mode, \
          c.phone as customer_phone, c.email as customer_email, c.gstin as customer_gstin, \
          c.pan as customer_pan, c.billing_addr as customer_address, c.city as customer_city, \
-         c.state as customer_state, c.dl_no as customer_dl_no \
+         c.state as customer_state, c.dl_no as customer_dl_no, \
+         COALESCE(c.gst_supply_type, 'regular') as customer_gst_supply_type, \
+         c.country as customer_country \
          FROM shop_documents d \
          LEFT JOIN shop_customers c ON c.id = d.customer_id AND c.profile_id = d.profile_id \
          WHERE d.id = ? AND d.profile_id = ? AND d.doc_type = 'invoice'",
@@ -704,6 +711,8 @@ pub async fn shop_get_invoice(
             customer_city: row.get(25).ok(),
             customer_state: row.get(26).ok(),
             customer_dl_no: row.get(27).ok(),
+            customer_gst_supply_type: row.get(28).ok(),
+            customer_country: row.get(29).ok(),
         }
     } else {
         return Err(format!("Invoice not found"));
@@ -831,7 +840,9 @@ pub async fn shop_list_invoices(
           WHERE document_id = d.id ORDER BY created_at DESC LIMIT 1) as payment_mode, \
          c.phone as customer_phone, c.email as customer_email, c.gstin as customer_gstin, \
          c.pan as customer_pan, c.billing_addr as customer_address, c.city as customer_city, \
-         c.state as customer_state, c.dl_no as customer_dl_no \
+         c.state as customer_state, c.dl_no as customer_dl_no, \
+         COALESCE(c.gst_supply_type, 'regular') as customer_gst_supply_type, \
+         c.country as customer_country \
          FROM shop_documents d \
          LEFT JOIN shop_customers c ON c.id = d.customer_id AND c.profile_id = d.profile_id \
          WHERE d.profile_id = ? AND d.doc_type = 'invoice' \
@@ -872,6 +883,8 @@ pub async fn shop_list_invoices(
             customer_city: row.get(25).ok(),
             customer_state: row.get(26).ok(),
             customer_dl_no: row.get(27).ok(),
+            customer_gst_supply_type: row.get(28).ok(),
+            customer_country: row.get(29).ok(),
         });
     }
 
@@ -1146,7 +1159,9 @@ pub async fn shop_update_invoice(
           WHERE document_id = d.id ORDER BY created_at DESC LIMIT 1) as payment_mode, \
          c.phone as customer_phone, c.email as customer_email, c.gstin as customer_gstin, \
          c.pan as customer_pan, c.billing_addr as customer_address, c.city as customer_city, \
-         c.state as customer_state, c.dl_no as customer_dl_no \
+         c.state as customer_state, c.dl_no as customer_dl_no, \
+         COALESCE(c.gst_supply_type, 'regular') as customer_gst_supply_type, \
+         c.country as customer_country \
          FROM shop_documents d \
          LEFT JOIN shop_customers c ON c.id = d.customer_id AND c.profile_id = d.profile_id \
          WHERE d.id = ? AND d.profile_id = ?",
@@ -1185,6 +1200,8 @@ pub async fn shop_update_invoice(
             customer_city: row.get(25).ok(),
             customer_state: row.get(26).ok(),
             customer_dl_no: row.get(27).ok(),
+            customer_gst_supply_type: row.get(28).ok(),
+            customer_country: row.get(29).ok(),
         }
     } else {
         return Err("Invoice not found after update".to_string());

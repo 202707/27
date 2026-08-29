@@ -85,6 +85,8 @@ export interface InvoiceDetail {
   customer_city?:    string | null;
   customer_state?:   string | null;
   customer_dl_no?:   string | null;
+  customer_gst_supply_type?: string | null;
+  customer_country?: string | null;
   lines: InvoiceLine[];
   payments?: DocumentPayment[];
 }
@@ -226,14 +228,21 @@ export const InvoiceDetailSlideOver = component$<InvoiceDetailSlideOverProps>(
 
             {/* ── Customer + payment method ───────────────────────────── */}
             {(inv.customer_name || inv.payment_mode) && (
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem", padding: "0.625rem 0.875rem", background: "var(--surface-3)", border: "1px solid var(--border)", borderRadius: "0.375rem" }}>
-                <div style={{ fontSize: "0.875rem", color: "var(--text-primary)", fontWeight: "500" }}>
-                  {inv.customer_name ?? "Walk-in"}
+              <div style={{ display: "flex", flexDirection: "column", gap: "0.4rem", padding: "0.625rem 0.875rem", background: "var(--surface-3)", border: "1px solid var(--border)", borderRadius: "0.375rem" }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem" }}>
+                  <div style={{ fontSize: "0.875rem", color: "var(--text-primary)", fontWeight: "500" }}>
+                    {inv.customer_name ?? "Walk-in"}
+                  </div>
+                  {inv.payment_mode && (
+                    <span style={{ fontSize: "0.75rem", fontWeight: "600", color: "var(--text-secondary)", display: "flex", alignItems: "center", gap: "0.25rem" }}>
+                      {PAY_ICON[inv.payment_mode] ?? "💰"} {inv.payment_mode.toUpperCase()}
+                    </span>
+                  )}
                 </div>
-                {inv.payment_mode && (
-                  <span style={{ fontSize: "0.75rem", fontWeight: "600", color: "var(--text-secondary)", display: "flex", alignItems: "center", gap: "0.25rem" }}>
-                    {PAY_ICON[inv.payment_mode] ?? "💰"} {inv.payment_mode.toUpperCase()}
-                  </span>
+                {detail.value?.customer_gst_supply_type && detail.value.customer_gst_supply_type !== "regular" && (
+                  <div style={{ fontSize: "0.72rem", color: "#3b82f6", background: "rgba(59, 130, 246, 0.08)", border: "1px solid rgba(59, 130, 246, 0.2)", borderRadius: "0.25rem", padding: "0.25rem 0.5rem", marginTop: "0.15rem" }}>
+                    🛡️ <strong>Zero-Rated Supply ({detail.value.customer_gst_supply_type.toUpperCase()}):</strong> Supply meant for export/SEZ under Letter of Undertaking (LUT) without payment of integrated tax.
+                  </div>
                 )}
               </div>
             )}

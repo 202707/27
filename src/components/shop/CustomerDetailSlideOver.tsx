@@ -68,6 +68,7 @@ export interface CustomerBillingContext {
   notes?: string | null;
   tags?: string | null;
   addresses?: string | null;
+  gst_supply_type?: string;
   total_spent: number;
   total_orders: number;
   available_credit: number;
@@ -93,7 +94,7 @@ export interface CustomerDetailSlideOverProps {
   zIndex?: number;
   onRemoveFromCart$?: PropFunction<() => void>;
   onCustomerUpdated$?: PropFunction<(updated: CustomerBasic) => void>;
-  onSelectShippingAddress$?: PropFunction<(address: CustomerAddress) => void>;
+  onSelectShippingAddress$?: PropFunction<(addr: CustomerAddress) => void>;
 }
 
 const fmt = (n: number) => fmtMoney(n);
@@ -116,34 +117,37 @@ const inputStyle = {
   color: "var(--text-primary)",
   fontSize: "0.875rem",
   outline: "none",
+  transition: "border-color 150ms ease",
   boxSizing: "border-box" as const,
   fontFamily: "inherit",
 };
 
-// ── Custom Checkbox (Border only when unchecked, blue filled background + white check icon when selected) ──
+// ── Custom Checkbox (Unchecked = transparent border, Checked = blue fill with white check) ──
 export const CustomCheckbox = component$<{
   checked: boolean;
-  onChange$?: PropFunction<(checked: boolean) => void>;
+  onChange$: PropFunction<(checked: boolean) => void>;
 }>(({ checked, onChange$ }) => {
   return (
     <button
       type="button"
+      role="checkbox"
+      aria-checked={checked}
       onClick$={$(() => {
-        if (onChange$) onChange$(!checked);
+        onChange$(!checked);
       })}
       style={{
         width: "1.25rem",
         height: "1.25rem",
         borderRadius: "0.25rem",
-        border: checked ? "1.5px solid #3b82f6" : "1.5px solid var(--border)",
-        background: checked ? "#3b82f6" : "transparent",
-        display: "flex",
+        display: "inline-flex",
         alignItems: "center",
         justifyContent: "center",
         cursor: "pointer",
-        padding: 0,
         flexShrink: 0,
-        transition: "all 150ms ease",
+        padding: 0,
+        background: checked ? "#3b82f6" : "transparent",
+        border: checked ? "1.5px solid #3b82f6" : "1.5px solid var(--border, #d1d5db)",
+        transition: "all 120ms ease",
       }}
     >
       {checked && (
@@ -167,6 +171,7 @@ export const CustomerDetailSlideOver = component$<CustomerDetailSlideOverProps>(
     const emailMarketing = useSignal(false);
     const smsMarketing = useSignal(false);
     const collectTaxes = useSignal(true);
+    const gstSupplyType = useSignal("regular");
     const storeCredit = useSignal(0);
     const noteText = useSignal("");
     const isEditingNote = useSignal(false);
@@ -213,6 +218,7 @@ export const CustomerDetailSlideOver = component$<CustomerDetailSlideOverProps>(
         emailMarketing.value = cust.accepts_email_marketing === 1;
         smsMarketing.value = cust.accepts_sms_marketing === 1;
         collectTaxes.value = cust.collect_taxes !== 0;
+        gstSupplyType.value = cust.gst_supply_type || "regular";
         storeCredit.value = cust.store_credit || 0;
         noteText.value = cust.notes || "";
         isEditingContact.value = false;
@@ -276,6 +282,7 @@ export const CustomerDetailSlideOver = component$<CustomerDetailSlideOverProps>(
       notes: string;
       tags: string;
       addresses: string;
+      gst_supply_type: string;
     }>) => {
       if (!customer.value) return;
       try {
@@ -1055,16 +1062,53 @@ export const CustomerDetailSlideOver = component$<CustomerDetailSlideOverProps>(
               </div>
             </div>
 
-            {/* ── Customer Options (Collect Taxes) ────────────────────── */}
+            {/* ── Customer Options (Collect Taxes & GST Supply Classification) ────────────────────── */}
             <div style={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.5rem", overflow: "hidden" }}>
               <div style={{ padding: "0.75rem 1rem", borderBottom: "1px solid var(--border)", fontSize: "0.72rem", fontWeight: "600", color: "var(--text-secondary)", textTransform: "uppercase" }}>
                 Customer options
               </div>
+              
+              {/* GST Supply Classification */}
+              <div style={{ padding: "0.75rem 1rem", borderBottom: "1px solid var(--border)" }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "0.4rem" }}>
+                  <div style={{ fontSize: "0.875rem", fontWeight: "500", color: "var(--text-primary)" }}>GST Supply Type</div>
+                  {gstSupplyType.value !== "regular" && (
+                    <span style={{ fontSize: "0.68rem", fontWeight: "600", padding: "0.15rem 0.5rem", borderRadius: "1rem", background: "rgba(59, 130, 246, 0.12)", color: "#3b82f6" }}>
+                      Zero-Rated (LUT)
+                    </span>
+                  )}
+                </div>
+                <select
+                  value={gstSupplyType.value}
+                  onChange$={$(async (e) => {
+                    const val = (e.target as HTMLSelectElement).value;
+                    gstSupplyType.value = val;
+                    await persistPreferences({ gst_supply_type: val });
+                  })}
+                  style={{
+                    ...inputStyle,
+                    fontSize: "0.8125rem",
+                    cursor: "pointer",
+                  }}
+                >
+                  <option value="regular">Regular / Domestic (Intra-state CGST+SGST / Inter-state IGST)</option>
+                  <option value="sez">SEZ Unit (Zero-rated under LUT without payment of IGST)</option>
+                  <option value="export">Export B2B (Zero-rated under LUT without payment of IGST)</option>
+                  <option value="overseas_consumer">Overseas Consumer B2C (Zero-rated under LUT)</option>
+                </select>
+                <div style={{ fontSize: "0.72rem", color: "var(--text-secondary)", marginTop: "0.35rem" }}>
+                  {gstSupplyType.value === "regular"
+                    ? "Normal domestic tax calculation based on customer and business state."
+                    : "Zero-rated 0% tax per GST law. Letter of Undertaking (LUT) declaration will print on invoices."}
+                </div>
+              </div>
+
+              {/* Collect taxes toggle */}
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0.75rem 1rem" }}>
                 <div>
                   <div style={{ fontSize: "0.875rem", fontWeight: "500", color: "var(--text-primary)" }}>Collect taxes</div>
                   <div style={{ fontSize: "0.72rem", color: "var(--text-secondary)" }}>
-                    {collectTaxes.value ? "Tax will be applied according to catalog rates" : "Tax exempt (0% tax)"}
+                    {collectTaxes.value ? "Tax will be calculated per supply type & catalog rates" : "Explicitly tax exempt (0% tax)"}
                   </div>
                 </div>
                 <CustomCheckbox

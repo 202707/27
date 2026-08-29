@@ -177,6 +177,7 @@ pub const SHOP_OPS_SCHEMA: &[&str] = &[
     accepts_email_marketing INTEGER NOT NULL DEFAULT 0,
     accepts_sms_marketing   INTEGER NOT NULL DEFAULT 0,
     addresses               TEXT NOT NULL DEFAULT '[]',
+    gst_supply_type         TEXT NOT NULL DEFAULT 'regular',               -- regular | sez | export | overseas_consumer
     dl_no                   TEXT,                                          -- Drug License No. (pharma/medical invoices)
     is_active               INTEGER NOT NULL DEFAULT 1,
     created_at              INTEGER NOT NULL DEFAULT (strftime('%s','now')),

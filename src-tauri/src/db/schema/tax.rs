@@ -69,6 +69,8 @@ pub const TAX_SCHEMA: &[&str] = &[
     pos_printer_type    TEXT NOT NULL DEFAULT 'system',    -- system | escpos_network
     pos_printer_ip      TEXT NOT NULL DEFAULT '',          -- IP:port for ESC/POS network thermal printer
     filing_frequency    TEXT NOT NULL DEFAULT 'monthly',
+    lut_number          TEXT,                              -- Letter of Undertaking for zero-rated exports/SEZ (e.g. "AD270324000123A")
+    lut_valid_until     INTEGER,                           -- LUT expiration timestamp
     einvoice_enabled    INTEGER NOT NULL DEFAULT 0,
     eway_enabled        INTEGER NOT NULL DEFAULT 0,
     components          TEXT NOT NULL DEFAULT '["CGST","SGST","IGST"]',

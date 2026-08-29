@@ -52,6 +52,7 @@ export interface CustomerBasic {
   notes?: string | null;
   tags?: string | null;
   addresses?: string | null;
+  gst_supply_type?: string;
   total_spent?: number;
   total_orders?: number;
 }

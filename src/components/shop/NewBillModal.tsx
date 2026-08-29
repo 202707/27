@@ -183,6 +183,7 @@ interface CustomerBillingContext {
   notes?: string | null;
   tags?: string | null;
   addresses?: string | null;
+  gst_supply_type?: string;
   total_spent: number;
   total_orders: number;
   available_credit: number;
@@ -1291,7 +1292,11 @@ interface CustomerBillingContext {
                 </div>
               )}
               <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.25rem", fontStyle: "italic" }}>
-                {creditContext.value?.collect_taxes === 0 ? "Customer is tax-exempt" : "GST / tax will be added on save"}
+                {creditContext.value?.collect_taxes === 0
+                  ? "Customer is tax-exempt"
+                  : (creditContext.value?.gst_supply_type && creditContext.value.gst_supply_type !== "regular") || (pickedCustomer.value?.gst_supply_type && pickedCustomer.value.gst_supply_type !== "regular")
+                  ? "Zero-Rated (Export / SEZ under LUT)"
+                  : "GST / tax will be added on save"}
               </div>
             </div>
           </div>
