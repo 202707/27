@@ -191,6 +191,10 @@ pub const SHOP_SCHEMA: &[&str] = &[
     seo_robots         TEXT,
     seo_block_indexing INTEGER NOT NULL DEFAULT 0,
 
+    -- ── Reviews & Ratings ──
+    avg_rating         REAL NOT NULL DEFAULT 0,
+    review_count       INTEGER NOT NULL DEFAULT 0,
+
     -- ── Timestamps ──
     created_at         INTEGER NOT NULL DEFAULT (strftime('%s','now')),
     updated_at         INTEGER NOT NULL DEFAULT (strftime('%s','now'))

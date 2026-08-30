@@ -82,6 +82,15 @@ pub async fn fin_seed_default_accounts(
             30,
         ),
         (
+            "ar_agg",
+            "1250",
+            "Accounts Receivable — Aggregator",
+            "asset",
+            Some("receivable"),
+            "Money food aggregators and OTAs owe you net of commission",
+            32,
+        ),
+        (
             "inv",
             "1200",
             "Inventory",
@@ -260,6 +269,15 @@ pub async fn fin_seed_default_accounts(
             Some("operating"),
             "Electricity, water, internet",
             150,
+        ),
+        (
+            "agg_comm",
+            "5350",
+            "Aggregator Commission Expense",
+            "expense",
+            Some("operating"),
+            "Commissions and platform service fees charged by food aggregators and OTAs",
+            155,
         ),
         (
             "mktg",

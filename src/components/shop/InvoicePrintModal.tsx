@@ -28,6 +28,7 @@ import {
 import { invoke } from "@tauri-apps/api/core";
 import type { InvoiceDetail, InvoiceLine } from "./InvoiceDetailSlideOver";
 import { fmtMoney } from "~/lib/fin-format";
+import { QRCodeView } from "~/components/QRCode";
 
 export type PrintFormat = "dotmatrix" | "thermal" | "standard";
 
@@ -295,6 +296,7 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
   const showConfigDrawer = useSignal(false);
   const isDownloadingPdf = useSignal(false);
   const isPrinting = useSignal(false);
+  const einvoiceInfo = useSignal<any | null>(null);
 
   // Dynamic store details initialized with prop fallbacks
   const storeInfo = useSignal({
@@ -344,6 +346,20 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
 
         if (cfg.default_bill_design && ["dotmatrix", "thermal", "standard"].includes(cfg.default_bill_design)) {
           activeFormat.value = cfg.default_bill_design as PrintFormat;
+        }
+      }
+
+      // Check if this invoice has an associated e-invoice record
+      const currentDocId = (props.invoice && typeof props.invoice === "object" && "value" in props.invoice)
+        ? (props.invoice as Signal<InvoiceDetail | null>).value?.id
+        : (props.invoice as InvoiceDetail | null)?.id;
+
+      if (currentDocId) {
+        try {
+          const ei = await invoke<any>("fin_get_einvoice_status", { documentId: currentDocId });
+          einvoiceInfo.value = ei || null;
+        } catch {
+          einvoiceInfo.value = null;
         }
       }
     } catch (e) {
@@ -1054,6 +1070,19 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
                       {storeInfo.value.dlNo && <div>D.L. No.: <strong>{storeInfo.value.dlNo}</strong></div>}
                     </div>
                   </div>
+
+                  {einvoiceInfo.value && (
+                    <div style={{ display: "flex", alignItems: "center", gap: "10px", padding: "6px 10px", border: "1px solid #111827", borderRadius: "4px", background: "#f9fafb", margin: "0 12px" }}>
+                      <QRCodeView value={einvoiceInfo.value.qr_code || einvoiceInfo.value.irn} size={64} />
+                      <div style={{ fontSize: "9px", color: "#111827", maxWidth: "160px", lineHeight: "1.3" }}>
+                        <div style={{ fontWeight: "800", textTransform: "uppercase", fontSize: "9.5px", color: "#10b981" }}>✓ E-INVOICE SIGNED</div>
+                        {einvoiceInfo.value.ack_number && <div>Ack: <strong>{einvoiceInfo.value.ack_number}</strong></div>}
+                        <div style={{ fontFamily: "monospace", fontSize: "7.5px", wordBreak: "break-all", marginTop: "2px", color: "#4b5563" }}>
+                          IRN: {einvoiceInfo.value.irn.slice(0, 16)}...{einvoiceInfo.value.irn.slice(-8)}
+                        </div>
+                      </div>
+                    </div>
+                  )}
 
                   <div style={{ textAlign: "right" }}>
                     <div style={{ fontSize: "20px", fontWeight: "900", color: "#111827", letterSpacing: "-0.02em", textTransform: "uppercase" }}>

@@ -21,6 +21,7 @@ import { CheckInSlideOver } from "~/components/shop/stays/CheckInSlideOver";
 import { CheckOutSlideOver } from "~/components/shop/stays/CheckOutSlideOver";
 import { FolioDetailSlideOver } from "~/components/shop/stays/FolioDetailSlideOver";
 import { StayRoomAnalyticsSlideOver } from "~/components/shop/stays/StayRoomAnalyticsSlideOver";
+import { RateCalendarModal } from "~/components/shop/stays/RateCalendarModal";
 import type { StayRoom, StayReservation } from "~/components/shop/stays/RoomLayoutGrid";
 import type { StayFolio } from "~/components/shop/stays/FolioDetailSlideOver";
 import type { ShopCategory, ShopUnit } from "~/components/shop/AddProductModal";
@@ -121,6 +122,8 @@ export default component$(() => {
   const selectedRes = useSignal<StayReservation | null>(null);
   const selectedFolio = useSignal<StayFolio | null>(null);
   const roomToEdit = useSignal<StayRoom | null>(null);
+  const rateCalendarRoom = useSignal<StayRoom | null>(null);
+  const showRateCalendarModal = useSignal(false);
   const analyticsRoom = useSignal<StayRoom | null>(null);
 
   // Load product catalog metadata for AddProductModal
@@ -314,6 +317,10 @@ export default component$(() => {
               roomToEdit.value = room;
               showAddRoomModal.value = true;
             })}
+            onRateCalendar$={$((room) => {
+              rateCalendarRoom.value = room;
+              showRateCalendarModal.value = true;
+            })}
             onAnalytics$={$((room) => {
               analyticsRoom.value = room;
             })}
@@ -332,6 +339,14 @@ export default component$(() => {
       </div>
 
       {/* SlideOver Modals */}
+      <RateCalendarModal
+        open={showRateCalendarModal}
+        room={rateCalendarRoom.value}
+        onSaved$={$(async () => {
+          await ctx.loadData();
+        })}
+      />
+
       <AddProductModal
         open={showAddProductModal}
         editingItem={editingProduct}

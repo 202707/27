@@ -64,11 +64,12 @@ pub const SCHEMA_SQL: &[&str] = &[
     profile_id TEXT NOT NULL,
 
     newsletter_id TEXT,           -- FK → newsletter.id      (NULL for non-newsletter)
+    campaign_id TEXT,             -- FK → crm_campaigns.id   (NULL for non-campaign)
     purchase_id TEXT,             -- FK → purchases.id       (NULL for non-transactional)
     product_id TEXT,              -- FK → products.id        (denormalized for trigger lookup)
     proposal_id TEXT,             -- FK → crm_proposals.id   (NULL unless proposal email)
     invoice_id TEXT,              -- FK → crm_invoices.id    (NULL unless invoice email)
-    -- Exactly ONE of: newsletter_id | purchase_id | proposal_id | invoice_id is set.
+    -- Exactly ONE of: newsletter_id | campaign_id | purchase_id | proposal_id | invoice_id is set.
 
     subscriber_id TEXT NOT NULL,  -- FK → subscribers.id
     email TEXT NOT NULL,          -- denormalized — safe even if subscriber row deleted
@@ -89,6 +90,7 @@ pub const SCHEMA_SQL: &[&str] = &[
   )"#,
     r#"CREATE INDEX IF NOT EXISTS idx_email_events_profile    ON email_events (profile_id, created_at DESC)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_email_events_newsletter ON email_events (newsletter_id, event_type)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_email_events_campaign   ON email_events (campaign_id, event_type)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_email_events_purchase   ON email_events (purchase_id, event_type)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_email_events_product    ON email_events (product_id, event_type)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_email_events_proposal   ON email_events (proposal_id, event_type)"#,
@@ -159,12 +161,13 @@ pub const SCHEMA_SQL: &[&str] = &[
    BEFORE INSERT ON email_events
    WHEN (
      (NEW.newsletter_id IS NOT NULL) +
+     (NEW.campaign_id IS NOT NULL) +
      (NEW.purchase_id IS NOT NULL) +
      (NEW.proposal_id IS NOT NULL) +
      (NEW.invoice_id IS NOT NULL)
    ) != 1
    BEGIN
-     SELECT RAISE(ABORT, 'email_events requires exactly one of newsletter_id/purchase_id/proposal_id/invoice_id');
+     SELECT RAISE(ABORT, 'email_events requires exactly one of newsletter_id/campaign_id/purchase_id/proposal_id/invoice_id');
    END"#,
     r#"CREATE TRIGGER IF NOT EXISTS trg_email_block_on_bounce
    AFTER INSERT ON email_events

@@ -7,11 +7,12 @@
 // - Header height: 3.5rem, padding: 0 1.25rem
 // - Footer padding: 0.875rem 1.25rem
 
-import { component$, useSignal, $, PropFunction, type Signal } from "@builder.io/qwik";
+import { component$, useSignal, useTask$, $, PropFunction, type Signal } from "@builder.io/qwik";
 import { invoke } from "@tauri-apps/api/core";
 import { SlideOver } from "~/components/SlideOver";
 import type { StayRoom, StayReservation } from "./RoomLayoutGrid";
 import type { CustomerBasic } from "../CustomerLookupSlideOver";
+import type { StayPricingCalculation } from "~/lib/types";
 
 interface NewReservationSlideOverProps {
   open: Signal<boolean>;
@@ -70,6 +71,40 @@ export const NewReservationSlideOver = component$<NewReservationSlideOverProps>(
     const notes = useSignal("");
     const errorMsg = useSignal("");
     const saving = useSignal(false);
+    const pricingCalc = useSignal<StayPricingCalculation | null>(null);
+
+    if (prefillRoomId && selectedRoomId.value !== prefillRoomId) {
+      selectedRoomId.value = prefillRoomId;
+    }
+
+    // Live calculation of nightly stay pricing
+    useTask$(async ({ track }) => {
+      track(() => selectedRoomId.value);
+      track(() => checkInDate.value);
+      track(() => checkOutDate.value);
+      track(() => bookingType.value);
+
+      if (bookingType.value !== "nightly" || !selectedRoomId.value || !checkInDate.value || !checkOutDate.value) {
+        pricingCalc.value = null;
+        return;
+      }
+
+      const startTs = Math.floor(new Date(checkInDate.value + "T14:00:00").getTime() / 1000);
+      const endTs = Math.floor(new Date(checkOutDate.value + "T11:00:00").getTime() / 1000);
+
+      if (endTs > startTs) {
+        try {
+          const res = await invoke<StayPricingCalculation>("shop_calculate_stay_pricing", {
+            locationId: selectedRoomId.value,
+            slotStart: startTs,
+            slotEnd: endTs,
+          });
+          pricingCalc.value = res;
+        } catch {
+          pricingCalc.value = null;
+        }
+      }
+    });
 
     if (prefillRoomId && selectedRoomId.value !== prefillRoomId) {
       selectedRoomId.value = prefillRoomId;
@@ -240,34 +275,75 @@ export const NewReservationSlideOver = component$<NewReservationSlideOverProps>(
           </div>
 
           {bookingType.value === "nightly" ? (
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem" }}>
-              <div>
-                <label style={labelStyle}>
-                  Check-in Date <span style="color:var(--error);">*</span>
-                </label>
-                <input
-                  type="date"
-                  value={checkInDate.value}
-                  onInput$={(e: any) => (checkInDate.value = e.target.value)}
-                  style={inputStyle}
-                  onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
-                  onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
-                />
+            <div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem" }}>
+                <div>
+                  <label style={labelStyle}>
+                    Check-in Date <span style="color:var(--error);">*</span>
+                  </label>
+                  <input
+                    type="date"
+                    value={checkInDate.value}
+                    onInput$={(e: any) => (checkInDate.value = e.target.value)}
+                    style={inputStyle}
+                    onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
+                    onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
+                  />
+                </div>
+
+                <div>
+                  <label style={labelStyle}>
+                    Check-out Date <span style="color:var(--error);">*</span>
+                  </label>
+                  <input
+                    type="date"
+                    value={checkOutDate.value}
+                    onInput$={(e: any) => (checkOutDate.value = e.target.value)}
+                    style={inputStyle}
+                    onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
+                    onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
+                  />
+                </div>
               </div>
 
-              <div>
-                <label style={labelStyle}>
-                  Check-out Date <span style="color:var(--error);">*</span>
-                </label>
-                <input
-                  type="date"
-                  value={checkOutDate.value}
-                  onInput$={(e: any) => (checkOutDate.value = e.target.value)}
-                  style={inputStyle}
-                  onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
-                  onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
-                />
-              </div>
+              {/* Live Pricing Breakdown Card */}
+              {pricingCalc.value && (
+                <div
+                  style={{
+                    marginTop: "0.5rem",
+                    padding: "0.875rem",
+                    background: "var(--surface-1, rgba(255,255,255,0.03))",
+                    border: "1px solid var(--border)",
+                    borderRadius: "0.5rem",
+                  }}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.5rem" }}>
+                    <span style={{ fontSize: "0.8125rem", color: "var(--text-secondary)" }}>
+                      Estimated Total ({pricingCalc.value.nights} night{pricingCalc.value.nights > 1 ? "s" : ""})
+                    </span>
+                    <span style={{ fontSize: "1.125rem", fontWeight: 700, color: "var(--brand-primary, #6366f1)" }}>
+                      ₹{pricingCalc.value.total_room_charge.toFixed(2)}
+                    </span>
+                  </div>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem" }}>
+                    {pricingCalc.value.nightly_rates.map((nr) => (
+                      <span
+                        key={nr.date}
+                        style={{
+                          fontSize: "0.6875rem",
+                          padding: "0.2rem 0.4rem",
+                          borderRadius: "0.25rem",
+                          background: nr.is_override ? "rgba(245, 158, 11, 0.15)" : "var(--surface-3)",
+                          border: nr.is_override ? "1px solid rgba(245, 158, 11, 0.4)" : "1px solid var(--border)",
+                          color: nr.is_override ? "#f59e0b" : "var(--text-secondary)",
+                        }}
+                      >
+                        {nr.date.slice(5)}: ₹{nr.rate.toFixed(0)} {nr.is_override ? "⚡" : ""}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>

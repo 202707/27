@@ -54,6 +54,7 @@ pub struct Invoice {
     pub doc_date: i64,
     pub status: String,
     pub channel: String,
+    pub service_mode: Option<String>,
     pub subtotal: f64,
     pub discount_amt: f64,
     pub tax_amount: f64,
@@ -116,6 +117,7 @@ pub struct CreateInvoiceData {
     pub lines: Vec<BillLine>,
     pub notes: Option<String>,
     pub channel: Option<String>,
+    pub service_mode: Option<String>,
     pub customer_id: Option<String>,
     pub vendor_id: Option<String>,
     pub status: Option<String>, // "draft" | "confirmed" (default)
@@ -130,6 +132,7 @@ pub struct UpdateInvoiceData {
     pub lines: Vec<BillLine>,
     pub notes: Option<String>,
     pub channel: Option<String>,
+    pub service_mode: Option<String>,
     pub customer_id: Option<String>,
     pub vendor_id: Option<String>,
     pub doc_type: Option<String>,
@@ -308,6 +311,7 @@ pub async fn shop_create_invoice(
     // 3. Insert document — with real tax amounts
     let doc_id = new_id("inv");
     let channel = data.channel.clone().unwrap_or_else(|| "pos".to_string());
+    let service_mode = data.service_mode.clone().unwrap_or_else(|| "dine_in".to_string());
     let status = data.status.as_deref().unwrap_or("confirmed");
     let (amount_paid_init, amount_due_init) = (0.0_f64, grand_total);
 
@@ -317,10 +321,10 @@ pub async fn shop_create_invoice(
 
     conn.execute(
         "INSERT INTO shop_documents \
-         (id, profile_id, user_id, updated_by, doc_type, doc_number, channel, status, \
+         (id, profile_id, user_id, updated_by, doc_type, doc_number, channel, service_mode, status, \
           subtotal, discount_amt, taxable_amt, tax_amount, grand_total, \
           amount_paid, amount_due, profit, notes, customer_id, vendor_id) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         crate::turso_params![
             doc_id.clone(),
             profile_id.clone(),
@@ -329,6 +333,7 @@ pub async fn shop_create_invoice(
             doc_type.clone(),
             doc_number.clone(),
             channel,
+            service_mode.clone(),
             status,
             // subtotal here = sum of taxable (post-discount) amounts
             subtotal,
@@ -449,6 +454,7 @@ pub async fn shop_create_invoice(
             .as_secs() as i64,
         status: status.to_string(),
         channel: data.channel.unwrap_or_else(|| "pos".to_string()),
+        service_mode: Some(service_mode),
         subtotal,
         discount_amt: 0.0,
         tax_amount: total_tax,
@@ -663,6 +669,7 @@ pub async fn shop_get_invoice(
     let mut doc_rows = conn
         .query(
             "SELECT d.id, d.profile_id, d.user_id, d.updated_by, d.doc_number, d.doc_date, d.status, d.channel, \
+         COALESCE(d.service_mode, 'dine_in') as service_mode, \
          d.subtotal, d.discount_amt, d.tax_amount, d.grand_total, d.amount_paid, d.amount_due, \
          d.profit, d.notes, d.created_at, d.updated_at, \
          c.name as customer_name, \
@@ -691,28 +698,29 @@ pub async fn shop_get_invoice(
             doc_date: row.get(5).unwrap_or(0),
             status: row.get(6).unwrap_or_else(|_| "confirmed".to_string()),
             channel: row.get(7).unwrap_or_else(|_| "pos".to_string()),
-            subtotal: row.get(8).unwrap_or(0.0),
-            discount_amt: row.get(9).unwrap_or(0.0),
-            tax_amount: row.get(10).unwrap_or(0.0),
-            grand_total: row.get(11).unwrap_or(0.0),
-            amount_paid: row.get(12).unwrap_or(0.0),
-            amount_due: row.get(13).unwrap_or(0.0),
-            profit: row.get(14).unwrap_or(0.0),
-            notes: row.get(15).ok(),
-            created_at: row.get(16).unwrap_or(0),
-            updated_at: row.get(17).unwrap_or(0),
-            customer_name: row.get(18).ok(),
-            payment_mode: row.get(19).ok(),
-            customer_phone: row.get(20).ok(),
-            customer_email: row.get(21).ok(),
-            customer_gstin: row.get(22).ok(),
-            customer_pan: row.get(23).ok(),
-            customer_address: row.get(24).ok(),
-            customer_city: row.get(25).ok(),
-            customer_state: row.get(26).ok(),
-            customer_dl_no: row.get(27).ok(),
-            customer_gst_supply_type: row.get(28).ok(),
-            customer_country: row.get(29).ok(),
+            service_mode: row.get(8).ok(),
+            subtotal: row.get(9).unwrap_or(0.0),
+            discount_amt: row.get(10).unwrap_or(0.0),
+            tax_amount: row.get(11).unwrap_or(0.0),
+            grand_total: row.get(12).unwrap_or(0.0),
+            amount_paid: row.get(13).unwrap_or(0.0),
+            amount_due: row.get(14).unwrap_or(0.0),
+            profit: row.get(15).unwrap_or(0.0),
+            notes: row.get(16).ok(),
+            created_at: row.get(17).unwrap_or(0),
+            updated_at: row.get(18).unwrap_or(0),
+            customer_name: row.get(19).ok(),
+            payment_mode: row.get(20).ok(),
+            customer_phone: row.get(21).ok(),
+            customer_email: row.get(22).ok(),
+            customer_gstin: row.get(23).ok(),
+            customer_pan: row.get(24).ok(),
+            customer_address: row.get(25).ok(),
+            customer_city: row.get(26).ok(),
+            customer_state: row.get(27).ok(),
+            customer_dl_no: row.get(28).ok(),
+            customer_gst_supply_type: row.get(29).ok(),
+            customer_country: row.get(30).ok(),
         }
     } else {
         return Err(format!("Invoice not found"));
@@ -833,6 +841,7 @@ pub async fn shop_list_invoices(
     let mut rows = conn
         .query(
             "SELECT d.id, d.profile_id, d.user_id, d.updated_by, d.doc_number, d.doc_date, d.status, d.channel, \
+         COALESCE(d.service_mode, 'dine_in') as service_mode, \
          d.subtotal, d.discount_amt, d.tax_amount, d.grand_total, d.amount_paid, d.amount_due, \
          d.profit, d.notes, d.created_at, d.updated_at, \
          c.name as customer_name, \
@@ -863,28 +872,29 @@ pub async fn shop_list_invoices(
             doc_date: row.get(5).unwrap_or(0),
             status: row.get(6).unwrap_or_else(|_| "confirmed".to_string()),
             channel: row.get(7).unwrap_or_else(|_| "pos".to_string()),
-            subtotal: row.get(8).unwrap_or(0.0),
-            discount_amt: row.get(9).unwrap_or(0.0),
-            tax_amount: row.get(10).unwrap_or(0.0),
-            grand_total: row.get(11).unwrap_or(0.0),
-            amount_paid: row.get(12).unwrap_or(0.0),
-            amount_due: row.get(13).unwrap_or(0.0),
-            profit: row.get(14).unwrap_or(0.0),
-            notes: row.get(15).ok(),
-            created_at: row.get(16).unwrap_or(0),
-            updated_at: row.get(17).unwrap_or(0),
-            customer_name: row.get(18).ok(),
-            payment_mode: row.get(19).ok(),
-            customer_phone: row.get(20).ok(),
-            customer_email: row.get(21).ok(),
-            customer_gstin: row.get(22).ok(),
-            customer_pan: row.get(23).ok(),
-            customer_address: row.get(24).ok(),
-            customer_city: row.get(25).ok(),
-            customer_state: row.get(26).ok(),
-            customer_dl_no: row.get(27).ok(),
-            customer_gst_supply_type: row.get(28).ok(),
-            customer_country: row.get(29).ok(),
+            service_mode: row.get(8).ok(),
+            subtotal: row.get(9).unwrap_or(0.0),
+            discount_amt: row.get(10).unwrap_or(0.0),
+            tax_amount: row.get(11).unwrap_or(0.0),
+            grand_total: row.get(12).unwrap_or(0.0),
+            amount_paid: row.get(13).unwrap_or(0.0),
+            amount_due: row.get(14).unwrap_or(0.0),
+            profit: row.get(15).unwrap_or(0.0),
+            notes: row.get(16).ok(),
+            created_at: row.get(17).unwrap_or(0),
+            updated_at: row.get(18).unwrap_or(0),
+            customer_name: row.get(19).ok(),
+            payment_mode: row.get(20).ok(),
+            customer_phone: row.get(21).ok(),
+            customer_email: row.get(22).ok(),
+            customer_gstin: row.get(23).ok(),
+            customer_pan: row.get(24).ok(),
+            customer_address: row.get(25).ok(),
+            customer_city: row.get(26).ok(),
+            customer_state: row.get(27).ok(),
+            customer_dl_no: row.get(28).ok(),
+            customer_gst_supply_type: row.get(29).ok(),
+            customer_country: row.get(30).ok(),
         });
     }
 
@@ -1119,7 +1129,7 @@ pub async fn shop_update_invoice(
         "UPDATE shop_documents \
          SET subtotal = ?, discount_amt = ?, taxable_amt = ?, tax_amount = ?, \
              grand_total = ?, amount_due = ?, status = ?, profit = ?, \
-             channel = ?, notes = ?, customer_id = ?, vendor_id = ?, updated_by = ?, \
+             channel = ?, service_mode = COALESCE(?, service_mode), notes = ?, customer_id = ?, vendor_id = ?, updated_by = ?, \
              updated_at = strftime('%s','now') \
          WHERE id = ? AND profile_id = ?",
         crate::turso_params![
@@ -1132,6 +1142,7 @@ pub async fn shop_update_invoice(
             new_status,
             profit,
             channel,
+            data.service_mode.clone(),
             data.notes.clone(),
             data.customer_id.clone(),
             data.vendor_id.clone(),
@@ -1152,6 +1163,7 @@ pub async fn shop_update_invoice(
     let mut hdr = conn
         .query(
             "SELECT d.id, d.profile_id, d.user_id, d.updated_by, d.doc_number, d.doc_date, d.status, d.channel, \
+         COALESCE(d.service_mode, 'dine_in') as service_mode, \
          d.subtotal, d.discount_amt, d.tax_amount, d.grand_total, d.amount_paid, d.amount_due, \
          d.profit, d.notes, d.created_at, d.updated_at, \
          c.name as customer_name, \
@@ -1180,28 +1192,29 @@ pub async fn shop_update_invoice(
             doc_date: row.get(5).unwrap_or(0),
             status: row.get(6).unwrap_or_else(|_| new_status.to_string()),
             channel: row.get(7).unwrap_or_else(|_| "pos".to_string()),
-            subtotal: row.get(8).unwrap_or(subtotal),
-            discount_amt: row.get(9).unwrap_or(0.0),
-            tax_amount: row.get(10).unwrap_or(0.0),
-            grand_total: row.get(11).unwrap_or(grand_total),
-            amount_paid: row.get(12).unwrap_or(amount_paid),
-            amount_due: row.get(13).unwrap_or(new_due),
-            profit: row.get(14).unwrap_or(profit),
-            notes: row.get(15).ok(),
-            created_at: row.get(16).unwrap_or(0),
-            updated_at: row.get(17).unwrap_or(0),
-            customer_name: row.get(18).ok(),
-            payment_mode: row.get(19).ok(),
-            customer_phone: row.get(20).ok(),
-            customer_email: row.get(21).ok(),
-            customer_gstin: row.get(22).ok(),
-            customer_pan: row.get(23).ok(),
-            customer_address: row.get(24).ok(),
-            customer_city: row.get(25).ok(),
-            customer_state: row.get(26).ok(),
-            customer_dl_no: row.get(27).ok(),
-            customer_gst_supply_type: row.get(28).ok(),
-            customer_country: row.get(29).ok(),
+            service_mode: row.get(8).ok(),
+            subtotal: row.get(9).unwrap_or(subtotal),
+            discount_amt: row.get(10).unwrap_or(0.0),
+            tax_amount: row.get(11).unwrap_or(0.0),
+            grand_total: row.get(12).unwrap_or(grand_total),
+            amount_paid: row.get(13).unwrap_or(amount_paid),
+            amount_due: row.get(14).unwrap_or(new_due),
+            profit: row.get(15).unwrap_or(profit),
+            notes: row.get(16).ok(),
+            created_at: row.get(17).unwrap_or(0),
+            updated_at: row.get(18).unwrap_or(0),
+            customer_name: row.get(19).ok(),
+            payment_mode: row.get(20).ok(),
+            customer_phone: row.get(21).ok(),
+            customer_email: row.get(22).ok(),
+            customer_gstin: row.get(23).ok(),
+            customer_pan: row.get(24).ok(),
+            customer_address: row.get(25).ok(),
+            customer_city: row.get(26).ok(),
+            customer_state: row.get(27).ok(),
+            customer_dl_no: row.get(28).ok(),
+            customer_gst_supply_type: row.get(29).ok(),
+            customer_country: row.get(30).ok(),
         }
     } else {
         return Err("Invoice not found after update".to_string());

@@ -792,6 +792,8 @@ export interface ShopItem {
   seo_block_indexing?: number;
   archived?: number;
   archived_at?: number | null;
+  avg_rating?: number;
+  review_count?: number;
 }
 
 export interface CreateShopItemData {
@@ -1528,3 +1530,460 @@ export interface PageContentBlock {
   pricing: any | null;
   faq: any | null;
 }
+
+// ── Shop CRM, Loyalty, Hospitality & Billing Types ─────────────────────────────
+
+export interface ShopCustomer {
+  id: string;
+  contact_id?: string | null;
+  name: string;
+  phone?: string | null;
+  email?: string | null;
+  gstin?: string | null;
+  pan?: string | null;
+  dl_no?: string | null;
+  billing_addr?: string | null;
+  city?: string | null;
+  state?: string | null;
+  credit_limit: number;
+  credit_used: number;
+  wallet_balance: number;
+  loyalty_pts: number;
+  loyalty_pts_expiring_at?: number | null;
+  total_orders: number;
+  total_spent: number;
+  notes?: string | null;
+  tags?: string | null;
+  collect_taxes: number;
+  accepts_email_marketing: number;
+  accepts_sms_marketing: number;
+  accepts_whatsapp_marketing: number;
+  date_of_birth?: string | null;
+  anniversary?: string | null;
+  addresses?: string | null;
+  gst_supply_type?: string | null;
+  is_active: number;
+  created_at: number;
+}
+
+export interface CreditLedgerEntry {
+  id: string;
+  customer_id: string;
+  entry_type: string; // 'issuance' | 'redemption' | 'topup' | 'redeem' | 'refund' | 'adjustment'
+  amount: number;
+  balance_after: number;
+  document_id?: string | null;
+  payment_id?: string | null;
+  notes?: string | null;
+  created_at: number;
+}
+
+export interface TopupWalletData {
+  customer_id: string;
+  amount: number;
+  payment_mode?: string | null;
+  notes?: string | null;
+}
+
+export interface RedeemWalletData {
+  customer_id: string;
+  amount: number;
+  document_id?: string | null;
+  notes?: string | null;
+}
+
+export interface RedeemLoyaltyPointsData {
+  customer_id: string;
+  document_id: string;
+  points_to_redeem: number;
+}
+
+export interface CampaignAudienceFilter {
+  group_id?: string | null;
+  channel?: string | null; // 'email' | 'sms' | 'whatsapp'
+  min_loyalty_pts?: number | null;
+  min_spent?: number | null;
+  birthday_month_day?: string | null; // 'MM-DD'
+  anniversary_month_day?: string | null;
+}
+
+export interface CrmCampaign {
+  id: string;
+  profile_id: string;
+  name: string;
+  template_id: string;
+  channel: string; // 'email' | 'sms' | 'whatsapp'
+  audience_filter: string;
+  status: string; // 'draft' | 'scheduled' | 'sending' | 'sent' | 'failed' | 'cancelled'
+  total_recipients: number;
+  sent_count: number;
+  failed_count: number;
+  scheduled_at?: number | null;
+  sent_at?: number | null;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface CreateCampaignData {
+  name: string;
+  template_id: string;
+  channel: string;
+  audience_filter?: string | null;
+  scheduled_at?: number | null;
+}
+
+export interface AdjustCreditData {
+  customer_id: string;
+  delta_amount: number;
+  entry_type?: string | null;
+  document_id?: string | null;
+  notes?: string | null;
+}
+
+export interface LoyaltyLedgerEntry {
+  id: string;
+  customer_id: string;
+  entry_type: string; // 'earn' | 'redeem' | 'expire' | 'adjust'
+  points: number;
+  balance_after: number;
+  document_id?: string | null;
+  reason?: string | null;
+  expires_at?: number | null;
+  created_at: number;
+}
+
+export interface AdjustLoyaltyData {
+  customer_id: string;
+  points_delta: number;
+  entry_type?: string | null;
+  document_id?: string | null;
+  reason?: string | null;
+  expires_at?: number | null;
+}
+
+export interface LoyaltyConfig {
+  profile_id: string;
+  is_enabled: number;
+  points_per_currency: number;
+  point_value_currency: number;
+  min_order_amount: number;
+  max_redeem_percent: number;
+  expiry_days: number;
+}
+
+export interface UpdateLoyaltyConfigData {
+  is_enabled?: number | null;
+  points_per_currency?: number | null;
+  point_value_currency?: number | null;
+  min_order_amount?: number | null;
+  max_redeem_percent?: number | null;
+  expiry_days?: number | null;
+}
+
+export interface ShopTable {
+  id: string;
+  profile_id: string;
+  location_type: string; // 'table' | 'room' | 'counter'
+  name: string;
+  number?: string | null;
+  floor?: string | null;
+  capacity: number;
+  base_rate: number;
+  amenities: string;
+  rate_overrides: string;
+  booking_rules: string;
+  status: string; // 'available' | 'occupied' | 'reserved' | 'maintenance'
+  is_active: number;
+  sort_order: number;
+}
+
+export interface CreateTableData {
+  name: string;
+  number?: string | null;
+  floor?: string | null;
+  capacity?: number | null;
+  base_rate?: number | null;
+  amenities?: string[] | null;
+  rate_overrides?: string | null;
+  booking_rules?: string | null;
+}
+
+export interface ShopReservation {
+  id: string;
+  profile_id: string;
+  item_id: string;
+  item_type: string;
+  location_id?: string | null;
+  staff_id?: string | null;
+  order_id?: string | null;
+  document_id?: string | null;
+  customer_id?: string | null;
+  source_channel: string; // 'direct' | 'walk_in' | 'zomato' | 'eazydiner' | 'airbnb'
+  status: string; // 'hold' | 'confirmed' | 'checked_in' | 'checked_out' | 'cancelled'
+  slot_start: number;
+  slot_end: number;
+  party_size: number;
+  notes?: string | null;
+  meta: string;
+  confirmed_at?: number | null;
+  created_at: number;
+}
+
+export interface CreateReservationData {
+  item_id: string;
+  location_id?: string | null;
+  staff_id?: string | null;
+  customer_id?: string | null;
+  source_channel?: string | null;
+  slot_start: number;
+  slot_end: number;
+  party_size?: number | null;
+  notes?: string | null;
+  meta?: string | null;
+}
+
+export interface StayRoom {
+  id: string;
+  profile_id: string;
+  location_type: string;
+  name: string;
+  number?: string | null;
+  floor?: string | null;
+  capacity: number;
+  base_rate: number;
+  amenities: string;
+  rate_overrides?: string;
+  booking_rules?: string;
+  status: string;
+  is_active: number;
+  sort_order: number;
+  image_url?: string | null;
+}
+
+export interface CreateRoomData {
+  name: string;
+  number?: string | null;
+  floor?: string | null;
+  capacity?: number | null;
+  base_rate?: number | null;
+  amenities?: string[] | null;
+  rate_overrides?: string | null;
+  booking_rules?: string | null;
+}
+
+export interface NightlyRateBreakdown {
+  date: string;
+  rate: number;
+  is_override: boolean;
+}
+
+export interface StayPricingCalculation {
+  location_id: string;
+  room_name: string;
+  base_rate: number;
+  slot_start: number;
+  slot_end: number;
+  nights: number;
+  nightly_rates: NightlyRateBreakdown[];
+  total_room_charge: number;
+}
+
+export interface BookingRulesConfig {
+  min_nights?: number | null;
+  max_nights?: number | null;
+  checkin_time?: string | null;
+  checkout_time?: string | null;
+  house_rules?: string | null;
+}
+
+export interface UpdateRateCalendarData {
+  location_id: string;
+  rate_overrides: Record<string, number>;
+}
+
+export interface UpdateBookingRulesData {
+  location_id: string;
+  rules: BookingRulesConfig;
+}
+
+export interface StayReservation {
+  id: string;
+  profile_id: string;
+  item_id: string;
+  item_type: string;
+  location_id?: string | null;
+  room_name?: string | null;
+  staff_id?: string | null;
+  order_id?: string | null;
+  document_id?: string | null;
+  customer_id?: string | null;
+  customer_name?: string | null;
+  source_channel?: string;
+  external_booking_id?: string | null;
+  status: string;
+  slot_start: number;
+  slot_end: number;
+  party_size: number;
+  notes?: string | null;
+  meta?: string;
+  confirmed_at?: number | null;
+  created_at: number;
+}
+
+export interface CreateStayReservationData {
+  item_id?: string | null;
+  location_id?: string | null;
+  staff_id?: string | null;
+  customer_id?: string | null;
+  customer_name?: string | null;
+  source_channel?: string | null;
+  slot_start: number;
+  slot_end: number;
+  party_size?: number | null;
+  notes?: string | null;
+  meta?: string | null;
+}
+
+export interface ShopInvoice {
+  id: string;
+  profile_id: string;
+  user_id?: string | null;
+  updated_by?: string | null;
+  doc_number: string;
+  doc_date: number;
+  status: string;
+  channel: string;
+  service_mode?: string | null;
+  subtotal: number;
+  discount_amt: number;
+  tax_amount: number;
+  grand_total: number;
+  amount_paid: number;
+  amount_due: number;
+  profit: number;
+  notes?: string | null;
+  created_at: number;
+  updated_at: number;
+  customer_name?: string | null;
+  payment_mode?: string | null;
+  customer_phone?: string | null;
+  customer_email?: string | null;
+  customer_gstin?: string | null;
+  customer_pan?: string | null;
+  customer_address?: string | null;
+  customer_city?: string | null;
+  customer_state?: string | null;
+  customer_dl_no?: string | null;
+  customer_gst_supply_type?: string | null;
+  customer_country?: string | null;
+}
+
+export interface ShopReview {
+  id: string;
+  profile_id: string;
+  contact_id?: string | null;
+  contact_name?: string | null;
+  document_id?: string | null;
+  reservation_id?: string | null;
+  item_id?: string | null;
+  item_name?: string | null;
+  variant_id?: string | null;
+  direction: "guest_to_host" | "host_to_guest" | string;
+  rating?: number | null;
+  title?: string | null;
+  review_text?: string | null;
+  is_verified_purchase: number;
+  is_published: number;
+  response_text?: string | null;
+  responded_at?: number | null;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface CreateReviewData {
+  contact_id?: string | null;
+  document_id?: string | null;
+  reservation_id?: string | null;
+  item_id?: string | null;
+  variant_id?: string | null;
+  direction?: string | null;
+  rating?: number | null;
+  title?: string | null;
+  review_text?: string | null;
+  is_published?: number | null;
+}
+
+export interface ListReviewsFilter {
+  item_id?: string | null;
+  document_id?: string | null;
+  reservation_id?: string | null;
+  contact_id?: string | null;
+  direction?: string | null;
+  is_published?: number | null;
+  min_rating?: number | null;
+  limit?: number | null;
+}
+
+export interface AggregatorOrderItem {
+  item_id?: string | null;
+  item_name: string;
+  qty: number;
+  unit_price: number;
+  discount_pct?: number | null;
+  notes?: string | null;
+}
+
+export interface AggregatorOrderPayload {
+  aggregator: "zomato" | "swiggy" | "doordash" | "ubereats" | string;
+  order_id: string;
+  service_mode?: "delivery" | "takeaway" | string;
+  customer_name?: string | null;
+  customer_phone?: string | null;
+  delivery_address?: string | null;
+  items: AggregatorOrderItem[];
+  subtotal: number;
+  discount_amt?: number | null;
+  tax_amount?: number | null;
+  delivery_fee?: number | null;
+  grand_total: number;
+  notes?: string | null;
+}
+
+export interface AggregatorOrderResult {
+  invoice_id: string;
+  doc_number: string;
+  channel: string;
+  service_mode: string;
+  grand_total: number;
+  is_duplicate: boolean;
+}
+
+export interface IcalSyncResult {
+  total_events: number;
+  created_count: number;
+  updated_count: number;
+  cancelled_count: number;
+  conflict_count: number;
+}
+
+export interface SyncOtaIcalData {
+  location_id: string;
+  service?: "airbnb_ics" | "booking_com_ics" | "vrbo_ics" | string;
+  ical_url?: string | null;
+  ical_content?: string | null;
+}
+
+export interface ServiceModeSegment {
+  service_mode: string;
+  orders_count: number;
+  revenue: number;
+  percentage: number;
+}
+
+export interface DailyServiceModeAnalytics {
+  snapshot_date: number;
+  total_orders: number;
+  total_revenue: number;
+  segments: ServiceModeSegment[];
+}
+

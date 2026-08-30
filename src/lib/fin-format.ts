@@ -64,6 +64,27 @@ export function setGlobalCurrency(currency: string): void {
   }
 }
 
+/** Helper to trigger standard browser file downloads cleanly across WebKit / Tauri / Safari */
+export function downloadFile(filename: string, content: string, mimeType = "text/csv;charset=utf-8;"): void {
+  if (typeof window === "undefined") return;
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.style.display = "none";
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => {
+    try {
+      if (document.body.contains(a)) {
+        document.body.removeChild(a);
+      }
+      URL.revokeObjectURL(url);
+    } catch { /* noop */ }
+  }, 2000);
+}
+
 // Augment window type
 declare global {
   interface Window {

@@ -211,6 +211,9 @@ pub const TAX_SCHEMA: &[&str] = &[
     signed_invoice TEXT,
     status         TEXT NOT NULL DEFAULT 'pending',
     error_msg      TEXT,
+    cancel_date    INTEGER,
+    cancel_reason  TEXT,
+    cancel_remarks TEXT,
     created_at     INTEGER NOT NULL DEFAULT (strftime('%s','now'))
   )"#,
     r#"CREATE INDEX IF NOT EXISTS idx_fin_einvoice_log_doc
@@ -225,18 +228,23 @@ pub const TAX_SCHEMA: &[&str] = &[
     // valid_upto = datetime when the bill expires (distance-based)
     // status: pending | generated | cancelled | expired
     r#"CREATE TABLE IF NOT EXISTS fin_eway_bill_log (
-    id             TEXT PRIMARY KEY,
-    profile_id     TEXT NOT NULL,
-    document_id    TEXT NOT NULL,
-    ewb_number     TEXT,
-    ewb_date       INTEGER,
-    valid_upto     INTEGER,
-    vehicle_number TEXT,
-    transport_mode TEXT NOT NULL DEFAULT 'road',
-    transporter_id TEXT,
-    distance_km    INTEGER NOT NULL DEFAULT 0,
-    status         TEXT NOT NULL DEFAULT 'pending',
-    created_at     INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+    id                   TEXT PRIMARY KEY,
+    profile_id           TEXT NOT NULL,
+    document_id          TEXT NOT NULL,
+    ewb_number           TEXT,
+    ewb_date             INTEGER,
+    valid_upto           INTEGER,
+    vehicle_number       TEXT,
+    transport_mode       TEXT NOT NULL DEFAULT 'road',
+    transporter_id       TEXT,
+    transporter_doc_no   TEXT,
+    transporter_doc_date INTEGER,
+    distance_km          INTEGER NOT NULL DEFAULT 0,
+    status               TEXT NOT NULL DEFAULT 'pending',
+    error_msg            TEXT,
+    cancel_date          INTEGER,
+    cancel_reason        TEXT,
+    created_at           INTEGER NOT NULL DEFAULT (strftime('%s','now'))
   )"#,
     r#"CREATE INDEX IF NOT EXISTS idx_fin_eway_bill_log_doc
      ON fin_eway_bill_log (document_id)"#,

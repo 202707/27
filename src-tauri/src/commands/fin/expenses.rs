@@ -40,14 +40,23 @@ pub struct Expense {
 
 // Category → account code mapping
 fn expense_account_code(category: &str) -> &'static str {
-    match category {
-        "Rent" => "5100",
-        "Salary" => "5200",
-        "Utilities" => "5300",
-        "Marketing" => "5400",
-        "Travel" => "5500",
-        "COGS" => "5001",
-        _ => "5900", // Miscellaneous
+    let lower = category.trim().to_lowercase();
+    if lower.contains("rent") {
+        "5100"
+    } else if lower.contains("sal") || lower.contains("wage") {
+        "5200"
+    } else if lower.contains("util") || lower.contains("electric") || lower.contains("power") || lower.contains("water") || lower.contains("internet") {
+        "5300"
+    } else if lower.contains("mktg") || lower.contains("market") || lower.contains("ad") || lower.contains("promo") {
+        "5400"
+    } else if lower.contains("travel") || lower.contains("transport") || lower.contains("fuel") || lower.contains("petrol") {
+        "5500"
+    } else if lower.contains("cogs") || lower.contains("cost of goods") {
+        "5001"
+    } else if lower.contains("round") || lower.contains("adjust") {
+        "5950"
+    } else {
+        "5900" // Miscellaneous
     }
 }
 
@@ -98,17 +107,22 @@ pub async fn fin_create_expense(
         "5400" => "mktg",
         "5500" => "travel",
         "5001" => "cogs",
+        "5950" => "roundoff",
         _ => "misc",
     };
-    let exp_acc = args
-        .account_id
-        .clone()
-        .unwrap_or_else(|| format!("{}_{}", profile_id, exp_suffix));
-
-    // Try to get proper account ID from DB, fall back to constructed id
-    let expense_account_id = account_id_by_code(&conn, &profile_id, exp_code)
-        .await
-        .unwrap_or(exp_acc);
+    let expense_account_id = if let Some(ref acc_id) = args.account_id {
+        if !acc_id.trim().is_empty() {
+            acc_id.clone()
+        } else {
+            account_id_by_code(&conn, &profile_id, exp_code)
+                .await
+                .unwrap_or_else(|| format!("{}_{}", profile_id, exp_suffix))
+        }
+    } else {
+        account_id_by_code(&conn, &profile_id, exp_code)
+            .await
+            .unwrap_or_else(|| format!("{}_{}", profile_id, exp_suffix))
+    };
     let payment_account_id = account_id_by_code(&conn, &profile_id, pay_code)
         .await
         .unwrap_or_else(|| {

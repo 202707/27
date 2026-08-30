@@ -22,6 +22,7 @@ pub mod items;
 pub mod payments;
 pub mod price_lists;
 pub mod restaurant;
+pub mod reviews;
 pub mod shop_analytics;
 pub mod stock;
 pub mod stays;

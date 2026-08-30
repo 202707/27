@@ -270,6 +270,33 @@ pub struct CreateTemplateData {
     pub tags: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CampaignRow {
+    pub id: String,
+    pub profile_id: String,
+    pub name: String,
+    pub template_id: String,
+    pub channel: String,
+    pub audience_filter: String,
+    pub status: String,
+    pub total_recipients: i64,
+    pub sent_count: i64,
+    pub failed_count: i64,
+    pub scheduled_at: Option<i64>,
+    pub sent_at: Option<i64>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreateCampaignData {
+    pub name: String,
+    pub template_id: String,
+    pub channel: String,
+    pub audience_filter: Option<String>,
+    pub scheduled_at: Option<i64>,
+}
+
 // ── CrmDb impl ────────────────────────────────────────────────────────────────
 
 pub struct CrmDb<'a> {
@@ -1056,6 +1083,141 @@ impl<'a> CrmDb<'a> {
             "UPDATE crm_templates SET use_count = use_count + 1,
              updated_at = unixepoch() WHERE id = ?1",
             crate::turso_params![id],
+        )
+        .await?;
+        Ok(())
+    }
+
+    // ── Campaigns ─────────────────────────────────────────────────────────────
+
+    pub async fn list_campaigns(
+        &self,
+        profile_id: &str,
+        status: Option<&str>,
+    ) -> Result<Vec<CampaignRow>> {
+        let conn = self.conn()?;
+        let mut sql = "SELECT id, profile_id, name, template_id, channel, audience_filter, \
+                              status, total_recipients, sent_count, failed_count, scheduled_at, sent_at, \
+                              created_at, updated_at \
+                       FROM crm_campaigns WHERE profile_id = ?".to_string();
+        let mut params = vec![crate::db::turso::TursoParam::from(profile_id)];
+
+        if let Some(st) = status {
+            if !st.trim().is_empty() {
+                sql.push_str(" AND status = ?");
+                params.push(crate::db::turso::TursoParam::from(st));
+            }
+        }
+        sql.push_str(" ORDER BY created_at DESC LIMIT 100");
+
+        let mut rows = conn.query(&sql, params).await?;
+        let mut campaigns = Vec::new();
+        while let Some(row) = rows.next().await? {
+            campaigns.push(CampaignRow {
+                id: row.get(0)?,
+                profile_id: row.get(1)?,
+                name: row.get(2)?,
+                template_id: row.get(3)?,
+                channel: row.get(4)?,
+                audience_filter: row.get::<String>(5).unwrap_or_else(|_| "{}".to_string()),
+                status: row.get(6)?,
+                total_recipients: row.get::<i64>(7).unwrap_or(0),
+                sent_count: row.get::<i64>(8).unwrap_or(0),
+                failed_count: row.get::<i64>(9).unwrap_or(0),
+                scheduled_at: row.get::<Option<i64>>(10).ok().flatten(),
+                sent_at: row.get::<Option<i64>>(11).ok().flatten(),
+                created_at: row.get(12)?,
+                updated_at: row.get(13)?,
+            });
+        }
+        Ok(campaigns)
+    }
+
+    pub async fn create_campaign(
+        &self,
+        profile_id: &str,
+        data: &CreateCampaignData,
+    ) -> Result<CampaignRow> {
+        let id = format!("cmp-{}", Uuid::new_v4());
+        let conn = self.conn()?;
+        let audience_filter = data.audience_filter.clone().unwrap_or_else(|| "{}".to_string());
+        let status = if data.scheduled_at.is_some() { "scheduled" } else { "draft" };
+
+        conn.execute(
+            "INSERT INTO crm_campaigns \
+               (id, profile_id, name, template_id, channel, audience_filter, status, scheduled_at, \
+                created_at, updated_at) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, unixepoch(), unixepoch())",
+            crate::turso_params![
+                id.clone(),
+                profile_id,
+                data.name.clone(),
+                data.template_id.clone(),
+                data.channel.clone(),
+                audience_filter.clone(),
+                status,
+                data.scheduled_at,
+            ],
+        )
+        .await?;
+
+        let mut rows = conn
+            .query(
+                "SELECT id, profile_id, name, template_id, channel, audience_filter, \
+                        status, total_recipients, sent_count, failed_count, scheduled_at, sent_at, \
+                        created_at, updated_at \
+                 FROM crm_campaigns WHERE id = ?",
+                crate::turso_params![id],
+            )
+            .await?;
+
+        if let Some(row) = rows.next().await? {
+            Ok(CampaignRow {
+                id: row.get(0)?,
+                profile_id: row.get(1)?,
+                name: row.get(2)?,
+                template_id: row.get(3)?,
+                channel: row.get(4)?,
+                audience_filter: row.get::<String>(5).unwrap_or_else(|_| "{}".to_string()),
+                status: row.get(6)?,
+                total_recipients: row.get::<i64>(7).unwrap_or(0),
+                sent_count: row.get::<i64>(8).unwrap_or(0),
+                failed_count: row.get::<i64>(9).unwrap_or(0),
+                scheduled_at: row.get::<Option<i64>>(10).ok().flatten(),
+                sent_at: row.get::<Option<i64>>(11).ok().flatten(),
+                created_at: row.get(12)?,
+                updated_at: row.get(13)?,
+            })
+        } else {
+            Err(anyhow!("Campaign creation failed"))
+        }
+    }
+
+    pub async fn update_campaign_status(
+        &self,
+        profile_id: &str,
+        campaign_id: &str,
+        status: &str,
+        sent_count: Option<i64>,
+        failed_count: Option<i64>,
+    ) -> Result<()> {
+        let conn = self.conn()?;
+        conn.execute(
+            "UPDATE crm_campaigns \
+             SET status = ?, \
+                 sent_count = COALESCE(?, sent_count), \
+                 failed_count = COALESCE(?, failed_count), \
+                 sent_at = CASE WHEN ? = 'sent' THEN unixepoch() ELSE sent_at END, \
+                 updated_at = unixepoch() \
+             WHERE id = ? AND profile_id = ?",
+            crate::turso_params![
+                status,
+                sent_count,
+                failed_count,
+                status,
+                campaign_id,
+                profile_id,
+            ],
         )
         .await?;
         Ok(())

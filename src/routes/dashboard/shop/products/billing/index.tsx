@@ -1,9 +1,5 @@
-// src/routes/dashboard/shop/products/billing/index.tsx
-//
-// Product Billing — 30 per page, Load More, customer name column, clickable rows → InvoiceDetailSlideOver
-
 import {
-  component$, useSignal, useVisibleTask$, useStylesScoped$, $,
+  component$, useSignal, useContext, useVisibleTask$, useStylesScoped$, $,
 } from "@builder.io/qwik";
 import { useNavigate, type DocumentHead } from "@builder.io/qwik-city";
 import { invoke } from "@tauri-apps/api/core";
@@ -14,6 +10,7 @@ import { InvoiceDetailSlideOver, type InvoiceBasic, type InvoiceDetail } from "~
 import { BillingTable } from "~/components/shop/BillingTable";
 import { InvoicePrintModal, openWhatsAppInvoice } from "~/components/shop/InvoicePrintModal";
 import { fmtMoney } from "~/lib/fin-format";
+import { ProductsCtx } from "../layout";
 
 const PAGE = 30;
 
@@ -83,16 +80,40 @@ const STYLES = `
 export default component$(() => {
   useStylesScoped$(STYLES);
 
+  const store = useContext(ProductsCtx);
   const nav = useNavigate();
   const showBillModal = useSignal(false);
   const editInvoiceForModal = useSignal<InvoiceDetail | null>(null);
 
-  const invoices     = useSignal<Invoice[]>([]);
-  const allCustomers = useSignal<CustomerBasic[]>([]);
-  const loading      = useSignal(true);
+  const invoices     = useSignal<Invoice[]>(store.invoices as Invoice[]);
+  const allCustomers = useSignal<CustomerBasic[]>(store.customers);
+  const loading      = useSignal(store.loading && store.invoices.length === 0);
   const hasMore      = useSignal(false);
   const loadingMore  = useSignal(false);
-  const todayProfit  = useSignal<number | null>(null);  // null = not yet loaded / no cost data
+  const todayProfit  = useSignal<number | null>(store.todayProfit);
+
+  // Sync with store
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(({ track }) => {
+    const sInvs = track(() => store.invoices);
+    const sCust = track(() => store.customers);
+    const sProf = track(() => store.todayProfit);
+    const sLoad = track(() => store.loading);
+
+    if (sInvs.length > 0) {
+      invoices.value = sInvs as Invoice[];
+      loading.value = false;
+    }
+    if (sCust.length > 0) {
+      allCustomers.value = sCust;
+    }
+    if (sProf !== null) {
+      todayProfit.value = sProf;
+    }
+    if (!sLoad) {
+      loading.value = false;
+    }
+  });
 
   // Invoice detail slideout
   const showDetail    = useSignal(false);
@@ -162,20 +183,25 @@ export default component$(() => {
 
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async () => {
-    try {
-      const [invs, custs, profit] = await Promise.all([
-        invoke<Invoice[]>("shop_list_invoices", { limit: PAGE, offset: 0 }),
-        invoke<CustomerBasic[]>("shop_list_customers", {}).catch(() => [] as CustomerBasic[]),
-        invoke<number>("shop_today_profit", {}).catch(() => null),
-      ]);
-      invoices.value     = invs;
-      allCustomers.value = custs;
-      hasMore.value      = invs.length === PAGE;
-      todayProfit.value  = profit;
-    } catch (e) {
-      console.error("[product/billing] load failed:", e);
-    } finally {
-      loading.value = false;
+    if (invoices.value.length === 0) {
+      try {
+        const [invs, custs, profit] = await Promise.all([
+          invoke<Invoice[]>("shop_list_invoices", { limit: PAGE, offset: 0 }),
+          invoke<CustomerBasic[]>("shop_list_customers", {}).catch(() => [] as CustomerBasic[]),
+          invoke<number>("shop_today_profit", {}).catch(() => null),
+        ]);
+        invoices.value     = invs;
+        store.invoices     = invs;
+        allCustomers.value = custs;
+        store.customers    = custs;
+        hasMore.value      = invs.length === PAGE;
+        todayProfit.value  = profit;
+        store.todayProfit  = profit;
+      } catch (e) {
+        console.error("[product/billing] load failed:", e);
+      } finally {
+        loading.value = false;
+      }
     }
   });
 
@@ -184,6 +210,7 @@ export default component$(() => {
     invoke<Invoice[]>("shop_list_invoices", { limit: PAGE, offset: invoices.value.length })
       .then(more => {
         invoices.value = [...invoices.value, ...more];
+        store.invoices = invoices.value;
         hasMore.value  = more.length === PAGE;
       })
       .catch(e => console.error("[product/billing] loadMore:", e))
@@ -200,8 +227,11 @@ export default component$(() => {
         invoke<number>("shop_today_profit", {}).catch(() => null),
       ]);
       invoices.value    = fresh;
+      store.invoices    = fresh;
       hasMore.value     = fresh.length === PAGE;
       todayProfit.value = profit;
+      store.todayProfit = profit;
+      store.refresh();
     } catch { /* ignore — list refresh is best-effort */ }
     setTimeout(() => { lastBilled.value = null; }, 5000);
   });

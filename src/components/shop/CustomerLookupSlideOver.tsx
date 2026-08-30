@@ -45,6 +45,7 @@ export interface CustomerBasic {
   state?: string | null;
   credit_limit?: number;
   credit_used?: number;
+  wallet_balance?: number;
   store_credit?: number;
   collect_taxes?: number;
   accepts_email_marketing?: number;

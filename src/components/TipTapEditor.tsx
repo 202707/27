@@ -29,7 +29,6 @@ export const TipTapEditor = component$<TipTapEditorProps>(({ value, placeholder 
 
   const handleResizePointerDown$ = $((e: PointerEvent) => {
     if (e.button !== 0 && e.pointerType === "mouse") return;
-    e.preventDefault();
     e.stopPropagation();
 
     const startY = e.clientY;
@@ -722,6 +721,7 @@ export const TipTapEditor = component$<TipTapEditorProps>(({ value, placeholder 
         {/* Bottom Right Corner Resize Handle */}
         <div
           title="Drag to resize / Double-click to toggle enlarge"
+          preventdefault:pointerdown
           onPointerDown$={handleResizePointerDown$}
           onDblClick$={toggleEnlarge$}
           style={{

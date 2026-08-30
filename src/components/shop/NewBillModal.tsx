@@ -176,7 +176,8 @@ interface CustomerBillingContext {
   phone?: string | null;
   credit_limit: number;
   credit_used: number;
-  store_credit: number;
+  wallet_balance?: number;
+  store_credit?: number;
   collect_taxes: number;
   accepts_email_marketing: number;
   accepts_sms_marketing: number;
@@ -202,6 +203,7 @@ interface CustomerBillingContext {
   const showCustomerDetail = useSignal(false);
   const applyStoreCredit = useSignal(false);
   const selectedShippingAddress = useSignal<CustomerAddress | null>(null);
+  const serviceMode  = useSignal<"dine_in" | "takeaway" | "delivery">("dine_in");
   const processing   = useSignal(false);
   const error        = useSignal<string | null>(null);
 
@@ -221,6 +223,7 @@ interface CustomerBillingContext {
       showCustomerDetail.value = false;
       applyStoreCredit.value = false;
       selectedShippingAddress.value = null;
+      serviceMode.value    = "dine_in";
       error.value          = null;
     }
   });
@@ -368,8 +371,9 @@ interface CustomerBillingContext {
 
   // Store credit applied amount
   const appliedCreditAmt = useComputed$(() => {
-    if (!applyStoreCredit.value || !creditContext.value || creditContext.value.store_credit <= 0) return 0;
-    return Math.min(total.value, creditContext.value.store_credit);
+    const bal = creditContext.value?.wallet_balance ?? creditContext.value?.store_credit ?? 0;
+    if (!applyStoreCredit.value || !creditContext.value || bal <= 0) return 0;
+    return Math.min(total.value, bal);
   });
 
   // Net payable amount after store credit deduction
@@ -408,6 +412,9 @@ interface CustomerBillingContext {
     if (inv.customer_name) {
       customerName.value = inv.customer_name;
     }
+    if ((inv as any).service_mode) {
+      serviceMode.value = (inv as any).service_mode;
+    }
 
     if (inv.lines.length > 0) {
       // Full detail already loaded (e.g. from detail slideout Edit button)
@@ -430,6 +437,9 @@ interface CustomerBillingContext {
         const detail = await invoke<import("~/components/shop/InvoiceDetailSlideOver").InvoiceDetail>(
           "shop_get_invoice", { invoiceId: inv.id }
         );
+        if ((detail as any).service_mode) {
+          serviceMode.value = (detail as any).service_mode;
+        }
         bill.value = detail.lines.map(l => ({
           item: {
             id: l.item_id,
@@ -478,6 +488,7 @@ interface CustomerBillingContext {
                 hsn_sac_code: l.item.hsn_sac_code ?? null,
               })),
               channel:     "pos",
+              service_mode: serviceMode.value,
               customer_id: pickedCustomer.value?.id ?? null,
               notes: customerName.value.trim() || null,
             },
@@ -536,6 +547,7 @@ interface CustomerBillingContext {
                 hsn_sac_code: l.item.hsn_sac_code ?? null,
               })),
               channel:     "pos",
+              service_mode: serviceMode.value,
               customer_id: pickedCustomer.value?.id ?? null,
               notes: pickedCustomer.value
                 ? `${pickedCustomer.value.name}${selectedShippingAddress.value ? ` | Ship to: ${selectedShippingAddress.value.address1}, ${selectedShippingAddress.value.city}` : ""}`
@@ -602,6 +614,7 @@ interface CustomerBillingContext {
               hsn_sac_code: l.item.hsn_sac_code ?? null,
             })),
             channel:     "pos",
+            service_mode: serviceMode.value,
             customer_id: pickedCustomer.value?.id ?? null,
             notes: customerName.value.trim() || undefined,
             status: "draft",
@@ -857,7 +870,7 @@ interface CustomerBillingContext {
                 )}
 
                 {/* Store credit row if customer has credit */}
-                {creditContext.value && creditContext.value.store_credit > 0 && (
+                {creditContext.value && (creditContext.value.wallet_balance ?? creditContext.value.store_credit ?? 0) > 0 && (
                   <div
                     style={{
                       marginTop: "0.35rem",
@@ -873,8 +886,8 @@ interface CustomerBillingContext {
                     onClick$={(e) => e.stopPropagation()}
                   >
                     <div>
-                      <span style={{ color: "var(--text-secondary)" }}>Store credit: </span>
-                      <span style={{ fontWeight: "600", color: "#10b981" }}>{fmt(creditContext.value.store_credit)}</span>
+                      <span style={{ color: "var(--text-secondary)" }}>Wallet (Store credit): </span>
+                      <span style={{ fontWeight: "600", color: "#10b981" }}>{fmt(creditContext.value.wallet_balance ?? creditContext.value.store_credit ?? 0)}</span>
                       <span style={{ color: "var(--text-secondary)", marginLeft: "0.2rem" }}>available</span>
                     </div>
                     <button
@@ -939,6 +952,68 @@ interface CustomerBillingContext {
                 </button>
               </div>
             )}
+
+            {/* Service Mode Switcher: Dine-in / Takeaway / Delivery */}
+            <div
+              style={{
+                padding: "0.4rem 0.75rem",
+                borderBottom: "1px solid var(--border)",
+                background: "var(--surface-1)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: "0.5rem",
+                flexShrink: 0,
+              }}
+            >
+              <div style={{ fontSize: "0.72rem", fontWeight: "600", color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+                Service Mode
+              </div>
+              <div
+                style={{
+                  display: "inline-flex",
+                  background: "var(--surface-3)",
+                  borderRadius: "0.375rem",
+                  padding: "0.15rem",
+                  gap: "0.15rem",
+                  border: "1px solid var(--border)",
+                }}
+              >
+                {(
+                  [
+                    { mode: "dine_in", label: "Dine-in" },
+                    { mode: "takeaway", label: "Takeaway" },
+                    { mode: "delivery", label: "Delivery" },
+                  ] as const
+                ).map((opt) => {
+                  const active = serviceMode.value === opt.mode;
+                  return (
+                    <button
+                      key={opt.mode}
+                      type="button"
+                      disabled={payStep.value || processing.value}
+                      onClick$={() => {
+                        serviceMode.value = opt.mode;
+                      }}
+                      style={{
+                        padding: "0.2rem 0.55rem",
+                        fontSize: "0.72rem",
+                        fontWeight: active ? "600" : "500",
+                        borderRadius: "0.25rem",
+                        border: "none",
+                        cursor: payStep.value || processing.value ? "not-allowed" : "pointer",
+                        background: active ? "var(--surface-1)" : "transparent",
+                        color: active ? "var(--text-primary)" : "var(--text-secondary)",
+                        boxShadow: active ? "0 1px 2px rgba(0,0,0,0.08)" : "none",
+                        transition: "all 120ms ease",
+                      }}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
             <div style={{ flex: 1, overflowY: "auto", padding: "0.375rem 0" }}>
               {bill.value.length === 0 ? (

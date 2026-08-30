@@ -294,6 +294,41 @@ pub async fn run_migrations(db: &UserDb) -> Result<(usize, usize)> {
             }
         };
 
+        let sql_upper = m.sql.trim().to_uppercase();
+        let is_create_table = sql_upper.starts_with("CREATE TABLE");
+        let is_create_index = sql_upper.starts_with("CREATE INDEX");
+
+        if is_create_table || is_create_index {
+            // Execute CREATE TABLE / CREATE INDEX directly
+            match conn.execute(m.sql, crate::turso_params![]).await {
+                Ok(_) => {
+                    log::info!("Successfully applied migration {}: {}", m.id, m.sql);
+                    let _ = conn
+                        .execute(
+                            "INSERT OR REPLACE INTO _schema_migrations (id) VALUES (?)",
+                            crate::turso_params![m.id],
+                        )
+                        .await;
+                    newly_added += 1;
+                }
+                Err(e) => {
+                    let err_str = e.to_string().to_lowercase();
+                    if err_str.contains("already exists") {
+                        let _ = conn
+                            .execute(
+                                "INSERT OR REPLACE INTO _schema_migrations (id) VALUES (?)",
+                                crate::turso_params![m.id],
+                            )
+                            .await;
+                        already_existed += 1;
+                    } else {
+                        log::error!("Failed to apply table/index migration {}: {}", m.id, e);
+                    }
+                }
+            }
+            continue;
+        }
+
         if !table_exists {
             // Table doesn't exist yet (e.g. app not installed yet). Do NOT mark as applied.
             continue;

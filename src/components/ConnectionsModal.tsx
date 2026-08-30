@@ -20,38 +20,42 @@ import { invoke } from "@tauri-apps/api/core";
 import composioLogoUrl from "~/assets/composio.svg?url";
 
 const COMMON_SERVICES = [
-  "zernio", "webflow", "composio", "stripe", "paddle", "twilio", "sendgrid", "mailchimp", "openai",
+  "zernio", "webflow", "composio", "gst_einvoice", "razorpay", "payu", "cashfree", "stripe", "paddle", "twilio", "sendgrid", "mailchimp", "openai",
   "anthropic", "google", "slack", "notion", "airtable", "hubspot", "salesforce",
   "zapier", "shopify", "github", "twitter", "instagram", "linkedin", "mcp"
 ];
 
 const LOGO_TOKEN = "pk_IDWh7HGRQeK9H368zgbzTw";
 const SERVICE_DOMAINS: Record<string, string> = {
-  zernio:      "zernio.com",
-  webflow:     "webflow.com",
-  composio:    "composio.dev",
-  stripe:      "stripe.com",
-  paddle:      "paddle.com",
-  twilio:      "twilio.com",
-  sendgrid:    "sendgrid.com",
-  mailchimp:   "mailchimp.com",
-  openai:      "openai.com",
-  anthropic:   "anthropic.com",
-  google:      "google.com",
-  slack:       "slack.com",
-  notion:      "notion.so",
-  airtable:    "airtable.com",
-  hubspot:     "hubspot.com",
-  salesforce:  "salesforce.com",
-  zapier:      "zapier.com",
-  shopify:     "shopify.com",
-  github:      "github.com",
-  twitter:     "twitter.com",
-  instagram:   "instagram.com",
-  linkedin:    "linkedin.com",
-  youtube:     "youtube.com",
-  tiktok:      "tiktok.com",
-  pinterest:   "pinterest.com",
+  zernio:        "zernio.com",
+  webflow:       "webflow.com",
+  composio:      "composio.dev",
+  gst_einvoice:  "gst.gov.in",
+  razorpay:      "razorpay.com",
+  payu:          "payu.in",
+  cashfree:      "cashfree.com",
+  stripe:        "stripe.com",
+  paddle:        "paddle.com",
+  twilio:        "twilio.com",
+  sendgrid:      "sendgrid.com",
+  mailchimp:     "mailchimp.com",
+  openai:        "openai.com",
+  anthropic:     "anthropic.com",
+  google:        "google.com",
+  slack:         "slack.com",
+  notion:        "notion.so",
+  airtable:      "airtable.com",
+  hubspot:       "hubspot.com",
+  salesforce:    "salesforce.com",
+  zapier:        "zapier.com",
+  shopify:       "shopify.com",
+  github:        "github.com",
+  twitter:       "twitter.com",
+  instagram:     "instagram.com",
+  linkedin:      "linkedin.com",
+  youtube:       "youtube.com",
+  tiktok:        "tiktok.com",
+  pinterest:     "pinterest.com",
 };
 
 function logoUrl(service: string) {
@@ -66,6 +70,28 @@ const getFieldConfig = (service: string) => {
     case "zernio":
       return [
         { id: "client_id", label: "Zernio API Key", type: "password", placeholder: "sk_..." }
+      ];
+    case "gst_einvoice":
+      return [
+        { id: "client_id", label: "GSTIN / API Username", type: "text", placeholder: "e.g. 27AAPFU0939F1ZV or GSP Username" },
+        { id: "client_secret", label: "API Password", type: "password", placeholder: "NIC / GSP Portal Password" },
+        { id: "access_token", label: "Client ID / Auth Key", type: "password", placeholder: "GSP Client ID or Bearer Token" },
+        { id: "url", label: "GSP / NIC Base URL (Optional)", type: "url", placeholder: "https://einvoice1.gst.gov.in or GSP endpoint" }
+      ];
+    case "razorpay":
+      return [
+        { id: "client_id", label: "Key ID", type: "text", placeholder: "rzp_live_..." },
+        { id: "client_secret", label: "Key Secret", type: "password", placeholder: "Paste your Key Secret" }
+      ];
+    case "payu":
+      return [
+        { id: "client_id", label: "Merchant Key", type: "text", placeholder: "Paste Merchant Key" },
+        { id: "client_secret", label: "Merchant Salt", type: "password", placeholder: "Paste Merchant Salt" }
+      ];
+    case "cashfree":
+      return [
+        { id: "client_id", label: "App ID", type: "text", placeholder: "Paste App ID" },
+        { id: "client_secret", label: "Secret Key", type: "password", placeholder: "Paste Secret Key" }
       ];
     case "webflow":
       return [
@@ -654,6 +680,63 @@ export const ConnectionsModal = component$<ConnectionsModalProps>(({ open, editi
                     </tr>
                   </tbody>
                 </table>
+              </div>
+            )}
+
+            {form.service === "gst_einvoice" && (
+              <div style={{ marginTop: "1rem", padding: "0.875rem 1rem", borderRadius: "0.5rem", background: "rgba(16, 185, 129, 0.08)", border: "1px solid rgba(16, 185, 129, 0.25)", fontSize: "0.8125rem", color: "var(--text-primary)" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontWeight: "600", marginBottom: "0.375rem", color: "#10b981" }}>
+                  <LuInfo style={{ width: "1.125rem", height: "1.125rem", flexShrink: 0 }} />
+                  <span>How to Get Official GST API Credentials (Free)</span>
+                </div>
+                <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginBottom: "0.5rem", lineHeight: "1.4" }}>
+                  The Indian Government provides direct API access for GST E-Invoices and E-Way bills:
+                </div>
+                <ol style={{ margin: "0 0 0.75rem 1.25rem", padding: 0, fontSize: "0.75rem", color: "var(--text-secondary)", lineHeight: "1.5" }}>
+                  <li>Login to the <a href="https://einvoice1.gst.gov.in" target="_blank" rel="noopener noreferrer" style={{ color: "var(--accent, #3b82f6)", textDecoration: "underline" }}>GST E-Invoice Portal (einvoice1.gst.gov.in)</a> or <a href="https://ewaybillgst.gov.in" target="_blank" rel="noopener noreferrer" style={{ color: "var(--accent, #3b82f6)", textDecoration: "underline" }}>E-Way Bill Portal (ewaybillgst.gov.in)</a>.</li>
+                  <li>Go to <strong>API Registration → User Credentials → Create API User</strong>.</li>
+                  <li>Select your registered GSP or Direct ERP integration and set your <strong>API Username & Password</strong>.</li>
+                  <li>Enter your <strong>GSTIN / Username</strong> and <strong>API Password</strong> above to enable live verification.</li>
+                </ol>
+                <div style={{ fontSize: "0.7rem", color: "var(--text-secondary)", background: "var(--surface-3)", padding: "0.375rem 0.5rem", borderRadius: "0.25rem" }}>
+                  💡 <em>Note: Even without live API credentials, BusinessKit's offline engine generates 100% compliant SHA-256 IRNs and signed QR payloads locally.</em>
+                </div>
+              </div>
+            )}
+
+            {form.service === "razorpay" && (
+              <div style={{ marginTop: "1rem", padding: "0.875rem 1rem", borderRadius: "0.5rem", background: "rgba(59, 130, 246, 0.08)", border: "1px solid rgba(59, 130, 246, 0.25)", fontSize: "0.8125rem", color: "var(--text-primary)" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontWeight: "600", marginBottom: "0.375rem", color: "#3b82f6" }}>
+                  <LuInfo style={{ width: "1.125rem", height: "1.125rem", flexShrink: 0 }} />
+                  <span>Razorpay API Keys Instructions</span>
+                </div>
+                <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", lineHeight: "1.4" }}>
+                  Generate your Key ID & Secret from: <a href="https://dashboard.razorpay.com/app/keys" target="_blank" rel="noopener noreferrer" style={{ color: "var(--accent, #3b82f6)", textDecoration: "underline" }}><strong>Razorpay Dashboard → Account & Settings → API Keys</strong></a>.
+                </div>
+              </div>
+            )}
+
+            {form.service === "payu" && (
+              <div style={{ marginTop: "1rem", padding: "0.875rem 1rem", borderRadius: "0.5rem", background: "rgba(59, 130, 246, 0.08)", border: "1px solid rgba(59, 130, 246, 0.25)", fontSize: "0.8125rem", color: "var(--text-primary)" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontWeight: "600", marginBottom: "0.375rem", color: "#3b82f6" }}>
+                  <LuInfo style={{ width: "1.125rem", height: "1.125rem", flexShrink: 0 }} />
+                  <span>PayU Merchant Credentials</span>
+                </div>
+                <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", lineHeight: "1.4" }}>
+                  Obtain your Merchant Key & Salt from: <a href="https://onboarding.payu.in" target="_blank" rel="noopener noreferrer" style={{ color: "var(--accent, #3b82f6)", textDecoration: "underline" }}><strong>PayU Dashboard → Manage Account → Keys & Credentials</strong></a>.
+                </div>
+              </div>
+            )}
+
+            {form.service === "cashfree" && (
+              <div style={{ marginTop: "1rem", padding: "0.875rem 1rem", borderRadius: "0.5rem", background: "rgba(59, 130, 246, 0.08)", border: "1px solid rgba(59, 130, 246, 0.25)", fontSize: "0.8125rem", color: "var(--text-primary)" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontWeight: "600", marginBottom: "0.375rem", color: "#3b82f6" }}>
+                  <LuInfo style={{ width: "1.125rem", height: "1.125rem", flexShrink: 0 }} />
+                  <span>Cashfree API Credentials</span>
+                </div>
+                <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", lineHeight: "1.4" }}>
+                  Generate App ID & Secret Key from: <a href="https://merchant.cashfree.com" target="_blank" rel="noopener noreferrer" style={{ color: "var(--accent, #3b82f6)", textDecoration: "underline" }}><strong>Cashfree Dashboard → Developers → API Keys</strong></a>.
+                </div>
               </div>
             )}
           </div>

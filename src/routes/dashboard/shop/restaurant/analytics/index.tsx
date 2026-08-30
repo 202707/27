@@ -280,17 +280,29 @@ export default component$(() => {
     .slice(0, 5);
   const maxDishQty = topDishes[0]?.qty || 1;
 
-  // Dining Mode Breakdown
-  let dineInOrders = 0;
-  let takeawayOrders = 0;
+  // Service Mode Breakdown (Petpooja-style: Dine-In, Delivery, Takeaway, Drive-Thru)
+  const serviceModeMap: Record<string, { label: string; icon: string; count: number; revenue: number; color: string }> = {
+    dine_in: { label: "Dine-In", icon: "🍽️", count: 0, revenue: 0, color: "#6366f1" },
+    delivery: { label: "Delivery", icon: "🛵", count: 0, revenue: 0, color: "#f59e0b" },
+    takeaway: { label: "Takeaway", icon: "🛍️", count: 0, revenue: 0, color: "#10b981" },
+    drive_thru: { label: "Drive-Thru", icon: "🚗", count: 0, revenue: 0, color: "#ec4899" },
+  };
+
+  let totalServiceOrders = 0;
   for (const inv of ctx.invoices) {
-    const cust = (inv.customer_name || "").toLowerCase();
-    if (cust.includes("takeaway") || cust.includes("take away") || cust.includes("delivery")) {
-      takeawayOrders += 1;
+    const mode = ((inv as any).service_mode || "dine_in").toLowerCase();
+    if (serviceModeMap[mode]) {
+      serviceModeMap[mode].count += 1;
+      serviceModeMap[mode].revenue += inv.grand_total;
     } else {
-      dineInOrders += 1;
+      serviceModeMap.dine_in.count += 1;
+      serviceModeMap.dine_in.revenue += inv.grand_total;
     }
+    totalServiceOrders += 1;
   }
+  const dineInOrders = serviceModeMap.dine_in.count;
+  const deliveryOrders = serviceModeMap.delivery.count;
+  const takeawayOrders = serviceModeMap.takeaway.count;
 
   // Payment Modes
   const payModeMap: Record<string, number> = { cash: 0, upi: 0, card: 0 };
@@ -589,12 +601,55 @@ export default component$(() => {
               )}
             </div>
 
-            {/* Breakdown Row 1: Top Dishes, Dining Modes, Payment Methods */}
-            <div class="ra-grid-3">
+            {/* Breakdown Row 1: Service Mode Breakdown (Petpooja-style) & Top Dishes */}
+            <div class="ra-grid-2" style={{ marginBottom: "1.5rem" }}>
+              {/* Service Mode Breakdown (Petpooja-style) */}
+              <div class="ra-card">
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "1rem" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
+                    <LuUtensils style="width:1rem;height:1rem;color:var(--brand-primary);" />
+                    <h3 style={{ fontSize: "0.9rem", fontWeight: 600, margin: 0, color: "var(--text-primary)" }}>
+                      Service Mode Breakdown
+                    </h3>
+                  </div>
+                  <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)", fontWeight: 500 }}>
+                    {totalServiceOrders} total orders
+                  </span>
+                </div>
+                <div style={{ display: "flex", flexDirection: "column", gap: "0.85rem" }}>
+                  {Object.entries(serviceModeMap).map(([key, item]) => {
+                    const pct = totalServiceOrders > 0 ? ((item.count / totalServiceOrders) * 100).toFixed(1) : "0.0";
+                    return (
+                      <div key={key}>
+                        <div class="ra-row" style={{ marginBottom: "0.25rem" }}>
+                          <span style={{ color: "var(--text-primary)", fontSize: "0.8125rem", fontWeight: 500 }}>
+                            {item.icon} {item.label}
+                          </span>
+                          <span style={{ fontWeight: 600, fontSize: "0.8125rem", color: "var(--text-secondary)" }}>
+                            {item.count} orders ({pct}%) • {fmt(item.revenue)}
+                          </span>
+                        </div>
+                        <div class="ra-bar-bg" style={{ height: "6px" }}>
+                          <div
+                            style={{
+                              height: "100%",
+                              width: `${pct}%`,
+                              background: item.color,
+                              borderRadius: "3px",
+                              transition: "width 0.3s ease",
+                            }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
               {/* Top Dishes */}
               <div class="ra-card">
                 <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", marginBottom: "1rem" }}>
-                  <LuUtensils style="width:1rem;height:1rem;color:var(--brand-primary);" />
+                  <LuReceipt style="width:1rem;height:1rem;color:var(--brand-primary);" />
                   <h3 style={{ fontSize: "0.9rem", fontWeight: 600, margin: 0, color: "var(--text-primary)" }}>
                     Top Selling Dishes
                   </h3>
@@ -706,7 +761,7 @@ export default component$(() => {
                     </h3>
                   </div>
                   <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
-                    {dineInOrders} Dine-In • {takeawayOrders} Takeaway
+                    {dineInOrders} Dine-In • {takeawayOrders} Takeaway • {deliveryOrders} Delivery
                   </span>
                 </div>
                 {tableStats.length > 0 ? (

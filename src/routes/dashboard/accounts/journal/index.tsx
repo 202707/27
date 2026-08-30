@@ -1,45 +1,79 @@
-// src/routes/dashboard/shop/accounts/journal/index.tsx
-// Read-only journal entries list for accountants.
-
-import { component$, useSignal, useVisibleTask$, $ } from "@builder.io/qwik";
-import { invoke } from "@tauri-apps/api/core";
+import { component$, useSignal, useContext, $ } from "@builder.io/qwik";
 import { fmtMoney as fmt, fmtDate } from "~/lib/fin-format";
+import { AccountsCtx } from "../layout";
 
 export default component$(() => {
-  const entries  = useSignal<any[]>([]);
-  const loading  = useSignal(true);
-  const expanded = useSignal<string | null>(null);
+  const store        = useContext(AccountsCtx);
+  const expanded     = useSignal<string | null>(null);
+  const searchQuery  = useSignal("");
+  const visibleLimit = useSignal(30);
 
-  // eslint-disable-next-line qwik/no-use-visible-task
-  useVisibleTask$(async () => {
-    try {
-      const data = await invoke("fin_list_journal_entries", { fromTs: null, toTs: null, limit: 100 }) as any[];
-      entries.value = data;
-    } finally {
-      loading.value = false;
-    }
+  if (store.loading) {
+    return (
+      <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+        {[...Array(4)].map((_, i) => (
+          <div key={i} style={{ height: "64px", background: "var(--surface-2)", borderRadius: "0.625rem", animation: "pulse 2s infinite" }} />
+        ))}
+      </div>
+    );
+  }
+
+  const q = searchQuery.value.trim().toLowerCase();
+  const filteredEntries = store.journalEntries.filter((e: any) => {
+    if (!q) return true;
+    return (
+      (e.narration && e.narration.toLowerCase().includes(q)) ||
+      (e.document_id && e.document_id.toLowerCase().includes(q)) ||
+      (e.entry_type && e.entry_type.toLowerCase().includes(q)) ||
+      (e.id && e.id.toLowerCase().includes(q))
+    );
   });
 
-  if (loading.value) return <div style={{ padding: "2rem", textAlign: "center", color: "var(--text-secondary)" }}>Loading journal entries…</div>;
+  const displayedEntries = filteredEntries.slice(0, visibleLimit.value);
 
   return (
     <div>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "1.5rem" }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "1.25rem", flexWrap: "wrap", gap: "0.75rem" }}>
         <div>
           <h1 style={{ fontSize: "1.25rem", fontWeight: 700, margin: "0 0 0.25rem 0" }}>Journal Entries</h1>
           <p style={{ color: "var(--text-secondary)", fontSize: "0.8125rem", margin: 0 }}>
-            Auto-posted by the system on every invoice, payment, and expense. Read-only.
+            Auto-posted by the system on every invoice, payment, and expense. Showing {displayedEntries.length} of {filteredEntries.length} entries.
           </p>
         </div>
       </div>
 
-      {entries.value.length === 0 ? (
-        <div style={{ textAlign: "center", padding: "4rem", color: "var(--text-secondary)" }}>
-          No journal entries yet. Create an invoice or log an expense to see auto-posted entries here.
+      {/* Search Input Bar */}
+      <div style={{ marginBottom: "1.25rem" }}>
+        <input
+          type="text"
+          value={searchQuery.value}
+          onInput$={(e) => {
+            searchQuery.value = (e.target as HTMLInputElement).value;
+            visibleLimit.value = 30; // reset visible count on search
+          }}
+          placeholder="🔍 Search journal entries by narration, document ID, entry type..."
+          style={{
+            width: "100%",
+            padding: "0.625rem 0.875rem",
+            background: "var(--surface-2)",
+            border: "1px solid var(--border)",
+            borderRadius: "0.5rem",
+            color: "var(--text-primary)",
+            fontSize: "0.875rem",
+            boxSizing: "border-box",
+          }}
+        />
+      </div>
+
+      {filteredEntries.length === 0 ? (
+        <div style={{ textAlign: "center", padding: "4rem 2rem", color: "var(--text-secondary)", border: "1px dashed var(--border)", borderRadius: "0.75rem" }}>
+          {searchQuery.value
+            ? `No journal entries matching "${searchQuery.value}".`
+            : "No journal entries yet. Create an invoice or log an expense to see auto-posted entries here."}
         </div>
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
-          {entries.value.map((e: any) => {
+          {displayedEntries.map((e: any) => {
             const isOpen = expanded.value === e.id;
             return (
               <div key={e.id} style={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.625rem", overflow: "hidden" }}>
@@ -99,6 +133,19 @@ export default component$(() => {
               </div>
             );
           })}
+
+          {filteredEntries.length > visibleLimit.value && (
+            <div style={{ textAlign: "center", marginTop: "1rem" }}>
+              <button
+                type="button"
+                class="btn btn-secondary"
+                onClick$={() => { visibleLimit.value += 30; }}
+                style={{ padding: "0.5rem 1.5rem", fontSize: "0.8125rem", fontWeight: 600 }}
+              >
+                + Load More (Showing {displayedEntries.length} of {filteredEntries.length})
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>

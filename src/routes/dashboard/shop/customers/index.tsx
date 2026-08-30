@@ -23,7 +23,7 @@ interface Customer extends CustomerBasic {
   total_spent: number;
   is_active: number;
   created_at: number;
-  store_credit?: number;
+  wallet_balance?: number;
   tags?: string;
   notes?: string;
   collect_taxes?: number;
@@ -119,7 +119,7 @@ export default component$(() => {
           city:         fcity.value.trim() || null,
           state:        fstate.value.trim() || null,
           credit_limit: parseFloat(flimit.value) || 0,
-          store_credit: parseFloat(fstoreCredit.value) || 0,
+          wallet_balance: parseFloat(fstoreCredit.value) || 0,
           notes:        fnotes.value.trim() || null,
           tags:         parsedTags,
           collect_taxes: fcollectTaxes.value ? 1 : 0,
@@ -263,7 +263,7 @@ export default component$(() => {
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.875rem" }}>
             <thead>
               <tr style={{ background: "var(--surface-3)", borderBottom: "1px solid var(--border)" }}>
-                {["Name / Firm", "Phone / Contact", "GSTIN / DL No", "Location", "Orders", "Total Spent", "Store Credit / Limit"].map(h => (
+                {["Name / Firm", "Phone / Contact", "GSTIN / DL No", "Location", "Orders", "Total Spent", "Wallet (Credit) / Limit"].map(h => (
                   <th key={h} style={{ padding: "0.625rem 0.875rem", textAlign: "left", fontWeight: "600", color: "var(--text-secondary)", fontSize: "0.75rem", textTransform: "uppercase", letterSpacing: "0.04em" }}>{h}</th>
                 ))}
               </tr>
@@ -289,23 +289,17 @@ export default component$(() => {
                       {parsedTags.length > 0 && (
                         <div style={{ display: "flex", gap: "0.25rem", flexWrap: "wrap", marginTop: "0.2rem" }}>
                           {parsedTags.map(tag => (
-                            <span key={tag} style={{ fontSize: "0.68rem", padding: "0.1rem 0.35rem", background: "var(--surface-3)", border: "1px solid var(--border)", borderRadius: "0.2rem", color: "var(--text-secondary)" }}>
-                              {tag}
-                            </span>
+                            <span key={tag} style={{ fontSize: "0.6875rem", background: "var(--surface-3)", border: "1px solid var(--border)", borderRadius: "0.25rem", padding: "0.1rem 0.35rem", color: "var(--text-secondary)" }}>{tag}</span>
                           ))}
                         </div>
                       )}
-                      {c.pan && <div style={{ fontSize: "0.725rem", color: "var(--text-secondary)", marginTop: "0.1rem" }}>PAN: {c.pan}</div>}
                     </td>
                     <td style={{ padding: "0.625rem 0.875rem", color: "var(--text-secondary)" }}>
-                      <div>{c.phone ?? "—"}</div>
-                      {c.email && <div style={{ fontSize: "0.725rem", color: "var(--text-secondary)" }}>{c.email}</div>}
-                      {(c.accepts_email_marketing === 1 || c.accepts_sms_marketing === 1) && (
-                        <span style={{ fontSize: "0.68rem", color: "#10b981", fontWeight: "600" }}>Marketing ✓</span>
-                      )}
+                      <div>{c.phone || "—"}</div>
+                      {c.email && <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.15rem" }}>{c.email}</div>}
                     </td>
-                    <td style={{ padding: "0.625rem 0.875rem", color: "var(--text-secondary)", fontSize: "0.8125rem" }}>
-                      {c.gstin && <div style={{ fontWeight: "500", color: "var(--text-primary)" }}>GST: {c.gstin}</div>}
+                    <td style={{ padding: "0.625rem 0.875rem", color: "var(--text-secondary)", fontSize: "0.8125rem", fontFamily: "monospace" }}>
+                      {c.gstin && <div>GST: {c.gstin}</div>}
                       {c.dl_no && <div>DL: {c.dl_no}</div>}
                       {!c.gstin && !c.dl_no && <span>—</span>}
                     </td>
@@ -315,11 +309,11 @@ export default component$(() => {
                     <td style={{ padding: "0.625rem 0.875rem", color: "var(--text-secondary)", fontVariantNumeric: "tabular-nums" }}>{c.total_orders}</td>
                     <td style={{ padding: "0.625rem 0.875rem", color: "var(--text-primary)", fontVariantNumeric: "tabular-nums", fontWeight: "500" }}>{fmtMoney(c.total_spent)}</td>
                     <td style={{ padding: "0.625rem 0.875rem", color: "var(--text-secondary)", fontVariantNumeric: "tabular-nums", fontSize: "0.8125rem" }}>
-                      {c.store_credit && c.store_credit > 0 ? (
-                        <div style={{ fontWeight: "600", color: "#10b981" }}>Credit: {fmtMoney(c.store_credit)}</div>
+                      {c.wallet_balance && c.wallet_balance > 0 ? (
+                        <div style={{ fontWeight: "600", color: "#10b981" }}>Wallet: {fmtMoney(c.wallet_balance)}</div>
                       ) : null}
                       {c.credit_limit > 0 && <div style={{ fontSize: "0.725rem", color: "var(--text-secondary)" }}>Limit: {fmtMoney(c.credit_limit)}</div>}
-                      {!c.store_credit && !c.credit_limit && <div>{c.loyalty_pts.toFixed(0)} pts</div>}
+                      {!c.wallet_balance && !c.credit_limit && <div>{c.loyalty_pts.toFixed(0)} pts</div>}
                     </td>
                   </tr>
                 );

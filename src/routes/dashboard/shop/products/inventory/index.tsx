@@ -24,6 +24,7 @@
 import {
   component$,
   useSignal,
+  useContext,
   useVisibleTask$,
   useComputed$,
   useStylesScoped$,
@@ -33,37 +34,7 @@ import { LuPlus } from "@qwikest/icons/lucide";
 import { invoke } from "@tauri-apps/api/core";
 import { ReceiveStockSlideOver } from "~/components/shop/ReceiveStockSlideOver";
 import { AdjustStockSlideOver } from "~/components/shop/AdjustStockSlideOver";
-
-// ── Types ─────────────────────────────────────────────────────────────────────
-
-interface StockPosition {
-  item_id:        string;
-  item_name:      string;
-  sku:            string | null;
-  warehouse_id:   string;
-  warehouse_name: string;
-  qty_on_hand:    number;
-  reorder_min:    number | null;
-  is_low:         boolean;
-}
-
-interface LedgerEntry {
-  id:             string;
-  item_id:        string;
-  item_name:      string;
-  sku:            string | null;
-  warehouse_id:   string;
-  warehouse_name: string;
-  movement_type:  string;
-  qty_in:         number;
-  qty_out:        number;
-  unit_cost:      number;
-  total_cost:     number;
-  balance_after:  number;
-  notes:          string | null;
-  document_id:    string | null;
-  created_at:     number;
-}
+import { ProductsCtx, type StockPosition, type LedgerEntry } from "../layout";
 
 // ── Scoped styles — pill toggle matching ProductTabs ──────────────────────────
 
@@ -139,10 +110,11 @@ const mv = (type: string) => MV[type] ?? { label: type, color: "var(--text-secon
 export default component$(() => {
   useStylesScoped$(STYLES);
 
-  const positions  = useSignal<StockPosition[]>([]);
-  const ledger     = useSignal<LedgerEntry[]>([]);
-  const loadingPos = useSignal(true);
-  const loadingLed = useSignal(true);
+  const store      = useContext(ProductsCtx);
+  const positions  = useSignal<StockPosition[]>(store.positions);
+  const ledger     = useSignal<LedgerEntry[]>(store.ledger);
+  const loadingPos = useSignal(store.loading && store.positions.length === 0);
+  const loadingLed = useSignal(store.loading && store.ledger.length === 0);
   const loadingMore = useSignal(false);
   const hasMore    = useSignal(true);   // false once a page returns < PAGE rows
   const offset     = useSignal(0);
@@ -153,12 +125,35 @@ export default component$(() => {
   const adjustItemId   = useSignal("");
   const adjustItemName = useSignal("");
 
+  // Sync with store when store updates
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(({ track }) => {
+    const sPos = track(() => store.positions);
+    const sLed = track(() => store.ledger);
+    const sLoad = track(() => store.loading);
+
+    if (sPos.length > 0) {
+      positions.value = sPos;
+      loadingPos.value = false;
+    }
+    if (sLed.length > 0) {
+      ledger.value = sLed;
+      loadingLed.value = false;
+    }
+    if (!sLoad) {
+      loadingPos.value = false;
+      loadingLed.value = false;
+    }
+  });
+
   // ── Loaders ────────────────────────────────────────────────────────────
 
   const loadPosition = $(async () => {
-    loadingPos.value = true;
+    if (positions.value.length === 0) loadingPos.value = true;
     try {
-      positions.value = await invoke<StockPosition[]>("shop_get_stock_position", {});
+      const res = await invoke<StockPosition[]>("shop_get_stock_position", {});
+      positions.value = res;
+      store.positions = res;
     } catch (e) {
       console.error("[Inventory] position failed:", e);
     } finally {
@@ -169,7 +164,7 @@ export default component$(() => {
   const loadLedgerPage = $(async (reset: boolean) => {
     const off = reset ? 0 : offset.value;
     if (reset) {
-      loadingLed.value = true;
+      if (ledger.value.length === 0) loadingLed.value = true;
       hasMore.value    = true;
     } else {
       loadingMore.value = true;
@@ -181,8 +176,10 @@ export default component$(() => {
       });
       if (reset) {
         ledger.value = page;
+        store.ledger = page;
       } else {
         ledger.value = [...ledger.value, ...page];
+        store.ledger = ledger.value;
       }
       offset.value    = off + page.length;
       hasMore.value   = page.length === PAGE;  // got a full page → probably more
@@ -197,12 +194,13 @@ export default component$(() => {
   const reloadAll = $(async () => {
     loadPosition();
     loadLedgerPage(true);
+    store.refresh();
   });
 
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async () => {
-    loadPosition();
-    loadLedgerPage(true);
+    if (positions.value.length === 0) loadPosition();
+    if (ledger.value.length === 0) loadLedgerPage(true);
   });
 
   // ── Computed ───────────────────────────────────────────────────────────

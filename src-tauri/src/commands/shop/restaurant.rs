@@ -31,6 +31,8 @@ pub struct ShopTable {
     pub capacity: i64,
     pub base_rate: f64,
     pub amenities: String,     // JSON string e.g. '["AC", "Window"]'
+    pub rate_overrides: String, // JSON string e.g. '{"2026-12-24": 5000}'
+    pub booking_rules: String,  // JSON string e.g. '{"min_nights": 1}'
     pub status: String,        // 'available' | 'occupied' | 'reserved' | 'maintenance'
     pub is_active: i64,
     pub sort_order: i64,
@@ -44,6 +46,8 @@ pub struct CreateTableData {
     pub capacity: Option<i64>,
     pub base_rate: Option<f64>,
     pub amenities: Option<Vec<String>>,
+    pub rate_overrides: Option<String>,
+    pub booking_rules: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -57,11 +61,13 @@ pub struct ShopReservation {
     pub order_id: Option<String>,
     pub document_id: Option<String>,
     pub customer_id: Option<String>,
+    pub source_channel: String, // 'direct' | 'walk_in' | 'zomato' | 'eazydiner' | 'airbnb'
     pub status: String,        // 'hold' | 'confirmed' | 'checked_in' | 'checked_out' | 'cancelled'
     pub slot_start: i64,
     pub slot_end: i64,
     pub party_size: i64,
     pub notes: Option<String>,
+    pub meta: String,
     pub confirmed_at: Option<i64>,
     pub created_at: i64,
 }
@@ -72,10 +78,12 @@ pub struct CreateReservationData {
     pub location_id: Option<String>,
     pub staff_id: Option<String>,
     pub customer_id: Option<String>,
+    pub source_channel: Option<String>,
     pub slot_start: i64,
     pub slot_end: i64,
     pub party_size: Option<i64>,
     pub notes: Option<String>,
+    pub meta: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -106,6 +114,7 @@ pub struct ShopKOT {
 pub struct SendKOTData {
     pub location_id: Option<String>,
     pub waiter_name: Option<String>,
+    pub service_mode: Option<String>,
     pub lines: Vec<KOTLineItem>,
     pub notes: Option<String>,
 }
@@ -171,7 +180,7 @@ pub async fn shop_list_restaurant_tables(
     let mut rows = conn
         .query(
             "SELECT id, profile_id, location_type, name, number, floor, capacity, \
-                    base_rate, amenities, status, is_active, sort_order \
+                    base_rate, amenities, COALESCE(rate_overrides, '{}'), COALESCE(booking_rules, '{}'), status, is_active, sort_order \
              FROM shop_locations \
              WHERE profile_id = ? AND (location_type = 'table' OR location_type = 'counter' OR location_type IS NULL OR location_type = '') AND (archived = 0 OR archived IS NULL) \
              ORDER BY sort_order ASC, name ASC",
@@ -192,9 +201,11 @@ pub async fn shop_list_restaurant_tables(
             capacity: row.get(6).unwrap_or(1),
             base_rate: row.get(7).unwrap_or(0.0),
             amenities: row.get(8).unwrap_or_else(|_| "[]".into()),
-            status: row.get(9).unwrap_or_else(|_| "available".into()),
-            is_active: row.get(10).unwrap_or(1),
-            sort_order: row.get(11).unwrap_or(0),
+            rate_overrides: row.get(9).unwrap_or_else(|_| "{}".into()),
+            booking_rules: row.get(10).unwrap_or_else(|_| "{}".into()),
+            status: row.get(11).unwrap_or_else(|_| "available".into()),
+            is_active: row.get(12).unwrap_or(1),
+            sort_order: row.get(13).unwrap_or(0),
         });
     }
     Ok(tables)
@@ -212,13 +223,15 @@ pub async fn shop_create_restaurant_table(
     let id = format!("tbl-{}", now_micros());
     let amenities_json = serde_json::to_string(&data.amenities.unwrap_or_default())
         .unwrap_or_else(|_| "[]".into());
+    let rate_overrides_json = data.rate_overrides.unwrap_or_else(|| "{}".into());
+    let booking_rules_json = data.booking_rules.unwrap_or_else(|| "{}".into());
     let capacity = data.capacity.unwrap_or(4);
     let base_rate = data.base_rate.unwrap_or(0.0);
 
     conn.execute(
         "INSERT INTO shop_locations \
-         (id, profile_id, location_type, name, number, floor, capacity, base_rate, amenities, status, is_active) \
-         VALUES (?, ?, 'table', ?, ?, ?, ?, ?, ?, 'available', 1)",
+         (id, profile_id, location_type, name, number, floor, capacity, base_rate, amenities, rate_overrides, booking_rules, status, is_active) \
+         VALUES (?, ?, 'table', ?, ?, ?, ?, ?, ?, ?, ?, 'available', 1)",
         crate::turso_params![
             id.clone(),
             profile_id.clone(),
@@ -228,6 +241,8 @@ pub async fn shop_create_restaurant_table(
             capacity,
             base_rate,
             amenities_json.clone(),
+            rate_overrides_json.clone(),
+            booking_rules_json.clone(),
         ],
     )
     .await
@@ -243,6 +258,8 @@ pub async fn shop_create_restaurant_table(
         capacity,
         base_rate,
         amenities: amenities_json,
+        rate_overrides: rate_overrides_json,
+        booking_rules: booking_rules_json,
         status: "available".into(),
         is_active: 1,
         sort_order: 0,
@@ -340,7 +357,7 @@ pub async fn shop_list_restaurant_reservations(
     let mut rows = conn
         .query(
             "SELECT id, profile_id, item_id, item_type, location_id, staff_id, order_id, document_id, \
-                    customer_id, status, slot_start, slot_end, party_size, notes, confirmed_at, created_at \
+                    customer_id, COALESCE(source_channel, 'direct'), status, slot_start, slot_end, party_size, notes, COALESCE(meta, '{}'), confirmed_at, created_at \
              FROM shop_reservations \
              WHERE profile_id = ? \
              ORDER BY slot_start DESC",
@@ -361,13 +378,15 @@ pub async fn shop_list_restaurant_reservations(
             order_id: row.get(6).ok(),
             document_id: row.get(7).ok(),
             customer_id: row.get(8).ok(),
-            status: row.get(9).unwrap_or_else(|_| "confirmed".into()),
-            slot_start: row.get(10).unwrap_or(0),
-            slot_end: row.get(11).unwrap_or(0),
-            party_size: row.get(12).unwrap_or(1),
-            notes: row.get(13).ok(),
-            confirmed_at: row.get(14).ok(),
-            created_at: row.get(15).unwrap_or(0),
+            source_channel: row.get(9).unwrap_or_else(|_| "direct".into()),
+            status: row.get(10).unwrap_or_else(|_| "confirmed".into()),
+            slot_start: row.get(11).unwrap_or(0),
+            slot_end: row.get(12).unwrap_or(0),
+            party_size: row.get(13).unwrap_or(1),
+            notes: row.get(14).ok(),
+            meta: row.get(15).unwrap_or_else(|_| "{}".into()),
+            confirmed_at: row.get(16).ok(),
+            created_at: row.get(17).unwrap_or(0),
         });
     }
     Ok(list)
@@ -397,11 +416,13 @@ pub async fn shop_create_table_reservation(
 
     let id = format!("res-{}", now_micros());
     let ts = now_ts();
+    let source_chan = data.source_channel.unwrap_or_else(|| "direct".into());
+    let meta_json = data.meta.unwrap_or_else(|| "{}".into());
 
     conn.execute(
         "INSERT INTO shop_reservations \
-         (id, profile_id, item_id, item_type, location_id, staff_id, customer_id, status, slot_start, slot_end, party_size, notes, confirmed_at, created_at) \
-         VALUES (?, ?, ?, 'table', ?, ?, ?, 'confirmed', ?, ?, ?, ?, ?, ?)",
+         (id, profile_id, item_id, item_type, location_id, staff_id, customer_id, source_channel, status, slot_start, slot_end, party_size, notes, meta, confirmed_at, created_at) \
+         VALUES (?, ?, ?, 'table', ?, ?, ?, ?, 'confirmed', ?, ?, ?, ?, ?, ?, ?)",
         crate::turso_params![
             id.clone(),
             profile_id.clone(),
@@ -409,10 +430,12 @@ pub async fn shop_create_table_reservation(
             data.location_id.clone(),
             data.staff_id.clone(),
             data.customer_id.clone(),
+            source_chan.clone(),
             data.slot_start,
             data.slot_end,
             data.party_size.unwrap_or(1),
             data.notes.clone(),
+            meta_json.clone(),
             ts,
             ts,
         ],
@@ -438,11 +461,13 @@ pub async fn shop_create_table_reservation(
         order_id: None,
         document_id: None,
         customer_id: data.customer_id,
+        source_channel: source_chan,
         status: "confirmed".into(),
         slot_start: data.slot_start,
         slot_end: data.slot_end,
         party_size: data.party_size.unwrap_or(1),
         notes: data.notes,
+        meta: meta_json,
         confirmed_at: Some(ts),
         created_at: ts,
     })
@@ -482,18 +507,20 @@ pub async fn shop_send_kot(
     let ts = now_ts();
     let id = format!("kot-{}", now_micros());
     let doc_number = format!("KOT-{}", ts % 100000);
+    let service_mode = data.service_mode.clone().unwrap_or_else(|| "dine_in".to_string());
 
     // Save master document (doc_type = 'kot') with waiter_name stored in staff_id column
     conn.execute(
         "INSERT INTO shop_documents \
-         (id, profile_id, doc_type, doc_number, location_id, staff_id, status, notes, created_at, updated_at) \
-         VALUES (?, ?, 'kot', ?, ?, ?, 'pending', ?, ?, ?)",
+         (id, profile_id, doc_type, doc_number, location_id, staff_id, service_mode, status, notes, created_at, updated_at) \
+         VALUES (?, ?, 'kot', ?, ?, ?, ?, 'pending', ?, ?, ?)",
         crate::turso_params![
             id.clone(),
             profile_id.clone(),
             doc_number.clone(),
             data.location_id.clone(),
             data.waiter_name.clone(),
+            service_mode,
             data.notes.clone(),
             ts,
             ts,
@@ -1163,5 +1190,617 @@ pub async fn shop_update_table_waiter(
     .map_err(|e| e.to_string())?;
 
     Ok(())
+}
+
+// ── Food Aggregator Orders Ingestion (Zomato / Swiggy / DoorDash / Uber Eats) ──
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AggregatorOrderItem {
+    pub item_id: Option<String>,
+    pub item_name: String,
+    pub qty: f64,
+    pub unit_price: f64,
+    pub discount_pct: Option<f64>,
+    pub notes: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AggregatorOrderPayload {
+    pub aggregator: String, // "zomato" | "swiggy" | "doordash" | "ubereats"
+    pub order_id: String,   // Platform order ID (maps to order_number / doc_number)
+    pub service_mode: Option<String>, // "delivery" (default) | "takeaway"
+    pub customer_name: Option<String>,
+    pub customer_phone: Option<String>,
+    pub delivery_address: Option<String>,
+    pub items: Vec<AggregatorOrderItem>,
+    pub subtotal: f64,
+    pub discount_amt: Option<f64>,
+    pub tax_amount: Option<f64>,
+    pub delivery_fee: Option<f64>,
+    pub grand_total: f64,
+    pub notes: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct AggregatorOrderResult {
+    pub invoice_id: String,
+    pub doc_number: String,
+    pub channel: String,
+    pub service_mode: String,
+    pub grand_total: f64,
+    pub is_duplicate: bool,
+}
+
+#[tauri::command]
+pub async fn shop_ingest_aggregator_order(
+    data: AggregatorOrderPayload,
+    state: State<'_, Arc<AppState>>,
+) -> Result<AggregatorOrderResult, String> {
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let channel = data.aggregator.to_lowercase();
+    let service_mode = data.service_mode.unwrap_or_else(|| "delivery".into());
+    let raw_order_id = data.order_id.trim();
+
+    if raw_order_id.is_empty() {
+        return Err("Aggregator order_id cannot be empty".into());
+    }
+
+    let prefix = match channel.as_str() {
+        "zomato" => "ZOM",
+        "swiggy" => "SWIGGY",
+        "doordash" => "DD",
+        "ubereats" => "UBER",
+        other => other,
+    };
+
+    let is_already_prefixed = raw_order_id.to_uppercase().starts_with(&format!("{}-", prefix.to_uppercase()))
+        || raw_order_id.to_uppercase().starts_with(&format!("{}-", channel.to_uppercase()))
+        || raw_order_id.to_uppercase().starts_with("ZOM-")
+        || raw_order_id.to_uppercase().starts_with("SW-")
+        || raw_order_id.to_uppercase().starts_with("DD-")
+        || raw_order_id.to_uppercase().starts_with("UBER-");
+
+    let doc_number = if is_already_prefixed {
+        raw_order_id.to_string()
+    } else {
+        format!("{}-{}", prefix, raw_order_id)
+    };
+
+    // 1. Idempotency Check: Check if document already exists for (profile_id, doc_type='invoice', doc_number)
+    let mut check_rows = conn
+        .query(
+            "SELECT id, grand_total FROM shop_documents WHERE profile_id = ? AND doc_type = 'invoice' AND doc_number = ?",
+            crate::turso_params![profile_id.clone(), doc_number.clone()],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+
+    if let Ok(Some(row)) = check_rows.next().await {
+        let inv_id: String = row.get(0).unwrap_or_default();
+        let total: f64 = row.get(1).unwrap_or(0.0);
+        return Ok(AggregatorOrderResult {
+            invoice_id: inv_id,
+            doc_number,
+            channel,
+            service_mode,
+            grand_total: total,
+            is_duplicate: true,
+        });
+    }
+
+    // 2. Link or create customer if phone/name provided and increment stats
+    let mut customer_id: Option<String> = None;
+    if let Some(ref phone) = data.customer_phone {
+        if !phone.trim().is_empty() {
+            let mut cust_rows = conn
+                .query(
+                    "SELECT id FROM shop_customers WHERE profile_id = ? AND phone = ?",
+                    crate::turso_params![profile_id.clone(), phone.clone()],
+                )
+                .await
+                .ok();
+            if let Some(ref mut rows) = cust_rows {
+                if let Ok(Some(row)) = rows.next().await {
+                    customer_id = row.get(0).ok();
+                }
+            }
+
+            if let Some(ref cid) = customer_id {
+                let _ = conn.execute(
+                    "UPDATE shop_customers SET total_orders = total_orders + 1, total_spent = total_spent + ?, updated_at = unixepoch() WHERE id = ? AND profile_id = ?",
+                    crate::turso_params![data.grand_total, cid.clone(), profile_id.clone()],
+                ).await;
+            } else {
+                let new_cid = format!("cust-{}", now_micros());
+                let cname = data.customer_name.as_deref().unwrap_or("Aggregator Guest");
+                let _ = conn.execute(
+                    "INSERT INTO shop_customers (id, profile_id, name, phone, address, total_orders, total_spent, created_at, updated_at) \
+                     VALUES (?, ?, ?, ?, ?, 1, ?, unixepoch(), unixepoch())",
+                    crate::turso_params![new_cid.clone(), profile_id.clone(), cname, phone.clone(), data.delivery_address.clone(), data.grand_total],
+                ).await;
+                customer_id = Some(new_cid);
+            }
+        }
+    }
+
+    let invoice_id = format!("doc-{}", now_micros());
+    let ts = now_ts();
+
+    let notes_combined = format!(
+        "[{}] Order #{}{}{}",
+        channel.to_uppercase(),
+        doc_number,
+        data.customer_name.as_ref().map(|n| format!(" | Customer: {}", n)).unwrap_or_default(),
+        data.notes.as_ref().map(|n| format!(" | Note: {}", n)).unwrap_or_default()
+    );
+
+    // 3. Tax Breakdown Component Split (Regime-aware: GST / VAT / Sales Tax / Exempt)
+    let tax_amt = data.tax_amount.unwrap_or(0.0);
+    let mut biz_regime = "GST".to_string();
+    if let Ok(mut reg_rows) = conn
+        .query(
+            "SELECT regime FROM fin_tax_configs WHERE profile_id = ? LIMIT 1",
+            crate::turso_params![profile_id.clone()],
+        )
+        .await
+    {
+        if let Ok(Some(r)) = reg_rows.next().await {
+            biz_regime = r.get::<String>(0).unwrap_or_else(|_| "GST".into());
+        }
+    }
+    let regime_norm = biz_regime.trim().to_uppercase().replace(['-', '_', ' '], "");
+
+    let tax_breakdown_json = if tax_amt > 0.0 {
+        if regime_norm == "VAT" {
+            serde_json::json!({
+                "vat": tax_amt,
+                "tax_type": "vat"
+            }).to_string()
+        } else if regime_norm == "SALESTAX" {
+            serde_json::json!({
+                "sales_tax": tax_amt,
+                "tax_type": "sales_tax"
+            }).to_string()
+        } else if regime_norm == "EXEMPT" {
+            "{}".to_string()
+        } else {
+            // Default: India GST intra-state CGST + SGST component split
+            let half = (tax_amt / 2.0 * 100.0).round() / 100.0;
+            serde_json::json!({
+                "cgst": half,
+                "sgst": ((tax_amt - half) * 100.0).round() / 100.0,
+                "igst": 0.0,
+                "tax_type": "gst"
+            }).to_string()
+        }
+    } else {
+        "{}".to_string()
+    };
+
+    // 4. Lookup aggregator commission rate and calculation base from connections.extra JSON
+    // e.g. {"commission_pct": 22, "commission_base": "net"} (or "gross")
+    let mut commission_pct = 0.0_f64;
+    let mut commission_base = "net".to_string(); // "net" = subtotal - discount; "gross" = gross subtotal
+    let mut conn_rows = conn
+        .query(
+            "SELECT extra FROM connections WHERE profile_id = ? AND (LOWER(service) = ? OR LOWER(service) = ? OR LOWER(name) = ? OR LOWER(name) LIKE ?) LIMIT 1",
+            crate::turso_params![
+                profile_id.clone(),
+                format!("{}_api", channel),
+                channel.clone(),
+                channel.clone(),
+                format!("{}%", channel)
+            ],
+        )
+        .await
+        .ok();
+
+    if let Some(ref mut rows) = conn_rows {
+        if let Ok(Some(r)) = rows.next().await {
+            if let Ok(extra_str) = r.get::<String>(0) {
+                if let Ok(extra_json) = serde_json::from_str::<serde_json::Value>(&extra_str) {
+                    if let Some(pct) = extra_json.get("commission_pct").and_then(|v| v.as_f64()) {
+                        commission_pct = pct;
+                    }
+                    if let Some(base) = extra_json.get("commission_base").and_then(|v| v.as_str()) {
+                        commission_base = base.to_lowercase();
+                    }
+                }
+            }
+        }
+    }
+
+    // Discount Treatment Assumption:
+    // 1. Merchant-Funded Discounts (Default "net"): In typical Indian aggregator contracts (Zomato/Swiggy),
+    //    commission is calculated on net food value after merchant promo discounts (subtotal - discount_amt).
+    // 2. Platform-Funded Promos ("gross"): If an aggregator contract or promo is platform-funded, set
+    //    `"commission_base": "gross"` in connections.extra to calculate commission against gross subtotal.
+    let effective_subtotal = if commission_base == "gross" {
+        data.subtotal.max(0.0)
+    } else {
+        (data.subtotal - data.discount_amt.unwrap_or(0.0)).max(0.0)
+    };
+
+    let commission_amount = if commission_pct > 0.0 {
+        ((effective_subtotal * commission_pct / 100.0) * 100.0).round() / 100.0
+    } else {
+        0.0
+    };
+
+    // 5. Insert invoice document
+    conn.execute(
+        "INSERT INTO shop_documents \
+         (id, profile_id, doc_type, doc_number, doc_date, status, channel, service_mode, customer_id, \
+          subtotal, discount_amt, tax_amount, tax_breakdown, grand_total, amount_paid, amount_due, commission_amount, notes, created_at, updated_at) \
+         VALUES (?, ?, 'invoice', ?, ?, 'confirmed', ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)",
+        crate::turso_params![
+            invoice_id.clone(),
+            profile_id.clone(),
+            doc_number.clone(),
+            ts,
+            channel.clone(),
+            service_mode.clone(),
+            customer_id.clone(),
+            data.subtotal,
+            data.discount_amt.unwrap_or(0.0),
+            tax_amt,
+            tax_breakdown_json,
+            data.grand_total,
+            data.grand_total,
+            commission_amount,
+            notes_combined.clone(),
+            ts,
+            ts,
+        ],
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+
+    // 6. Post accounting entry for commission: DR Aggregator Commission Expense (5300), CR Accounts Receivable — Aggregator (1250)
+    if commission_amount > 0.0 {
+        let exp_id = format!("exp-{}", now_micros());
+        let expense_account_id = crate::commands::fin::journal::resolve_account_id(&conn, &profile_id, "5350", "expense").await.unwrap_or_else(|_| format!("{}_5350", profile_id));
+        let receivable_account_id = crate::commands::fin::journal::resolve_account_id(&conn, &profile_id, "1250", "asset").await.unwrap_or_else(|_| format!("{}_1250", profile_id));
+
+        let narration = format!("[{}] Commission for Order #{} ({}%)", channel.to_uppercase(), doc_number, commission_pct);
+
+        let journal_id = crate::commands::fin::journal::post_journal_entry(
+            &conn,
+            &profile_id,
+            &narration,
+            Some(&invoice_id),
+            &[
+                (expense_account_id.clone(), commission_amount, 0.0, Some(format!("Aggregator commission on Order #{}", doc_number))),
+                (receivable_account_id.clone(), 0.0, commission_amount, Some(format!("Commission netted from {} receivable", channel.to_uppercase()))),
+            ],
+        ).await.ok();
+
+        let _ = conn.execute(
+            "INSERT INTO fin_expenses \
+             (id, profile_id, expense_date, category, account_id, amount, tax_amount, total_amount, payment_mode, description, document_id, journal_entry_id, created_at) \
+             VALUES (?, ?, ?, 'Aggregator Commission', ?, ?, 0, ?, 'aggregator_deduction', ?, ?, ?, ?)",
+            crate::turso_params![
+                exp_id,
+                profile_id.clone(),
+                ts,
+                expense_account_id,
+                commission_amount,
+                commission_amount,
+                narration,
+                invoice_id.clone(),
+                journal_id,
+                ts,
+            ],
+        ).await;
+    }
+
+    // 7. Insert lines and deduct stock ledger if inventory tracked
+    for (idx, item) in data.items.iter().enumerate() {
+        let line_id = format!("dln-{}-{}", invoice_id, idx + 1);
+        let mut resolved_item_id = item.item_id.clone().unwrap_or_default();
+        let mut track_inv = 0_i64;
+
+        if !resolved_item_id.is_empty() {
+            let mut item_chk = conn.query(
+                "SELECT id, track_inventory FROM shop_items WHERE id = ? AND profile_id = ?",
+                crate::turso_params![resolved_item_id.clone(), profile_id.clone()],
+            ).await.ok();
+            if let Some(ref mut rows) = item_chk {
+                if let Ok(Some(row)) = rows.next().await {
+                    track_inv = row.get::<i64>(1).unwrap_or(0);
+                }
+            }
+        } else {
+            let mut item_chk = conn.query(
+                "SELECT id, track_inventory FROM shop_items WHERE LOWER(name) = LOWER(?) AND profile_id = ? LIMIT 1",
+                crate::turso_params![item.item_name.clone(), profile_id.clone()],
+            ).await.ok();
+            if let Some(ref mut rows) = item_chk {
+                if let Ok(Some(row)) = rows.next().await {
+                    resolved_item_id = row.get::<String>(0).unwrap_or_default();
+                    track_inv = row.get::<i64>(1).unwrap_or(0);
+                }
+            }
+        }
+
+        if resolved_item_id.is_empty() {
+            resolved_item_id = format!("agg-item-{}", idx + 1);
+        }
+
+        let line_total = (item.qty * item.unit_price) * (1.0 - item.discount_pct.unwrap_or(0.0) / 100.0);
+
+        conn.execute(
+            "INSERT INTO shop_document_lines \
+             (id, profile_id, document_id, line_number, item_id, description, qty, unit_price, discount_pct, line_total, notes) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            crate::turso_params![
+                line_id,
+                profile_id.clone(),
+                invoice_id.clone(),
+                (idx + 1) as i64,
+                resolved_item_id.clone(),
+                item.item_name.clone(),
+                item.qty,
+                item.unit_price,
+                item.discount_pct.unwrap_or(0.0),
+                line_total,
+                item.notes.clone(),
+            ],
+        ).await.map_err(|e| e.to_string())?;
+
+        // Deduct inventory stock if track_inventory = 1
+        if track_inv == 1 {
+            let mut cur_bal = 0.0_f64;
+            let mut bal_rows = conn.query(
+                "SELECT balance_after FROM shop_stock_ledger WHERE profile_id = ? AND item_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1",
+                crate::turso_params![profile_id.clone(), resolved_item_id.clone()],
+            ).await.ok();
+            if let Some(ref mut rows) = bal_rows {
+                if let Ok(Some(row)) = rows.next().await {
+                    cur_bal = row.get::<f64>(0).unwrap_or(0.0);
+                }
+            }
+
+            let sl_id = format!("sl-{}", now_micros());
+            let _ = conn.execute(
+                "INSERT INTO shop_stock_ledger (id, profile_id, item_id, warehouse_id, movement_type, qty_in, qty_out, balance_after, document_id, notes, created_at) \
+                 VALUES (?, ?, ?, 'wh_default', 'sale', 0, ?, ?, ?, 'Aggregator Sale', unixepoch())",
+                crate::turso_params![sl_id, profile_id.clone(), resolved_item_id.clone(), item.qty, cur_bal - item.qty, invoice_id.clone()],
+            ).await;
+        }
+    }
+
+    // 8. Automatically create a KOT for the kitchen
+    let kot_id = format!("kot-{}", now_micros());
+    let kot_number = format!("KOT-{}", doc_number);
+    let _ = conn.execute(
+        "INSERT INTO shop_documents \
+         (id, profile_id, doc_type, doc_number, doc_date, status, channel, service_mode, staff_id, location_id, notes, created_at, updated_at) \
+         VALUES (?, ?, 'kot', ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?)",
+        crate::turso_params![
+            kot_id.clone(),
+            profile_id.clone(),
+            kot_number,
+            ts,
+            channel.clone(),
+            service_mode.clone(),
+            format!("{} Aggregator", channel.to_uppercase()),
+            format!("Online Delivery ({})", channel.to_uppercase()),
+            notes_combined.clone(),
+            ts,
+            ts,
+        ],
+    ).await;
+
+    for (idx, item) in data.items.iter().enumerate() {
+        let kot_line_id = format!("dln-{}-{}", kot_id, idx + 1);
+        let item_id = item.item_id.clone().unwrap_or_else(|| format!("agg-item-{}", idx + 1));
+        let _ = conn.execute(
+            "INSERT INTO shop_document_lines \
+             (id, profile_id, document_id, line_number, item_id, description, qty, unit_price, line_total, notes) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            crate::turso_params![
+                kot_line_id,
+                profile_id.clone(),
+                kot_id.clone(),
+                (idx + 1) as i64,
+                item_id,
+                item.item_name.clone(),
+                item.qty,
+                item.unit_price,
+                item.qty * item.unit_price,
+                item.notes.clone(),
+            ],
+        ).await;
+    }
+
+    Ok(AggregatorOrderResult {
+        invoice_id,
+        doc_number,
+        channel,
+        service_mode,
+        grand_total: data.grand_total,
+        is_duplicate: false,
+    })
+}
+
+#[tauri::command]
+pub async fn shop_cancel_aggregator_order(
+    order_id: String,
+    reason: Option<String>,
+    state: State<'_, Arc<AppState>>,
+) -> Result<(), String> {
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let oid = order_id.trim();
+    let mut doc_rows = conn.query(
+        "SELECT id, status, customer_id, grand_total FROM shop_documents WHERE profile_id = ? AND doc_type = 'invoice' AND (doc_number = ? OR doc_number LIKE ?)",
+        crate::turso_params![profile_id.clone(), oid, format!("%-{}", oid)],
+    ).await.map_err(|e| e.to_string())?;
+
+    if let Ok(Some(row)) = doc_rows.next().await {
+        let doc_id: String = row.get(0).unwrap_or_default();
+        let customer_id: Option<String> = row.get(2).ok();
+        let grand_total: f64 = row.get(3).unwrap_or(0.0);
+        let cancel_note = format!(" | Cancelled by Aggregator: {}", reason.as_deref().unwrap_or("Customer request"));
+
+        // Cancel invoice
+        conn.execute(
+            "UPDATE shop_documents SET status = 'cancelled', notes = notes || ?, updated_at = unixepoch() WHERE id = ? AND profile_id = ?",
+            crate::turso_params![cancel_note.clone(), doc_id.clone(), profile_id.clone()],
+        ).await.map_err(|e| e.to_string())?;
+
+        // Cancel associated KOT
+        let _ = conn.execute(
+            "UPDATE shop_documents SET status = 'cancelled', updated_at = unixepoch() WHERE profile_id = ? AND doc_type = 'kot' AND notes LIKE ?",
+            crate::turso_params![profile_id.clone(), format!("%{}%", oid)],
+        ).await;
+
+        // Reverse customer stats (total_orders, total_spent) & loyalty points if customer was linked
+        if let Some(ref cid) = customer_id {
+            if !cid.is_empty() {
+                let _ = conn.execute(
+                    "UPDATE shop_customers SET total_orders = MAX(0, total_orders - 1), total_spent = MAX(0.0, total_spent - ?), updated_at = unixepoch() WHERE id = ? AND profile_id = ?",
+                    crate::turso_params![grand_total, cid.clone(), profile_id.clone()],
+                ).await;
+
+                // Check and reverse any loyalty points earned from this order
+                let mut loyalty_rows = conn.query(
+                    "SELECT points FROM shop_loyalty_ledger WHERE profile_id = ? AND customer_id = ? AND document_id = ? AND entry_type = 'earn'",
+                    crate::turso_params![profile_id.clone(), cid.clone(), doc_id.clone()],
+                ).await.ok();
+
+                if let Some(ref mut lrows) = loyalty_rows {
+                    let mut pts_to_revert = 0_i64;
+                    while let Ok(Some(lrow)) = lrows.next().await {
+                        pts_to_revert += lrow.get::<i64>(0).unwrap_or(0);
+                    }
+                    if pts_to_revert > 0 {
+                        // Fetch customer's current balance to clamp deduction and preserve ledger invariant
+                        let mut cur_pts = 0_i64;
+                        let mut cust_pts_rows = conn.query(
+                            "SELECT loyalty_pts FROM shop_customers WHERE id = ? AND profile_id = ?",
+                            crate::turso_params![cid.clone(), profile_id.clone()],
+                        ).await.ok();
+                        if let Some(ref mut c_rows) = cust_pts_rows {
+                            if let Ok(Some(cr)) = c_rows.next().await {
+                                cur_pts = cr.get::<i64>(0).unwrap_or(0);
+                            }
+                        }
+
+                        let pts_deducted = pts_to_revert.min(cur_pts);
+                        if pts_deducted > 0 {
+                            let note = if pts_to_revert > pts_deducted {
+                                format!(
+                                    "Aggregator Order Cancellation Point Reversal (Clamped: {} of {} pts deducted; {} previously redeemed)",
+                                    pts_deducted, pts_to_revert, pts_to_revert - pts_deducted
+                                )
+                            } else {
+                                "Aggregator Order Cancellation Point Reversal".to_string()
+                            };
+
+                            let lid = format!("loy-{}", now_micros());
+                            let _ = conn.execute(
+                                "INSERT INTO shop_loyalty_ledger (id, profile_id, customer_id, entry_type, points, document_id, notes, created_at) \
+                                 VALUES (?, ?, ?, 'refund', ?, ?, ?, unixepoch())",
+                                crate::turso_params![lid, profile_id.clone(), cid.clone(), -pts_deducted, doc_id.clone(), note],
+                            ).await;
+                            let _ = conn.execute(
+                                "UPDATE shop_customers SET loyalty_pts = loyalty_pts - ?, updated_at = unixepoch() WHERE id = ? AND profile_id = ?",
+                                crate::turso_params![pts_deducted, cid.clone(), profile_id.clone()],
+                            ).await;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Reversal of aggregator commission fin_expenses and journal entries (append-only reversal, never delete)
+        let mut exp_rows = conn.query(
+            "SELECT id, amount, total_amount, category FROM fin_expenses WHERE profile_id = ? AND document_id = ? AND amount > 0 AND category = 'Aggregator Commission'",
+            crate::turso_params![profile_id.clone(), doc_id.clone()],
+        ).await.ok();
+
+        if let Some(ref mut erows) = exp_rows {
+            while let Ok(Some(erow)) = erows.next().await {
+                let orig_id: String = erow.get(0).unwrap_or_default();
+                let orig_amt: f64 = erow.get(1).unwrap_or(0.0);
+                if orig_amt > 0.0 {
+                    let rev_exp_id = format!("exp-rev-{}", now_micros());
+                    let rev_note = format!("Reversal of {} on aggregator cancellation: {}", orig_id, reason.as_deref().unwrap_or("Customer request"));
+                    let expense_account_id = crate::commands::fin::journal::resolve_account_id(&conn, &profile_id, "5350", "expense").await.unwrap_or_else(|_| format!("{}_5350", profile_id));
+                    let receivable_account_id = crate::commands::fin::journal::resolve_account_id(&conn, &profile_id, "1250", "asset").await.unwrap_or_else(|_| format!("{}_1250", profile_id));
+
+                    // Post reversing double-entry journal entry: DR Accounts Receivable — Aggregator (1250), CR Aggregator Commission Expense (5350)
+                    // Assumption: Aggregator waives commission on customer cancellation. If an aggregator charges cancellation penalties, that is reconciled via settlement payout.
+                    let rev_journal_id = crate::commands::fin::journal::post_journal_entry(
+                        &conn,
+                        &profile_id,
+                        &rev_note,
+                        Some(&doc_id),
+                        &[
+                            (receivable_account_id.clone(), orig_amt, 0.0, Some("Restore receivable on commission waiver".to_string())),
+                            (expense_account_id.clone(), 0.0, orig_amt, Some("Reverse commission expense on order cancellation".to_string())),
+                        ],
+                    ).await.ok();
+
+                    let _ = conn.execute(
+                        "INSERT INTO fin_expenses \
+                         (id, profile_id, expense_date, category, account_id, amount, tax_amount, total_amount, payment_mode, description, document_id, journal_entry_id, created_at) \
+                         VALUES (?, ?, unixepoch(), 'Aggregator Commission', ?, ?, 0, ?, 'aggregator_deduction', ?, ?, ?, unixepoch())",
+                        crate::turso_params![
+                            rev_exp_id,
+                            profile_id.clone(),
+                            expense_account_id,
+                            -orig_amt,
+                            -orig_amt,
+                            rev_note,
+                            doc_id.clone(),
+                            rev_journal_id,
+                        ],
+                    ).await;
+                }
+            }
+        }
+
+        // Reverse stock ledger movements if any
+        let mut sl_rows = conn.query(
+            "SELECT item_id, warehouse_id, qty_out FROM shop_stock_ledger WHERE profile_id = ? AND document_id = ? AND movement_type = 'sale'",
+            crate::turso_params![profile_id.clone(), doc_id.clone()],
+        ).await.map_err(|e| e.to_string())?;
+
+        while let Ok(Some(sl_row)) = sl_rows.next().await {
+            let item_id: String = sl_row.get(0).unwrap_or_default();
+            let wh_id: String = sl_row.get(1).unwrap_or_else(|_| "wh_default".into());
+            let qty: f64 = sl_row.get(2).unwrap_or(0.0);
+
+            let mut cur_bal = 0.0_f64;
+            let mut bal_rows = conn.query(
+                "SELECT balance_after FROM shop_stock_ledger WHERE profile_id = ? AND item_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1",
+                crate::turso_params![profile_id.clone(), item_id.clone()],
+            ).await.ok();
+            if let Some(ref mut rows) = bal_rows {
+                if let Ok(Some(r)) = rows.next().await {
+                    cur_bal = r.get::<f64>(0).unwrap_or(0.0);
+                }
+            }
+
+            let ret_sl_id = format!("sl-{}", now_micros());
+            let _ = conn.execute(
+                "INSERT INTO shop_stock_ledger (id, profile_id, item_id, warehouse_id, movement_type, qty_in, qty_out, balance_after, document_id, notes, created_at) \
+                 VALUES (?, ?, ?, ?, 'return', ?, 0, ?, ?, 'Aggregator Order Cancellation Return', unixepoch())",
+                crate::turso_params![ret_sl_id, profile_id.clone(), item_id, wh_id, qty, cur_bal + qty, doc_id.clone()],
+            ).await;
+        }
+
+        Ok(())
+    } else {
+        Err(format!("Order {} not found", oid))
+    }
 }
 

@@ -12,12 +12,54 @@
 // RULES: No server$, pure Rust Tauri commands using AppState. Zero system keychain dependencies.
 
 use crate::AppState;
+use chrono::DateTime;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::State;
 
 // ── Structs & Data Types ──────────────────────────────────────────────────────
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NightlyRateBreakdown {
+    pub date: String,          // "YYYY-MM-DD"
+    pub rate: f64,
+    pub is_override: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StayPricingCalculation {
+    pub location_id: String,
+    pub room_name: String,
+    pub base_rate: f64,
+    pub slot_start: i64,
+    pub slot_end: i64,
+    pub nights: i64,
+    pub nightly_rates: Vec<NightlyRateBreakdown>,
+    pub total_room_charge: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct BookingRulesConfig {
+    pub min_nights: Option<i64>,
+    pub max_nights: Option<i64>,
+    pub checkin_time: Option<String>,   // e.g. "14:00"
+    pub checkout_time: Option<String>,  // e.g. "11:00"
+    pub house_rules: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpdateRateCalendarData {
+    pub location_id: String,
+    pub rate_overrides: HashMap<String, f64>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpdateBookingRulesData {
+    pub location_id: String,
+    pub rules: BookingRulesConfig,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StayRoom {
@@ -30,6 +72,8 @@ pub struct StayRoom {
     pub capacity: i64,
     pub base_rate: f64,        // Rate per night
     pub amenities: String,     // JSON string e.g. '["AC", "WiFi", "TV", "Sea View"]'
+    pub rate_overrides: String, // JSON map e.g. '{"2026-12-24": 5000}'
+    pub booking_rules: String,  // JSON config e.g. '{"min_nights": 2}'
     pub status: String,        // 'available' | 'occupied' | 'reserved' | 'maintenance' | 'blocked'
     pub is_active: i64,
     pub sort_order: i64,
@@ -44,6 +88,8 @@ pub struct CreateRoomData {
     pub capacity: Option<i64>,
     pub base_rate: Option<f64>,
     pub amenities: Option<Vec<String>>,
+    pub rate_overrides: Option<String>,
+    pub booking_rules: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -59,11 +105,14 @@ pub struct StayReservation {
     pub document_id: Option<String>,
     pub customer_id: Option<String>,
     pub customer_name: Option<String>,
+    pub source_channel: String, // 'direct' | 'airbnb' | 'booking_com' | 'walk_in'
+    pub external_booking_id: Option<String>,
     pub status: String,        // 'hold' | 'confirmed' | 'checked_in' | 'checked_out' | 'cancelled' | 'no_show'
     pub slot_start: i64,       // Check-in unix timestamp
     pub slot_end: i64,         // Check-out unix timestamp
     pub party_size: i64,
     pub notes: Option<String>,
+    pub meta: String,          // Arbitrary JSON metadata
     pub confirmed_at: Option<i64>,
     pub created_at: i64,
 }
@@ -75,10 +124,13 @@ pub struct CreateStayReservationData {
     pub staff_id: Option<String>,
     pub customer_id: Option<String>,
     pub customer_name: Option<String>,
+    pub source_channel: Option<String>,
+    pub external_booking_id: Option<String>,
     pub slot_start: i64,
     pub slot_end: i64,
     pub party_size: Option<i64>,
     pub notes: Option<String>,
+    pub meta: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -197,7 +249,7 @@ pub async fn shop_list_stay_rooms(
     let mut rows = conn
         .query(
             "SELECT l.id, l.profile_id, l.location_type, l.name, l.number, l.floor, l.capacity, \
-                    l.base_rate, l.amenities, l.status, l.is_active, l.sort_order, \
+                    l.base_rate, l.amenities, COALESCE(l.rate_overrides, '{}'), COALESCE(l.booking_rules, '{}'), l.status, l.is_active, l.sort_order, \
                     COALESCE(i.seo_og_image, m.local_url, m.url, i.external_url) as image_url \
              FROM shop_locations l \
              LEFT JOIN shop_items i ON l.id = i.id AND l.profile_id = i.profile_id \
@@ -221,10 +273,12 @@ pub async fn shop_list_stay_rooms(
             capacity: row.get(6).unwrap_or(2),
             base_rate: row.get(7).unwrap_or(0.0),
             amenities: row.get(8).unwrap_or_else(|_| "[]".into()),
-            status: row.get(9).unwrap_or_else(|_| "available".into()),
-            is_active: row.get(10).unwrap_or(1),
-            sort_order: row.get(11).unwrap_or(0),
-            image_url: row.get(12).ok(),
+            rate_overrides: row.get(9).unwrap_or_else(|_| "{}".into()),
+            booking_rules: row.get(10).unwrap_or_else(|_| "{}".into()),
+            status: row.get(11).unwrap_or_else(|_| "available".into()),
+            is_active: row.get(12).unwrap_or(1),
+            sort_order: row.get(13).unwrap_or(0),
+            image_url: row.get(14).ok(),
         });
     }
     Ok(rooms)
@@ -242,6 +296,8 @@ pub async fn shop_create_stay_room(
     let id = format!("rm-{}", now_micros());
     let amenities_json = serde_json::to_string(&data.amenities.unwrap_or_default())
         .unwrap_or_else(|_| "[]".into());
+    let rate_overrides_json = data.rate_overrides.unwrap_or_else(|| "{}".into());
+    let booking_rules_json = data.booking_rules.unwrap_or_else(|| "{}".into());
     let capacity = data.capacity.unwrap_or(2);
     let base_rate = data.base_rate.unwrap_or(0.0);
 
@@ -266,8 +322,8 @@ pub async fn shop_create_stay_room(
     // 2. Then create entry in shop_locations (Physical Spatial Location Grid)
     conn.execute(
         "INSERT INTO shop_locations \
-         (id, profile_id, location_type, name, number, floor, capacity, base_rate, amenities, status, is_active) \
-         VALUES (?, ?, 'room', ?, ?, ?, ?, ?, ?, 'available', 1)",
+         (id, profile_id, location_type, name, number, floor, capacity, base_rate, amenities, rate_overrides, booking_rules, status, is_active) \
+         VALUES (?, ?, 'room', ?, ?, ?, ?, ?, ?, ?, ?, 'available', 1)",
         crate::turso_params![
             id.clone(),
             profile_id.clone(),
@@ -277,6 +333,8 @@ pub async fn shop_create_stay_room(
             capacity,
             base_rate,
             amenities_json.clone(),
+            rate_overrides_json.clone(),
+            booking_rules_json.clone(),
         ],
     )
     .await
@@ -292,6 +350,8 @@ pub async fn shop_create_stay_room(
         capacity,
         base_rate,
         amenities: amenities_json,
+        rate_overrides: rate_overrides_json,
+        booking_rules: booking_rules_json,
         status: "available".into(),
         is_active: 1,
         sort_order: 0,
@@ -308,6 +368,8 @@ pub struct UpdateRoomData {
     pub capacity: Option<i64>,
     pub base_rate: Option<f64>,
     pub amenities: Option<Vec<String>>,
+    pub rate_overrides: Option<String>,
+    pub booking_rules: Option<String>,
 }
 
 #[tauri::command]
@@ -321,6 +383,8 @@ pub async fn shop_update_stay_room(
 
     let amenities_json = serde_json::to_string(&data.amenities.unwrap_or_default())
         .unwrap_or_else(|_| "[]".into());
+    let rate_overrides = data.rate_overrides.unwrap_or_else(|| "{}".into());
+    let booking_rules = data.booking_rules.unwrap_or_else(|| "{}".into());
     let capacity = data.capacity.unwrap_or(2);
     let base_rate = data.base_rate.unwrap_or(0.0);
 
@@ -345,7 +409,7 @@ pub async fn shop_update_stay_room(
     // 2. Then update shop_locations (Physical Spatial Location Grid)
     conn.execute(
         "UPDATE shop_locations SET \
-         name = ?, number = ?, floor = ?, capacity = ?, base_rate = ?, amenities = ?, \
+         name = ?, number = ?, floor = ?, capacity = ?, base_rate = ?, amenities = ?, rate_overrides = ?, booking_rules = ?, \
          updated_at = (strftime('%s','now')) \
          WHERE id = ? AND profile_id = ?",
         crate::turso_params![
@@ -355,6 +419,8 @@ pub async fn shop_update_stay_room(
             capacity,
             base_rate,
             amenities_json.clone(),
+            rate_overrides.clone(),
+            booking_rules.clone(),
             data.id.clone(),
             profile_id.clone(),
         ],
@@ -390,6 +456,8 @@ pub async fn shop_update_stay_room(
         capacity,
         base_rate,
         amenities: amenities_json,
+        rate_overrides,
+        booking_rules,
         status,
         is_active: 1,
         sort_order: 0,
@@ -446,6 +514,197 @@ pub async fn shop_delete_stay_room(
     Ok(())
 }
 
+pub fn compute_stay_pricing_internal(
+    location_id: &str,
+    room_name: &str,
+    base_rate: f64,
+    rate_overrides_json: &str,
+    slot_start: i64,
+    slot_end: i64,
+) -> StayPricingCalculation {
+    let overrides: HashMap<String, f64> = serde_json::from_str(rate_overrides_json).unwrap_or_default();
+    let nights = std::cmp::max(1, ((slot_end - slot_start) as f64 / 86400.0).round() as i64);
+
+    let mut nightly_rates = Vec::new();
+    let mut total_room_charge = 0.0_f64;
+
+    for i in 0..nights {
+        let night_ts = slot_start + (i * 86400);
+        let date_str = DateTime::from_timestamp(night_ts, 0)
+            .map(|dt| dt.format("%Y-%m-%d").to_string())
+            .unwrap_or_else(|| "1970-01-01".to_string());
+
+        let (rate, is_override) = if let Some(&override_rate) = overrides.get(&date_str) {
+            (override_rate, true)
+        } else {
+            (base_rate, false)
+        };
+
+        total_room_charge += rate;
+        nightly_rates.push(NightlyRateBreakdown {
+            date: date_str,
+            rate,
+            is_override,
+        });
+    }
+
+    StayPricingCalculation {
+        location_id: location_id.to_string(),
+        room_name: room_name.to_string(),
+        base_rate,
+        slot_start,
+        slot_end,
+        nights,
+        nightly_rates,
+        total_room_charge,
+    }
+}
+
+#[tauri::command]
+pub async fn shop_calculate_stay_pricing(
+    location_id: String,
+    slot_start: i64,
+    slot_end: i64,
+    state: State<'_, Arc<AppState>>,
+) -> Result<StayPricingCalculation, String> {
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let mut r = conn
+        .query(
+            "SELECT name, base_rate, COALESCE(rate_overrides, '{}') FROM shop_locations WHERE id = ? AND profile_id = ?",
+            crate::turso_params![location_id.clone(), profile_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+
+    if let Ok(Some(row)) = r.next().await {
+        let room_name: String = row.get(0).unwrap_or_else(|_| "Room".into());
+        let base_rate: f64 = row.get(1).unwrap_or(0.0);
+        let rate_overrides_raw: String = row.get(2).unwrap_or_else(|_| "{}".into());
+
+        Ok(compute_stay_pricing_internal(
+            &location_id,
+            &room_name,
+            base_rate,
+            &rate_overrides_raw,
+            slot_start,
+            slot_end,
+        ))
+    } else {
+        Err("Location not found".into())
+    }
+}
+
+#[tauri::command]
+pub async fn shop_update_stay_rate_calendar(
+    data: UpdateRateCalendarData,
+    state: State<'_, Arc<AppState>>,
+) -> Result<StayRoom, String> {
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let json_str = serde_json::to_string(&data.rate_overrides).map_err(|e| e.to_string())?;
+
+    conn.execute(
+        "UPDATE shop_locations SET rate_overrides = ?, updated_at = unixepoch() WHERE id = ? AND profile_id = ?",
+        crate::turso_params![json_str, data.location_id.clone(), profile_id.clone()],
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+
+    // Fetch updated room
+    let mut rows = conn
+        .query(
+            "SELECT l.id, l.profile_id, l.location_type, l.name, l.number, l.floor, l.capacity, \
+                    l.base_rate, l.amenities, COALESCE(l.rate_overrides, '{}'), COALESCE(l.booking_rules, '{}'), l.status, l.is_active, l.sort_order, \
+                    (SELECT image_url FROM shop_items WHERE id = l.id) as image_url \
+             FROM shop_locations l \
+             WHERE l.id = ? AND l.profile_id = ?",
+            crate::turso_params![data.location_id, profile_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+
+    if let Ok(Some(row)) = rows.next().await {
+        Ok(StayRoom {
+            id: row.get(0).unwrap_or_default(),
+            profile_id: row.get(1).unwrap_or_default(),
+            location_type: row.get(2).unwrap_or_else(|_| "room".into()),
+            name: row.get(3).unwrap_or_default(),
+            number: row.get(4).ok(),
+            floor: row.get(5).ok(),
+            capacity: row.get(6).unwrap_or(1),
+            base_rate: row.get(7).unwrap_or(0.0),
+            amenities: row.get(8).unwrap_or_else(|_| "[]".into()),
+            rate_overrides: row.get(9).unwrap_or_else(|_| "{}".into()),
+            booking_rules: row.get(10).unwrap_or_else(|_| "{}".into()),
+            status: row.get(11).unwrap_or_else(|_| "available".into()),
+            is_active: row.get(12).unwrap_or(1),
+            sort_order: row.get(13).unwrap_or(0),
+            image_url: row.get(14).ok(),
+        })
+    } else {
+        Err("Location not found".into())
+    }
+}
+
+#[tauri::command]
+pub async fn shop_update_stay_booking_rules(
+    data: UpdateBookingRulesData,
+    state: State<'_, Arc<AppState>>,
+) -> Result<StayRoom, String> {
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let json_str = serde_json::to_string(&data.rules).map_err(|e| e.to_string())?;
+
+    conn.execute(
+        "UPDATE shop_locations SET booking_rules = ?, updated_at = unixepoch() WHERE id = ? AND profile_id = ?",
+        crate::turso_params![json_str, data.location_id.clone(), profile_id.clone()],
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+
+    // Fetch updated room
+    let mut rows = conn
+        .query(
+            "SELECT l.id, l.profile_id, l.location_type, l.name, l.number, l.floor, l.capacity, \
+                    l.base_rate, l.amenities, COALESCE(l.rate_overrides, '{}'), COALESCE(l.booking_rules, '{}'), l.status, l.is_active, l.sort_order, \
+                    (SELECT image_url FROM shop_items WHERE id = l.id) as image_url \
+             FROM shop_locations l \
+             WHERE l.id = ? AND l.profile_id = ?",
+            crate::turso_params![data.location_id, profile_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+
+    if let Ok(Some(row)) = rows.next().await {
+        Ok(StayRoom {
+            id: row.get(0).unwrap_or_default(),
+            profile_id: row.get(1).unwrap_or_default(),
+            location_type: row.get(2).unwrap_or_else(|_| "room".into()),
+            name: row.get(3).unwrap_or_default(),
+            number: row.get(4).ok(),
+            floor: row.get(5).ok(),
+            capacity: row.get(6).unwrap_or(1),
+            base_rate: row.get(7).unwrap_or(0.0),
+            amenities: row.get(8).unwrap_or_else(|_| "[]".into()),
+            rate_overrides: row.get(9).unwrap_or_else(|_| "{}".into()),
+            booking_rules: row.get(10).unwrap_or_else(|_| "{}".into()),
+            status: row.get(11).unwrap_or_else(|_| "available".into()),
+            is_active: row.get(12).unwrap_or(1),
+            sort_order: row.get(13).unwrap_or(0),
+            image_url: row.get(14).ok(),
+        })
+    } else {
+        Err("Location not found".into())
+    }
+}
+
 // ── Reservation & Availability Commands ──────────────────────────────────────
 
 #[tauri::command]
@@ -500,8 +759,9 @@ pub async fn shop_list_stay_reservations(
     let mut rows = conn
         .query(
             "SELECT r.id, r.profile_id, r.item_id, r.item_type, r.location_id, l.name, r.staff_id, \
-                    r.order_id, r.document_id, r.customer_id, COALESCE(c.name, g.name), r.status, r.slot_start, r.slot_end, \
-                    r.party_size, r.notes, r.confirmed_at, r.created_at \
+                    r.order_id, r.document_id, r.customer_id, COALESCE(c.name, g.name), COALESCE(r.source_channel, 'direct'), \
+                    r.external_booking_id, r.status, r.slot_start, r.slot_end, \
+                    r.party_size, r.notes, COALESCE(r.meta, '{}'), r.confirmed_at, r.created_at \
              FROM shop_reservations r \
              LEFT JOIN shop_locations l ON l.id = r.location_id \
              LEFT JOIN shop_customers c ON c.id = r.customer_id \
@@ -527,13 +787,16 @@ pub async fn shop_list_stay_reservations(
             document_id: row.get(8).ok(),
             customer_id: row.get(9).ok(),
             customer_name: row.get(10).ok(),
-            status: row.get(11).unwrap_or_else(|_| "confirmed".into()),
-            slot_start: row.get(12).unwrap_or(0),
-            slot_end: row.get(13).unwrap_or(0),
-            party_size: row.get(14).unwrap_or(1),
-            notes: row.get(15).ok(),
-            confirmed_at: row.get(16).ok(),
-            created_at: row.get(17).unwrap_or(0),
+            source_channel: row.get(11).unwrap_or_else(|_| "direct".into()),
+            external_booking_id: row.get(12).ok(),
+            status: row.get(13).unwrap_or_else(|_| "confirmed".into()),
+            slot_start: row.get(14).unwrap_or(0),
+            slot_end: row.get(15).unwrap_or(0),
+            party_size: row.get(16).unwrap_or(1),
+            notes: row.get(17).ok(),
+            meta: row.get(18).unwrap_or_else(|_| "{}".into()),
+            confirmed_at: row.get(19).ok(),
+            created_at: row.get(20).unwrap_or(0),
         });
     }
     Ok(list)
@@ -566,12 +829,21 @@ pub async fn shop_create_stay_reservation(
     let id = format!("res-{}", now_micros());
     let ts = now_ts();
     let item_id = data.item_id.unwrap_or_else(|| "item_stay_default".into());
+    let source_chan = data.source_channel.unwrap_or_else(|| "direct".into());
+    let meta_json = data.meta.unwrap_or_else(|| "{}".into());
+
+    let nights = std::cmp::max(1, ((data.slot_end - data.slot_start) as f64 / 86400.0).round() as i64);
 
     let mut item_type = "stay".to_string();
+    let mut loc_name = "Room".to_string();
+    let mut base_rate = 0.0_f64;
+    let mut rate_overrides_raw = "{}".to_string();
+    let mut booking_rules_raw = "{}".to_string();
+
     if !loc_id.is_empty() {
         let mut loc_rows = conn
             .query(
-                "SELECT location_type FROM shop_locations WHERE id = ?",
+                "SELECT location_type, name, base_rate, COALESCE(rate_overrides, '{}'), COALESCE(booking_rules, '{}') FROM shop_locations WHERE id = ?",
                 crate::turso_params![loc_id.clone()],
             )
             .await
@@ -583,14 +855,46 @@ pub async fn shop_create_stay_reservation(
                         item_type = lt;
                     }
                 }
+                loc_name = row.get(1).unwrap_or_else(|_| "Room".into());
+                base_rate = row.get(2).unwrap_or(0.0);
+                rate_overrides_raw = row.get(3).unwrap_or_else(|_| "{}".into());
+                booking_rules_raw = row.get(4).unwrap_or_else(|_| "{}".into());
             }
         }
     }
 
+    // 1. Enforce booking rules (min_nights, max_nights)
+    if let Ok(rules) = serde_json::from_str::<BookingRulesConfig>(&booking_rules_raw) {
+        if let Some(min_n) = rules.min_nights {
+            if min_n > 0 && nights < min_n {
+                return Err(format!("Stay duration ({} night{}) is less than the required minimum of {} nights", nights, if nights > 1 { "s" } else { "" }, min_n));
+            }
+        }
+        if let Some(max_n) = rules.max_nights {
+            if max_n > 0 && nights > max_n {
+                return Err(format!("Stay duration ({} night{}) exceeds the maximum allowed stay of {} nights", nights, if nights > 1 { "s" } else { "" }, max_n));
+            }
+        }
+    }
+
+    // 2. Calculate and LOCK pricing into reservation meta JSON
+    let pricing_calc = compute_stay_pricing_internal(
+        &loc_id,
+        &loc_name,
+        base_rate,
+        &rate_overrides_raw,
+        data.slot_start,
+        data.slot_end,
+    );
+
+    let mut meta_val: serde_json::Value = serde_json::from_str(&meta_json).unwrap_or(serde_json::json!({}));
+    meta_val["pricing"] = serde_json::to_value(&pricing_calc).unwrap_or_default();
+    let locked_meta_json = serde_json::to_string(&meta_val).unwrap_or_else(|_| meta_json.clone());
+
     conn.execute(
         "INSERT INTO shop_reservations \
-         (id, profile_id, item_id, item_type, location_id, staff_id, customer_id, status, slot_start, slot_end, party_size, notes, confirmed_at, created_at) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, 'confirmed', ?, ?, ?, ?, ?, ?)",
+         (id, profile_id, item_id, item_type, location_id, staff_id, customer_id, source_channel, external_booking_id, status, slot_start, slot_end, party_size, notes, meta, confirmed_at, created_at) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'confirmed', ?, ?, ?, ?, ?, ?, ?)",
         crate::turso_params![
             id.clone(),
             profile_id.clone(),
@@ -599,10 +903,13 @@ pub async fn shop_create_stay_reservation(
             data.location_id.clone(),
             data.staff_id.clone(),
             data.customer_id.clone(),
+            source_chan.clone(),
+            data.external_booking_id.clone(),
             data.slot_start,
             data.slot_end,
             data.party_size.unwrap_or(1),
             data.notes.clone(),
+            locked_meta_json.clone(),
             ts,
             ts,
         ],
@@ -647,7 +954,7 @@ pub async fn shop_create_stay_reservation(
         id,
         profile_id,
         item_id,
-        item_type: "stay".into(),
+        item_type,
         location_id: data.location_id,
         room_name,
         staff_id: data.staff_id,
@@ -655,11 +962,14 @@ pub async fn shop_create_stay_reservation(
         document_id: None,
         customer_id: data.customer_id,
         customer_name: data.customer_name,
+        source_channel: source_chan,
+        external_booking_id: data.external_booking_id,
         status: "confirmed".into(),
         slot_start: data.slot_start,
         slot_end: data.slot_end,
         party_size: data.party_size.unwrap_or(1),
         notes: data.notes,
+        meta: locked_meta_json,
         confirmed_at: Some(ts),
         created_at: ts,
     })
@@ -896,15 +1206,35 @@ pub async fn shop_check_in_guest(
         crate::turso_params![guest_id, profile_id.clone(), reservation_id.clone(), primary_guest_name.clone(), id_type.clone(), id_number.clone(), nationality.clone(), ts],
     ).await;
 
-    // 5. Initialize Folio with room charge
+    // 5. Initialize Folio with locked room charge from reservation meta
     let folio_id = format!("fol-{}", now_micros());
-    let nights = std::cmp::max(1, (slot_end - slot_start) / 86400);
-    let total_room_charge = base_rate * (nights as f64);
+    let nights = std::cmp::max(1, ((slot_end - slot_start) as f64 / 86400.0).round() as i64);
+
+    // Read locked pricing from reservation meta if present (prevents rate changes post-booking from altering agreed price)
+    let mut total_room_charge = base_rate * (nights as f64);
+    let mut meta_rows = conn
+        .query(
+            "SELECT meta FROM shop_reservations WHERE id = ? AND profile_id = ?",
+            crate::turso_params![reservation_id.clone(), profile_id.clone()],
+        )
+        .await
+        .ok();
+    if let Some(ref mut mrows) = meta_rows {
+        if let Ok(Some(mrow)) = mrows.next().await {
+            if let Ok(mstr) = mrow.get::<String>(0) {
+                if let Ok(mjson) = serde_json::from_str::<serde_json::Value>(&mstr) {
+                    if let Some(locked_total) = mjson.get("pricing").and_then(|p| p.get("total_room_charge")).and_then(|v| v.as_f64()) {
+                        total_room_charge = locked_total;
+                    }
+                }
+            }
+        }
+    }
 
     let initial_line = FolioLine {
         id: format!("fline-{}", now_micros()),
         date: ts,
-        description: format!("Room Charge ({} night{})", nights, if nights > 1 { "s" } else { "" }),
+        description: format!("Room Charge ({} night{} @ ₹{:.2})", nights, if nights > 1 { "s" } else { "" }, total_room_charge),
         amount: total_room_charge,
         category: "room_rate".into(),
     };
@@ -1172,8 +1502,9 @@ pub async fn shop_list_todays_arrivals(
     let mut rows = conn
         .query(
             "SELECT r.id, r.profile_id, r.item_id, r.item_type, r.location_id, l.name, r.staff_id, \
-                    r.order_id, r.document_id, r.customer_id, g.name, r.status, r.slot_start, r.slot_end, \
-                    r.party_size, r.notes, r.confirmed_at, r.created_at \
+                    r.order_id, r.document_id, r.customer_id, g.name, COALESCE(r.source_channel, 'direct'), \
+                    r.external_booking_id, r.status, r.slot_start, r.slot_end, \
+                    r.party_size, r.notes, COALESCE(r.meta, '{}'), r.confirmed_at, r.created_at \
              FROM shop_reservations r \
              LEFT JOIN shop_locations l ON l.id = r.location_id \
              LEFT JOIN shop_booking_guests g ON (g.reservation_id = r.id AND g.is_primary = 1) \
@@ -1198,13 +1529,16 @@ pub async fn shop_list_todays_arrivals(
             document_id: row.get(8).ok(),
             customer_id: row.get(9).ok(),
             customer_name: row.get(10).ok(),
-            status: row.get(11).unwrap_or_else(|_| "confirmed".into()),
-            slot_start: row.get(12).unwrap_or(0),
-            slot_end: row.get(13).unwrap_or(0),
-            party_size: row.get(14).unwrap_or(1),
-            notes: row.get(15).ok(),
-            confirmed_at: row.get(16).ok(),
-            created_at: row.get(17).unwrap_or(0),
+            source_channel: row.get(11).unwrap_or_else(|_| "direct".into()),
+            external_booking_id: row.get(12).ok(),
+            status: row.get(13).unwrap_or_else(|_| "confirmed".into()),
+            slot_start: row.get(14).unwrap_or(0),
+            slot_end: row.get(15).unwrap_or(0),
+            party_size: row.get(16).unwrap_or(1),
+            notes: row.get(17).ok(),
+            meta: row.get(18).unwrap_or_else(|_| "{}".into()),
+            confirmed_at: row.get(19).ok(),
+            created_at: row.get(20).unwrap_or(0),
         });
     }
     Ok(list)
@@ -1225,8 +1559,9 @@ pub async fn shop_list_todays_departures(
     let mut rows = conn
         .query(
             "SELECT r.id, r.profile_id, r.item_id, r.item_type, r.location_id, l.name, r.staff_id, \
-                    r.order_id, r.document_id, r.customer_id, g.name, r.status, r.slot_start, r.slot_end, \
-                    r.party_size, r.notes, r.confirmed_at, r.created_at \
+                    r.order_id, r.document_id, r.customer_id, g.name, COALESCE(r.source_channel, 'direct'), \
+                    r.external_booking_id, r.status, r.slot_start, r.slot_end, \
+                    r.party_size, r.notes, COALESCE(r.meta, '{}'), r.confirmed_at, r.created_at \
              FROM shop_reservations r \
              LEFT JOIN shop_locations l ON l.id = r.location_id \
              LEFT JOIN shop_booking_guests g ON (g.reservation_id = r.id AND g.is_primary = 1) \
@@ -1251,13 +1586,16 @@ pub async fn shop_list_todays_departures(
             document_id: row.get(8).ok(),
             customer_id: row.get(9).ok(),
             customer_name: row.get(10).ok(),
-            status: row.get(11).unwrap_or_else(|_| "checked_in".into()),
-            slot_start: row.get(12).unwrap_or(0),
-            slot_end: row.get(13).unwrap_or(0),
-            party_size: row.get(14).unwrap_or(1),
-            notes: row.get(15).ok(),
-            confirmed_at: row.get(16).ok(),
-            created_at: row.get(17).unwrap_or(0),
+            source_channel: row.get(11).unwrap_or_else(|_| "direct".into()),
+            external_booking_id: row.get(12).ok(),
+            status: row.get(13).unwrap_or_else(|_| "checked_in".into()),
+            slot_start: row.get(14).unwrap_or(0),
+            slot_end: row.get(15).unwrap_or(0),
+            party_size: row.get(16).unwrap_or(1),
+            notes: row.get(17).ok(),
+            meta: row.get(18).unwrap_or_else(|_| "{}".into()),
+            confirmed_at: row.get(19).ok(),
+            created_at: row.get(20).unwrap_or(0),
         });
     }
     Ok(list)
@@ -1363,4 +1701,306 @@ pub async fn shop_get_stay_analytics(
         avg_daily_rate,
         revpar,
     })
+}
+
+// ── OTA iCal Synchronization (Airbnb / Booking.com / VRBO) ───────────────────
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct IcalSyncResult {
+    pub total_events: usize,
+    pub created_count: usize,
+    pub updated_count: usize,
+    pub cancelled_count: usize,
+    pub conflict_count: usize,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SyncOtaIcalData {
+    pub location_id: String,
+    pub service: Option<String>, // "airbnb_ics" | "booking_com_ics" | "vrbo_ics"
+    pub ical_url: Option<String>,
+    pub ical_content: Option<String>,
+}
+
+fn parse_ical_dt(s: &str) -> Option<i64> {
+    use chrono::{NaiveDate, NaiveDateTime};
+    let clean = s.trim();
+    if clean.contains('T') {
+        let no_z = clean.trim_end_matches('Z');
+        if let Ok(dt) = NaiveDateTime::parse_from_str(no_z, "%Y%m%dT%H%M%S") {
+            return Some(dt.and_utc().timestamp());
+        }
+    }
+    if let Ok(d) = NaiveDate::parse_from_str(clean, "%Y%m%d") {
+        return Some(d.and_hms_opt(12, 0, 0)?.and_utc().timestamp());
+    }
+    None
+}
+
+#[tauri::command]
+pub async fn shop_sync_ota_ical(
+    data: SyncOtaIcalData,
+    state: State<'_, Arc<AppState>>,
+) -> Result<IcalSyncResult, String> {
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let raw_ics = if let Some(ref content) = data.ical_content {
+        content.clone()
+    } else if let Some(ref url) = data.ical_url {
+        let client = reqwest::Client::new();
+        let res = client
+            .get(url)
+            .send()
+            .await
+            .map_err(|e| format!("Failed to fetch iCal feed from {}: {}", url, e))?;
+        res.text()
+            .await
+            .map_err(|e| format!("Failed to read iCal body: {}", e))?
+    } else {
+        return Err("Either ical_url or ical_content must be provided".into());
+    };
+
+    let source_channel = data.service.clone().unwrap_or_else(|| "airbnb_ics".into());
+
+    // Save or update connection record
+    if let Some(ref url) = data.ical_url {
+        let conn_id = format!("conn-ota-{}", now_micros());
+        let _ = conn.execute(
+            "INSERT INTO connections (id, profile_id, name, label, service, url, external_profile_id) \
+             VALUES (?, ?, ?, ?, ?, ?, ?) \
+             ON CONFLICT (profile_id, name) DO UPDATE SET url = excluded.url, updated_at = strftime('%s','now')",
+            crate::turso_params![
+                conn_id,
+                profile_id.clone(),
+                format!("{}-{}", source_channel, data.location_id),
+                format!("OTA iCal Feed - {}", source_channel),
+                source_channel.clone(),
+                url.clone(),
+                data.location_id.clone(),
+            ],
+        ).await;
+    }
+
+    let mut total_events = 0;
+    let mut created_count = 0;
+    let mut updated_count = 0;
+    let mut conflict_count = 0;
+    let mut seen_ext_ids = Vec::new();
+
+    let events: Vec<&str> = raw_ics.split("BEGIN:VEVENT").skip(1).collect();
+
+    for ev in events {
+        let block = if let Some(idx) = ev.find("END:VEVENT") {
+            &ev[..idx]
+        } else {
+            ev
+        };
+
+        total_events += 1;
+
+        let mut uid: Option<String> = None;
+        let mut dtstart: Option<i64> = None;
+        let mut dtend: Option<i64> = None;
+        let mut summary: Option<String> = None;
+        let mut description: Option<String> = None;
+
+        for line in block.lines() {
+            let line = line.trim();
+            if let Some(rest) = line.strip_prefix("UID:") {
+                uid = Some(rest.trim().to_string());
+            } else if line.starts_with("DTSTART") {
+                if let Some(val) = line.split(':').nth(1) {
+                    dtstart = parse_ical_dt(val);
+                }
+            } else if line.starts_with("DTEND") {
+                if let Some(val) = line.split(':').nth(1) {
+                    dtend = parse_ical_dt(val);
+                }
+            } else if let Some(rest) = line.strip_prefix("SUMMARY:") {
+                summary = Some(rest.trim().to_string());
+            } else if let Some(rest) = line.strip_prefix("DESCRIPTION:") {
+                description = Some(rest.trim().to_string());
+            }
+        }
+
+        let ext_id = match uid {
+            Some(u) if !u.is_empty() => u,
+            _ => continue,
+        };
+
+        seen_ext_ids.push(ext_id.clone());
+
+        let start = match dtstart {
+            Some(s) => s,
+            None => continue,
+        };
+        let end = dtend.unwrap_or(start + 86400);
+
+        let base_notes = format!(
+            "{}{}",
+            summary.as_deref().unwrap_or("OTA Booking"),
+            description.map(|d| format!(" - {}", d)).unwrap_or_default()
+        );
+
+        // B5: Double-Booking Overlap Check
+        let mut has_overlap = false;
+        let mut overlap_conflict_text = String::new();
+        let mut overlap_rows = conn
+            .query(
+                "SELECT id, source_channel, slot_start, slot_end FROM shop_reservations \
+                 WHERE profile_id = ? AND location_id = ? AND status IN ('confirmed', 'checked_in', 'hold', 'conflict') \
+                   AND (external_booking_id IS NULL OR external_booking_id != ?) \
+                   AND slot_start < ? AND slot_end > ? \
+                 LIMIT 1",
+                crate::turso_params![profile_id.clone(), data.location_id.clone(), ext_id.clone(), end, start],
+            )
+            .await
+            .ok();
+
+        if let Some(ref mut rows) = overlap_rows {
+            if let Ok(Some(row)) = rows.next().await {
+                has_overlap = true;
+                let conflict_id: String = row.get(0).unwrap_or_default();
+                let conflict_chan: String = row.get(1).unwrap_or_default();
+                overlap_conflict_text = format!("[DOUBLE BOOKING CONFLICT with {} ({})] ", conflict_id, conflict_chan);
+                conflict_count += 1;
+            }
+        }
+
+        let (final_status, final_notes) = if has_overlap {
+            ("conflict".to_string(), format!("{}{}", overlap_conflict_text, base_notes))
+        } else {
+            ("confirmed".to_string(), base_notes)
+        };
+
+        // Check if existing reservation with this external_booking_id
+        let mut check_rows = conn
+            .query(
+                "SELECT id FROM shop_reservations WHERE profile_id = ? AND source_channel = ? AND external_booking_id = ?",
+                crate::turso_params![profile_id.clone(), source_channel.clone(), ext_id.clone()],
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+
+        if let Ok(Some(row)) = check_rows.next().await {
+            let res_id: String = row.get(0).unwrap_or_default();
+            conn.execute(
+                "UPDATE shop_reservations SET status = ?, slot_start = ?, slot_end = ?, notes = ?, updated_at = unixepoch() WHERE id = ? AND profile_id = ?",
+                crate::turso_params![final_status, start, end, final_notes, res_id, profile_id.clone()],
+            ).await.map_err(|e| e.to_string())?;
+            updated_count += 1;
+        } else {
+            let res_id = format!("res-ota-{}", now_micros());
+            conn.execute(
+                "INSERT INTO shop_reservations \
+                 (id, profile_id, item_id, item_type, location_id, source_channel, external_booking_id, status, slot_start, slot_end, party_size, notes, confirmed_at, created_at, updated_at) \
+                 VALUES (?, ?, 'item_stay_default', 'stay', ?, ?, ?, ?, ?, ?, 1, ?, unixepoch(), unixepoch(), unixepoch())",
+                crate::turso_params![
+                    res_id.clone(),
+                    profile_id.clone(),
+                    data.location_id.clone(),
+                    source_channel.clone(),
+                    ext_id.clone(),
+                    final_status,
+                    start,
+                    end,
+                    final_notes,
+                ],
+            ).await.map_err(|e| e.to_string())?;
+            created_count += 1;
+        }
+    }
+
+    // B4: Cancelled / Missing Event Detection
+    let mut cancelled_count = 0;
+    let mut existing_ota_rows = conn
+        .query(
+            "SELECT id, external_booking_id FROM shop_reservations \
+             WHERE profile_id = ? AND location_id = ? AND source_channel = ? \
+               AND status IN ('confirmed', 'conflict') AND external_booking_id IS NOT NULL",
+            crate::turso_params![profile_id.clone(), data.location_id.clone(), source_channel.clone()],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+
+    while let Ok(Some(row)) = existing_ota_rows.next().await {
+        let res_id: String = row.get(0).unwrap_or_default();
+        let ext_id: String = row.get(1).unwrap_or_default();
+        if !seen_ext_ids.contains(&ext_id) {
+            conn.execute(
+                "UPDATE shop_reservations SET status = 'cancelled', cancelled_at = unixepoch(), updated_at = unixepoch() WHERE id = ? AND profile_id = ?",
+                crate::turso_params![res_id, profile_id.clone()],
+            ).await.map_err(|e| e.to_string())?;
+            cancelled_count += 1;
+        }
+    }
+
+    Ok(IcalSyncResult {
+        total_events,
+        created_count,
+        updated_count,
+        cancelled_count,
+        conflict_count,
+    })
+}
+
+#[tauri::command]
+pub async fn shop_export_stay_ical(
+    location_id: Option<String>,
+    state: State<'_, Arc<AppState>>,
+) -> Result<String, String> {
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let mut sql = "SELECT r.id, r.location_id, COALESCE(l.name, 'Room'), r.slot_start, r.slot_end, r.source_channel, r.notes \
+                   FROM shop_reservations r \
+                   LEFT JOIN shop_locations l ON l.id = r.location_id \
+                   WHERE r.profile_id = ? AND r.status IN ('confirmed', 'checked_in', 'hold', 'conflict')".to_string();
+    let mut params = vec![crate::db::turso::TursoParam::from(profile_id)];
+
+    if let Some(ref loc_id) = location_id {
+        if !loc_id.trim().is_empty() {
+            sql.push_str(" AND r.location_id = ?");
+            params.push(crate::db::turso::TursoParam::from(loc_id.clone()));
+        }
+    }
+
+    sql.push_str(" ORDER BY r.slot_start ASC");
+
+    let mut rows = conn.query(&sql, params).await.map_err(|e| e.to_string())?;
+
+    let now_ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+
+    let mut ics = String::from("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//BusinessKit//Hospitality Calendar//EN\r\nCALSCALE:GREGORIAN\r\nMETHOD:PUBLISH\r\n");
+
+    while let Ok(Some(row)) = rows.next().await {
+        let id: String = row.get(0).unwrap_or_default();
+        let room_name: String = row.get(2).unwrap_or_else(|_| "Room".into());
+        let start_ts: i64 = row.get(3).unwrap_or(0);
+        let end_ts: i64 = row.get(4).unwrap_or(0);
+        let channel: String = row.get(5).unwrap_or_else(|_| "direct".into());
+
+        use chrono::DateTime;
+        let start_dt = DateTime::from_timestamp(start_ts, 0).unwrap_or_default();
+        let end_dt = DateTime::from_timestamp(end_ts, 0).unwrap_or_default();
+        let now_dt = DateTime::from_timestamp(now_ts as i64, 0).unwrap_or_default();
+
+        ics.push_str("BEGIN:VEVENT\r\n");
+        ics.push_str(&format!("UID:{}@businesskit\r\n", id));
+        ics.push_str(&format!("DTSTAMP:{}\r\n", now_dt.format("%Y%m%dT%H%M%SZ")));
+        ics.push_str(&format!("DTSTART:{}\r\n", start_dt.format("%Y%m%dT%H%M%SZ")));
+        ics.push_str(&format!("DTEND:{}\r\n", end_dt.format("%Y%m%dT%H%M%SZ")));
+        ics.push_str(&format!("SUMMARY:Reserved - {} ({})\r\n", room_name, channel));
+        ics.push_str("STATUS:CONFIRMED\r\n");
+        ics.push_str("END:VEVENT\r\n");
+    }
+
+    ics.push_str("END:VCALENDAR\r\n");
+    Ok(ics)
 }

@@ -4,9 +4,9 @@
 // All commands gate on license + active profile.
 
 use crate::db::crm::{
-    ActivityRow, ContactRow, CreateContactData, CreateDealData, CreateTaskData, CreateTemplateData,
-    CrmDb, DealRow, GroupRow, ListContactsOpts, LogActivityData, NoteRow, TaskRow, TemplateRow,
-    UpdateContactData,
+    ActivityRow, CampaignRow, ContactRow, CreateCampaignData, CreateContactData, CreateDealData,
+    CreateTaskData, CreateTemplateData, CrmDb, DealRow, GroupRow, ListContactsOpts, LogActivityData,
+    NoteRow, TaskRow, TemplateRow, UpdateContactData,
 };
 use crate::AppState;
 use std::sync::Arc;
@@ -425,6 +425,53 @@ pub async fn aggregate_crm_analytics(
     let db = state.require_user_db().await?;
     let crm = CrmDb::new(&db);
     crm.aggregate_crm_analytics(&profile_id, force_refresh)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+// ── Campaigns ─────────────────────────────────────────────────────────────────
+
+#[tauri::command]
+pub async fn list_crm_campaigns(
+    status: Option<String>,
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<CampaignRow>, String> {
+    state.require_license().await?;
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let crm = CrmDb::new(&db);
+    crm.list_campaigns(&profile_id, status.as_deref())
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn create_crm_campaign(
+    data: CreateCampaignData,
+    state: State<'_, Arc<AppState>>,
+) -> Result<CampaignRow, String> {
+    state.require_license().await?;
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let crm = CrmDb::new(&db);
+    crm.create_campaign(&profile_id, &data)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn update_crm_campaign_status(
+    campaign_id: String,
+    status: String,
+    sent_count: Option<i64>,
+    failed_count: Option<i64>,
+    state: State<'_, Arc<AppState>>,
+) -> Result<(), String> {
+    state.require_license().await?;
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let crm = CrmDb::new(&db);
+    crm.update_campaign_status(&profile_id, &campaign_id, &status, sent_count, failed_count)
         .await
         .map_err(|e| e.to_string())
 }

@@ -62,6 +62,8 @@ pub const SCHEMA_SQL: &[&str] = &[
     last_name TEXT,
     email TEXT,
     phone TEXT,
+    date_of_birth TEXT,              -- MM-DD or YYYY-MM-DD
+    anniversary TEXT,                -- MM-DD or YYYY-MM-DD
     avatar_url TEXT,
     company TEXT,
     job_title TEXT,
@@ -349,7 +351,7 @@ pub const SCHEMA_SQL: &[&str] = &[
     id TEXT PRIMARY KEY,
     profile_id TEXT NOT NULL,
     name TEXT NOT NULL,
-    type TEXT NOT NULL,              -- 'dm'|'email'|'follow_up'|'proposal'
+    type TEXT NOT NULL,              -- 'dm'|'email'|'sms'|'whatsapp'|'follow_up'|'proposal'
     subject TEXT,
     body TEXT NOT NULL,
     platform TEXT,                   -- 'twitter'|'linkedin'|null=any
@@ -361,6 +363,23 @@ pub const SCHEMA_SQL: &[&str] = &[
   )"#,
     r#"CREATE INDEX IF NOT EXISTS idx_crm_templates_profile ON crm_templates (profile_id)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_crm_templates_type    ON crm_templates (profile_id, type)"#,
+    r#"CREATE TABLE IF NOT EXISTS crm_campaigns (
+    id TEXT PRIMARY KEY,
+    profile_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    template_id TEXT NOT NULL,
+    channel TEXT NOT NULL,           -- 'email' | 'sms' | 'whatsapp'
+    audience_filter TEXT NOT NULL DEFAULT '{}',
+    status TEXT NOT NULL DEFAULT 'draft', -- 'draft' | 'scheduled' | 'sending' | 'sent' | 'failed' | 'cancelled'
+    total_recipients INTEGER NOT NULL DEFAULT 0,
+    sent_count INTEGER NOT NULL DEFAULT 0,
+    failed_count INTEGER NOT NULL DEFAULT 0,
+    scheduled_at INTEGER,
+    sent_at INTEGER,
+    created_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+    updated_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+  )"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_crm_campaigns_profile ON crm_campaigns (profile_id, status)"#,
     r#"CREATE TABLE IF NOT EXISTS crm_proposals (
     id TEXT PRIMARY KEY,
     profile_id TEXT NOT NULL,

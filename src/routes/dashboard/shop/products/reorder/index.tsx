@@ -13,22 +13,13 @@
 import {
   component$,
   useSignal,
+  useContext,
   useVisibleTask$,
   $,
 } from "@builder.io/qwik";
 import { invoke } from "@tauri-apps/api/core";
 import { SetReorderAlertSlideOver } from "~/components/shop/SetReorderAlertSlideOver";
-
-interface LowStockItem {
-  item_id: string;
-  item_name: string;
-  sku: string | null;
-  warehouse_id: string;
-  warehouse_name: string;
-  qty_on_hand: number;
-  min_qty: number;
-  reorder_qty: number;
-}
+import { ProductsCtx, type LowStockItem } from "../layout";
 
 const fmt = (n: number) => (n % 1 === 0 ? String(n) : n.toFixed(2));
 
@@ -46,9 +37,24 @@ const smallInp = {
 };
 
 export default component$(() => {
-  const items   = useSignal<LowStockItem[]>([]);
-  const loading = useSignal(true);
+  const store = useContext(ProductsCtx);
+  const items   = useSignal<LowStockItem[]>(store.lowStockItems);
+  const loading = useSignal(store.loading && store.lowStockItems.length === 0);
   const showAlert = useSignal(false);
+
+  // Sync with store
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(({ track }) => {
+    const sItems = track(() => store.lowStockItems);
+    const sLoad = track(() => store.loading);
+    if (sItems.length > 0) {
+      items.value = sItems;
+      loading.value = false;
+    }
+    if (!sLoad) {
+      loading.value = false;
+    }
+  });
 
   // Inline edit state
   const editingKey  = useSignal<string | null>(null);
@@ -57,9 +63,11 @@ export default component$(() => {
   const editSaving  = useSignal(false);
 
   const load = $(async () => {
-    loading.value = true;
+    if (items.value.length === 0) loading.value = true;
     try {
-      items.value = await invoke<LowStockItem[]>("shop_get_low_stock_items", {});
+      const res = await invoke<LowStockItem[]>("shop_get_low_stock_items", {});
+      items.value = res;
+      store.lowStockItems = res;
     } catch (e) {
       console.error("[Reorder] load failed:", e);
     } finally {
@@ -68,7 +76,9 @@ export default component$(() => {
   });
 
   // eslint-disable-next-line qwik/no-use-visible-task
-  useVisibleTask$(async () => { await load(); });
+  useVisibleTask$(async () => {
+    if (items.value.length === 0) await load();
+  });
 
   const startEdit = $((item: LowStockItem) => {
     editingKey.value  = `${item.item_id}::${item.warehouse_id}`;
@@ -89,6 +99,7 @@ export default component$(() => {
       });
       editingKey.value = null;
       await load();
+      store.refresh();
     } catch (e) {
       console.error("[Reorder] inline save failed:", e);
     } finally {

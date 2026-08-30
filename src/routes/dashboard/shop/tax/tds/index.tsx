@@ -1,11 +1,7 @@
-// src/routes/dashboard/tax/tds/index.tsx
-// TDS / TCS entry log — deductions at source and collections at source.
-// All buttons use .btn .btn-primary / .btn-secondary for dark-mode safety.
-// Toggle (TDS|TCS) uses active/inactive pill styles via CSS variables.
-
-import { component$, useSignal, useStylesScoped$, useVisibleTask$, $ } from "@builder.io/qwik";
+import { component$, useSignal, useStylesScoped$, useContext, $ } from "@builder.io/qwik";
 import { invoke } from "@tauri-apps/api/core";
 import { fmtMoney as fmt, fmtDate } from "~/lib/fin-format";
+import { TaxCtx } from "../layout";
 
 const TDS_SECTIONS = [
   { code: "194A",  label: "194A — Interest" },
@@ -46,12 +42,13 @@ const inputStyle = "width:100%;padding:0.5rem 0.75rem;border:1px solid var(--bor
 export default component$(() => {
   useStylesScoped$(TOGGLE_STYLES);
 
-  const entries    = useSignal<any[]>([]);
-  const loading    = useSignal(true);
-  const saving     = useSignal(false);
-  const showForm   = useSignal(false);
-  const activeType = useSignal<"TDS" | "TCS">("TDS");
-  const err        = useSignal<string | null>(null);
+  const store        = useContext(TaxCtx);
+  const saving       = useSignal(false);
+  const showForm     = useSignal(false);
+  const activeType   = useSignal<"TDS" | "TCS">("TDS");
+  const err          = useSignal<string | null>(null);
+  const searchQuery  = useSignal("");
+  const visibleLimit = useSignal(30);
 
   const form = useSignal({
     section_code: "194J",
@@ -59,17 +56,6 @@ export default component$(() => {
     rate_pct:     "10",
     challan_no:   "",
     period:       "",
-  });
-
-  const loadEntries = $(async () => {
-    const data = await invoke("fin_list_tds_entries", { period: null }) as any[];
-    entries.value = data;
-  });
-
-  // eslint-disable-next-line qwik/no-use-visible-task
-  useVisibleTask$(async () => {
-    await loadEntries();
-    loading.value = false;
   });
 
   const handleSave = $(async () => {
@@ -92,7 +78,7 @@ export default component$(() => {
       });
       form.value = { section_code: "194J", base_amount: "", rate_pct: "10", challan_no: "", period: "" };
       showForm.value = false;
-      await loadEntries();
+      await store.refresh();
     } catch (e: any) {
       err.value = e?.message ?? String(e);
     } finally {
@@ -100,30 +86,51 @@ export default component$(() => {
     }
   });
 
-  const tdsEntries = entries.value.filter((e: any) => e.entry_type === "TDS");
-  const tcsEntries = entries.value.filter((e: any) => e.entry_type === "TCS");
-  const tdsTotal   = tdsEntries.reduce((s: number, e: any) => s + e.tds_tcs_amount, 0);
-  const tcsTotal   = tcsEntries.reduce((s: number, e: any) => s + e.tds_tcs_amount, 0);
+  if (store.loading) {
+    return (
+      <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+        {[...Array(4)].map((_, i) => <div key={i} style={{ height: "72px", background: "var(--surface-2)", borderRadius: "0.625rem", animation: "pulse 2s infinite" }} />)}
+      </div>
+    );
+  }
+
+  const tdsEntries = store.tdsEntries.filter((e: any) => e.entry_type === "TDS");
+  const tcsEntries = store.tdsEntries.filter((e: any) => e.entry_type === "TCS");
+  const tdsTotal   = tdsEntries.reduce((s: number, e: any) => s + (e.tds_tcs_amount ?? 0), 0);
+  const tcsTotal   = tcsEntries.reduce((s: number, e: any) => s + (e.tds_tcs_amount ?? 0), 0);
+
+  const q = searchQuery.value.trim().toLowerCase();
+  const filteredEntries = store.tdsEntries.filter((e: any) => {
+    if (!q) return true;
+    return (
+      (e.section_code && e.section_code.toLowerCase().includes(q)) ||
+      (e.entry_type && e.entry_type.toLowerCase().includes(q)) ||
+      (e.challan_no && e.challan_no.toLowerCase().includes(q)) ||
+      (e.party_id && e.party_id.toLowerCase().includes(q))
+    );
+  });
+
+  const displayedEntries = filteredEntries.slice(0, visibleLimit.value);
 
   return (
     <div>
       {/* Header */}
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "1.5rem" }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "1.25rem", flexWrap: "wrap", gap: "0.75rem" }}>
         <div>
           <h1 style={{ fontSize: "1.25rem", fontWeight: 700, margin: "0 0 0.25rem 0" }}>TDS / TCS</h1>
           <p style={{ color: "var(--text-secondary)", margin: 0, fontSize: "0.8125rem" }}>
-            Tax Deducted at Source (TDS) and Tax Collected at Source (TCS) entries.
+            Tax Deducted at Source (TDS) and Tax Collected at Source (TCS) entries. Showing {displayedEntries.length} of {filteredEntries.length} entries.
           </p>
         </div>
         <button type="button"
-          class={showForm.value ? "btn btn-secondary" : "btn btn-secondary"}
+          class="btn btn-secondary"
           onClick$={() => { showForm.value = !showForm.value; err.value = null; }}>
           {showForm.value ? "✕ Cancel" : "+ Log Entry"}
         </button>
       </div>
 
       {/* Summary cards */}
-      {entries.value.length > 0 && (
+      {store.tdsEntries.length > 0 && (
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem", marginBottom: "1.5rem" }}>
           <div style={{ background: "rgba(59,130,246,0.06)", border: "1px solid rgba(59,130,246,0.2)", borderRadius: "0.75rem", padding: "1.25rem" }}>
             <div style={{ fontSize: "0.75rem", fontWeight: 600, color: "#3b82f6", marginBottom: "0.375rem" }}>TDS DEDUCTED</div>
@@ -138,11 +145,34 @@ export default component$(() => {
         </div>
       )}
 
+      {/* Search Input Bar */}
+      <div style={{ marginBottom: "1.25rem" }}>
+        <input
+          type="text"
+          value={searchQuery.value}
+          onInput$={(e) => {
+            searchQuery.value = (e.target as HTMLInputElement).value;
+            visibleLimit.value = 30;
+          }}
+          placeholder="🔍 Search TDS / TCS entries by section code, type, challan..."
+          style={{
+            width: "100%",
+            padding: "0.625rem 0.875rem",
+            background: "var(--surface-2)",
+            border: "1px solid var(--border)",
+            borderRadius: "0.5rem",
+            color: "var(--text-primary)",
+            fontSize: "0.875rem",
+            boxSizing: "border-box",
+          }}
+        />
+      </div>
+
       {/* Log form */}
       {showForm.value && (
         <div style={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.75rem", padding: "1.25rem", marginBottom: "1.5rem" }}>
 
-          {/* TDS / TCS toggle — uses CSS class, dark-mode safe */}
+          {/* TDS / TCS toggle */}
           <div style={{ display: "flex", gap: "0.5rem", marginBottom: "1rem" }}>
             {(["TDS", "TCS"] as const).map(t => (
               <button key={t} type="button"
@@ -209,11 +239,11 @@ export default component$(() => {
       )}
 
       {/* List */}
-      {loading.value ? (
-        <div style={{ height: "150px", background: "var(--surface-2)", borderRadius: "0.75rem", animation: "pulse 2s infinite" }} />
-      ) : entries.value.length === 0 ? (
+      {filteredEntries.length === 0 ? (
         <div style={{ textAlign: "center", padding: "4rem 2rem", color: "var(--text-secondary)", border: "1px dashed var(--border)", borderRadius: "0.75rem" }}>
-          No entries yet. Log a TDS deduction or TCS collection above.
+          {searchQuery.value
+            ? `No entries matching "${searchQuery.value}".`
+            : "No entries yet. Log a TDS deduction or TCS collection above."}
         </div>
       ) : (
         <div style={{ border: "1px solid var(--border)", borderRadius: "0.75rem", overflow: "hidden" }}>
@@ -226,7 +256,7 @@ export default component$(() => {
               </tr>
             </thead>
             <tbody>
-              {entries.value.map((e: any) => (
+              {displayedEntries.map((e: any) => (
                 <tr key={e.id} style={{ borderBottom: "1px solid var(--border)" }}>
                   <td style={{ padding: "0.5rem 0.75rem" }}>
                     <span style={{ fontWeight: 600, fontSize: "0.75rem", padding: "0.15rem 0.5rem", borderRadius: "999px",
@@ -245,6 +275,18 @@ export default component$(() => {
               ))}
             </tbody>
           </table>
+
+          {filteredEntries.length > visibleLimit.value && (
+            <div style={{ textAlign: "center", padding: "0.75rem", background: "var(--surface-2)", borderTop: "1px solid var(--border)" }}>
+              <button
+                type="button"
+                class="btn btn-secondary btn-sm"
+                onClick$={() => { visibleLimit.value += 30; }}
+              >
+                + Load More (Showing {displayedEntries.length} of {filteredEntries.length})
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>

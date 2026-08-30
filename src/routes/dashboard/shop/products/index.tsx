@@ -6,50 +6,35 @@
 // instead of an inline slideout. Table + empty state only in this file.
 
 import {
-  component$, useSignal, useVisibleTask$, $, type PropFunction,
+  component$, useSignal, useContext, useComputed$, $, type PropFunction,
 } from "@builder.io/qwik";
 import type { DocumentHead } from "@builder.io/qwik-city";
 import { invoke } from "@tauri-apps/api/core";
 import { LuPlus, LuPackage } from "@qwikest/icons/lucide";
 import { AddProductModal } from "~/components/shop/AddProductModal";
-import type { ShopCategory, ShopUnit, ShopCollection } from "~/components/shop/AddProductModal";
 import { ShopProductTable } from "~/components/shop/ShopProductTable";
 import type { ShopItem } from "~/components/shop/ShopProductTable";
 import { SingleItemBillingAnalytics } from "~/components/shop/SingleItemBillingAnalytics";
+import { ProductsCtx } from "./layout";
 
 export default component$(() => {
-  const items      = useSignal<ShopItem[]>([]);
-  const categories = useSignal<ShopCategory[]>([]);
-  const collections = useSignal<ShopCollection[]>([]);
-  const units      = useSignal<ShopUnit[]>([]);
-  const loading    = useSignal(true);
-  const search     = useSignal("");
+  const store = useContext(ProductsCtx);
+  const search = useSignal("");
 
   // SlideOver control
   const showModal    = useSignal(false);
   const editing      = useSignal<ShopItem | null>(null);
   const insightItem  = useSignal<ShopItem | null>(null);
 
-  // eslint-disable-next-line qwik/no-use-visible-task
-  useVisibleTask$(async () => {
-    try {
-      const [itemsRes, catsRes, unitsRes, colsRes] = await Promise.all([
-        invoke<ShopItem[]>("shop_list_items", {}),
-        invoke<ShopCategory[]>("shop_list_categories", {}),
-        invoke<ShopUnit[]>("shop_list_units", {}),
-        invoke<ShopCollection[]>("shop_list_collections", {}),
-      ]);
-      // Filter table list to only show products in category cat_6
-      items.value      = itemsRes.filter(i => i.category_id === "cat_6" || i.shop_category_id === "cat_6");
-      categories.value = catsRes;
-      units.value      = unitsRes;
-      collections.value = colsRes;
-    } catch (e) {
-      console.error("[shop/products] load failed:", e);
-    } finally {
-      loading.value = false;
-    }
+  // Filter products for category cat_6 (or shop_category_id === 'cat_6')
+  const cat6Items = useComputed$(() => {
+    return store.items.filter(i => i.category_id === "cat_6" || i.shop_category_id === "cat_6" || (!i.category_id && (!i.item_type || i.item_type === "physical")));
   });
+
+  const itemsSignal = useComputed$(() => cat6Items.value);
+  const categoriesSignal = useComputed$(() => store.categories);
+  const collectionsSignal = useComputed$(() => store.collections);
+  const unitsSignal = useComputed$(() => store.units);
 
   const openAdd = $(() => {
     editing.value   = null;
@@ -66,42 +51,35 @@ export default component$(() => {
   });
 
   const handleSaved = $(async (saved: ShopItem) => {
-    const isCat6 = (saved.category_id === "cat_6" || saved.shop_category_id === "cat_6");
-    if (isCat6) {
-      const exists = items.value.find(i => i.id === saved.id);
-      if (exists) {
-        items.value = items.value.map(i => i.id === saved.id ? saved : i);
-      } else {
-        items.value = [saved, ...items.value];
-      }
+    const exists = store.items.find(i => i.id === saved.id);
+    if (exists) {
+      store.items = store.items.map(i => i.id === saved.id ? saved : i);
     } else {
-      items.value = items.value.filter(i => i.id !== saved.id);
+      store.items = [saved, ...store.items];
     }
+    // Background refresh
+    store.refresh();
   });
 
   const handleDelete = $(async (id: string) => {
     try {
       await invoke("shop_delete_item", { itemId: id });
-      items.value = items.value.filter(i => i.id !== id);
+      store.items = store.items.filter(i => i.id !== id);
     } catch (e) {
       console.error("[shop/products] delete failed:", e);
     }
   });
 
   const handleTogglePublished = $(async (id: string, published: boolean) => {
-    // Optimistic update already done in the table component
     try {
       await invoke("shop_update_item", {
         itemId: id,
         data: { published: published ? 1 : 0 },
       });
+      store.items = store.items.map(i => i.id === id ? { ...i, published: published ? 1 : 0 } : i);
     } catch (e) {
-      // Revert on failure by re-fetching
       console.error("[shop/products] toggle published failed:", e);
-      try {
-        const fresh = await invoke<ShopItem[]>("shop_list_items", {});
-        items.value = fresh.filter(i => (i.category_id === "cat_6" || i.shop_category_id === "cat_6"));
-      } catch { /* refresh best-effort */ }
+      store.refresh();
     }
   });
 
@@ -111,9 +89,9 @@ export default component$(() => {
       <AddProductModal
         open={showModal}
         editingItem={editing}
-        categories={categories}
-        collections={collections}
-        units={units}
+        categories={categoriesSignal}
+        collections={collectionsSignal}
+        units={unitsSignal}
         defaultCategoryId="cat_6"
         onSaved$={handleSaved}
       />
@@ -189,7 +167,7 @@ export default component$(() => {
       </div>
 
       {/* ── Content ─────────────────────────────────────────────────────── */}
-      {loading.value ? (
+      {store.loading ? (
         /* Skeleton rows */
         <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
           {[1, 2, 3].map(i => (
@@ -205,7 +183,7 @@ export default component$(() => {
             />
           ))}
         </div>
-      ) : items.value.length === 0 ? (
+      ) : itemsSignal.value.length === 0 ? (
         /* Empty state */
         <div
           style={{
@@ -264,9 +242,9 @@ export default component$(() => {
         </div>
       ) : (
         <ShopProductTable
-          items={items}
-          units={units}
-          categories={categories}
+          items={itemsSignal}
+          units={unitsSignal}
+          categories={categoriesSignal}
           search={search}
           onEdit$={openEdit}
           onDelete$={handleDelete}

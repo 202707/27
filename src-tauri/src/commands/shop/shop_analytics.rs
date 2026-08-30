@@ -7,7 +7,7 @@
 //   shop_aggregate_billing_analytics → ONE CTE-based UPDATE (1 query, 1 round-trip)
 
 use crate::AppState;
-use chrono::Utc;
+use chrono::{Datelike, Utc};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tauri::State;
@@ -591,3 +591,312 @@ WHERE profile_id = ?1
         Err(_) => Err("Item aggregate timed out".into()),
     }
 }
+
+// ── Service-Mode Daily & Monthly Analytics ──────────────────────────────────────
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ServiceModeSegment {
+    pub service_mode: String,
+    pub orders_count: i64,
+    pub revenue: f64,
+    pub percentage: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DailyServiceModeAnalytics {
+    pub snapshot_date: i64,
+    pub total_orders: i64,
+    pub total_revenue: f64,
+    pub segments: Vec<ServiceModeSegment>,
+}
+
+#[tauri::command]
+pub async fn shop_aggregate_daily_analytics(
+    snapshot_date: Option<i64>,
+    state: State<'_, Arc<AppState>>,
+) -> Result<(), String> {
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let now = Utc::now().timestamp();
+    let target_ts = snapshot_date.unwrap_or(now);
+    let start_of_day = (target_ts / 86400) * 86400;
+    let end_of_day = start_of_day + 86400;
+
+    // 1. Clean up existing rows for this date to ensure no stale segments linger after cancellation
+    let _ = conn.execute(
+        "DELETE FROM shop_daily_analytics WHERE profile_id = ?1 AND snapshot_date = ?2",
+        crate::turso_params![profile_id.clone(), start_of_day],
+    ).await;
+
+    // 2. Aggregate active invoices for the day grouped by service_mode
+    let stmt = conn.prepare(
+        "SELECT service_mode, COUNT(*) as cnt, COALESCE(SUM(grand_total), 0.0) as rev, \
+                COALESCE(SUM(discount_amt), 0.0) as disc, COALESCE(SUM(tax_amount), 0.0) as tax, \
+                COALESCE(SUM(profit), 0.0) as prf \
+         FROM shop_documents \
+         WHERE profile_id = ?1 AND doc_type = 'invoice' AND status NOT IN ('cancelled', 'draft') \
+           AND doc_date >= ?2 AND doc_date < ?3 \
+         GROUP BY service_mode"
+    ).await.map_err(|e| e.to_string())?;
+
+    let mut rows = stmt.query(crate::turso_params![profile_id.clone(), start_of_day, end_of_day])
+        .await.map_err(|e| e.to_string())?;
+
+    let mut total_orders = 0_i64;
+    let mut total_revenue = 0.0_f64;
+    let mut total_disc = 0.0_f64;
+    let mut total_tax = 0.0_f64;
+    let mut total_profit = 0.0_f64;
+
+    while let Ok(Some(row)) = rows.next().await {
+        let smode: String = row.get(0).unwrap_or_else(|_| "dine_in".into());
+        let cnt: i64 = row.get(1).unwrap_or(0);
+        let rev: f64 = row.get(2).unwrap_or(0.0);
+        let disc: f64 = row.get(3).unwrap_or(0.0);
+        let tax: f64 = row.get(4).unwrap_or(0.0);
+        let prf: f64 = row.get(5).unwrap_or(0.0);
+
+        total_orders += cnt;
+        total_revenue += rev;
+        total_disc += disc;
+        total_tax += tax;
+        total_profit += prf;
+
+        let sid = format!("sda-{}-{}-all-{}", profile_id, start_of_day, smode);
+        let _ = conn.execute(
+            "INSERT INTO shop_daily_analytics \
+             (id, profile_id, snapshot_date, item_type, service_mode, orders_count, revenue, gross_margin, discount_given, tax_collected, net_revenue, updated_at) \
+             VALUES (?1, ?2, ?3, 'all', ?4, ?5, ?6, ?7, ?8, ?9, ?10, unixepoch()) \
+             ON CONFLICT (profile_id, snapshot_date, item_type, service_mode) DO UPDATE SET \
+             orders_count = excluded.orders_count, revenue = excluded.revenue, gross_margin = excluded.gross_margin, \
+             discount_given = excluded.discount_given, tax_collected = excluded.tax_collected, net_revenue = excluded.net_revenue, updated_at = unixepoch()",
+            crate::turso_params![sid, profile_id.clone(), start_of_day, smode, cnt, rev, prf, disc, tax, rev - disc],
+        ).await;
+    }
+
+    // 3. Insert grand total row ('all', 'all')
+    let total_id = format!("sda-{}-{}-all-all", profile_id, start_of_day);
+    let _ = conn.execute(
+        "INSERT INTO shop_daily_analytics \
+         (id, profile_id, snapshot_date, item_type, service_mode, orders_count, revenue, gross_margin, discount_given, tax_collected, net_revenue, updated_at) \
+         VALUES (?1, ?2, ?3, 'all', 'all', ?4, ?5, ?6, ?7, ?8, ?9, unixepoch()) \
+         ON CONFLICT (profile_id, snapshot_date, item_type, service_mode) DO UPDATE SET \
+         orders_count = excluded.orders_count, revenue = excluded.revenue, gross_margin = excluded.gross_margin, \
+         discount_given = excluded.discount_given, tax_collected = excluded.tax_collected, net_revenue = excluded.net_revenue, updated_at = unixepoch()",
+        crate::turso_params![total_id, profile_id.clone(), start_of_day, total_orders, total_revenue, total_profit, total_disc, total_tax, total_revenue - total_disc],
+    ).await;
+
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn shop_aggregate_monthly_analytics(
+    snapshot_month: Option<i64>,
+    state: State<'_, Arc<AppState>>,
+) -> Result<(), String> {
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let now = Utc::now().timestamp();
+    let target_ts = snapshot_month.unwrap_or(now);
+
+    // Normalize to 1st of month UTC
+    let target_dt = chrono::DateTime::from_timestamp(target_ts, 0)
+        .unwrap_or_else(|| chrono::Utc::now());
+    let start_of_month = chrono::NaiveDate::from_ymd_opt(target_dt.year(), target_dt.month(), 1)
+        .and_then(|d| d.and_hms_opt(0, 0, 0))
+        .map(|dt| dt.and_utc().timestamp())
+        .unwrap_or(target_ts);
+
+    let (next_year, next_month) = if target_dt.month() == 12 {
+        (target_dt.year() + 1, 1)
+    } else {
+        (target_dt.year(), target_dt.month() + 1)
+    };
+    let end_of_month = chrono::NaiveDate::from_ymd_opt(next_year, next_month, 1)
+        .and_then(|d| d.and_hms_opt(0, 0, 0))
+        .map(|dt| dt.and_utc().timestamp())
+        .unwrap_or(start_of_month + 31 * 86400);
+
+    // 1. Clean up existing rows for this month
+    let _ = conn.execute(
+        "DELETE FROM shop_monthly_analytics WHERE profile_id = ?1 AND snapshot_month = ?2",
+        crate::turso_params![profile_id.clone(), start_of_month],
+    ).await;
+
+    // 2. Aggregate directly from shop_daily_analytics
+    let stmt = conn.prepare(
+        "SELECT item_type, service_mode, \
+                SUM(orders_count) as cnt, \
+                SUM(revenue) as rev, \
+                SUM(cost) as cst, \
+                SUM(gross_margin) as gm, \
+                SUM(discount_given) as disc, \
+                SUM(tax_collected) as tax, \
+                SUM(refunds) as ref, \
+                SUM(net_revenue) as net_rev \
+         FROM shop_daily_analytics \
+         WHERE profile_id = ?1 AND snapshot_date >= ?2 AND snapshot_date < ?3 \
+         GROUP BY item_type, service_mode"
+    ).await.map_err(|e| e.to_string())?;
+
+    let mut rows = stmt.query(crate::turso_params![profile_id.clone(), start_of_month, end_of_month])
+        .await.map_err(|e| e.to_string())?;
+
+    while let Ok(Some(row)) = rows.next().await {
+        let itype: String = row.get(0).unwrap_or_else(|_| "all".into());
+        let smode: String = row.get(1).unwrap_or_else(|_| "all".into());
+        let cnt: i64 = row.get(2).unwrap_or(0);
+        let rev: f64 = row.get(3).unwrap_or(0.0);
+        let cst: f64 = row.get(4).unwrap_or(0.0);
+        let gm: f64 = row.get(5).unwrap_or(0.0);
+        let disc: f64 = row.get(6).unwrap_or(0.0);
+        let tax: f64 = row.get(7).unwrap_or(0.0);
+        let ref_amt: f64 = row.get(8).unwrap_or(0.0);
+        let net_rev: f64 = row.get(9).unwrap_or(0.0);
+
+        let mid = format!("sma-{}-{}-{}-{}", profile_id, start_of_month, itype, smode);
+        let _ = conn.execute(
+            "INSERT INTO shop_monthly_analytics \
+             (id, profile_id, snapshot_month, item_type, service_mode, orders_count, revenue, cost, gross_margin, discount_given, tax_collected, refunds, net_revenue, updated_at) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, unixepoch()) \
+             ON CONFLICT (profile_id, snapshot_month, item_type, service_mode) DO UPDATE SET \
+             orders_count = excluded.orders_count, revenue = excluded.revenue, cost = excluded.cost, gross_margin = excluded.gross_margin, \
+             discount_given = excluded.discount_given, tax_collected = excluded.tax_collected, refunds = excluded.refunds, net_revenue = excluded.net_revenue, updated_at = unixepoch()",
+            crate::turso_params![mid, profile_id.clone(), start_of_month, itype, smode, cnt, rev, cst, gm, disc, tax, ref_amt, net_rev],
+        ).await;
+    }
+
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn shop_get_service_mode_analytics(
+    date: Option<i64>,
+    range: Option<String>,
+    state: State<'_, Arc<AppState>>,
+) -> Result<DailyServiceModeAnalytics, String> {
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let now = Utc::now().timestamp();
+    let target_ts = date.unwrap_or(now);
+    let start_of_day = (target_ts / 86400) * 86400;
+
+    let range_str = range.as_deref().unwrap_or("today").to_lowercase();
+
+    // Trigger on-demand daily aggregation for target date
+    shop_aggregate_daily_analytics(Some(start_of_day), state.clone()).await?;
+
+    let mut segments = Vec::new();
+    let mut total_orders = 0_i64;
+    let mut total_revenue = 0.0_f64;
+
+    if range_str == "12m" || range_str == "yearly" || range_str == "lifetime" {
+        // Long range (12m+): Route directly to shop_monthly_analytics for high-speed multi-month aggregation
+        let target_dt = chrono::DateTime::from_timestamp(target_ts, 0)
+            .unwrap_or_else(|| chrono::Utc::now());
+        let cur_month_start = chrono::NaiveDate::from_ymd_opt(target_dt.year(), target_dt.month(), 1)
+            .and_then(|d| d.and_hms_opt(0, 0, 0))
+            .map(|dt| dt.and_utc().timestamp())
+            .unwrap_or(target_ts);
+        
+        // Trigger monthly aggregation for current month
+        shop_aggregate_monthly_analytics(Some(cur_month_start), state.clone()).await?;
+
+        let start_12m = cur_month_start - (365 * 86400);
+
+        let stmt = conn.prepare(
+            "SELECT service_mode, SUM(orders_count) as cnt, SUM(revenue) as rev \
+             FROM shop_monthly_analytics \
+             WHERE profile_id = ?1 AND snapshot_month >= ?2 AND item_type = 'all' AND service_mode != 'all' \
+             GROUP BY service_mode \
+             ORDER BY cnt DESC"
+        ).await.map_err(|e| e.to_string())?;
+
+        let mut rows = stmt.query(crate::turso_params![profile_id.clone(), start_12m])
+            .await.map_err(|e| e.to_string())?;
+
+        while let Ok(Some(row)) = rows.next().await {
+            let mode: String = row.get(0).unwrap_or_default();
+            let cnt: i64 = row.get(1).unwrap_or(0);
+            let rev: f64 = row.get(2).unwrap_or(0.0);
+
+            total_orders += cnt;
+            total_revenue += rev;
+            segments.push((mode, cnt, rev));
+        }
+    } else if range_str == "7d" || range_str == "30d" {
+        // Short range (7d / 30d): Query shop_daily_analytics over rolling window
+        let days_back = if range_str == "7d" { 7 } else { 30 };
+        let start_window = start_of_day - (days_back * 86400);
+
+        let stmt = conn.prepare(
+            "SELECT service_mode, SUM(orders_count) as cnt, SUM(revenue) as rev \
+             FROM shop_daily_analytics \
+             WHERE profile_id = ?1 AND snapshot_date >= ?2 AND snapshot_date <= ?3 AND item_type = 'all' AND service_mode != 'all' \
+             GROUP BY service_mode \
+             ORDER BY cnt DESC"
+        ).await.map_err(|e| e.to_string())?;
+
+        let mut rows = stmt.query(crate::turso_params![profile_id.clone(), start_window, start_of_day])
+            .await.map_err(|e| e.to_string())?;
+
+        while let Ok(Some(row)) = rows.next().await {
+            let mode: String = row.get(0).unwrap_or_default();
+            let cnt: i64 = row.get(1).unwrap_or(0);
+            let rev: f64 = row.get(2).unwrap_or(0.0);
+
+            total_orders += cnt;
+            total_revenue += rev;
+            segments.push((mode, cnt, rev));
+        }
+    } else {
+        // Default: Single day snapshot from shop_daily_analytics
+        let stmt = conn.prepare(
+            "SELECT service_mode, orders_count, revenue \
+             FROM shop_daily_analytics \
+             WHERE profile_id = ?1 AND snapshot_date = ?2 AND item_type = 'all' AND service_mode != 'all' \
+             ORDER BY orders_count DESC"
+        ).await.map_err(|e| e.to_string())?;
+
+        let mut rows = stmt.query(crate::turso_params![profile_id.clone(), start_of_day])
+            .await.map_err(|e| e.to_string())?;
+
+        while let Ok(Some(row)) = rows.next().await {
+            let mode: String = row.get(0).unwrap_or_default();
+            let cnt: i64 = row.get(1).unwrap_or(0);
+            let rev: f64 = row.get(2).unwrap_or(0.0);
+
+            total_orders += cnt;
+            total_revenue += rev;
+            segments.push((mode, cnt, rev));
+        }
+    }
+
+    let result_segments = segments.into_iter().map(|(mode, cnt, rev)| {
+        let pct = if total_orders > 0 {
+            ((cnt as f64 / total_orders as f64) * 100.0 * 10.0).round() / 10.0
+        } else {
+            0.0
+        };
+        ServiceModeSegment {
+            service_mode: mode,
+            orders_count: cnt,
+            revenue: rev,
+            percentage: pct,
+        }
+    }).collect();
+
+    Ok(DailyServiceModeAnalytics {
+        snapshot_date: start_of_day,
+        total_orders,
+        total_revenue,
+        segments: result_segments,
+    })
+}
+

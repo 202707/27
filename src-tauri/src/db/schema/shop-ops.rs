@@ -7,7 +7,8 @@
 //! Tables (35):
 //!   STOCK (5)         shop_warehouses, shop_stock_ledger, shop_stock_adjustments,
 //!                     shop_reorder_rules, shop_stock_transfers
-//!   PEOPLE (4)        shop_customers, shop_vendors, shop_vendor_items, shop_staff
+//!   PEOPLE (7)        shop_customers, shop_customer_credit_ledger, shop_loyalty_ledger,
+//!                     shop_configs, shop_vendors, shop_vendor_items, shop_staff
 //!   DOCUMENTS (3)     shop_documents, shop_document_lines, shop_document_payments
 //!   STOREFRONT (7)    shop_collections, shop_orders, shop_order_lines,
 //!                     shop_order_fulfillments, shop_cart_sessions,
@@ -167,15 +168,19 @@ pub const SHOP_OPS_SCHEMA: &[&str] = &[
     price_list_id           TEXT,
     credit_limit            REAL NOT NULL DEFAULT 0,
     credit_used             REAL NOT NULL DEFAULT 0,
-    store_credit            REAL NOT NULL DEFAULT 0,
+    wallet_balance          REAL NOT NULL DEFAULT 0,
     loyalty_pts             REAL NOT NULL DEFAULT 0,
+    loyalty_pts_expiring_at INTEGER,
     total_orders            INTEGER NOT NULL DEFAULT 0,
     total_spent             REAL NOT NULL DEFAULT 0,
     notes                   TEXT,
     tags                    TEXT NOT NULL DEFAULT '[]',
     collect_taxes           INTEGER NOT NULL DEFAULT 1,
-    accepts_email_marketing INTEGER NOT NULL DEFAULT 0,
-    accepts_sms_marketing   INTEGER NOT NULL DEFAULT 0,
+    accepts_email_marketing    INTEGER NOT NULL DEFAULT 0,
+    accepts_sms_marketing      INTEGER NOT NULL DEFAULT 0,
+    accepts_whatsapp_marketing INTEGER NOT NULL DEFAULT 0,
+    date_of_birth           TEXT,
+    anniversary             TEXT,
     addresses               TEXT NOT NULL DEFAULT '[]',
     gst_supply_type         TEXT NOT NULL DEFAULT 'regular',               -- regular | sez | export | overseas_consumer
     dl_no                   TEXT,                                          -- Drug License No. (pharma/medical invoices)
@@ -218,6 +223,39 @@ pub const SHOP_OPS_SCHEMA: &[&str] = &[
      ON shop_customer_credit_ledger (customer_id, created_at)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_shop_customer_credit_ledger_doc
      ON shop_customer_credit_ledger (document_id)"#,
+    // ── shop_loyalty_ledger ──────────────────────────────────────────────────
+    // Append-only loyalty reward points ledger (earn, redeem, expire, adjust).
+    // balance_after is the customer's loyalty_pts balance after this entry.
+    r#"CREATE TABLE IF NOT EXISTS shop_loyalty_ledger (
+    id            TEXT PRIMARY KEY,
+    profile_id    TEXT NOT NULL,
+    customer_id   TEXT NOT NULL,
+    entry_type    TEXT NOT NULL,
+    points        REAL NOT NULL,
+    balance_after REAL NOT NULL,
+    document_id   TEXT,
+    reason        TEXT,
+    expires_at    INTEGER,
+    created_at    INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+  )"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_shop_loyalty_ledger_cust
+     ON shop_loyalty_ledger (customer_id, created_at)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_shop_loyalty_ledger_doc
+     ON shop_loyalty_ledger (document_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_shop_loyalty_ledger_profile
+     ON shop_loyalty_ledger (profile_id, customer_id)"#,
+    // ── shop_configs ─────────────────────────────────────────────────────────
+    // Generalized shop configuration store (loyalty, pos, billing, restaurant, stays, etc.).
+    // config_val is JSON payload.
+    r#"CREATE TABLE IF NOT EXISTS shop_configs (
+    id          TEXT PRIMARY KEY,
+    profile_id  TEXT NOT NULL,
+    config_key  TEXT NOT NULL,
+    config_val  TEXT NOT NULL DEFAULT '{}',
+    updated_at  INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+  )"#,
+    r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_shop_configs_profile_key
+     ON shop_configs (profile_id, config_key)"#,
     // ── shop_vendors ─────────────────────────────────────────────────────────
     // The supplying side of a person. Extends crm_contacts (contact_id FK).
     // payment_terms: immediate | net7 | net15 | net30 | net60
@@ -349,6 +387,7 @@ pub const SHOP_OPS_SCHEMA: &[&str] = &[
     location_id   TEXT,
     staff_id      TEXT,
     channel       TEXT NOT NULL DEFAULT 'dashboard',
+    service_mode  TEXT NOT NULL DEFAULT 'dine_in',              -- dine_in | takeaway | delivery | drive_thru
     status        TEXT NOT NULL DEFAULT 'draft',
     currency      TEXT NOT NULL DEFAULT 'INR',
     exchange_rate REAL NOT NULL DEFAULT 1,
@@ -361,6 +400,7 @@ pub const SHOP_OPS_SCHEMA: &[&str] = &[
     grand_total   REAL NOT NULL DEFAULT 0,
     amount_paid   REAL NOT NULL DEFAULT 0,
     amount_due    REAL NOT NULL DEFAULT 0,
+    commission_amount REAL NOT NULL DEFAULT 0,  -- Aggregator / marketplace fee on pre-tax subtotal
     profit        REAL NOT NULL DEFAULT 0,  -- SUM((unit_price - unit_cost)*qty) snapshot
     city          TEXT,                     -- snapshot from customer at billing time
     state         TEXT,
@@ -479,6 +519,7 @@ pub const SHOP_OPS_SCHEMA: &[&str] = &[
     customer_email     TEXT,
     customer_phone     TEXT,
     channel            TEXT NOT NULL DEFAULT 'online',
+    service_mode       TEXT NOT NULL DEFAULT 'delivery',            -- delivery | takeaway | dine_in
     status             TEXT NOT NULL DEFAULT 'pending',
     payment_status     TEXT NOT NULL DEFAULT 'unpaid',
     fulfillment_status TEXT NOT NULL DEFAULT 'unfulfilled',
@@ -646,6 +687,8 @@ pub const SHOP_OPS_SCHEMA: &[&str] = &[
     capacity      INTEGER NOT NULL DEFAULT 1,
     base_rate     REAL NOT NULL DEFAULT 0,
     amenities     TEXT NOT NULL DEFAULT '[]',
+    rate_overrides TEXT NOT NULL DEFAULT '{}',                  -- Date-based rate map e.g. {"2026-12-24": 5000}
+    booking_rules TEXT NOT NULL DEFAULT '{}',                  -- {min_nights, max_nights, checkin_time, checkout_time, house_rules}
     media_id      TEXT,
     status        TEXT NOT NULL DEFAULT 'available',
     is_active     INTEGER NOT NULL DEFAULT 1,
@@ -669,24 +712,27 @@ pub const SHOP_OPS_SCHEMA: &[&str] = &[
     // For stays:  slot_start = check_in date, slot_end = check_out date
     // For salon:  slot_start = appointment time, slot_end = start + duration_mins
     r#"CREATE TABLE IF NOT EXISTS shop_reservations (
-    id           TEXT PRIMARY KEY,
-    profile_id   TEXT NOT NULL,
-    item_id      TEXT NOT NULL,
-    item_type    TEXT NOT NULL,
-    location_id  TEXT,
-    staff_id     TEXT,
-    order_id     TEXT,
-    document_id  TEXT,
-    customer_id  TEXT,
-    status       TEXT NOT NULL DEFAULT 'hold',
-    slot_start   INTEGER NOT NULL,
-    slot_end     INTEGER NOT NULL,
-    party_size   INTEGER NOT NULL DEFAULT 1,
-    notes        TEXT,
-    confirmed_at INTEGER,
-    cancelled_at INTEGER,
-    created_at   INTEGER NOT NULL DEFAULT (strftime('%s','now')),
-    updated_at   INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+    id             TEXT PRIMARY KEY,
+    profile_id     TEXT NOT NULL,
+    item_id        TEXT NOT NULL,
+    item_type      TEXT NOT NULL,
+    location_id    TEXT,
+    staff_id       TEXT,
+    order_id       TEXT,
+    document_id    TEXT,
+    customer_id    TEXT,
+    source_channel TEXT NOT NULL DEFAULT 'direct',              -- direct | walk_in | airbnb | booking_com | zomato | eazydiner
+    external_booking_id TEXT,                                   -- UID from Airbnb/OTA .ics feeds
+    status         TEXT NOT NULL DEFAULT 'hold',
+    slot_start     INTEGER NOT NULL,
+    slot_end       INTEGER NOT NULL,
+    party_size     INTEGER NOT NULL DEFAULT 1,
+    notes          TEXT,
+    meta           TEXT NOT NULL DEFAULT '{}',
+    confirmed_at   INTEGER,
+    cancelled_at   INTEGER,
+    created_at     INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+    updated_at     INTEGER NOT NULL DEFAULT (strftime('%s','now'))
   )"#,
     r#"CREATE INDEX IF NOT EXISTS idx_shop_reservations_item
      ON shop_reservations (item_id, slot_start, slot_end)"#,
@@ -696,6 +742,9 @@ pub const SHOP_OPS_SCHEMA: &[&str] = &[
      ON shop_reservations (profile_id, status, slot_start)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_shop_reservations_customer
      ON shop_reservations (customer_id)"#,
+    r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_shop_reservations_external
+     ON shop_reservations (profile_id, source_channel, external_booking_id)
+     WHERE external_booking_id IS NOT NULL"#,
     // ── shop_booking_guests ──────────────────────────────────────────────────
     // Guest details per reservation. Hotels need ID proof + nationality.
     // One booking can have multiple guests (family check-in).
@@ -965,17 +1014,28 @@ pub const SHOP_OPS_SCHEMA: &[&str] = &[
     r#"CREATE INDEX IF NOT EXISTS idx_shop_service_jobs_vehicle
      ON shop_service_jobs (vehicle_id)"#,
     // ══════════════════════════════════════════════════════════════════════════
-    // ANALYTICS — daily snapshots for CEO / CBO agents
+    // ANALYTICS SUBSYSTEM
+    // 
+    // Two distinct analytical layers exist in BusinessKit:
+    // 1. TIERED TIME-SERIES ROLLUPS (Relational snapshots for reports & AI Agents):
+    //    - shop_daily_analytics:   Daily snapshot per (profile, date, item_type, service_mode)
+    //    - shop_monthly_analytics: Monthly snapshot aggregated from shop_daily_analytics
+    //    - shop_item_analytics:    Per-item daily performance (units, occupancy, revenue)
+    //
+    // 2. INSTANT HEADER CACHES (Single-row pre-serialized JSON caches for O(1) POS UI):
+    //    - shop_billing_analytics:      1 row per profile holding lifetime KPIs + 7d/30d/12m JSON
+    //    - shop_item_billing_analytics: 1 row per item holding lifetime KPIs + 7d/30d/12m JSON
     // ══════════════════════════════════════════════════════════════════════════
 
-    // ── shop_analytics ───────────────────────────────────────────────────────
-    // Daily profile-level summary. Agents read this — never scan documents.
-    // item_type = 'all' for total; or filter by type for segment view.
-    r#"CREATE TABLE IF NOT EXISTS shop_analytics (
+    // ── shop_daily_analytics ─────────────────────────────────────────────────
+    // Daily profile-level summary segmented by item_type & service_mode.
+    // item_type = 'all' and service_mode = 'all' for overall daily grand total.
+    r#"CREATE TABLE IF NOT EXISTS shop_daily_analytics (
     id               TEXT PRIMARY KEY,
     profile_id       TEXT NOT NULL,
     snapshot_date    INTEGER NOT NULL,
     item_type        TEXT NOT NULL DEFAULT 'all',
+    service_mode     TEXT NOT NULL DEFAULT 'all',
     orders_count     INTEGER NOT NULL DEFAULT 0,
     revenue          REAL NOT NULL DEFAULT 0,
     cost             REAL NOT NULL DEFAULT 0,
@@ -990,8 +1050,31 @@ pub const SHOP_OPS_SCHEMA: &[&str] = &[
     created_at       INTEGER NOT NULL DEFAULT (strftime('%s','now')),
     updated_at       INTEGER NOT NULL DEFAULT (strftime('%s','now'))
   )"#,
-    r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_shop_analytics_date
-     ON shop_analytics (profile_id, snapshot_date, item_type)"#,
+    r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_shop_daily_analytics_segment
+     ON shop_daily_analytics (profile_id, snapshot_date, item_type, service_mode)"#,
+
+    // ── shop_monthly_analytics ───────────────────────────────────────────────
+    // Monthly summary aggregated directly from shop_daily_analytics for high-speed trend queries.
+    r#"CREATE TABLE IF NOT EXISTS shop_monthly_analytics (
+    id               TEXT PRIMARY KEY,
+    profile_id       TEXT NOT NULL,
+    snapshot_month   INTEGER NOT NULL,
+    item_type        TEXT NOT NULL DEFAULT 'all',
+    service_mode     TEXT NOT NULL DEFAULT 'all',
+    orders_count     INTEGER NOT NULL DEFAULT 0,
+    revenue          REAL NOT NULL DEFAULT 0,
+    cost             REAL NOT NULL DEFAULT 0,
+    gross_margin     REAL NOT NULL DEFAULT 0,
+    gross_margin_pct REAL NOT NULL DEFAULT 0,
+    discount_given   REAL NOT NULL DEFAULT 0,
+    tax_collected    REAL NOT NULL DEFAULT 0,
+    refunds          REAL NOT NULL DEFAULT 0,
+    net_revenue      REAL NOT NULL DEFAULT 0,
+    created_at       INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+    updated_at       INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+  )"#,
+    r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_shop_monthly_analytics_segment
+     ON shop_monthly_analytics (profile_id, snapshot_month, item_type, service_mode)"#,
     // ── shop_item_analytics ──────────────────────────────────────────────────
     // Per-item daily performance. Agent queries:
     //   "What sold most this week?" "Which service has best margin?"

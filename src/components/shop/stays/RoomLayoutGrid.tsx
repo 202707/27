@@ -12,47 +12,13 @@ import {
   LuReceipt,
   LuPencil,
   LuSettings,
+  LuCalendar,
   LuTrendingUp,
   LuTrash2,
   LuAlertTriangle,
 } from "@qwikest/icons/lucide";
-
-export interface StayRoom {
-  id: string;
-  profile_id: string;
-  location_type: string;
-  name: string;
-  number?: string | null;
-  floor?: string | null;
-  capacity: number;
-  base_rate: number;
-  amenities: string;
-  status: string; // 'available' | 'occupied' | 'reserved' | 'maintenance' | 'blocked'
-  is_active: number;
-  sort_order: number;
-  image_url?: string | null;
-}
-
-export interface StayReservation {
-  id: string;
-  profile_id: string;
-  item_id: string;
-  item_type: string;
-  location_id?: string | null;
-  room_name?: string | null;
-  staff_id?: string | null;
-  order_id?: string | null;
-  document_id?: string | null;
-  customer_id?: string | null;
-  customer_name?: string | null;
-  status: string; // 'hold' | 'confirmed' | 'checked_in' | 'checked_out' | 'cancelled'
-  slot_start: number;
-  slot_end: number;
-  party_size: number;
-  notes?: string | null;
-  confirmed_at?: number | null;
-  created_at: number;
-}
+import type { StayRoom, StayReservation } from "~/lib/types";
+export type { StayRoom, StayReservation };
 
 interface RoomLayoutGridProps {
   rooms: StayRoom[];
@@ -62,12 +28,13 @@ interface RoomLayoutGridProps {
   onViewFolio$?: PropFunction<(room: StayRoom) => void>;
   onEditProduct$?: PropFunction<(room: StayRoom) => void>;
   onSettings$?: PropFunction<(room: StayRoom) => void>;
+  onRateCalendar$?: PropFunction<(room: StayRoom) => void>;
   onAnalytics$?: PropFunction<(room: StayRoom) => void>;
   onDelete$?: PropFunction<(room: StayRoom) => void>;
 }
 
 export const RoomLayoutGrid = component$<RoomLayoutGridProps>(
-  ({ rooms, onStatusChange$, onCheckIn$, onCheckOut$, onViewFolio$, onEditProduct$, onSettings$, onAnalytics$, onDelete$ }) => {
+  ({ rooms, onStatusChange$, onCheckIn$, onCheckOut$, onViewFolio$, onEditProduct$, onSettings$, onRateCalendar$, onAnalytics$, onDelete$ }) => {
     const confirmDeleteRoom = useSignal<StayRoom | null>(null);
 
     const getStatusTheme = (status: string) => {
@@ -493,6 +460,39 @@ export const RoomLayoutGrid = component$<RoomLayoutGridProps>(
                     }}
                   >
                     <LuSettings style="width:0.875rem;height:0.875rem;" />
+                  </button>
+
+                  <button
+                    type="button"
+                    title="Rate Calendar & Booking Rules"
+                    onClick$={() => onRateCalendar$?.(room)}
+                    style={{
+                      width: "1.875rem",
+                      height: "1.875rem",
+                      borderRadius: "0.375rem",
+                      background: "var(--surface-3)",
+                      border: "none",
+                      color: "var(--text-secondary)",
+                      cursor: "pointer",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      transition: "all 120ms cubic-bezier(0.4, 0, 0.2, 1)",
+                      userSelect: "none",
+                    }}
+                    onMouseDown$={(e) => { (e.currentTarget as HTMLElement).style.transform = "scale(0.88)"; }}
+                    onMouseUp$={(e) => { (e.currentTarget as HTMLElement).style.transform = "scale(1)"; }}
+                    onMouseOver$={(e) => {
+                      (e.currentTarget as HTMLElement).style.background = "rgba(99, 102, 241, 0.15)";
+                      (e.currentTarget as HTMLElement).style.color = "var(--brand-primary, #6366f1)";
+                    }}
+                    onMouseOut$={(e) => {
+                      (e.currentTarget as HTMLElement).style.background = "var(--surface-3)";
+                      (e.currentTarget as HTMLElement).style.color = "var(--text-secondary)";
+                      (e.currentTarget as HTMLElement).style.transform = "scale(1)";
+                    }}
+                  >
+                    <LuCalendar style="width:0.875rem;height:0.875rem;" />
                   </button>
 
                   <button

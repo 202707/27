@@ -9,30 +9,34 @@ import composioLogoUrl from "~/assets/composio.svg?url";
 const LOGO_TOKEN = "pk_IDWh7HGRQeK9H368zgbzTw";
 
 const SERVICE_DOMAINS: Record<string, string> = {
-  zernio:      "zernio.com",
-  composio:    "composio.dev",
-  stripe:      "stripe.com",
-  paddle:      "paddle.com",
-  twilio:      "twilio.com",
-  sendgrid:    "sendgrid.com",
-  mailchimp:   "mailchimp.com",
-  openai:      "openai.com",
-  anthropic:   "anthropic.com",
-  google:      "google.com",
-  slack:       "slack.com",
-  notion:      "notion.so",
-  airtable:    "airtable.com",
-  hubspot:     "hubspot.com",
-  salesforce:  "salesforce.com",
-  zapier:      "zapier.com",
-  shopify:     "shopify.com",
-  github:      "github.com",
-  twitter:     "twitter.com",
-  instagram:   "instagram.com",
-  linkedin:    "linkedin.com",
-  youtube:     "youtube.com",
-  tiktok:      "tiktok.com",
-  pinterest:   "pinterest.com",
+  zernio:        "zernio.com",
+  composio:      "composio.dev",
+  gst_einvoice:  "gst.gov.in",
+  razorpay:      "razorpay.com",
+  payu:          "payu.in",
+  cashfree:      "cashfree.com",
+  stripe:        "stripe.com",
+  paddle:        "paddle.com",
+  twilio:        "twilio.com",
+  sendgrid:      "sendgrid.com",
+  mailchimp:     "mailchimp.com",
+  openai:        "openai.com",
+  anthropic:     "anthropic.com",
+  google:        "google.com",
+  slack:         "slack.com",
+  notion:        "notion.so",
+  airtable:      "airtable.com",
+  hubspot:       "hubspot.com",
+  salesforce:    "salesforce.com",
+  zapier:        "zapier.com",
+  shopify:       "shopify.com",
+  github:        "github.com",
+  twitter:       "twitter.com",
+  instagram:     "instagram.com",
+  linkedin:      "linkedin.com",
+  youtube:       "youtube.com",
+  tiktok:        "tiktok.com",
+  pinterest:     "pinterest.com",
 };
 
 function logoUrl(service: string) {
@@ -54,6 +58,18 @@ export default component$(() => {
 
   const openCreateModal = $(() => {
     editingConnection.value = null;
+    modalOpen.value = true;
+  });
+
+  const openPresetModal = $((service: string, defaultName: string) => {
+    editingConnection.value = {
+      name: defaultName,
+      service: service,
+      client_id: "",
+      client_secret: "",
+      access_token: "",
+      url: "",
+    };
     modalOpen.value = true;
   });
 
@@ -116,7 +132,7 @@ export default component$(() => {
       </div>
 
       <div>
-        <div style="margin-bottom:1.5rem;display:flex;align-items:center;justify-content:space-between;gap:1rem;">
+        <div style="margin-bottom:1rem;display:flex;align-items:center;justify-content:space-between;gap:1rem;">
           <input
             type="text"
             placeholder="Search connections..."
@@ -131,6 +147,25 @@ export default component$(() => {
             style="background:var(--button-primary-bg);color:var(--button-primary-text);border:none;padding:0.5rem 1rem;border-radius:var(--radius-sm);font-weight:500;cursor:pointer;font-size:0.875rem;display:flex;align-items:center;gap:0.4rem;white-space:nowrap;"
           >
             <span>➕</span> Add Connection
+          </button>
+        </div>
+
+        <div style="display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 1.25rem;">
+          <button type="button" onClick$={() => openPresetModal("gst_einvoice", "GST Portal / GSP E-Invoice")}
+            style="padding: 0.35rem 0.75rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 2rem; font-size: 0.75rem; font-weight: 600; color: var(--text-primary); cursor: pointer; display: flex; align-items: center; gap: 0.4rem;">
+            <span>🇮🇳</span> Connect GST / E-Invoice
+          </button>
+          <button type="button" onClick$={() => openPresetModal("razorpay", "Razorpay Payment Gateway")}
+            style="padding: 0.35rem 0.75rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 2rem; font-size: 0.75rem; font-weight: 600; color: var(--text-primary); cursor: pointer; display: flex; align-items: center; gap: 0.4rem;">
+            <span>💳</span> Connect Razorpay
+          </button>
+          <button type="button" onClick$={() => openPresetModal("payu", "PayU Gateway")}
+            style="padding: 0.35rem 0.75rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 2rem; font-size: 0.75rem; font-weight: 600; color: var(--text-primary); cursor: pointer; display: flex; align-items: center; gap: 0.4rem;">
+            <span>💳</span> Connect PayU
+          </button>
+          <button type="button" onClick$={() => openPresetModal("stripe", "Stripe International")}
+            style="padding: 0.35rem 0.75rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 2rem; font-size: 0.75rem; font-weight: 600; color: var(--text-primary); cursor: pointer; display: flex; align-items: center; gap: 0.4rem;">
+            <span>🌐</span> Connect Stripe
           </button>
         </div>
 

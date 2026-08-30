@@ -193,12 +193,15 @@ pub const ACCOUNTS_SCHEMA: &[&str] = &[
     vendor_id        TEXT,
     receipt_media_id TEXT,
     description      TEXT,
+    document_id      TEXT,
     is_reimbursable  INTEGER NOT NULL DEFAULT 0,
     journal_entry_id TEXT,
     created_at       INTEGER NOT NULL DEFAULT (strftime('%s','now'))
   )"#,
     r#"CREATE INDEX IF NOT EXISTS idx_fin_expenses_profile
      ON fin_expenses (profile_id, expense_date)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_fin_expenses_doc
+     ON fin_expenses (profile_id, document_id)"#,
     // ── fin_gateway_transactions ─────────────────────────────────────────────
     // Staging table for payment gateway webhooks & terminal transactions.
     // Match-only — never posts directly to journal. Reconciled against shop_document_payments.

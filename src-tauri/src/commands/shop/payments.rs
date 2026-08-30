@@ -106,17 +106,46 @@ pub async fn shop_record_payment(
         (pay_amt, np, nd, ns)
     };
 
-    // 3. Insert payment row
+    // 3. If paying with wallet / store credit, verify sufficient balance before proceeding
+    let mode = data
+        .payment_mode
+        .clone()
+        .unwrap_or_else(|| "cash".to_string());
+
+    if (mode == "wallet" || mode == "store_credit") && !is_refund {
+        if let Some(ref cust_id) = customer_id {
+            let mut c_rows = conn
+                .query(
+                    "SELECT COALESCE(wallet_balance, 0.0) FROM shop_customers WHERE id = ? AND profile_id = ?",
+                    crate::turso_params![cust_id.clone(), profile_id.clone()],
+                )
+                .await
+                .map_err(|e| e.to_string())?;
+
+            let curr_bal: f64 = if let Ok(Some(row)) = c_rows.next().await {
+                row.get(0).unwrap_or(0.0)
+            } else {
+                0.0
+            };
+
+            if amount > curr_bal {
+                return Err(format!(
+                    "Insufficient wallet balance: bill payment is ₹{:.2}, available wallet balance is ₹{:.2}",
+                    amount, curr_bal
+                ));
+            }
+        } else {
+            return Err("Cannot pay with wallet: no customer attached to this invoice".to_string());
+        }
+    }
+
+    // 4. Insert payment row
     use std::time::{SystemTime, UNIX_EPOCH};
     let ts = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_micros();
     let payment_id = format!("pay-{}", ts);
-    let mode = data
-        .payment_mode
-        .clone()
-        .unwrap_or_else(|| "cash".to_string());
 
     conn.execute(
         "INSERT INTO shop_document_payments \
@@ -135,7 +164,7 @@ pub async fn shop_record_payment(
     .await
     .map_err(|e| e.to_string())?;
 
-    // 4. Update document
+    // 5. Update document
     conn.execute(
         "UPDATE shop_documents \
          SET amount_paid = ?, amount_due = ?, status = ?, updated_at = strftime('%s','now') \
@@ -151,14 +180,14 @@ pub async fn shop_record_payment(
     .await
     .map_err(|e| e.to_string())?;
 
-    // 5. If payment_mode is store_credit, update customer balance & append to ledger
-    if mode == "store_credit" {
+    // 6. If payment_mode is wallet / store_credit, update customer balance & append to credit ledger
+    if mode == "wallet" || mode == "store_credit" {
         if let Some(ref cust_id) = customer_id {
             if !cust_id.is_empty() {
-                // Fetch current store credit
+                // Fetch current wallet balance
                 let mut c_rows = conn
                     .query(
-                        "SELECT store_credit FROM shop_customers WHERE id = ? AND profile_id = ?",
+                        "SELECT COALESCE(wallet_balance, 0.0) FROM shop_customers WHERE id = ? AND profile_id = ?",
                         crate::turso_params![cust_id.clone(), profile_id.clone()],
                     )
                     .await
@@ -173,28 +202,28 @@ pub async fn shop_record_payment(
                 let (credit_delta, new_credit_bal, entry_type, note_text) = if is_refund {
                     let delta = amount.abs();
                     let nb = curr_credit + delta;
-                    (delta, nb, "refund", format!("Refund credit for invoice {}", doc_number))
+                    (delta, nb, "refund", format!("Refund to wallet for invoice {}", doc_number))
                 } else {
                     let delta = -amount.abs();
                     let nb = (curr_credit - amount.abs()).max(0.0);
-                    (delta, nb, "redemption", format!("Redeemed against invoice {}", doc_number))
+                    (delta, nb, "redeem", format!("Wallet payment for invoice {}", doc_number))
                 };
 
                 // Update customer table
                 let _ = conn
                     .execute(
-                        "UPDATE shop_customers SET store_credit = ?, updated_at = strftime('%s','now') WHERE id = ? AND profile_id = ?",
+                        "UPDATE shop_customers SET wallet_balance = ?, updated_at = strftime('%s','now') WHERE id = ? AND profile_id = ?",
                         crate::turso_params![new_credit_bal, cust_id.clone(), profile_id.clone()],
                     )
                     .await;
 
                 // Append to append-only credit ledger
-                let ledger_id = format!("scl-{}", ts);
+                let ledger_id = format!("crd-{}", ts);
                 let _ = conn
                     .execute(
                         "INSERT INTO shop_customer_credit_ledger \
-                         (id, profile_id, customer_id, entry_type, amount, balance_after, document_id, payment_id, notes) \
-                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                         (id, profile_id, customer_id, entry_type, amount, balance_after, document_id, payment_id, notes, created_at) \
+                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%s','now'))",
                         crate::turso_params![
                             ledger_id,
                             profile_id.clone(),
@@ -212,11 +241,127 @@ pub async fn shop_record_payment(
         }
     }
 
-    // 6. Journal entry:
-    //    Payment: Debit Cash/Bank/StoreCredit · Credit Accounts Receivable
-    //    Refund:  Debit Accounts Receivable · Credit Cash/Bank/StoreCredit
+    // 7. Accrue loyalty points if bill is paid and customer is attached
+    if new_status == "paid" && !is_refund {
+        if let Some(ref cust_id) = customer_id {
+            if !cust_id.is_empty() {
+                // Fetch loyalty config
+                let mut cfg_rows = conn
+                    .query(
+                        "SELECT config_val FROM shop_configs WHERE profile_id = ? AND config_key = 'loyalty' LIMIT 1",
+                        crate::turso_params![profile_id.clone()],
+                    )
+                    .await
+                    .ok();
+
+                let mut is_enabled = 1i64;
+                let mut points_per_curr = 0.01f64;
+                let mut min_amt = 0.0f64;
+                let mut expiry_days = 365i64;
+
+                if let Some(ref mut rows) = cfg_rows {
+                    if let Ok(Some(row)) = rows.next().await {
+                        let json_s = row.get::<String>(0).unwrap_or_else(|_| "{}".to_string());
+                        if let Ok(val) = serde_json::from_str::<serde_json::Value>(&json_s) {
+                            if let Some(en) = val.get("is_enabled").and_then(|v| v.as_i64()) {
+                                is_enabled = en;
+                            }
+                            if let Some(ppc) = val.get("points_per_currency").and_then(|v| v.as_f64()) {
+                                points_per_curr = ppc;
+                            }
+                            if let Some(ma) = val.get("min_order_amount").and_then(|v| v.as_f64()) {
+                                min_amt = ma;
+                            }
+                            if let Some(ed) = val.get("expiry_days").and_then(|v| v.as_i64()) {
+                                expiry_days = ed;
+                            }
+                        }
+                    }
+                }
+
+                if is_enabled == 1 && grand_total >= min_amt {
+                    let pts_earned = (grand_total * points_per_curr * 10.0).round() / 10.0;
+                    if pts_earned > 0.0 {
+                        // Check if points were already awarded for this document
+                        let mut check_rows = conn
+                            .query(
+                                "SELECT id FROM shop_loyalty_ledger WHERE profile_id = ? AND document_id = ? AND entry_type = 'earn' LIMIT 1",
+                                crate::turso_params![profile_id.clone(), data.invoice_id.clone()],
+                            )
+                            .await
+                            .ok();
+
+                        let already_awarded = if let Some(ref mut rows) = check_rows {
+                            rows.next().await.map(|r| r.is_some()).unwrap_or(false)
+                        } else {
+                            false
+                        };
+
+                        if !already_awarded {
+                            let mut c_pts_rows = conn
+                                .query(
+                                    "SELECT COALESCE(loyalty_pts, 0.0) FROM shop_customers WHERE id = ? AND profile_id = ?",
+                                    crate::turso_params![cust_id.clone(), profile_id.clone()],
+                                )
+                                .await
+                                .ok();
+
+                            let current_pts = if let Some(ref mut rows) = c_pts_rows {
+                                if let Ok(Some(row)) = rows.next().await {
+                                    row.get::<f64>(0).unwrap_or(0.0)
+                                } else {
+                                    0.0
+                                }
+                            } else {
+                                0.0
+                            };
+
+                            let new_total_pts = current_pts + pts_earned;
+                            let now_ts = SystemTime::now()
+                                .duration_since(UNIX_EPOCH)
+                                .unwrap_or_default()
+                                .as_secs() as i64;
+                            let expires_at = now_ts + (expiry_days * 86400);
+                            let lyt_ledger_id = format!("lyt-{}", ts);
+
+                            // Insert loyalty ledger entry
+                            let _ = conn
+                                .execute(
+                                    "INSERT INTO shop_loyalty_ledger \
+                                     (id, profile_id, customer_id, entry_type, points, balance_after, document_id, reason, expires_at, created_at) \
+                                     VALUES (?, ?, ?, 'earn', ?, ?, ?, ?, ?, strftime('%s','now'))",
+                                    crate::turso_params![
+                                        lyt_ledger_id,
+                                        profile_id.clone(),
+                                        cust_id.clone(),
+                                        pts_earned,
+                                        new_total_pts,
+                                        data.invoice_id.clone(),
+                                        format!("Points earned on invoice {}", doc_number),
+                                        expires_at
+                                    ],
+                                )
+                                .await;
+
+                            // Update customer loyalty points
+                            let _ = conn
+                                .execute(
+                                    "UPDATE shop_customers SET loyalty_pts = ?, loyalty_pts_expiring_at = COALESCE(loyalty_pts_expiring_at, ?), updated_at = strftime('%s','now') WHERE id = ? AND profile_id = ?",
+                                    crate::turso_params![new_total_pts, expires_at, cust_id.clone(), profile_id.clone()],
+                                )
+                                .await;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 8. Journal entry:
+    //    Payment: Debit Cash/Bank/StoreCredit/Wallet · Credit Accounts Receivable
+    //    Refund:  Debit Accounts Receivable · Credit Cash/Bank/StoreCredit/Wallet
     let cash_code = match mode.as_str() {
-        "store_credit" => "2150",
+        "wallet" | "store_credit" => "2150",
         "card" | "bank" | "cheque" => "1002",
         _ => "1001", // cash / upi
     };

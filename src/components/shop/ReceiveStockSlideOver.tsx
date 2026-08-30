@@ -2,6 +2,7 @@
 //
 // WHAT: Slide-over panel for receiving goods from a vendor.
 //       Uses VendorLookupSlideOver to pick a vendor.
+//       Uses ShopProductPickerModal for cat_6 items (with 12 items limit & search).
 //       Supports Batch No, Expiry Date, Free Scheme Qty,
 //       Vendor Invoice/Bill #, Transaction ID, Payment Method, Amount Paid & Invoice Screenshot.
 //
@@ -19,10 +20,10 @@ import { LuPlus, LuTrash2, LuLoader, LuFileText, LuImage, LuUpload } from "@qwik
 import { SlideOver } from "~/components/SlideOver";
 import { invoke } from "@tauri-apps/api/core";
 import { VendorLookupSlideOver, type VendorBasic } from "~/components/shop/VendorLookupSlideOver";
+import { ShopProductPickerModal } from "~/components/shop/ShopProductPickerModal";
 import { MediaPickerModal } from "~/components/media/MediaPickerModal";
 import { MediaModal } from "~/components/media/MediaModal";
 
-interface ShopItem { id: string; name: string; price: number; cost_price: number; sku?: string; }
 interface Warehouse { id: string; name: string; is_default: number; }
 
 export interface ReceiveStockSlideOverProps {
@@ -63,11 +64,12 @@ const labelStyle = {
 };
 
 export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ open, onSaved$ }) => {
-  const items = useSignal<ShopItem[]>([]);
   const warehouses = useSignal<Warehouse[]>([]);
   const lines = useSignal<ReceiveLine[]>([{ item_id: "", item_name: "", qty: 1, free_qty: 0, cost: 0, batch_no: "", expiry_date: "", shelf_location: "" }]);
   const pickedVendor = useSignal<VendorBasic | null>(null);
   const showVendorPicker = useSignal(false);
+  const showItemPicker = useSignal(false);
+  const activePickerLineIndex = useSignal<number | null>(null);
   const showMediaPicker = useSignal(false);
   const showMediaModal = useSignal(false);
   const warehouseId = useSignal("");
@@ -86,11 +88,7 @@ export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ o
     const isOpen = track(() => open.value);
     if (!isOpen || loaded.value) return;
     try {
-      const [its, whs] = await Promise.all([
-        invoke<ShopItem[]>("shop_list_items", {}),
-        invoke<Warehouse[]>("shop_list_warehouses", {}),
-      ]);
-      items.value = its;
+      const whs = await invoke<Warehouse[]>("shop_list_warehouses", {});
       warehouses.value = whs;
       warehouseId.value = whs.find(w => w.is_default)?.id ?? whs[0]?.id ?? "";
       loaded.value = true;
@@ -337,7 +335,7 @@ export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ o
           {/* Line items */}
           <div>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.625rem" }}>
-              <label style={{ ...labelStyle, marginBottom: 0 }}>Items Received</label>
+              <label style={{ ...labelStyle, marginBottom: 0 }}>Items Received (Category: cat_6)</label>
               <button type="button" onClick$={addLine}
                 style={{ display: "flex", alignItems: "center", gap: "0.25rem", background: "transparent", border: "none", color: "var(--accent)", fontSize: "0.8125rem", cursor: "pointer", fontWeight: "500" }}>
                 <LuPlus style="width:0.875rem;height:0.875rem;" /> Add row
@@ -358,25 +356,38 @@ export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ o
                     borderRadius: "0.5rem",
                   }}
                 >
-                  {/* Row 1: Item, Qty, Free, Cost, Remove */}
+                  {/* Row 1: Item Picker Button, Qty, Free, Cost, Remove */}
                   <div style={{ display: "grid", gridTemplateColumns: "1fr 4.5rem 4.5rem 5.5rem 1.75rem", gap: "0.5rem", alignItems: "center" }}>
                     <div>
-                      <span style={{ fontSize: "0.7rem", color: "var(--text-secondary)", fontWeight: "500", display: "block", marginBottom: "0.2rem" }}>Item</span>
-                      <select
-                        value={line.item_id}
-                        onChange$={(e) => {
-                          const sel = (e.target as HTMLSelectElement).value;
-                          const item = items.value.find(i => i.id === sel);
-                          lines.value = lines.value.map((l, i) =>
-                            i === idx ? { ...l, item_id: sel, item_name: item?.name ?? "", cost: item?.cost_price ?? 0 } : l
-                          );
+                      <span style={{ fontSize: "0.7rem", color: "var(--text-secondary)", fontWeight: "500", display: "block", marginBottom: "0.2rem" }}>Item (cat_6)</span>
+                      <button
+                        type="button"
+                        onClick$={() => {
+                          activePickerLineIndex.value = idx;
+                          showItemPicker.value = true;
                         }}
-                        style={{ ...inputStyle, height: "2.125rem", fontSize: "0.8125rem" }}>
-                        <option value="">— pick item —</option>
-                        {items.value.map(i => (
-                          <option key={i.id} value={i.id}>{`${i.name}${i.sku ? ` (${i.sku})` : ""}`}</option>
-                        ))}
-                      </select>
+                        style={{
+                          ...inputStyle,
+                          height: "2.125rem",
+                          fontSize: "0.8125rem",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          cursor: "pointer",
+                          textAlign: "left",
+                          borderColor: line.item_id ? "var(--accent)" : "var(--border)",
+                          background: line.item_id ? "var(--surface-3)" : "var(--field-fill)",
+                          color: line.item_id ? "var(--text-primary)" : "var(--text-secondary)",
+                          padding: "0 0.5rem",
+                        }}
+                      >
+                        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          {line.item_name || "— Pick Item —"}
+                        </span>
+                        <span style={{ fontSize: "0.7rem", color: "var(--accent)", fontWeight: "600", flexShrink: 0, marginLeft: "0.25rem" }}>
+                          {line.item_id ? "Change" : "🔍 Pick"}
+                        </span>
+                      </button>
                     </div>
 
                     <div>
@@ -497,6 +508,29 @@ export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ o
       </SlideOver>
 
       {/* Rendered after SlideOver to stack ON TOP (above) of the panel */}
+      <ShopProductPickerModal
+        open={showItemPicker}
+        title="Select Item to Receive"
+        subtitle="Choose product for stock receiving (Category: cat_6)."
+        systemCategoryId="cat_6"
+        selectedParentId={activePickerLineIndex.value !== null ? lines.value[activePickerLineIndex.value]?.item_id : undefined}
+        onSelect$={$((item) => {
+          if (activePickerLineIndex.value !== null) {
+            const idx = activePickerLineIndex.value;
+            lines.value = lines.value.map((l, i) =>
+              i === idx
+                ? {
+                    ...l,
+                    item_id: item?.id ?? "",
+                    item_name: item?.name ?? "",
+                    cost: item?.cost_price ?? l.cost ?? 0,
+                  }
+                : l
+            );
+          }
+        })}
+      />
+
       <VendorLookupSlideOver
         open={showVendorPicker}
         onPicked$={$((vendor: VendorBasic) => {

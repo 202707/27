@@ -61,7 +61,8 @@ export interface CustomerBillingContext {
   phone?: string | null;
   credit_limit: number;
   credit_used: number;
-  store_credit: number;
+  wallet_balance?: number;
+  store_credit?: number;
   collect_taxes: number;
   accepts_email_marketing: number;
   accepts_sms_marketing: number;
@@ -219,7 +220,7 @@ export const CustomerDetailSlideOver = component$<CustomerDetailSlideOverProps>(
         smsMarketing.value = cust.accepts_sms_marketing === 1;
         collectTaxes.value = cust.collect_taxes !== 0;
         gstSupplyType.value = cust.gst_supply_type || "regular";
-        storeCredit.value = cust.store_credit || 0;
+        storeCredit.value = cust.wallet_balance ?? cust.store_credit ?? 0;
         noteText.value = cust.notes || "";
         isEditingContact.value = false;
         isEditingNote.value = false;
@@ -319,7 +320,7 @@ export const CustomerDetailSlideOver = component$<CustomerDetailSlideOverProps>(
             city: customer.value.city || null,
             state: customer.value.state || null,
             credit_limit: customer.value.credit_limit || 0,
-            store_credit: storeCredit.value,
+            wallet_balance: storeCredit.value,
             notes: noteText.value || null,
             tags: JSON.stringify(tagsList.value),
             collect_taxes: collectTaxes.value ? 1 : 0,
@@ -660,7 +661,7 @@ export const CustomerDetailSlideOver = component$<CustomerDetailSlideOverProps>(
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
                   <LuCreditCard style={{ width: "1.1rem", height: "1.1rem", color: "#10b981" }} />
-                  <span style={{ fontSize: "0.875rem", color: "var(--text-primary)" }}>Store credit</span>
+                  <span style={{ fontSize: "0.875rem", color: "var(--text-primary)" }}>Wallet (Store credit)</span>
                 </div>
                 <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
                   <span style={{ fontSize: "1rem", fontWeight: "700", color: "#10b981", fontVariantNumeric: "tabular-nums" }}>

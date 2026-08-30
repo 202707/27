@@ -41,6 +41,9 @@ pub const SCHEMA_SQL: &[&str] = &[
     id TEXT PRIMARY KEY,
     profile_id TEXT NOT NULL,
     contact_id TEXT,
+    document_id TEXT,
+    reservation_id TEXT,
+    item_id TEXT,
     channel TEXT NOT NULL DEFAULT 'email',
     status TEXT NOT NULL DEFAULT 'pending',
     review_platform TEXT,
@@ -58,6 +61,68 @@ pub const SCHEMA_SQL: &[&str] = &[
   )"#,
     r#"CREATE INDEX IF NOT EXISTS idx_review_requests_profile ON review_requests (profile_id, created_at DESC)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_review_requests_status ON review_requests (status)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_review_requests_doc ON review_requests (document_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_review_requests_res ON review_requests (reservation_id)"#,
+    r#"CREATE TABLE IF NOT EXISTS reviews (
+    id TEXT PRIMARY KEY,
+    profile_id TEXT NOT NULL,
+    contact_id TEXT,
+    document_id TEXT,
+    reservation_id TEXT,
+    item_id TEXT,
+    variant_id TEXT,
+    direction TEXT NOT NULL DEFAULT 'guest_to_host',
+    rating INTEGER,
+    title TEXT,
+    review_text TEXT,
+    is_verified_purchase INTEGER NOT NULL DEFAULT 0,
+    is_published INTEGER NOT NULL DEFAULT 1,
+    response_text TEXT,
+    responded_at INTEGER,
+    created_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+    updated_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+  )"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_reviews_profile ON reviews (profile_id, created_at DESC)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_reviews_item ON reviews (profile_id, item_id, is_published)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_reviews_doc ON reviews (document_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_reviews_res ON reviews (reservation_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_reviews_contact ON reviews (contact_id)"#,
+    r#"CREATE TRIGGER IF NOT EXISTS trg_reviews_item_insert
+   AFTER INSERT ON reviews
+   WHEN NEW.item_id IS NOT NULL
+   BEGIN
+     UPDATE shop_items SET
+       avg_rating = ROUND(COALESCE((SELECT AVG(rating) FROM reviews WHERE item_id = NEW.item_id AND is_published = 1 AND rating IS NOT NULL), 0), 2),
+       review_count = COALESCE((SELECT COUNT(*) FROM reviews WHERE item_id = NEW.item_id AND is_published = 1), 0),
+       updated_at = strftime('%s','now')
+     WHERE id = NEW.item_id;
+   END"#,
+    r#"CREATE TRIGGER IF NOT EXISTS trg_reviews_item_update
+   AFTER UPDATE ON reviews
+   WHEN NEW.item_id IS NOT NULL OR OLD.item_id IS NOT NULL
+   BEGIN
+     UPDATE shop_items SET
+       avg_rating = ROUND(COALESCE((SELECT AVG(rating) FROM reviews WHERE item_id = NEW.item_id AND is_published = 1 AND rating IS NOT NULL), 0), 2),
+       review_count = COALESCE((SELECT COUNT(*) FROM reviews WHERE item_id = NEW.item_id AND is_published = 1), 0),
+       updated_at = strftime('%s','now')
+     WHERE id = NEW.item_id;
+
+     UPDATE shop_items SET
+       avg_rating = ROUND(COALESCE((SELECT AVG(rating) FROM reviews WHERE item_id = OLD.item_id AND is_published = 1 AND rating IS NOT NULL), 0), 2),
+       review_count = COALESCE((SELECT COUNT(*) FROM reviews WHERE item_id = OLD.item_id AND is_published = 1), 0),
+       updated_at = strftime('%s','now')
+     WHERE id = OLD.item_id AND OLD.item_id != NEW.item_id;
+   END"#,
+    r#"CREATE TRIGGER IF NOT EXISTS trg_reviews_item_delete
+   AFTER DELETE ON reviews
+   WHEN OLD.item_id IS NOT NULL
+   BEGIN
+     UPDATE shop_items SET
+       avg_rating = ROUND(COALESCE((SELECT AVG(rating) FROM reviews WHERE item_id = OLD.item_id AND is_published = 1 AND rating IS NOT NULL), 0), 2),
+       review_count = COALESCE((SELECT COUNT(*) FROM reviews WHERE item_id = OLD.item_id AND is_published = 1), 0),
+       updated_at = strftime('%s','now')
+     WHERE id = OLD.item_id;
+   END"#,
     r#"CREATE TABLE IF NOT EXISTS reviews_synced (
     id TEXT PRIMARY KEY,
     profile_id TEXT NOT NULL,
@@ -138,13 +203,15 @@ pub const SCHEMA_SQL: &[&str] = &[
      CASE WHEN ra.total_sent > 0 THEN ROUND(CAST(ra.total_opened AS REAL) / ra.total_sent * 100, 2) ELSE 0 END AS open_rate,
      CASE WHEN ra.total_opened > 0 THEN ROUND(CAST(ra.total_clicked AS REAL) / ra.total_opened * 100, 2) ELSE 0 END AS click_rate,
      CASE WHEN ra.total_sent > 0 THEN ROUND(CAST(ra.total_reviews_generated AS REAL) / ra.total_sent * 100, 2) ELSE 0 END AS conversion_rate,
-     -- Dynamically compute the global average rating across synced and manual testimonials
+     -- Dynamically compute the global average rating across synced, testimonials, and native reviews
      COALESCE((
         SELECT ROUND(AVG(rating), 2)
         FROM (
           SELECT star_rating as rating FROM reviews_synced WHERE profile_id = ra.profile_id AND star_rating > 0
           UNION ALL
           SELECT rating FROM testimonials WHERE profile_id = ra.profile_id AND rating > 0
+          UNION ALL
+          SELECT rating FROM reviews WHERE profile_id = ra.profile_id AND rating > 0 AND is_published = 1
         )
      ), 0) AS avg_rating
    FROM review_analytics ra;"#,
