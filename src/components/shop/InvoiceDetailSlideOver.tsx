@@ -40,8 +40,15 @@ export interface InvoiceLine {
   item_id: string;
   description: string | null;
   qty: number;
+  free_qty?: number | null;
+  pack_size?: string | null;
+  conversion_factor?: number | null;
   unit_price: number;
   unit_cost: number;
+  landing_cost?: number | null;
+  mrp?: number | null;
+  scheme_on?: number | null;
+  scheme_free?: number | null;
   discount_pct: number;
   discount_amt: number;
   tax_amount:   number;

@@ -53,8 +53,60 @@ export const ShopProductPickerModal = component$<ShopProductPickerModalProps>(({
   const loadItems = $(async () => {
     loading.value = true;
     try {
-      const list = await invoke<ShopItem[]>("shop_list_items");
-      items.value = Array.isArray(list) ? list : [];
+      const [list, variants] = await Promise.all([
+        invoke<ShopItem[]>("shop_list_items").catch(() => []),
+        invoke<Array<{
+          id: string;
+          item_id: string;
+          name: string;
+          sku?: string;
+          barcode?: string;
+          price?: number;
+          price_delta: number;
+          cost_price?: number;
+          default_mrp?: number;
+          pack_size?: string;
+          conversion_factor?: number;
+          media_url?: string;
+          seo_og_image?: string;
+          discount_pct?: number;
+          extra_discount?: number;
+        }>>("shop_list_all_active_variants", {}).catch(() => []),
+      ]);
+
+      const expanded: ShopItem[] = [];
+      const baseItems = Array.isArray(list) ? list : [];
+      const varList = Array.isArray(variants) ? variants : [];
+
+      for (const item of baseItems) {
+        const itemVars = varList.filter((v) => v.item_id === item.id);
+        if (item.has_variants === 1 && itemVars.length > 0) {
+          for (const v of itemVars) {
+            const vPrice = v.price !== undefined && v.price !== null && v.price !== 0
+              ? v.price
+              : ((v.price_delta || 0) !== 0 ? (item.price + v.price_delta) : item.price);
+            expanded.push({
+              ...item,
+              id: v.id,
+              name: `${item.name} — ${v.name}`,
+              price: vPrice,
+              cost_price: v.cost_price ?? item.cost_price,
+              sku: v.sku || item.sku,
+              barcode: v.barcode || item.barcode,
+              default_mrp: v.default_mrp ?? item.default_mrp,
+              pack_size: v.pack_size || item.pack_size,
+              conversion_factor: v.conversion_factor ?? item.conversion_factor,
+              discount_pct: v.discount_pct ?? item.discount_pct,
+              extra_discount: v.extra_discount ?? item.extra_discount,
+              media_url: v.media_url || item.media_url,
+              seo_og_image: v.seo_og_image || v.media_url || item.seo_og_image,
+            });
+          }
+        } else {
+          expanded.push(item);
+        }
+      }
+      items.value = expanded;
     } catch {
       items.value = [];
     } finally {

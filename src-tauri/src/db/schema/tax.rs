@@ -73,8 +73,9 @@ pub const TAX_SCHEMA: &[&str] = &[
     lut_valid_until     INTEGER,                           -- LUT expiration timestamp
     einvoice_enabled    INTEGER NOT NULL DEFAULT 0,
     eway_enabled        INTEGER NOT NULL DEFAULT 0,
-    components          TEXT NOT NULL DEFAULT '["CGST","SGST","IGST"]',
-    fiscal_year_start   TEXT NOT NULL DEFAULT '04-01',
+    tax_mode            TEXT NOT NULL DEFAULT 'item',      -- 'item' (per shop_items) | 'global' (flat checkout rate)
+    global_tax_rate     REAL,                              -- flat % rate applied at checkout when tax_mode = 'global'
+    global_tax_rate_id  TEXT,                              -- optional reference to fin_tax_rates for global rate
     created_at          INTEGER NOT NULL DEFAULT (strftime('%s','now')),
     updated_at          INTEGER NOT NULL DEFAULT (strftime('%s','now'))
   )"#,

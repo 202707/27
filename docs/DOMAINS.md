@@ -23,21 +23,21 @@ This document maps each business domain to its underlying SQLite tables, views, 
 - `shop_categories` — Hierarchical product category tree
 - `shop_brands` — Brand/manufacturer master with storefront layout sections and SEO
 - `shop_units` — Units of measurement (kg, piece, hour, night, session, etc.)
-- `shop_items` — Master table for all sellable goods, services, events, stays, rentals, and bundles
-- `shop_item_variants` — Product variants (size, color, weight)
-- `shop_item_batches` — Batch number and expiry date tracking (perishables, pharma)
+- `shop_items` — Master table for all sellable goods, services, events, stays, rentals, and bundles (includes `cost_price` [PTS], `price` [PTR], `default_mrp`, `pack_size`, `conversion_factor`)
+- `shop_item_variants` — Product variants (size, color, weight, pack sizes, conversion factors)
+- `shop_item_batches` — Batch number, expiry date, batch-specific `mrp`, `landing_cost` (net landed cost per unit), `pack_size`, and `conversion_factor` (perishables, pharma, FMCG)
 - `shop_barcodes` — Multiple barcode mappings per item/variant for POS scanners
 - `shop_price_lists` — Named price tiers (retail, wholesale, staff, happy hours)
 
 ---
 
-## Business Operations & Logistics (`src-tauri/src-tauri/src/db/schema/shop-ops.rs`)
+## Business Operations, Hospitality & Logistics (`src-tauri/src/db/schema/shop-ops.rs`)
 **Tables (35):**
-- **Stock (5)**: `shop_warehouses`, `shop_stock_ledger`, `shop_stock_adjustments`, `shop_reorder_rules`, `shop_stock_transfers`
-- **People (4)**: `shop_customers`, `shop_vendors`, `shop_vendor_items`, `shop_staff`
-- **Documents & Billing (3)**: `shop_documents`, `shop_document_lines`, `shop_document_payments`
+- **Stock (5)**: `shop_warehouses`, `shop_stock_ledger` (unit landed cost tracking), `shop_stock_adjustments`, `shop_reorder_rules`, `shop_stock_transfers`
+- **People (4)**: `shop_customers` (credit ledger, balances, DL No.), `shop_vendors`, `shop_vendor_items`, `shop_staff`
+- **Documents & Billing (3)**: `shop_documents` (vendor bill date, cash discounts, inward expenses, transporter/LR/vehicle tracking), `shop_document_lines` (landed cost, pack size, conversion factor, `free_qty`, `scheme_on`, `scheme_free`), `shop_document_payments`
 - **Storefront & Orders (7)**: `shop_collections`, `shop_orders`, `shop_order_lines`, `shop_order_fulfillments`, `shop_cart_sessions`, `shop_discount_codes`, `shop_shipping_rates`
-- **Reservations & Stays (4)**: `shop_reservations`, `shop_locations`, `shop_booking_guests`, `shop_folios`
+- **Hospitality & Stays (4)**: `shop_reservations`, `shop_locations` (rooms/tables/counters), `shop_booking_guests`, `shop_folios`
 - **Distribution & Routes (2)**: `shop_sales_routes`, `shop_route_visits`
 - **Manufacturing & BOM (4)**: `shop_bom_headers`, `shop_bom_lines`, `shop_production_orders`, `shop_production_logs`
 - **Analytics (2)**: `shop_analytics`, `shop_item_analytics`

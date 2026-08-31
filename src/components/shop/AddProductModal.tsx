@@ -36,7 +36,7 @@ import { VariantDetails } from "~/components/shop/VariantDetails";
 import { LuSliders } from "@qwikest/icons/lucide";
 import { invoke } from "@tauri-apps/api/core";
 import { useAppContext } from "~/lib/app-context";
-import { getCurrency, setGlobalCurrency } from "~/lib/fin-format";
+import { getCurrency, setGlobalCurrency, fmtMoney } from "~/lib/fin-format";
 
 import { CountryCurrencySelect } from "~/components/common/CountryCurrency";
 
@@ -71,6 +71,10 @@ export interface ShopItemVariant {
   width?: number;
   height?: number;
   dimension_unit?: string;
+  pack_size?: string;
+  conversion_factor?: number;
+  scheme_on?: number;
+  scheme_free?: number;
   country_of_origin?: string;
   allow_backorder?: number;
   track_inventory?: number;
@@ -78,6 +82,10 @@ export interface ShopItemVariant {
   is_taxable?: number;
   tax_inclusive?: number;
   color_hex?: string;
+  seo_title?: string;
+  seo_description?: string;
+  seo_robots?: string;
+  seo_block_indexing?: number;
   attributes: string;
 }
 
@@ -134,10 +142,20 @@ interface FormState {
   cost_price: string;
   compare_price: string;
   default_mrp: string;
+  unit_price: string;
   discount_pct: string;
   extra_discount: string;
   weight: string;
   weight_unit: string;
+  dim_length: string;
+  width: string;
+  height: string;
+  dimension_unit: string;
+  pack_size: string;
+  conversion_factor: string;
+  scheme_on: string;
+  scheme_free: string;
+  country_of_origin: string;
   currency: string;
   tax_rate_id: string;
   tax_inclusive: boolean;
@@ -168,15 +186,121 @@ const EMPTY: FormState = {
   cost_price: "",
   compare_price: "",
   default_mrp: "",
+  unit_price: "",
   discount_pct: "",
   extra_discount: "",
   weight: "",
   weight_unit: "kg",
+  dim_length: "",
+  width: "",
+  height: "",
+  dimension_unit: "cm",
+  pack_size: "",
+  conversion_factor: "1",
+  scheme_on: "",
+  scheme_free: "",
+  country_of_origin: "",
   currency: "INR",
   tax_rate_id: "",
   tax_inclusive: false,
   is_active: true,
   track_inventory: true,
+};
+
+type UnitCategory = "packaging" | "weight" | "volume" | "size" | "area" | "item";
+
+const UNIT_CATEGORY_MAP: Record<string, UnitCategory> = {
+  // Packaging & Pharma Units
+  strip: "packaging",
+  tab: "packaging",
+  cap: "packaging",
+  box: "packaging",
+  pack: "packaging",
+  bottle: "packaging",
+  vial: "packaging",
+  ampoule: "packaging",
+  tube: "packaging",
+  blister: "packaging",
+  carton: "packaging",
+  sachet: "packaging",
+  jar: "packaging",
+  tin: "packaging",
+  // Weight
+  mg: "weight",
+  g: "weight",
+  kg: "weight",
+  lb: "weight",
+  oz: "weight",
+  // Volume
+  ml: "volume",
+  cl: "volume",
+  l: "volume",
+  "m³": "volume",
+  // Size / Length
+  mm: "size",
+  cm: "size",
+  m: "size",
+  in: "size",
+  ft: "size",
+  // Area
+  "m²": "area",
+  "sq ft": "area",
+  // Items & Pieces
+  item: "item",
+  piece: "item",
+  unit: "item",
+  pair: "item",
+  dozen: "item",
+};
+
+const UNIT_OPTIONS: Record<UnitCategory, { value: string; label: string }[]> = {
+  packaging: [
+    { value: "strip", label: "Strip (strip)" },
+    { value: "tab", label: "Tablet (tab)" },
+    { value: "cap", label: "Capsule (cap)" },
+    { value: "box", label: "Box (box)" },
+    { value: "pack", label: "Pack (pack)" },
+    { value: "bottle", label: "Bottle (btl)" },
+    { value: "vial", label: "Vial (vial)" },
+    { value: "ampoule", label: "Ampoule (amp)" },
+    { value: "tube", label: "Tube (tube)" },
+    { value: "blister", label: "Blister (blister)" },
+    { value: "carton", label: "Carton (ctn)" },
+    { value: "sachet", label: "Sachet (sachet)" },
+    { value: "jar", label: "Jar (jar)" },
+    { value: "tin", label: "Tin (tin)" },
+  ],
+  weight: [
+    { value: "mg", label: "Milligram (mg)" },
+    { value: "g", label: "Gram (g)" },
+    { value: "kg", label: "Kilogram (kg)" },
+    { value: "lb", label: "Pound (lb)" },
+    { value: "oz", label: "Ounce (oz)" },
+  ],
+  volume: [
+    { value: "ml", label: "Milliliter (ml)" },
+    { value: "cl", label: "Centiliter (cl)" },
+    { value: "l", label: "Liter (L)" },
+    { value: "m³", label: "Cubic meter (m³)" },
+  ],
+  size: [
+    { value: "mm", label: "Millimeter (mm)" },
+    { value: "cm", label: "Centimeter (cm)" },
+    { value: "m", label: "Meter (m)" },
+    { value: "in", label: "Inch (in)" },
+    { value: "ft", label: "Foot (ft)" },
+  ],
+  area: [
+    { value: "m²", label: "Square meter (m²)" },
+    { value: "sq ft", label: "Square foot (sq ft)" },
+  ],
+  item: [
+    { value: "item", label: "Item (item)" },
+    { value: "piece", label: "Piece (pc)" },
+    { value: "unit", label: "Unit (unit)" },
+    { value: "pair", label: "Pair (pr)" },
+    { value: "dozen", label: "Dozen (doz)" },
+  ],
 };
 
 const inputStyle = {
@@ -261,6 +385,29 @@ export const AddProductModal = component$<AddProductModalProps>(
     const taxRates = useSignal<{ id: string; name: string; rate_pct: number }[]>([]);
     const brands = useSignal<{ id: string; name: string }[]>([]);
     const supportedCurrencies = useSignal<string[]>(["INR", "USD", "EUR", "GBP"]);
+
+    // Unit price calculation states
+    const unitPricePopoverOpen = useSignal(false);
+    const unitTotalAmount = useSignal(100);
+    const unitTotalUnit = useSignal("g");
+    const unitBaseMeasure = useSignal(1);
+    const unitBaseUnit = useSignal("kg");
+
+    // Keep Base Measure unit strictly aligned to matching Total Amount Unit category
+    useTask$(({ track }) => {
+      const totalUnit = track(() => unitTotalUnit.value);
+      const cat = UNIT_CATEGORY_MAP[totalUnit] || "weight";
+      const allowed = UNIT_OPTIONS[cat];
+      if (allowed && !allowed.some(o => o.value === unitBaseUnit.value)) {
+        unitBaseUnit.value = allowed[0].value;
+      }
+    });
+
+    // Packaging & Dimensions Modal Signal
+    const hasPackaging = useSignal(false);
+
+    // Scheme & Bonus Promotion Signal
+    const hasScheme = useSignal(false);
 
     // Media & Slider Modal Signals
     const hasMedia = useSignal(false);
@@ -456,6 +603,7 @@ export const AddProductModal = component$<AddProductModalProps>(
         isEdit.value = false;
         selectedSlider.value = null;
         hasMedia.value = false;
+        hasPackaging.value = false;
         return;
       }
 
@@ -493,10 +641,33 @@ export const AddProductModal = component$<AddProductModalProps>(
         form.cost_price = (item.cost_price || 0) > 0 ? String(item.cost_price) : "";
         form.compare_price = item.compare_price && item.compare_price > 0 ? String(item.compare_price) : "";
         form.default_mrp = (item.default_mrp || 0) > 0 ? String(item.default_mrp) : "";
+        form.unit_price = item.unit_price && item.unit_price > 0 ? String(item.unit_price) : "";
         form.discount_pct = item.discount_pct > 0 ? String(item.discount_pct) : "";
         form.extra_discount = item.extra_discount && item.extra_discount > 0 ? String(item.extra_discount) : "";
         form.weight = item.weight && item.weight > 0 ? String(item.weight) : "";
         form.weight_unit = item.weight_unit ?? "kg";
+        form.dim_length = item.dim_length && item.dim_length > 0 ? String(item.dim_length) : "";
+        form.width = item.width && item.width > 0 ? String(item.width) : "";
+        form.height = item.height && item.height > 0 ? String(item.height) : "";
+        form.dimension_unit = item.dimension_unit ?? "cm";
+        form.pack_size = item.pack_size ?? "";
+        form.conversion_factor = item.conversion_factor ? String(item.conversion_factor) : "1";
+        form.scheme_on = item.scheme_on && item.scheme_on > 0 ? String(item.scheme_on) : "";
+        form.scheme_free = item.scheme_free && item.scheme_free > 0 ? String(item.scheme_free) : "";
+        form.country_of_origin = item.country_of_origin ?? "";
+        hasPackaging.value = Boolean(
+          (item.weight && item.weight > 0) ||
+          (item.dim_length && item.dim_length > 0) ||
+          (item.width && item.width > 0) ||
+          (item.height && item.height > 0) ||
+          item.pack_size ||
+          (item.conversion_factor && item.conversion_factor > 1) ||
+          item.country_of_origin
+        );
+        hasScheme.value = Boolean(
+          (item.scheme_on && item.scheme_on > 0) ||
+          (item.scheme_free && item.scheme_free > 0)
+        );
         form.media_url = item.media_url ?? "";
         form.currency = item.currency ?? "INR";
         form.is_active = item.is_active === 1;
@@ -573,6 +744,8 @@ export const AddProductModal = component$<AddProductModalProps>(
         selectedSlider.value = null;
         parentProductName.value = "";
         hasMedia.value = false;
+        hasPackaging.value = false;
+        hasScheme.value = false;
         hasVariants.value = false;
         optionsStale.value = false;
         variantOptions.value = [];
@@ -636,10 +809,20 @@ export const AddProductModal = component$<AddProductModalProps>(
           cost_price: form.cost_price ? parseFloat(form.cost_price) : 0,
           compare_price: form.compare_price ? parseFloat(form.compare_price) : undefined,
           default_mrp: form.default_mrp ? parseFloat(form.default_mrp) : 0,
+          unit_price: form.unit_price && parseFloat(form.unit_price) > 0 ? parseFloat(form.unit_price) : 0,
           discount_pct: form.discount_pct ? parseFloat(form.discount_pct) : 0,
           extra_discount: form.extra_discount ? parseFloat(form.extra_discount) : 0,
-          weight: form.weight && parseFloat(form.weight) > 0 ? parseFloat(form.weight) : undefined,
-          weight_unit: form.weight && parseFloat(form.weight) > 0 ? (form.weight_unit.trim() || undefined) : undefined,
+          weight: hasPackaging.value && form.weight && parseFloat(form.weight) > 0 ? parseFloat(form.weight) : undefined,
+          weight_unit: hasPackaging.value && form.weight && parseFloat(form.weight) > 0 ? (form.weight_unit.trim() || undefined) : undefined,
+          dim_length: hasPackaging.value && form.dim_length && parseFloat(form.dim_length) > 0 ? parseFloat(form.dim_length) : undefined,
+          width: hasPackaging.value && form.width && parseFloat(form.width) > 0 ? parseFloat(form.width) : undefined,
+          height: hasPackaging.value && form.height && parseFloat(form.height) > 0 ? parseFloat(form.height) : undefined,
+          dimension_unit: hasPackaging.value && (form.dim_length || form.width || form.height) ? (form.dimension_unit.trim() || undefined) : undefined,
+          pack_size: hasPackaging.value ? (form.pack_size.trim() || undefined) : undefined,
+          conversion_factor: hasPackaging.value && form.conversion_factor && parseFloat(form.conversion_factor) > 0 ? parseFloat(form.conversion_factor) : undefined,
+          scheme_on: hasScheme.value && form.scheme_on && parseFloat(form.scheme_on) > 0 ? parseFloat(form.scheme_on) : 0,
+          scheme_free: hasScheme.value && form.scheme_free && parseFloat(form.scheme_free) > 0 ? parseFloat(form.scheme_free) : 0,
+          country_of_origin: hasPackaging.value ? (form.country_of_origin.trim() || undefined) : undefined,
           category_id: form.category_id || "cat_6",
           shop_category_id: form.shop_category_id || undefined,
           parent_id: form.parent_id || undefined,
@@ -657,6 +840,8 @@ export const AddProductModal = component$<AddProductModalProps>(
           video_url: hasMedia.value ? (form.video_url.trim() || undefined) : undefined,
           video_media_id: hasMedia.value ? (form.video_media_id || undefined) : undefined,
           currency: form.currency,
+          tax_rate_id: form.tax_rate_id || undefined,
+          is_taxable: form.tax_rate_id !== "" && form.tax_rate_id !== "exempt" && form.tax_rate_id !== "nil",
           tax_inclusive: form.tax_inclusive,
           track_inventory: form.track_inventory ? 1 : 0,
           options: JSON.stringify(variantOptions.value),
@@ -692,18 +877,17 @@ export const AddProductModal = component$<AddProductModalProps>(
                 ? v.price_delta
                 : (baseSellingPrice > 0 ? finalPrice - baseSellingPrice : finalPrice);
               return {
-                item_id: saved.id,
                 name: v.name,
                 sku: v.sku || undefined,
                 barcode: v.barcode || undefined,
                 price: finalPrice,
                 price_delta: finalDelta,
                 cost_price: v.cost_price || 0,
-                compare_price: v.compare_price || undefined,
-                default_mrp: v.default_mrp || 0,
-                unit_price: v.unit_price || 0,
-                discount_pct: v.discount_pct || 0,
-                extra_discount: v.extra_discount || 0,
+                compare_price: (v.compare_price && v.compare_price > 0) ? v.compare_price : undefined,
+                default_mrp: (v.default_mrp && v.default_mrp > 0) ? v.default_mrp : 0,
+                unit_price: (v.unit_price && v.unit_price > 0) ? v.unit_price : 0,
+                discount_pct: (v.discount_pct && v.discount_pct > 0) ? v.discount_pct : 0,
+                extra_discount: (v.extra_discount && v.extra_discount > 0) ? v.extra_discount : 0,
                 stock_qty: v.stock_qty || 0,
                 media_id: v.media_id || undefined,
                 media_url: v.media_url || undefined,
@@ -716,6 +900,10 @@ export const AddProductModal = component$<AddProductModalProps>(
                 width: v.width || 0,
                 height: v.height || 0,
                 dimension_unit: v.dimension_unit || "cm",
+                pack_size: v.pack_size || (hasPackaging.value ? (form.pack_size.trim() || undefined) : undefined),
+                conversion_factor: (v.conversion_factor || 0) > 0 ? v.conversion_factor : (hasPackaging.value && form.conversion_factor ? parseFloat(form.conversion_factor) : 1),
+                scheme_on: (v.scheme_on || 0) > 0 ? v.scheme_on : (hasScheme.value && form.scheme_on ? parseFloat(form.scheme_on) : 0),
+                scheme_free: (v.scheme_free || 0) > 0 ? v.scheme_free : (hasScheme.value && form.scheme_free ? parseFloat(form.scheme_free) : 0),
                 country_of_origin: v.country_of_origin || undefined,
                 allow_backorder: v.allow_backorder ?? 0,
                 track_inventory: v.track_inventory ?? 1,
@@ -1056,25 +1244,27 @@ export const AddProductModal = component$<AddProductModalProps>(
                   </div>
                 </div>
 
-                {/* Row 2: Selling Price | Compare At Price */}
-                <div style={{ display: "flex", gap: "0.75rem" }}>
-                  <div style={{ flex: "1" }}>
-                    <label style={labelStyle}>
-                      Selling Price <span style="color:var(--error);">*</span>
-                    </label>
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      value={form.price}
-                      onInput$={(e) => { form.price = (e.target as HTMLInputElement).value; }}
-                      placeholder="0.00"
-                      style={inputStyle}
-                      onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
-                      onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
-                    />
-                  </div>
-                  <div style={{ flex: "1" }}>
+                {/* Row 2: Selling Price */}
+                <div>
+                  <label style={labelStyle}>
+                    Selling Price <span style="color:var(--error);">*</span>
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={form.price}
+                    onInput$={(e) => { form.price = (e.target as HTMLInputElement).value; }}
+                    placeholder="0.00"
+                    style={inputStyle}
+                    onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
+                    onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
+                  />
+                </div>
+
+                {/* Row 2.5: Additional Display Prices (Compare At Price & Unit Price Popover) */}
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem" }}>
+                  <div>
                     <label style={labelStyle}>Compare At Price</label>
                     <input
                       type="number"
@@ -1087,6 +1277,189 @@ export const AddProductModal = component$<AddProductModalProps>(
                       onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
                       onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
                     />
+                  </div>
+
+                  <div style={{ position: "relative" }}>
+                    <label style={labelStyle}>Unit Price</label>
+                    <button
+                      type="button"
+                      onClick$={() => { unitPricePopoverOpen.value = !unitPricePopoverOpen.value; }}
+                      style={{
+                        ...inputStyle,
+                        background: "var(--field-fill)",
+                        textAlign: "left" as const,
+                        cursor: "pointer",
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                      }}
+                    >
+                      <span style={{ color: "var(--text-primary)" }}>
+                        {form.unit_price && parseFloat(form.unit_price) > 0 ? `${fmtMoney(parseFloat(form.unit_price), form.currency)} / ${unitTotalAmount.value}${unitTotalUnit.value}` : "--"}
+                      </span>
+                      <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>▼</span>
+                    </button>
+
+                    {/* Popover Card */}
+                    {unitPricePopoverOpen.value && (
+                      <div style={{ position: "absolute", top: "100%", right: "0", marginTop: "0.375rem", width: "310px", padding: "1rem", background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.5rem", boxShadow: "0 10px 30px rgba(0,0,0,0.5)", zIndex: 50, display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+                        {/* Total amount section */}
+                        <div>
+                          <div style={{ fontSize: "0.75rem", fontWeight: "600", color: "var(--text-primary)", marginBottom: "0.35rem" }}>
+                            Total amount
+                          </div>
+                          <div style={{ display: "flex", gap: "0.375rem" }}>
+                            <input
+                              type="number"
+                              value={unitTotalAmount.value}
+                              onInput$={(e) => { unitTotalAmount.value = parseFloat((e.target as HTMLInputElement).value) || 1; }}
+                              style={{ ...inputStyle, height: "32px", flex: 1, fontSize: "0.8125rem" }}
+                            />
+                            <select
+                              value={unitTotalUnit.value}
+                              onChange$={(e) => { unitTotalUnit.value = (e.target as HTMLSelectElement).value; }}
+                              style={{
+                                ...inputStyle,
+                                height: "32px",
+                                width: "135px",
+                                fontSize: "0.75rem",
+                                backgroundImage: SELECT_ARROW,
+                                backgroundRepeat: "no-repeat",
+                                backgroundPosition: "right 0.5rem center",
+                                appearance: "none" as const,
+                                paddingRight: "1.5rem",
+                              }}
+                            >
+                              <optgroup label="Packaging & Pharma">
+                                <option value="strip">Strip (strip)</option>
+                                <option value="tab">Tablet (tab)</option>
+                                <option value="cap">Capsule (cap)</option>
+                                <option value="box">Box (box)</option>
+                                <option value="pack">Pack (pack)</option>
+                                <option value="bottle">Bottle (btl)</option>
+                                <option value="vial">Vial (vial)</option>
+                                <option value="ampoule">Ampoule (amp)</option>
+                                <option value="tube">Tube (tube)</option>
+                                <option value="blister">Blister (blister)</option>
+                                <option value="carton">Carton (ctn)</option>
+                                <option value="sachet">Sachet (sachet)</option>
+                              </optgroup>
+                              <optgroup label="Weight">
+                                <option value="mg">Milligram (mg)</option>
+                                <option value="g">Gram (g)</option>
+                                <option value="kg">Kilogram (kg)</option>
+                                <option value="lb">Pound (lb)</option>
+                                <option value="oz">Ounce (oz)</option>
+                              </optgroup>
+                              <optgroup label="Volume">
+                                <option value="ml">Milliliter (ml)</option>
+                                <option value="cl">Centiliter (cl)</option>
+                                <option value="l">Liter (L)</option>
+                                <option value="m³">Cubic meter (m³)</option>
+                              </optgroup>
+                              <optgroup label="Size & Length">
+                                <option value="mm">Millimeter (mm)</option>
+                                <option value="cm">Centimeter (cm)</option>
+                                <option value="m">Meter (m)</option>
+                                <option value="in">Inch (in)</option>
+                                <option value="ft">Foot (ft)</option>
+                              </optgroup>
+                              <optgroup label="Area">
+                                <option value="m²">Square meter (m²)</option>
+                                <option value="sq ft">Square foot (sq ft)</option>
+                              </optgroup>
+                              <optgroup label="Per item / Pieces">
+                                <option value="item">Item (item)</option>
+                                <option value="piece">Piece (pc)</option>
+                                <option value="unit">Unit (unit)</option>
+                                <option value="pair">Pair (pr)</option>
+                                <option value="dozen">Dozen (doz)</option>
+                              </optgroup>
+                              {units.value.length > 0 && (
+                                <optgroup label="Store Profile Units">
+                                  {units.value.map(u => (
+                                    <option key={u.id} value={u.symbol || u.name.toLowerCase()}>
+                                      {`${u.name} (${u.symbol})`}
+                                    </option>
+                                  ))}
+                                </optgroup>
+                              )}
+                            </select>
+                          </div>
+                        </div>
+
+                        {/* Base measure section */}
+                        <div>
+                          <div style={{ fontSize: "0.75rem", fontWeight: "600", color: "var(--text-primary)", marginBottom: "0.35rem" }}>
+                            Base measure
+                          </div>
+                          <div style={{ display: "flex", gap: "0.375rem" }}>
+                            <input
+                              type="number"
+                              value={unitBaseMeasure.value}
+                              onInput$={(e) => { unitBaseMeasure.value = parseFloat((e.target as HTMLInputElement).value) || 1; }}
+                              style={{ ...inputStyle, height: "32px", flex: 1, fontSize: "0.8125rem" }}
+                            />
+                            <select
+                              value={unitBaseUnit.value}
+                              onChange$={(e) => { unitBaseUnit.value = (e.target as HTMLSelectElement).value; }}
+                              style={{
+                                ...inputStyle,
+                                height: "32px",
+                                width: "135px",
+                                fontSize: "0.75rem",
+                                backgroundImage: SELECT_ARROW,
+                                backgroundRepeat: "no-repeat",
+                                backgroundPosition: "right 0.5rem center",
+                                appearance: "none" as const,
+                                paddingRight: "1.5rem",
+                              }}
+                            >
+                              {(UNIT_OPTIONS[UNIT_CATEGORY_MAP[unitTotalUnit.value] || "weight"] || []).map((opt) => (
+                                <option key={opt.value} value={opt.value}>
+                                  {opt.label}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
+
+                        {/* Footer buttons */}
+                        <div style={{ margin: "0.5rem -1rem 0 -1rem", padding: "0.75rem 1rem 0 1rem", borderTop: "1px solid var(--border)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                          <button
+                            type="button"
+                            onClick$={() => {
+                              form.unit_price = "";
+                              unitPricePopoverOpen.value = false;
+                            }}
+                            style={{ height: "2rem", padding: "0 0.75rem", background: "transparent", border: "1px solid rgba(239,68,68,0.3)", borderRadius: "0.5rem", color: "var(--error, #ef4444)", fontSize: "0.75rem", fontWeight: "600", cursor: "pointer" }}
+                          >
+                            Clear
+                          </button>
+                          <div style={{ display: "flex", gap: "0.375rem" }}>
+                            <button
+                              type="button"
+                              onClick$={() => { unitPricePopoverOpen.value = false; }}
+                              style={{ height: "2rem", padding: "0 0.75rem", background: "var(--surface-3)", border: "1px solid var(--border)", borderRadius: "0.5rem", color: "var(--text-primary)", fontSize: "0.75rem", fontWeight: "500", cursor: "pointer" }}
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              onClick$={() => {
+                                const sellPrice = parseFloat(form.price) || 0;
+                                const calc = sellPrice > 0 ? (sellPrice / (unitTotalAmount.value || 1)) * (unitBaseMeasure.value || 1) : 0;
+                                form.unit_price = calc > 0 ? calc.toFixed(2) : "";
+                                unitPricePopoverOpen.value = false;
+                              }}
+                              style={{ height: "2rem", padding: "0 0.75rem", background: "var(--button-primary-bg, #2563eb)", border: "none", borderRadius: "0.5rem", color: "var(--button-primary-text, #ffffff)", fontSize: "0.75rem", fontWeight: "600", cursor: "pointer" }}
+                            >
+                              Done
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -1156,36 +1529,6 @@ export const AddProductModal = component$<AddProductModalProps>(
                   </div>
                 </div>
 
-                {/* Row 3.6: Shipping Weight & Weight Unit */}
-                <div style={{ display: "flex", gap: "0.75rem" }}>
-                  <div style={{ flex: "2" }}>
-                    <label style={labelStyle}>Item Weight</label>
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      value={form.weight}
-                      onInput$={(e) => { form.weight = (e.target as HTMLInputElement).value; }}
-                      placeholder="0.00"
-                      style={inputStyle}
-                      onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
-                      onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
-                    />
-                  </div>
-                  <div style={{ flex: "1" }}>
-                    <label style={labelStyle}>Weight Unit</label>
-                    <select
-                      value={form.weight_unit}
-                      onChange$={(e) => { form.weight_unit = (e.target as HTMLSelectElement).value; }}
-                      style={{ ...inputStyle, height: "38px" }}
-                    >
-                      <option value="kg">kg</option>
-                      <option value="g">g</option>
-                      <option value="lb">lb</option>
-                      <option value="oz">oz</option>
-                    </select>
-                  </div>
-                </div>
 
                 {/* Row 4: GST / Tax Rate */}
                 {taxRates.value.length > 0 && (
@@ -1278,9 +1621,9 @@ export const AddProductModal = component$<AddProductModalProps>(
               </div>
             </div>
 
-            {/* ═══ Section 2.5 — Category Metafields & Variants Matrix ════════════════ */}
-            <div style={{ marginBottom: "1.5rem" }}>
-              {/* Outer Card Box */}
+            {/* ═══ Modular Expandable Boxes Container (gap = 1rem) ═══════════════ */}
+            <div style={{ display: "flex", flexDirection: "column", gap: "1rem", marginBottom: "1.5rem" }}>
+              {/* ═══ Section 2.5 — Category Metafields & Variants Matrix ════════════════ */}
               <div
                 style={{
                   borderRadius: "0.5rem",
@@ -2248,10 +2591,8 @@ export const AddProductModal = component$<AddProductModalProps>(
                   </div>
                 )}
               </div>
-            </div>
 
-            {/* ═══ Section 3 — Media & Video ═════════════════════════════════ */}
-            <div style={{ marginBottom: "1.5rem" }}>
+              {/* ═══ Section 3 — Media & Video ═════════════════════════════════ */}
               {/* Outer Card Box */}
               <div
                 style={{
@@ -2499,6 +2840,349 @@ export const AddProductModal = component$<AddProductModalProps>(
                         Supports YouTube link, Shorts-style video feed URL, or uploaded video media file.
                       </div>
                     </div>
+                  </div>
+                )}
+              </div>
+
+              {/* ═══ Section 3.5 — Weight, Dimensions & Packaging ════════════════ */}
+              {/* Outer Card Box */}
+              <div
+                style={{
+                  borderRadius: "0.5rem",
+                  border: "1px solid var(--border)",
+                  background: "var(--surface-2)",
+                  overflow: "hidden",
+                }}
+              >
+                {/* Header Title with Toggle Switch */}
+                <div
+                  style={{
+                    padding: "0.875rem 1rem",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    borderBottom: hasPackaging.value ? "1px solid var(--border)" : "none",
+                    background: "var(--surface-2)",
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: "0.9375rem", fontWeight: "600", color: "var(--text-primary)" }}>
+                      Weight, Dimensions & Packaging
+                    </div>
+                    <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "2px" }}>
+                      Shipping weight, box dimensions, pack size, and unit conversion
+                    </div>
+                  </div>
+
+                  {/* Top Header Toggle Switch */}
+                  <button
+                    type="button"
+                    onClick$={() => {
+                      hasPackaging.value = !hasPackaging.value;
+                    }}
+                    role="switch"
+                    aria-checked={hasPackaging.value}
+                    style={{
+                      width: "2.75rem",
+                      height: "1.5rem",
+                      borderRadius: "9999px",
+                      border: "none",
+                      cursor: "pointer",
+                      background: hasPackaging.value ? "var(--accent)" : "var(--border)",
+                      position: "relative",
+                      transition: "background 200ms ease",
+                      flexShrink: "0",
+                    }}
+                  >
+                    <span
+                      style={{
+                        position: "absolute",
+                        top: "0.1875rem",
+                        left: hasPackaging.value ? "1.3125rem" : "0.1875rem",
+                        width: "1.125rem",
+                        height: "1.125rem",
+                        background: hasPackaging.value ? "var(--button-primary-text)" : "white",
+                        borderRadius: "9999px",
+                        transition: "left 200ms ease",
+                        boxShadow: "0 1px 3px rgba(0,0,0,0.2)",
+                      }}
+                    />
+                  </button>
+                </div>
+
+                {/* Main Content Area inside Card */}
+                {hasPackaging.value && (
+                  <div style={{ padding: "1rem", display: "flex", flexDirection: "column", gap: "1rem" }}>
+                    {/* Row 1: Shipping Weight & Weight Unit */}
+                    <div style={{ display: "flex", gap: "0.75rem" }}>
+                      <div style={{ flex: "2" }}>
+                        <label style={labelStyle}>Item Weight</label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={form.weight}
+                          onInput$={(e) => { form.weight = (e.target as HTMLInputElement).value; }}
+                          placeholder="0.00"
+                          style={inputStyle}
+                          onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
+                          onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
+                        />
+                      </div>
+                      <div style={{ flex: "1" }}>
+                        <label style={labelStyle}>Weight Unit</label>
+                        <select
+                          value={form.weight_unit}
+                          onChange$={(e) => { form.weight_unit = (e.target as HTMLSelectElement).value; }}
+                          style={{ ...inputStyle, height: "38px" }}
+                        >
+                          <option value="kg">kg</option>
+                          <option value="g">g</option>
+                          <option value="lb">lb</option>
+                          <option value="oz">oz</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    {/* Row 2: Dimensions (L x W x H) & Dimension Unit */}
+                    <div>
+                      <label style={labelStyle}>Dimensions (L × W × H)</label>
+                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr 1fr", gap: "0.5rem" }}>
+                        <div>
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.1"
+                            value={form.dim_length}
+                            onInput$={(e) => { form.dim_length = (e.target as HTMLInputElement).value; }}
+                            placeholder="Length"
+                            style={inputStyle}
+                            onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
+                            onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
+                          />
+                        </div>
+                        <div>
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.1"
+                            value={form.width}
+                            onInput$={(e) => { form.width = (e.target as HTMLInputElement).value; }}
+                            placeholder="Width"
+                            style={inputStyle}
+                            onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
+                            onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
+                          />
+                        </div>
+                        <div>
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.1"
+                            value={form.height}
+                            onInput$={(e) => { form.height = (e.target as HTMLInputElement).value; }}
+                            placeholder="Height"
+                            style={inputStyle}
+                            onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
+                            onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
+                          />
+                        </div>
+                        <div>
+                          <select
+                            value={form.dimension_unit}
+                            onChange$={(e) => { form.dimension_unit = (e.target as HTMLSelectElement).value; }}
+                            style={{ ...inputStyle, height: "38px" }}
+                          >
+                            <option value="cm">cm</option>
+                            <option value="in">inches (in)</option>
+                            <option value="mm">mm</option>
+                            <option value="m">m</option>
+                          </select>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Row 3: Packaging Spec & Units per Pack (Conversion Factor) */}
+                    <div style={{ display: "grid", gridTemplateColumns: "1.5fr 1fr", gap: "0.75rem" }}>
+                      <div>
+                        <label style={labelStyle}>
+                          Packaging Size
+                          <span style={{ fontSize: "0.7rem", color: "var(--text-secondary)", marginLeft: "0.375rem" }}>(e.g. 15x1x10, 10 TAB, 100ml)</span>
+                        </label>
+                        <input
+                          type="text"
+                          value={form.pack_size}
+                          onInput$={(e) => { form.pack_size = (e.target as HTMLInputElement).value; }}
+                          placeholder="e.g. 10 TAB / 15x1x10 / Box of 24"
+                          style={inputStyle}
+                          onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
+                          onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
+                        />
+                      </div>
+                      <div>
+                        <label style={labelStyle}>
+                          Units per Pack
+                          <span style={{ fontSize: "0.7rem", color: "var(--text-secondary)", marginLeft: "0.375rem" }}>(Conversion Factor)</span>
+                        </label>
+                        <input
+                          type="number"
+                          min="0.01"
+                          step="0.01"
+                          value={form.conversion_factor}
+                          onInput$={(e) => { form.conversion_factor = (e.target as HTMLInputElement).value; }}
+                          placeholder="1"
+                          style={inputStyle}
+                          onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
+                          onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
+                        />
+                      </div>
+                    </div>
+
+                    {/* Row 4: Country of Origin */}
+                    <div>
+                      <label style={labelStyle}>Country of Origin</label>
+                      <input
+                        type="text"
+                        value={form.country_of_origin}
+                        onInput$={(e) => { form.country_of_origin = (e.target as HTMLInputElement).value; }}
+                        placeholder="e.g. India"
+                        style={inputStyle}
+                        onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
+                        onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* ═══ Section 3.6 — Scheme & Promotional Offer ════════════════ */}
+              {/* Outer Card Box */}
+              <div
+                style={{
+                  borderRadius: "0.5rem",
+                  border: "1px solid var(--border)",
+                  background: "var(--surface-2)",
+                  overflow: "hidden",
+                }}
+              >
+                {/* Header Title with Toggle Switch */}
+                <div
+                  style={{
+                    padding: "0.875rem 1rem",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    borderBottom: hasScheme.value ? "1px solid var(--border)" : "none",
+                    background: "var(--surface-2)",
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: "0.9375rem", fontWeight: "600", color: "var(--text-primary)" }}>
+                      Scheme & Promotional Offers
+                    </div>
+                    <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "2px" }}>
+                      Buy X Get Y Free promotional rules (e.g. Buy 10, Get 1 Free)
+                    </div>
+                  </div>
+
+                  {/* Top Header Toggle Switch */}
+                  <button
+                    type="button"
+                    onClick$={() => {
+                      hasScheme.value = !hasScheme.value;
+                    }}
+                    role="switch"
+                    aria-checked={hasScheme.value}
+                    style={{
+                      width: "2.75rem",
+                      height: "1.5rem",
+                      borderRadius: "9999px",
+                      border: "none",
+                      cursor: "pointer",
+                      background: hasScheme.value ? "var(--accent)" : "var(--border)",
+                      position: "relative",
+                      transition: "background 200ms ease",
+                      flexShrink: "0",
+                    }}
+                  >
+                    <span
+                      style={{
+                        position: "absolute",
+                        top: "0.1875rem",
+                        left: hasScheme.value ? "1.3125rem" : "0.1875rem",
+                        width: "1.125rem",
+                        height: "1.125rem",
+                        background: hasScheme.value ? "var(--button-primary-text)" : "white",
+                        borderRadius: "9999px",
+                        transition: "left 200ms ease",
+                        boxShadow: "0 1px 3px rgba(0,0,0,0.2)",
+                      }}
+                    />
+                  </button>
+                </div>
+
+                {/* Main Content Area inside Card */}
+                {hasScheme.value && (
+                  <div style={{ padding: "1rem", display: "flex", flexDirection: "column", gap: "1rem" }}>
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem" }}>
+                      <div>
+                        <label style={labelStyle}>Buy Quantity (Scheme On)</label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="1"
+                          value={form.scheme_on}
+                          onInput$={(e) => { form.scheme_on = (e.target as HTMLInputElement).value; }}
+                          placeholder="e.g. 10"
+                          style={inputStyle}
+                          onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
+                          onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
+                        />
+                        <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.25rem" }}>
+                          Minimum purchase units to trigger free bonus
+                        </div>
+                      </div>
+
+                      <div>
+                        <label style={labelStyle}>Bonus Free Units (Scheme Free)</label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="1"
+                          value={form.scheme_free}
+                          onInput$={(e) => { form.scheme_free = (e.target as HTMLInputElement).value; }}
+                          placeholder="e.g. 1"
+                          style={inputStyle}
+                          onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
+                          onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
+                        />
+                        <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.25rem" }}>
+                          Free bonus units automatically awarded
+                        </div>
+                      </div>
+                    </div>
+
+                    {parseFloat(form.scheme_on) > 0 && parseFloat(form.scheme_free) > 0 && (
+                      <div
+                        style={{
+                          padding: "0.625rem 0.875rem",
+                          background: "rgba(139, 92, 246, 0.08)",
+                          border: "1px solid rgba(139, 92, 246, 0.25)",
+                          borderRadius: "0.375rem",
+                          color: "#8b5cf6",
+                          fontSize: "0.8125rem",
+                          fontWeight: "600",
+                          display: "flex",
+                          alignItems: "center",
+                          gap: "0.5rem",
+                        }}
+                      >
+                        <span>🎁 Scheme Offer:</span>
+                        <span style={{ color: "var(--text-primary)" }}>
+                          Buy {form.scheme_on} → Get {form.scheme_free} FREE units (e.g. Buy {parseFloat(form.scheme_on) * 2} → Get {parseFloat(form.scheme_free) * 2} FREE)
+                        </span>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

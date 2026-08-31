@@ -10,6 +10,7 @@
 //   shop_update_variant     — update variant price, stock, attributes
 //   shop_delete_variant     — delete variant row
 //   shop_save_item_variants — batch sync all variants for a product item
+//   shop_list_all_active_variants — list all active variants across items
 
 use crate::AppState;
 use serde::{Deserialize, Serialize};
@@ -47,6 +48,10 @@ pub struct ShopItemVariant {
     pub width: f64,
     pub height: f64,
     pub dimension_unit: String,
+    pub pack_size: Option<String>,
+    pub conversion_factor: f64,
+    pub scheme_on: f64,
+    pub scheme_free: f64,
     pub country_of_origin: Option<String>,
     pub allow_backorder: i64,
     pub track_inventory: i64,
@@ -54,8 +59,13 @@ pub struct ShopItemVariant {
     pub is_taxable: i64,
     pub tax_inclusive: i64,
     pub attributes: String, // JSON e.g. {"color": "Red", "size": "M"}
+    pub color_hex: Option<String>,
     pub is_active: i64,
     pub sort_order: i64,
+    pub seo_title: Option<String>,
+    pub seo_description: Option<String>,
+    pub seo_robots: Option<String>,
+    pub seo_block_indexing: i64,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -87,6 +97,10 @@ pub struct CreateVariantData {
     pub width: Option<f64>,
     pub height: Option<f64>,
     pub dimension_unit: Option<String>,
+    pub pack_size: Option<String>,
+    pub conversion_factor: Option<f64>,
+    pub scheme_on: Option<f64>,
+    pub scheme_free: Option<f64>,
     pub country_of_origin: Option<String>,
     pub allow_backorder: Option<i64>,
     pub track_inventory: Option<i64>,
@@ -94,7 +108,12 @@ pub struct CreateVariantData {
     pub is_taxable: Option<i64>,
     pub tax_inclusive: Option<i64>,
     pub attributes: Option<String>,
+    pub color_hex: Option<String>,
     pub sort_order: Option<i64>,
+    pub seo_title: Option<String>,
+    pub seo_description: Option<String>,
+    pub seo_robots: Option<String>,
+    pub seo_block_indexing: Option<i64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -123,6 +142,10 @@ pub struct UpdateVariantData {
     pub width: Option<f64>,
     pub height: Option<f64>,
     pub dimension_unit: Option<String>,
+    pub pack_size: Option<String>,
+    pub conversion_factor: Option<f64>,
+    pub scheme_on: Option<f64>,
+    pub scheme_free: Option<f64>,
     pub country_of_origin: Option<String>,
     pub allow_backorder: Option<i64>,
     pub track_inventory: Option<i64>,
@@ -130,8 +153,13 @@ pub struct UpdateVariantData {
     pub is_taxable: Option<i64>,
     pub tax_inclusive: Option<i64>,
     pub attributes: Option<String>,
+    pub color_hex: Option<String>,
     pub is_active: Option<i64>,
     pub sort_order: Option<i64>,
+    pub seo_title: Option<String>,
+    pub seo_description: Option<String>,
+    pub seo_robots: Option<String>,
+    pub seo_block_indexing: Option<i64>,
 }
 
 fn new_variant_id() -> String {
@@ -141,6 +169,66 @@ fn new_variant_id() -> String {
         .unwrap_or_default()
         .as_micros();
     format!("var-{}", ts)
+}
+
+const SELECT_COLS: &str = "\
+    id, profile_id, item_id, name, sku, barcode, price, price_delta, cost_price, compare_price, \
+    default_mrp, unit_price, discount_pct, extra_discount, stock_qty, media_id, media_url, slider_id, \
+    seo_og_image, hsn_sac_code, weight, weight_unit, dim_length, width, height, dimension_unit, \
+    pack_size, conversion_factor, scheme_on, scheme_free, \
+    country_of_origin, allow_backorder, track_inventory, tax_rate_id, is_taxable, tax_inclusive, attributes, color_hex, \
+    is_active, sort_order, seo_title, seo_description, seo_robots, seo_block_indexing, \
+    created_at, updated_at";
+
+fn row_to_variant(row: &crate::db::turso::TursoRow) -> ShopItemVariant {
+    ShopItemVariant {
+        id: row.get(0).unwrap_or_default(),
+        profile_id: row.get(1).unwrap_or_default(),
+        item_id: row.get(2).unwrap_or_default(),
+        name: row.get(3).unwrap_or_default(),
+        sku: row.get(4).ok(),
+        barcode: row.get(5).ok(),
+        price: row.get(6).ok(),
+        price_delta: row.get(7).unwrap_or(0.0),
+        cost_price: row.get(8).unwrap_or(0.0),
+        compare_price: row.get(9).ok(),
+        default_mrp: row.get(10).unwrap_or(0.0),
+        unit_price: row.get(11).unwrap_or(0.0),
+        discount_pct: row.get(12).unwrap_or(0.0),
+        extra_discount: row.get(13).unwrap_or(0.0),
+        stock_qty: row.get(14).unwrap_or(0.0),
+        media_id: row.get(15).ok(),
+        media_url: row.get(16).ok(),
+        slider_id: row.get(17).ok(),
+        seo_og_image: row.get(18).ok(),
+        hsn_sac_code: row.get(19).ok(),
+        weight: row.get(20).unwrap_or(0.0),
+        weight_unit: row.get(21).unwrap_or_else(|_| "kg".to_string()),
+        length: row.get(22).unwrap_or(0.0),
+        width: row.get(23).unwrap_or(0.0),
+        height: row.get(24).unwrap_or(0.0),
+        dimension_unit: row.get(25).unwrap_or_else(|_| "cm".to_string()),
+        pack_size: row.get(26).ok(),
+        conversion_factor: row.get(27).unwrap_or(1.0),
+        scheme_on: row.get(28).unwrap_or(0.0),
+        scheme_free: row.get(29).unwrap_or(0.0),
+        country_of_origin: row.get(30).ok(),
+        allow_backorder: row.get(31).unwrap_or(0),
+        track_inventory: row.get(32).unwrap_or(1),
+        tax_rate_id: row.get(33).ok(),
+        is_taxable: row.get(34).unwrap_or(1),
+        tax_inclusive: row.get(35).unwrap_or(0),
+        attributes: row.get(36).unwrap_or_else(|_| "{}".to_string()),
+        color_hex: row.get(37).ok(),
+        is_active: row.get(38).unwrap_or(1),
+        sort_order: row.get(39).unwrap_or(0),
+        seo_title: row.get(40).ok(),
+        seo_description: row.get(41).ok(),
+        seo_robots: row.get(42).ok(),
+        seo_block_indexing: row.get(43).unwrap_or(0),
+        created_at: row.get(44).unwrap_or(0),
+        updated_at: row.get(45).unwrap_or(0),
+    }
 }
 
 // ── Commands ──────────────────────────────────────────────────────────────────
@@ -155,62 +243,19 @@ pub async fn shop_list_variants(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
+    let sql = format!(
+        "SELECT {} FROM shop_item_variants WHERE item_id = ? AND profile_id = ? AND is_active = 1 ORDER BY sort_order ASC, name ASC",
+        SELECT_COLS
+    );
+
     let mut rows = conn
-        .query(
-            "SELECT id, profile_id, item_id, name, sku, barcode, price, price_delta, cost_price, compare_price, \
-                    default_mrp, unit_price, discount_pct, extra_discount, stock_qty, media_id, media_url, slider_id, \
-                    seo_og_image, hsn_sac_code, weight, weight_unit, dim_length, width, height, dimension_unit, \
-                    country_of_origin, allow_backorder, track_inventory, tax_rate_id, is_taxable, tax_inclusive, attributes, is_active, sort_order, \
-                    created_at, updated_at \
-             FROM shop_item_variants \
-             WHERE item_id = ? AND profile_id = ? AND is_active = 1 \
-             ORDER BY sort_order ASC, name ASC",
-            crate::turso_params![item_id, profile_id],
-        )
+        .query(&sql, crate::turso_params![item_id, profile_id])
         .await
         .map_err(|e| e.to_string())?;
 
     let mut list = Vec::new();
     while let Ok(Some(row)) = rows.next().await {
-        list.push(ShopItemVariant {
-            id: row.get(0).unwrap_or_default(),
-            profile_id: row.get(1).unwrap_or_default(),
-            item_id: row.get(2).unwrap_or_default(),
-            name: row.get(3).unwrap_or_default(),
-            sku: row.get(4).ok(),
-            barcode: row.get(5).ok(),
-            price: row.get(6).ok(),
-            price_delta: row.get(7).unwrap_or(0.0),
-            cost_price: row.get(8).unwrap_or(0.0),
-            compare_price: row.get(9).ok(),
-            default_mrp: row.get(10).unwrap_or(0.0),
-            unit_price: row.get(11).unwrap_or(0.0),
-            discount_pct: row.get(12).unwrap_or(0.0),
-            extra_discount: row.get(13).unwrap_or(0.0),
-            stock_qty: row.get(14).unwrap_or(0.0),
-            media_id: row.get(15).ok(),
-            media_url: row.get(16).ok(),
-            slider_id: row.get(17).ok(),
-            seo_og_image: row.get(18).ok(),
-            hsn_sac_code: row.get(19).ok(),
-            weight: row.get(20).unwrap_or(0.0),
-            weight_unit: row.get(21).unwrap_or_else(|_| "kg".to_string()),
-            length: row.get(22).unwrap_or(0.0),
-            width: row.get(23).unwrap_or(0.0),
-            height: row.get(24).unwrap_or(0.0),
-            dimension_unit: row.get(25).unwrap_or_else(|_| "cm".to_string()),
-            country_of_origin: row.get(26).ok(),
-            allow_backorder: row.get(27).unwrap_or(0),
-            track_inventory: row.get(28).unwrap_or(1),
-            tax_rate_id: row.get(29).ok(),
-            is_taxable: row.get(30).unwrap_or(1),
-            tax_inclusive: row.get(31).unwrap_or(0),
-            attributes: row.get(32).unwrap_or_else(|_| "{}".to_string()),
-            is_active: row.get(33).unwrap_or(1),
-            sort_order: row.get(34).unwrap_or(0),
-            created_at: row.get(35).unwrap_or(0),
-            updated_at: row.get(36).unwrap_or(0),
-        });
+        list.push(row_to_variant(&row));
     }
 
     Ok(list)
@@ -241,17 +286,22 @@ pub async fn shop_create_variant(
     let width = data.width.unwrap_or(0.0);
     let height = data.height.unwrap_or(0.0);
     let dimension_unit = data.dimension_unit.unwrap_or_else(|| "cm".to_string());
+    let pack_size = data.pack_size;
+    let conversion_factor = data.conversion_factor.unwrap_or(1.0);
+    let scheme_on = data.scheme_on.unwrap_or(0.0);
+    let scheme_free = data.scheme_free.unwrap_or(0.0);
     let allow_backorder = data.allow_backorder.unwrap_or(0);
     let track_inventory = data.track_inventory.unwrap_or(1);
     let is_taxable = data.is_taxable.unwrap_or(1);
     let tax_inclusive = data.tax_inclusive.unwrap_or(0);
     let attributes = data.attributes.unwrap_or_else(|| "{}".to_string());
     let sort_order = data.sort_order.unwrap_or(0);
+    let seo_block_indexing = data.seo_block_indexing.unwrap_or(0);
 
     conn.execute(
         "INSERT INTO shop_item_variants \
-         (id, profile_id, item_id, name, sku, barcode, price, price_delta, cost_price, compare_price, default_mrp, unit_price, discount_pct, extra_discount, stock_qty, media_id, media_url, slider_id, seo_og_image, hsn_sac_code, weight, weight_unit, dim_length, width, height, dimension_unit, country_of_origin, allow_backorder, track_inventory, tax_rate_id, is_taxable, tax_inclusive, attributes, is_active, sort_order) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)",
+         (id, profile_id, item_id, name, sku, barcode, price, price_delta, cost_price, compare_price, default_mrp, unit_price, discount_pct, extra_discount, stock_qty, media_id, media_url, slider_id, seo_og_image, hsn_sac_code, weight, weight_unit, dim_length, width, height, dimension_unit, pack_size, conversion_factor, scheme_on, scheme_free, country_of_origin, allow_backorder, track_inventory, tax_rate_id, is_taxable, tax_inclusive, attributes, color_hex, is_active, sort_order, seo_title, seo_description, seo_robots, seo_block_indexing) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)",
         crate::turso_params![
             id.clone(),
             profile_id.clone(),
@@ -279,6 +329,10 @@ pub async fn shop_create_variant(
             width,
             height,
             dimension_unit.clone(),
+            pack_size.clone(),
+            conversion_factor,
+            scheme_on,
+            scheme_free,
             data.country_of_origin.clone(),
             allow_backorder,
             track_inventory,
@@ -286,56 +340,31 @@ pub async fn shop_create_variant(
             is_taxable,
             tax_inclusive,
             attributes.clone(),
+            data.color_hex.clone(),
             sort_order,
+            data.seo_title.clone(),
+            data.seo_description.clone(),
+            data.seo_robots.clone(),
+            seo_block_indexing,
         ],
     )
     .await
     .map_err(|e| e.to_string())?;
 
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs() as i64;
+    let sql = format!(
+        "SELECT {} FROM shop_item_variants WHERE id = ? AND profile_id = ?",
+        SELECT_COLS
+    );
+    let mut rows = conn
+        .query(&sql, crate::turso_params![id, profile_id])
+        .await
+        .map_err(|e| e.to_string())?;
 
-    Ok(ShopItemVariant {
-        id,
-        profile_id,
-        item_id: data.item_id,
-        name: data.name,
-        sku: data.sku,
-        barcode: data.barcode,
-        price: data.price,
-        price_delta,
-        cost_price,
-        compare_price: data.compare_price,
-        default_mrp,
-        unit_price,
-        discount_pct,
-        extra_discount,
-        stock_qty,
-        media_id: data.media_id,
-        media_url: data.media_url,
-        slider_id: data.slider_id,
-        seo_og_image: data.seo_og_image,
-        hsn_sac_code: data.hsn_sac_code,
-        weight,
-        weight_unit,
-        length,
-        width,
-        height,
-        dimension_unit,
-        country_of_origin: data.country_of_origin,
-        allow_backorder,
-        track_inventory,
-        tax_rate_id: data.tax_rate_id,
-        is_taxable,
-        tax_inclusive,
-        attributes,
-        is_active: 1,
-        sort_order,
-        created_at: now,
-        updated_at: now,
-    })
+    if let Ok(Some(row)) = rows.next().await {
+        Ok(row_to_variant(&row))
+    } else {
+        Err("Failed to load created variant".into())
+    }
 }
 
 /// Update an existing variant by id.
@@ -362,6 +391,10 @@ pub async fn shop_update_variant(
     let width = data.width.unwrap_or(0.0);
     let height = data.height.unwrap_or(0.0);
     let dimension_unit = data.dimension_unit.unwrap_or_else(|| "cm".to_string());
+    let pack_size = data.pack_size;
+    let conversion_factor = data.conversion_factor.unwrap_or(1.0);
+    let scheme_on = data.scheme_on.unwrap_or(0.0);
+    let scheme_free = data.scheme_free.unwrap_or(0.0);
     let allow_backorder = data.allow_backorder.unwrap_or(0);
     let track_inventory = data.track_inventory.unwrap_or(1);
     let is_taxable = data.is_taxable.unwrap_or(1);
@@ -369,10 +402,11 @@ pub async fn shop_update_variant(
     let attributes = data.attributes.unwrap_or_else(|| "{}".to_string());
     let is_active = data.is_active.unwrap_or(1);
     let sort_order = data.sort_order.unwrap_or(0);
+    let seo_block_indexing = data.seo_block_indexing.unwrap_or(0);
 
     conn.execute(
         "UPDATE shop_item_variants \
-         SET name = ?, sku = ?, barcode = ?, price = ?, price_delta = ?, cost_price = ?, compare_price = ?, default_mrp = ?, unit_price = ?, discount_pct = ?, extra_discount = ?, stock_qty = ?, media_id = ?, media_url = ?, slider_id = ?, seo_og_image = ?, hsn_sac_code = ?, weight = ?, weight_unit = ?, dim_length = ?, width = ?, height = ?, dimension_unit = ?, country_of_origin = ?, allow_backorder = ?, track_inventory = ?, tax_rate_id = ?, is_taxable = ?, tax_inclusive = ?, attributes = ?, is_active = ?, sort_order = ?, updated_at = (strftime('%s','now')) \
+         SET name = ?, sku = ?, barcode = ?, price = ?, price_delta = ?, cost_price = ?, compare_price = ?, default_mrp = ?, unit_price = ?, discount_pct = ?, extra_discount = ?, stock_qty = ?, media_id = ?, media_url = ?, slider_id = ?, seo_og_image = ?, hsn_sac_code = ?, weight = ?, weight_unit = ?, dim_length = ?, width = ?, height = ?, dimension_unit = ?, pack_size = ?, conversion_factor = ?, scheme_on = ?, scheme_free = ?, country_of_origin = ?, allow_backorder = ?, track_inventory = ?, tax_rate_id = ?, is_taxable = ?, tax_inclusive = ?, attributes = ?, color_hex = ?, is_active = ?, sort_order = ?, seo_title = ?, seo_description = ?, seo_robots = ?, seo_block_indexing = ?, updated_at = (strftime('%s','now')) \
          WHERE id = ? AND profile_id = ?",
         crate::turso_params![
             data.name.clone(),
@@ -398,6 +432,10 @@ pub async fn shop_update_variant(
             width,
             height,
             dimension_unit,
+            pack_size,
+            conversion_factor,
+            scheme_on,
+            scheme_free,
             data.country_of_origin.clone(),
             allow_backorder,
             track_inventory,
@@ -405,8 +443,13 @@ pub async fn shop_update_variant(
             is_taxable,
             tax_inclusive,
             attributes.clone(),
+            data.color_hex.clone(),
             is_active,
             sort_order,
+            data.seo_title.clone(),
+            data.seo_description.clone(),
+            data.seo_robots.clone(),
+            seo_block_indexing,
             variant_id.clone(),
             profile_id.clone(),
         ],
@@ -415,59 +458,17 @@ pub async fn shop_update_variant(
     .map_err(|e| e.to_string())?;
 
     // Fetch updated row
+    let sql = format!(
+        "SELECT {} FROM shop_item_variants WHERE id = ? AND profile_id = ?",
+        SELECT_COLS
+    );
     let mut rows = conn
-        .query(
-            "SELECT id, profile_id, item_id, name, sku, barcode, price, price_delta, cost_price, compare_price, \
-                    default_mrp, unit_price, discount_pct, extra_discount, stock_qty, media_id, media_url, slider_id, \
-                    seo_og_image, hsn_sac_code, weight, weight_unit, dim_length, width, height, dimension_unit, \
-                    country_of_origin, allow_backorder, track_inventory, tax_rate_id, is_taxable, tax_inclusive, attributes, is_active, sort_order, \
-                    created_at, updated_at \
-             FROM shop_item_variants WHERE id = ? AND profile_id = ?",
-            crate::turso_params![variant_id, profile_id],
-        )
+        .query(&sql, crate::turso_params![variant_id, profile_id])
         .await
         .map_err(|e| e.to_string())?;
 
     if let Ok(Some(row)) = rows.next().await {
-        Ok(ShopItemVariant {
-            id: row.get(0).unwrap_or_default(),
-            profile_id: row.get(1).unwrap_or_default(),
-            item_id: row.get(2).unwrap_or_default(),
-            name: row.get(3).unwrap_or_default(),
-            sku: row.get(4).ok(),
-            barcode: row.get(5).ok(),
-            price: row.get(6).ok(),
-            price_delta: row.get(7).unwrap_or(0.0),
-            cost_price: row.get(8).unwrap_or(0.0),
-            compare_price: row.get(9).ok(),
-            default_mrp: row.get(10).unwrap_or(0.0),
-            unit_price: row.get(11).unwrap_or(0.0),
-            discount_pct: row.get(12).unwrap_or(0.0),
-            extra_discount: row.get(13).unwrap_or(0.0),
-            stock_qty: row.get(14).unwrap_or(0.0),
-            media_id: row.get(15).ok(),
-            media_url: row.get(16).ok(),
-            slider_id: row.get(17).ok(),
-            seo_og_image: row.get(18).ok(),
-            hsn_sac_code: row.get(19).ok(),
-            weight: row.get(20).unwrap_or(0.0),
-            weight_unit: row.get(21).unwrap_or_else(|_| "kg".to_string()),
-            length: row.get(22).unwrap_or(0.0),
-            width: row.get(23).unwrap_or(0.0),
-            height: row.get(24).unwrap_or(0.0),
-            dimension_unit: row.get(25).unwrap_or_else(|_| "cm".to_string()),
-            country_of_origin: row.get(26).ok(),
-            allow_backorder: row.get(27).unwrap_or(0),
-            track_inventory: row.get(28).unwrap_or(1),
-            tax_rate_id: row.get(29).ok(),
-            is_taxable: row.get(30).unwrap_or(1),
-            tax_inclusive: row.get(31).unwrap_or(0),
-            attributes: row.get(32).unwrap_or_else(|_| "{}".to_string()),
-            is_active: row.get(33).unwrap_or(1),
-            sort_order: row.get(34).unwrap_or(0),
-            created_at: row.get(35).unwrap_or(0),
-            updated_at: row.get(36).unwrap_or(0),
-        })
+        Ok(row_to_variant(&row))
     } else {
         Err("Variant not found".into())
     }
@@ -504,7 +505,7 @@ pub async fn shop_save_item_variants(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    // Soft-deactivate existing variants for this item
+    // Delete existing variants for this item
     let _ = conn
         .execute(
             "DELETE FROM shop_item_variants WHERE item_id = ? AND profile_id = ?",
@@ -529,17 +530,22 @@ pub async fn shop_save_item_variants(
         let width = v.width.unwrap_or(0.0);
         let height = v.height.unwrap_or(0.0);
         let dimension_unit = v.dimension_unit.unwrap_or_else(|| "cm".to_string());
+        let pack_size = v.pack_size;
+        let conversion_factor = v.conversion_factor.unwrap_or(1.0);
+        let scheme_on = v.scheme_on.unwrap_or(0.0);
+        let scheme_free = v.scheme_free.unwrap_or(0.0);
         let allow_backorder = v.allow_backorder.unwrap_or(0);
         let track_inventory = v.track_inventory.unwrap_or(1);
         let is_taxable = v.is_taxable.unwrap_or(1);
         let tax_inclusive = v.tax_inclusive.unwrap_or(0);
         let attributes = v.attributes.unwrap_or_else(|| "{}".to_string());
+        let seo_block_indexing = v.seo_block_indexing.unwrap_or(0);
 
         let _ = conn
             .execute(
                 "INSERT INTO shop_item_variants \
-                 (id, profile_id, item_id, name, sku, barcode, price, price_delta, cost_price, compare_price, default_mrp, unit_price, discount_pct, extra_discount, stock_qty, media_id, media_url, slider_id, seo_og_image, hsn_sac_code, weight, weight_unit, dim_length, width, height, dimension_unit, country_of_origin, allow_backorder, track_inventory, tax_rate_id, is_taxable, tax_inclusive, attributes, is_active, sort_order) \
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)",
+                 (id, profile_id, item_id, name, sku, barcode, price, price_delta, cost_price, compare_price, default_mrp, unit_price, discount_pct, extra_discount, stock_qty, media_id, media_url, slider_id, seo_og_image, hsn_sac_code, weight, weight_unit, dim_length, width, height, dimension_unit, pack_size, conversion_factor, scheme_on, scheme_free, country_of_origin, allow_backorder, track_inventory, tax_rate_id, is_taxable, tax_inclusive, attributes, color_hex, is_active, sort_order, seo_title, seo_description, seo_robots, seo_block_indexing) \
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)",
                 crate::turso_params![
                     id,
                     profile_id.clone(),
@@ -567,6 +573,10 @@ pub async fn shop_save_item_variants(
                     width,
                     height,
                     dimension_unit,
+                    pack_size,
+                    conversion_factor,
+                    scheme_on,
+                    scheme_free,
                     v.country_of_origin,
                     allow_backorder,
                     track_inventory,
@@ -574,7 +584,12 @@ pub async fn shop_save_item_variants(
                     is_taxable,
                     tax_inclusive,
                     attributes,
+                    v.color_hex,
                     idx as i64,
+                    v.seo_title,
+                    v.seo_description,
+                    v.seo_robots,
+                    seo_block_indexing,
                 ],
             )
             .await;
@@ -592,62 +607,19 @@ pub async fn shop_list_all_active_variants(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
+    let sql = format!(
+        "SELECT {} FROM shop_item_variants WHERE profile_id = ? AND is_active = 1 ORDER BY sort_order ASC, name ASC",
+        SELECT_COLS
+    );
+
     let mut rows = conn
-        .query(
-            "SELECT id, profile_id, item_id, name, sku, barcode, price, price_delta, cost_price, compare_price, \
-                    default_mrp, unit_price, discount_pct, extra_discount, stock_qty, media_id, media_url, slider_id, \
-                    seo_og_image, hsn_sac_code, weight, weight_unit, dim_length, width, height, dimension_unit, \
-                    country_of_origin, allow_backorder, track_inventory, tax_rate_id, is_taxable, tax_inclusive, attributes, is_active, sort_order, \
-                    created_at, updated_at \
-             FROM shop_item_variants \
-             WHERE profile_id = ? AND is_active = 1 \
-             ORDER BY sort_order ASC, name ASC",
-            crate::turso_params![profile_id],
-        )
+        .query(&sql, crate::turso_params![profile_id])
         .await
         .map_err(|e| e.to_string())?;
 
     let mut list = Vec::new();
     while let Ok(Some(row)) = rows.next().await {
-        list.push(ShopItemVariant {
-            id: row.get(0).unwrap_or_default(),
-            profile_id: row.get(1).unwrap_or_default(),
-            item_id: row.get(2).unwrap_or_default(),
-            name: row.get(3).unwrap_or_default(),
-            sku: row.get(4).ok(),
-            barcode: row.get(5).ok(),
-            price: row.get(6).ok(),
-            price_delta: row.get(7).unwrap_or(0.0),
-            cost_price: row.get(8).unwrap_or(0.0),
-            compare_price: row.get(9).ok(),
-            default_mrp: row.get(10).unwrap_or(0.0),
-            unit_price: row.get(11).unwrap_or(0.0),
-            discount_pct: row.get(12).unwrap_or(0.0),
-            extra_discount: row.get(13).unwrap_or(0.0),
-            stock_qty: row.get(14).unwrap_or(0.0),
-            media_id: row.get(15).ok(),
-            media_url: row.get(16).ok(),
-            slider_id: row.get(17).ok(),
-            seo_og_image: row.get(18).ok(),
-            hsn_sac_code: row.get(19).ok(),
-            weight: row.get(20).unwrap_or(0.0),
-            weight_unit: row.get(21).unwrap_or_else(|_| "kg".to_string()),
-            length: row.get(22).unwrap_or(0.0),
-            width: row.get(23).unwrap_or(0.0),
-            height: row.get(24).unwrap_or(0.0),
-            dimension_unit: row.get(25).unwrap_or_else(|_| "cm".to_string()),
-            country_of_origin: row.get(26).ok(),
-            allow_backorder: row.get(27).unwrap_or(0),
-            track_inventory: row.get(28).unwrap_or(1),
-            tax_rate_id: row.get(29).ok(),
-            is_taxable: row.get(30).unwrap_or(1),
-            tax_inclusive: row.get(31).unwrap_or(0),
-            attributes: row.get(32).unwrap_or_else(|_| "{}".to_string()),
-            is_active: row.get(33).unwrap_or(1),
-            sort_order: row.get(34).unwrap_or(0),
-            created_at: row.get(35).unwrap_or(0),
-            updated_at: row.get(36).unwrap_or(0),
-        });
+        list.push(row_to_variant(&row));
     }
     Ok(list)
 }

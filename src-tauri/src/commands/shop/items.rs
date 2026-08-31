@@ -40,8 +40,11 @@ pub struct ShopItem {
     pub cost_price: f64,
     pub compare_price: Option<f64>,
     pub default_mrp: f64,
+    pub unit_price: f64,
     pub discount_pct: f64,
+    pub extra_discount: f64,
     pub currency: String,
+    pub tax_rate_id: Option<String>,
     pub is_taxable: i64,
     pub tax_inclusive: i64,
     pub is_active: i64,
@@ -58,6 +61,17 @@ pub struct ShopItem {
     pub options: Option<String>,
     pub variant_group_by: Option<String>,
     pub has_variants: i64,
+    pub weight: Option<f64>,
+    pub weight_unit: Option<String>,
+    pub dim_length: Option<f64>,
+    pub width: Option<f64>,
+    pub height: Option<f64>,
+    pub dimension_unit: Option<String>,
+    pub pack_size: Option<String>,
+    pub conversion_factor: Option<f64>,
+    pub scheme_on: Option<f64>,
+    pub scheme_free: Option<f64>,
+    pub country_of_origin: Option<String>,
     pub seo_title: Option<String>,
     pub seo_description: Option<String>,
     pub seo_og_image: Option<String>,
@@ -76,7 +90,9 @@ pub struct CreateItemData {
     pub cost_price: Option<f64>,
     pub compare_price: Option<f64>,
     pub default_mrp: Option<f64>,
+    pub unit_price: Option<f64>,
     pub discount_pct: Option<f64>,
+    pub extra_discount: Option<f64>,
     pub currency: Option<String>,
     pub category_id: Option<String>,
     pub shop_category_id: Option<String>,
@@ -92,6 +108,7 @@ pub struct CreateItemData {
     pub slider_id: Option<String>,
     pub video_url: Option<String>,
     pub video_media_id: Option<String>,
+    pub tax_rate_id: Option<String>,
     pub is_taxable: Option<bool>,
     pub tax_inclusive: Option<bool>,
     pub track_inventory: Option<i64>,
@@ -103,6 +120,17 @@ pub struct CreateItemData {
     pub options: Option<String>,
     pub variant_group_by: Option<String>,
     pub has_variants: Option<i64>,
+    pub weight: Option<f64>,
+    pub weight_unit: Option<String>,
+    pub dim_length: Option<f64>,
+    pub width: Option<f64>,
+    pub height: Option<f64>,
+    pub dimension_unit: Option<String>,
+    pub pack_size: Option<String>,
+    pub conversion_factor: Option<f64>,
+    pub scheme_on: Option<f64>,
+    pub scheme_free: Option<f64>,
+    pub country_of_origin: Option<String>,
     pub seo_title: Option<String>,
     pub seo_description: Option<String>,
     pub seo_og_image: Option<String>,
@@ -121,7 +149,9 @@ pub struct UpdateItemData {
     pub cost_price: Option<f64>,
     pub compare_price: Option<f64>,
     pub default_mrp: Option<f64>,
+    pub unit_price: Option<f64>,
     pub discount_pct: Option<f64>,
+    pub extra_discount: Option<f64>,
     pub currency: Option<String>,
     pub category_id: Option<String>,
     pub shop_category_id: Option<String>,
@@ -136,6 +166,7 @@ pub struct UpdateItemData {
     pub slider_id: Option<String>,
     pub video_url: Option<String>,
     pub video_media_id: Option<String>,
+    pub tax_rate_id: Option<String>,
     pub is_taxable: Option<bool>,
     pub tax_inclusive: Option<bool>,
     pub is_active: Option<bool>,
@@ -149,6 +180,17 @@ pub struct UpdateItemData {
     pub options: Option<String>,
     pub variant_group_by: Option<String>,
     pub has_variants: Option<i64>,
+    pub weight: Option<f64>,
+    pub weight_unit: Option<String>,
+    pub dim_length: Option<f64>,
+    pub width: Option<f64>,
+    pub height: Option<f64>,
+    pub dimension_unit: Option<String>,
+    pub pack_size: Option<String>,
+    pub conversion_factor: Option<f64>,
+    pub scheme_on: Option<f64>,
+    pub scheme_free: Option<f64>,
+    pub country_of_origin: Option<String>,
     pub seo_title: Option<String>,
     pub seo_description: Option<String>,
     pub seo_og_image: Option<String>,
@@ -212,36 +254,51 @@ fn row_to_item(row: crate::db::turso::TursoRow) -> ShopItem {
         cost_price: row.get(23).unwrap_or(0.0),
         compare_price: row.get(24).ok(),
         default_mrp: row.get(25).unwrap_or(0.0),
-        discount_pct: row.get(26).unwrap_or(0.0),
-        currency: row.get(27).unwrap_or_else(|_| "INR".to_string()),
-        is_taxable: row.get(28).unwrap_or(1),
-        tax_inclusive: row.get(29).unwrap_or(0),
-        is_active: row.get(30).unwrap_or(1),
-        published: row.get(31).unwrap_or(0),
-        sort_order: row.get(32).unwrap_or(0),
-        created_at: row.get(33).unwrap_or(0),
-        updated_at: row.get(34).unwrap_or(0),
-        track_inventory: row.get(35).unwrap_or(0),
-        sections: row.get(36).ok(),
-        hide_default_sections: row.get(37).unwrap_or(0),
-        faq: row.get(38).ok(),
-        additional_details: row.get(39).ok(),
-        ai_summary: row.get(40).ok(),
-        options: row.get(41).ok(),
-        variant_group_by: row.get(42).ok(),
-        has_variants: row.get(43).unwrap_or(0),
-        seo_title: row.get(44).ok(),
-        seo_description: row.get(45).ok(),
-        seo_og_image: row.get(46).ok(),
-        seo_robots: row.get(47).ok(),
-        seo_block_indexing: row.get(48).unwrap_or(0),
+        unit_price: row.get(26).unwrap_or(0.0),
+        discount_pct: row.get(27).unwrap_or(0.0),
+        extra_discount: row.get(28).unwrap_or(0.0),
+        currency: row.get(29).unwrap_or_else(|_| "INR".to_string()),
+        tax_rate_id: row.get(30).ok(),
+        is_taxable: row.get(31).unwrap_or(1),
+        tax_inclusive: row.get(32).unwrap_or(0),
+        is_active: row.get(33).unwrap_or(1),
+        published: row.get(34).unwrap_or(0),
+        sort_order: row.get(35).unwrap_or(0),
+        created_at: row.get(36).unwrap_or(0),
+        updated_at: row.get(37).unwrap_or(0),
+        track_inventory: row.get(38).unwrap_or(0),
+        sections: row.get(39).ok(),
+        hide_default_sections: row.get(40).unwrap_or(0),
+        faq: row.get(41).ok(),
+        additional_details: row.get(42).ok(),
+        ai_summary: row.get(43).ok(),
+        options: row.get(44).ok(),
+        variant_group_by: row.get(45).ok(),
+        has_variants: row.get(46).unwrap_or(0),
+        weight: row.get(47).ok(),
+        weight_unit: row.get(48).ok(),
+        dim_length: row.get(49).ok(),
+        width: row.get(50).ok(),
+        height: row.get(51).ok(),
+        dimension_unit: row.get(52).ok(),
+        pack_size: row.get(53).ok(),
+        conversion_factor: row.get(54).ok(),
+        scheme_on: row.get(55).ok(),
+        scheme_free: row.get(56).ok(),
+        country_of_origin: row.get(57).ok(),
+        seo_title: row.get(58).ok(),
+        seo_description: row.get(59).ok(),
+        seo_og_image: row.get(60).ok(),
+        seo_robots: row.get(61).ok(),
+        seo_block_indexing: row.get(62).unwrap_or(0),
     }
 }
 
 const SELECT_COLS: &str = "id, profile_id, user_id, updated_by, link_id, affiliate_id, item_type, category_id, shop_category_id, parent_id, collection_id, name, slug, description, external_url, sku, \
-     unit_id, hsn_sac_code, media_id, slider_id, video_url, video_media_id, price, cost_price, compare_price, default_mrp, discount_pct, currency, \
-     is_taxable, tax_inclusive, is_active, published, sort_order, created_at, updated_at, track_inventory, sections, hide_default_sections, faq, additional_details, ai_summary, \
+     unit_id, hsn_sac_code, media_id, slider_id, video_url, video_media_id, price, cost_price, compare_price, default_mrp, unit_price, discount_pct, extra_discount, currency, \
+     tax_rate_id, is_taxable, tax_inclusive, is_active, published, sort_order, created_at, updated_at, track_inventory, sections, hide_default_sections, faq, additional_details, ai_summary, \
      options, variant_group_by, has_variants, \
+     weight, weight_unit, dim_length, width, height, dimension_unit, pack_size, conversion_factor, scheme_on, scheme_free, country_of_origin, \
      seo_title, seo_description, seo_og_image, seo_robots, seo_block_indexing";
 
 // ── Commands ──────────────────────────────────────────────────────────────────
@@ -340,7 +397,9 @@ pub async fn shop_create_item(
     let item_currency = data.currency.unwrap_or_else(|| "INR".to_string());
     let cost_price = data.cost_price.unwrap_or(0.0);
     let default_mrp = data.default_mrp.unwrap_or(0.0);
+    let unit_price = data.unit_price.unwrap_or(0.0);
     let discount_pct = data.discount_pct.unwrap_or(0.0);
+    let extra_discount = data.extra_discount.unwrap_or(0.0);
     let is_taxable: i64 = if data.is_taxable.unwrap_or(true) {
         1
     } else {
@@ -370,11 +429,12 @@ pub async fn shop_create_item(
     conn.execute(
         "INSERT INTO shop_items \
          (id, profile_id, user_id, updated_by, link_id, affiliate_id, item_type, category_id, shop_category_id, parent_id, collection_id, name, slug, description, external_url, sku, \
-          hsn_sac_code, unit_id, media_id, slider_id, video_url, video_media_id, price, cost_price, compare_price, default_mrp, discount_pct, \
-          currency, is_taxable, tax_inclusive, is_active, sort_order, track_inventory, sections, hide_default_sections, faq, additional_details, ai_summary, \
+          hsn_sac_code, unit_id, media_id, slider_id, video_url, video_media_id, price, cost_price, compare_price, default_mrp, unit_price, discount_pct, extra_discount, \
+          currency, tax_rate_id, is_taxable, tax_inclusive, is_active, sort_order, track_inventory, sections, hide_default_sections, faq, additional_details, ai_summary, \
           options, variant_group_by, has_variants, \
+          weight, weight_unit, dim_length, width, height, dimension_unit, pack_size, conversion_factor, scheme_on, scheme_free, country_of_origin, \
           seo_title, seo_description, seo_og_image, seo_robots, seo_block_indexing) \
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,1,0,?31,?32,?33,?34,?35,?36,?37,?38,?39,?40,?41,?42,?43,?44)",
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31,?32,?33,1,0,?34,?35,?36,?37,?38,?39,?40,?41,?42,?43,?44,?45,?46,?47,?48,?49,?50,?51,?52,?53,?54,?55,?56,?57,?58)",
         crate::turso_params![
             id.clone(),
             profile_id.clone(),
@@ -402,8 +462,11 @@ pub async fn shop_create_item(
             cost_price,
             data.compare_price,
             default_mrp,
+            unit_price,
             discount_pct,
+            extra_discount,
             item_currency,
+            data.tax_rate_id,
             is_taxable,
             tax_inclusive,
             track_inventory,
@@ -415,6 +478,17 @@ pub async fn shop_create_item(
             options,
             variant_group_by,
             has_variants,
+            data.weight.unwrap_or(0.0),
+            data.weight_unit.unwrap_or_else(|| "kg".to_string()),
+            data.dim_length.unwrap_or(0.0),
+            data.width.unwrap_or(0.0),
+            data.height.unwrap_or(0.0),
+            data.dimension_unit.unwrap_or_else(|| "cm".to_string()),
+            data.pack_size,
+            data.conversion_factor.unwrap_or(1.0),
+            data.scheme_on.unwrap_or(0.0),
+            data.scheme_free.unwrap_or(0.0),
+            data.country_of_origin,
             data.seo_title,
             data.seo_description,
             data.seo_og_image,
@@ -526,8 +600,14 @@ pub async fn shop_update_item(
     if let Some(v) = data.default_mrp {
         update_col!("default_mrp", v);
     }
+    if let Some(v) = data.unit_price {
+        update_col!("unit_price", v);
+    }
     if let Some(v) = data.discount_pct {
         update_col!("discount_pct", v);
+    }
+    if let Some(v) = data.extra_discount {
+        update_col!("extra_discount", v);
     }
     if let Some(ref v) = data.category_id {
         update_col!("category_id", v.clone());
@@ -555,6 +635,13 @@ pub async fn shop_update_item(
     }
     if let Some(ref v) = data.currency {
         update_col!("currency", v.clone());
+    }
+    if let Some(ref v) = data.tax_rate_id {
+        if v.trim().is_empty() || v == "none" {
+            update_col!("tax_rate_id", None::<String>);
+        } else {
+            update_col!("tax_rate_id", Some(v.clone()));
+        }
     }
     if let Some(v) = data.is_taxable {
         update_col!("is_taxable", if v { 1_i64 } else { 0 });
@@ -595,6 +682,39 @@ pub async fn shop_update_item(
     if let Some(v) = data.has_variants {
         update_col!("has_variants", v);
     }
+    if let Some(v) = data.weight {
+        update_col!("weight", v);
+    }
+    if let Some(ref v) = data.weight_unit {
+        update_col!("weight_unit", v.clone());
+    }
+    if let Some(v) = data.dim_length {
+        update_col!("dim_length", v);
+    }
+    if let Some(v) = data.width {
+        update_col!("width", v);
+    }
+    if let Some(v) = data.height {
+        update_col!("height", v);
+    }
+    if let Some(ref v) = data.dimension_unit {
+        update_col!("dimension_unit", v.clone());
+    }
+    if let Some(ref v) = data.pack_size {
+        update_col!("pack_size", v.clone());
+    }
+    if let Some(v) = data.conversion_factor {
+        update_col!("conversion_factor", v);
+    }
+    if let Some(v) = data.scheme_on {
+        update_col!("scheme_on", v);
+    }
+    if let Some(v) = data.scheme_free {
+        update_col!("scheme_free", v);
+    }
+    if let Some(ref v) = data.country_of_origin {
+        update_col!("country_of_origin", v.clone());
+    }
     if let Some(ref v) = data.seo_title {
         update_col!("seo_title", v.clone());
     }
@@ -612,6 +732,75 @@ pub async fn shop_update_item(
     }
 
     shop_get_item(item_id, state).await
+}
+
+// ── Batch Item Commands ────────────────────────────────────────────────────────
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ItemBatch {
+    pub id: String,
+    pub profile_id: String,
+    pub item_id: String,
+    pub batch_no: String,
+    pub mfg_date: Option<i64>,
+    pub expiry_date: Option<i64>,
+    pub qty_received: f64,
+    pub qty_remaining: f64,
+    pub purchase_price: f64,
+    pub mrp: f64,
+    pub landing_cost: f64,
+    pub pack_size: Option<String>,
+    pub conversion_factor: f64,
+    pub shelf_location: Option<String>,
+    pub is_active: i64,
+    pub created_at: i64,
+}
+
+/// List active batches with available stock for a specific item (FEFO ordered).
+#[tauri::command]
+pub async fn shop_list_item_batches(
+    item_id: String,
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<ItemBatch>, String> {
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let mut rows = conn
+        .query(
+            "SELECT id, profile_id, item_id, batch_no, mfg_date, expiry_date, \
+             qty_received, qty_remaining, purchase_price, mrp, landing_cost, \
+             pack_size, conversion_factor, shelf_location, is_active, created_at \
+             FROM shop_item_batches \
+             WHERE profile_id = ?1 AND item_id = ?2 AND is_active = 1 \
+             ORDER BY expiry_date ASC, created_at ASC",
+            crate::turso_params![profile_id, item_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let mut list = Vec::new();
+    while let Ok(Some(row)) = rows.next().await {
+        list.push(ItemBatch {
+            id: row.get(0).unwrap_or_default(),
+            profile_id: row.get(1).unwrap_or_default(),
+            item_id: row.get(2).unwrap_or_default(),
+            batch_no: row.get(3).unwrap_or_default(),
+            mfg_date: row.get(4).ok(),
+            expiry_date: row.get(5).ok(),
+            qty_received: row.get(6).unwrap_or(0.0),
+            qty_remaining: row.get(7).unwrap_or(0.0),
+            purchase_price: row.get(8).unwrap_or(0.0),
+            mrp: row.get(9).unwrap_or(0.0),
+            landing_cost: row.get(10).unwrap_or(0.0),
+            pack_size: row.get(11).ok(),
+            conversion_factor: row.get(12).unwrap_or(1.0),
+            shelf_location: row.get(13).ok(),
+            is_active: row.get(14).unwrap_or(1),
+            created_at: row.get(15).unwrap_or(0),
+        });
+    }
+    Ok(list)
 }
 
 /// Soft-delete / archive (set archived = 1) a shop item.

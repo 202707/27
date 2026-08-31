@@ -153,13 +153,17 @@ pub const SHOP_SCHEMA: &[&str] = &[
     is_taxable         INTEGER NOT NULL DEFAULT 1,
     tax_inclusive      INTEGER NOT NULL DEFAULT 0,
 
-    -- ── Weight & Dimensions ──
+    -- ── Weight, Dimensions & Packaging ──
     weight             REAL NOT NULL DEFAULT 0,
     weight_unit        TEXT NOT NULL DEFAULT 'kg',
     dim_length         REAL NOT NULL DEFAULT 0,
     width              REAL NOT NULL DEFAULT 0,
     height             REAL NOT NULL DEFAULT 0,
     dimension_unit     TEXT NOT NULL DEFAULT 'cm',
+    pack_size          TEXT,                        -- Packaging spec (e.g. "15.00x1X10", "10 TAB", "100ml")
+    conversion_factor  REAL NOT NULL DEFAULT 1,    -- Units per pack (e.g. 10 tablets per strip)
+    scheme_on          REAL NOT NULL DEFAULT 0,    -- Buy criteria (e.g. Buy 10)
+    scheme_free        REAL NOT NULL DEFAULT 0,    -- Bonus free units (e.g. Get 1 Free)
     country_of_origin  TEXT,
 
     -- ── Inventory & Status ──
@@ -282,6 +286,10 @@ pub const SHOP_SCHEMA: &[&str] = &[
     width         REAL NOT NULL DEFAULT 0,
     height        REAL NOT NULL DEFAULT 0,
     dimension_unit TEXT NOT NULL DEFAULT 'cm',
+    pack_size     TEXT,
+    conversion_factor REAL NOT NULL DEFAULT 1,
+    scheme_on          REAL NOT NULL DEFAULT 0,    -- Buy criteria (e.g. Buy 10)
+    scheme_free        REAL NOT NULL DEFAULT 0,    -- Bonus free units (e.g. Get 1 Free)
     country_of_origin TEXT,
     allow_backorder INTEGER NOT NULL DEFAULT 0,
     track_inventory INTEGER NOT NULL DEFAULT 1,
@@ -321,6 +329,10 @@ pub const SHOP_SCHEMA: &[&str] = &[
     qty_received   REAL NOT NULL DEFAULT 0,
     qty_remaining  REAL NOT NULL DEFAULT 0,
     purchase_price REAL NOT NULL DEFAULT 0,
+    mrp            REAL NOT NULL DEFAULT 0,    -- Batch-specific Maximum Retail Price ceiling
+    landing_cost   REAL NOT NULL DEFAULT 0,    -- Net landed cost per unit after free goods, discounts & taxes
+    pack_size      TEXT,                        -- Packaging spec snapshot (e.g. "10x10 TAB")
+    conversion_factor REAL NOT NULL DEFAULT 1, -- Units per pack
     warehouse_id   TEXT,
     shelf_location TEXT,
     is_active      INTEGER NOT NULL DEFAULT 1,

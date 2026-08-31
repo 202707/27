@@ -764,6 +764,7 @@ pub fn run() {
             commands::shop::items::shop_create_item,
             commands::shop::items::shop_update_item,
             commands::shop::items::shop_delete_item,
+            commands::shop::items::shop_list_item_batches,
             // Shop — Phase 1: Affiliates
             commands::shop::affiliates::shop_list_affiliates,
             commands::shop::affiliates::shop_create_affiliate,

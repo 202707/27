@@ -67,28 +67,75 @@ interface SliderData {
   items: SliderItem[];
 }
 
-type UnitCategory = "weight" | "volume" | "size" | "area" | "item";
+type UnitCategory = "packaging" | "weight" | "volume" | "size" | "area" | "item";
 
 const UNIT_CATEGORY_MAP: Record<string, UnitCategory> = {
+  // Packaging & Pharma Units
+  strip: "packaging",
+  tab: "packaging",
+  cap: "packaging",
+  box: "packaging",
+  pack: "packaging",
+  bottle: "packaging",
+  vial: "packaging",
+  ampoule: "packaging",
+  tube: "packaging",
+  blister: "packaging",
+  carton: "packaging",
+  sachet: "packaging",
+  jar: "packaging",
+  tin: "packaging",
+  // Weight
   mg: "weight",
   g: "weight",
   kg: "weight",
+  lb: "weight",
+  oz: "weight",
+  // Volume
   ml: "volume",
   cl: "volume",
   l: "volume",
   "m³": "volume",
+  // Size / Length
   mm: "size",
   cm: "size",
   m: "size",
+  in: "size",
+  ft: "size",
+  // Area
   "m²": "area",
+  "sq ft": "area",
+  // Items & Pieces
   item: "item",
+  piece: "item",
+  unit: "item",
+  pair: "item",
+  dozen: "item",
 };
 
 const UNIT_OPTIONS: Record<UnitCategory, { value: string; label: string }[]> = {
+  packaging: [
+    { value: "strip", label: "Strip (strip)" },
+    { value: "tab", label: "Tablet (tab)" },
+    { value: "cap", label: "Capsule (cap)" },
+    { value: "box", label: "Box (box)" },
+    { value: "pack", label: "Pack (pack)" },
+    { value: "bottle", label: "Bottle (btl)" },
+    { value: "vial", label: "Vial (vial)" },
+    { value: "ampoule", label: "Ampoule (amp)" },
+    { value: "tube", label: "Tube (tube)" },
+    { value: "blister", label: "Blister (blister)" },
+    { value: "carton", label: "Carton (ctn)" },
+    { value: "sachet", label: "Sachet (sachet)" },
+    { value: "jar", label: "Jar (jar)" },
+    { value: "tin", label: "Tin (tin)" },
+  ],
   weight: [
     { value: "mg", label: "Milligram (mg)" },
     { value: "g", label: "Gram (g)" },
     { value: "kg", label: "Kilogram (kg)" },
+    { value: "lb", label: "Pound (lb)" },
+    { value: "oz", label: "Ounce (oz)" },
   ],
   volume: [
     { value: "ml", label: "Milliliter (ml)" },
@@ -100,12 +147,19 @@ const UNIT_OPTIONS: Record<UnitCategory, { value: string; label: string }[]> = {
     { value: "mm", label: "Millimeter (mm)" },
     { value: "cm", label: "Centimeter (cm)" },
     { value: "m", label: "Meter (m)" },
+    { value: "in", label: "Inch (in)" },
+    { value: "ft", label: "Foot (ft)" },
   ],
   area: [
     { value: "m²", label: "Square meter (m²)" },
+    { value: "sq ft", label: "Square foot (sq ft)" },
   ],
   item: [
     { value: "item", label: "Item (item)" },
+    { value: "piece", label: "Piece (pc)" },
+    { value: "unit", label: "Unit (unit)" },
+    { value: "pair", label: "Pair (pr)" },
+    { value: "dozen", label: "Dozen (doz)" },
   ],
 };
 
@@ -162,6 +216,9 @@ export const VariantDetails = component$<VariantDetailsProps>(
     // Physical product expandable toggle state
     const isPhysical = useSignal(true);
 
+    // Scheme & Bonus Promotion Signal
+    const hasScheme = useSignal(false);
+
     // Unit price calculation states
     const unitTotalAmount = useSignal(100);
     const unitTotalUnit = useSignal("g");
@@ -197,6 +254,8 @@ export const VariantDetails = component$<VariantDetailsProps>(
       tax_rate_id: "",
       is_taxable: 1,
       tax_inclusive: 0,
+      scheme_on: 0,
+      scheme_free: 0,
       attributes: "{}",
     });
 
@@ -243,13 +302,17 @@ export const VariantDetails = component$<VariantDetailsProps>(
           tax_rate_id: resolvedTaxRate,
           is_taxable: v.is_taxable ?? (resolvedTaxRate ? 1 : 1),
           tax_inclusive: v.tax_inclusive ?? (pTaxIncl ? 1 : 0),
+          scheme_on: v.scheme_on || 0,
+          scheme_free: v.scheme_free || 0,
         });
 
+        hasScheme.value = Boolean((v.scheme_on || 0) > 0 || (v.scheme_free || 0) > 0);
         isPhysical.value = (v.weight || 0) > 0 || ((v as any).dim_length || v.length || 0) > 0 || (v.width || 0) > 0 || (v.height || 0) > 0;
       } else {
         form.tax_rate_id = resolvedTaxRate;
         form.is_taxable = resolvedTaxRate ? 1 : 1;
         form.tax_inclusive = pTaxIncl ? 1 : 0;
+        hasScheme.value = false;
       }
     });
 
@@ -316,7 +379,11 @@ export const VariantDetails = component$<VariantDetailsProps>(
 
     const handleSave$ = $(async () => {
       if (onSave$) {
-        await onSave$({ ...form });
+        await onSave$({
+          ...form,
+          scheme_on: hasScheme.value ? Number(form.scheme_on) || 0 : 0,
+          scheme_free: hasScheme.value ? Number(form.scheme_free) || 0 : 0,
+        });
       }
       open.value = false;
     });
@@ -679,10 +746,26 @@ export const VariantDetails = component$<VariantDetailsProps>(
                                 paddingRight: "1.5rem",
                               }}
                             >
+                              <optgroup label="Packaging & Pharma">
+                                <option value="strip">Strip (strip)</option>
+                                <option value="tab">Tablet (tab)</option>
+                                <option value="cap">Capsule (cap)</option>
+                                <option value="box">Box (box)</option>
+                                <option value="pack">Pack (pack)</option>
+                                <option value="bottle">Bottle (btl)</option>
+                                <option value="vial">Vial (vial)</option>
+                                <option value="ampoule">Ampoule (amp)</option>
+                                <option value="tube">Tube (tube)</option>
+                                <option value="blister">Blister (blister)</option>
+                                <option value="carton">Carton (ctn)</option>
+                                <option value="sachet">Sachet (sachet)</option>
+                              </optgroup>
                               <optgroup label="Weight">
                                 <option value="mg">Milligram (mg)</option>
                                 <option value="g">Gram (g)</option>
                                 <option value="kg">Kilogram (kg)</option>
+                                <option value="lb">Pound (lb)</option>
+                                <option value="oz">Ounce (oz)</option>
                               </optgroup>
                               <optgroup label="Volume">
                                 <option value="ml">Milliliter (ml)</option>
@@ -690,16 +773,23 @@ export const VariantDetails = component$<VariantDetailsProps>(
                                 <option value="l">Liter (L)</option>
                                 <option value="m³">Cubic meter (m³)</option>
                               </optgroup>
-                              <optgroup label="Size">
+                              <optgroup label="Size & Length">
                                 <option value="mm">Millimeter (mm)</option>
                                 <option value="cm">Centimeter (cm)</option>
                                 <option value="m">Meter (m)</option>
+                                <option value="in">Inch (in)</option>
+                                <option value="ft">Foot (ft)</option>
                               </optgroup>
                               <optgroup label="Area">
                                 <option value="m²">Square meter (m²)</option>
+                                <option value="sq ft">Square foot (sq ft)</option>
                               </optgroup>
-                              <optgroup label="Per item">
+                              <optgroup label="Per item / Pieces">
                                 <option value="item">Item (item)</option>
+                                <option value="piece">Piece (pc)</option>
+                                <option value="unit">Unit (unit)</option>
+                                <option value="pair">Pair (pr)</option>
+                                <option value="dozen">Dozen (doz)</option>
                               </optgroup>
                             </select>
                           </div>
@@ -1334,6 +1424,125 @@ export const VariantDetails = component$<VariantDetailsProps>(
               ) : (
                 <div style={{ padding: "0.75rem", borderRadius: "0.375rem", border: "1px solid var(--border)", fontSize: "0.75rem", color: "var(--text-secondary)" }}>
                   Digital product or service — no shipping or physical package dimensions required.
+                </div>
+              )}
+            </div>
+
+            {/* ═══ Card 5 — Scheme & Promotional Offer (Buy X Get Y Free) ════ */}
+            <div style={cardStyle}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <div>
+                  <div style={{ fontSize: "0.875rem", fontWeight: "600", color: "var(--text-primary)" }}>
+                    Scheme & Promotional Offers
+                  </div>
+                  <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "2px" }}>
+                    Buy X Get Y Free promotion rules for this variant
+                  </div>
+                </div>
+
+                {/* Scheme Toggle Switch */}
+                <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                  <span style={{ fontSize: "0.75rem", color: hasScheme.value ? "var(--text-primary)" : "var(--text-secondary)", fontWeight: "600" }}>
+                    {hasScheme.value ? "Active" : "Disabled"}
+                  </span>
+                  <button
+                    type="button"
+                    onClick$={() => { hasScheme.value = !hasScheme.value; }}
+                    style={{
+                      width: "2.25rem",
+                      height: "1.25rem",
+                      borderRadius: "9999px",
+                      background: hasScheme.value ? "var(--accent, #2563eb)" : "var(--border, #475569)",
+                      position: "relative",
+                      border: "none",
+                      cursor: "pointer",
+                      transition: "background 0.2s ease",
+                      padding: 0,
+                      display: "inline-flex",
+                      alignItems: "center",
+                      flexShrink: 0,
+                    }}
+                    title="Toggle promotional buy/get scheme for this variant"
+                  >
+                    <span
+                      style={{
+                        width: "0.875rem",
+                        height: "0.875rem",
+                        borderRadius: "50%",
+                        background: hasScheme.value ? "var(--surface-1, #090d16)" : "#ffffff",
+                        position: "absolute",
+                        top: "50%",
+                        transform: "translateY(-50%)",
+                        left: hasScheme.value ? "1.125rem" : "0.1875rem",
+                        transition: "all 0.2s ease",
+                        boxShadow: "0 1px 3px rgba(0,0,0,0.3)",
+                      }}
+                    />
+                  </button>
+                </div>
+              </div>
+
+              {hasScheme.value ? (
+                <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem" }}>
+                    <div>
+                      <label style={labelStyle}>Buy Quantity (Scheme On)</label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="1"
+                        placeholder="e.g. 10"
+                        value={form.scheme_on || ""}
+                        onInput$={(e) => { form.scheme_on = parseFloat((e.target as HTMLInputElement).value) || 0; }}
+                        style={inputStyle}
+                      />
+                      <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.25rem" }}>
+                        Minimum purchase units required
+                      </div>
+                    </div>
+
+                    <div>
+                      <label style={labelStyle}>Bonus Free Units (Scheme Free)</label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="1"
+                        placeholder="e.g. 1"
+                        value={form.scheme_free || ""}
+                        onInput$={(e) => { form.scheme_free = parseFloat((e.target as HTMLInputElement).value) || 0; }}
+                        style={inputStyle}
+                      />
+                      <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.25rem" }}>
+                        Free units added on bill
+                      </div>
+                    </div>
+                  </div>
+
+                  {(form.scheme_on || 0) > 0 && (form.scheme_free || 0) > 0 && (
+                    <div
+                      style={{
+                        padding: "0.5rem 0.75rem",
+                        background: "rgba(139, 92, 246, 0.08)",
+                        border: "1px solid rgba(139, 92, 246, 0.25)",
+                        borderRadius: "0.375rem",
+                        color: "#8b5cf6",
+                        fontSize: "0.8125rem",
+                        fontWeight: "600",
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "0.5rem",
+                      }}
+                    >
+                      <span>🎁 Scheme Offer:</span>
+                      <span style={{ color: "var(--text-primary)" }}>
+                        Buy {form.scheme_on} → Get {form.scheme_free} FREE units
+                      </span>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div style={{ padding: "0.75rem", borderRadius: "0.375rem", border: "1px solid var(--border)", fontSize: "0.75rem", color: "var(--text-secondary)" }}>
+                  No active promotional scheme for this variant. Toggle on to configure Buy X Get Y Free.
                 </div>
               )}
             </div>

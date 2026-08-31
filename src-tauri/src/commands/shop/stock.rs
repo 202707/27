@@ -49,6 +49,13 @@ pub struct ReceiveStockData {
     pub lines: Vec<ReceiveStockLine>,
     pub notes: Option<String>,
     pub ref_number: Option<String>,      // Vendor Invoice / Bill / Order #
+    pub vendor_bill_date: Option<i64>,   // Vendor Invoice Date
+    pub cash_discount_pct: Option<f64>,  // Cash discount % (CD)
+    pub cash_discount_amt: Option<f64>,  // Cash discount amount
+    pub inward_expense: Option<f64>,     // Inward freight/handling/loading charges
+    pub transporter_name: Option<String>,// Transporter / Courier name
+    pub lr_number: Option<String>,       // Lorry Receipt / Bilty #
+    pub vehicle_number: Option<String>,  // Vehicle #
     pub transaction_id: Option<String>,  // Payment Txn / UTR #
     pub payment_method: Option<String>,  // cash, upi, bank_transfer, card, credit
     pub media_id: Option<String>,        // Invoice attachment / screenshot media_id
@@ -62,6 +69,13 @@ pub struct ReceiveStockLine {
     pub qty: f64,
     pub free_qty: Option<f64>, // free scheme units — not billed but physical stock
     pub cost: Option<f64>,
+    pub selling_price: Option<f64>, // PTR / Selling price update
+    pub mrp: Option<f64>,
+    pub landing_cost: Option<f64>,
+    pub pack_size: Option<String>,
+    pub conversion_factor: Option<f64>,
+    pub scheme_on: Option<f64>,
+    pub scheme_free: Option<f64>,
     pub batch_no: Option<String>,
     pub expiry_date: Option<i64>, // unix timestamp
     pub shelf_location: Option<String>,
@@ -595,11 +609,20 @@ pub async fn shop_receive_stock(
         .or_else(|| data.notes.clone());
 
     // Calculate totals
-    let mut grand_total: f64 = 0.0;
+    let mut subtotal: f64 = 0.0;
     for line in &data.lines {
         let cost = line.cost.unwrap_or(0.0);
-        grand_total += line.qty * cost;
+        subtotal += line.qty * cost;
     }
+    let cd_amt = data.cash_discount_amt.unwrap_or_else(|| {
+        if let Some(cd_pct) = data.cash_discount_pct {
+            (subtotal * cd_pct) / 100.0
+        } else {
+            0.0
+        }
+    });
+    let inward_exp = data.inward_expense.unwrap_or(0.0);
+    let grand_total = (subtotal - cd_amt + inward_exp).max(0.0);
     let paid_amt = data.amount_paid.unwrap_or(0.0);
     let due_amt = (grand_total - paid_amt).max(0.0);
     let doc_status = if grand_total > 0.0 && paid_amt >= grand_total {
@@ -613,26 +636,35 @@ pub async fn shop_receive_stock(
     // Step 3: insert goods_receipt document
     conn.execute(
         "INSERT INTO shop_documents \
-         (id, profile_id, doc_type, doc_number, ref_number, transaction_id, payment_method, media_id, \
+         (id, profile_id, doc_type, doc_number, ref_number, vendor_bill_date, transaction_id, payment_method, media_id, \
           warehouse_id, channel, status, vendor_id, \
-          subtotal, discount_amt, taxable_amt, tax_amount, grand_total, amount_paid, amount_due, notes) \
-         VALUES (?, ?, 'goods_receipt', ?, ?, ?, ?, ?, ?, 'dashboard', ?, ?, ?, 0, ?, 0, ?, ?, ?, ?)",
+          subtotal, discount_amt, cash_discount_pct, cash_discount_amt, inward_expense, \
+          taxable_amt, tax_amount, grand_total, amount_paid, amount_due, \
+          transporter_name, lr_number, vehicle_number, notes) \
+         VALUES (?, ?, 'goods_receipt', ?, ?, ?, ?, ?, ?, ?, 'dashboard', ?, ?, ?, 0, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)",
         crate::turso_params![
             doc_id.clone(),
             profile_id.clone(),
             doc_number,
             data.ref_number,
+            data.vendor_bill_date,
             data.transaction_id.clone(),
             data.payment_method.clone(),
             data.media_id,
             warehouse_id.clone(),
             doc_status,
             data.vendor_id.clone(),
-            grand_total,
-            grand_total,
+            subtotal,
+            data.cash_discount_pct.unwrap_or(0.0),
+            cd_amt,
+            inward_exp,
+            subtotal,
             grand_total,
             paid_amt,
             due_amt,
+            data.transporter_name,
+            data.lr_number,
+            data.vehicle_number,
             notes.unwrap_or_default()
         ],
     ).await.map_err(|e| format!("insert doc: {}", e))?;
@@ -665,6 +697,16 @@ pub async fn shop_receive_stock(
         let balance = get_balance(&conn, &line.item_id, &warehouse_id).await;
         let new_balance = balance + total_in;
         let ledger_id = new_id("sl");
+        let cost = line.cost.unwrap_or(0.0);
+
+        // Effective landed cost computation per physical unit
+        let landing_cost = line.landing_cost.unwrap_or_else(|| {
+            if total_in > 0.0 {
+                (line.qty * cost) / total_in
+            } else {
+                cost
+            }
+        });
 
         conn.execute(
             "INSERT INTO shop_stock_ledger \
@@ -678,7 +720,7 @@ pub async fn shop_receive_stock(
                 warehouse_id.clone(),
                 total_in,
                 new_balance,
-                line.cost.unwrap_or(0.0),
+                landing_cost,
                 doc_id.clone()
             ],
         )
@@ -686,29 +728,122 @@ pub async fn shop_receive_stock(
         .map_err(|e| format!("insert ledger: {}", e))?;
 
         // Step 4b: insert/track batch record in shop_item_batches if batch_no is provided
+        let mut batch_id_opt: Option<String> = None;
         if let Some(ref batch_no) = line.batch_no {
             let b_trimmed = batch_no.trim();
             if !b_trimmed.is_empty() {
                 let batch_id = new_id("batch");
                 conn.execute(
                     "INSERT INTO shop_item_batches \
-                     (id, profile_id, item_id, batch_no, expiry_date, qty_received, qty_remaining, purchase_price, warehouse_id, shelf_location, is_active) \
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
+                     (id, profile_id, item_id, batch_no, expiry_date, qty_received, qty_remaining, \
+                      purchase_price, mrp, landing_cost, pack_size, conversion_factor, warehouse_id, shelf_location, is_active) \
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
                     crate::turso_params![
-                        batch_id,
+                        batch_id.clone(),
                         profile_id.clone(),
                         line.item_id.clone(),
                         b_trimmed.to_string(),
                         line.expiry_date,
                         total_in,
                         total_in,
-                        line.cost.unwrap_or(0.0),
+                        cost,
+                        line.mrp.unwrap_or(0.0),
+                        landing_cost,
+                        line.pack_size.clone(),
+                        line.conversion_factor.unwrap_or(1.0),
                         warehouse_id.clone(),
                         line.shelf_location.clone()
                     ],
                 )
                 .await
                 .ok(); // batch creation is non-blocking for ledger
+                batch_id_opt = Some(batch_id);
+            }
+        }
+
+        // Step 4c: record document line item
+        let doc_line_id = new_id("docl");
+        let line_total = line.qty * cost;
+        let _ = conn.execute(
+            "INSERT INTO shop_document_lines \
+             (id, profile_id, document_id, item_id, description, batch_id, qty, free_qty, unit_cost, landing_cost, mrp, \
+              pack_size, conversion_factor, scheme_on, scheme_free, line_total) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            crate::turso_params![
+                doc_line_id,
+                profile_id.clone(),
+                doc_id.clone(),
+                line.item_id.clone(),
+                line.item_name.clone(),
+                batch_id_opt,
+                line.qty,
+                free,
+                cost,
+                landing_cost,
+                line.mrp.unwrap_or(0.0),
+                line.pack_size.clone(),
+                line.conversion_factor.unwrap_or(1.0),
+                line.scheme_on.unwrap_or(0.0),
+                line.scheme_free.unwrap_or(0.0),
+                line_total
+            ],
+        ).await;
+
+        // Step 4d: Update master shop_items table with latest selling_price, cost_price, mrp, pack_size, schemes
+        if let Some(sp) = line.selling_price {
+            if sp > 0.0 {
+                conn.execute(
+                    "UPDATE shop_items SET price = ?1, updated_at = strftime('%s','now') WHERE id = ?2 AND profile_id = ?3",
+                    crate::turso_params![sp, line.item_id.clone(), profile_id.clone()],
+                ).await.ok();
+            }
+        }
+        if let Some(c) = line.cost {
+            if c > 0.0 {
+                conn.execute(
+                    "UPDATE shop_items SET cost_price = ?1, updated_at = strftime('%s','now') WHERE id = ?2 AND profile_id = ?3",
+                    crate::turso_params![c, line.item_id.clone(), profile_id.clone()],
+                ).await.ok();
+            }
+        }
+        if let Some(m) = line.mrp {
+            if m > 0.0 {
+                conn.execute(
+                    "UPDATE shop_items SET default_mrp = ?1, updated_at = strftime('%s','now') WHERE id = ?2 AND profile_id = ?3",
+                    crate::turso_params![m, line.item_id.clone(), profile_id.clone()],
+                ).await.ok();
+            }
+        }
+        if let Some(ref ps) = line.pack_size {
+            if !ps.trim().is_empty() {
+                conn.execute(
+                    "UPDATE shop_items SET pack_size = ?1, updated_at = strftime('%s','now') WHERE id = ?2 AND profile_id = ?3",
+                    crate::turso_params![ps.clone(), line.item_id.clone(), profile_id.clone()],
+                ).await.ok();
+            }
+        }
+        if let Some(cf) = line.conversion_factor {
+            if cf > 0.0 {
+                conn.execute(
+                    "UPDATE shop_items SET conversion_factor = ?1, updated_at = strftime('%s','now') WHERE id = ?2 AND profile_id = ?3",
+                    crate::turso_params![cf, line.item_id.clone(), profile_id.clone()],
+                ).await.ok();
+            }
+        }
+        if let Some(so) = line.scheme_on {
+            if so > 0.0 {
+                conn.execute(
+                    "UPDATE shop_items SET scheme_on = ?1, updated_at = strftime('%s','now') WHERE id = ?2 AND profile_id = ?3",
+                    crate::turso_params![so, line.item_id.clone(), profile_id.clone()],
+                ).await.ok();
+            }
+        }
+        if let Some(sf) = line.scheme_free {
+            if sf > 0.0 {
+                conn.execute(
+                    "UPDATE shop_items SET scheme_free = ?1, updated_at = strftime('%s','now') WHERE id = ?2 AND profile_id = ?3",
+                    crate::turso_params![sf, line.item_id.clone(), profile_id.clone()],
+                ).await.ok();
             }
         }
     }

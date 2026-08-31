@@ -700,6 +700,12 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
               >
                 {/* Main Dot Matrix Content Canvas */}
                 <div style={{ width: "100%" }}>
+                  {inv.status === "draft" && (
+                    <div style={{ textAlign: "center", color: "#dc2626", fontWeight: "bold", fontSize: "11px", letterSpacing: "1px", border: "1px dashed #dc2626", padding: "3px", marginBottom: "6px" }}>
+                      *** DRAFT INVOICE — FOR REVIEW ONLY (NOT A TAX INVOICE) ***
+                    </div>
+                  )}
+
                   {/* Top header title */}
                   <div style={{ textAlign: "center", marginBottom: "4px" }}>
                     {storeInfo.value.headerTopText && (
@@ -708,7 +714,7 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
                       </div>
                     )}
                     <div style={{ fontWeight: "bold", fontSize: "12px", letterSpacing: "1.5px" }}>
-                      {storeInfo.value.invoiceTitleText || "[ GST INVOICE ]"}
+                      {inv.status === "draft" ? "[ DRAFT ESTIMATE / BILL ]" : (storeInfo.value.invoiceTitleText || "[ GST INVOICE ]")}
                     </div>
                   </div>
 
@@ -917,6 +923,11 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
               >
                 {/* Header */}
                 <div style={{ textAlign: "center", marginBottom: "8px" }}>
+                  {inv.status === "draft" && (
+                    <div style={{ fontSize: "11px", fontWeight: "900", color: "#dc2626", border: "1px dashed #dc2626", padding: "2px", marginBottom: "4px" }}>
+                      *** DRAFT RECEIPT / ESTIMATE ***
+                    </div>
+                  )}
                   {storeInfo.value.headerTopText && (
                     <div style={{ fontSize: "10px", fontWeight: "bold" }}>{storeInfo.value.headerTopText}</div>
                   )}
@@ -1085,16 +1096,23 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
                   )}
 
                   <div style={{ textAlign: "right" }}>
-                    <div style={{ fontSize: "20px", fontWeight: "900", color: "#111827", letterSpacing: "-0.02em", textTransform: "uppercase" }}>
-                      {storeInfo.value.invoiceTitleText || "TAX INVOICE"}
+                    <div style={{ fontSize: "20px", fontWeight: "900", color: inv.status === "draft" ? "#2563eb" : "#111827", letterSpacing: "-0.02em", textTransform: "uppercase" }}>
+                      {inv.status === "draft" ? "DRAFT INVOICE" : (storeInfo.value.invoiceTitleText || "TAX INVOICE")}
                     </div>
                     <div style={{ marginTop: "6px", fontSize: "11px", color: "#4b5563" }}>
                       <div>Invoice No: <strong style={{ color: "#111827" }}>{inv.doc_number}</strong></div>
                       <div>Date: <strong style={{ color: "#111827" }}>{dateStr}</strong></div>
-                      <div>Status: <span style={{ textTransform: "uppercase", fontWeight: "700", color: inv.status === "confirmed" ? "#10b981" : "#4b5563" }}>{inv.status}</span></div>
+                      <div>Status: <span style={{ textTransform: "uppercase", fontWeight: "700", color: inv.status === "confirmed" ? "#10b981" : (inv.status === "draft" ? "#2563eb" : "#4b5563"), background: inv.status === "draft" ? "rgba(59,130,246,0.12)" : "transparent", padding: inv.status === "draft" ? "1px 6px" : "0", borderRadius: "3px" }}>{inv.status}</span></div>
                     </div>
                   </div>
                 </div>
+
+                {/* Draft Banner for Standard A4 */}
+                {inv.status === "draft" && (
+                  <div style={{ margin: "10px 0 0 0", padding: "6px 12px", background: "#eff6ff", border: "1px dashed #3b82f6", borderRadius: "4px", fontSize: "11px", color: "#1d4ed8", fontWeight: "600", textAlign: "center" }}>
+                    ⚠️ DRAFT COPY — FOR REVIEW ONLY (NOT A VALID GST TAX INVOICE)
+                  </div>
+                )}
 
                 {/* Billed To */}
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "20px", padding: "16px 0", borderBottom: "1px solid #e5e7eb" }}>

@@ -48,11 +48,19 @@ export default component$(() => {
   const done           = useSignal(false);
   const err            = useSignal<string | null>(null);
   const showSignPicker = useSignal(false);
+  const seeding        = useSignal(false);
+  const seedDone       = useSignal(false);
+  const taxRates       = useSignal<Array<{ id: string; name: string; rate_pct: number }>>([]);
+  const defaultRate    = useSignal("");
+  const defaultSaved   = useSignal(false);
 
   const form = useStore({
     regime:              "",
     country:             "IN",
     currency:            "INR",
+    tax_mode:            "item",
+    global_tax_rate:     "",
+    global_tax_rate_id:  "",
     gstin:               "",
     legal_name:          "",
     dl_no:               "",
@@ -75,20 +83,43 @@ export default component$(() => {
     eway_enabled:        false,
   });
 
+  const loadRates = $(async () => {
+    try {
+      const rates = await invoke<Array<{ id: string; name: string; rate_pct: number }>>("fin_list_tax_rates");
+      taxRates.value = rates;
+    } catch { /* noop */ }
+  });
+
+  const handleSeedRates = $(async () => {
+    seeding.value = true;
+    try {
+      await invoke("fin_seed_gst_rates");
+      await loadRates();
+      seedDone.value = true;
+    } catch { /* noop */ }
+    finally { seeding.value = false; }
+  });
+
   // Load existing config + country from settings
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async () => {
     try {
-      const [cfg, settings] = await Promise.all([
+      const [cfg, settings, rates] = await Promise.all([
         invoke("fin_get_tax_config").catch(() => null),
         invoke("get_settings").catch(() => null) as any,
+        invoke<Array<{ id: string; name: string; rate_pct: number }>>("fin_list_tax_rates").catch(() => []),
       ]);
+
+      taxRates.value = Array.isArray(rates) ? rates : [];
 
       if (cfg) {
         const c = cfg as any;
         form.regime              = c.regime;
         form.country             = c.country;
         form.currency            = c.currency;
+        form.tax_mode            = c.tax_mode ?? "item";
+        form.global_tax_rate     = c.global_tax_rate !== undefined && c.global_tax_rate !== null ? String(c.global_tax_rate) : "";
+        form.global_tax_rate_id  = c.global_tax_rate_id ?? "";
         form.gstin               = c.gstin ?? "";
         form.legal_name          = c.legal_name ?? "";
         form.dl_no               = c.dl_no ?? "";
@@ -119,6 +150,12 @@ export default component$(() => {
         if (suggestion) form.regime = suggestion.id;
       }
     } catch { /* noop */ }
+
+    // Load current default rate
+    try {
+      const def = await invoke<string | null>("fin_get_default_tax_rate");
+      if (def) defaultRate.value = def;
+    } catch { /* noop */ }
   });
 
   const handleSave = $(async () => {
@@ -132,6 +169,9 @@ export default component$(() => {
           regime:              form.regime,
           country:             form.country,
           currency:            form.currency,
+          tax_mode:            form.tax_mode,
+          global_tax_rate:     form.tax_mode === "global" && form.global_tax_rate ? parseFloat(form.global_tax_rate) : null,
+          global_tax_rate_id:  form.tax_mode === "global" && form.global_tax_rate_id ? form.global_tax_rate_id : null,
           gstin:               form.gstin               || null,
           legal_name:          form.legal_name          || null,
           dl_no:               form.dl_no               || null,
@@ -228,6 +268,215 @@ export default component$(() => {
           </div>
         </div>
       </div>
+
+      {/* ───────────────────────────────────────────────────────────────── */}
+      {/* BOX 2: TAX CALCULATION & COLLECTION MODE (SHOPIFY / INDUSTRY STANDARD) */}
+      {/* ───────────────────────────────────────────────────────────────── */}
+      {form.regime !== "None" && (
+        <div style={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.75rem", padding: "1.25rem", marginBottom: "1.5rem" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.5rem" }}>
+            <h3 style={{ fontSize: "0.9375rem", fontWeight: 600, margin: 0, display: "flex", alignItems: "center", gap: "0.5rem" }}>
+              <span>⚖️</span> Tax Collection Mode
+            </h3>
+            <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)", background: "var(--surface-1)", padding: "0.15rem 0.5rem", borderRadius: "1rem", border: "1px solid var(--border)" }}>
+              Industry Standard
+            </span>
+          </div>
+          <p style={{ color: "var(--text-secondary)", fontSize: "0.8125rem", margin: "0 0 1rem 0" }}>
+            Choose how taxes are determined and applied across your product catalog and checkout bills.
+          </p>
+
+          {/* Mode toggle cards */}
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.875rem", marginBottom: "1rem" }}>
+            {/* Option 1: Item-Level Slabs */}
+            <button
+              type="button"
+              onClick$={() => { form.tax_mode = "item"; }}
+              style={{
+                padding: "1rem",
+                border: form.tax_mode === "item" ? "2px solid var(--accent)" : "1px solid var(--border)",
+                borderRadius: "0.5rem",
+                background: form.tax_mode === "item" ? "rgba(99,102,241,0.08)" : "var(--surface-1)",
+                cursor: "pointer",
+                textAlign: "left",
+                transition: "all 150ms",
+              }}
+            >
+              <div style={{ fontSize: "1.25rem", marginBottom: "0.25rem" }}>📦</div>
+              <div style={{ fontWeight: 700, fontSize: "0.875rem", color: form.tax_mode === "item" ? "var(--accent)" : "var(--text-primary)", marginBottom: "0.25rem" }}>
+                Item-Level Tax Slabs (Default)
+              </div>
+              <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", lineHeight: 1.35 }}>
+                Each product uses its individual tax slab (e.g. 0%, 5%, 12%, 18%, 28%). Standard for Indian GST and European VAT.
+              </div>
+            </button>
+
+            {/* Option 2: Global Flat Rate */}
+            <button
+              type="button"
+              onClick$={$(async () => {
+                form.tax_mode = "global";
+                defaultRate.value = "";
+                try {
+                  await invoke("fin_set_default_tax_rate", { rateId: "" });
+                } catch { /* noop */ }
+              })}
+              style={{
+                padding: "1rem",
+                border: form.tax_mode === "global" ? "2px solid var(--accent)" : "1px solid var(--border)",
+                borderRadius: "0.5rem",
+                background: form.tax_mode === "global" ? "rgba(99,102,241,0.08)" : "var(--surface-1)",
+                cursor: "pointer",
+                textAlign: "left",
+                transition: "all 150ms",
+              }}
+            >
+              <div style={{ fontSize: "1.25rem", marginBottom: "0.25rem" }}>🌐</div>
+              <div style={{ fontWeight: 700, fontSize: "0.875rem", color: form.tax_mode === "global" ? "var(--accent)" : "var(--text-primary)", marginBottom: "0.25rem" }}>
+                Global Flat Tax Rate (Shopify Style)
+              </div>
+              <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", lineHeight: 1.35 }}>
+                A single flat rate is applied at checkout to all taxable goods. Items marked Exempt / Nil remain tax-free.
+              </div>
+            </button>
+          </div>
+
+          {/* Global Tax Rate Selection directly from seeded fin_tax_rates */}
+          {form.tax_mode === "global" && (
+            <div style={{ background: "var(--surface-1)", border: "1px solid var(--border)", borderRadius: "0.5rem", padding: "1rem", marginTop: "0.75rem" }}>
+              <label style={{ display: "block", fontSize: "0.8125rem", fontWeight: 600, color: "var(--text-primary)", marginBottom: "0.5rem" }}>
+                Select Global Checkout Tax Rate:
+              </label>
+
+              {/* Selectable chips directly from seeded rates in fin_tax_rates */}
+              <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", marginBottom: "0.625rem" }}>
+                {taxRates.value.filter(r => r.rate_pct > 0).map(r => {
+                  const isSelected = form.global_tax_rate_id === r.id || (form.global_tax_rate === String(r.rate_pct) && !form.global_tax_rate_id);
+                  return (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick$={() => {
+                        form.global_tax_rate_id = r.id;
+                        form.global_tax_rate = String(r.rate_pct);
+                      }}
+                      style={{
+                        padding: "0.45rem 0.875rem",
+                        borderRadius: "0.375rem",
+                        border: `1.5px solid ${isSelected ? "var(--accent)" : "var(--border)"}`,
+                        background: isSelected ? "rgba(99,102,241,0.12)" : "var(--surface-2)",
+                        color: isSelected ? "var(--accent)" : "var(--text-primary)",
+                        fontWeight: isSelected ? "700" : "500",
+                        fontSize: "0.875rem",
+                        cursor: "pointer",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "0.4rem",
+                        transition: "all 150ms",
+                      }}
+                    >
+                      <span>{r.name}</span>
+                      <span style={{ fontWeight: 700, padding: "0.1rem 0.4rem", borderRadius: "0.25rem", background: isSelected ? "var(--accent)" : "var(--surface-3)", color: isSelected ? "#fff" : "var(--text-secondary)", fontSize: "0.75rem" }}>
+                        {r.rate_pct}%
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", lineHeight: 1.4 }}>
+                💡 <em>This rate applies at checkout across all taxable goods. Items marked Exempt / Nil remain tax-free. Default product rates are disabled in this mode.</em>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ───────────────────────────────────────────────────────────────── */}
+      {/* BOX 3: TAX RATE SLABS & DEFAULT RATE (DIRECTLY BELOW MODE)        */}
+      {/* ───────────────────────────────────────────────────────────────── */}
+      {(form.regime === "GST" || taxRates.value.length > 0) && (
+        <div style={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.75rem", padding: "1.25rem", marginBottom: "1.5rem" }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: taxRates.value.length > 0 ? "1rem" : 0 }}>
+            <div>
+              <div style={{ fontWeight: 600, fontSize: "0.9rem" }}>Tax Rate Slabs</div>
+              <div style={{ fontSize: "0.8125rem", color: "var(--text-secondary)", marginTop: "0.125rem" }}>
+                {taxRates.value.length > 0
+                  ? `${taxRates.value.length} rates active in database`
+                  : "Seed standard GST slabs (0%, 5%, 12%, 18%, 28%)"}
+              </div>
+            </div>
+            <button type="button" class="btn btn-secondary" onClick$={handleSeedRates}
+              disabled={seeding.value}>
+              {seeding.value ? "Seeding…" : seedDone.value ? "✓ Re-seed" : "Seed GST Rates"}
+            </button>
+          </div>
+
+          {taxRates.value.length > 0 && (
+            <>
+              {/* Rate list */}
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", marginBottom: "1rem" }}>
+                {taxRates.value.map(r => (
+                  <span key={r.id} style={{
+                    padding: "0.25rem 0.75rem",
+                    borderRadius: "999px",
+                    background: "var(--surface-3,var(--surface-1))",
+                    border: "1px solid var(--border)",
+                    fontSize: "0.8125rem",
+                    fontWeight: 600,
+                  }}>
+                    {r.name} · {r.rate_pct}%
+                  </span>
+                ))}
+              </div>
+
+              {/* Default rate picker */}
+              <div>
+                <label style={{ display: "block", fontSize: "0.8125rem", color: "var(--text-secondary)", marginBottom: "0.375rem" }}>
+                  Default Rate for New Products
+                </label>
+                {form.tax_mode === "global" ? (
+                  <div style={{ padding: "0.5rem 0.75rem", borderRadius: "0.375rem", background: "var(--surface-1)", border: "1px dashed var(--border)", color: "var(--text-secondary)", fontSize: "0.8125rem" }}>
+                    🔒 Default product rate is unneeded and disabled in <strong>Global Flat Tax Rate</strong> mode (the global {form.global_tax_rate ? `${form.global_tax_rate}%` : ""} rate applies automatically at checkout).
+                  </div>
+                ) : (
+                  <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
+                    <select
+                      value={defaultRate.value}
+                      onChange$={$(async (e) => {
+                        const v = (e.target as HTMLSelectElement).value;
+                        defaultRate.value = v;
+                        defaultSaved.value = false;
+                        try {
+                          await invoke("fin_set_default_tax_rate", { rateId: v });
+                          defaultSaved.value = true;
+                          setTimeout(() => { defaultSaved.value = false; }, 2000);
+                        } catch { /* noop */ }
+                      })}
+                      style={{ width: "100%", height: "2.375rem", padding: "0 0.75rem", border: "1px solid var(--border)", borderRadius: "0.375rem", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.875rem", boxSizing: "border-box" }}
+                    >
+                      <option value="">— No default (set per-product) —</option>
+                      {taxRates.value.map(r => (
+                        <option key={r.id} value={r.id}>
+                          {`${r.name} — ${r.rate_pct}%`}
+                        </option>
+                      ))}
+                    </select>
+                    {defaultSaved.value && (
+                      <span style={{ fontSize: "0.8125rem", color: "#10b981", whiteSpace: "nowrap" }}>Saved ✓</span>
+                    )}
+                  </div>
+                )}
+                {form.tax_mode === "item" && (
+                  <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.375rem" }}>
+                    Pre-selected in Shop → Products → Edit for new products.
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      )}
 
       {/* ───────────────────────────────────────────────────────────────── */}
       {/* BOX 2: TAX COMPLIANCE & LEGAL IDs (GST / DL NO)                  */}

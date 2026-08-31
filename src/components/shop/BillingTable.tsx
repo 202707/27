@@ -32,12 +32,12 @@ export interface BillingTableProps {
   onWhatsAppInvoice$?: PropFunction<(invoice: InvoiceBasic) => void>;
 }
 
-const statusColors: Record<string, { bg: string; text: string }> = {
-  paid: { bg: "rgba(16,185,129,0.12)", text: "#10b981" },
-  confirmed: { bg: "rgba(59,130,246,0.12)", text: "#3b82f6" },
-  draft: { bg: "rgba(107,114,128,0.12)", text: "#6b7280" },
-  cancelled: { bg: "rgba(239,68,68,0.12)", text: "#ef4444" },
-  refunded: { bg: "rgba(245,158,11,0.12)", text: "#f59e0b" },
+const statusColors: Record<string, { bg: string; text: string; border?: string }> = {
+  paid: { bg: "rgba(16,185,129,0.12)", text: "#10b981", border: "rgba(16,185,129,0.3)" },
+  confirmed: { bg: "rgba(59,130,246,0.12)", text: "#3b82f6", border: "rgba(59,130,246,0.3)" },
+  draft: { bg: "rgba(59,130,246,0.18)", text: "#60a5fa", border: "rgba(59,130,246,0.45)" }, // Bluish highlighter
+  cancelled: { bg: "rgba(239,68,68,0.12)", text: "#ef4444", border: "rgba(239,68,68,0.3)" },
+  refunded: { bg: "rgba(245,158,11,0.12)", text: "#f59e0b", border: "rgba(245,158,11,0.3)" },
 };
 
 const PAY_ICON: Record<string, string> = {
@@ -224,7 +224,7 @@ export const BillingTable = component$<BillingTableProps>(({
                         textTransform: "capitalize",
                         background: sc.bg,
                         color: sc.text,
-                        border: "1px solid var(--border)",
+                        border: `1px solid ${sc.border || "var(--border)"}`,
                       }}
                     >
                       {inv.status}
@@ -326,7 +326,7 @@ export const BillingTable = component$<BillingTableProps>(({
                           <WhatsAppIcon style={{ width: "0.9375rem", height: "0.9375rem" }} />
                         </button>
                       )}
-                      {inv.status !== "draft" && onDownloadInvoice$ && (
+                      {onDownloadInvoice$ && (
                         <button
                           type="button"
                           title="Download invoice as PDF"
@@ -349,7 +349,7 @@ export const BillingTable = component$<BillingTableProps>(({
                           <LuDownload style={{ width: "0.875rem", height: "0.875rem" }} />
                         </button>
                       )}
-                      {inv.status !== "draft" && onPrintInvoice$ && (
+                      {onPrintInvoice$ && (
                         <button
                           type="button"
                           title="Print invoice"

@@ -381,6 +381,7 @@ pub const SHOP_OPS_SCHEMA: &[&str] = &[
     media_id      TEXT,                         -- invoice screenshot / document attachment
     doc_date      INTEGER NOT NULL DEFAULT (strftime('%s','now')),
     due_date      INTEGER,
+    vendor_bill_date INTEGER,                   -- Vendor's actual invoice/bill date
     customer_id   TEXT,
     vendor_id     TEXT,
     warehouse_id  TEXT,
@@ -393,6 +394,9 @@ pub const SHOP_OPS_SCHEMA: &[&str] = &[
     exchange_rate REAL NOT NULL DEFAULT 1,
     subtotal      REAL NOT NULL DEFAULT 0,
     discount_amt  REAL NOT NULL DEFAULT 0,
+    cash_discount_pct REAL NOT NULL DEFAULT 0,  -- Cash discount % (CD Rate)
+    cash_discount_amt REAL NOT NULL DEFAULT 0,  -- Cash discount amount
+    inward_expense REAL NOT NULL DEFAULT 0,     -- Inward freight, loading, octroi, and handling expenses
     taxable_amt   REAL NOT NULL DEFAULT 0,
     tax_amount    REAL NOT NULL DEFAULT 0,
     tax_breakdown TEXT NOT NULL DEFAULT '{}',
@@ -402,6 +406,9 @@ pub const SHOP_OPS_SCHEMA: &[&str] = &[
     amount_due    REAL NOT NULL DEFAULT 0,
     commission_amount REAL NOT NULL DEFAULT 0,  -- Aggregator / marketplace fee on pre-tax subtotal
     profit        REAL NOT NULL DEFAULT 0,  -- SUM((unit_price - unit_cost)*qty) snapshot
+    transporter_name TEXT,                  -- Transporter / Courier name
+    lr_number     TEXT,                     -- Lorry Receipt (LR) / Bilty / Airway Bill No.
+    vehicle_number TEXT,                    -- Vehicle / Truck registration number
     city          TEXT,                     -- snapshot from customer at billing time
     state         TEXT,
     country       TEXT,
@@ -445,10 +452,15 @@ pub const SHOP_OPS_SCHEMA: &[&str] = &[
     hsn_sac_code  TEXT,
     qty           REAL NOT NULL DEFAULT 1,
     unit_id       TEXT,
+    pack_size     TEXT,                       -- Packaging spec snapshot (e.g. "15.00x1X10")
+    conversion_factor REAL NOT NULL DEFAULT 1, -- Units per pack
     unit_price    REAL NOT NULL DEFAULT 0,
     unit_cost     REAL NOT NULL DEFAULT 0,
+    landing_cost  REAL NOT NULL DEFAULT 0,    -- Computed landed cost per unit after schemes, discounts & taxes
     mrp           REAL NOT NULL DEFAULT 0,    -- MRP snapshot at time of this line
     free_qty      REAL NOT NULL DEFAULT 0,    -- Free scheme units (pharma "buy 200 get 10 free") — not billed, still stock
+    scheme_on     REAL NOT NULL DEFAULT 0,    -- Scheme Buy criteria (e.g. Buy 9)
+    scheme_free   REAL NOT NULL DEFAULT 0,    -- Scheme Free quantity (e.g. Get 1 Free)
     discount_pct  REAL NOT NULL DEFAULT 0,
     discount_amt  REAL NOT NULL DEFAULT 0,
     taxable_amt   REAL NOT NULL DEFAULT 0,

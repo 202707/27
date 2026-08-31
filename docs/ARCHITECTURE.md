@@ -8,12 +8,20 @@ BusinessKit is a multi-platform desktop and mobile app (macOS, iOS, Android, Win
 ┌─────────────────────────────────────────────────────────┐
 │                     Qwik SSG UI                         │
 │   (Static HTML/JS - No routeLoader$ / routeAction$)     │
+│   ├── Core Workspaces (CRM, Social, CMS, Forms, Jobs)  │
+│   ├── Shop Suite (Products, Restaurant, Stays, POS)     │
+│   └── Finance & Tax Hub (Accounts, Journal, Tax, GST)   │
 └────────────────────────────┬────────────────────────────┘
-                             │ IPC invoke() via src/lib/ipc.ts
+                             │ IPC invoke() via src/lib/ipc.ts & components
 ┌────────────────────────────▼────────────────────────────┐
 │                    Tauri v2 Rust Backend                │
 │   ┌─────────────────────────────────────────────────┐   │
 │   │ AppState (RwLock CentralDB, UserDB, Licenses)   │   │
+│   ├─────────────────────────────────────────────────┤   │
+│   │ Command Handlers:                               │   │
+│   │ ├── commands/shop/ (18 submodules)              │   │
+│   │ ├── commands/fin/  (13 submodules)              │   │
+│   │ └── commands/*.rs  (core, crm, social, etc.)    │   │
 │   └────────────────────────┬────────────────────────┘   │
 │                            │                            │
 │                  TursoConn HTTP Client                  │
@@ -24,22 +32,25 @@ BusinessKit is a multi-platform desktop and mobile app (macOS, iOS, Android, Win
 │                     Turso Database                      │
 │   ┌──────────────────────┐    ┌──────────────────────┐  │
 │   │      Central DB      │    │  UserDB (per profile)│  │
-│   │ (Orgs, Profiles,     │    │ (Analytics, CRM,     │  │
-│   │ Encrypted UserDB KVs)│    │  Social, Forms, etc.)│  │
+│   │ (Orgs, Profiles,     │    │ (Shop Ops, Accounts, │  │
+│   │ Encrypted UserDB KVs)│    │  Tax, CRM, Social)   │  │
 │   └──────────────────────┘    └──────────────────────┘  │
-└─────────────────────────────────────────────────────────┘
+└────────────────────────────┴────────────────────────────┘
 ```
 
 ---
 
 ## Data Flow Architecture
 
-1. **User Action (UI Layer)**: User interacts with a Qwik page/component in `src/routes/`.
-2. **IPC Handshake**: Page calls a typed helper in `src/lib/ipc.ts` which invokes `window.__TAURI__.core.invoke(cmd, payload)`.
-3. **Rust Command Dispatch**: Tauri routes request to `src-tauri/src/commands/*.rs` handlers registered in `lib.rs`.
+1. **User Action (UI Layer)**: User interacts with a Qwik page or slideout component (e.g. in `src/routes/dashboard/shop/`, `src/routes/dashboard/accounts/`, or `src/routes/dashboard/tax/`).
+2. **IPC Handshake**: Page or component calls Tauri's `invoke(cmd, payload)` directly or via typed wrappers in `src/lib/ipc.ts`. All argument keys are strictly camelCase.
+3. **Rust Command Dispatch**: Tauri routes requests to modularized Rust handlers:
+   - **Shop Commands** (`src-tauri/src/commands/shop/`): Items, billing, stock, restaurant tables/KOTs, hotel stays/folios, customers, vendors.
+   - **Finance Commands** (`src-tauri/src/commands/fin/`): Double-entry journal entries, chart of accounts, bank statement reconciliation, expenses, tax regimes, GST returns, e-invoice/e-way bills.
+   - **Core Commands** (`src-tauri/src/commands/`): Auth, profiles, CRM, social, forms, content, jobs, media, analytics, deploy.
 4. **State Access**: Command acquires read/write locks on `tauri::State<AppState>` for `active_profile_id`, `central_db`, or `user_db`.
 5. **Turso HTTP Transport**: `TursoConn` executes parameterized SQL via HTTP POST to `{db_url}/v2/pipeline`.
-6. **Result Processing**: Rows are serialized into Rust structs, sent over IPC to TS frontend, and updated in Qwik signals.
+6. **Result Processing**: Rows are serialized into Rust structs, returned as `Result<T, String>` over IPC to the TypeScript frontend, and rendered in Qwik signals.
 
 ---
 
@@ -47,7 +58,7 @@ BusinessKit is a multi-platform desktop and mobile app (macOS, iOS, Android, Win
 
 ### 1. Hybrid BYODB (Central DB vs UserDB)
 - **Central DB**: Shared Turso instance owned by BusinessKit infra storing organizations, profiles, license states, and encrypted UserDB connection tokens. Read at app startup.
-- **UserDB**: Dedicated Turso database per profile. Contains domain data (Analytics, Social, CRM, Forms, Community, etc.). Connected dynamically on project switch.
+- **UserDB**: Dedicated Turso database per profile. Contains complete domain data (Shop, Inventory, Hospitality, Bookkeeping, Tax, CRM, Social, CMS). Connected dynamically on project switch.
 
 ### 2. TursoConn Custom HTTP Client
 - **Why**: Native `libsql` native-tls client relied on `rustls-native-certs` which fails in sandboxed mobile contexts (iOS/Android app sandbox blocks system CA root store access).
@@ -61,9 +72,9 @@ BusinessKit is a multi-platform desktop and mobile app (macOS, iOS, Android, Win
 - `AppState.ready_profiles: HashSet<String>` keeps track of active, provisioned, and seeded profiles in memory.
 - Switching to an already-connected profile in the same app session makes **0 extra HTTP calls**.
 
-### 5. Provisioning Gate
+### 5. Provisioning Gate & Multi-Domain Schema
 - Controlled by `userdb.last_provisioned_at` in Central DB.
-- `NULL` → runs schema provisioning (`run_all()` creating core/CRM/social tables) and redirects to status page.
+- `NULL` → runs schema provisioning (`run_all()` across `shop.rs`, `shop-ops.rs`, `accounts.rs`, `tax.rs`, `payroll.rs`, etc.) and redirects to status page.
 - `NOT NULL` → skips provisioning. Frontend caches state in `localStorage["bk-provisioned-{profileId}"]`.
 
 ---
@@ -80,11 +91,20 @@ businesskit/
 ├── src/                  # Qwik SSG Frontend UI
 │   ├── assets/           # Frontend SVGs and images
 │   ├── components/       # Reusable Qwik UI components
+│   │   ├── shop/         # Shop modals, slideouts (AddProduct, NewBill, InvoicePrint)
+│   │   │   ├── restaurant/ # Table grid, KOT queues, recipe builders
+│   │   │   └── stays/    # Room grid, rate calendar, checkin/checkout folios
+│   │   ├── common/       # Toast, slideover, modals
+│   │   └── app/          # AppSidebar, AppTopbar, ProfileSwitcher
 │   ├── lib/              # Frontend IPC, types, context, and design system
 │   ├── routes/           # Qwik City SSG route pages
-│   ├── entry.dev.tsx     # Dev entry point
-│   ├── global.css        # Global CSS design tokens
-│   └── root.tsx          # Qwik root component
+│   │   ├── dashboard/    # Main business dashboard
+│   │   │   ├── shop/     # Shop hub, products, restaurant, stays, customers, vendors
+│   │   │   ├── accounts/ # Chart of accounts, journal, bank, expenses, reports
+│   │   │   ├── tax/      # Tax overview, GST, e-invoice, e-way bills, TDS
+│   │   │   └── ...       # CRM, Social, Content, Forms, Jobs, Media
+│   │   ├── root.tsx      # Qwik root component
+│   │   └── global.css    # Global CSS design tokens
 ├── src-tauri/            # Tauri v2 Rust Backend
 │   ├── Cargo.toml        # Rust dependencies and target flags
 │   ├── tauri.conf.json   # Desktop Tauri config & permissions

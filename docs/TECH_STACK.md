@@ -10,6 +10,8 @@
 | **Styling** | Tailwind CSS | `v4.3.2` | Utility-first CSS engine powering UI components and layout responsive breakpoints. |
 | **Icons** | `@qwikest/icons` | `0.0.13` | Lightweight SVG icons matching design system. |
 | **Editor** | TipTap | `3.27.3` | Extensible rich-text editor for CMS content, email builders, and posts. |
+| **Document Export** | `html2pdf.js` | `0.14.0` | Client-side thermal and A4 Tax Invoice / Estimate PDF rendering and printing. |
+| **QR Code Engine** | `qrcode` | `1.5.4` | Dynamic QR generation for UPI payments, e-Invoice IRNs, and stay/event check-in gates. |
 
 ---
 
@@ -43,3 +45,4 @@
 - **Rust**: `>= 1.77.2`
 - **Tauri CLI**: `2.6.2+`
 - **Android SDK**: `Platform Tools (adb)` installed with `adb reverse` support for dev tunneling.
+

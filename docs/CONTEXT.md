@@ -13,6 +13,7 @@
   });
   ```
 - **SPA Navigation Only**: Never use `window.location.href` or `window.location.reload()`. This reloads the webview, causing flashes and wiping Rust in-memory state. Always use `useNavigate()` (`nav("/path")`).
+- **SlideOver Detail Pattern**: Shop and financial detail/edit views use slideout panels (`<SlideOver>`, `<CustomerDetailSlideOver>`, `<AddProductModal>`) rather than parametric URL routes (e.g. no `products/[id]`). This preserves frontend state and avoids route reload churn.
 
 ---
 
@@ -46,6 +47,16 @@ Defined in `.env` (loaded automatically by `dotenvy` in Rust and Vite on fronten
 ### 3. Provisioning Guard Gate
 - Every profile switch must verify `last_provisioned_at` before opening the dashboard. Unprovisioned profiles are forced to navigate to `/dashboard/settings/status`.
 
+### 4. Financial Currency & Precision Math
+- Store all monetary values as integer smallest currency units (cents / paise) or explicit decimal strings to avoid IEEE 754 floating-point rounding errors across line-item tax calculations and double-entry balancing.
+
+### 5. Multi-Regime Tax Adaptation
+- UI tabs for compliance conditionally adapt based on `fin_tax_configs.regime`:
+  - `india_gst`: Shows GSTR-1, GSTR-3B, e-Invoice (IRN), e-Way Bill, TDS/TCS.
+  - `uk_vat` / `eu_vat`: Shows VAT return summary and reverse charge logs.
+  - `us_sales_tax`: Shows state/county rate matrices.
+  - `exempt`: Hides tax filing tabs.
+
 ---
 
 ## Build, Run & Deploy Commands
@@ -77,3 +88,4 @@ npm run ios:build:export
 npm run android:build
 npm run android:build:aab
 ```
+

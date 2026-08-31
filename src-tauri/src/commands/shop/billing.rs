@@ -34,8 +34,15 @@ pub struct InvoiceLine {
     pub item_id: String,
     pub description: Option<String>,
     pub qty: f64,
+    pub free_qty: Option<f64>,
+    pub pack_size: Option<String>,
+    pub conversion_factor: Option<f64>,
     pub unit_price: f64,
     pub unit_cost: f64, // for profit calculation
+    pub landing_cost: Option<f64>,
+    pub mrp: Option<f64>,
+    pub scheme_on: Option<f64>,
+    pub scheme_free: Option<f64>,
     pub discount_pct: f64,
     pub discount_amt: f64,
     pub tax_amount: f64,
@@ -104,9 +111,17 @@ pub struct InvoiceWithLines {
 pub struct BillLine {
     pub item_id: String,
     pub item_name: String,
+    pub batch_id: Option<String>,
     pub qty: f64,
+    pub free_qty: Option<f64>,
+    pub pack_size: Option<String>,
+    pub conversion_factor: Option<f64>,
     pub unit_price: f64,
+    pub landing_cost: Option<f64>,
+    pub scheme_on: Option<f64>,
+    pub scheme_free: Option<f64>,
     pub discount_pct: Option<f64>,
+    pub extra_discount: Option<f64>,
     pub mrp: Option<f64>,
     pub hsn_sac_code: Option<String>,
     pub line_meta: Option<String>,
@@ -122,6 +137,8 @@ pub struct CreateInvoiceData {
     pub vendor_id: Option<String>,
     pub status: Option<String>, // "draft" | "confirmed" (default)
     pub doc_type: Option<String>, // "invoice" (default) | "job_order" | etc.
+    pub bill_discount_pct: Option<f64>,
+    pub bill_discount_amt: Option<f64>,
     pub user_id: Option<String>,
     pub updated_by: Option<String>,
 }
@@ -136,6 +153,8 @@ pub struct UpdateInvoiceData {
     pub customer_id: Option<String>,
     pub vendor_id: Option<String>,
     pub doc_type: Option<String>,
+    pub bill_discount_pct: Option<f64>,
+    pub bill_discount_amt: Option<f64>,
     pub user_id: Option<String>,
     pub updated_by: Option<String>,
 }
@@ -209,6 +228,32 @@ pub async fn shop_create_invoice(
         igst: f64,
     }
 
+    // Check tax regime & global tax config
+    let (tax_mode, global_rate, global_comp) = {
+        let mut q = conn
+            .query(
+                "SELECT tc.tax_mode, COALESCE(tc.global_tax_rate, tr.rate_pct), COALESCE(tr.components, '{}') \
+                 FROM fin_tax_configs tc \
+                 LEFT JOIN fin_tax_rates tr ON tr.id = tc.global_tax_rate_id \
+                 WHERE tc.profile_id = ?1 LIMIT 1",
+                crate::turso_params![profile_id.clone()],
+            )
+            .await
+            .ok();
+        if let Some(ref mut rows) = q {
+            if let Ok(Some(row)) = rows.next().await {
+                let tm: String = row.get(0).unwrap_or_else(|_| "item".into());
+                let gr: Option<f64> = row.get(1).ok();
+                let gc: String = row.get(2).unwrap_or_else(|_| "{}".into());
+                (tm, gr, gc)
+            } else {
+                ("item".to_string(), None, "{}".to_string())
+            }
+        } else {
+            ("item".to_string(), None, "{}".to_string())
+        }
+    };
+
     // Check customer tax exemption status
     let collect_taxes: i64 = if let Some(ref cid) = data.customer_id {
         let mut r = conn
@@ -238,13 +283,44 @@ pub async fn shop_create_invoice(
     let mut line_taxes: Vec<LineTax> = Vec::new();
 
     for line in &data.lines {
-        let disc_pct = line.discount_pct.unwrap_or(0.0);
+        let base_disc = line.discount_pct.unwrap_or(0.0);
+        let extra_disc = line.extra_discount.unwrap_or(0.0);
+        let disc_pct = base_disc + extra_disc;
         let disc_amt = line.unit_price * line.qty * disc_pct / 100.0;
         let line_gross = line.unit_price * line.qty - disc_amt;
 
-        // Per-item tax rate + tax_inclusive stored in shop_items (if customer collects taxes)
+        // Resolve tax rate info: global vs per-item
         let tax_info: Option<(f64, String, i64)> = if collect_taxes == 0 {
             None
+        } else if tax_mode == "global" {
+            let mut r = conn
+                .query(
+                    "SELECT is_taxable, tax_rate_id FROM shop_items WHERE id = ?1 AND profile_id = ?2 LIMIT 1",
+                    crate::turso_params![line.item_id.clone(), profile_id.clone()],
+                )
+                .await
+                .ok();
+            let is_item_taxable = if let Some(ref mut rows) = r {
+                if let Ok(Some(row)) = rows.next().await {
+                    let taxable: i64 = row.get(0).unwrap_or(1);
+                    let tr_id: Option<String> = row.get(1).ok();
+                    taxable == 1 && tr_id.as_deref() != Some("exempt") && tr_id.as_deref() != Some("nil")
+                } else {
+                    true
+                }
+            } else {
+                true
+            };
+
+            if is_item_taxable {
+                if let Some(gr) = global_rate {
+                    Some((gr, global_comp.clone(), 0))
+                } else {
+                    None
+                }
+            } else {
+                None
+            }
         } else {
             let mut r = conn
                 .query(
@@ -306,7 +382,13 @@ pub async fn shop_create_invoice(
         });
     }
 
-    let grand_total = subtotal + total_tax;
+    let bill_disc_pct = data.bill_discount_pct.unwrap_or(0.0);
+    let mut bill_disc_amt = data.bill_discount_amt.unwrap_or(0.0);
+    if bill_disc_pct > 0.0 && bill_disc_amt == 0.0 {
+        bill_disc_amt = (subtotal * bill_disc_pct / 100.0 * 100.0).round() / 100.0;
+    }
+    total_discount += bill_disc_amt;
+    let grand_total = (subtotal - bill_disc_amt + total_tax).max(0.0);
 
     // 3. Insert document — with real tax amounts
     let doc_id = new_id("inv");
@@ -381,24 +463,38 @@ pub async fn shop_create_invoice(
 
         let mrp = line.mrp.unwrap_or(0.0);
         let hsn = line.hsn_sac_code.clone().unwrap_or_default();
+        let free_qty = line.free_qty.unwrap_or(0.0);
+        let scheme_on = line.scheme_on.unwrap_or(0.0);
+        let scheme_free = line.scheme_free.unwrap_or(0.0);
+        let pack_size = line.pack_size.clone();
+        let conv_factor = line.conversion_factor.unwrap_or(1.0);
+        let landing_cost = line.landing_cost.unwrap_or(unit_cost);
 
         conn.execute(
             "INSERT INTO shop_document_lines \
-             (id, profile_id, document_id, item_id, description, hsn_sac_code, \
-              qty, unit_price, unit_cost, mrp, \
+             (id, profile_id, document_id, item_id, batch_id, description, hsn_sac_code, \
+              qty, free_qty, pack_size, conversion_factor, unit_price, unit_cost, landing_cost, mrp, \
+              scheme_on, scheme_free, \
               discount_pct, discount_amt, taxable_amt, tax_amount, line_meta, line_total, sort_order) \
-             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             crate::turso_params![
                 line_id.clone(),
                 profile_id.clone(),
                 doc_id.clone(),
                 line.item_id.clone(),
+                line.batch_id.clone(),
                 line.item_name.clone(),
                 hsn,
                 line.qty,
+                free_qty,
+                pack_size.clone(),
+                conv_factor,
                 line.unit_price,
                 unit_cost,
+                landing_cost,
                 mrp,
+                scheme_on,
+                scheme_free,
                 disc_pct,
                 disc_amt,
                 lt.taxable,
@@ -411,14 +507,33 @@ pub async fn shop_create_invoice(
         .await
         .map_err(|e| e.to_string())?;
 
+        // If a batch_id is specified, decrement remaining batch stock in shop_item_batches
+        if let Some(ref bid) = line.batch_id {
+            if !bid.trim().is_empty() {
+                conn.execute(
+                    "UPDATE shop_item_batches SET qty_remaining = MAX(0, qty_remaining - ?1) WHERE id = ?2 AND profile_id = ?3",
+                    crate::turso_params![line.qty + free_qty, bid.clone(), profile_id.clone()],
+                )
+                .await
+                .ok();
+            }
+        }
+
         db_lines.push(InvoiceLine {
             id: line_id,
             document_id: doc_id.clone(),
             item_id: line.item_id.clone(),
             description: Some(line.item_name.clone()),
             qty: line.qty,
+            free_qty: Some(free_qty),
+            pack_size,
+            conversion_factor: Some(conv_factor),
             unit_price: line.unit_price,
             unit_cost,
+            landing_cost: Some(landing_cost),
+            mrp: Some(mrp),
+            scheme_on: Some(scheme_on),
+            scheme_free: Some(scheme_free),
             discount_pct: disc_pct,
             discount_amt: disc_amt,
             tax_amount: line_tax,
@@ -729,7 +844,8 @@ pub async fn shop_get_invoice(
     let mut line_rows = conn
         .query(
             "SELECT id, document_id, item_id, description, qty, unit_price, unit_cost, \
-         discount_pct, discount_amt, tax_amount, line_meta, line_total, sort_order \
+         discount_pct, discount_amt, tax_amount, line_meta, line_total, sort_order, \
+         free_qty, pack_size, conversion_factor, landing_cost, mrp, scheme_on, scheme_free \
          FROM shop_document_lines WHERE document_id = ? \
          ORDER BY sort_order ASC",
             crate::turso_params![invoice_id.clone()],
@@ -753,6 +869,13 @@ pub async fn shop_get_invoice(
             line_meta: row.get(10).ok(),
             line_total: row.get(11).unwrap_or(0.0),
             sort_order: row.get(12).unwrap_or(0),
+            free_qty: row.get(13).ok(),
+            pack_size: row.get(14).ok(),
+            conversion_factor: row.get(15).ok(),
+            landing_cost: row.get(16).ok(),
+            mrp: row.get(17).ok(),
+            scheme_on: row.get(18).ok(),
+            scheme_free: row.get(19).ok(),
         });
     }
 
@@ -1053,6 +1176,11 @@ pub async fn shop_update_invoice(
         let line_grand = lt.taxable + line_tax;
         let mrp = line.mrp.unwrap_or(0.0);
         let hsn = line.hsn_sac_code.clone().unwrap_or_default();
+        let free_qty = line.free_qty.unwrap_or(0.0);
+        let scheme_on = line.scheme_on.unwrap_or(0.0);
+        let scheme_free = line.scheme_free.unwrap_or(0.0);
+        let pack_size = line.pack_size.clone();
+        let conv_factor = line.conversion_factor.unwrap_or(1.0);
 
         let unit_cost: f64 = {
             let mut cost_rows = conn
@@ -1069,14 +1197,16 @@ pub async fn shop_update_invoice(
             }
         };
 
+        let landing_cost = line.landing_cost.unwrap_or(unit_cost);
         let line_meta = line.line_meta.clone().unwrap_or_else(|| "{}".to_string());
 
         conn.execute(
             "INSERT INTO shop_document_lines \
              (id, profile_id, document_id, item_id, description, hsn_sac_code, \
-              qty, unit_price, unit_cost, mrp, \
+              qty, free_qty, pack_size, conversion_factor, unit_price, unit_cost, landing_cost, mrp, \
+              scheme_on, scheme_free, \
               discount_pct, discount_amt, taxable_amt, tax_amount, line_meta, line_total, sort_order) \
-             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             crate::turso_params![
                 line_id.clone(),
                 profile_id.clone(),
@@ -1085,9 +1215,15 @@ pub async fn shop_update_invoice(
                 line.item_name.clone(),
                 hsn,
                 line.qty,
+                free_qty,
+                pack_size.clone(),
+                conv_factor,
                 line.unit_price,
                 unit_cost,
+                landing_cost,
                 mrp,
+                scheme_on,
+                scheme_free,
                 disc_pct,
                 disc_amt,
                 lt.taxable,
@@ -1106,8 +1242,15 @@ pub async fn shop_update_invoice(
             item_id: line.item_id.clone(),
             description: Some(line.item_name.clone()),
             qty: line.qty,
+            free_qty: Some(free_qty),
+            pack_size,
+            conversion_factor: Some(conv_factor),
             unit_price: line.unit_price,
             unit_cost,
+            landing_cost: Some(landing_cost),
+            mrp: Some(mrp),
+            scheme_on: Some(scheme_on),
+            scheme_free: Some(scheme_free),
             discount_pct: disc_pct,
             discount_amt: disc_amt,
             tax_amount: line_tax,
