@@ -22,7 +22,7 @@ export interface AuthInfo {
 // ── License ────────────────────────────────────────────────────────────────────
 // Matches: src-tauri/src/lib.rs → LicenseStatus
 export interface LicenseStatus {
-  status: string;            // "active" | "inactive" | "cancelled" | "grace"
+  status: string;            // "active" | "inactive" | "cancelled" | "grace" | "trial"
   plan: string;              // "starter" | "pro" | "business"
   expires_at: number | null;
   checked_at: number;
@@ -30,7 +30,7 @@ export interface LicenseStatus {
 }
 
 export function isLicenseActive(lic: LicenseStatus | null): boolean {
-  return lic?.status === "active" || lic?.status === "grace";
+  return lic?.status === "active" || lic?.status === "grace" || lic?.status === "trial";
 }
 
 // ── Organization ───────────────────────────────────────────────────────────────

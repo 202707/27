@@ -310,10 +310,10 @@ pub async fn get_userdb_status(
         ("content.rs", crate::db::schema::content::SCHEMA_SQL),
         ("crm.rs", crate::db::schema::crm::SCHEMA_SQL),
         ("email.rs", crate::db::schema::email::SCHEMA_SQL),
-        ("product_triggers.rs", crate::db::schema::product_triggers::SCHEMA_SQL),
         ("links.rs", crate::db::schema::links::SCHEMA_SQL),
         ("pages.rs", crate::db::schema::pages::SCHEMA_SQL),
         ("products.rs", crate::db::schema::products::SCHEMA_SQL),
+        ("product_triggers.rs", crate::db::schema::product_triggers::SCHEMA_SQL),
         ("shop.rs", crate::db::schema::shop::SHOP_SCHEMA),
         ("shop-ops.rs", crate::db::schema::shop_ops::SHOP_OPS_SCHEMA),
         ("tax.rs", crate::db::schema::tax::TAX_SCHEMA),
@@ -358,10 +358,10 @@ pub async fn get_userdb_status(
         ("content.rs", crate::db::schema::content::SCHEMA_SQL),
         ("crm.rs", crate::db::schema::crm::SCHEMA_SQL),
         ("email.rs", crate::db::schema::email::SCHEMA_SQL),
-        ("product_triggers.rs", crate::db::schema::product_triggers::SCHEMA_SQL),
         ("links.rs", crate::db::schema::links::SCHEMA_SQL),
         ("pages.rs", crate::db::schema::pages::SCHEMA_SQL),
         ("products.rs", crate::db::schema::products::SCHEMA_SQL),
+        ("product_triggers.rs", crate::db::schema::product_triggers::SCHEMA_SQL),
     ];
 
     for app in &installed_apps {
@@ -1226,7 +1226,14 @@ pub async fn create_project(
             now,
         )
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| {
+            let err_str = e.to_string();
+            if err_str.contains("UNIQUE constraint failed") && err_str.contains("profiles.slug") {
+                "Username Taken".to_string()
+            } else {
+                err_str
+            }
+        })?;
 
     Ok(profile)
 }
@@ -1279,12 +1286,18 @@ pub async fn connect_user_db(
 
     let secret = crate::commands::settings::get_secret();
 
-    // Determine target profile ID (only the target profile being configured)
+    // Determine target profile ID (must be a valid profile ID, never fallback to org_id)
     let active_prof = state.active_profile_id.read().await.clone();
     let target_id = profile_id
-        .filter(|s| !s.is_empty())
+        .filter(|s| !s.trim().is_empty())
         .or(active_prof)
-        .unwrap_or_else(|| org_id.clone());
+        .ok_or_else(|| "Profile ID is required to connect UserDB (cannot use Org ID)".to_string())?;
+
+    // Verify target profile exists in Central DB
+    let _ = db_guard
+        .get_profile_by_id(&target_id)
+        .await
+        .map_err(|_| format!("Profile not found in Central DB: {}", target_id))?;
 
     // Save credentials specifically for this target profile
     let _ = store_in_keychain(&target_id, &raw_url, &clean_token);
@@ -1293,9 +1306,7 @@ pub async fn connect_user_db(
         let _ = db_guard.update_userdb_creds(&target_id, &raw_url, &encrypted).await;
     }
 
-    if target_id != org_id {
-        let _ = store_in_keychain(&org_id, &raw_url, &clean_token);
-    }
+    *state.active_profile_id.write().await = Some(target_id.clone());
 
     drop(db_guard);
 
@@ -1305,7 +1316,7 @@ pub async fn connect_user_db(
 
     crate::license::save_user_id(&org.owner_user_id);
 
-    log::info!("Connected to UserDB for target: {}", target_id);
+    log::info!("Connected to UserDB for target profile: {}", target_id);
     Ok(())
 }
 

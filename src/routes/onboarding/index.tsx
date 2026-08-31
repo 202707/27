@@ -8,13 +8,14 @@
 //   Step 1: Create project   → invoke('create_project')  → success → step 2
 //   Step 2: Connect Turso DB → invoke('connect_user_db') → success → /dashboard
 
-import { $, component$, useSignal, useContext, useTask$ } from "@builder.io/qwik";
+import { $, component$, useSignal, useContext, useTask$, useVisibleTask$ } from "@builder.io/qwik";
 import { useNavigate } from "@builder.io/qwik-city";
 import type { DocumentHead } from "@builder.io/qwik-city";
-import { connectUserDb, createProject, switchProject, getProvisionStatus } from "~/lib/ipc";
+import { connectUserDb, createProject, switchProject, getProvisionStatus, authStatus } from "~/lib/ipc";
 import { AppContext } from "~/lib/app-context";
 import { triggerHaptic } from "~/lib/haptics";
 import { LuLoader2, LuArrowRight, LuDatabase, LuFolderOpen } from "@qwikest/icons/lucide";
+import type { Profile } from "~/lib/types";
 
 type Step = 1 | 2;
 
@@ -27,22 +28,44 @@ export default component$(() => {
   const exiting = useSignal(false);
   const error = useSignal<string | null>(null);
 
-  // Step 1 — Turso DB
+  // Step 1 — Project
+  const projectName = useSignal("");
+  const projectSlug = useSignal("");
+  const createdProfile = useSignal<Profile | null>(null);
+
+  // Step 2 — Turso DB
   const tursoUrl = useSignal("");
   const tursoToken = useSignal("");
 
-  // Step 2 — Project
-  const projectName = useSignal("Personal");
-  const projectSlug = useSignal("personal");
+  // Default project name & slug from user's email username (without @)
+  useVisibleTask$(async () => {
+    try {
+      const session = await authStatus();
+      if (session?.email) {
+        const emailPrefix = session.email.split("@")[0] || "";
+        const defaultSlug = emailPrefix
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^-|-$/g, "");
+        if (!projectName.value) {
+          projectName.value = session.name || emailPrefix;
+        }
+        if (!projectSlug.value) {
+          projectSlug.value = defaultSlug;
+        }
+      }
+    } catch (e) {
+      console.warn("Failed to load user email for onboarding defaults:", e);
+    }
+  });
 
   useTask$(({ track }) => {
     track(() => ctx.profiles.value);
-    track(() => ctx.org.value);
     track(() => ctx.activeProfileId.value);
 
-    // If project / org already exists, advance directly to Step 2 (Connect Database)
-    if (ctx.profiles.value.length > 0 || ctx.activeProfileId.value || ctx.org.value) {
-      step.value = 2;
+    // If no profiles exist, always enforce Step 1 (Create Profile)
+    if (ctx.profiles.value.length === 0 && !createdProfile.value) {
+      step.value = 1;
     }
   });
 
@@ -71,11 +94,11 @@ export default component$(() => {
   });
 
   const handleStep1 = $(async () => {
-    if (!projectName.value) {
+    if (!projectName.value.trim()) {
       error.value = "Project name is required.";
       return;
     }
-    if (!projectSlug.value) {
+    if (!projectSlug.value.trim()) {
       projectSlug.value = projectName.value
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, "-")
@@ -84,10 +107,23 @@ export default component$(() => {
     error.value = null;
     loading.value = true;
     try {
-      await createProject(projectName.value, projectSlug.value);
+      const newProf = await createProject(projectName.value.trim(), projectSlug.value.trim());
+      createdProfile.value = newProf;
+      ctx.profiles.value = [...ctx.profiles.value.filter((p) => p.id !== newProf.id), newProf];
+      ctx.activeProfileId.value = newProf.id;
+      localStorage.setItem("bk-active-profile", newProf.id);
       step.value = 2;
     } catch (e) {
-      error.value = String(e);
+      const errStr = String(e);
+      if (
+        errStr.includes("UNIQUE constraint failed") ||
+        errStr.includes("profiles.slug") ||
+        errStr.includes("Username Taken")
+      ) {
+        error.value = "Username Taken";
+      } else {
+        error.value = errStr;
+      }
       triggerHaptic("error");
     } finally {
       loading.value = false;
@@ -97,7 +133,7 @@ export default component$(() => {
   const connectStatusMsg = useSignal("");
 
   const handleStep2 = $(async () => {
-    if (!tursoUrl.value || !tursoToken.value) {
+    if (!tursoUrl.value.trim() || !tursoToken.value.trim()) {
       error.value = "Turso URL and token are required.";
       triggerHaptic("error");
       return;
@@ -119,8 +155,12 @@ export default component$(() => {
       if (!orgId) {
         throw new Error("Organization not loaded. Please reload the page.");
       }
-      const activeProfile = ctx.profiles.value.find(p => p.id === ctx.activeProfileId.value) || ctx.profiles.value[0];
-      const targetProfileId = activeProfile?.id || ctx.activeProfileId.value || orgId;
+      const activeProfile = createdProfile.value || ctx.profiles.value.find((p) => p.id === ctx.activeProfileId.value) || ctx.profiles.value[0];
+      const targetProfileId = activeProfile?.id;
+      if (!targetProfileId) {
+        step.value = 1;
+        throw new Error("No profile found. Please create a project first.");
+      }
       await connectUserDb(tursoUrl.value.trim(), tursoToken.value.trim(), orgId, targetProfileId);
       clearTimeout(saveTimer);
 
@@ -278,7 +318,7 @@ export default component$(() => {
 
         {/* ── Step 2: Connect Turso ── */}
         {step.value === 2 && (() => {
-          const activeProfile = ctx.profiles.value.find(p => p.id === ctx.activeProfileId.value) || ctx.profiles.value[0];
+          const activeProfile = createdProfile.value || ctx.profiles.value.find(p => p.id === ctx.activeProfileId.value) || ctx.profiles.value[0];
           return (
             <div>
               <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">

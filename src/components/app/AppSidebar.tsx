@@ -291,7 +291,7 @@ export default component$(() => {
   const profileInitials = activeProfile?.title?.slice(0, 2).toUpperCase() ?? userInitials.value;
 
   // Check license (Global license must be active for ANY premium plan to work)
-  const isLicensed = !!ctx.license.value && ["active", "grace"].includes(ctx.license.value.status);
+  const isLicensed = !!ctx.license.value && ["active", "grace", "trial"].includes(ctx.license.value.status);
 
   // Enforce per-profile soft restriction
   const profileAllocatedPlan = activeProfile?.allocated_plan || "FREE";

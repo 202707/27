@@ -16,10 +16,10 @@ pub fn get_core_schema_sql() -> Vec<&'static str> {
         crate::db::schema::content::SCHEMA_SQL,
         crate::db::schema::crm::SCHEMA_SQL,
         crate::db::schema::email::SCHEMA_SQL,
-        crate::db::schema::product_triggers::SCHEMA_SQL,
         crate::db::schema::links::SCHEMA_SQL,
         crate::db::schema::pages::SCHEMA_SQL,
         crate::db::schema::products::SCHEMA_SQL,
+        crate::db::schema::product_triggers::SCHEMA_SQL,
     ]
     .concat()
 }
@@ -31,10 +31,10 @@ pub fn get_all_known_schema_sql() -> Vec<&'static str> {
         crate::db::schema::content::SCHEMA_SQL,
         crate::db::schema::crm::SCHEMA_SQL,
         crate::db::schema::email::SCHEMA_SQL,
-        crate::db::schema::product_triggers::SCHEMA_SQL,
         crate::db::schema::links::SCHEMA_SQL,
         crate::db::schema::pages::SCHEMA_SQL,
         crate::db::schema::products::SCHEMA_SQL,
+        crate::db::schema::product_triggers::SCHEMA_SQL,
         crate::db::schema::shop::SHOP_SCHEMA,
         crate::db::schema::shop_ops::SHOP_OPS_SCHEMA,
         crate::db::schema::tax::TAX_SCHEMA,

@@ -36,7 +36,7 @@ export default component$(() => {
   const location = useSignal("");
   const country = useSignal("");
   const currency = useSignal("");
-  const supportedCurrencies = useSignal<string[]>(["INR", "USD", "EUR", "GBP"]);
+  const supportedCurrencies = useSignal<string[]>([]);
   const industry = useSignal("");
   const logoUrl = useSignal("");
   const favicon = useSignal("");
@@ -71,6 +71,27 @@ export default component$(() => {
         logoUrl.value = s.logo_url || "";
         favicon.value = s.favicon || "";
         language.value = s.language || "en";
+
+        if (s.supported_currencies) {
+          try {
+            const parsed = JSON.parse(s.supported_currencies);
+            if (Array.isArray(parsed) && parsed.length > 0) {
+              supportedCurrencies.value = parsed;
+            } else if (s.currency && typeof s.currency === "string" && s.currency.trim()) {
+              supportedCurrencies.value = [s.currency.trim()];
+            } else {
+              supportedCurrencies.value = ["USD"];
+            }
+          } catch {
+            supportedCurrencies.value = s.currency && typeof s.currency === "string" && s.currency.trim()
+              ? [s.currency.trim()]
+              : ["USD"];
+          }
+        } else if (s.currency && typeof s.currency === "string" && s.currency.trim()) {
+          supportedCurrencies.value = [s.currency.trim()];
+        } else {
+          supportedCurrencies.value = ["USD"];
+        }
       }
     } catch (e: any) {
       console.error("Failed to load settings data", e);
@@ -90,8 +111,8 @@ export default component$(() => {
     }
   };
 
-  // If status is not active, fallback to FREE effective plan
-  const effectivePlan = (!ctx.license.value || !["active", "grace"].includes(ctx.license.value.status))
+  // If status is not active/grace/trial, fallback to FREE effective plan
+  const effectivePlan = (!ctx.license.value || !["active", "grace", "trial"].includes(ctx.license.value.status))
     ? "FREE"
     : (ctx.license.value.plan || "FREE");
 
@@ -368,6 +389,7 @@ export default component$(() => {
                             location: location.value,
                             country: country.value,
                             currency: currency.value,
+                            supported_currencies: JSON.stringify(supportedCurrencies.value),
                             industry: industry.value,
                             logo_url: logoUrl.value,
                             favicon: favicon.value,

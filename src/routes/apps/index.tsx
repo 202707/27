@@ -466,7 +466,7 @@ export default component$(() => {
   const activeProfile = ctx.profiles.value.find(p => p.id === ctx.activeProfileId.value);
   const profileAllocatedPlan = activeProfile?.allocated_plan || "FREE";
 
-  const effectivePlan = (!ctx.license.value || !["active", "grace"].includes(ctx.license.value.status))
+  const effectivePlan = (!ctx.license.value || !["active", "grace", "trial"].includes(ctx.license.value.status))
     ? "FREE"
     : profileAllocatedPlan;
 

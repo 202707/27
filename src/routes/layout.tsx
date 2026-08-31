@@ -467,9 +467,9 @@ export default component$(() => {
         window.history.replaceState({}, "", window.location.pathname);
       }
 
-      // Only redirect to /onboarding when truly no org AND no profiles exist.
+      // Only redirect to /onboarding when no profiles exist.
       // If profiles loaded, the user has data — don't send them to onboarding.
-      if (!activeOrg && fetchedOrganizations.length === 0 && finalProfiles.length === 0 && !isPublic) {
+      if (finalProfiles.length === 0 && !isPublic) {
         if (session) {
           try {
             const { getProjects: refetchProjects } = await import("~/lib/ipc");
@@ -478,11 +478,11 @@ export default component$(() => {
               finalProfiles = freshProjects;
             }
           } catch (e) {
-            console.error("[boot] Org auto-init failed:", e);
+            console.error("[boot] Profile refetch failed:", e);
           }
         }
 
-        if (!activeOrg && fetchedOrganizations.length === 0 && finalProfiles.length === 0) {
+        if (finalProfiles.length === 0) {
           nav("/onboarding");
           return;
         }

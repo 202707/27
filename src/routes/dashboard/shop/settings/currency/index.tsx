@@ -35,7 +35,7 @@ export default component$(() => {
 
   // Settings Signals
   const defaultCurrency = useSignal("INR");
-  const supportedCurrencies = useSignal<string[]>(["INR", "USD", "EUR", "GBP"]);
+  const supportedCurrencies = useSignal<string[]>([]);
 
   // Rates Table Signals
   const rates = useSignal<CurrencyRateItem[]>([]);
@@ -65,8 +65,14 @@ export default component$(() => {
             const parsed = JSON.parse(s.supported_currencies);
             if (Array.isArray(parsed) && parsed.length > 0) {
               supportedCurrencies.value = parsed;
+            } else {
+              supportedCurrencies.value = [defaultCurrency.value];
             }
-          } catch { /* default */ }
+          } catch {
+            supportedCurrencies.value = [defaultCurrency.value];
+          }
+        } else {
+          supportedCurrencies.value = [defaultCurrency.value];
         }
       }
 

@@ -47,7 +47,7 @@ export default component$(() => {
 
   const appCtx = useAppContext();
   const nav = useNavigate();
-  const isLicensed = !!appCtx.license.value && ["active", "grace"].includes(appCtx.license.value.status);
+  const isLicensed = !!appCtx.license.value && ["active", "grace", "trial"].includes(appCtx.license.value.status);
   const globalPlan = isLicensed ? (appCtx.license.value?.plan || "FREE").toUpperCase() : "FREE";
   const canInvite = globalPlan === "BUSINESS" || globalPlan === "PRO";
 
