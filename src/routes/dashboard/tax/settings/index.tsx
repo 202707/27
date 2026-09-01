@@ -59,6 +59,7 @@ export default component$(() => {
     tax_mode:            "item",
     global_tax_rate:     "",
     global_tax_rate_id:  "",
+    tax_inclusive:       false,
     gstin:               "",
     legal_name:          "",
     dl_no:               "",
@@ -105,6 +106,7 @@ export default component$(() => {
         form.tax_mode            = c.tax_mode ?? "item";
         form.global_tax_rate     = c.global_tax_rate !== undefined && c.global_tax_rate !== null ? String(c.global_tax_rate) : "";
         form.global_tax_rate_id  = c.global_tax_rate_id ?? "";
+        form.tax_inclusive       = Boolean(c.tax_inclusive);
         form.gstin               = c.gstin ?? "";
         form.legal_name          = c.legal_name ?? "";
         form.dl_no               = c.dl_no ?? "";
@@ -156,6 +158,7 @@ export default component$(() => {
           tax_mode:            form.tax_mode,
           global_tax_rate:     form.tax_mode === "global" && form.global_tax_rate ? parseFloat(form.global_tax_rate) : null,
           global_tax_rate_id:  form.tax_mode === "global" && form.global_tax_rate_id ? form.global_tax_rate_id : null,
+          tax_inclusive:       form.tax_inclusive,
           gstin:               form.gstin               || null,
           legal_name:          form.legal_name          || null,
           dl_no:               form.dl_no               || null,
@@ -209,37 +212,128 @@ export default component$(() => {
   });
 
   return (
-    <div style={{ maxWidth: "900px", paddingBottom: "3rem" }}>
+    <div class="tax-settings-page">
+      <style>{`
+        .tax-settings-page {
+          width: 100%;
+          box-sizing: border-box;
+        }
+        .tax-card {
+          background: var(--surface-2);
+          border: 1px solid var(--border);
+          border-radius: var(--radius-md, 0.75rem);
+          padding: 1.25rem;
+          margin-bottom: 1.25rem;
+          box-sizing: border-box;
+        }
+        .tax-inner-box {
+          background: var(--surface-1);
+          border: 1px solid var(--border);
+          border-radius: var(--radius-sm, 0.5rem);
+          padding: 1rem;
+          margin-top: 1rem;
+          box-sizing: border-box;
+        }
+        .tax-grid-2 {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          gap: 1rem;
+        }
+        .tax-field-row {
+          margin-top: 1rem;
+        }
+        .tax-regime-grid {
+          display: grid;
+          grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+          gap: 0.75rem;
+          margin-bottom: 1rem;
+        }
+        .tax-mode-grid {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          gap: 0.75rem;
+          margin-bottom: 1rem;
+        }
+        .bill-design-grid {
+          display: grid;
+          grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+          gap: 0.75rem;
+        }
+        .tax-choice-btn {
+          padding: 0.875rem 1rem;
+          border-radius: var(--radius-sm, 0.5rem);
+          cursor: pointer;
+          text-align: left;
+          transition: all var(--transition-fast);
+        }
+        @media (max-width: 640px) {
+          .tax-card {
+            padding: 1rem;
+            margin-bottom: 1rem;
+            border-radius: var(--radius-sm, 0.5rem);
+          }
+          .tax-inner-box {
+            padding: 0.875rem;
+            margin-top: 0.875rem;
+          }
+          .tax-grid-2 {
+            grid-template-columns: 1fr !important;
+            gap: 0.875rem;
+          }
+          .tax-field-row {
+            margin-top: 0.875rem;
+          }
+          .tax-mode-grid {
+            grid-template-columns: 1fr !important;
+            gap: 0.75rem;
+            margin-bottom: 0.875rem;
+          }
+          .tax-regime-grid {
+            grid-template-columns: 1fr !important;
+            gap: 0.75rem;
+            margin-bottom: 0.875rem;
+          }
+          .bill-design-grid {
+            grid-template-columns: 1fr !important;
+            gap: 0.75rem;
+          }
+          .tax-choice-btn {
+            padding: 0.75rem 0.875rem !important;
+          }
+          .tax-save-btn {
+            width: 100% !important;
+            display: flex;
+            justify-content: center;
+          }
+        }
+      `}</style>
+
       <h1 style={{ fontSize: "1.25rem", fontWeight: 700, margin: "0 0 0.375rem 0" }}>Tax &amp; Invoice Settings</h1>
-      <p style={{ color: "var(--text-secondary)", margin: "0 0 1.5rem 0", fontSize: "0.875rem" }}>
+      <p style={{ color: "var(--text-secondary)", margin: "0 0 1.25rem 0", fontSize: "0.875rem" }}>
         Configure your tax regime, calculation rules, rate schedules, and invoice legal headers.
       </p>
 
       {/* ───────────────────────────────────────────────────────────────── */}
       {/* BOX 1: TAX REGIME & CURRENCY                                      */}
       {/* ───────────────────────────────────────────────────────────────── */}
-      <div style={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.75rem", padding: "1.25rem", marginBottom: "1.5rem" }}>
-        <h3 style={{ fontSize: "0.9375rem", fontWeight: 600, margin: "0 0 1rem 0", display: "flex", alignItems: "center", gap: "0.5rem" }}>
+      <div class="tax-card">
+        <h3 style={{ fontSize: "0.9375rem", fontWeight: 600, margin: "0 0 0.875rem 0", display: "flex", alignItems: "center", gap: "0.5rem" }}>
           <span>🌐</span> Tax Regime &amp; Regional Setup
         </h3>
 
         {/* Regime selector */}
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "0.875rem", marginBottom: "1.25rem" }}>
+        <div class="tax-regime-grid">
           {REGIMES.map(r => {
             const selected = form.regime === r.id;
             return (
               <button key={r.id} type="button"
+                class="tax-choice-btn"
                 onClick$={() => { form.regime = r.id; }}
                 style={{
-                  padding: "1rem",
                   border: selected ? "2px solid var(--accent)" : "1px solid var(--border)",
-                  borderRadius: "0.5rem",
                   background: selected ? "rgba(99,102,241,0.08)" : "var(--surface-1)",
-                  cursor: "pointer",
-                  textAlign: "left",
-                  transition: "all 150ms",
                 }}>
-                <div style={{ fontSize: "1.375rem", marginBottom: "0.375rem" }}>{r.flag}</div>
+                <div style={{ fontSize: "1.25rem", marginBottom: "0.375rem" }}>{r.flag}</div>
                 <div style={{ fontWeight: 700, fontSize: "0.875rem", color: selected ? "var(--accent)" : "var(--text-primary)", marginBottom: "0.25rem" }}>{r.label}</div>
                 <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", lineHeight: 1.35 }}>{r.desc}</div>
               </button>
@@ -248,9 +342,9 @@ export default component$(() => {
         </div>
 
         {/* Country + Currency row */}
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem" }}>
+        <div class="tax-grid-2 tax-field-row">
           <div>
-            <label style={{ display: "block", fontSize: "0.8125rem", color: "var(--text-secondary)", marginBottom: "0.375rem" }}>Country</label>
+            <label style={{ display: "block", fontSize: "0.8125rem", fontWeight: 500, color: "var(--text-secondary)", marginBottom: "0.375rem" }}>Country</label>
             <CountrySelect
               value={form.country}
               onChange$={$((val: string) => {
@@ -258,15 +352,15 @@ export default component$(() => {
                 const suggestion = REGIMES.find(r => r.suggest.includes(val));
                 if (suggestion) form.regime = suggestion.id;
               })}
-              style={{ width: "100%", height: "2.375rem", padding: "0 0.75rem", border: "1px solid var(--border)", borderRadius: "0.375rem", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.875rem", boxSizing: "border-box" }}
+              style={{ width: "100%", height: "2.375rem", padding: "0 0.75rem", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.875rem", boxSizing: "border-box" }}
             />
           </div>
           <div>
-            <label style={{ display: "block", fontSize: "0.8125rem", color: "var(--text-secondary)", marginBottom: "0.375rem" }}>Home Currency</label>
+            <label style={{ display: "block", fontSize: "0.8125rem", fontWeight: 500, color: "var(--text-secondary)", marginBottom: "0.375rem" }}>Home Currency</label>
             <CountryCurrencySelect
               value={form.currency}
               onChange$={$((val: string) => { form.currency = val; })}
-              style={{ width: "100%", height: "2.375rem", padding: "0 0.75rem", border: "1px solid var(--border)", borderRadius: "0.375rem", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.875rem", boxSizing: "border-box" }}
+              style={{ width: "100%", height: "2.375rem", padding: "0 0.75rem", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.875rem", boxSizing: "border-box" }}
             />
           </div>
         </div>
@@ -276,36 +370,32 @@ export default component$(() => {
       {/* BOX 2: TAX CALCULATION & COLLECTION MODE (SHOPIFY / INDUSTRY STANDARD) */}
       {/* ───────────────────────────────────────────────────────────────── */}
       {form.regime !== "None" && (
-        <div style={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.75rem", padding: "1.25rem", marginBottom: "1.5rem" }}>
+        <div class="tax-card">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.5rem" }}>
             <h3 style={{ fontSize: "0.9375rem", fontWeight: 600, margin: 0, display: "flex", alignItems: "center", gap: "0.5rem" }}>
               <span>⚖️</span> Tax Collection Mode
             </h3>
-            <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)", background: "var(--surface-1)", padding: "0.15rem 0.5rem", borderRadius: "1rem", border: "1px solid var(--border)" }}>
+            <span style={{ fontSize: "0.7rem", color: "var(--text-secondary)", background: "var(--surface-1)", padding: "0.15rem 0.5rem", borderRadius: "1rem", border: "1px solid var(--border)" }}>
               Industry Standard
             </span>
           </div>
-          <p style={{ color: "var(--text-secondary)", fontSize: "0.8125rem", margin: "0 0 1rem 0" }}>
+          <p style={{ color: "var(--text-secondary)", fontSize: "0.8125rem", margin: "0 0 0.875rem 0" }}>
             Choose how taxes are determined and applied across your product catalog and checkout bills.
           </p>
 
           {/* Mode toggle cards */}
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.875rem", marginBottom: "1rem" }}>
+          <div class="tax-mode-grid">
             {/* Option 1: Item-Level Slabs */}
             <button
               type="button"
+              class="tax-choice-btn"
               onClick$={() => { form.tax_mode = "item"; }}
               style={{
-                padding: "1rem",
                 border: form.tax_mode === "item" ? "2px solid var(--accent)" : "1px solid var(--border)",
-                borderRadius: "0.5rem",
                 background: form.tax_mode === "item" ? "rgba(99,102,241,0.08)" : "var(--surface-1)",
-                cursor: "pointer",
-                textAlign: "left",
-                transition: "all 150ms",
               }}
             >
-              <div style={{ fontSize: "1.25rem", marginBottom: "0.25rem" }}>📦</div>
+              <div style={{ fontSize: "1.25rem", marginBottom: "0.375rem" }}>📦</div>
               <div style={{ fontWeight: 700, fontSize: "0.875rem", color: form.tax_mode === "item" ? "var(--accent)" : "var(--text-primary)", marginBottom: "0.25rem" }}>
                 Item-Level Tax Slabs (Default)
               </div>
@@ -317,6 +407,7 @@ export default component$(() => {
             {/* Option 2: Global Flat Rate */}
             <button
               type="button"
+              class="tax-choice-btn"
               onClick$={$(async () => {
                 form.tax_mode = "global";
                 defaultRate.value = "";
@@ -325,16 +416,11 @@ export default component$(() => {
                 } catch { /* noop */ }
               })}
               style={{
-                padding: "1rem",
                 border: form.tax_mode === "global" ? "2px solid var(--accent)" : "1px solid var(--border)",
-                borderRadius: "0.5rem",
                 background: form.tax_mode === "global" ? "rgba(99,102,241,0.08)" : "var(--surface-1)",
-                cursor: "pointer",
-                textAlign: "left",
-                transition: "all 150ms",
               }}
             >
-              <div style={{ fontSize: "1.25rem", marginBottom: "0.25rem" }}>🌐</div>
+              <div style={{ fontSize: "1.25rem", marginBottom: "0.375rem" }}>🌐</div>
               <div style={{ fontWeight: 700, fontSize: "0.875rem", color: form.tax_mode === "global" ? "var(--accent)" : "var(--text-primary)", marginBottom: "0.25rem" }}>
                 Global Flat Tax Rate (Shopify Style)
               </div>
@@ -346,7 +432,7 @@ export default component$(() => {
 
           {/* Global Tax Rate Selection directly from seeded fin_tax_rates */}
           {form.tax_mode === "global" && (
-            <div style={{ background: "var(--surface-1)", border: "1px solid var(--border)", borderRadius: "0.5rem", padding: "1rem", marginTop: "0.75rem" }}>
+            <div class="tax-inner-box">
               <label style={{ display: "block", fontSize: "0.8125rem", fontWeight: 600, color: "var(--text-primary)", marginBottom: "0.5rem" }}>
                 Select Global Checkout Tax Rate:
               </label>
@@ -364,22 +450,33 @@ export default component$(() => {
                         form.global_tax_rate = String(r.rate_pct);
                       }}
                       style={{
-                        padding: "0.45rem 0.875rem",
-                        borderRadius: "0.375rem",
+                        padding: "0.45rem 0.75rem",
+                        borderRadius: "var(--radius-sm)",
                         border: `1.5px solid ${isSelected ? "var(--accent)" : "var(--border)"}`,
-                        background: isSelected ? "rgba(99,102,241,0.12)" : "var(--surface-2)",
-                        color: isSelected ? "var(--accent)" : "var(--text-primary)",
+                        background: isSelected ? "var(--accent)" : "var(--surface-2)",
+                        color: isSelected ? "var(--button-primary-text)" : "var(--text-primary)",
                         fontWeight: isSelected ? "700" : "500",
-                        fontSize: "0.875rem",
+                        fontSize: "0.8125rem",
                         cursor: "pointer",
                         display: "inline-flex",
                         alignItems: "center",
-                        gap: "0.4rem",
-                        transition: "all 150ms",
+                        gap: "0.45rem",
+                        transition: "all var(--transition-fast)",
                       }}
                     >
                       <span>{r.name}</span>
-                      <span style={{ fontWeight: 700, padding: "0.1rem 0.4rem", borderRadius: "0.25rem", background: isSelected ? "var(--accent)" : "var(--surface-3)", color: isSelected ? "#fff" : "var(--text-secondary)", fontSize: "0.75rem" }}>
+                      <span
+                        style={{
+                          fontWeight: 700,
+                          padding: "0.12rem 0.45rem",
+                          borderRadius: "0.25rem",
+                          background: isSelected ? "rgba(128, 128, 128, 0.25)" : "var(--surface-3)",
+                          color: isSelected ? "var(--button-primary-text)" : "var(--text-primary)",
+                          border: `1px solid ${isSelected ? "rgba(128, 128, 128, 0.35)" : "var(--border)"}`,
+                          fontSize: "0.75rem",
+                          lineHeight: "1.2",
+                        }}
+                      >
                         {r.rate_pct}%
                       </span>
                     </button>
@@ -392,6 +489,64 @@ export default component$(() => {
               </div>
             </div>
           )}
+
+          {/* Tax Inclusive vs Tax Exclusive Pricing Setting */}
+          <div class="tax-inner-box">
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "1rem" }}>
+              <div>
+                <div style={{ fontWeight: 600, fontSize: "0.875rem", color: "var(--text-primary)", display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                  <span>Tax-Inclusive Pricing (MRP / Prices include tax)</span>
+                  {form.tax_inclusive ? (
+                    <span style={{ fontSize: "0.7rem", fontWeight: 700, padding: "0.15rem 0.5rem", borderRadius: "1rem", background: "rgba(16, 185, 129, 0.12)", color: "#10b981" }}>
+                      Inclusive (Tax in Price)
+                    </span>
+                  ) : (
+                    <span style={{ fontSize: "0.7rem", fontWeight: 700, padding: "0.15rem 0.5rem", borderRadius: "1rem", background: "rgba(99, 102, 241, 0.12)", color: "var(--accent)" }}>
+                      Exclusive (Tax Added on Top)
+                    </span>
+                  )}
+                </div>
+                <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.3rem", lineHeight: 1.4 }}>
+                  {form.tax_inclusive
+                    ? "Prices entered include tax. Tax is calculated by deducting backwards from the price (e.g. ₹118 @ 18% GST → Base ₹100 + ₹18 Tax = ₹118 final price). New products default to Tax-Inclusive."
+                    : "Prices entered are before tax. Tax is calculated and added on top of the price at checkout (e.g. ₹100 @ 18% GST → ₹100 + ₹18 Tax = ₹118 final price). New products default to Tax-Exclusive."}
+                </div>
+              </div>
+              <label style={{ position: "relative", display: "inline-block", width: "2.5rem", height: "1.375rem", flexShrink: 0, cursor: "pointer" }}>
+                <input
+                  type="checkbox"
+                  checked={form.tax_inclusive}
+                  onChange$={(e) => { form.tax_inclusive = (e.target as HTMLInputElement).checked; }}
+                  style={{ opacity: 0, width: 0, height: 0 }}
+                />
+                <span
+                  style={{
+                    position: "absolute",
+                    cursor: "pointer",
+                    top: 0, left: 0, right: 0, bottom: 0,
+                    background: form.tax_inclusive ? "#10b981" : "var(--surface-3)",
+                    border: "1px solid var(--border)",
+                    borderRadius: "1.5rem",
+                    transition: "all 200ms",
+                  }}
+                >
+                  <span
+                    style={{
+                      position: "absolute",
+                      height: "1rem",
+                      width: "1rem",
+                      left: form.tax_inclusive ? "1.25rem" : "0.15rem",
+                      bottom: "0.1rem",
+                      background: "#fff",
+                      borderRadius: "50%",
+                      transition: "all 200ms",
+                      boxShadow: "0 1px 3px rgba(0,0,0,0.2)",
+                    }}
+                  />
+                </span>
+              </label>
+            </div>
+          </div>
         </div>
       )}
 
@@ -399,18 +554,18 @@ export default component$(() => {
       {/* BOX 3: TAX RATE SLABS & DEFAULT RATE (DIRECTLY BELOW MODE)        */}
       {/* ───────────────────────────────────────────────────────────────── */}
       {(form.regime === "GST" || taxRates.value.length > 0) && (
-        <div style={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.75rem", padding: "1.25rem", marginBottom: "1.5rem" }}>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: taxRates.value.length > 0 ? "1rem" : 0 }}>
+        <div class="tax-card">
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "0.75rem", marginBottom: taxRates.value.length > 0 ? "0.875rem" : 0 }}>
             <div>
-              <div style={{ fontWeight: 600, fontSize: "0.9rem" }}>Tax Rate Slabs</div>
-              <div style={{ fontSize: "0.8125rem", color: "var(--text-secondary)", marginTop: "0.125rem" }}>
+              <div style={{ fontWeight: 600, fontSize: "0.875rem" }}>Tax Rate Slabs</div>
+              <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.15rem" }}>
                 {taxRates.value.length > 0
                   ? `${taxRates.value.length} rates active in database`
                   : "Seed standard GST slabs (0%, 5%, 12%, 18%, 28%)"}
               </div>
             </div>
             <button type="button" class="btn btn-secondary" onClick$={handleSeedRates}
-              disabled={seeding.value}>
+              disabled={seeding.value} style={{ height: "32px", fontSize: "0.75rem", padding: "0 0.75rem" }}>
               {seeding.value ? "Seeding…" : seedDone.value ? "✓ Re-seed" : "Seed GST Rates"}
             </button>
           </div>
@@ -418,14 +573,14 @@ export default component$(() => {
           {taxRates.value.length > 0 && (
             <>
               {/* Rate list */}
-              <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", marginBottom: "1rem" }}>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", marginBottom: "0.875rem" }}>
                 {taxRates.value.map(r => (
                   <span key={r.id} style={{
-                    padding: "0.25rem 0.75rem",
+                    padding: "0.25rem 0.65rem",
                     borderRadius: "999px",
                     background: "var(--surface-3,var(--surface-1))",
                     border: "1px solid var(--border)",
-                    fontSize: "0.8125rem",
+                    fontSize: "0.75rem",
                     fontWeight: 600,
                   }}>
                     {r.name} · {r.rate_pct}%
@@ -434,16 +589,16 @@ export default component$(() => {
               </div>
 
               {/* Default rate picker */}
-              <div>
-                <label style={{ display: "block", fontSize: "0.8125rem", color: "var(--text-secondary)", marginBottom: "0.375rem" }}>
+              <div class="tax-field-row">
+                <label style={{ display: "block", fontSize: "0.8125rem", fontWeight: 500, color: "var(--text-secondary)", marginBottom: "0.375rem" }}>
                   Default Rate for New Products
                 </label>
                 {form.tax_mode === "global" ? (
-                  <div style={{ padding: "0.5rem 0.75rem", borderRadius: "0.375rem", background: "var(--surface-1)", border: "1px dashed var(--border)", color: "var(--text-secondary)", fontSize: "0.8125rem" }}>
-                    🔒 Default product rate is unneeded and disabled in <strong>Global Flat Tax Rate</strong> mode (the global {form.global_tax_rate ? `${form.global_tax_rate}%` : ""} rate applies automatically at checkout).
+                  <div style={{ padding: "0.55rem 0.75rem", borderRadius: "var(--radius-sm)", background: "var(--surface-1)", border: "1px dashed var(--border)", color: "var(--text-secondary)", fontSize: "0.8125rem" }}>
+                    🔒 Default product rate is unneeded in <strong>Global Flat Tax Rate</strong> mode ({form.global_tax_rate ? `${form.global_tax_rate}%` : "flat rate"} applies automatically).
                   </div>
                 ) : (
-                  <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
+                  <div style={{ display: "flex", gap: "0.625rem", alignItems: "center" }}>
                     <select
                       value={defaultRate.value}
                       onChange$={$(async (e) => {
@@ -456,7 +611,7 @@ export default component$(() => {
                           setTimeout(() => { defaultSaved.value = false; }, 2000);
                         } catch { /* noop */ }
                       })}
-                      style={{ width: "100%", height: "2.375rem", padding: "0 0.75rem", border: "1px solid var(--border)", borderRadius: "0.375rem", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.875rem", boxSizing: "border-box" }}
+                      style={{ width: "100%", height: "2.375rem", padding: "0 0.75rem", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.875rem", boxSizing: "border-box" }}
                     >
                       <option value="">— No default (set per-product) —</option>
                       {taxRates.value.map(r => (
@@ -466,13 +621,8 @@ export default component$(() => {
                       ))}
                     </select>
                     {defaultSaved.value && (
-                      <span style={{ fontSize: "0.8125rem", color: "#10b981", whiteSpace: "nowrap" }}>Saved ✓</span>
+                      <span style={{ fontSize: "0.75rem", color: "#10b981", whiteSpace: "nowrap" }}>Saved ✓</span>
                     )}
-                  </div>
-                )}
-                {form.tax_mode === "item" && (
-                  <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.375rem" }}>
-                    Pre-selected in Shop → Products → Edit for new products.
                   </div>
                 )}
               </div>
@@ -482,48 +632,48 @@ export default component$(() => {
       )}
 
       {/* ───────────────────────────────────────────────────────────────── */}
-      {/* BOX 3: TAX COMPLIANCE & LEGAL IDs (GST / DL NO)                  */}
+      {/* BOX 4: TAX COMPLIANCE & LEGAL IDs (GST / DL NO)                  */}
       {/* ───────────────────────────────────────────────────────────────── */}
-      <div style={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.75rem", padding: "1.25rem", marginBottom: "1.5rem" }}>
-        <h3 style={{ fontSize: "0.9375rem", fontWeight: 600, margin: "0 0 1rem 0", display: "flex", alignItems: "center", gap: "0.5rem" }}>
+      <div class="tax-card">
+        <h3 style={{ fontSize: "0.9375rem", fontWeight: 600, margin: "0 0 0.875rem 0", display: "flex", alignItems: "center", gap: "0.5rem" }}>
           <LuReceipt class="w-4 h-4 text-accent" /> Tax Compliance &amp; Registration
         </h3>
 
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem" }}>
+        <div class="tax-grid-2">
           {form.regime === "GST" && (
             <div>
-              <label style={{ display: "block", fontSize: "0.8125rem", color: "var(--text-secondary)", marginBottom: "0.375rem" }}>
+              <label style={{ display: "block", fontSize: "0.8125rem", fontWeight: 500, color: "var(--text-secondary)", marginBottom: "0.375rem" }}>
                 GSTIN / Tax Registration No.
               </label>
               <input
                 value={form.gstin}
                 onInput$={(e) => { form.gstin = (e.target as HTMLInputElement).value; }}
                 placeholder="22AAAAA0000A1Z5"
-                style={{ width: "100%", padding: "0.5rem 0.75rem", border: "1px solid var(--border)", borderRadius: "0.375rem", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.875rem", boxSizing: "border-box" }}
+                style={{ width: "100%", height: "2.375rem", padding: "0 0.75rem", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.875rem", boxSizing: "border-box" }}
               />
             </div>
           )}
 
           <div>
-            <label style={{ display: "block", fontSize: "0.8125rem", color: "var(--text-secondary)", marginBottom: "0.375rem" }}>
+            <label style={{ display: "block", fontSize: "0.8125rem", fontWeight: 500, color: "var(--text-secondary)", marginBottom: "0.375rem" }}>
               Drug License No. (DL No.)
-              <span style={{ fontSize: "0.7rem", marginLeft: "0.375rem", color: "var(--text-secondary)" }}>(pharma/medical businesses)</span>
+              <span style={{ fontSize: "0.7rem", marginLeft: "0.375rem", color: "var(--text-secondary)" }}>(pharma)</span>
             </label>
             <input
               value={form.dl_no}
               onInput$={(e) => { form.dl_no = (e.target as HTMLInputElement).value; }}
               placeholder="BR-PAT139474/139475"
-              style={{ width: "100%", padding: "0.5rem 0.75rem", border: "1px solid var(--border)", borderRadius: "0.375rem", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.875rem", boxSizing: "border-box" }}
+              style={{ width: "100%", height: "2.375rem", padding: "0 0.75rem", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.875rem", boxSizing: "border-box" }}
             />
           </div>
         </div>
 
         {form.regime === "GST" && (
           <>
-            {/* Letter of Undertaking (LUT) for Zero-Rated Exports & SEZ */}
+            {/* Letter of Undertaking (LUT) */}
             <div style={{ marginTop: "1rem", paddingTop: "0.875rem", borderTop: "1px dashed var(--border)" }}>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "0.5rem" }}>
-                <div style={{ fontWeight: 600, fontSize: "0.875rem", color: "var(--text-primary)" }}>
+                <div style={{ fontWeight: 600, fontSize: "0.8125rem", color: "var(--text-primary)" }}>
                   Letter of Undertaking (LUT) — Zero-Rated Exports &amp; SEZ
                 </div>
                 {form.lut_number && (
@@ -532,47 +682,42 @@ export default component$(() => {
                   </span>
                 )}
               </div>
-              <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginBottom: "0.75rem", lineHeight: 1.4 }}>
-                Under Indian GST law, exporting goods/services or supplying to SEZ units without paying IGST requires a valid Letter of Undertaking (LUT). The LUT reference will automatically print on export/SEZ invoices.
-              </div>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem" }}>
+              <div class="tax-grid-2 tax-field-row">
                 <div>
-                  <label style={{ display: "block", fontSize: "0.8125rem", color: "var(--text-secondary)", marginBottom: "0.375rem" }}>
+                  <label style={{ display: "block", fontSize: "0.8125rem", fontWeight: 500, color: "var(--text-secondary)", marginBottom: "0.375rem" }}>
                     LUT Application ARN / Number
-                    <span style={{ fontSize: "0.7rem", marginLeft: "0.375rem", color: "var(--text-secondary)" }}>(e.g. AD270324000123A)</span>
                   </label>
                   <input
                     value={form.lut_number}
                     onInput$={(e) => { form.lut_number = (e.target as HTMLInputElement).value; }}
                     placeholder="AD270324000123A"
-                    style={{ width: "100%", padding: "0.5rem 0.75rem", border: "1px solid var(--border)", borderRadius: "0.375rem", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.875rem", boxSizing: "border-box" }}
+                    style={{ width: "100%", height: "2.375rem", padding: "0 0.75rem", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.875rem", boxSizing: "border-box" }}
                   />
                 </div>
                 <div>
-                  <label style={{ display: "block", fontSize: "0.8125rem", color: "var(--text-secondary)", marginBottom: "0.375rem" }}>
+                  <label style={{ display: "block", fontSize: "0.8125rem", fontWeight: 500, color: "var(--text-secondary)", marginBottom: "0.375rem" }}>
                     LUT Valid Until
-                    <span style={{ fontSize: "0.7rem", marginLeft: "0.375rem", color: "var(--text-secondary)" }}>(usually end of financial year)</span>
                   </label>
                   <input
                     type="date"
                     value={form.lut_valid_until}
                     onInput$={(e) => { form.lut_valid_until = (e.target as HTMLInputElement).value; }}
-                    style={{ width: "100%", padding: "0.45rem 0.75rem", border: "1px solid var(--border)", borderRadius: "0.375rem", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.875rem", boxSizing: "border-box" }}
+                    style={{ width: "100%", height: "2.375rem", padding: "0 0.75rem", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.875rem", boxSizing: "border-box" }}
                   />
                 </div>
               </div>
             </div>
 
-            <div style={{ display: "flex", flexWrap: "wrap", gap: "1.5rem", marginTop: "1rem", paddingTop: "0.875rem", borderTop: "1px dashed var(--border)" }}>
-              <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", cursor: "pointer", fontSize: "0.875rem" }}>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "1.25rem", marginTop: "1rem", paddingTop: "0.875rem", borderTop: "1px dashed var(--border)" }}>
+              <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", cursor: "pointer", fontSize: "0.8125rem" }}>
                 <input type="checkbox" checked={form.einvoice_enabled}
                   onChange$={(e) => { form.einvoice_enabled = (e.target as HTMLInputElement).checked; }} />
-                E-Invoice required (turnover &gt; ₹5Cr)
+                E-Invoice required (&gt; ₹5Cr)
               </label>
-              <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", cursor: "pointer", fontSize: "0.875rem" }}>
+              <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", cursor: "pointer", fontSize: "0.8125rem" }}>
                 <input type="checkbox" checked={form.eway_enabled}
                   onChange$={(e) => { form.eway_enabled = (e.target as HTMLInputElement).checked; }} />
-                E-Way Bill required (goods &gt; ₹50K)
+                E-Way Bill required (&gt; ₹50K)
               </label>
             </div>
           </>
@@ -580,142 +725,141 @@ export default component$(() => {
       </div>
 
       {/* ───────────────────────────────────────────────────────────────── */}
-      {/* BOX 3: BUSINESS PROFILE & INVOICE HEADER                          */}
+      {/* BOX 5: BUSINESS PROFILE & INVOICE HEADER                          */}
       {/* ───────────────────────────────────────────────────────────────── */}
-      <div style={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.75rem", padding: "1.25rem", marginBottom: "1.5rem" }}>
-        <h3 style={{ fontSize: "0.9375rem", fontWeight: 600, margin: "0 0 1rem 0", display: "flex", alignItems: "center", gap: "0.5rem" }}>
+      <div class="tax-card">
+        <h3 style={{ fontSize: "0.9375rem", fontWeight: 600, margin: "0 0 0.875rem 0", display: "flex", alignItems: "center", gap: "0.5rem" }}>
           <LuBuilding class="w-4 h-4 text-accent" /> Business Details &amp; Invoice Header
         </h3>
         
         {/* Legal Name + Phone row */}
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem" }}>
+        <div class="tax-grid-2">
           <div>
-            <label style={{ display: "block", fontSize: "0.8125rem", color: "var(--text-secondary)", marginBottom: "0.375rem" }}>
+            <label style={{ display: "block", fontSize: "0.8125rem", fontWeight: 500, color: "var(--text-secondary)", marginBottom: "0.375rem" }}>
               Legal Business Name / Firm Name
             </label>
             <input
               value={form.legal_name}
               onInput$={(e) => { form.legal_name = (e.target as HTMLInputElement).value; }}
               placeholder="MAA JAGDAMBA PHARMA"
-              style={{ width: "100%", padding: "0.5rem 0.75rem", border: "1px solid var(--border)", borderRadius: "0.375rem", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.875rem", boxSizing: "border-box" }}
+              style={{ width: "100%", height: "2.375rem", padding: "0 0.75rem", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.875rem", boxSizing: "border-box" }}
             />
           </div>
           <div>
-            <label style={{ display: "block", fontSize: "0.8125rem", color: "var(--text-secondary)", marginBottom: "0.375rem" }}>
+            <label style={{ display: "block", fontSize: "0.8125rem", fontWeight: 500, color: "var(--text-secondary)", marginBottom: "0.375rem" }}>
               Business Contact Phone / Mobile
             </label>
             <input
               value={form.phone}
               onInput$={(e) => { form.phone = (e.target as HTMLInputElement).value; }}
               placeholder="9051427807, 7250325147"
-              style={{ width: "100%", padding: "0.5rem 0.75rem", border: "1px solid var(--border)", borderRadius: "0.375rem", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.875rem", boxSizing: "border-box" }}
+              style={{ width: "100%", height: "2.375rem", padding: "0 0.75rem", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.875rem", boxSizing: "border-box" }}
             />
           </div>
         </div>
 
         {/* Address */}
-        <div style={{ marginTop: "1rem" }}>
-          <label style={{ display: "block", fontSize: "0.8125rem", color: "var(--text-secondary)", marginBottom: "0.375rem" }}>
+        <div class="tax-field-row">
+          <label style={{ display: "block", fontSize: "0.8125rem", fontWeight: 500, color: "var(--text-secondary)", marginBottom: "0.375rem" }}>
             Full Business Address (printed on invoices)
           </label>
           <input
             value={form.address}
             onInput$={(e) => { form.address = (e.target as HTMLInputElement).value; }}
             placeholder="RC PLACE G.M ROAD, PATNA"
-            style={{ width: "100%", padding: "0.5rem 0.75rem", border: "1px solid var(--border)", borderRadius: "0.375rem", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.875rem", boxSizing: "border-box" }}
+            style={{ width: "100%", height: "2.375rem", padding: "0 0.75rem", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.875rem", boxSizing: "border-box" }}
           />
         </div>
 
         {/* State Code + Jurisdiction City */}
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem", marginTop: "1rem" }}>
+        <div class="tax-grid-2 tax-field-row">
           <div>
-            <label style={{ display: "block", fontSize: "0.8125rem", color: "var(--text-secondary)", marginBottom: "0.375rem" }}>
+            <label style={{ display: "block", fontSize: "0.8125rem", fontWeight: 500, color: "var(--text-secondary)", marginBottom: "0.375rem" }}>
               State &amp; State Code
-              <span style={{ fontSize: "0.7rem", marginLeft: "0.375rem", color: "var(--text-secondary)" }}>(e.g. BIHAR[10], MH[27])</span>
+              <span style={{ fontSize: "0.7rem", marginLeft: "0.375rem", color: "var(--text-secondary)" }}>(e.g. BIHAR[10])</span>
             </label>
             <input
               value={form.state_code}
               onInput$={(e) => { form.state_code = (e.target as HTMLInputElement).value; }}
               placeholder="BIHAR[10]"
-              style={{ width: "100%", padding: "0.5rem 0.75rem", border: "1px solid var(--border)", borderRadius: "0.375rem", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.875rem", boxSizing: "border-box" }}
+              style={{ width: "100%", height: "2.375rem", padding: "0 0.75rem", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.875rem", boxSizing: "border-box" }}
             />
           </div>
           <div>
-            <label style={{ display: "block", fontSize: "0.8125rem", color: "var(--text-secondary)", marginBottom: "0.375rem" }}>
+            <label style={{ display: "block", fontSize: "0.8125rem", fontWeight: 500, color: "var(--text-secondary)", marginBottom: "0.375rem" }}>
               Jurisdiction City
-              <span style={{ fontSize: "0.7rem", marginLeft: "0.375rem", color: "var(--text-secondary)" }}>(e.g. PATNA for "Subject to PATNA Jurisdiction")</span>
+              <span style={{ fontSize: "0.7rem", marginLeft: "0.375rem", color: "var(--text-secondary)" }}>(e.g. PATNA)</span>
             </label>
             <input
               value={form.jurisdiction_city}
               onInput$={(e) => { form.jurisdiction_city = (e.target as HTMLInputElement).value; }}
               placeholder="PATNA"
-              style={{ width: "100%", padding: "0.5rem 0.75rem", border: "1px solid var(--border)", borderRadius: "0.375rem", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.875rem", boxSizing: "border-box" }}
+              style={{ width: "100%", height: "2.375rem", padding: "0 0.75rem", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.875rem", boxSizing: "border-box" }}
             />
           </div>
         </div>
 
         {/* Top Header Inscription + Invoice Title */}
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem", marginTop: "1rem" }}>
+        <div class="tax-grid-2 tax-field-row">
           <div>
-            <label style={{ display: "block", fontSize: "0.8125rem", color: "var(--text-secondary)", marginBottom: "0.375rem" }}>
+            <label style={{ display: "block", fontSize: "0.8125rem", fontWeight: 500, color: "var(--text-secondary)", marginBottom: "0.375rem" }}>
               Top Header Inscription
-              <span style={{ fontSize: "0.7rem", marginLeft: "0.375rem", color: "var(--text-secondary)" }}>(e.g. [ OM ], [ ॐ ], [ SHREE ])</span>
+              <span style={{ fontSize: "0.7rem", marginLeft: "0.375rem", color: "var(--text-secondary)" }}>(e.g. [ OM ])</span>
             </label>
             <input
               value={form.header_top_text}
               onInput$={(e) => { form.header_top_text = (e.target as HTMLInputElement).value; }}
               placeholder="[ OM ]"
-              style={{ width: "100%", padding: "0.5rem 0.75rem", border: "1px solid var(--border)", borderRadius: "0.375rem", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.875rem", boxSizing: "border-box" }}
+              style={{ width: "100%", height: "2.375rem", padding: "0 0.75rem", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.875rem", boxSizing: "border-box" }}
             />
           </div>
           <div>
-            <label style={{ display: "block", fontSize: "0.8125rem", color: "var(--text-secondary)", marginBottom: "0.375rem" }}>
+            <label style={{ display: "block", fontSize: "0.8125rem", fontWeight: 500, color: "var(--text-secondary)", marginBottom: "0.375rem" }}>
               Invoice Title
-              <span style={{ fontSize: "0.7rem", marginLeft: "0.375rem", color: "var(--text-secondary)" }}>(e.g. [ GST INVOICE ], TAX INVOICE)</span>
+              <span style={{ fontSize: "0.7rem", marginLeft: "0.375rem", color: "var(--text-secondary)" }}>(e.g. TAX INVOICE)</span>
             </label>
             <input
               value={form.invoice_title_text}
               onInput$={(e) => { form.invoice_title_text = (e.target as HTMLInputElement).value; }}
               placeholder="[ GST INVOICE ]"
-              style={{ width: "100%", padding: "0.5rem 0.75rem", border: "1px solid var(--border)", borderRadius: "0.375rem", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.875rem", boxSizing: "border-box" }}
+              style={{ width: "100%", height: "2.375rem", padding: "0 0.75rem", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.875rem", boxSizing: "border-box" }}
             />
           </div>
         </div>
 
-        {/* Signatory + Digital Signature with MediaPickerModal */}
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem", marginTop: "1rem" }}>
+        {/* Signatory + Digital Signature */}
+        <div class="tax-grid-2 tax-field-row">
           <div>
-            <label style={{ display: "block", fontSize: "0.8125rem", color: "var(--text-secondary)", marginBottom: "0.375rem" }}>
+            <label style={{ display: "block", fontSize: "0.8125rem", fontWeight: 500, color: "var(--text-secondary)", marginBottom: "0.375rem" }}>
               Signatory Name / Label
-              <span style={{ fontSize: "0.7rem", marginLeft: "0.375rem", color: "var(--text-secondary)" }}>(e.g. For: MAA JAGDAMBA PHARMA)</span>
             </label>
             <input
               value={form.signatory_name}
               onInput$={(e) => { form.signatory_name = (e.target as HTMLInputElement).value; }}
               placeholder="For: MAA JAGDAMBA PHARMA"
-              style={{ width: "100%", padding: "0.5rem 0.75rem", border: "1px solid var(--border)", borderRadius: "0.375rem", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.875rem", boxSizing: "border-box" }}
+              style={{ width: "100%", height: "2.375rem", padding: "0 0.75rem", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.875rem", boxSizing: "border-box" }}
             />
           </div>
 
-          <div>
-            <label style={{ display: "block", fontSize: "0.8125rem", color: "var(--text-secondary)", marginBottom: "0.375rem" }}>
+          <div style={{ minWidth: 0 }}>
+            <label style={{ display: "block", fontSize: "0.8125rem", fontWeight: 500, color: "var(--text-secondary)", marginBottom: "0.375rem" }}>
               Digital Signature Image / Stamp
             </label>
-            <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
+            <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", width: "100%", maxWidth: "100%", boxSizing: "border-box" }}>
               <input
                 value={form.digital_sign_url}
                 onInput$={(e) => { form.digital_sign_url = (e.target as HTMLInputElement).value; }}
-                placeholder="Image URL or choose from Media"
-                style={{ flex: 1, padding: "0.5rem 0.75rem", border: "1px solid var(--border)", borderRadius: "0.375rem", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.875rem", boxSizing: "border-box" }}
+                placeholder="Image URL or browse"
+                style={{ flex: 1, minWidth: 0, width: "100%", height: "2.375rem", padding: "0 0.75rem", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.875rem", boxSizing: "border-box" }}
               />
               <button
                 type="button"
                 onClick$={() => { showSignPicker.value = true; }}
                 class="btn btn-secondary"
-                style={{ display: "flex", alignItems: "center", gap: "0.375rem", padding: "0.5rem 0.75rem", fontSize: "0.8125rem", whiteSpace: "nowrap" }}
+                style={{ display: "flex", alignItems: "center", gap: "0.35rem", padding: "0 0.75rem", height: "2.375rem", fontSize: "0.8125rem", whiteSpace: "nowrap", flexShrink: 0 }}
                 title="Browse Media Library for Signature"
               >
-                <LuFolderOpen class="w-4 h-4" />
+                <LuFolderOpen class="w-3.5 h-3.5" />
                 Browse
               </button>
               {form.digital_sign_url && (
@@ -723,7 +867,7 @@ export default component$(() => {
                   type="button"
                   onClick$={() => { form.digital_sign_url = ""; }}
                   class="btn btn-ghost"
-                  style={{ padding: "0.5rem", color: "#ef4444" }}
+                  style={{ padding: "0.4rem", color: "#ef4444", height: "2.375rem", flexShrink: 0 }}
                   title="Remove Signature"
                 >
                   <LuTrash2 class="w-4 h-4" />
@@ -733,15 +877,15 @@ export default component$(() => {
 
             {/* Signature Preview Thumbnail */}
             {form.digital_sign_url && (
-              <div style={{ marginTop: "0.5rem", display: "flex", alignItems: "center", gap: "0.75rem", padding: "0.375rem 0.75rem", background: "var(--surface-1)", border: "1px solid var(--border)", borderRadius: "0.375rem" }}>
+              <div style={{ marginTop: "0.5rem", display: "flex", alignItems: "center", gap: "0.5rem", padding: "0.375rem 0.625rem", background: "var(--surface-1)", border: "1px solid var(--border)", borderRadius: "var(--radius-xs)" }}>
                 <img
                   src={form.digital_sign_url}
                   alt="Sign preview"
-                  width={120}
-                  height={36}
-                  style={{ maxHeight: "36px", maxWidth: "120px", objectFit: "contain", background: "#ffffff", padding: "2px", borderRadius: "2px", border: "1px solid var(--border)" }}
+                  width={100}
+                  height={30}
+                  style={{ maxHeight: "30px", maxWidth: "100px", objectFit: "contain", background: "#ffffff", padding: "2px", borderRadius: "2px", border: "1px solid var(--border)" }}
                 />
-                <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>Signature Preview</span>
+                <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>Preview</span>
               </div>
             )}
           </div>
@@ -749,43 +893,39 @@ export default component$(() => {
       </div>
 
       {/* ───────────────────────────────────────────────────────────────── */}
-      {/* BOX 4: INVOICE & POS HARDWARE PRINT SETTINGS                      */}
+      {/* BOX 6: INVOICE & POS HARDWARE PRINT SETTINGS                      */}
       {/* ───────────────────────────────────────────────────────────────── */}
-      <div style={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.75rem", padding: "1.25rem", marginBottom: "1.5rem" }}>
-        <h3 style={{ fontSize: "0.9375rem", fontWeight: 600, margin: "0 0 1rem 0", display: "flex", alignItems: "center", gap: "0.5rem" }}>
+      <div class="tax-card">
+        <h3 style={{ fontSize: "0.9375rem", fontWeight: 600, margin: "0 0 0.875rem 0", display: "flex", alignItems: "center", gap: "0.5rem" }}>
           <LuPrinter class="w-4 h-4 text-accent" /> Invoice Design &amp; POS Hardware Print Settings
         </h3>
 
         {/* Default Bill Format Selector */}
-        <div>
+        <div class="tax-inner-box" style={{ marginTop: 0, marginBottom: "0.875rem" }}>
           <label style={{ display: "block", fontSize: "0.8125rem", fontWeight: 600, color: "var(--text-primary)", marginBottom: "0.5rem" }}>
-            Default Bill Print Template
+            Default Bill Print Template / Design
           </label>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "0.75rem" }}>
+          <div class="bill-design-grid">
             {[
-              { id: "dotmatrix", label: "Dot Matrix / Pharma", desc: "Continuous tractor-feed paper with side punch hole margins, batch & expiry columns", icon: "🖨️" },
-              { id: "thermal",   label: "Thermal POS Roll", desc: "80mm/58mm vertical receipt roll for retail, mall & restaurant counters", icon: "🧾" },
-              { id: "standard",  label: "Standard Business (A4)", desc: "Classic corporate invoice with full tax breakdown & clean styling", icon: "📄" },
+              { id: "dotmatrix", label: "Dot Matrix / Pharma", desc: "Continuous tractor-feed paper with batch & expiry", icon: "🖨️" },
+              { id: "thermal",   label: "Thermal POS Roll", desc: "80mm/58mm vertical receipt roll", icon: "🧾" },
+              { id: "standard",  label: "Standard Business (A4)", desc: "Corporate invoice with full breakdown", icon: "📄" },
             ].map(d => {
               const isSel = form.default_bill_design === d.id;
               return (
                 <button
                   key={d.id}
                   type="button"
+                  class="tax-choice-btn"
                   onClick$={() => { form.default_bill_design = d.id; }}
                   style={{
-                    padding: "0.875rem",
                     border: isSel ? "2px solid var(--accent)" : "1px solid var(--border)",
-                    borderRadius: "0.5rem",
-                    background: isSel ? "rgba(99,102,241,0.08)" : "var(--surface-1)",
-                    cursor: "pointer",
-                    textAlign: "left",
-                    transition: "all 120ms",
+                    background: isSel ? "rgba(99,102,241,0.08)" : "var(--surface-2)",
                   }}
                 >
                   <div style={{ fontSize: "1.25rem", marginBottom: "0.25rem" }}>{d.icon}</div>
                   <div style={{ fontWeight: 700, fontSize: "0.875rem", color: isSel ? "var(--accent)" : "var(--text-primary)" }}>{d.label}</div>
-                  <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.25rem", lineHeight: 1.35 }}>{d.desc}</div>
+                  <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.2rem", lineHeight: 1.3 }}>{d.desc}</div>
                 </button>
               );
             })}
@@ -793,21 +933,21 @@ export default component$(() => {
         </div>
 
         {/* POS Receipt Auto-Print & Hardware Card */}
-        <div style={{ marginTop: "1.25rem", padding: "1rem", background: "var(--surface-1)", border: "1px solid var(--border)", borderRadius: "0.5rem" }}>
+        <div class="tax-inner-box">
           <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "1rem" }}>
             <div>
-              <div style={{ fontWeight: 700, fontSize: "0.875rem", color: "var(--text-primary)", display: "flex", alignItems: "center", gap: "0.5rem" }}>
+              <div style={{ fontWeight: 700, fontSize: "0.875rem", color: "var(--text-primary)", display: "flex", alignItems: "center", gap: "0.375rem" }}>
                 <span>⚡</span> Auto-Print Receipt on POS Settlement (Zero-Click)
               </div>
-              <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.25rem", lineHeight: 1.4 }}>
+              <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.3rem", lineHeight: 1.4 }}>
                 Automatically send the bill to the printer and trigger mechanical auto-cut immediately when a sale is charged, without opening manual print popups.
               </div>
             </div>
             <label style={{ display: "flex", alignItems: "center", cursor: "pointer", flexShrink: 0 }}>
               <div style={{
                 position: "relative",
-                width: "42px",
-                height: "24px",
+                width: "40px",
+                height: "22px",
                 background: form.auto_print_enabled ? "#10b981" : "rgba(128,128,128,0.35)",
                 borderRadius: "24px",
                 transition: "background 0.25s ease",
@@ -822,9 +962,9 @@ export default component$(() => {
                 <div style={{
                   position: "absolute",
                   top: "2px",
-                  left: form.auto_print_enabled ? "20px" : "2px",
-                  width: "18px",
-                  height: "18px",
+                  left: form.auto_print_enabled ? "19px" : "2px",
+                  width: "16px",
+                  height: "16px",
                   background: "#ffffff",
                   borderRadius: "50%",
                   transition: "left 0.25s ease",
@@ -836,15 +976,15 @@ export default component$(() => {
           </div>
 
           {form.auto_print_enabled && (
-            <div style={{ marginTop: "1rem", paddingTop: "0.875rem", borderTop: "1px dashed var(--border)", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "0.875rem" }}>
+            <div class="tax-grid-2 tax-field-row" style={{ paddingTop: "0.875rem", borderTop: "1px dashed var(--border)" }}>
               <div>
-                <label style={{ display: "block", fontSize: "0.8125rem", color: "var(--text-secondary)", marginBottom: "0.375rem" }}>
+                <label style={{ display: "block", fontSize: "0.8125rem", fontWeight: 500, color: "var(--text-secondary)", marginBottom: "0.375rem" }}>
                   POS Printer Connection
                 </label>
                 <select
                   value={form.pos_printer_type}
                   onChange$={(e) => { form.pos_printer_type = (e.target as HTMLSelectElement).value; }}
-                  style={{ width: "100%", padding: "0.5rem 0.75rem", border: "1px solid var(--border)", borderRadius: "0.375rem", background: "var(--surface-2)", color: "var(--text-primary)", fontSize: "0.875rem" }}
+                  style={{ width: "100%", height: "2.375rem", padding: "0 0.75rem", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", background: "var(--surface-2)", color: "var(--text-primary)", fontSize: "0.875rem" }}
                 >
                   <option value="system">OS System Default Printer (AirPrint / USB / Bluetooth / Preview)</option>
                   <option value="escpos_network">Network Thermal Printer (Direct TCP RAW Socket e.g. Port 9100)</option>
@@ -853,14 +993,14 @@ export default component$(() => {
 
               {form.pos_printer_type === "escpos_network" && (
                 <div>
-                  <label style={{ display: "block", fontSize: "0.8125rem", color: "var(--text-secondary)", marginBottom: "0.375rem" }}>
+                  <label style={{ display: "block", fontSize: "0.8125rem", fontWeight: 500, color: "var(--text-secondary)", marginBottom: "0.375rem" }}>
                     Printer IP Address &amp; Port
                   </label>
                   <input
                     value={form.pos_printer_ip}
                     onInput$={(e) => { form.pos_printer_ip = (e.target as HTMLInputElement).value; }}
                     placeholder="192.168.1.100:9100"
-                    style={{ width: "100%", padding: "0.5rem 0.75rem", border: "1px solid var(--border)", borderRadius: "0.375rem", background: "var(--surface-2)", color: "var(--text-primary)", fontSize: "0.875rem", boxSizing: "border-box" }}
+                    style={{ width: "100%", height: "2.375rem", padding: "0 0.75rem", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", background: "var(--surface-2)", color: "var(--text-primary)", fontSize: "0.875rem", boxSizing: "border-box" }}
                   />
                 </div>
               )}
@@ -869,36 +1009,36 @@ export default component$(() => {
         </div>
 
         {/* Invoice Terms */}
-        <div style={{ marginTop: "1.25rem" }}>
-          <label style={{ display: "block", fontSize: "0.8125rem", color: "var(--text-secondary)", marginBottom: "0.375rem" }}>
+        <div class="tax-field-row">
+          <label style={{ display: "block", fontSize: "0.8125rem", fontWeight: 500, color: "var(--text-secondary)", marginBottom: "0.375rem" }}>
             Invoice Terms &amp; Conditions
-            <span style={{ fontSize: "0.7rem", marginLeft: "0.375rem", color: "var(--text-secondary)" }}>(printed at bottom of every invoice)</span>
+            <span style={{ fontSize: "0.7rem", marginLeft: "0.375rem", color: "var(--text-secondary)" }}>(printed at bottom of invoices)</span>
           </label>
           <textarea
             value={form.invoice_terms}
             onInput$={(e) => { form.invoice_terms = (e.target as HTMLTextAreaElement).value; }}
-            rows={4}
-            placeholder={`Payment is due within 30 days of invoice date. Goods once sold are not returnable unless defective. All disputes are subject to local jurisdiction. E. & O. E. (Errors and Omissions Excepted). We are not responsible for delays caused by circumstances beyond our control. GST as applicable. Interest at 2% per month will be charged on overdue amounts. Thank you for your business.`}
-            style={{ width: "100%", padding: "0.5rem 0.75rem", border: "1px solid var(--border)", borderRadius: "0.375rem", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.8125rem", lineHeight: "1.5", resize: "vertical", minHeight: "5.5rem", boxSizing: "border-box", fontFamily: "inherit" }}
+            rows={3}
+            placeholder={`Payment is due within 30 days of invoice date. Goods once sold are not returnable unless defective. All disputes are subject to local jurisdiction. E. & O. E.`}
+            style={{ width: "100%", padding: "0.55rem 0.75rem", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.8125rem", lineHeight: "1.45", resize: "vertical", minHeight: "4.75rem", boxSizing: "border-box", fontFamily: "inherit" }}
           />
         </div>
       </div>
 
       {err.value && (
-        <div style={{ background: "rgba(239,68,68,0.08)", border: "1px solid rgba(239,68,68,0.25)", borderRadius: "0.5rem", padding: "0.75rem 1rem", color: "#ef4444", fontSize: "0.875rem", marginBottom: "1rem" }}>
+        <div style={{ background: "rgba(239,68,68,0.08)", border: "1px solid rgba(239,68,68,0.25)", borderRadius: "var(--radius-sm)", padding: "0.625rem 0.875rem", color: "#ef4444", fontSize: "0.8125rem", marginBottom: "0.875rem" }}>
           {err.value}
         </div>
       )}
 
       {done.value && (
-        <div style={{ background: "rgba(16,185,129,0.08)", border: "1px solid rgba(16,185,129,0.25)", borderRadius: "0.5rem", padding: "0.75rem 1rem", color: "#10b981", fontSize: "0.875rem", marginBottom: "1rem" }}>
+        <div style={{ background: "rgba(16,185,129,0.08)", border: "1px solid rgba(16,185,129,0.25)", borderRadius: "var(--radius-sm)", padding: "0.625rem 0.875rem", color: "#10b981", fontSize: "0.8125rem", marginBottom: "0.875rem" }}>
           ✓ Tax regime &amp; print configuration saved. Redirecting…
         </div>
       )}
 
-      <button type="button" class="btn btn-primary" onClick$={handleSave}
+      <button type="button" class="btn btn-primary tax-save-btn" onClick$={handleSave}
         disabled={saving.value || !form.regime}
-        style={{ padding: "0.625rem 1.5rem", fontSize: "0.9375rem" }}
+        style={{ padding: "0.625rem 1.5rem", fontSize: "0.875rem" }}
       >
         {saving.value ? "Saving…" : "Save & Continue →"}
       </button>

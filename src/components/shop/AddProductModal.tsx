@@ -385,6 +385,7 @@ export const AddProductModal = component$<AddProductModalProps>(
     const taxRates = useSignal<{ id: string; name: string; rate_pct: number }[]>([]);
     const brands = useSignal<{ id: string; name: string }[]>([]);
     const supportedCurrencies = useSignal<string[]>(["INR", "USD", "EUR", "GBP"]);
+    const defaultTaxInclusive = useSignal(false);
 
     // Unit price calculation states
     const unitPricePopoverOpen = useSignal(false);
@@ -561,11 +562,20 @@ export const AddProductModal = component$<AddProductModalProps>(
     // eslint-disable-next-line qwik/no-use-visible-task
     useVisibleTask$(async () => {
       try {
-        const rates = await invoke<{ id: string; name: string; rate_pct: number }[]>("fin_list_tax_rates");
+        const [rates, cfg] = await Promise.all([
+          invoke<{ id: string; name: string; rate_pct: number }[]>("fin_list_tax_rates").catch(() => []),
+          invoke<any>("fin_get_tax_config").catch(() => null),
+        ]);
         taxRates.value = rates;
+        if (cfg && cfg.tax_inclusive !== undefined) {
+          defaultTaxInclusive.value = cfg.tax_inclusive === 1;
+        }
         if (!editingItem.value) {
           const def = await invoke<string | null>("fin_get_default_tax_rate").catch(() => null);
           if (def) form.tax_rate_id = def;
+          if (cfg && cfg.tax_inclusive !== undefined) {
+            form.tax_inclusive = cfg.tax_inclusive === 1;
+          }
         }
       } catch { /* tax not configured */ }
 
@@ -771,7 +781,14 @@ export const AddProductModal = component$<AddProductModalProps>(
         const defaultShopCat = findDefaultShopCat();
         const initialCatId = defaultCategoryId || "cat_6";
         const activeCur = getCurrency();
-        Object.assign(form, { ...EMPTY, currency: activeCur, unit_id: defaultUnit, category_id: initialCatId, shop_category_id: defaultShopCat });
+        Object.assign(form, {
+          ...EMPTY,
+          currency: activeCur,
+          unit_id: defaultUnit,
+          category_id: initialCatId,
+          shop_category_id: defaultShopCat,
+          tax_inclusive: defaultTaxInclusive.value,
+        });
 
         (async () => {
           try {
@@ -840,8 +857,8 @@ export const AddProductModal = component$<AddProductModalProps>(
           video_url: hasMedia.value ? (form.video_url.trim() || undefined) : undefined,
           video_media_id: hasMedia.value ? (form.video_media_id || undefined) : undefined,
           currency: form.currency,
-          tax_rate_id: form.tax_rate_id || undefined,
-          is_taxable: form.tax_rate_id !== "" && form.tax_rate_id !== "exempt" && form.tax_rate_id !== "nil",
+          tax_rate_id: form.tax_rate_id && form.tax_rate_id !== "exempt" && form.tax_rate_id !== "nil" ? form.tax_rate_id : (form.tax_rate_id === "exempt" || form.tax_rate_id === "nil" ? "exempt" : undefined),
+          is_taxable: form.tax_rate_id === "exempt" || form.tax_rate_id === "nil" ? false : true,
           tax_inclusive: form.tax_inclusive,
           track_inventory: form.track_inventory ? 1 : 0,
           options: JSON.stringify(variantOptions.value),
@@ -862,7 +879,7 @@ export const AddProductModal = component$<AddProductModalProps>(
 
         await invoke("fin_assign_tax_rate_to_item", {
           itemId: saved.id,
-          rateId: form.tax_rate_id || null,
+          rateId: (form.tax_rate_id && form.tax_rate_id !== "exempt" && form.tax_rate_id !== "nil") ? form.tax_rate_id : null,
         }).catch((e) => console.warn("[AddProductModal] assign tax rate failed:", e));
 
         const baseSellingPrice = parseFloat(form.price) || 0;
@@ -1569,7 +1586,8 @@ export const AddProductModal = component$<AddProductModalProps>(
                         borderColor: form.tax_inclusive ? "var(--accent)" : "var(--border)",
                       }}
                     >
-                      <option value="">None (tax-exempt)</option>
+                      <option value="">None (Default / Global flat rate)</option>
+                      <option value="exempt">Exempt (0% Nil-Rated / Tax-Free)</option>
                       {taxRates.value.map(r => (
                         <option key={r.id} value={r.id}>
                           {`${r.name} — ${r.rate_pct}%`}

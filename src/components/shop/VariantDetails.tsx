@@ -1025,7 +1025,7 @@ export const VariantDetails = component$<VariantDetailsProps>(
                       onChange$={(e) => {
                         const val = (e.target as HTMLSelectElement).value;
                         form.tax_rate_id = val;
-                        if (!val) {
+                        if (val === "exempt" || val === "nil") {
                           form.is_taxable = 0;
                         } else {
                           form.is_taxable = 1;
@@ -1042,7 +1042,8 @@ export const VariantDetails = component$<VariantDetailsProps>(
                         borderColor: form.tax_inclusive === 1 ? "var(--accent)" : "var(--border)",
                       }}
                     >
-                      <option value="">None (tax-exempt)</option>
+                      <option value="">None (Default / Global flat rate)</option>
+                      <option value="exempt">Exempt (0% Nil-Rated / Tax-Free)</option>
                       {availableTaxRates.value.map(r => (
                         <option key={r.id} value={r.id}>
                           {`${r.name} — ${r.rate_pct}%`}

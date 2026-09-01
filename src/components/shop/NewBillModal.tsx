@@ -81,6 +81,7 @@ export interface TaxConfig {
   tax_mode: string;
   global_tax_rate?: number;
   global_tax_rate_id?: string;
+  tax_inclusive?: number;
 }
 
 export interface ShopItem {
@@ -118,32 +119,41 @@ export function calcItemTaxRate(
   taxRatesList: TaxRate[],
   config: TaxConfig | null
 ): { ratePct: number; label: string; isExempt: boolean } {
-  if (item.is_taxable === 0 || item.tax_rate_id === "exempt" || item.tax_rate_id === "nil") {
+  // Explicitly marked exempt
+  const isExplicitExempt =
+    item.tax_rate_id === "exempt" ||
+    item.tax_rate_id === "nil" ||
+    (item.is_taxable === 0 && (item.tax_rate_id === "exempt" || item.tax_rate_id === "nil"));
+  if (isExplicitExempt) {
     return { ratePct: 0, label: "Exempt", isExempt: true };
   }
 
+  // If in Global Flat Tax Rate mode:
   if (config?.tax_mode === "global") {
     const gRate = config.global_tax_rate ?? 0;
     if (gRate > 0) {
-      return { ratePct: gRate, label: `Tax ${gRate}%`, isExempt: false };
+      const regime = config.regime && config.regime !== "None" ? config.regime : "Tax";
+      return { ratePct: gRate, label: `${regime} ${gRate}%`, isExempt: false };
     }
     if (config.global_tax_rate_id) {
       const matched = taxRatesList.find((r) => r.id === config.global_tax_rate_id);
       if (matched && matched.rate_pct > 0) {
-        const name = matched.name?.trim() || "Tax";
+        const name = matched.name?.trim() || config.regime || "Tax";
         const label = name.includes("%") ? name : `${name} ${matched.rate_pct}%`;
         return { ratePct: matched.rate_pct, label, isExempt: false };
       }
     }
+    return { ratePct: 0, label: "0%", isExempt: false };
   }
 
+  // Item-level tax slab mode
   if (item.tax_rate_id) {
     const trId = String(item.tax_rate_id).trim();
     const matched = taxRatesList.find(
       (r) => r.id === trId || r.name.toLowerCase() === trId.toLowerCase() || String(r.rate_pct) === trId
     );
     if (matched) {
-      const name = matched.name?.trim() || "GST";
+      const name = matched.name?.trim() || config?.regime || "GST";
       const label = name.includes("%") ? name : `${name} ${matched.rate_pct}%`;
       return { ratePct: matched.rate_pct, label, isExempt: matched.rate_pct === 0 };
     }
@@ -151,11 +161,12 @@ export function calcItemTaxRate(
     // Direct numeric fallback (e.g. if "28" or "28%" was saved)
     const num = parseFloat(trId.replace(/[^0-9.]/g, ""));
     if (!isNaN(num) && num > 0) {
-      return { ratePct: num, label: `GST ${num}%`, isExempt: false };
+      const regime = config?.regime && config?.regime !== "None" ? config.regime : "GST";
+      return { ratePct: num, label: `${regime} ${num}%`, isExempt: false };
     }
   }
 
-  return { ratePct: 0, label: "0%", isExempt: true };
+  return { ratePct: 0, label: "0%", isExempt: false };
 }
 
 interface BillLine {
@@ -800,6 +811,8 @@ export const NewBillModal = component$<NewBillModalProps>(({
   const liveTaxDetails = useComputed$(() => {
     let taxSum = 0;
     let taxableSum = 0;
+    let inclTaxSum = 0;
+    let exclTaxSum = 0;
     const ratesList = taxRates.value;
     const cfg = taxConfig.value;
 
@@ -811,16 +824,22 @@ export const NewBillModal = component$<NewBillModalProps>(({
         : lineGross;
 
       const { ratePct } = calcItemTaxRate(line.item, ratesList, cfg);
+      const isInclusive = cfg?.tax_mode === "global"
+        ? (cfg?.tax_inclusive === 1)
+        : (line.item.tax_inclusive === 1);
+
       if (ratePct > 0) {
-        if (line.item.tax_inclusive === 1) {
+        if (isInclusive) {
           const taxable = lineDiscounted / (1 + ratePct / 100);
           const taxAmt = lineDiscounted - taxable;
           taxableSum += taxable;
           taxSum += taxAmt;
+          inclTaxSum += taxAmt;
         } else {
           const taxAmt = (lineDiscounted * ratePct) / 100;
           taxableSum += lineDiscounted;
           taxSum += taxAmt;
+          exclTaxSum += taxAmt;
         }
       } else {
         taxableSum += lineDiscounted;
@@ -830,12 +849,33 @@ export const NewBillModal = component$<NewBillModalProps>(({
     return {
       taxableAmt: Math.round(taxableSum * 100) / 100,
       totalTax: Math.round(taxSum * 100) / 100,
+      inclusiveTax: Math.round(inclTaxSum * 100) / 100,
+      exclusiveTax: Math.round(exclTaxSum * 100) / 100,
     };
+  });
+
+  const cartTaxModeStatus = useComputed$(() => {
+    const cfg = taxConfig.value;
+    if (cfg?.tax_mode === "global") {
+      return cfg.tax_inclusive === 1 ? "inclusive" : "exclusive";
+    }
+    // In item mode:
+    if (liveTaxDetails.value.inclusiveTax > 0 && liveTaxDetails.value.exclusiveTax === 0) {
+      return "inclusive";
+    }
+    if (liveTaxDetails.value.exclusiveTax > 0 && liveTaxDetails.value.inclusiveTax === 0) {
+      return "exclusive";
+    }
+    if (liveTaxDetails.value.inclusiveTax > 0 && liveTaxDetails.value.exclusiveTax > 0) {
+      return "mixed";
+    }
+    // Fallback if no taxable lines yet
+    return cfg?.tax_inclusive === 1 ? "inclusive" : "exclusive";
   });
 
   // grand total after all discounts + live tax
   const total = useComputed$(() => {
-    return Math.max(0, Math.round((postItemSubtotal.value - billDiscount.value + liveTaxDetails.value.totalTax) * 100) / 100);
+    return Math.max(0, Math.round((liveTaxDetails.value.taxableAmt + liveTaxDetails.value.totalTax) * 100) / 100);
   });
 
   // Store credit applied amount
@@ -1466,7 +1506,7 @@ export const NewBillModal = component$<NewBillModalProps>(({
                     transition: "background 150ms ease",
                   }}
                 >
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem" }}>
                     <div style={{ fontWeight: "600", fontSize: "0.875rem", color: "var(--text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                       {pickedCustomer.value.name}
                     </div>
@@ -1853,6 +1893,10 @@ export const NewBillModal = component$<NewBillModalProps>(({
                               {/* Tax Slab Badge */}
                               {(() => {
                                 const tInfo = calcItemTaxRate(line.item, taxRates.value, taxConfig.value);
+                                const isInclusive = taxConfig.value?.tax_mode === "global"
+                                  ? (taxConfig.value?.tax_inclusive === 1)
+                                  : (line.item.tax_inclusive === 1);
+                                const badgeText = !tInfo.isExempt && isInclusive ? `${tInfo.label} (Incl)` : tInfo.label;
                                 return (
                                   <span
                                     style={{
@@ -1867,9 +1911,9 @@ export const NewBillModal = component$<NewBillModalProps>(({
                                       lineHeight: "1.2",
                                       flexShrink: 0,
                                     }}
-                                    title={`Tax: ${tInfo.label}`}
+                                    title={`Tax: ${tInfo.label}${isInclusive ? " (Tax Included in Price)" : " (Tax Added on Top)"}`}
                                   >
-                                    {tInfo.label}
+                                    {badgeText}
                                   </span>
                                 );
                               })()}
@@ -1905,6 +1949,59 @@ export const NewBillModal = component$<NewBillModalProps>(({
                 )}
               </div>
 
+              {/* Tax Mode & Inclusive Strip — outside & above total/subtotal box */}
+              {taxConfig.value && taxConfig.value.regime !== "None" && (
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    padding: "0.35rem 0.875rem",
+                    background: "var(--surface-1)",
+                    borderTop: "1px solid var(--border)",
+                    flexShrink: 0,
+                  }}
+                >
+                  <span style={{ fontSize: "0.72rem", color: "var(--text-secondary)", fontWeight: "500" }}>
+                    Tax Mode
+                  </span>
+                  <span
+                    style={{
+                      fontSize: "0.6875rem",
+                      fontWeight: "600",
+                      padding: "0.1rem 0.45rem",
+                      borderRadius: "1rem",
+                      background: taxConfig.value.tax_mode === "global" ? "rgba(99,102,241,0.12)" : "var(--surface-3)",
+                      color: taxConfig.value.tax_mode === "global" ? "var(--accent)" : "var(--text-primary)",
+                      border: `1px solid ${taxConfig.value.tax_mode === "global" ? "rgba(99,102,241,0.25)" : "var(--border)"}`,
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "0.25rem",
+                    }}
+                    title={`Tax Mode: ${taxConfig.value.tax_mode === "global" ? "Global Flat Rate" : "Item-Level Slabs"} · ${cartTaxModeStatus.value === "inclusive" ? "Tax Inclusive (Prices include tax)" : cartTaxModeStatus.value === "exclusive" ? "Tax Exclusive (Tax added on top)" : "Mixed Pricing"}`}
+                  >
+                    {taxConfig.value.tax_mode === "global" ? (
+                      <span>🌐 Global {taxConfig.value.global_tax_rate ? `${taxConfig.value.global_tax_rate}%` : ""}</span>
+                    ) : (
+                      <span>📦 Item Slabs</span>
+                    )}
+                    {cartTaxModeStatus.value === "inclusive" ? (
+                      <span style={{ color: "#10b981", fontWeight: "700", display: "inline-flex", alignItems: "center", gap: "0.15rem" }}>
+                        <span>·</span> Tax Inclusive
+                      </span>
+                    ) : cartTaxModeStatus.value === "mixed" ? (
+                      <span style={{ color: "#f59e0b", fontWeight: "700", display: "inline-flex", alignItems: "center", gap: "0.15rem" }}>
+                        <span>·</span> Mixed
+                      </span>
+                    ) : (
+                      <span style={{ opacity: 0.75, fontSize: "0.625rem" }}>
+                        <span>·</span> Excl
+                      </span>
+                    )}
+                  </span>
+                </div>
+              )}
+
               {/* Bill step footer */}
               <div
                 style={{
@@ -1930,11 +2027,16 @@ export const NewBillModal = component$<NewBillModalProps>(({
                 )}
                 {liveTaxDetails.value.totalTax > 0 && (
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.3rem" }}>
-                    <span style={{ fontSize: "0.8125rem", color: "#0284c7" }}>
-                      Tax ({taxConfig.value?.regime || "GST"})
+                    <span style={{ fontSize: "0.8125rem", color: "#0284c7", display: "inline-flex", alignItems: "center", gap: "0.35rem" }}>
+                      <span>Tax ({taxConfig.value?.tax_mode === "global" ? `Global ${taxConfig.value?.global_tax_rate ? `${taxConfig.value.global_tax_rate}%` : ""}` : (taxConfig.value?.regime || "GST")})</span>
+                      {cartTaxModeStatus.value === "inclusive" && (
+                        <span style={{ fontSize: "0.675rem", fontWeight: "700", color: "#10b981", background: "rgba(16,185,129,0.12)", border: "1px solid rgba(16,185,129,0.25)", borderRadius: "0.25rem", padding: "0.05rem 0.35rem" }}>
+                          Tax Inclusive
+                        </span>
+                      )}
                     </span>
                     <span style={{ fontSize: "0.9375rem", color: "#0284c7", fontVariantNumeric: "tabular-nums", fontWeight: "600" }}>
-                      +{fmt(liveTaxDetails.value.totalTax)}
+                      {cartTaxModeStatus.value === "inclusive" ? `(Incl) ${fmt(liveTaxDetails.value.totalTax)}` : `+${fmt(liveTaxDetails.value.totalTax)}`}
                     </span>
                   </div>
                 )}
@@ -2404,17 +2506,22 @@ export const NewBillModal = component$<NewBillModalProps>(({
                 )}
                 {/* Live Real-Time Tax Breakdown */}
                 {liveTaxDetails.value.totalTax > 0 ? (
-                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.875rem" }}>
-                    <span style={{ color: "#0284c7" }}>
-                      Tax ({taxConfig.value?.regime || "GST"})
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "0.875rem" }}>
+                    <span style={{ color: "#0284c7", display: "inline-flex", alignItems: "center", gap: "0.35rem" }}>
+                      <span>Tax ({taxConfig.value?.tax_mode === "global" ? `Global ${taxConfig.value?.global_tax_rate ? `${taxConfig.value.global_tax_rate}%` : ""}` : (taxConfig.value?.regime || "GST")})</span>
+                      {cartTaxModeStatus.value === "inclusive" && (
+                        <span style={{ fontSize: "0.675rem", fontWeight: "700", color: "#10b981", background: "rgba(16,185,129,0.12)", border: "1px solid rgba(16,185,129,0.25)", borderRadius: "0.25rem", padding: "0.05rem 0.35rem" }}>
+                          Tax Inclusive
+                        </span>
+                      )}
                     </span>
                     <span style={{ color: "#0284c7", fontVariantNumeric: "tabular-nums", fontWeight: "600" }}>
-                      +{fmt(liveTaxDetails.value.totalTax)}
+                      {cartTaxModeStatus.value === "inclusive" ? `(Incl) ${fmt(liveTaxDetails.value.totalTax)}` : `+${fmt(liveTaxDetails.value.totalTax)}`}
                     </span>
                   </div>
                 ) : (
                   <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.75rem", color: "var(--text-secondary)" }}>
-                    <span>Tax ({taxConfig.value?.regime || "GST"})</span>
+                    <span>Tax ({taxConfig.value?.tax_mode === "global" ? `Global ${taxConfig.value?.global_tax_rate ? `${taxConfig.value.global_tax_rate}%` : ""}` : (taxConfig.value?.regime || "GST")})</span>
                     <span>₹0.00 (Exempt / 0%)</span>
                   </div>
                 )}

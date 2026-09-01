@@ -67,6 +67,7 @@ pub struct TaxConfig {
     pub tax_mode: String, // 'item' | 'global'
     pub global_tax_rate: Option<f64>,
     pub global_tax_rate_id: Option<String>,
+    pub tax_inclusive: i64,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -101,7 +102,7 @@ pub async fn fin_get_tax_config(
                     invoice_title_text, digital_sign_url, signatory_name, jurisdiction_city,
                     auto_print_enabled, pos_printer_type, pos_printer_ip,
                     lut_number, lut_valid_until,
-                    tax_mode, global_tax_rate, global_tax_rate_id
+                    tax_mode, global_tax_rate, global_tax_rate_id, tax_inclusive
              FROM fin_tax_configs WHERE profile_id = ?1 LIMIT 1",
         )
         .await
@@ -144,6 +145,7 @@ pub async fn fin_get_tax_config(
             tax_mode: row.get::<String>(27).unwrap_or_else(|_| "item".into()),
             global_tax_rate: row.get::<f64>(28).ok(),
             global_tax_rate_id: row.get::<String>(29).ok(),
+            tax_inclusive: row.get::<i64>(30).unwrap_or(0),
         })),
         _ => Ok(None),
     }
@@ -179,6 +181,7 @@ pub struct SetTaxRegimeArgs {
     pub tax_mode: Option<String>,
     pub global_tax_rate: Option<f64>,
     pub global_tax_rate_id: Option<String>,
+    pub tax_inclusive: Option<bool>,
 }
 
 #[tauri::command]
@@ -192,6 +195,7 @@ pub async fn fin_set_tax_regime(
     let now = Utc::now().timestamp();
     let id = format!("tc-{}", &profile_id[..profile_id.len().min(16)]);
     let tax_mode = args.tax_mode.unwrap_or_else(|| "item".to_string());
+    let tax_inclusive = args.tax_inclusive.unwrap_or(false) as i64;
 
     conn.execute(
         "INSERT INTO fin_tax_configs
@@ -201,8 +205,8 @@ pub async fn fin_set_tax_regime(
               invoice_title_text, digital_sign_url, signatory_name, jurisdiction_city,
               auto_print_enabled, pos_printer_type, pos_printer_ip,
               lut_number, lut_valid_until,
-              einvoice_enabled, eway_enabled, tax_mode, global_tax_rate, global_tax_rate_id, created_at, updated_at)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?29)
+              einvoice_enabled, eway_enabled, tax_mode, global_tax_rate, global_tax_rate_id, tax_inclusive, created_at, updated_at)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?30)
          ON CONFLICT(profile_id) DO UPDATE SET
            regime=excluded.regime, country=excluded.country, currency=excluded.currency,
            gstin=excluded.gstin, legal_name=excluded.legal_name,
@@ -222,6 +226,7 @@ pub async fn fin_set_tax_regime(
            lut_valid_until=excluded.lut_valid_until,
            einvoice_enabled=excluded.einvoice_enabled, eway_enabled=excluded.eway_enabled,
            tax_mode=excluded.tax_mode, global_tax_rate=excluded.global_tax_rate, global_tax_rate_id=excluded.global_tax_rate_id,
+           tax_inclusive=excluded.tax_inclusive,
            updated_at=excluded.updated_at",
         crate::turso_params![
             id.clone(),
@@ -252,6 +257,7 @@ pub async fn fin_set_tax_regime(
             tax_mode.clone(),
             args.global_tax_rate,
             args.global_tax_rate_id.clone(),
+            tax_inclusive,
             now,
         ],
     )
@@ -302,6 +308,7 @@ pub async fn fin_set_tax_regime(
         tax_mode,
         global_tax_rate: args.global_tax_rate,
         global_tax_rate_id: args.global_tax_rate_id,
+        tax_inclusive,
         created_at: now,
         updated_at: now,
     })

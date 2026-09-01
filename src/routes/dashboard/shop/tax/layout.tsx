@@ -138,7 +138,7 @@ export default component$(() => {
         )}
       </div>
 
-      <div style={{ maxWidth: "980px", margin: "0 auto", padding: "1.5rem" }}>
+      <div style={{ width: "100%", boxSizing: "border-box" }}>
         <Slot />
       </div>
     </div>

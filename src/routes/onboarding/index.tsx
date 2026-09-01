@@ -38,6 +38,7 @@ export default component$(() => {
   const tursoToken = useSignal("");
 
   // Default project name & slug from user's email username (without @)
+  // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async () => {
     try {
       const session = await authStatus();

@@ -202,23 +202,27 @@ body {
   height: 100%;
 }
 
-/* ─── Scrollbars ────────────────────────────────────────────────────────────── */
+/* ─── Scrollbars (Hidden globally across all pages & browsers) ───────── */
+* {
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+}
+
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  display: none !important;
+  width: 0px !important;
+  height: 0px !important;
+  background: transparent !important;
 }
 
 ::-webkit-scrollbar-track {
-  background: transparent;
+  display: none !important;
+  background: transparent !important;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: var(--border);
-  border-radius: var(--radius-full);
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: var(--border-strong);
+  display: none !important;
+  background: transparent !important;
 }
 
 /* ─── App Layout ─────────────────────────────────────────────────────────────── */
@@ -312,7 +316,7 @@ body {
   overflow-x: hidden;
   min-height: 0;
   -webkit-overflow-scrolling: touch;
-  padding: 1.25rem 1.5rem 3.5rem 1.5rem;
+  padding: 1.5rem 1.5rem 3.5rem 1.5rem;
   background: var(--surface-1);
   box-sizing: border-box;
 }

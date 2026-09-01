@@ -1,6 +1,6 @@
 // src-tauri/src/db/schema_version.rs
 
-pub const SCHEMA_VERSION: &str = "2026-08-31c";
+pub const SCHEMA_VERSION: &str = "2026-08-31d";
 
 pub const CORE_MIGRATIONS: &[crate::db::schema::Migration] = &[
     crate::db::schema::Migration {
@@ -157,6 +157,11 @@ pub const CORE_MIGRATIONS: &[crate::db::schema::Migration] = &[
         id: "fin_tax_configs_global_tax_rate_id_v1",
         table: "fin_tax_configs",
         sql: "ALTER TABLE fin_tax_configs ADD COLUMN global_tax_rate_id TEXT",
+    },
+    crate::db::schema::Migration {
+        id: "fin_tax_configs_tax_inclusive_v1",
+        table: "fin_tax_configs",
+        sql: "ALTER TABLE fin_tax_configs ADD COLUMN tax_inclusive INTEGER NOT NULL DEFAULT 0",
     },
 ];
 

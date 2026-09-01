@@ -229,10 +229,10 @@ pub async fn shop_create_invoice(
     }
 
     // Check tax regime & global tax config
-    let (tax_mode, global_rate, global_comp) = {
+    let (tax_mode, global_rate, global_comp, store_tax_inclusive) = {
         let mut q = conn
             .query(
-                "SELECT tc.tax_mode, COALESCE(tc.global_tax_rate, tr.rate_pct), COALESCE(tr.components, '{}') \
+                "SELECT tc.tax_mode, COALESCE(tc.global_tax_rate, tr.rate_pct), COALESCE(tr.components, '{}'), COALESCE(tc.tax_inclusive, 0) \
                  FROM fin_tax_configs tc \
                  LEFT JOIN fin_tax_rates tr ON tr.id = tc.global_tax_rate_id \
                  WHERE tc.profile_id = ?1 LIMIT 1",
@@ -245,12 +245,13 @@ pub async fn shop_create_invoice(
                 let tm: String = row.get(0).unwrap_or_else(|_| "item".into());
                 let gr: Option<f64> = row.get(1).ok();
                 let gc: String = row.get(2).unwrap_or_else(|_| "{}".into());
-                (tm, gr, gc)
+                let ti: i64 = row.get(3).unwrap_or(0);
+                (tm, gr, gc, ti)
             } else {
-                ("item".to_string(), None, "{}".to_string())
+                ("item".to_string(), None, "{}".to_string(), 0)
             }
         } else {
-            ("item".to_string(), None, "{}".to_string())
+            ("item".to_string(), None, "{}".to_string(), 0)
         }
     };
 
@@ -304,7 +305,8 @@ pub async fn shop_create_invoice(
                 if let Ok(Some(row)) = rows.next().await {
                     let taxable: i64 = row.get(0).unwrap_or(1);
                     let tr_id: Option<String> = row.get(1).ok();
-                    taxable == 1 && tr_id.as_deref() != Some("exempt") && tr_id.as_deref() != Some("nil")
+                    let is_exempt = tr_id.as_deref() == Some("exempt") || tr_id.as_deref() == Some("nil");
+                    !is_exempt && (taxable == 1 || tr_id.is_none() || tr_id.as_deref() == Some(""))
                 } else {
                     true
                 }
@@ -314,7 +316,7 @@ pub async fn shop_create_invoice(
 
             if is_item_taxable {
                 if let Some(gr) = global_rate {
-                    Some((gr, global_comp.clone(), 0))
+                    Some((gr, global_comp.clone(), store_tax_inclusive))
                 } else {
                     None
                 }
