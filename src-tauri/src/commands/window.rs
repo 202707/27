@@ -47,27 +47,46 @@ pub async fn toggle_fullscreen(#[allow(unused_variables)] window: WebviewWindow)
 }
 
 #[tauri::command]
-pub async fn app_minimize_window(window: WebviewWindow) -> Result<(), String> {
-    window.minimize().map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-pub async fn app_toggle_maximize_window(window: WebviewWindow) -> Result<(), String> {
-    if window.is_maximized().unwrap_or(false) {
-        window.unmaximize().map_err(|e| e.to_string())
-    } else {
-        window.maximize().map_err(|e| e.to_string())
+pub async fn app_minimize_window(#[allow(unused_variables)] window: WebviewWindow) -> Result<(), String> {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        window.minimize().map_err(|e| e.to_string())?;
     }
+    Ok(())
 }
 
 #[tauri::command]
-pub async fn app_close_window(window: WebviewWindow) -> Result<(), String> {
-    window.close().map_err(|e| e.to_string())
+pub async fn app_toggle_maximize_window(#[allow(unused_variables)] window: WebviewWindow) -> Result<(), String> {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        if window.is_maximized().unwrap_or(false) {
+            window.unmaximize().map_err(|e| e.to_string())?;
+        } else {
+            window.maximize().map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
 }
 
 #[tauri::command]
-pub async fn app_is_maximized(window: WebviewWindow) -> Result<bool, String> {
-    window.is_maximized().map_err(|e| e.to_string())
+pub async fn app_close_window(#[allow(unused_variables)] window: WebviewWindow) -> Result<(), String> {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        window.close().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn app_is_maximized(#[allow(unused_variables)] window: WebviewWindow) -> Result<bool, String> {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        window.is_maximized().map_err(|e| e.to_string())
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        Ok(true)
+    }
 }
 
 /// Intercept the green ● button (native macOS fullscreen) and redirect to
