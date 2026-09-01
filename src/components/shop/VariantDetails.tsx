@@ -211,6 +211,7 @@ export const VariantDetails = component$<VariantDetailsProps>(
     const unitPricePopoverOpen = useSignal(false);
     const selectedSlider = useSignal<SliderData | null>(null);
     const availableTaxRates = useSignal<{ id: string; name: string; rate_pct: number }[]>([]);
+    const taxConfig = useSignal<any>(null);
     const defaultTaxRateId = useSignal<string>("");
 
     // Physical product expandable toggle state
@@ -273,9 +274,8 @@ export const VariantDetails = component$<VariantDetailsProps>(
       const pTax = track(() => parentTaxRateId);
       const pTaxIncl = track(() => parentTaxInclusive);
       const defTax = track(() => defaultTaxRateId.value);
-      const ratesList = track(() => availableTaxRates.value);
 
-      const resolvedTaxRate = v?.tax_rate_id || pTax || defTax || (ratesList.length > 0 ? ratesList[0].id : "");
+      const resolvedTaxRate = v?.tax_rate_id !== undefined ? (v.tax_rate_id || "") : (pTax !== undefined ? (pTax || "") : (defTax || ""));
 
       if (v) {
         const resolvedPrice = v.price !== undefined && v.price !== null && v.price !== 0
@@ -318,13 +318,17 @@ export const VariantDetails = component$<VariantDetailsProps>(
 
     // Load available tax rates & default tax rate from backend if not passed from parent
     useTask$(() => {
+      invoke<any>("fin_get_tax_config")
+        .then((cfg) => { taxConfig.value = cfg; })
+        .catch(() => {});
+
       if (availableTaxRates.value.length === 0) {
         invoke<{ id: string; name: string; rate_pct: number }[]>("fin_list_tax_rates")
           .then((rates) => {
             if (rates && rates.length > 0) {
               availableTaxRates.value = rates;
               if (!form.tax_rate_id) {
-                const matched = parentTaxRateId || defaultTaxRateId.value || rates[0]?.id || "";
+                const matched = parentTaxRateId || defaultTaxRateId.value || "";
                 if (matched) {
                   form.tax_rate_id = matched;
                   form.is_taxable = 1;
@@ -1042,8 +1046,12 @@ export const VariantDetails = component$<VariantDetailsProps>(
                         borderColor: form.tax_inclusive === 1 ? "var(--accent)" : "var(--border)",
                       }}
                     >
-                      <option value="">None (Default / Global flat rate)</option>
-                      <option value="exempt">Exempt (0% Nil-Rated / Tax-Free)</option>
+                      <option value="">
+                        {taxConfig.value?.tax_mode === "global" ? "Global Tax Settings" : "None"}
+                      </option>
+                      {!availableTaxRates.value.some(r => r.id === "exempt" || r.id === "nil" || r.rate_pct === 0) && (
+                        <option value="exempt">Exempt / Nil — 0%</option>
+                      )}
                       {availableTaxRates.value.map(r => (
                         <option key={r.id} value={r.id}>
                           {`${r.name} — ${r.rate_pct}%`}

@@ -845,11 +845,14 @@ pub async fn shop_get_invoice(
 
     let mut line_rows = conn
         .query(
-            "SELECT id, document_id, item_id, description, qty, unit_price, unit_cost, \
-         discount_pct, discount_amt, tax_amount, line_meta, line_total, sort_order, \
-         free_qty, pack_size, conversion_factor, landing_cost, mrp, scheme_on, scheme_free \
-         FROM shop_document_lines WHERE document_id = ? \
-         ORDER BY sort_order ASC",
+            "SELECT l.id, l.document_id, l.item_id, l.description, l.qty, l.unit_price, l.unit_cost, \
+         l.discount_pct, l.discount_amt, l.tax_amount, COALESCE(l.line_meta, '{}'), l.line_total, l.sort_order, \
+         l.free_qty, l.pack_size, l.conversion_factor, l.landing_cost, l.mrp, l.scheme_on, l.scheme_free, \
+         b.shelf_location, b.batch_no, b.expiry_date \
+         FROM shop_document_lines l \
+         LEFT JOIN shop_item_batches b ON b.id = l.batch_id \
+         WHERE l.document_id = ? \
+         ORDER BY l.sort_order ASC",
             crate::turso_params![invoice_id.clone()],
         )
         .await
@@ -857,6 +860,34 @@ pub async fn shop_get_invoice(
 
     let mut lines = Vec::new();
     while let Ok(Some(row)) = line_rows.next().await {
+        let raw_meta_str: String = row.get(10).unwrap_or_else(|_| "{}".to_string());
+        let batch_shelf: Option<String> = row.get(20).ok();
+        let batch_no: Option<String> = row.get(21).ok();
+        let batch_exp: Option<i64> = row.get(22).ok();
+
+        let final_meta = {
+            let mut obj: serde_json::Value = serde_json::from_str(&raw_meta_str).unwrap_or_else(|_| serde_json::json!({}));
+            if let Some(shelf) = batch_shelf {
+                if !shelf.trim().is_empty() && obj.get("shelf_id").is_none() && obj.get("shelf_location").is_none() {
+                    obj["shelf_id"] = serde_json::Value::String(shelf.clone());
+                    obj["shelf_location"] = serde_json::Value::String(shelf);
+                }
+            }
+            if let Some(bno) = batch_no {
+                if !bno.trim().is_empty() && obj.get("batch_no").is_none() {
+                    obj["batch_no"] = serde_json::Value::String(bno);
+                }
+            }
+            if let Some(exp_ts) = batch_exp {
+                if obj.get("expiry_date").is_none() && exp_ts > 0 {
+                    if let Some(dt) = chrono::DateTime::from_timestamp_millis(exp_ts) {
+                        obj["expiry_date"] = serde_json::Value::String(dt.format("%m/%y").to_string());
+                    }
+                }
+            }
+            Some(obj.to_string())
+        };
+
         lines.push(InvoiceLine {
             id: row.get(0).unwrap_or_default(),
             document_id: row.get(1).unwrap_or_default(),
@@ -868,7 +899,7 @@ pub async fn shop_get_invoice(
             discount_pct: row.get(7).unwrap_or(0.0),
             discount_amt: row.get(8).unwrap_or(0.0),
             tax_amount: row.get(9).unwrap_or(0.0),
-            line_meta: row.get(10).ok(),
+            line_meta: final_meta,
             line_total: row.get(11).unwrap_or(0.0),
             sort_order: row.get(12).unwrap_or(0),
             free_qty: row.get(13).ok(),
@@ -1384,7 +1415,7 @@ pub async fn shop_open_pdf(file_name: String, base64_data: String) -> Result<Str
     };
 
     let bytes = base64::engine::general_purpose::STANDARD
-        .decode(clean_data)
+        .decode(clean_data.trim())
         .map_err(|e| format!("Base64 decode failed: {}", e))?;
 
     let temp_dir = std::env::temp_dir();
@@ -1397,6 +1428,7 @@ pub async fn shop_open_pdf(file_name: String, base64_data: String) -> Result<Str
 
     let mut file = std::fs::File::create(&file_path).map_err(|e| e.to_string())?;
     file.write_all(&bytes).map_err(|e| e.to_string())?;
+    file.flush().map_err(|e| e.to_string())?;
 
     let path_str = file_path.to_string_lossy().to_string();
 
@@ -1424,5 +1456,105 @@ pub async fn shop_open_pdf(file_name: String, base64_data: String) -> Result<Str
             .map_err(|e| format!("Failed to open PDF on Linux: {}", e))?;
     }
 
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+    {
+        let _ = open::that(&path_str);
+    }
+
     Ok(path_str)
 }
+
+#[derive(Debug, serde::Serialize)]
+pub struct DownloadPdfResult {
+    pub file_path: String,
+    pub file_name: String,
+    pub directory: String,
+}
+
+#[tauri::command]
+pub async fn shop_download_pdf(file_name: String, base64_data: String) -> Result<DownloadPdfResult, String> {
+    use base64::Engine;
+    use std::io::Write;
+
+    let clean_data = if let Some(idx) = base64_data.find(',') {
+        &base64_data[idx + 1..]
+    } else {
+        &base64_data
+    };
+
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(clean_data.trim())
+        .map_err(|e| format!("Base64 decode failed: {}", e))?;
+
+    if bytes.is_empty() {
+        return Err("Decoded PDF data is empty (0 bytes)".to_string());
+    }
+
+    let safe_name = if file_name.ends_with(".pdf") {
+        file_name
+    } else {
+        format!("{}.pdf", file_name)
+    };
+
+    // Find best download directory based on OS
+    let download_dir = {
+        #[cfg(target_os = "android")]
+        {
+            let primary = std::path::PathBuf::from("/storage/emulated/0/Download");
+            if primary.exists() && primary.is_dir() {
+                primary
+            } else {
+                let fallback = std::path::PathBuf::from("/sdcard/Download");
+                if fallback.exists() && fallback.is_dir() {
+                    fallback
+                } else {
+                    dirs::download_dir().unwrap_or_else(|| std::env::temp_dir())
+                }
+            }
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            dirs::download_dir().unwrap_or_else(|| std::env::temp_dir())
+        }
+    };
+
+    let _ = std::fs::create_dir_all(&download_dir);
+
+    // Prevent overwriting existing files: auto-increment e.g. "INV-001 (1).pdf"
+    let base_stem = if let Some(stem) = safe_name.strip_suffix(".pdf") {
+        stem
+    } else {
+        &safe_name
+    };
+
+    let mut final_name = safe_name.clone();
+    let mut file_path = download_dir.join(&final_name);
+    let mut counter = 1;
+
+    while file_path.exists() {
+        final_name = format!("{} ({}).pdf", base_stem, counter);
+        file_path = download_dir.join(&final_name);
+        counter += 1;
+    }
+
+    let mut file = std::fs::File::create(&file_path)
+        .map_err(|e| format!("Failed to save PDF to {}: {}", file_path.display(), e))?;
+    file.write_all(&bytes).map_err(|e| e.to_string())?;
+    file.flush().map_err(|e| e.to_string())?;
+
+    let path_str = file_path.to_string_lossy().to_string();
+    let dir_str = download_dir.to_string_lossy().to_string();
+
+    Ok(DownloadPdfResult {
+        file_path: path_str,
+        file_name: final_name,
+        directory: dir_str,
+    })
+}
+
+#[tauri::command]
+pub async fn shop_open_url(url: String) -> Result<(), String> {
+    open::that(&url).map_err(|e| format!("Failed to open URL: {}", e))
+}
+
+

@@ -45,7 +45,28 @@ export const WhatsAppIcon = component$<{ style?: any; class?: string }>(({ style
   </svg>
 ));
 
-export function buildInvoiceWhatsAppMessage(inv: { doc_number: string; doc_date: number; grand_total: number; amount_paid: number; amount_due: number; customer_name?: string | null }, storeName?: string): string {
+export function buildInvoiceWhatsAppMessage(
+  inv: {
+    doc_number: string;
+    doc_date: number;
+    subtotal?: number;
+    discount_amt?: number;
+    tax_amount?: number;
+    grand_total: number;
+    amount_paid: number;
+    amount_due: number;
+    customer_name?: string | null;
+    lines?: Array<{
+      description?: string | null;
+      item_id?: string;
+      qty: number;
+      free_qty?: number | null;
+      unit_price: number;
+      line_total?: number;
+    }>;
+  },
+  storeName?: string
+): string {
   const dateStr = new Date(inv.doc_date * 1000).toLocaleDateString("en-IN", {
     day: "2-digit",
     month: "short",
@@ -57,40 +78,121 @@ export function buildInvoiceWhatsAppMessage(inv: { doc_number: string; doc_date:
   const store = storeName || "Our Store";
   const customer = inv.customer_name || "Valued Customer";
 
-  return `*Invoice from ${store}*
-━━━━━━━━━━━━━━━━━━━━
-📄 *Invoice #:* ${inv.doc_number}
-📅 *Date:* ${dateStr}
-👤 *Billed To:* ${customer}
-━━━━━━━━━━━━━━━━━━━━
-💰 *Total Amount:* ${totalStr}
-✅ *Amount Paid:* ${paidStr}
-${inv.amount_due > 0 ? `⚠️ *Amount Due:* ${dueStr}\n` : ""}━━━━━━━━━━━━━━━━━━━━
-Thank you for your business! 🙏`;
+  const lines: string[] = [
+    `*Invoice from ${store}*`,
+    `----------------------------------------`,
+    `*Invoice #:* ${inv.doc_number}`,
+    `*Date:* ${dateStr}`,
+    `*Billed To:* ${customer}`,
+    `----------------------------------------`,
+  ];
+
+  // Include item lines if present
+  if (inv.lines && inv.lines.length > 0) {
+    lines.push(`*ITEMS:*`);
+    for (const l of inv.lines) {
+      const name = (l.description || l.item_id || "Item").toUpperCase();
+      const lineTotal = l.line_total ?? (l.qty * l.unit_price);
+      const freeText = l.free_qty && l.free_qty > 0 ? ` (+${l.free_qty} Free)` : "";
+      lines.push(`• ${name}`);
+      lines.push(`  ${l.qty}${freeText} x ${fmtMoney(l.unit_price)} = ${fmtMoney(lineTotal)}`);
+    }
+    lines.push(`----------------------------------------`);
+  }
+
+  if (inv.subtotal && inv.subtotal > 0 && inv.subtotal !== inv.grand_total) {
+    lines.push(`*Subtotal:* ${fmtMoney(inv.subtotal)}`);
+  }
+  if (inv.discount_amt && inv.discount_amt > 0) {
+    lines.push(`*Discount:* -${fmtMoney(inv.discount_amt)}`);
+  }
+  if (inv.tax_amount && inv.tax_amount > 0) {
+    lines.push(`*Tax (GST):* +${fmtMoney(inv.tax_amount)}`);
+  }
+
+  lines.push(`*Total Amount:* ${totalStr}`);
+  lines.push(`*Amount Paid:* ${paidStr}`);
+
+  if (inv.amount_due > 0) {
+    lines.push(`*Amount Due:* ${dueStr}`);
+  }
+
+  lines.push(`----------------------------------------`);
+  lines.push(`Thank you for your business!`);
+
+  return lines.join("\r\n");
 }
 
 export async function openWhatsAppInvoice(
-  inv: { doc_number: string; doc_date: number; grand_total: number; amount_paid: number; amount_due: number; customer_name?: string | null; customer_phone?: string | null },
+  inv: {
+    id?: string;
+    doc_number: string;
+    doc_date: number;
+    subtotal?: number;
+    discount_amt?: number;
+    tax_amount?: number;
+    grand_total: number;
+    amount_paid: number;
+    amount_due: number;
+    customer_name?: string | null;
+    customer_phone?: string | null;
+    lines?: any[];
+  },
   phone?: string | null,
   storeName?: string
 ) {
-  const text = buildInvoiceWhatsAppMessage(inv, storeName);
-  let cleanPhone = (phone || inv.customer_phone || "").replace(/\D/g, "");
+  let fullInv = inv;
+  if ((!inv.lines || inv.lines.length === 0) && inv.id) {
+    try {
+      const detail = await invoke<InvoiceDetail>("shop_get_invoice", { invoiceId: inv.id });
+      if (detail && detail.lines) {
+        fullInv = detail;
+      }
+    } catch { /* noop */ }
+  }
+
+  const text = buildInvoiceWhatsAppMessage(fullInv, storeName);
+  let cleanPhone = (phone || fullInv.customer_phone || "").replace(/\D/g, "");
   if (cleanPhone.length === 10) {
     cleanPhone = "91" + cleanPhone;
   }
-  const url = cleanPhone
-    ? `https://api.whatsapp.com/send?phone=${cleanPhone}&text=${encodeURIComponent(text)}`
-    : `https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`;
+  const encodedText = encodeURIComponent(text);
+  const isMobile = typeof navigator !== "undefined" && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
 
+  // Direct desktop web.whatsapp.com avoids intermediate redirect page which strips newlines on desktop browsers
+  const baseUrl = isMobile ? "https://api.whatsapp.com/send" : "https://web.whatsapp.com/send";
+  const url = cleanPhone
+    ? `${baseUrl}?phone=${cleanPhone}&text=${encodedText}`
+    : `${baseUrl}?text=${encodedText}`;
+
+  // 1. Try native backend URL opener (opens system browser or WhatsApp app directly on Android / iOS / Desktop)
+  try {
+    await invoke("shop_open_url", { url });
+    return;
+  } catch (tauriErr) {
+    console.warn("[WhatsApp] shop_open_url fallback:", tauriErr);
+  }
+
+  // 2. Try Tauri plugin shell
   try {
     const { open } = await import("@tauri-apps/plugin-shell");
     await open(url);
+    return;
   } catch (err) {
-    console.warn("[WhatsApp] plugin-shell open failed, using window.open:", err);
-    if (typeof window !== "undefined") {
-      window.open(url, "_blank", "noopener,noreferrer");
-    }
+    console.warn("[WhatsApp] plugin-shell fallback:", err);
+  }
+
+  // 3. Web fallback
+  if (typeof window !== "undefined") {
+    const a = document.createElement("a");
+    a.href = url;
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      document.body.removeChild(a);
+    }, 500);
   }
 }
 
@@ -145,6 +247,9 @@ interface ParsedLineMeta {
   cgst_pct?: number;
   sgst_pct?: number;
   igst_pct?: number;
+  shelf_id?: string;
+  shelf_location?: string;
+  shelf?: string;
 }
 
 function parseLineMeta(metaStr?: string | null): ParsedLineMeta {
@@ -161,14 +266,15 @@ const STYLES = `
     position: fixed;
     inset: 0;
     z-index: 9999;
-    background: rgba(0, 0, 0, 0.75);
+    background: rgba(0, 0, 0, 0.8);
     backdrop-filter: blur(4px);
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: flex-start;
-    padding: 1.5rem 1rem;
+    padding: 1.25rem 1rem;
     overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
   }
 
   .print-modal {
@@ -185,23 +291,40 @@ const STYLES = `
   }
 
   .modal-topbar {
-    padding: 1rem 1.25rem;
+    padding: 0.75rem 1.25rem;
     border-bottom: 1px solid var(--border);
     background: var(--surface-2);
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 1rem;
-    flex-wrap: wrap;
+    flex-direction: column;
+    gap: 0.625rem;
   }
 
-  .format-tabs {
+  .modal-topbar-row1 {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    gap: 1rem;
+  }
+
+  .topbar-title-group {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-shrink: 0;
+  }
+
+  .format-tabs-desktop {
     display: flex;
     gap: 0.375rem;
     background: var(--surface-3);
     padding: 0.25rem;
     border-radius: 0.5rem;
     border: 1px solid var(--border);
+  }
+
+  .format-tabs-mobile {
+    display: none;
   }
 
   .format-tab {
@@ -226,14 +349,166 @@ const STYLES = `
     box-shadow: 0 1px 3px rgba(0,0,0,0.2);
   }
 
-  .preview-container {
-    padding: 1.5rem;
-    background: #525659;
+  .topbar-close-btn {
+    height: 2rem;
+    width: 2rem;
+    background: transparent;
+    border: none;
+    color: var(--text-secondary);
+    cursor: pointer;
     display: flex;
+    align-items: center;
     justify-content: center;
-    align-items: flex-start;
+    border-radius: 0.375rem;
+    flex-shrink: 0;
+    transition: color 0.15s ease;
+  }
+  .topbar-close-btn:hover {
+    color: var(--text-primary);
+  }
+
+  .modal-topbar-row2 {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 0.5rem;
+    width: 100%;
+  }
+
+  .action-btn {
+    height: 2rem;
+    padding: 0 0.875rem;
+    border-radius: 0.375rem;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+    white-space: nowrap;
+    width: auto;
+  }
+
+  .action-btn-header {
+    background: var(--surface-3);
+    color: var(--text-secondary);
+    border: 1px solid var(--border);
+    font-size: 0.75rem;
+    padding: 0 0.65rem;
+  }
+
+  .action-btn-print {
+    background: var(--button-primary-bg);
+    color: var(--button-primary-text);
+    border: none;
+  }
+
+  .action-btn-pdf {
+    background: var(--surface-3);
+    color: var(--text-primary);
+    border: 1px solid var(--border);
+  }
+
+  .action-btn-whatsapp {
+    background: #25D366;
+    color: #ffffff;
+    border: none;
+  }
+
+  .thermal-select {
+    height: 2rem;
+    padding: 0 0.5rem;
+    background: var(--surface-3);
+    border: 1px solid var(--border);
+    border-radius: 0.375rem;
+    font-size: 0.75rem;
+    color: var(--text-primary);
+  }
+
+  .preview-container {
+    padding: 1.25rem;
+    background: var(--surface-2, #18181b);
+    display: block;
     overflow-x: auto;
-    min-height: 480px;
+    -webkit-overflow-scrolling: touch;
+    min-height: 420px;
+    width: 100%;
+    box-sizing: border-box;
+  }
+
+  .toast-banner {
+    position: fixed;
+    bottom: 1.5rem;
+    left: 50%;
+    transform: translateX(-50%);
+    background: #059669;
+    color: #ffffff;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    padding: 0.6rem 1.2rem;
+    border-radius: 9999px;
+    box-shadow: 0 10px 25px rgba(0,0,0,0.4);
+    z-index: 10000;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    animation: fadeIn 0.2s ease;
+  }
+
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translate(-50%, 10px); }
+    to { opacity: 1; transform: translate(-50%, 0); }
+  }
+
+  @media (max-width: 640px) {
+    .print-overlay {
+      padding: 0.375rem;
+    }
+    .print-modal {
+      border-radius: 0.5rem;
+      margin: 0;
+      max-width: 100vw;
+    }
+    .modal-topbar {
+      padding: 0.625rem 0.75rem;
+      gap: 0.5rem;
+    }
+    .format-tabs-desktop {
+      display: none;
+    }
+    .format-tabs-mobile {
+      display: flex;
+      width: 100%;
+      justify-content: space-between;
+      gap: 0.25rem;
+      background: var(--surface-3);
+      padding: 0.25rem;
+      border-radius: 0.5rem;
+      border: 1px solid var(--border);
+    }
+    .format-tab {
+      flex: 1 1 0;
+      justify-content: center;
+      padding: 0.35rem 0.35rem;
+      font-size: 0.75rem;
+      gap: 0.25rem;
+    }
+    .modal-topbar-row2 {
+      justify-content: space-between;
+      gap: 0.375rem;
+    }
+    .action-btn {
+      flex: 1 1 0;
+      min-width: 0;
+      padding: 0 0.35rem;
+      font-size: 0.75rem;
+    }
+    .preview-container {
+      padding: 0.75rem 0.375rem;
+      min-height: 300px;
+      display: block;
+    }
   }
 
   @media print {
@@ -296,6 +571,8 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
   const showConfigDrawer = useSignal(false);
   const isDownloadingPdf = useSignal(false);
   const isPrinting = useSignal(false);
+  const isOpeningWhatsApp = useSignal(false);
+  const downloadToast = useSignal<string | null>(null);
   const einvoiceInfo = useSignal<any | null>(null);
 
   // Dynamic store details initialized with prop fallbacks
@@ -315,6 +592,7 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
     signatoryName: "",
     jurisdictionCity: "",
     lutNumber: "",
+    watermark: 1,
   });
 
   // Load GST Tax Config from backend automatically
@@ -342,6 +620,7 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
           signatoryName: cfg.signatory_name || (cfg.legal_name ? `For: ${cfg.legal_name}` : "Authorized Signatory"),
           jurisdictionCity: cfg.jurisdiction_city || "Local",
           lutNumber: cfg.lut_number || "",
+          watermark: cfg.watermark !== undefined ? cfg.watermark : 1,
         };
 
         if (cfg.default_bill_design && ["dotmatrix", "thermal", "standard"].includes(cfg.default_bill_design)) {
@@ -403,40 +682,91 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
   const custPan = inv.customer_pan || "";
   const custPhone = inv.customer_phone || "";
 
+  // ── Native PDF Generation Helper ──────────────────────────────────────────
+  const generatePdfBlobAndDataUri = $(async (printElement: HTMLElement) => {
+    if (typeof document !== "undefined" && document.fonts) {
+      try { await document.fonts.ready; } catch (e) { console.debug(e); }
+    }
+
+    const { toCanvas } = await import("html-to-image");
+    const { jsPDF } = await import("jspdf");
+
+    const canvas = await toCanvas(printElement, {
+      pixelRatio: 2,
+      backgroundColor: "#ffffff",
+      cacheBust: true,
+      style: {
+        boxShadow: "none",
+        margin: "0",
+        borderRadius: "0",
+      },
+    });
+
+    const imgData = canvas.toDataURL("image/jpeg", 0.98);
+    const isThermal = activeFormat.value === "thermal";
+    const pdfWidthMm = isThermal ? (thermalWidth.value === "58mm" ? 58 : 80) : 210;
+    const pdfHeightMm = isThermal ? Math.max(120, (canvas.height * pdfWidthMm) / canvas.width + 4) : 297;
+    const marginMm = isThermal ? 1 : 0;
+    const contentWidthMm = pdfWidthMm - (marginMm * 2);
+    const contentHeightMm = (canvas.height * contentWidthMm) / canvas.width;
+
+    const pdf = new jsPDF({
+      orientation: "portrait",
+      unit: "mm",
+      format: isThermal ? [pdfWidthMm, pdfHeightMm] : "a4",
+    });
+
+    pdf.addImage(imgData, "JPEG", marginMm, marginMm, contentWidthMm, contentHeightMm);
+    const pdfBase64 = pdf.output("datauristring");
+    const pdfBlob = pdf.output("blob");
+
+    return { pdfBase64, pdfBlob };
+  });
+
   // ── Native Print Handler ──────────────────────────────────────────────────
   const handlePrint = $(async () => {
-    const canvas = document.getElementById("invoice-print-canvas");
-    if (!canvas) {
+    const printElement = (document.querySelector("#invoice-print-canvas .print-canvas") as HTMLElement) || document.getElementById("invoice-print-canvas");
+    if (!printElement) {
       window.print();
       return;
     }
 
     isPrinting.value = true;
     try {
-      const html2pdfModule = (await import("html2pdf.js" as any)).default || (await import("html2pdf.js" as any));
-      const opt = {
-        margin: activeFormat.value === "thermal" ? [2, 2, 2, 2] : [6, 6, 6, 6],
-        filename: `${inv.doc_number || "invoice"}.pdf`,
-        image: { type: "jpeg", quality: 0.98 },
-        html2canvas: { scale: 2, useCORS: true, letterRendering: true, backgroundColor: "#ffffff" },
-        jsPDF: {
-          unit: "mm",
-          format: activeFormat.value === "thermal" ? [thermalWidth.value === "58mm" ? 58 : 80, 220] : "a4",
-          orientation: "portrait",
-        },
-      };
+      const { pdfBase64, pdfBlob } = await generatePdfBlobAndDataUri(printElement);
+      const fileName = `${inv.doc_number || "invoice"}.pdf`;
 
-      const pdfBase64 = await html2pdfModule().set(opt).from(canvas).outputPdf("datauristring");
+      // 1. Mobile (Android / iOS): Open native Print / Share Sheet
+      const isMobile = typeof navigator !== "undefined" && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+      if (isMobile && typeof navigator !== "undefined" && typeof File !== "undefined") {
+        try {
+          const file = new File([pdfBlob], fileName, { type: "application/pdf" });
+          if (navigator.canShare && navigator.canShare({ files: [file] })) {
+            await navigator.share({
+              files: [file],
+              title: `Print Invoice ${inv.doc_number || ""}`,
+              text: `Print Invoice ${inv.doc_number || ""}`,
+            });
+            return;
+          }
+        } catch (shareErr) {
+          console.warn("[InvoicePrintModal] Mobile print/share sheet fallback:", shareErr);
+        }
+      }
 
+      // 2. Desktop Tauri: Open PDF in system print preview/viewer
       try {
-        await invoke("shop_open_pdf", {
-          fileName: `${inv.doc_number || "invoice"}.pdf`,
+        await invoke<string>("shop_open_pdf", {
+          fileName,
           base64Data: pdfBase64,
         });
+        return;
       } catch (tauriErr) {
         console.warn("[InvoicePrintModal] Tauri shop_open_pdf fallback:", tauriErr);
-        window.print();
       }
+
+      // 3. Desktop Web fallback
+      window.print();
     } catch (err) {
       console.error("[InvoicePrintModal] Native print error:", err);
       window.print();
@@ -446,83 +776,177 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
   });
 
   const handleDownloadPdf = $(async () => {
-    const canvas = document.getElementById("invoice-print-canvas");
-    if (!canvas) return;
+    const printElement = (document.querySelector("#invoice-print-canvas .print-canvas") as HTMLElement) || document.getElementById("invoice-print-canvas");
+    if (!printElement) return;
     isDownloadingPdf.value = true;
     try {
-      const html2pdfModule = (await import("html2pdf.js" as any)).default || (await import("html2pdf.js" as any));
-      const opt = {
-        margin: activeFormat.value === "thermal" ? [2, 2, 2, 2] : [6, 6, 6, 6],
-        filename: `${inv.doc_number || "invoice"}.pdf`,
-        image: { type: "jpeg", quality: 0.98 },
-        html2canvas: { scale: 2, useCORS: true, letterRendering: true, backgroundColor: "#ffffff" },
-        jsPDF: {
-          unit: "mm",
-          format: activeFormat.value === "thermal" ? [thermalWidth.value === "58mm" ? 58 : 80, 220] : "a4",
-          orientation: "portrait",
-        },
-      };
-      await html2pdfModule().set(opt).from(canvas).save();
+      const { pdfBase64, pdfBlob } = await generatePdfBlobAndDataUri(printElement);
+      const fileName = `${inv.doc_number || "invoice"}.pdf`;
+
+      // 1. Try Tauri Native Download (saves to public /storage/emulated/0/Download on Android or ~/Downloads on Desktop)
+      try {
+        const res = await invoke<{ file_path: string; file_name: string; directory: string }>("shop_download_pdf", {
+          fileName,
+          base64Data: pdfBase64,
+        });
+        if (res?.file_path) {
+          downloadToast.value = `✓ Saved to Downloads (${res.file_name})`;
+          setTimeout(() => { downloadToast.value = null; }, 4500);
+          return;
+        }
+      } catch (tauriErr) {
+        console.warn("[InvoicePrintModal] shop_download_pdf fallback:", tauriErr);
+      }
+
+      // 2. Mobile (Android / iOS): Save via Web Share Sheet file export
+      const isMobile = typeof navigator !== "undefined" && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+      if (isMobile && typeof navigator !== "undefined" && typeof File !== "undefined") {
+        try {
+          const file = new File([pdfBlob], fileName, { type: "application/pdf" });
+          if (navigator.canShare && navigator.canShare({ files: [file] })) {
+            await navigator.share({
+              files: [file],
+              title: `Save Invoice ${inv.doc_number || ""}`,
+              text: `Download Invoice ${inv.doc_number || ""}`,
+            });
+            return;
+          }
+        } catch (shareErr) {
+          console.warn("[InvoicePrintModal] Mobile download/share sheet fallback:", shareErr);
+        }
+      }
+
+      // 3. Standard Web Browser File Download
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(pdfBlob);
+      link.download = fileName;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(link.href);
+      downloadToast.value = `✓ Downloaded ${fileName}`;
+      setTimeout(() => { downloadToast.value = null; }, 4500);
     } catch (err) {
-      console.error("[InvoicePrintModal] Failed to download PDF via html2pdf:", err);
-      handlePrint();
+      console.error("[InvoicePrintModal] PDF download error:", err);
     } finally {
       isDownloadingPdf.value = false;
     }
   });
 
+  const handleWhatsApp = $(async () => {
+    isOpeningWhatsApp.value = true;
+    try {
+      await openWhatsAppInvoice(inv, custPhone, storeInfo.value.name);
+    } catch (e) {
+      console.error("[InvoicePrintModal] WhatsApp launch error:", e);
+    } finally {
+      setTimeout(() => {
+        isOpeningWhatsApp.value = false;
+      }, 1500);
+    }
+  });
+
   return (
     <div class="print-overlay" onClick$={() => { props.open.value = false; }}>
+      {downloadToast.value && (
+        <div class="toast-banner">
+          <span>{downloadToast.value}</span>
+        </div>
+      )}
+
       <div class="print-modal" onClick$={(e) => e.stopPropagation()}>
         {/* ── Modal Topbar ────────────────────────────────────────── */}
         <div class="modal-topbar">
-          <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
-            <h2 style={{ margin: 0, fontSize: "1rem", fontWeight: "700", color: "var(--text-primary)" }}>
-              Print Invoice · {inv.doc_number}
-            </h2>
-            <span style={{ fontSize: "0.75rem", padding: "0.15rem 0.5rem", borderRadius: "9999px", background: "var(--surface-3)", color: "var(--text-secondary)", fontWeight: "600" }}>
-              {fmtMoney(inv.grand_total)}
-            </span>
+          {/* Row 1: Invoice Title on Left + (3-Toggle Switcher & Close [X] on Right) */}
+          <div class="modal-topbar-row1">
+            <div class="topbar-title-group">
+              <h2 style={{ margin: 0, fontSize: "0.9375rem", fontWeight: "700", color: "var(--text-primary)", whiteSpace: "nowrap" }}>
+                {inv.doc_number}
+              </h2>
+              <span style={{ fontSize: "0.75rem", padding: "0.15rem 0.5rem", borderRadius: "9999px", background: "var(--surface-3)", color: "var(--text-secondary)", fontWeight: "600", whiteSpace: "nowrap" }}>
+                {fmtMoney(inv.grand_total)}
+              </span>
+            </div>
+
+            {/* Desktop Right: All 3 toggle buttons + X close icon */}
+            <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+              <div class="format-tabs-desktop">
+                <button
+                  type="button"
+                  class={`format-tab ${activeFormat.value === "dotmatrix" ? "active" : ""}`}
+                  onClick$={() => { activeFormat.value = "dotmatrix"; }}
+                >
+                  <LuBuilding style="width:0.875rem;height:0.875rem;flex-shrink:0;" />
+                  <span>Dot Matrix / Pharma</span>
+                </button>
+                <button
+                  type="button"
+                  class={`format-tab ${activeFormat.value === "thermal" ? "active" : ""}`}
+                  onClick$={() => { activeFormat.value = "thermal"; }}
+                >
+                  <LuReceipt style="width:0.875rem;height:0.875rem;flex-shrink:0;" />
+                  <span>Thermal POS ({thermalWidth.value})</span>
+                </button>
+                <button
+                  type="button"
+                  class={`format-tab ${activeFormat.value === "standard" ? "active" : ""}`}
+                  onClick$={() => { activeFormat.value = "standard"; }}
+                >
+                  <LuFileText style="width:0.875rem;height:0.875rem;flex-shrink:0;" />
+                  <span>Standard Business (A4)</span>
+                </button>
+              </div>
+
+              {/* Close [X] Button on the Far Right */}
+              <button
+                type="button"
+                class="topbar-close-btn"
+                onClick$={() => { props.open.value = false; }}
+                title="Close modal"
+              >
+                <LuX style="width:1.25rem;height:1.25rem;" />
+              </button>
+            </div>
           </div>
 
-          {/* Format Tabs Switcher */}
-          <div class="format-tabs">
+          {/* Mobile Format Tabs Switcher */}
+          <div class="format-tabs-mobile">
             <button
               type="button"
               class={`format-tab ${activeFormat.value === "dotmatrix" ? "active" : ""}`}
               onClick$={() => { activeFormat.value = "dotmatrix"; }}
             >
-              <LuBuilding style="width:0.875rem;height:0.875rem;" />
-              Dot Matrix / Pharma
+              <LuBuilding style="width:0.875rem;height:0.875rem;flex-shrink:0;" />
+              <span>Dot Matrix</span>
             </button>
             <button
               type="button"
               class={`format-tab ${activeFormat.value === "thermal" ? "active" : ""}`}
               onClick$={() => { activeFormat.value = "thermal"; }}
             >
-              <LuReceipt style="width:0.875rem;height:0.875rem;" />
-              Thermal POS ({thermalWidth.value})
+              <LuReceipt style="width:0.875rem;height:0.875rem;flex-shrink:0;" />
+              <span>Thermal</span>
             </button>
             <button
               type="button"
               class={`format-tab ${activeFormat.value === "standard" ? "active" : ""}`}
               onClick$={() => { activeFormat.value = "standard"; }}
             >
-              <LuFileText style="width:0.875rem;height:0.875rem;" />
-              Standard Business (A4)
+              <LuFileText style="width:0.875rem;height:0.875rem;flex-shrink:0;" />
+              <span>Standard</span>
             </button>
           </div>
 
-          {/* Action buttons */}
-          <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
+          {/* Row 2: Contained action buttons (Header, Print, PDF, WhatsApp) */}
+          <div class="modal-topbar-row2">
             {activeFormat.value === "thermal" && (
               <select
                 value={thermalWidth.value}
                 onChange$={(e) => { thermalWidth.value = (e.target as HTMLSelectElement).value as "80mm" | "58mm"; }}
-                style={{ height: "2rem", padding: "0 0.5rem", background: "var(--surface-3)", border: "1px solid var(--border)", borderRadius: "0.375rem", fontSize: "0.75rem", color: "var(--text-primary)" }}
+                class="thermal-select"
               >
-                <option value="80mm">80mm (Standard Roll)</option>
-                <option value="58mm">58mm (Compact Roll)</option>
+                <option value="80mm">80mm Roll</option>
+                <option value="58mm">58mm Roll</option>
               </select>
             )}
 
@@ -530,7 +954,7 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
               type="button"
               onClick$={() => { showConfigDrawer.value = !showConfigDrawer.value; }}
               title="Configure Store Header & Custom Texts"
-              style={{ height: "2rem", padding: "0 0.6rem", background: "var(--surface-3)", border: "1px solid var(--border)", borderRadius: "0.375rem", fontSize: "0.75rem", fontWeight: "600", color: "var(--text-secondary)", cursor: "pointer", display: "flex", alignItems: "center", gap: "0.25rem" }}
+              class="action-btn action-btn-header"
             >
               <LuSettings2 style="width:0.875rem;height:0.875rem;" />
               Header
@@ -541,7 +965,7 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
               onClick$={handlePrint}
               disabled={isPrinting.value}
               title="Print invoice on WiFi / Bluetooth / USB printer"
-              style={{ height: "2rem", padding: "0 0.875rem", background: "var(--button-primary-bg)", color: "var(--button-primary-text)", border: "none", borderRadius: "0.375rem", fontSize: "0.8125rem", fontWeight: "600", cursor: "pointer", display: "flex", alignItems: "center", gap: "0.35rem" }}
+              class="action-btn action-btn-print"
             >
               {isPrinting.value ? (
                 <LuLoader2 style="width:0.875rem;height:0.875rem;animation:spin 1s linear infinite;" />
@@ -556,7 +980,7 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
               onClick$={handleDownloadPdf}
               disabled={isDownloadingPdf.value}
               title="Download invoice as PDF"
-              style={{ height: "2rem", padding: "0 0.875rem", background: "var(--surface-3)", color: "var(--text-primary)", border: "1px solid var(--border)", borderRadius: "0.375rem", fontSize: "0.8125rem", fontWeight: "600", cursor: "pointer", display: "flex", alignItems: "center", gap: "0.35rem" }}
+              class="action-btn action-btn-pdf"
             >
               {isDownloadingPdf.value ? (
                 <LuLoader2 style="width:0.875rem;height:0.875rem;animation:spin 1s linear infinite;" />
@@ -568,22 +992,17 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
 
             <button
               type="button"
-              onClick$={$(() => {
-                openWhatsAppInvoice(inv, custPhone, storeInfo.value.name);
-              })}
+              onClick$={handleWhatsApp}
+              disabled={isOpeningWhatsApp.value}
               title="Share invoice on WhatsApp"
-              style={{ height: "2rem", padding: "0 0.875rem", background: "#25D366", color: "#ffffff", border: "none", borderRadius: "0.375rem", fontSize: "0.8125rem", fontWeight: "600", cursor: "pointer", display: "flex", alignItems: "center", gap: "0.35rem" }}
+              class="action-btn action-btn-whatsapp"
             >
-              <WhatsAppIcon style={{ width: "0.9375rem", height: "0.9375rem" }} />
-              WhatsApp
-            </button>
-
-            <button
-              type="button"
-              onClick$={() => { props.open.value = false; }}
-              style={{ height: "2rem", width: "2rem", background: "transparent", border: "none", color: "var(--text-secondary)", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}
-            >
-              <LuX style="width:1.125rem;height:1.125rem;" />
+              {isOpeningWhatsApp.value ? (
+                <LuLoader2 style="width:0.875rem;height:0.875rem;animation:spin 1s linear infinite;" />
+              ) : (
+                <WhatsAppIcon style={{ width: "0.9375rem", height: "0.9375rem" }} />
+              )}
+              {isOpeningWhatsApp.value ? "Opening…" : "WhatsApp"}
             </button>
           </div>
         </div>
@@ -673,8 +1092,8 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
 
         {/* ── Document Preview Area ───────────────────────────────── */}
         <div class="preview-container">
-          <div id="invoice-print-canvas" style={{ width: "100%", display: "flex", justifyContent: "center" }}>
-            
+          <div id="invoice-print-canvas" style={{ width: "max-content", minWidth: "100%", margin: "0 auto" }}>
+
             {/* ══════════════════════════════════════════════════════════════ */}
             {/* FORMAT 1: DOT MATRIX / PHARMA CONTINUOUS FEED TRACTOR PAPER */}
             {/* ══════════════════════════════════════════════════════════════ */}
@@ -682,12 +1101,12 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
               <div
                 class="print-canvas"
                 style={{
-                  width: "100%",
-                  maxWidth: "880px",
+                  width: "880px",
+                  minWidth: "880px",
                   background: "#ffffff",
                   color: "#111111",
                   fontFamily: "'Courier New', Courier, Consolas, monospace",
-                  fontSize: "11px",
+                  fontSize: "10px",
                   lineHeight: "1.35",
                   boxShadow: "0 4px 20px rgba(0,0,0,0.25)",
                   display: "flex",
@@ -695,7 +1114,8 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
                   position: "relative",
                   margin: "0 auto",
                   borderRadius: "2px",
-                  padding: "16px 48px",
+                  padding: "16px 36px",
+                  boxSizing: "border-box",
                 }}
               >
                 {/* Main Dot Matrix Content Canvas */}
@@ -707,7 +1127,7 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
                   )}
 
                   {/* Top header title */}
-                  <div style={{ textAlign: "center", marginBottom: "4px" }}>
+                  <div style={{ textAlign: "center", marginBottom: "6px" }}>
                     {storeInfo.value.headerTopText && (
                       <div style={{ fontWeight: "bold", fontSize: "11px", letterSpacing: "2px" }}>
                         {storeInfo.value.headerTopText}
@@ -718,16 +1138,18 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
                     </div>
                   </div>
 
-                  {/* 3-Column Header Info */}
-                  <div style={{ display: "grid", gridTemplateColumns: "1.3fr 1.2fr 1fr", gap: "12px", marginBottom: "8px", fontSize: "10.5px" }}>
-                    {/* Seller / Store details */}
+                  {/* Store Name on Top (Bigger font) */}
+                  <div style={{ fontWeight: "bold", fontSize: "14px", letterSpacing: "0.5px", marginBottom: "4px" }}>
+                    {storeInfo.value.name.toUpperCase()}
+                  </div>
+
+                  {/* 3-Column Header Info below the Name */}
+                  <div style={{ display: "grid", gridTemplateColumns: "1.3fr 1.3fr 0.9fr", gap: "10px", marginBottom: "6px", fontSize: "10px", lineHeight: "1.3" }}>
+                    {/* Seller details */}
                     <div>
-                      <div style={{ fontWeight: "bold", fontSize: "13px", letterSpacing: "0.5px" }}>
-                        {storeInfo.value.name.toUpperCase()}
-                      </div>
-                      {storeInfo.value.address && <div>{storeInfo.value.address}</div>}
-                      {storeInfo.value.city && <div>{storeInfo.value.city}</div>}
-                      {storeInfo.value.state && <div>{storeInfo.value.state}</div>}
+                      {storeInfo.value.address && <div>{storeInfo.value.address.toUpperCase()}</div>}
+                      {storeInfo.value.city && <div>{storeInfo.value.city.toUpperCase()}</div>}
+                      {storeInfo.value.state && <div>{storeInfo.value.state.toUpperCase()}</div>}
                       {storeInfo.value.dlNo && <div>D.L.No.{storeInfo.value.dlNo}</div>}
                       {storeInfo.value.phone && <div>MOB-{storeInfo.value.phone}</div>}
                       {storeInfo.value.gstin && <div style={{ fontWeight: "bold" }}>GSTIN--{storeInfo.value.gstin}</div>}
@@ -738,16 +1160,16 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
                       <div style={{ fontWeight: "bold" }}>
                         To : {custName.toUpperCase()}
                       </div>
-                      {custAddr && <div>{custAddr}</div>}
-                      {custDlNo ? <div>DLNO:{custDlNo}</div> : (inv.customer_name ? <div>DLNO: —</div> : null)}
-                      {custGstin ? <div>GST :{custGstin}</div> : (inv.customer_name ? <div>GST : —</div> : null)}
-                      {custPan ? <div>PAN :{custPan}</div> : null}
+                      {custAddr && <div>   : {custAddr.toUpperCase()}</div>}
+                      <div>DLNO:{custDlNo ? custDlNo : "—"}</div>
+                      <div>GST :{custGstin ? custGstin : "—"}</div>
+                      <div>PAN :{custPan ? custPan : "—"}</div>
                       {custPhone ? <div>PH  :{custPhone}</div> : null}
                     </div>
 
                     {/* Document details */}
-                    <div style={{ borderLeft: "1px dashed #999", paddingLeft: "10px" }}>
-                      <div><span style={{ fontWeight: "bold" }}>B.No:</span> {inv.doc_number}</div>
+                    <div>
+                      <div><span style={{ fontWeight: "bold" }}>B.No:</span>{inv.doc_number}</div>
                       <div><span style={{ fontWeight: "bold" }}>Date:</span>{dateStr}</div>
                       <div><span style={{ fontWeight: "bold" }}>Time:</span>{timeStr}</div>
                       <div style={{ fontWeight: "bold", marginTop: "4px" }}>
@@ -756,32 +1178,40 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
                     </div>
                   </div>
 
-                  {/* Dashed Separator */}
-                  <div style={{ borderTop: "1px dashed #000", margin: "6px 0" }} />
+                  {/* Top Thin Solid Line above Table */}
+                  <div style={{ borderTop: "1px solid #333", margin: "5px 0 3px 0" }} />
 
-                  {/* Dot Matrix Table Header */}
-                  <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "10px", textAlign: "left" }}>
+                  {/* Dot Matrix Table with Vertically Centered Headers & Explicit Pipe Column Dividers */}
+                  <table style={{ width: "100%", borderCollapse: "separate", borderSpacing: "0", fontSize: "9.5px", lineHeight: "1.2", textAlign: "left" }}>
                     <thead>
-                      <tr style={{ borderBottom: "1px dashed #000" }}>
-                        <th style={{ padding: "3px 2px", fontWeight: "bold" }}>Particular</th>
-                        <th style={{ padding: "3px 2px", fontWeight: "bold" }}>Pack</th>
-                        <th style={{ padding: "3px 2px", fontWeight: "bold" }}>HSN</th>
-                        <th style={{ padding: "3px 2px", fontWeight: "bold" }}>MfgBy</th>
-                        <th style={{ padding: "3px 2px", fontWeight: "bold" }}>Batch No</th>
-                        <th style={{ padding: "3px 2px", fontWeight: "bold", textAlign: "right" }}>Qnty</th>
-                        <th style={{ padding: "3px 2px", fontWeight: "bold", textAlign: "right" }}>Free</th>
-                        <th style={{ padding: "3px 2px", fontWeight: "bold", textAlign: "right" }}>Rate</th>
-                        <th style={{ padding: "3px 2px", fontWeight: "bold", textAlign: "right" }}>Amount</th>
-                        <th style={{ padding: "3px 2px", fontWeight: "bold", textAlign: "right" }}>CGST%</th>
-                        <th style={{ padding: "3px 2px", fontWeight: "bold", textAlign: "right" }}>SGST%</th>
-                        <th style={{ padding: "3px 2px", fontWeight: "bold", textAlign: "right" }}>Disc</th>
-                        <th style={{ padding: "3px 2px", fontWeight: "bold", textAlign: "right" }}>M.R.P.</th>
-                        <th style={{ padding: "3px 2px", fontWeight: "bold", textAlign: "right" }}>Exp.</th>
+                      <tr style={{ verticalAlign: "middle" }}>
+                        <th style={{ padding: "6px 3px", fontWeight: "bold", verticalAlign: "middle" }}>Particular</th>
+                        <th style={{ padding: "6px 3px", fontWeight: "bold", verticalAlign: "middle", borderLeft: "1px dashed #888" }}>ShelfID</th>
+                        <th style={{ padding: "6px 3px", fontWeight: "bold", verticalAlign: "middle", borderLeft: "1px dashed #888" }}>Pack</th>
+                        <th style={{ padding: "6px 3px", fontWeight: "bold", verticalAlign: "middle", borderLeft: "1px dashed #888" }}>HSN</th>
+                        <th style={{ padding: "6px 3px", fontWeight: "bold", verticalAlign: "middle", borderLeft: "1px dashed #888" }}>MfgBy</th>
+                        <th style={{ padding: "6px 3px", fontWeight: "bold", verticalAlign: "middle", borderLeft: "1px dashed #888" }}>Batch No</th>
+                        <th style={{ padding: "6px 3px", fontWeight: "bold", verticalAlign: "middle", textAlign: "right", borderLeft: "1px dashed #888" }}>Qnty</th>
+                        <th style={{ padding: "6px 3px", fontWeight: "bold", verticalAlign: "middle", textAlign: "right", borderLeft: "1px dashed #888" }}>Free</th>
+                        <th style={{ padding: "6px 3px", fontWeight: "bold", verticalAlign: "middle", textAlign: "right", borderLeft: "1px dashed #888" }}>Rate</th>
+                        <th style={{ padding: "6px 3px", fontWeight: "bold", verticalAlign: "middle", textAlign: "right", borderLeft: "1px dashed #888" }}>Amount</th>
+                        <th style={{ padding: "6px 3px", fontWeight: "bold", verticalAlign: "middle", textAlign: "right", borderLeft: "1px dashed #888" }}>CGST%</th>
+                        <th style={{ padding: "6px 3px", fontWeight: "bold", verticalAlign: "middle", textAlign: "right", borderLeft: "1px dashed #888" }}>SGST%</th>
+                        <th style={{ padding: "6px 3px", fontWeight: "bold", verticalAlign: "middle", textAlign: "right", borderLeft: "1px dashed #888" }}>Disc</th>
+                        <th style={{ padding: "6px 3px", fontWeight: "bold", verticalAlign: "middle", textAlign: "right", borderLeft: "1px dashed #888" }}>M.R.P.</th>
+                        <th style={{ padding: "6px 3px", fontWeight: "bold", verticalAlign: "middle", textAlign: "right", borderLeft: "1px dashed #888" }}>Exp.</th>
+                      </tr>
+                      {/* Physical thin solid separator row below header with balanced margins */}
+                      <tr>
+                        <td colSpan={15} style={{ padding: "0" }}>
+                          <div style={{ borderTop: "1px solid #333", margin: "4px 0 6px 0" }} />
+                        </td>
                       </tr>
                     </thead>
                     <tbody>
                       {inv.lines.map((line: InvoiceLine, idx: number) => {
                         const meta = parseLineMeta(line.line_meta);
+                        const shelf = meta.shelf_id || meta.shelf_location || meta.shelf || (line as any).shelf_location || (line as any).shelf_id || "—";
                         const pack = meta.pack || "1";
                         const hsn = meta.hsn_sac_code || "—";
                         const mfg = meta.mfg_by || "—";
@@ -795,110 +1225,148 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
                         const lineSgstPct = meta.sgst_pct !== undefined ? meta.sgst_pct.toFixed(1) : halfGstRate;
 
                         return (
-                          <tr key={line.id || idx}>
-                            <td style={{ padding: "3px 2px", fontWeight: "bold", maxWidth: "160px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          <tr key={line.id || idx} style={{ verticalAlign: "middle" }}>
+                            <td style={{ padding: "5px 3px", fontWeight: "bold", maxWidth: "150px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", verticalAlign: "middle" }}>
                               {(line.description || line.item_id).toUpperCase()}
                             </td>
-                            <td style={{ padding: "3px 2px" }}>{pack}</td>
-                            <td style={{ padding: "3px 2px" }}>{hsn}</td>
-                            <td style={{ padding: "3px 2px" }}>{mfg}</td>
-                            <td style={{ padding: "3px 2px" }}>{batch}</td>
-                            <td style={{ padding: "3px 2px", textAlign: "right" }}>{line.qty}</td>
-                            <td style={{ padding: "3px 2px", textAlign: "right" }}>{freeQty}</td>
-                            <td style={{ padding: "3px 2px", textAlign: "right" }}>{line.unit_price.toFixed(2)}</td>
-                            <td style={{ padding: "3px 2px", textAlign: "right", fontWeight: "bold" }}>{lineNet.toFixed(2)}</td>
-                            <td style={{ padding: "3px 2px", textAlign: "right" }}>{lineCgstPct}</td>
-                            <td style={{ padding: "3px 2px", textAlign: "right" }}>{lineSgstPct}</td>
-                            <td style={{ padding: "3px 2px", textAlign: "right" }}>{discVal}</td>
-                            <td style={{ padding: "3px 2px", textAlign: "right" }}>{mrp}</td>
-                            <td style={{ padding: "3px 2px", textAlign: "right" }}>{exp}</td>
+                            <td style={{ padding: "5px 3px", borderLeft: "1px dashed #888", verticalAlign: "middle" }}>{shelf}</td>
+                            <td style={{ padding: "5px 3px", borderLeft: "1px dashed #888", verticalAlign: "middle" }}>{pack}</td>
+                            <td style={{ padding: "5px 3px", borderLeft: "1px dashed #888", verticalAlign: "middle" }}>{hsn}</td>
+                            <td style={{ padding: "5px 3px", borderLeft: "1px dashed #888", verticalAlign: "middle" }}>{mfg}</td>
+                            <td style={{ padding: "5px 3px", borderLeft: "1px dashed #888", verticalAlign: "middle" }}>{batch}</td>
+                            <td style={{ padding: "5px 3px", textAlign: "right", borderLeft: "1px dashed #888", verticalAlign: "middle", fontVariantNumeric: "tabular-nums" }}>{line.qty}</td>
+                            <td style={{ padding: "5px 3px", textAlign: "right", borderLeft: "1px dashed #888", verticalAlign: "middle", fontVariantNumeric: "tabular-nums" }}>{freeQty}</td>
+                            <td style={{ padding: "5px 3px", textAlign: "right", borderLeft: "1px dashed #888", verticalAlign: "middle", fontVariantNumeric: "tabular-nums" }}>{line.unit_price.toFixed(2)}</td>
+                            <td style={{ padding: "5px 3px", textAlign: "right", fontWeight: "bold", borderLeft: "1px dashed #888", verticalAlign: "middle", fontVariantNumeric: "tabular-nums" }}>{lineNet.toFixed(2)}</td>
+                            <td style={{ padding: "5px 3px", textAlign: "right", borderLeft: "1px dashed #888", verticalAlign: "middle", fontVariantNumeric: "tabular-nums" }}>{lineCgstPct}</td>
+                            <td style={{ padding: "5px 3px", textAlign: "right", borderLeft: "1px dashed #888", verticalAlign: "middle", fontVariantNumeric: "tabular-nums" }}>{lineSgstPct}</td>
+                            <td style={{ padding: "5px 3px", textAlign: "right", borderLeft: "1px dashed #888", verticalAlign: "middle", fontVariantNumeric: "tabular-nums" }}>{discVal}</td>
+                            <td style={{ padding: "5px 3px", textAlign: "right", borderLeft: "1px dashed #888", verticalAlign: "middle", fontVariantNumeric: "tabular-nums" }}>{mrp}</td>
+                            <td style={{ padding: "5px 3px", textAlign: "right", borderLeft: "1px dashed #888", verticalAlign: "middle", fontVariantNumeric: "tabular-nums" }}>{exp}</td>
                           </tr>
                         );
                       })}
                     </tbody>
                   </table>
 
-                  {/* Dashed Separator */}
-                  <div style={{ borderTop: "1px dashed #000", margin: "8px 0" }} />
+                  {/* Dotted/Dashed Line below all item list */}
+                  <div style={{ borderTop: "1px dashed #000", margin: "6px 0 8px 0" }} />
 
                   {/* Dot Matrix Summary Footer */}
-                  <div style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr", gap: "16px", fontSize: "10px" }}>
-                    {/* Left Bottom: Terms & Conditions + GST split + In Words */}
-                    <div>
-                      <div style={{ fontWeight: "bold", textDecoration: "underline", marginBottom: "2px" }}>Terms & Conditions:--</div>
-                      <div style={{ fontSize: "9.5px", marginBottom: "4px" }}>
-                        1.) All Subject to {storeInfo.value.jurisdictionCity || storeInfo.value.city.split("-")[0] || "Local"} Jurisdiction only.
-                      </div>
-                      <div style={{ fontSize: "9.5px", marginBottom: "8px", lineHeight: "1.25" }}>
-                        {storeInfo.value.terms}
-                      </div>
+                  <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr", gap: "14px", fontSize: "9.5px", lineHeight: "1.3" }}>
+                    {/* Left Bottom: Terms & Conditions + Tax Split + In Words */}
+                    <div style={{ display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
+                      <div>
+                        <div style={{ fontWeight: "bold", marginBottom: "2px" }}>Terms & Conditions:-</div>
+                        <div style={{ fontSize: "9px", marginBottom: "3px" }}>
+                          1.)All Subject to {storeInfo.value.jurisdictionCity || storeInfo.value.city.split("-")[0] || "Local"} Jurisdiction only.
+                        </div>
+                        {storeInfo.value.dlNo ? (
+                          <div style={{ fontSize: "8.5px", marginBottom: "4px", lineHeight: "1.25" }}>
+                            N.B.On the assurance of the party that he has got a valid DLno or He is RMP we are Executing Indent[Sec-18,Drug & Cosmetic Act,1940].
+                          </div>
+                        ) : null}
+                        {storeInfo.value.terms ? (
+                          <div style={{ fontSize: "8.5px", marginBottom: "4px", lineHeight: "1.2" }}>
+                            {storeInfo.value.terms}
+                          </div>
+                        ) : null}
 
-                      {/* Tax breakdown */}
-                      {taxAmount > 0 ? (
-                        <div style={{ fontSize: "10px", fontWeight: "bold" }}>
-                          <div>CGST {halfGstRate}% on {taxableVal.toFixed(2)} = {halfTax.toFixed(2)}</div>
-                          <div>SGST {halfGstRate}% on {taxableVal.toFixed(2)} = {halfTax.toFixed(2)}</div>
-                        </div>
-                      ) : (inv.customer_gst_supply_type && inv.customer_gst_supply_type !== "regular") ? (
-                        <div style={{ fontSize: "8.5px", fontWeight: "bold", border: "1px dashed #000", padding: "3px 4px", margin: "4px 0", lineHeight: "1.2" }}>
-                          SUPPLY MEANT FOR EXPORT/SEZ UNDER LETTER OF UNDERTAKING ({storeInfo.value.lutNumber ? `LUT: ${storeInfo.value.lutNumber}` : "LUT ON FILE"}) WITHOUT PAYMENT OF INTEGRATED TAX
-                        </div>
-                      ) : null}
+                        {/* Tax breakdown */}
+                        {taxAmount > 0 ? (
+                          <div style={{ fontSize: "9.5px", fontWeight: "bold", marginTop: "4px" }}>
+                            <div>CGST {halfGstRate}% on {taxableVal.toFixed(2)} = {halfTax.toFixed(2)}</div>
+                            <div>SGST {halfGstRate}% on {taxableVal.toFixed(2)} = {halfTax.toFixed(2)}</div>
+                          </div>
+                        ) : (inv.customer_gst_supply_type && inv.customer_gst_supply_type !== "regular") ? (
+                          <div style={{ fontSize: "8.5px", fontWeight: "bold", border: "1px dashed #000", padding: "3px 4px", margin: "4px 0", lineHeight: "1.2" }}>
+                            SUPPLY MEANT FOR EXPORT/SEZ UNDER LETTER OF UNDERTAKING ({storeInfo.value.lutNumber ? `LUT: ${storeInfo.value.lutNumber}` : "LUT ON FILE"}) WITHOUT PAYMENT OF INTEGRATED TAX
+                          </div>
+                        ) : null}
+                      </div>
 
                       {/* In Words */}
-                      <div style={{ marginTop: "8px", fontWeight: "bold", fontSize: "10.5px" }}>
+                      <div style={{ marginTop: "6px", fontWeight: "bold", fontSize: "10px" }}>
                         Rupees: {wordsAmount} Only
                       </div>
                     </div>
 
                     {/* Right Bottom: Totals & Signature */}
-                    <div style={{ display: "flex", flexDirection: "column", gap: "2px", textAlign: "right" }}>
-                      <div style={{ display: "flex", justifyContent: "space-between" }}>
-                        <span>TOTAL :</span>
-                        <span style={{ fontWeight: "bold" }}>{taxableVal.toFixed(2)} | # {inv.lines.length} ITEMS</span>
-                      </div>
-                      {inv.discount_amt > 0 && (
-                        <div style={{ display: "flex", justifyContent: "space-between" }}>
-                          <span>DISC :</span>
-                          <span>{(inv.discount_amt).toFixed(2)}</span>
+                    <div style={{ display: "flex", flexDirection: "column" }}>
+                      {/* Upper Totals Block WITH Left Divider (Stops at NetAmount) */}
+                      <div style={{ borderLeft: "1px dashed #777", paddingLeft: "8px", display: "flex", flexDirection: "column", gap: "2px", fontSize: "9.5px" }}>
+                        <div style={{ display: "flex", alignItems: "center" }}>
+                          <span style={{ width: "68px" }}>TOTAL :</span>
+                          <span style={{ width: "64px", textAlign: "right", fontWeight: "bold", fontVariantNumeric: "tabular-nums" }}>{taxableVal.toFixed(2)}</span>
+                          <span style={{ marginLeft: "8px", fontSize: "9px", color: "#333", flex: 1, whiteSpace: "nowrap" }}># {inv.lines.length} ITEMS Cases No</span>
                         </div>
-                      )}
-                      {taxAmount > 0 && (
-                        <>
-                          <div style={{ display: "flex", justifyContent: "space-between" }}>
-                            <span>ADD CGST :</span>
-                            <span>{halfTax.toFixed(2)}</span>
-                          </div>
-                          <div style={{ display: "flex", justifyContent: "space-between" }}>
-                            <span>ADD SGST :</span>
-                            <span>{halfTax.toFixed(2)}</span>
-                          </div>
-                        </>
-                      )}
-                      <div style={{ display: "flex", justifyContent: "space-between", fontWeight: "bold", borderTop: "1px dashed #000", paddingTop: "2px" }}>
-                        <span>NetAmount:</span>
-                        <span>{grandTotal.toFixed(2)}</span>
-                      </div>
-                      <div style={{ display: "flex", justifyContent: "space-between", fontWeight: "bold", fontSize: "11.5px", marginTop: "4px" }}>
-                        <span>(Rounded):</span>
-                        <span>{roundedTotal.toFixed(2)}</span>
+                        <div style={{ display: "flex", alignItems: "center" }}>
+                          <span style={{ width: "68px" }}>DISC :</span>
+                          <span style={{ width: "64px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{inv.discount_amt > 0 ? inv.discount_amt.toFixed(2) : "0.00"}</span>
+                          <span style={{ marginLeft: "8px", fontSize: "9px", color: "#333", flex: 1, whiteSpace: "nowrap" }}># {inv.doc_number}</span>
+                        </div>
+                        {taxAmount > 0 && (
+                          <>
+                            <div style={{ display: "flex", alignItems: "center" }}>
+                              <span style={{ width: "68px" }}>ADD CGST</span>
+                              <span style={{ width: "64px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{halfTax.toFixed(2)}</span>
+                            </div>
+                            <div style={{ display: "flex", alignItems: "center" }}>
+                              <span style={{ width: "68px" }}>ADD SGST</span>
+                              <span style={{ width: "64px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{halfTax.toFixed(2)}</span>
+                            </div>
+                          </>
+                        )}
+                        <div style={{ display: "flex", alignItems: "center" }}>
+                          <span style={{ width: "68px" }}>(-)Claims:</span>
+                          <span style={{ width: "64px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>0.00</span>
+                          <span style={{ marginLeft: "8px", fontSize: "8.5px", color: "#333", flex: 1, whiteSpace: "nowrap" }}>Packed By &nbsp; Checked By</span>
+                        </div>
+                        <div style={{ display: "flex", alignItems: "center" }}>
+                          <span style={{ width: "68px" }}>(+/-)Oth :</span>
+                          <span style={{ width: "64px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>0.00</span>
+                        </div>
+
+                        {/* NetAmount without top/bottom horizontal lines */}
+                        <div style={{ display: "flex", alignItems: "center", fontWeight: "bold", marginTop: "3px" }}>
+                          <span style={{ width: "68px" }}>NetAmount:</span>
+                          <span style={{ width: "64px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{grandTotal.toFixed(2)}</span>
+                        </div>
                       </div>
 
-                      {/* Signature */}
-                      <div style={{ marginTop: "12px", textAlign: "right" }}>
-                        {storeInfo.value.digitalSignUrl ? (
-                          <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: "4px" }}>
-                            <img src={storeInfo.value.digitalSignUrl} alt="Digital Sign" width={120} height={36} style={{ maxHeight: "36px", objectFit: "contain" }} />
+                      {/* Lower Block WITHOUT Left Divider (Rounded a bit more below + bigger text) */}
+                      <div style={{ paddingLeft: "8px", marginTop: "14px" }}>
+                        <div style={{ display: "flex", alignItems: "center", fontWeight: "bold", fontSize: "14px" }}>
+                          <span style={{ width: "84px" }}>(Rounded):</span>
+                          <span style={{ width: "76px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{roundedTotal.toFixed(2)}</span>
+                        </div>
+
+                        {/* Signature Block */}
+                        <div style={{ marginTop: "12px", textAlign: "right" }}>
+                          {storeInfo.value.digitalSignUrl ? (
+                            <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: "2px" }}>
+                              <img src={storeInfo.value.digitalSignUrl} alt="Digital Sign" width={120} height={32} style={{ maxHeight: "32px", objectFit: "contain" }} />
+                            </div>
+                          ) : (
+                            <div style={{ height: "16px" }} />
+                          )}
+                          <div style={{ fontWeight: "bold", fontSize: "9.5px" }}>
+                            {storeInfo.value.signatoryName || `For:${storeInfo.value.name.toUpperCase()}`}
                           </div>
-                        ) : (
-                          <div style={{ height: "24px" }} />
-                        )}
-                        <div style={{ fontWeight: "bold", fontSize: "10px" }}>
-                          {storeInfo.value.signatoryName || `For: ${storeInfo.value.name.toUpperCase()}`}
                         </div>
                       </div>
                     </div>
                   </div>
+
+                  {/* Dotted/Dashed Perforation Line at end of invoice */}
+                  <div style={{ borderTop: "1px dashed #000", margin: "14px 0 0 0", width: "100%" }} />
+
+                  {/* Watermark Branding Footer */}
+                  {storeInfo.value.watermark !== 0 && (
+                    <div style={{ textAlign: "center", fontSize: "8.5px", color: "#555", marginTop: "8px", letterSpacing: "0.5px" }}>
+                      Bill Generated on BusinessKit App
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -959,16 +1427,16 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
                   )}
                 </div>
 
-                <div style={{ borderTop: "1px dashed #000", margin: "6px 0" }} />
+                <div style={{ borderTop: "1px dashed #000", margin: "6px 0 4px 0" }} />
 
                 {/* Items Table */}
-                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "10.5px" }}>
+                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "10.5px", lineHeight: "1.35" }}>
                   <thead>
-                    <tr style={{ borderBottom: "1px dashed #000" }}>
-                      <th style={{ textAlign: "left", padding: "2px 0" }}>Item</th>
-                      <th style={{ textAlign: "right", padding: "2px 0" }}>Qty</th>
-                      <th style={{ textAlign: "right", padding: "2px 0" }}>Rate</th>
-                      <th style={{ textAlign: "right", padding: "2px 0" }}>Amt</th>
+                    <tr>
+                      <th style={{ textAlign: "left", padding: "4px 0 6px 0", borderBottom: "1px dashed #000" }}>Item</th>
+                      <th style={{ textAlign: "right", padding: "4px 0 6px 0", borderBottom: "1px dashed #000" }}>Qty</th>
+                      <th style={{ textAlign: "right", padding: "4px 0 6px 0", borderBottom: "1px dashed #000" }}>Rate</th>
+                      <th style={{ textAlign: "right", padding: "4px 0 6px 0", borderBottom: "1px dashed #000" }}>Amt</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -976,19 +1444,19 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
                       const lineTot = line.line_total || (line.unit_price * line.qty);
                       return (
                         <tr key={line.id || idx}>
-                          <td style={{ padding: "3px 0", maxWidth: "120px", wordBreak: "break-word" }}>
+                          <td style={{ padding: "5px 0 4px 0", maxWidth: "120px", wordBreak: "break-word" }}>
                             {line.description || line.item_id}
                           </td>
-                          <td style={{ textAlign: "right", padding: "3px 0" }}>{line.qty}</td>
-                          <td style={{ textAlign: "right", padding: "3px 0" }}>{line.unit_price.toFixed(2)}</td>
-                          <td style={{ textAlign: "right", padding: "3px 0", fontWeight: "bold" }}>{lineTot.toFixed(2)}</td>
+                          <td style={{ textAlign: "right", padding: "5px 0 4px 0" }}>{line.qty}</td>
+                          <td style={{ textAlign: "right", padding: "5px 0 4px 0" }}>{line.unit_price.toFixed(2)}</td>
+                          <td style={{ textAlign: "right", padding: "5px 0 4px 0", fontWeight: "bold" }}>{lineTot.toFixed(2)}</td>
                         </tr>
                       );
                     })}
                   </tbody>
                 </table>
 
-                <div style={{ borderTop: "1px dashed #000", margin: "6px 0" }} />
+                <div style={{ borderTop: "1px dashed #000", margin: "6px 0 8px 0" }} />
 
                 {/* Totals */}
                 <div style={{ display: "flex", flexDirection: "column", gap: "2px", fontSize: "10.5px" }}>
@@ -1041,6 +1509,11 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
                   <div style={{ marginTop: "4px", fontSize: "8.5px", color: "#444" }}>
                     {storeInfo.value.terms || "Goods once sold will not be returned."}
                   </div>
+                  {storeInfo.value.watermark !== 0 && (
+                    <div style={{ marginTop: "6px", fontSize: "8px", color: "#666", letterSpacing: "0.4px" }}>
+                      Bill Generated on BusinessKit App
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -1052,17 +1525,18 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
               <div
                 class="print-canvas"
                 style={{
-                  width: "100%",
-                  maxWidth: "800px",
+                  width: "800px",
+                  minWidth: "800px",
                   background: "#ffffff",
                   color: "#1f2937",
-                  fontFamily: "system-ui, -apple-system, sans-serif",
+                  fontFamily: "Arial, Helvetica, sans-serif",
                   fontSize: "12px",
-                  lineHeight: "1.4",
+                  lineHeight: "1.3",
                   padding: "36px 40px",
                   boxShadow: "0 10px 25px rgba(0,0,0,0.3)",
                   borderRadius: "2px",
                   boxSizing: "border-box",
+                  margin: "0 auto",
                 }}
               >
                 {/* Header */}
@@ -1141,7 +1615,7 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
                     <div style={{ fontSize: "10px", fontWeight: "700", color: "#6b7280", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: "4px" }}>
                       Payment Details
                     </div>
-                    <div style={{ fontSize: "11px", color: "#4b5563" }}>
+                    <div style={{ fontSize: "11px", color: "#4b5563", lineHeight: "1.4" }}>
                       <div>Payment Mode: <strong style={{ textTransform: "uppercase", color: "#111827" }}>{inv.payment_mode || "CASH"}</strong></div>
                       <div>Grand Total: <strong style={{ color: "#111827" }}>{fmtMoney(roundedTotal)}</strong></div>
                       <div>Amount Paid: <strong style={{ color: "#10b981" }}>{fmtMoney(inv.amount_paid || roundedTotal)}</strong></div>
@@ -1163,32 +1637,32 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
                 <table style={{ width: "100%", borderCollapse: "collapse", margin: "16px 0", fontSize: "11px" }}>
                   <thead>
                     <tr style={{ background: "#f3f4f6", borderBottom: "2px solid #e5e7eb" }}>
-                      <th style={{ padding: "8px 10px", textAlign: "left", fontWeight: "700", color: "#374151" }}>#</th>
-                      <th style={{ padding: "8px 10px", textAlign: "left", fontWeight: "700", color: "#374151" }}>Item Description</th>
-                      <th style={{ padding: "8px 10px", textAlign: "right", fontWeight: "700", color: "#374151" }}>Qty</th>
-                      <th style={{ padding: "8px 10px", textAlign: "right", fontWeight: "700", color: "#374151" }}>Unit Price</th>
-                      <th style={{ padding: "8px 10px", textAlign: "right", fontWeight: "700", color: "#374151" }}>Disc%</th>
-                      <th style={{ padding: "8px 10px", textAlign: "right", fontWeight: "700", color: "#374151" }}>Tax</th>
-                      <th style={{ padding: "8px 10px", textAlign: "right", fontWeight: "700", color: "#374151" }}>Total</th>
+                      <th style={{ padding: "10px 10px", textAlign: "left", fontWeight: "700", color: "#374151", verticalAlign: "middle", lineHeight: "1.2" }}>#</th>
+                      <th style={{ padding: "10px 10px", textAlign: "left", fontWeight: "700", color: "#374151", verticalAlign: "middle", lineHeight: "1.2" }}>Item Description</th>
+                      <th style={{ padding: "10px 10px", textAlign: "right", fontWeight: "700", color: "#374151", verticalAlign: "middle", lineHeight: "1.2" }}>Qty</th>
+                      <th style={{ padding: "10px 10px", textAlign: "right", fontWeight: "700", color: "#374151", verticalAlign: "middle", lineHeight: "1.2" }}>Unit Price</th>
+                      <th style={{ padding: "10px 10px", textAlign: "right", fontWeight: "700", color: "#374151", verticalAlign: "middle", lineHeight: "1.2" }}>Disc%</th>
+                      <th style={{ padding: "10px 10px", textAlign: "right", fontWeight: "700", color: "#374151", verticalAlign: "middle", lineHeight: "1.2" }}>Tax</th>
+                      <th style={{ padding: "10px 10px", textAlign: "right", fontWeight: "700", color: "#374151", verticalAlign: "middle", lineHeight: "1.2" }}>Total</th>
                     </tr>
                   </thead>
                   <tbody>
                     {inv.lines.map((line: InvoiceLine, idx: number) => {
                       return (
                         <tr key={line.id} style={{ borderBottom: "1px solid #f3f4f6" }}>
-                          <td style={{ padding: "8px 10px", color: "#6b7280" }}>{idx + 1}</td>
-                          <td style={{ padding: "8px 10px", fontWeight: "600", color: "#111827" }}>
+                          <td style={{ padding: "10px 10px", color: "#6b7280", verticalAlign: "middle", lineHeight: "1.2" }}>{idx + 1}</td>
+                          <td style={{ padding: "10px 10px", fontWeight: "600", color: "#111827", verticalAlign: "middle", lineHeight: "1.2" }}>
                             {line.description || line.item_id}
                           </td>
-                          <td style={{ padding: "8px 10px", textAlign: "right", color: "#374151" }}>{line.qty}</td>
-                          <td style={{ padding: "8px 10px", textAlign: "right", color: "#374151" }}>{fmtMoney(line.unit_price)}</td>
-                          <td style={{ padding: "8px 10px", textAlign: "right", color: line.discount_pct > 0 ? "#10b981" : "#9ca3af" }}>
+                          <td style={{ padding: "10px 10px", textAlign: "right", color: "#374151", verticalAlign: "middle", lineHeight: "1.2" }}>{line.qty}</td>
+                          <td style={{ padding: "10px 10px", textAlign: "right", color: "#374151", verticalAlign: "middle", lineHeight: "1.2" }}>{fmtMoney(line.unit_price)}</td>
+                          <td style={{ padding: "10px 10px", textAlign: "right", color: line.discount_pct > 0 ? "#10b981" : "#9ca3af", verticalAlign: "middle", lineHeight: "1.2" }}>
                             {line.discount_pct > 0 ? `${line.discount_pct}%` : "—"}
                           </td>
-                          <td style={{ padding: "8px 10px", textAlign: "right", color: line.tax_amount > 0 ? "#f59e0b" : "#9ca3af" }}>
+                          <td style={{ padding: "10px 10px", textAlign: "right", color: line.tax_amount > 0 ? "#f59e0b" : "#9ca3af", verticalAlign: "middle", lineHeight: "1.2" }}>
                             {line.tax_amount > 0 ? fmtMoney(line.tax_amount) : "0%"}
                           </td>
-                          <td style={{ padding: "8px 10px", textAlign: "right", fontWeight: "700", color: "#111827" }}>
+                          <td style={{ padding: "10px 10px", textAlign: "right", fontWeight: "700", color: "#111827", verticalAlign: "middle", lineHeight: "1.2" }}>
                             {fmtMoney(line.line_total)}
                           </td>
                         </tr>
@@ -1203,7 +1677,7 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
                     <div style={{ fontSize: "11px", fontWeight: "700", color: "#4b5563", textTransform: "uppercase", marginBottom: "4px" }}>
                       Amount in Words
                     </div>
-                    <div style={{ fontSize: "12px", fontWeight: "600", color: "#111827", padding: "8px 10px", background: "#f9fafb", border: "1px solid #e5e7eb", borderRadius: "4px" }}>
+                    <div style={{ fontSize: "12px", fontWeight: "600", color: "#111827", padding: "8px 12px", minHeight: "36px", display: "flex", alignItems: "center", background: "#f9fafb", border: "1px solid #e5e7eb", borderRadius: "4px", boxSizing: "border-box", lineHeight: "1.2" }}>
                       {wordsAmount} Rupees Only
                     </div>
 
@@ -1213,39 +1687,39 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
                     </div>
                   </div>
 
-                  <div style={{ background: "#f9fafb", border: "1px solid #e5e7eb", borderRadius: "6px", padding: "12px 14px", display: "flex", flexDirection: "column", gap: "6px" }}>
-                    <div style={{ display: "flex", justifyContent: "space-between" }}>
+                  <div style={{ background: "#f9fafb", border: "1px solid #e5e7eb", borderRadius: "6px", padding: "10px 14px", display: "flex", flexDirection: "column", gap: "5px" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", lineHeight: "1.2" }}>
                       <span style={{ color: "#6b7280" }}>Taxable Amount:</span>
                       <span style={{ fontWeight: "600" }}>{fmtMoney(taxableVal)}</span>
                     </div>
                     {inv.discount_amt > 0 && (
-                      <div style={{ display: "flex", justifyContent: "space-between", color: "#10b981" }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", color: "#10b981", lineHeight: "1.2" }}>
                         <span>Total Discount:</span>
                         <span>−{fmtMoney(inv.discount_amt)}</span>
                       </div>
                     )}
                     {taxAmount > 0 && (
                       <>
-                        <div style={{ display: "flex", justifyContent: "space-between", color: "#4b5563" }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", color: "#4b5563", lineHeight: "1.2" }}>
                           <span>CGST ({halfGstRate}%):</span>
                           <span>{fmtMoney(halfTax)}</span>
                         </div>
-                        <div style={{ display: "flex", justifyContent: "space-between", color: "#4b5563" }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", color: "#4b5563", lineHeight: "1.2" }}>
                           <span>SGST ({halfGstRate}%):</span>
                           <span>{fmtMoney(halfTax)}</span>
                         </div>
                       </>
                     )}
-                    <div style={{ display: "flex", justifyContent: "space-between", borderTop: "2px solid #e5e7eb", paddingTop: "6px", marginTop: "4px", fontSize: "15px", fontWeight: "800", color: "#111827" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderTop: "2px solid #e5e7eb", paddingTop: "6px", marginTop: "3px", fontSize: "15px", fontWeight: "800", color: "#111827", lineHeight: "1.2" }}>
                       <span>Grand Total:</span>
                       <span>{fmtMoney(roundedTotal)}</span>
                     </div>
-                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: "11px", color: "#6b7280" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "11px", color: "#6b7280", lineHeight: "1.2" }}>
                       <span>Amount Paid:</span>
                       <span>{fmtMoney(inv.amount_paid || roundedTotal)}</span>
                     </div>
                     {inv.amount_due > 0 && (
-                      <div style={{ display: "flex", justifyContent: "space-between", fontSize: "12px", fontWeight: "700", color: "#ef4444" }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "12px", fontWeight: "700", color: "#ef4444", lineHeight: "1.2" }}>
                         <span>Balance Due:</span>
                         <span>{fmtMoney(inv.amount_due)}</span>
                       </div>
@@ -1254,7 +1728,7 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
                 </div>
 
                 {/* Signature Block */}
-                <div style={{ display: "flex", justifyContent: "flex-end", marginTop: "32px", textAlign: "right" }}>
+                <div style={{ display: "flex", justifyContent: "flex-end", marginTop: "28px", textAlign: "right" }}>
                   <div>
                     {storeInfo.value.digitalSignUrl ? (
                       <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: "4px" }}>
@@ -1269,6 +1743,13 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
                     <div style={{ fontSize: "10px", color: "#6b7280" }}>For {storeInfo.value.name}</div>
                   </div>
                 </div>
+
+                {/* Footer Watermark */}
+                {storeInfo.value.watermark !== 0 && (
+                  <div style={{ textAlign: "center", fontSize: "9px", color: "#9ca3af", marginTop: "18px", letterSpacing: "0.5px", borderTop: "1px solid #f3f4f6", paddingTop: "8px" }}>
+                    Bill Generated on BusinessKit App
+                  </div>
+                )}
               </div>
             )}
 

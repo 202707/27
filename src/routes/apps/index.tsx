@@ -17,6 +17,7 @@ import { AppsDashboardCard } from "~/components/AppsDashboardCard";
 import { designSystem } from "~/lib/design-system";
 import { useAppContext } from "~/lib/app-context";
 import { invoke } from "@tauri-apps/api/core";
+import { version } from "../../../package.json";
 
 export interface AppItem {
   id?: string; // present if installable on-demand
@@ -388,7 +389,7 @@ const PAGE_STYLE = `
   }
 
   .install-section {
-    margin-bottom: 3rem;
+    margin-bottom: 2rem;
   }
 
   .category-box {
@@ -396,8 +397,12 @@ const PAGE_STYLE = `
     border: 1px solid var(--border);
     border-radius: ${designSystem.borderRadius["2xl"]};
     background: transparent;
-    margin-bottom: 3rem;
+    margin-bottom: 2rem;
     padding: 2rem 1rem 1rem 1rem;
+  }
+
+  .category-box:last-child {
+    margin-bottom: 1rem;
   }
 
   .category-badge {
@@ -423,6 +428,10 @@ const PAGE_STYLE = `
   @media (max-width: 768px) {
     .category-box {
       padding: 1.5rem 0.5rem 0.5rem 0.5rem;
+      margin-bottom: 1.5rem;
+    }
+    .category-box:last-child {
+      margin-bottom: 0.75rem;
     }
     .apps-grid {
       gap: 0.5rem;
@@ -592,6 +601,10 @@ export default component$(() => {
           })}
         </div>
       )}
+
+      <div style="text-align:center;font-size:0.75rem;color:var(--text-muted)">
+        BusinessKit v{version}
+      </div>
     </>
   );
 });

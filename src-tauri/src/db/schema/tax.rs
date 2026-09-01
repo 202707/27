@@ -77,6 +77,7 @@ pub const TAX_SCHEMA: &[&str] = &[
     global_tax_rate     REAL,                              -- flat % rate applied at checkout when tax_mode = 'global'
     global_tax_rate_id  TEXT,                              -- optional reference to fin_tax_rates for global rate
     tax_inclusive       INTEGER NOT NULL DEFAULT 0,        -- 1 = All store prices include tax (MRP pricing), 0 = Tax added on top
+    watermark           INTEGER NOT NULL DEFAULT 1,        -- 1 = Print "Bill Generated on BusinessKit App" watermark at footer
     created_at          INTEGER NOT NULL DEFAULT (strftime('%s','now')),
     updated_at          INTEGER NOT NULL DEFAULT (strftime('%s','now'))
   )"#,

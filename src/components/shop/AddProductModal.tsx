@@ -383,6 +383,7 @@ export const AddProductModal = component$<AddProductModalProps>(
     const error = useSignal<string | null>(null);
     const isEdit = useSignal(false);
     const taxRates = useSignal<{ id: string; name: string; rate_pct: number }[]>([]);
+    const taxConfig = useSignal<any>(null);
     const brands = useSignal<{ id: string; name: string }[]>([]);
     const supportedCurrencies = useSignal<string[]>(["INR", "USD", "EUR", "GBP"]);
     const defaultTaxInclusive = useSignal(false);
@@ -567,6 +568,7 @@ export const AddProductModal = component$<AddProductModalProps>(
           invoke<any>("fin_get_tax_config").catch(() => null),
         ]);
         taxRates.value = rates;
+        taxConfig.value = cfg;
         if (cfg && cfg.tax_inclusive !== undefined) {
           defaultTaxInclusive.value = cfg.tax_inclusive === 1;
         }
@@ -1573,8 +1575,11 @@ export const AddProductModal = component$<AddProductModalProps>(
                       )}
                     </div>
                     <select
-                      value={form.tax_rate_id}
-                      onChange$={(e) => { form.tax_rate_id = (e.target as HTMLSelectElement).value; }}
+                      value={form.tax_rate_id || ""}
+                      onChange$={(e) => {
+                        const val = (e.target as HTMLSelectElement).value;
+                        form.tax_rate_id = val;
+                      }}
                       style={{
                         ...inputStyle,
                         height: "38px",
@@ -1586,8 +1591,12 @@ export const AddProductModal = component$<AddProductModalProps>(
                         borderColor: form.tax_inclusive ? "var(--accent)" : "var(--border)",
                       }}
                     >
-                      <option value="">None (Default / Global flat rate)</option>
-                      <option value="exempt">Exempt (0% Nil-Rated / Tax-Free)</option>
+                      <option value="">
+                        {taxConfig.value?.tax_mode === "global" ? "Global Tax Settings" : "None"}
+                      </option>
+                      {!taxRates.value.some(r => r.id === "exempt" || r.id === "nil" || r.rate_pct === 0) && (
+                        <option value="exempt">Exempt / Nil — 0%</option>
+                      )}
                       {taxRates.value.map(r => (
                         <option key={r.id} value={r.id}>
                           {`${r.name} — ${r.rate_pct}%`}
