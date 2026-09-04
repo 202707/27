@@ -79,6 +79,7 @@ pub struct ReceiveStockLine {
     pub batch_no: Option<String>,
     pub expiry_date: Option<i64>, // unix timestamp
     pub shelf_location: Option<String>,
+    pub pricing_snapshot: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -767,8 +768,8 @@ pub async fn shop_receive_stock(
         let _ = conn.execute(
             "INSERT INTO shop_document_lines \
              (id, profile_id, document_id, item_id, description, batch_id, qty, free_qty, unit_cost, landing_cost, mrp, \
-              pack_size, conversion_factor, scheme_on, scheme_free, line_total) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+              pack_size, conversion_factor, scheme_on, scheme_free, line_total, pricing_snapshot) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             crate::turso_params![
                 doc_line_id,
                 profile_id.clone(),
@@ -785,7 +786,8 @@ pub async fn shop_receive_stock(
                 line.conversion_factor.unwrap_or(1.0),
                 line.scheme_on.unwrap_or(0.0),
                 line.scheme_free.unwrap_or(0.0),
-                line_total
+                line_total,
+                line.pricing_snapshot.clone()
             ],
         ).await;
 
@@ -1201,4 +1203,527 @@ pub async fn shop_get_stock_ledger(
         });
     }
     Ok(entries)
+}
+
+// ── Goods Receipts / Purchases ────────────────────────────────────────────────
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GoodsReceiptSummary {
+    pub id: String,
+    pub doc_number: String,
+    pub ref_number: Option<String>,
+    pub doc_date: i64,
+    pub vendor_bill_date: Option<i64>,
+    pub status: String,
+    pub subtotal: f64,
+    pub cash_discount_pct: f64,
+    pub cash_discount_amt: f64,
+    pub inward_expense: f64,
+    pub grand_total: f64,
+    pub amount_paid: f64,
+    pub amount_due: f64,
+    pub payment_method: Option<String>,
+    pub warehouse_id: Option<String>,
+    pub warehouse_name: Option<String>,
+    pub vendor_id: Option<String>,
+    pub vendor_name: Option<String>,
+    pub line_count: i64,
+    pub total_qty: f64,
+    pub notes: Option<String>,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GoodsReceiptDetail {
+    #[serde(flatten)]
+    pub summary: GoodsReceiptSummary,
+    pub transaction_id: Option<String>,
+    pub transporter_name: Option<String>,
+    pub lr_number: Option<String>,
+    pub vehicle_number: Option<String>,
+    pub media_id: Option<String>,
+    pub lines: Vec<GoodsReceiptLineDetail>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GoodsReceiptLineDetail {
+    pub id: String,
+    pub item_id: String,
+    pub item_name: String,
+    pub qty: f64,
+    pub free_qty: Option<f64>,
+    pub cost: Option<f64>,
+    pub unit_price: Option<f64>,
+    pub mrp: Option<f64>,
+    pub pack_size: Option<String>,
+    pub conversion_factor: Option<f64>,
+    pub scheme_on: Option<f64>,
+    pub scheme_free: Option<f64>,
+    pub batch_no: Option<String>,
+    pub expiry_date: Option<i64>,
+    pub shelf_location: Option<String>,
+    pub pricing_snapshot: Option<String>,
+    pub line_total: f64,
+}
+
+/// List goods receipt / purchase entry documents.
+#[tauri::command]
+pub async fn shop_list_goods_receipts(
+    limit: Option<i64>,
+    offset: Option<i64>,
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<GoodsReceiptSummary>, String> {
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let lim = limit.unwrap_or(50);
+    let off = offset.unwrap_or(0);
+
+    let mut rows = conn
+        .query(
+            "SELECT d.id, d.doc_number, d.ref_number, d.doc_date, d.vendor_bill_date, d.status, \
+             COALESCE(d.subtotal, 0.0), COALESCE(d.cash_discount_pct, 0.0), COALESCE(d.cash_discount_amt, 0.0), \
+             COALESCE(d.inward_expense, 0.0), COALESCE(d.grand_total, 0.0), COALESCE(d.amount_paid, 0.0), \
+             COALESCE(d.amount_due, 0.0), d.payment_method, d.warehouse_id, \
+             COALESCE(w.name, 'Main Warehouse') as warehouse_name, \
+             d.vendor_id, \
+             COALESCE(v.name, CASE WHEN d.notes LIKE 'Vendor: %' THEN SUBSTR(d.notes, 9) ELSE NULL END) as vendor_name, \
+             (SELECT COUNT(*) FROM shop_document_lines WHERE document_id = d.id) as line_count, \
+             (SELECT COALESCE(SUM(qty + COALESCE(free_qty, 0)), 0.0) FROM shop_document_lines WHERE document_id = d.id) as total_qty, \
+             d.notes, d.created_at \
+             FROM shop_documents d \
+             LEFT JOIN shop_warehouses w ON w.id = d.warehouse_id \
+             LEFT JOIN shop_vendors v ON v.id = d.vendor_id \
+             WHERE d.profile_id = ? AND d.doc_type = 'goods_receipt' \
+             ORDER BY d.created_at DESC LIMIT ? OFFSET ?",
+            crate::turso_params![profile_id, lim, off],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let mut receipts = Vec::new();
+    while let Ok(Some(row)) = rows.next().await {
+        receipts.push(GoodsReceiptSummary {
+            id: row.get(0).unwrap_or_default(),
+            doc_number: row.get(1).unwrap_or_default(),
+            ref_number: row.get(2).ok(),
+            doc_date: row.get(3).unwrap_or(0),
+            vendor_bill_date: row.get(4).ok(),
+            status: row.get(5).unwrap_or_else(|_| "confirmed".into()),
+            subtotal: row.get(6).unwrap_or(0.0),
+            cash_discount_pct: row.get(7).unwrap_or(0.0),
+            cash_discount_amt: row.get(8).unwrap_or(0.0),
+            inward_expense: row.get(9).unwrap_or(0.0),
+            grand_total: row.get(10).unwrap_or(0.0),
+            amount_paid: row.get(11).unwrap_or(0.0),
+            amount_due: row.get(12).unwrap_or(0.0),
+            payment_method: row.get(13).ok(),
+            warehouse_id: row.get(14).ok(),
+            warehouse_name: row.get(15).ok(),
+            vendor_id: row.get(16).ok(),
+            vendor_name: row.get(17).ok(),
+            line_count: row.get(18).unwrap_or(0),
+            total_qty: row.get(19).unwrap_or(0.0),
+            notes: row.get(20).ok(),
+            created_at: row.get(21).unwrap_or(0),
+        });
+    }
+
+    Ok(receipts)
+}
+
+/// Get a single goods receipt / purchase entry with all lines (including pricing_snapshot).
+#[tauri::command]
+pub async fn shop_get_goods_receipt(
+    doc_id: String,
+    state: State<'_, Arc<AppState>>,
+) -> Result<GoodsReceiptDetail, String> {
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let mut doc_rows = conn
+        .query(
+            "SELECT d.id, d.doc_number, d.ref_number, d.doc_date, d.vendor_bill_date, d.status, \
+             COALESCE(d.subtotal, 0.0), COALESCE(d.cash_discount_pct, 0.0), COALESCE(d.cash_discount_amt, 0.0), \
+             COALESCE(d.inward_expense, 0.0), COALESCE(d.grand_total, 0.0), COALESCE(d.amount_paid, 0.0), \
+             COALESCE(d.amount_due, 0.0), d.payment_method, d.warehouse_id, \
+             COALESCE(w.name, 'Main Warehouse') as warehouse_name, \
+             d.vendor_id, \
+             COALESCE(v.name, CASE WHEN d.notes LIKE 'Vendor: %' THEN SUBSTR(d.notes, 9) ELSE NULL END) as vendor_name, \
+             (SELECT COUNT(*) FROM shop_document_lines WHERE document_id = d.id) as line_count, \
+             (SELECT COALESCE(SUM(qty + COALESCE(free_qty, 0)), 0.0) FROM shop_document_lines WHERE document_id = d.id) as total_qty, \
+             d.notes, d.created_at, \
+             d.transaction_id, d.transporter_name, d.lr_number, d.vehicle_number, d.media_id \
+             FROM shop_documents d \
+             LEFT JOIN shop_warehouses w ON w.id = d.warehouse_id \
+             LEFT JOIN shop_vendors v ON v.id = d.vendor_id \
+             WHERE d.id = ? AND d.profile_id = ? AND d.doc_type = 'goods_receipt'",
+            crate::turso_params![doc_id.clone(), profile_id.clone()],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let summary = if let Ok(Some(row)) = doc_rows.next().await {
+        GoodsReceiptDetail {
+            summary: GoodsReceiptSummary {
+                id: row.get(0).unwrap_or_default(),
+                doc_number: row.get(1).unwrap_or_default(),
+                ref_number: row.get(2).ok(),
+                doc_date: row.get(3).unwrap_or(0),
+                vendor_bill_date: row.get(4).ok(),
+                status: row.get(5).unwrap_or_else(|_| "confirmed".into()),
+                subtotal: row.get(6).unwrap_or(0.0),
+                cash_discount_pct: row.get(7).unwrap_or(0.0),
+                cash_discount_amt: row.get(8).unwrap_or(0.0),
+                inward_expense: row.get(9).unwrap_or(0.0),
+                grand_total: row.get(10).unwrap_or(0.0),
+                amount_paid: row.get(11).unwrap_or(0.0),
+                amount_due: row.get(12).unwrap_or(0.0),
+                payment_method: row.get(13).ok(),
+                warehouse_id: row.get(14).ok(),
+                warehouse_name: row.get(15).ok(),
+                vendor_id: row.get(16).ok(),
+                vendor_name: row.get(17).ok(),
+                line_count: row.get(18).unwrap_or(0),
+                total_qty: row.get(19).unwrap_or(0.0),
+                notes: row.get(20).ok(),
+                created_at: row.get(21).unwrap_or(0),
+            },
+            transaction_id: row.get(22).ok(),
+            transporter_name: row.get(23).ok(),
+            lr_number: row.get(24).ok(),
+            vehicle_number: row.get(25).ok(),
+            media_id: row.get(26).ok(),
+            lines: Vec::new(),
+        }
+    } else {
+        return Err("Goods receipt not found".to_string());
+    };
+
+    let mut line_rows = conn
+        .query(
+            "SELECT l.id, l.item_id, COALESCE(l.description, i.name, '') as item_name, \
+             l.qty, l.free_qty, l.unit_cost, i.price as unit_price, l.mrp, \
+             l.pack_size, l.conversion_factor, l.scheme_on, l.scheme_free, \
+             b.batch_no, b.expiry_date, b.shelf_location, l.pricing_snapshot, l.line_total \
+             FROM shop_document_lines l \
+             LEFT JOIN shop_items i ON i.id = l.item_id \
+             LEFT JOIN shop_item_batches b ON b.id = l.batch_id \
+             WHERE l.document_id = ? \
+             ORDER BY l.created_at ASC",
+            crate::turso_params![doc_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let mut lines = Vec::new();
+    while let Ok(Some(row)) = line_rows.next().await {
+        lines.push(GoodsReceiptLineDetail {
+            id: row.get(0).unwrap_or_default(),
+            item_id: row.get(1).unwrap_or_default(),
+            item_name: row.get(2).unwrap_or_default(),
+            qty: row.get(3).unwrap_or(0.0),
+            free_qty: row.get(4).ok(),
+            cost: row.get(5).ok(),
+            unit_price: row.get(6).ok(),
+            mrp: row.get(7).ok(),
+            pack_size: row.get(8).ok(),
+            conversion_factor: row.get(9).ok(),
+            scheme_on: row.get(10).ok(),
+            scheme_free: row.get(11).ok(),
+            batch_no: row.get(12).ok(),
+            expiry_date: row.get(13).ok(),
+            shelf_location: row.get(14).ok(),
+            pricing_snapshot: row.get(15).ok(),
+            line_total: row.get(16).unwrap_or(0.0),
+        });
+    }
+
+    let mut result = summary;
+    result.lines = lines;
+    Ok(result)
+}
+
+/// Updates an existing goods_receipt document, rolls back and reapplies stock ledger & batches.
+#[tauri::command]
+pub async fn shop_update_receive_stock(
+    doc_id: String,
+    data: ReceiveStockData,
+    state: State<'_, Arc<AppState>>,
+) -> Result<String, String> {
+    if data.lines.is_empty() {
+        return Err("No items in receipt".into());
+    }
+
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    // Step 1: Verify doc exists
+    let existing_doc_opt: Option<(String, Option<String>)> = {
+        let mut rows = conn
+            .query(
+                "SELECT id, warehouse_id FROM shop_documents WHERE id = ? AND profile_id = ? AND doc_type = 'goods_receipt'",
+                crate::turso_params![doc_id.clone(), profile_id.clone()],
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+        if let Ok(Some(row)) = rows.next().await {
+            Some((row.get(0).unwrap_or_default(), row.get(1).ok()))
+        } else {
+            None
+        }
+    };
+
+    let (_existing_id, existing_wh) = existing_doc_opt.ok_or_else(|| "Goods receipt not found".to_string())?;
+
+    let warehouse_id = match data.warehouse_id {
+        Some(w) if !w.is_empty() => w,
+        _ => existing_wh.unwrap_or_else(|| "".to_string()),
+    };
+    let warehouse_id = if warehouse_id.is_empty() {
+        get_default_warehouse(&conn, &profile_id)
+            .await
+            .ok_or_else(|| "No warehouse found.".to_string())?
+    } else {
+        warehouse_id
+    };
+
+    // Step 2: Delete old ledger entries for this doc_id
+    let _ = conn
+        .execute(
+            "DELETE FROM shop_stock_ledger WHERE profile_id = ? AND document_id = ?",
+            crate::turso_params![profile_id.clone(), doc_id.clone()],
+        )
+        .await;
+
+    // Delete old batches linked to this document
+    let _ = conn
+        .execute(
+            "DELETE FROM shop_item_batches WHERE id IN (SELECT batch_id FROM shop_document_lines WHERE document_id = ? AND batch_id IS NOT NULL)",
+            crate::turso_params![doc_id.clone()],
+        )
+        .await;
+
+    // Delete old document lines
+    let _ = conn
+        .execute(
+            "DELETE FROM shop_document_lines WHERE document_id = ?",
+            crate::turso_params![doc_id.clone()],
+        )
+        .await;
+
+    // Delete old document payments
+    let _ = conn
+        .execute(
+            "DELETE FROM shop_document_payments WHERE document_id = ?",
+            crate::turso_params![doc_id.clone()],
+        )
+        .await;
+
+    // Step 3: Calculate new totals
+    let mut subtotal: f64 = 0.0;
+    for line in &data.lines {
+        let cost = line.cost.unwrap_or(0.0);
+        subtotal += line.qty * cost;
+    }
+    let cd_amt = data.cash_discount_amt.unwrap_or_else(|| {
+        if let Some(cd_pct) = data.cash_discount_pct {
+            (subtotal * cd_pct) / 100.0
+        } else {
+            0.0
+        }
+    });
+    let inward_exp = data.inward_expense.unwrap_or(0.0);
+    let grand_total = (subtotal - cd_amt + inward_exp).max(0.0);
+    let paid_amt = data.amount_paid.unwrap_or(0.0);
+    let due_amt = (grand_total - paid_amt).max(0.0);
+    let doc_status = if grand_total > 0.0 && paid_amt >= grand_total {
+        "paid"
+    } else if paid_amt > 0.0 {
+        "partial"
+    } else {
+        "confirmed"
+    };
+
+    let notes = data
+        .vendor_name
+        .as_ref()
+        .map(|v| format!("Vendor: {}", v))
+        .or_else(|| data.notes.clone());
+
+    // Step 4: Update document header
+    conn.execute(
+        "UPDATE shop_documents SET \
+         ref_number = ?, vendor_bill_date = ?, transaction_id = ?, payment_method = ?, media_id = ?, \
+         warehouse_id = ?, status = ?, vendor_id = ?, \
+         subtotal = ?, discount_amt = 0, cash_discount_pct = ?, cash_discount_amt = ?, inward_expense = ?, \
+         taxable_amt = ?, grand_total = ?, amount_paid = ?, amount_due = ?, \
+         transporter_name = ?, lr_number = ?, vehicle_number = ?, notes = ?, updated_at = strftime('%s','now') \
+         WHERE id = ? AND profile_id = ?",
+        crate::turso_params![
+            data.ref_number,
+            data.vendor_bill_date,
+            data.transaction_id.clone(),
+            data.payment_method.clone(),
+            data.media_id,
+            warehouse_id.clone(),
+            doc_status,
+            data.vendor_id.clone(),
+            subtotal,
+            data.cash_discount_pct.unwrap_or(0.0),
+            cd_amt,
+            inward_exp,
+            subtotal,
+            grand_total,
+            paid_amt,
+            due_amt,
+            data.transporter_name,
+            data.lr_number,
+            data.vehicle_number,
+            notes.unwrap_or_default(),
+            doc_id.clone(),
+            profile_id.clone()
+        ],
+    ).await.map_err(|e| format!("update doc: {}", e))?;
+
+    // Step 5: Record payment if any
+    if paid_amt > 0.0 {
+        let pay_id = new_id("pay");
+        let pay_mode = data.payment_method.unwrap_or_else(|| "cash".to_string());
+        conn.execute(
+            "INSERT INTO shop_document_payments \
+             (id, profile_id, document_id, amount, payment_mode, reference) \
+             VALUES (?, ?, ?, ?, ?, ?)",
+            crate::turso_params![
+                pay_id,
+                profile_id.clone(),
+                doc_id.clone(),
+                paid_amt,
+                pay_mode,
+                data.transaction_id
+            ],
+        )
+        .await
+        .ok();
+    }
+
+    // Step 6: Re-insert ledger rows, batches, and document lines
+    for line in &data.lines {
+        let free = line.free_qty.unwrap_or(0.0);
+        let total_in = line.qty + free;
+        let balance = get_balance(&conn, &line.item_id, &warehouse_id).await;
+        let new_balance = balance + total_in;
+        let ledger_id = new_id("sl");
+        let cost = line.cost.unwrap_or(0.0);
+
+        let landing_cost = line.landing_cost.unwrap_or_else(|| {
+            if total_in > 0.0 {
+                (line.qty * cost) / total_in
+            } else {
+                cost
+            }
+        });
+
+        conn.execute(
+            "INSERT INTO shop_stock_ledger \
+             (id, profile_id, item_id, warehouse_id, movement_type, qty_in, qty_out, \
+              balance_after, unit_cost, document_id) \
+             VALUES (?, ?, ?, ?, 'purchase', ?, 0, ?, ?, ?)",
+            crate::turso_params![
+                ledger_id,
+                profile_id.clone(),
+                line.item_id.clone(),
+                warehouse_id.clone(),
+                total_in,
+                new_balance,
+                landing_cost,
+                doc_id.clone()
+            ],
+        )
+        .await
+        .map_err(|e| format!("insert ledger: {}", e))?;
+
+        let mut batch_id_opt: Option<String> = None;
+        if let Some(ref batch_no) = line.batch_no {
+            let b_trimmed = batch_no.trim();
+            if !b_trimmed.is_empty() {
+                let batch_id = new_id("batch");
+                conn.execute(
+                    "INSERT INTO shop_item_batches \
+                     (id, profile_id, item_id, batch_no, expiry_date, qty_received, qty_remaining, \
+                      purchase_price, mrp, landing_cost, pack_size, conversion_factor, warehouse_id, shelf_location, is_active) \
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
+                    crate::turso_params![
+                        batch_id.clone(),
+                        profile_id.clone(),
+                        line.item_id.clone(),
+                        b_trimmed.to_string(),
+                        line.expiry_date,
+                        total_in,
+                        total_in,
+                        cost,
+                        line.mrp.unwrap_or(0.0),
+                        landing_cost,
+                        line.pack_size.clone(),
+                        line.conversion_factor.unwrap_or(1.0),
+                        warehouse_id.clone(),
+                        line.shelf_location.clone()
+                    ],
+                )
+                .await
+                .ok();
+                batch_id_opt = Some(batch_id);
+            }
+        }
+
+        let doc_line_id = new_id("docl");
+        let line_total = line.qty * cost;
+        let _ = conn.execute(
+            "INSERT INTO shop_document_lines \
+             (id, profile_id, document_id, item_id, description, batch_id, qty, free_qty, unit_cost, landing_cost, mrp, \
+              pack_size, conversion_factor, scheme_on, scheme_free, line_total, pricing_snapshot) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            crate::turso_params![
+                doc_line_id,
+                profile_id.clone(),
+                doc_id.clone(),
+                line.item_id.clone(),
+                line.item_name.clone(),
+                batch_id_opt,
+                line.qty,
+                free,
+                cost,
+                landing_cost,
+                line.mrp.unwrap_or(0.0),
+                line.pack_size.clone(),
+                line.conversion_factor.unwrap_or(1.0),
+                line.scheme_on.unwrap_or(0.0),
+                line.scheme_free.unwrap_or(0.0),
+                line_total,
+                line.pricing_snapshot.clone()
+            ],
+        ).await;
+
+        if let Some(sp) = line.selling_price {
+            if sp > 0.0 {
+                conn.execute(
+                    "UPDATE shop_items SET price = ?1, updated_at = strftime('%s','now') WHERE id = ?2 AND profile_id = ?3",
+                    crate::turso_params![sp, line.item_id.clone(), profile_id.clone()],
+                ).await.ok();
+            }
+        }
+        if let Some(c) = line.cost {
+            if c > 0.0 {
+                conn.execute(
+                    "UPDATE shop_items SET cost_price = ?1, updated_at = strftime('%s','now') WHERE id = ?2 AND profile_id = ?3",
+                    crate::turso_params![c, line.item_id.clone(), profile_id.clone()],
+                ).await.ok();
+            }
+        }
+    }
+
+    Ok(doc_id)
 }

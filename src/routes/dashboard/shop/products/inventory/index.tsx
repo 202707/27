@@ -107,21 +107,49 @@ const mv = (type: string) => MV[type] ?? { label: type, color: "var(--text-secon
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
+export interface GoodsReceiptSummary {
+  id: string;
+  doc_number: string;
+  ref_number?: string;
+  doc_date: number;
+  vendor_bill_date?: number;
+  status: string;
+  subtotal: number;
+  cash_discount_pct: number;
+  cash_discount_amt: number;
+  inward_expense: number;
+  grand_total: number;
+  amount_paid: number;
+  amount_due: number;
+  payment_method?: string;
+  warehouse_id?: string;
+  warehouse_name?: string;
+  vendor_id?: string;
+  vendor_name?: string;
+  line_count: number;
+  total_qty: number;
+  notes?: string;
+  created_at: number;
+}
+
 export default component$(() => {
   useStylesScoped$(STYLES);
 
   const store      = useContext(ProductsCtx);
   const positions  = useSignal<StockPosition[]>(store.positions);
   const ledger     = useSignal<LedgerEntry[]>(store.ledger);
+  const receipts   = useSignal<GoodsReceiptSummary[]>([]);
   const loadingPos = useSignal(store.loading && store.positions.length === 0);
   const loadingLed = useSignal(store.loading && store.ledger.length === 0);
+  const loadingReceipts = useSignal(false);
   const loadingMore = useSignal(false);
   const hasMore    = useSignal(true);   // false once a page returns < PAGE rows
   const offset     = useSignal(0);
-  const tab        = useSignal<"position" | "movements">("position");
+  const tab        = useSignal<"position" | "movements" | "purchases">("position");
   const search     = useSignal("");
   const showReceive  = useSignal(false);
   const showAdjust   = useSignal(false);
+  const editingReceipt = useSignal<any | null>(null);
   const adjustItemId   = useSignal("");
   const adjustItemName = useSignal("");
 
@@ -191,9 +219,22 @@ export default component$(() => {
     }
   });
 
+  const loadReceipts = $(async () => {
+    loadingReceipts.value = true;
+    try {
+      const res = await invoke<GoodsReceiptSummary[]>("shop_list_goods_receipts", { limit: 100, offset: 0 });
+      receipts.value = res;
+    } catch (e) {
+      console.error("[Inventory] loadReceipts failed:", e);
+    } finally {
+      loadingReceipts.value = false;
+    }
+  });
+
   const reloadAll = $(async () => {
     loadPosition();
     loadLedgerPage(true);
+    loadReceipts();
     store.refresh();
   });
 
@@ -201,6 +242,7 @@ export default component$(() => {
   useVisibleTask$(async () => {
     if (positions.value.length === 0) loadPosition();
     if (ledger.value.length === 0) loadLedgerPage(true);
+    loadReceipts();
   });
 
   // ── Computed ───────────────────────────────────────────────────────────
@@ -226,6 +268,18 @@ export default component$(() => {
     );
   });
 
+  const filteredReceipts = useComputed$(() => {
+    const q = search.value.toLowerCase().trim();
+    if (!q) return receipts.value;
+    return receipts.value.filter(r =>
+      r.doc_number.toLowerCase().includes(q) ||
+      (r.ref_number ?? "").toLowerCase().includes(q) ||
+      (r.vendor_name ?? "").toLowerCase().includes(q) ||
+      (r.warehouse_name ?? "").toLowerCase().includes(q) ||
+      r.status.toLowerCase().includes(q)
+    );
+  });
+
   const totalSkus  = useComputed$(() => new Set(positions.value.map(p => p.item_id)).size);
   const lowCount   = useComputed$(() => positions.value.filter(p => p.is_low).length);
   const zeroCount  = useComputed$(() => positions.value.filter(p => p.qty_on_hand <= 0).length);
@@ -246,6 +300,16 @@ export default component$(() => {
     showAdjust.value     = true;
   });
 
+  const openEditReceipt = $(async (r: GoodsReceiptSummary) => {
+    try {
+      const detail = await invoke<any>("shop_get_goods_receipt", { docId: r.id });
+      editingReceipt.value = detail;
+      showReceive.value = true;
+    } catch (e) {
+      console.error("[Inventory] openEditReceipt failed:", e);
+    }
+  });
+
   // ── Styles ─────────────────────────────────────────────────────────────
 
   const thL = { padding: "0.625rem 0.75rem", textAlign: "left"  as const, fontWeight: "600" as const, color: "var(--text-secondary)", fontSize: "0.75rem", textTransform: "uppercase" as const, letterSpacing: "0.04em", whiteSpace: "nowrap" as const };
@@ -253,7 +317,7 @@ export default component$(() => {
 
   return (
     <>
-      <ReceiveStockSlideOver open={showReceive} onSaved$={reloadAll} />
+      <ReceiveStockSlideOver open={showReceive} editingDocument={editingReceipt} onSaved$={reloadAll} />
       <AdjustStockSlideOver  open={showAdjust}  prefillItemId={adjustItemId} prefillItemName={adjustItemName} onSaved$={reloadAll} />
 
       {/* ── 1. Stats cards ─────────────────────────────────────────────────── */}
@@ -299,10 +363,15 @@ export default component$(() => {
             Movements
             {ledger.value.length > 0 && <span class="inv-badge">{ledger.value.length}{hasMore.value ? "+" : ""}</span>}
           </button>
+          <button type="button" class={`inv-tab ${tab.value === "purchases" ? "active" : "inactive"}`} onClick$={() => { tab.value = "purchases"; }}>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+            Purchases
+            {receipts.value.length > 0 && <span class="inv-badge">{receipts.value.length}</span>}
+          </button>
         </div>
 
         {/* Receive Stock */}
-        <button type="button" onClick$={() => { showReceive.value = true; }}
+        <button type="button" onClick$={() => { editingReceipt.value = null; showReceive.value = true; }}
           style={{ display: "flex", alignItems: "center", gap: "0.4rem", background: "var(--button-primary-bg)", color: "var(--button-primary-text)", border: "none", borderRadius: "0.375rem", padding: "0 0.875rem", height: "2.25rem", fontSize: "0.875rem", fontWeight: "600", cursor: "pointer", flexShrink: 0 }}>
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
           Receive Stock
@@ -500,6 +569,116 @@ export default component$(() => {
               </div>
             </div>
           </>
+        )
+      )}
+
+      {/* ── 3c. PURCHASES tab ───────────────────────────────────────────────── */}
+      {tab.value === "purchases" && (
+        loadingReceipts.value ? (
+          <div style={{ textAlign: "center", padding: "3rem 0", color: "var(--text-secondary)", fontSize: "0.875rem" }}>Loading purchases…</div>
+        ) : filteredReceipts.value.length === 0 ? (
+          <div style={{ textAlign: "center", padding: "4rem 0", color: "var(--text-secondary)" }}>
+            <div style={{ fontSize: "2.5rem", marginBottom: "0.5rem" }}>🧾</div>
+            <div style={{ fontSize: "0.9375rem", fontWeight: "600", color: "var(--text-primary)", marginBottom: "0.375rem" }}>No purchase receipts yet</div>
+            <div style={{ fontSize: "0.8125rem", maxWidth: "26rem", margin: "0 auto 0.75rem", lineHeight: 1.65 }}>
+              Click <strong>Receive Stock</strong> to log a vendor bill / purchase entry with rates, trade discounts, and tax slabs.
+            </div>
+            <button
+              type="button"
+              onClick$={() => {
+                editingReceipt.value = null;
+                showReceive.value = true;
+              }}
+              style={{ display: "inline-flex", alignItems: "center", gap: "0.4rem", background: "var(--button-primary-bg)", color: "var(--button-primary-text)", border: "none", borderRadius: "0.375rem", padding: "0 1.25rem", height: "2.5rem", fontSize: "0.9375rem", fontWeight: "600", cursor: "pointer" }}
+            >
+              Receive Stock
+            </button>
+          </div>
+        ) : (
+          <div style={{ overflowX: "auto", background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.5rem" }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.875rem" }}>
+              <thead>
+                <tr style={{ background: "var(--surface-3)", borderBottom: "1px solid var(--border)" }}>
+                  <th style={thL}>Receipt / Bill #</th>
+                  <th style={thL}>Date</th>
+                  <th style={thL}>Vendor / Supplier</th>
+                  <th style={thL}>Warehouse</th>
+                  <th style={thR}>Items / Qty</th>
+                  <th style={thR}>Grand Total</th>
+                  <th style={thR}>Paid</th>
+                  <th style={{ ...thL, textAlign: "center" }}>Status</th>
+                  <th style={{ ...thL, width: "4rem", textAlign: "center" }}>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredReceipts.value.map(r => (
+                  <tr
+                    key={r.id}
+                    style={{ borderBottom: "1px solid var(--border)", cursor: "pointer" }}
+                    onClick$={() => openEditReceipt(r)}
+                  >
+                    <td style={{ padding: "0.625rem 0.875rem" }}>
+                      <div style={{ fontWeight: "600", color: "var(--text-primary)", fontFamily: "monospace", fontSize: "0.8125rem" }}>{r.doc_number}</div>
+                      {r.ref_number && (
+                        <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
+                          Bill: {r.ref_number}
+                        </div>
+                      )}
+                    </td>
+                    <td style={{ padding: "0.625rem 0.875rem", color: "var(--text-secondary)", fontSize: "0.8125rem", whiteSpace: "nowrap" }}>
+                      {fmtDate(r.vendor_bill_date || r.doc_date || r.created_at)}
+                    </td>
+                    <td style={{ padding: "0.625rem 0.875rem", color: "var(--text-primary)", fontWeight: "500" }}>
+                      {r.vendor_name || "—"}
+                    </td>
+                    <td style={{ padding: "0.625rem 0.875rem", color: "var(--text-secondary)" }}>
+                      {r.warehouse_name || "Main Warehouse"}
+                    </td>
+                    <td style={{ padding: "0.625rem 0.875rem", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
+                      <span style={{ fontWeight: "600", color: "var(--text-primary)" }}>{r.line_count}</span>
+                      <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginLeft: "0.25rem" }}>({r.total_qty} units)</span>
+                    </td>
+                    <td style={{ padding: "0.625rem 0.875rem", textAlign: "right", fontVariantNumeric: "tabular-nums", fontWeight: "700", color: "var(--text-primary)" }}>
+                      ₹{r.grand_total.toFixed(2)}
+                    </td>
+                    <td style={{ padding: "0.625rem 0.875rem", textAlign: "right", fontVariantNumeric: "tabular-nums", color: r.amount_paid > 0 ? "#16a34a" : "var(--text-secondary)" }}>
+                      ₹{r.amount_paid.toFixed(2)}
+                    </td>
+                    <td style={{ padding: "0.625rem 0.875rem", textAlign: "center" }}>
+                      {r.status === "paid" ? (
+                        <span style={{ background: "rgba(34,197,94,0.1)", color: "#22c55e", borderRadius: "0.25rem", padding: "0.15rem 0.5rem", fontSize: "0.75rem", fontWeight: "600" }}>Paid</span>
+                      ) : r.status === "partial" ? (
+                        <span style={{ background: "rgba(245,158,11,0.12)", color: "#f59e0b", borderRadius: "0.25rem", padding: "0.15rem 0.5rem", fontSize: "0.75rem", fontWeight: "600" }}>Partial</span>
+                      ) : (
+                        <span style={{ background: "rgba(239,68,68,0.12)", color: "var(--error)", borderRadius: "0.25rem", padding: "0.15rem 0.5rem", fontSize: "0.75rem", fontWeight: "600" }}>Unpaid / Credit</span>
+                      )}
+                    </td>
+                    <td style={{ padding: "0.625rem 0.75rem", textAlign: "center" }}>
+                      <button
+                        type="button"
+                        onClick$={(e) => {
+                          e.stopPropagation();
+                          openEditReceipt(r);
+                        }}
+                        style={{
+                          background: "var(--surface-3)",
+                          border: "1px solid var(--border)",
+                          borderRadius: "0.375rem",
+                          padding: "0.25rem 0.5rem",
+                          fontSize: "0.75rem",
+                          fontWeight: "600",
+                          color: "var(--accent)",
+                          cursor: "pointer",
+                        }}
+                      >
+                        Edit
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )
       )}
     </>

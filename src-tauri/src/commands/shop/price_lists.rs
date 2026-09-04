@@ -208,17 +208,26 @@ pub async fn shop_assign_customer_price_list(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
+    let clean_pl = price_list_id.filter(|s| !s.trim().is_empty() && s != "none");
+
     conn.execute(
-        "UPDATE crm_contacts SET price_list_id = ? WHERE id = ? AND profile_id = ?",
-        crate::turso_params![price_list_id, customer_id, profile_id],
+        "UPDATE shop_customers SET price_list_id = ? WHERE id = ? AND profile_id = ?",
+        crate::turso_params![clean_pl.clone(), customer_id.clone(), profile_id.clone()],
     )
     .await
     .map_err(|e| e.to_string())?;
+
+    // Best-effort sync to crm_contacts if linked/present
+    let _ = conn.execute(
+        "UPDATE crm_contacts SET price_list_id = ? WHERE id = ? AND profile_id = ?",
+        crate::turso_params![clean_pl, customer_id, profile_id],
+    ).await;
+
     Ok(())
 }
 
 /// Resolve the effective unit price for an item given a customer.
-/// Called at billing time — returns None if no override (use base price).
+/// Called at billing time — returns base_price if no override.
 /// Logic: if customer has price_list_id → look up item in price_list_items JSON;
 ///        if not found there, apply discount_pct to base_price.
 #[tauri::command]
@@ -232,21 +241,36 @@ pub async fn shop_resolve_item_price(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    // Step 1: get customer's price_list_id (scoped Rows)
+    // Step 1: get customer's price_list_id from shop_customers (with crm_contacts fallback)
     let price_list_id: Option<String> = {
         let mut rows = conn
             .query(
-                "SELECT price_list_id FROM crm_contacts WHERE id = ? AND profile_id = ?",
+                "SELECT price_list_id FROM shop_customers WHERE id = ? AND profile_id = ?",
                 crate::turso_params![customer_id.clone(), profile_id.clone()],
             )
             .await
             .map_err(|e| e.to_string())?;
-        let pl = if let Ok(Some(row)) = rows.next().await {
-            row.get::<String>(0).ok()
+        let mut pl = if let Ok(Some(row)) = rows.next().await {
+            row.get::<String>(0).ok().filter(|s| !s.is_empty())
         } else {
             None
         };
         while rows.next().await.map(|r| r.is_some()).unwrap_or(false) {}
+
+        if pl.is_none() {
+            if let Ok(mut crm_rows) = conn
+                .query(
+                    "SELECT price_list_id FROM crm_contacts WHERE id = ? AND profile_id = ?",
+                    crate::turso_params![customer_id.clone(), profile_id.clone()],
+                )
+                .await
+            {
+                if let Ok(Some(crow)) = crm_rows.next().await {
+                    pl = crow.get::<String>(0).ok().filter(|s| !s.is_empty());
+                }
+                while crm_rows.next().await.map(|r| r.is_some()).unwrap_or(false) {}
+            }
+        }
         pl
     };
 

@@ -18,12 +18,16 @@ import {
   type PropFunction,
 } from "@builder.io/qwik";
 import { invoke } from "@tauri-apps/api/core";
+import { LuImage, LuBuilding2 } from "@qwikest/icons/lucide";
+import { MediaPickerModal, type MediaItem } from "~/components/media/MediaPickerModal";
 
 export interface VendorBasic {
   id: string;
   name: string;
   phone?: string;
   payment_terms: string;
+  media_id?: string | null;
+  image_url?: string | null;
 }
 
 export interface VendorLookupSlideOverProps {
@@ -64,9 +68,12 @@ export const VendorLookupSlideOver = component$<VendorLookupSlideOverProps>(
     const addError = useSignal<string | null>(null);
 
     // new-vendor form
-    const fname  = useSignal("");
-    const fphone = useSignal("");
-    const fterms = useSignal("immediate");
+    const fname     = useSignal("");
+    const fphone    = useSignal("");
+    const fterms    = useSignal("immediate");
+    const fmedia_id = useSignal<string | null>(null);
+    const fimage_url = useSignal<string | null>(null);
+    const showMediaPicker = useSignal(false);
 
     const load = $(async () => {
       loading.value = true;
@@ -83,12 +90,14 @@ export const VendorLookupSlideOver = component$<VendorLookupSlideOverProps>(
     useVisibleTask$(async ({ track }) => {
       const isOpen = track(() => open.value);
       if (!isOpen) {
-        search.value  = "";
-        showAdd.value = false;
-        fname.value   = "";
-        fphone.value  = "";
-        fterms.value  = "immediate";
-        addError.value = null;
+        search.value     = "";
+        showAdd.value    = false;
+        fname.value      = "";
+        fphone.value     = "";
+        fterms.value     = "immediate";
+        fmedia_id.value  = null;
+        fimage_url.value = null;
+        addError.value   = null;
         return;
       }
       await load();
@@ -117,11 +126,14 @@ export const VendorLookupSlideOver = component$<VendorLookupSlideOverProps>(
             name: fname.value.trim(),
             phone: fphone.value.trim() || null,
             payment_terms: fterms.value,
+            media_id: fmedia_id.value || null,
+            image_url: fimage_url.value || null,
           },
         });
         await load();
         showAdd.value = false;
         fname.value = ""; fphone.value = ""; fterms.value = "immediate";
+        fmedia_id.value = null; fimage_url.value = null;
         // Auto-pick the newly created vendor
         await onPicked$(created);
         open.value = false;
@@ -135,8 +147,9 @@ export const VendorLookupSlideOver = component$<VendorLookupSlideOverProps>(
     if (!open.value) return <></>;
 
     return (
-      /* Overlay */
-      <div
+      <>
+        {/* Overlay */}
+        <div
         style={{
           position: "fixed",
           inset: 0,
@@ -240,6 +253,37 @@ export const VendorLookupSlideOver = component$<VendorLookupSlideOverProps>(
                       ))}
                     </select>
                   </div>
+                  <div>
+                    <label style={lbl}>Vendor Logo / Photo</label>
+                    <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+                      <div style={{ width: "2.75rem", height: "2.75rem", borderRadius: "0.375rem", background: "var(--surface-3)", border: "1px dashed var(--border)", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", flexShrink: 0 }}>
+                        {fimage_url.value ? (
+                          <img src={fimage_url.value} alt="Vendor" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                        ) : (
+                          <LuBuilding2 style="width:1.25rem;height:1.25rem;color:var(--text-secondary);" />
+                        )}
+                      </div>
+                      <div style={{ display: "flex", gap: "0.375rem" }}>
+                        <button
+                          type="button"
+                          onClick$={() => { showMediaPicker.value = true; }}
+                          style={{ padding: "0.35rem 0.65rem", background: "var(--field-fill)", border: "1px solid var(--border)", borderRadius: "0.375rem", fontSize: "0.75rem", fontWeight: "500", color: "var(--text-primary)", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "0.25rem" }}
+                        >
+                          <LuImage style="width:0.75rem;height:0.75rem;" />
+                          {fimage_url.value ? "Change Logo" : "Select Logo"}
+                        </button>
+                        {fimage_url.value && (
+                          <button
+                            type="button"
+                            onClick$={() => { fmedia_id.value = null; fimage_url.value = null; }}
+                            style={{ padding: "0.35rem 0.5rem", background: "transparent", border: "none", color: "var(--error)", fontSize: "0.75rem", cursor: "pointer" }}
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
                   <button type="button"
                     disabled={saving.value}
                     onClick$={handleCreate}
@@ -279,9 +323,18 @@ export const VendorLookupSlideOver = component$<VendorLookupSlideOverProps>(
                       transition: "border-color 0.12s, background 0.12s",
                     }}
                   >
-                    <div>
-                      <div style={{ fontWeight: "500", color: "var(--text-primary)", fontSize: "0.875rem" }}>{v.name}</div>
-                      {v.phone && <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.1rem" }}>{v.phone}</div>}
+                    <div style={{ display: "flex", alignItems: "center", gap: "0.625rem", minWidth: 0 }}>
+                      <div style={{ width: "2.25rem", height: "2.25rem", borderRadius: "0.375rem", background: "var(--surface-3)", border: "1px solid var(--border)", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", flexShrink: 0, fontWeight: "600", fontSize: "0.8125rem", color: "var(--text-primary)" }}>
+                        {v.image_url ? (
+                          <img src={v.image_url} alt={v.name} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                        ) : (
+                          v.name.charAt(0).toUpperCase()
+                        )}
+                      </div>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontWeight: "500", color: "var(--text-primary)", fontSize: "0.875rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{v.name}</div>
+                        {v.phone && <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.1rem" }}>{v.phone}</div>}
+                      </div>
                     </div>
                     <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
                       <span style={{ fontSize: "0.7rem", background: "var(--surface-3)", border: "1px solid var(--border)", borderRadius: "0.2rem", padding: "0.1rem 0.35rem", color: "var(--text-secondary)" }}>
@@ -298,6 +351,18 @@ export const VendorLookupSlideOver = component$<VendorLookupSlideOverProps>(
           </div>
         </div>
       </div>
-    );
-  }
+
+      {/* Media Picker Modal for Vendor Logo */}
+      <MediaPickerModal
+        open={showMediaPicker}
+        filterType="image"
+        zIndex={700}
+        onSelected$={$((media: MediaItem) => {
+          fmedia_id.value = media.id;
+          fimage_url.value = media.url || media.local_url || "";
+        })}
+      />
+    </>
+  );
+}
 );

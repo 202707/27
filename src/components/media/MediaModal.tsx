@@ -32,6 +32,7 @@ const wrapIcon = (svg: string) => svg.replace('<svg ', '<svg style="width:100%;h
 
 export interface MediaModalProps {
   open: Signal<boolean>;
+  zIndex?: number;
   onUploaded$: PropFunction<(media: MediaItem) => void>;
 }
 
@@ -44,7 +45,7 @@ interface WebflowConfig {
   site_id?: string;
 }
 
-export const MediaModal = component$<MediaModalProps>(({ open, onUploaded$ }) => {
+export const MediaModal = component$<MediaModalProps>(({ open, zIndex, onUploaded$ }) => {
   const uploading = useSignal(false);
   const r2Connected = useSignal(false);
   const webflowConnected = useSignal(false);
@@ -195,7 +196,7 @@ export const MediaModal = component$<MediaModalProps>(({ open, onUploaded$ }) =>
   const isCurrentProviderConnected = storageProvider.value === "r2" ? r2Connected.value : webflowConnected.value;
 
   return (
-    <SlideOver open={open} title="Upload Media" subtitle="Upload to R2 / Webflow Assets or add public URLs." width="520px">
+    <SlideOver open={open} title="Upload Media" subtitle="Upload to R2 / Webflow Assets or add public URLs." width="520px" zIndex={zIndex}>
       <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
         {error.value && (
           <div style={{ padding: "0.75rem", borderRadius: "0.5rem", background: "rgba(239, 68, 68, 0.1)", border: "1px solid rgba(239, 68, 68, 0.2)", color: "#ef4444", fontSize: "0.8125rem", display: "flex", alignItems: "center", gap: "0.5rem" }}>

@@ -12,7 +12,9 @@ import {
   $,
 } from "@builder.io/qwik";
 import { invoke } from "@tauri-apps/api/core";
+import { LuImage, LuBuilding2, LuTrash2 } from "@qwikest/icons/lucide";
 import { SlideOver } from "~/components/SlideOver";
+import { MediaPickerModal, type MediaItem } from "~/components/media/MediaPickerModal";
 
 interface Vendor {
   id: string;
@@ -26,6 +28,8 @@ interface Vendor {
   gst_compliance_rating?: number;
   is_active: number;
   created_at: number;
+  media_id?: string | null;
+  image_url?: string | null;
 }
 
 interface VendorDetail extends Vendor {
@@ -70,6 +74,9 @@ export default component$(() => {
   const addGstin = useSignal("");
   const addTerms = useSignal("immediate");
   const addGstRating = useSignal("");
+  const addMediaId = useSignal<string | null>(null);
+  const addImageUrl = useSignal<string | null>(null);
+  const showAddMediaPicker = useSignal(false);
   const addSaving = useSignal(false);
   const addError = useSignal<string | null>(null);
 
@@ -87,6 +94,9 @@ export default component$(() => {
   const editGstin = useSignal("");
   const editTerms = useSignal("immediate");
   const editGstRating = useSignal("");
+  const editMediaId = useSignal<string | null>(null);
+  const editImageUrl = useSignal<string | null>(null);
+  const showEditMediaPicker = useSignal(false);
   const editSaving = useSignal(false);
   const editError = useSignal<string | null>(null);
 
@@ -132,11 +142,15 @@ export default component$(() => {
     editGstin.value = v.gstin || "";
     editTerms.value = v.payment_terms || "immediate";
     editGstRating.value = v.gst_compliance_rating != null ? String(v.gst_compliance_rating) : "";
+    editMediaId.value = v.media_id ?? null;
+    editImageUrl.value = v.image_url ?? null;
 
     detailLoading.value = true;
     invoke<VendorDetail>("shop_get_vendor_detail", { vendorId: v.id })
       .then((d) => {
         detail.value = d;
+        if (d.media_id) editMediaId.value = d.media_id;
+        if (d.image_url) editImageUrl.value = d.image_url;
       })
       .catch((e) => console.error("[VendorDetail]", e))
       .finally(() => {
@@ -160,6 +174,8 @@ export default component$(() => {
           gstin: addGstin.value.trim() || null,
           payment_terms: addTerms.value,
           gst_compliance_rating: addGstRating.value ? parseInt(addGstRating.value, 10) : null,
+          media_id: addMediaId.value || null,
+          image_url: addImageUrl.value || null,
         },
       });
       showAdd.value = false;
@@ -169,6 +185,8 @@ export default component$(() => {
       addGstin.value = "";
       addTerms.value = "immediate";
       addGstRating.value = "";
+      addMediaId.value = null;
+      addImageUrl.value = null;
       await load();
     } catch (e) {
       addError.value = String(e);
@@ -196,6 +214,8 @@ export default component$(() => {
           gstin: editGstin.value.trim() || null,
           payment_terms: editTerms.value,
           gst_compliance_rating: rating,
+          media_id: editMediaId.value || null,
+          image_url: editImageUrl.value || null,
         },
       });
 
@@ -207,6 +227,8 @@ export default component$(() => {
         gstin: editGstin.value.trim() || undefined,
         payment_terms: editTerms.value,
         gst_compliance_rating: rating ?? undefined,
+        media_id: editMediaId.value || null,
+        image_url: editImageUrl.value || null,
       };
 
       detailBasic.value = updatedVendor;
@@ -358,7 +380,16 @@ export default component$(() => {
                   }}
                 >
                   <td style={{ padding: "0.625rem 0.875rem", fontWeight: "500", color: "var(--text-primary)" }}>
-                    {v.name}
+                    <div style={{ display: "flex", alignItems: "center", gap: "0.625rem" }}>
+                      <div style={{ width: "2rem", height: "2rem", borderRadius: "0.375rem", background: "var(--surface-3)", border: "1px solid var(--border)", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", flexShrink: 0, fontWeight: "600", fontSize: "0.75rem", color: "var(--text-primary)" }}>
+                        {v.image_url ? (
+                          <img src={v.image_url} alt={v.name} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                        ) : (
+                          v.name.charAt(0).toUpperCase()
+                        )}
+                      </div>
+                      <span>{v.name}</span>
+                    </div>
                   </td>
                   <td style={{ padding: "0.625rem 0.875rem", color: "var(--text-secondary)" }}>
                     {v.phone ?? "—"}
@@ -522,6 +553,38 @@ export default component$(() => {
                 placeholder="e.g. 95"
                 style={inp}
               />
+            </div>
+          </div>
+
+          <div>
+            <label style={lbl}>Vendor Logo / Photo</label>
+            <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+              <div style={{ width: "3.25rem", height: "3.25rem", borderRadius: "0.375rem", background: "var(--surface-3)", border: "1px dashed var(--border)", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", flexShrink: 0 }}>
+                {addImageUrl.value ? (
+                  <img src={addImageUrl.value} alt="Vendor" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                ) : (
+                  <LuBuilding2 style="width:1.5rem;height:1.5rem;color:var(--text-secondary);" />
+                )}
+              </div>
+              <div style={{ display: "flex", gap: "0.375rem" }}>
+                <button
+                  type="button"
+                  onClick$={() => { showAddMediaPicker.value = true; }}
+                  style={{ padding: "0.35rem 0.65rem", background: "var(--field-fill)", border: "1px solid var(--border)", borderRadius: "0.375rem", fontSize: "0.75rem", fontWeight: "500", color: "var(--text-primary)", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "0.25rem" }}
+                >
+                  <LuImage style="width:0.75rem;height:0.75rem;" />
+                  {addImageUrl.value ? "Change Logo" : "Select Logo"}
+                </button>
+                {addImageUrl.value && (
+                  <button
+                    type="button"
+                    onClick$={() => { addMediaId.value = null; addImageUrl.value = null; }}
+                    style={{ padding: "0.35rem 0.5rem", background: "transparent", border: "none", color: "var(--error)", fontSize: "0.75rem", cursor: "pointer" }}
+                  >
+                    Remove
+                  </button>
+                )}
+              </div>
             </div>
           </div>
 
@@ -699,6 +762,38 @@ export default component$(() => {
                 </div>
               </div>
 
+              <div>
+                <label style={lbl}>Vendor Logo / Photo</label>
+                <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+                  <div style={{ width: "3.25rem", height: "3.25rem", borderRadius: "0.375rem", background: "var(--surface-3)", border: "1px dashed var(--border)", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", flexShrink: 0 }}>
+                    {editImageUrl.value ? (
+                      <img src={editImageUrl.value} alt="Vendor" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                    ) : (
+                      <LuBuilding2 style="width:1.5rem;height:1.5rem;color:var(--text-secondary);" />
+                    )}
+                  </div>
+                  <div style={{ display: "flex", gap: "0.375rem" }}>
+                    <button
+                      type="button"
+                      onClick$={() => { showEditMediaPicker.value = true; }}
+                      style={{ padding: "0.35rem 0.65rem", background: "var(--field-fill)", border: "1px solid var(--border)", borderRadius: "0.375rem", fontSize: "0.75rem", fontWeight: "500", color: "var(--text-primary)", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "0.25rem" }}
+                    >
+                      <LuImage style="width:0.75rem;height:0.75rem;" />
+                      {editImageUrl.value ? "Change Logo" : "Select Logo"}
+                    </button>
+                    {editImageUrl.value && (
+                      <button
+                        type="button"
+                        onClick$={() => { editMediaId.value = null; editImageUrl.value = null; }}
+                        style={{ padding: "0.35rem 0.5rem", background: "transparent", border: "none", color: "var(--error)", fontSize: "0.75rem", cursor: "pointer" }}
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
               <div style={{ display: "flex", gap: "0.5rem", justifyContent: "flex-end", marginTop: "0.5rem" }}>
                 <button
                   type="button"
@@ -741,6 +836,60 @@ export default component$(() => {
             </div>
           ) : (
             <>
+              {/* Vendor Profile & Logo Header */}
+              {detailBasic.value && (
+                <div style={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.5rem", padding: "0.875rem 1rem", display: "flex", alignItems: "center", gap: "1rem" }}>
+                  <div style={{ width: "3.5rem", height: "3.5rem", borderRadius: "0.375rem", background: "var(--surface-3)", border: "1px solid var(--border)", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", flexShrink: 0, fontWeight: "700", fontSize: "1.25rem", color: "var(--text-primary)" }}>
+                    {editImageUrl.value ? (
+                      <img src={editImageUrl.value} alt={detailBasic.value.name} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                    ) : (
+                      detailBasic.value.name.charAt(0).toUpperCase()
+                    )}
+                  </div>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontWeight: "700", fontSize: "1rem", color: "var(--text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      {detailBasic.value.name}
+                    </div>
+                    {(detailBasic.value.phone || detailBasic.value.email) && (
+                      <div style={{ fontSize: "0.8125rem", color: "var(--text-secondary)", marginTop: "0.15rem" }}>
+                        {detailBasic.value.phone ? `${detailBasic.value.phone}${detailBasic.value.email ? ` • ${detailBasic.value.email}` : ""}` : detailBasic.value.email}
+                      </div>
+                    )}
+                    <div style={{ display: "flex", gap: "0.375rem", marginTop: "0.375rem" }}>
+                      <button
+                        type="button"
+                        onClick$={() => { showEditMediaPicker.value = true; }}
+                        style={{ padding: "0.25rem 0.6rem", background: "var(--field-fill)", border: "1px solid var(--border)", borderRadius: "0.25rem", fontSize: "0.72rem", fontWeight: "500", color: "var(--text-primary)", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "0.25rem" }}
+                      >
+                        <LuImage style="width:0.75rem;height:0.75rem;" />
+                        {editImageUrl.value ? "Change Logo" : "Add Logo"}
+                      </button>
+                      {editImageUrl.value && (
+                        <button
+                          type="button"
+                          onClick$={$(async () => {
+                            if (!detailBasic.value) return;
+                            editMediaId.value = null;
+                            editImageUrl.value = null;
+                            await invoke("shop_update_vendor", {
+                              data: {
+                                id: detailBasic.value.id,
+                                media_id: null,
+                                image_url: null,
+                              },
+                            });
+                            await load();
+                          })}
+                          style={{ padding: "0.25rem 0.5rem", background: "transparent", border: "none", color: "var(--error)", fontSize: "0.72rem", cursor: "pointer" }}
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {/* Basic stats cards */}
               {detailBasic.value && (
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.625rem" }}>
@@ -878,6 +1027,37 @@ export default component$(() => {
           )}
         </div>
       </SlideOver>
+
+      {/* Media Picker for Adding Vendor Logo */}
+      <MediaPickerModal
+        open={showAddMediaPicker}
+        filterType="image"
+        onSelected$={$((media: MediaItem) => {
+          addMediaId.value = media.id;
+          addImageUrl.value = media.url || media.local_url || "";
+        })}
+      />
+
+      {/* Media Picker for Editing Vendor Logo */}
+      <MediaPickerModal
+        open={showEditMediaPicker}
+        filterType="image"
+        onSelected$={$(async (media: MediaItem) => {
+          const url = media.url || media.local_url || "";
+          editMediaId.value = media.id;
+          editImageUrl.value = url;
+          if (detailBasic.value) {
+            await invoke("shop_update_vendor", {
+              data: {
+                id: detailBasic.value.id,
+                media_id: media.id,
+                image_url: url,
+              },
+            });
+            await load();
+          }
+        })}
+      />
     </>
   );
 });

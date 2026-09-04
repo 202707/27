@@ -11,8 +11,9 @@ import {
 } from "@builder.io/qwik";
 import type { DocumentHead } from "@builder.io/qwik-city";
 import { invoke } from "@tauri-apps/api/core";
-import { LuPlus, LuPencil, LuTrash2, LuAward, LuLoader } from "@qwikest/icons/lucide";
+import { LuPlus, LuPencil, LuTrash2, LuAward, LuLoader, LuImage } from "@qwikest/icons/lucide";
 import { SlideOver } from "~/components/SlideOver";
+import { MediaPickerModal, type MediaItem } from "~/components/media/MediaPickerModal";
 
 interface ShopBrand {
   id: string;
@@ -20,6 +21,7 @@ interface ShopBrand {
   slug: string;
   country_origin?: string | null;
   media_id?: string | null;
+  logo_url?: string | null;
   is_active: number;
 }
 
@@ -56,6 +58,9 @@ export default component$(() => {
   const fName     = useSignal("");
   const fSlug     = useSignal("");
   const fCountry  = useSignal("");
+  const fMediaId  = useSignal<string | null>(null);
+  const fLogoUrl  = useSignal<string | null>(null);
+  const showMediaPicker = useSignal(false);
 
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async () => {
@@ -71,6 +76,7 @@ export default component$(() => {
   const openAdd = $(() => {
     editing.value = null;
     fName.value = ""; fSlug.value = ""; fCountry.value = "";
+    fMediaId.value = null; fLogoUrl.value = null;
     error.value = null;
     panelOpen.value = true;
   });
@@ -80,6 +86,8 @@ export default component$(() => {
     fName.value   = brand.name;
     fSlug.value   = brand.slug;
     fCountry.value = brand.country_origin ?? "";
+    fMediaId.value = brand.media_id ?? null;
+    fLogoUrl.value = brand.logo_url ?? null;
     error.value   = null;
     panelOpen.value = true;
   });
@@ -92,6 +100,8 @@ export default component$(() => {
         name:           fName.value.trim(),
         slug:           fSlug.value.trim() || fName.value.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""),
         country_origin: fCountry.value.trim() || null,
+        media_id:       fMediaId.value || null,
+        logo_url:       fLogoUrl.value || null,
       };
       if (editing.value) {
         const updated = await invoke<ShopBrand>("shop_update_brand", {
@@ -174,6 +184,80 @@ export default component$(() => {
             />
           </div>
 
+          {/* Brand Logo Picker */}
+          <div>
+            <label style={labelStyle}>Brand Logo</label>
+            <div style={{ display: "flex", alignItems: "center", gap: "0.875rem" }}>
+              <div
+                style={{
+                  width: "4rem",
+                  height: "4rem",
+                  borderRadius: "0.5rem",
+                  background: "var(--surface-3)",
+                  border: "1px dashed var(--border)",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  overflow: "hidden",
+                  position: "relative",
+                  flexShrink: 0,
+                }}
+              >
+                {fLogoUrl.value ? (
+                  <img
+                    src={fLogoUrl.value}
+                    alt="Brand logo"
+                    style={{ width: "100%", height: "100%", objectFit: "contain" }}
+                  />
+                ) : (
+                  <LuAward style="width:1.75rem;height:1.75rem;color:var(--text-secondary);" />
+                )}
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: "0.375rem" }}>
+                <button
+                  type="button"
+                  onClick$={() => { showMediaPicker.value = true; }}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "0.375rem",
+                    padding: "0.4rem 0.75rem",
+                    background: "var(--field-fill)",
+                    border: "1px solid var(--border)",
+                    borderRadius: "0.375rem",
+                    fontSize: "0.8125rem",
+                    fontWeight: "500",
+                    color: "var(--text-primary)",
+                    cursor: "pointer",
+                  }}
+                >
+                  <LuImage style="width:0.875rem;height:0.875rem;" />
+                  {fLogoUrl.value ? "Change Logo" : "Select Logo"}
+                </button>
+                {fLogoUrl.value && (
+                  <button
+                    type="button"
+                    onClick$={() => { fMediaId.value = null; fLogoUrl.value = null; }}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "0.25rem",
+                      background: "transparent",
+                      border: "none",
+                      color: "var(--error)",
+                      fontSize: "0.75rem",
+                      cursor: "pointer",
+                      padding: 0,
+                    }}
+                  >
+                    <LuTrash2 style="width:0.75rem;height:0.75rem;" />
+                    Remove Logo
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
           {/* Sticky footer */}
           <div style={{ position: "sticky", bottom: "-1.5rem", margin: "0.5rem -1.5rem -1.5rem", padding: "1rem 1.5rem", background: "var(--surface-2)", borderTop: "1px solid var(--border)", display: "flex", gap: "0.75rem" }}>
             <button
@@ -200,6 +284,16 @@ export default component$(() => {
           </div>
         </div>
       </SlideOver>
+
+      {/* Media Picker Modal */}
+      <MediaPickerModal
+        open={showMediaPicker}
+        filterType="image"
+        onSelected$={$((media: MediaItem) => {
+          fMediaId.value = media.id;
+          fLogoUrl.value = media.url || media.local_url || "";
+        })}
+      />
 
       {/* ── Page header */}
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "1.5rem", flexWrap: "wrap", gap: "0.75rem" }}>
@@ -236,8 +330,12 @@ export default component$(() => {
               style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0.75rem 1rem", background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.5rem", gap: "0.75rem" }}
             >
               <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
-                <div style={{ width: "2.25rem", height: "2.25rem", borderRadius: "0.375rem", background: "var(--surface-3)", border: "1px solid var(--border)", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: "600", fontSize: "0.875rem", color: "var(--text-primary)" }}>
-                  {brand.name.charAt(0).toUpperCase()}
+                <div style={{ width: "2.5rem", height: "2.5rem", borderRadius: "0.375rem", background: "var(--surface-3)", border: "1px solid var(--border)", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: "600", fontSize: "0.875rem", color: "var(--text-primary)", overflow: "hidden", flexShrink: 0 }}>
+                  {brand.logo_url ? (
+                    <img src={brand.logo_url} alt={brand.name} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
+                  ) : (
+                    brand.name.charAt(0).toUpperCase()
+                  )}
                 </div>
                 <div>
                   <div style={{ fontWeight: "600", fontSize: "0.875rem", color: "var(--text-primary)" }}>{brand.name}</div>

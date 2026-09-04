@@ -161,7 +161,8 @@ pub const SHOP_OPS_SCHEMA: &[&str] = &[
     email                   TEXT,
     gstin                   TEXT,
     pan                     TEXT,
-    billing_addr            TEXT NOT NULL DEFAULT '{}',
+    billing_addr            TEXT,
+    pincode                 TEXT,
     city                    TEXT,
     state                   TEXT,
     country                 TEXT,
@@ -184,6 +185,8 @@ pub const SHOP_OPS_SCHEMA: &[&str] = &[
     addresses               TEXT NOT NULL DEFAULT '[]',
     gst_supply_type         TEXT NOT NULL DEFAULT 'regular',               -- regular | sez | export | overseas_consumer
     dl_no                   TEXT,                                          -- Drug License No. (pharma/medical invoices)
+    media_id                TEXT,
+    image_url               TEXT,
     is_active               INTEGER NOT NULL DEFAULT 1,
     created_at              INTEGER NOT NULL DEFAULT (strftime('%s','now')),
     updated_at              INTEGER NOT NULL DEFAULT (strftime('%s','now'))
@@ -287,6 +290,8 @@ pub const SHOP_OPS_SCHEMA: &[&str] = &[
     price_variance_pct REAL NOT NULL DEFAULT 0,
     notes             TEXT,
     dl_no             TEXT,                                      -- Drug License No. (pharma/medical invoices)
+    media_id          TEXT,
+    image_url         TEXT,
     is_active         INTEGER NOT NULL DEFAULT 1,
     created_at        INTEGER NOT NULL DEFAULT (strftime('%s','now')),
     updated_at        INTEGER NOT NULL DEFAULT (strftime('%s','now'))
@@ -470,6 +475,7 @@ pub const SHOP_OPS_SCHEMA: &[&str] = &[
     tax_amount    REAL NOT NULL DEFAULT 0,
     tax_breakdown TEXT NOT NULL DEFAULT '{}',
     line_meta     TEXT NOT NULL DEFAULT '{}',
+    pricing_snapshot TEXT,                     -- Purchase pricing breakdown JSON: { rate, discount, discount2, tax, tax_code }
     line_total    REAL NOT NULL DEFAULT 0,
     sort_order    INTEGER NOT NULL DEFAULT 0,
     created_at    INTEGER NOT NULL DEFAULT (strftime('%s','now'))

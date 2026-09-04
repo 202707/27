@@ -86,6 +86,8 @@ export interface ShopItemVariant {
   seo_description?: string;
   seo_robots?: string;
   seo_block_indexing?: number;
+  is_active?: number;
+  sort_order?: number;
   attributes: string;
 }
 
@@ -517,7 +519,7 @@ export const AddProductModal = component$<AddProductModalProps>(
 
         // Preserve existing fields if variant existed previously
         const existing = existingMap.get(name.trim());
-        const preservedSku = existing?.sku ? existing.sku : "";
+        const preservedSku = (existing?.sku && existing.sku.trim().length > 0) ? existing.sku.trim() : generateSku();
         const preservedPriceDelta = existing ? existing.price_delta : 0;
         const preservedStockQty = existing ? existing.stock_qty : 10;
         const baseSellingPrice = parseFloat(form.price) || 0;
@@ -530,19 +532,34 @@ export const AddProductModal = component$<AddProductModalProps>(
           barcode: existing?.barcode || "",
           price: preservedPrice,
           price_delta: preservedPriceDelta,
-          cost_price: existing ? existing.cost_price : baseCost,
-          compare_price: existing?.compare_price,
-          default_mrp: existing?.default_mrp || 0,
-          discount_pct: existing?.discount_pct || 0,
-          extra_discount: existing?.extra_discount || 0,
+          cost_price: existing ? existing.cost_price : (parseFloat(form.cost_price) || 0),
+          compare_price: existing?.compare_price ?? (parseFloat(form.compare_price) || undefined),
+          default_mrp: (existing?.default_mrp && existing.default_mrp > 0) ? existing.default_mrp : (parseFloat(form.default_mrp) || 0),
+          discount_pct: (existing?.discount_pct && existing.discount_pct > 0) ? existing.discount_pct : (parseFloat(form.discount_pct) || 0),
+          extra_discount: (existing?.extra_discount && existing.extra_discount > 0) ? existing.extra_discount : (parseFloat(form.extra_discount) || 0),
+          unit_price: (existing?.unit_price && existing.unit_price > 0) ? existing.unit_price : (parseFloat(form.unit_price) || 0),
           stock_qty: preservedStockQty,
           media_id: existing?.media_id || "",
           media_url: existing?.media_url || "",
           slider_id: existing?.slider_id || "",
           seo_og_image: existing?.seo_og_image || "",
-          hsn_sac_code: existing?.hsn_sac_code || "",
-          weight: existing?.weight || 0,
-          weight_unit: existing?.weight_unit || "kg",
+          hsn_sac_code: existing?.hsn_sac_code || form.hsn_sac_code || "",
+          weight: (existing?.weight && existing.weight > 0) ? existing.weight : (parseFloat(form.weight) || 0),
+          weight_unit: existing?.weight_unit || form.weight_unit || "kg",
+          length: (existing?.length && existing.length > 0) ? existing.length : (parseFloat(form.dim_length) || 0),
+          width: (existing?.width && existing.width > 0) ? existing.width : (parseFloat(form.width) || 0),
+          height: (existing?.height && existing.height > 0) ? existing.height : (parseFloat(form.height) || 0),
+          dimension_unit: existing?.dimension_unit || form.dimension_unit || "cm",
+          pack_size: existing?.pack_size || form.pack_size || "",
+          conversion_factor: (existing?.conversion_factor && existing.conversion_factor > 0) ? existing.conversion_factor : (parseFloat(form.conversion_factor) || 1),
+          scheme_on: (existing?.scheme_on && existing.scheme_on > 0) ? existing.scheme_on : (parseFloat(form.scheme_on) || 0),
+          scheme_free: (existing?.scheme_free && existing.scheme_free > 0) ? existing.scheme_free : (parseFloat(form.scheme_free) || 0),
+          country_of_origin: existing?.country_of_origin || form.country_of_origin || "",
+          allow_backorder: existing?.allow_backorder ?? 0,
+          track_inventory: existing?.track_inventory ?? (form.track_inventory ? 1 : 0),
+          tax_rate_id: existing?.tax_rate_id || form.tax_rate_id || "",
+          is_taxable: existing?.is_taxable ?? (form.tax_rate_id ? 1 : 1),
+          tax_inclusive: existing?.tax_inclusive ?? (form.tax_inclusive ? 1 : 0),
           color_hex: existing?.color_hex || computedColorHex,
           attributes: JSON.stringify(attrs),
         };
@@ -886,59 +903,68 @@ export const AddProductModal = component$<AddProductModalProps>(
 
         const baseSellingPrice = parseFloat(form.price) || 0;
         if (hasVariants.value && itemVariants.value.length > 0) {
-          await invoke("shop_save_item_variants", {
-            itemId: saved.id,
-            variants: itemVariants.value.map((v) => {
-              const finalPrice = v.price !== undefined && v.price !== null && !isNaN(v.price) && v.price !== 0
-                ? v.price
-                : ((v.price_delta || 0) !== 0 ? (baseSellingPrice > 0 ? baseSellingPrice + v.price_delta : v.price_delta) : baseSellingPrice);
-              const finalDelta = (v.price_delta !== undefined && v.price_delta !== 0)
-                ? v.price_delta
-                : (baseSellingPrice > 0 ? finalPrice - baseSellingPrice : finalPrice);
-              return {
-                name: v.name,
-                sku: v.sku || undefined,
-                barcode: v.barcode || undefined,
-                price: finalPrice,
-                price_delta: finalDelta,
-                cost_price: v.cost_price || 0,
-                compare_price: (v.compare_price && v.compare_price > 0) ? v.compare_price : undefined,
-                default_mrp: (v.default_mrp && v.default_mrp > 0) ? v.default_mrp : 0,
-                unit_price: (v.unit_price && v.unit_price > 0) ? v.unit_price : 0,
-                discount_pct: (v.discount_pct && v.discount_pct > 0) ? v.discount_pct : 0,
-                extra_discount: (v.extra_discount && v.extra_discount > 0) ? v.extra_discount : 0,
-                stock_qty: v.stock_qty || 0,
-                media_id: v.media_id || undefined,
-                media_url: v.media_url || undefined,
-                slider_id: v.slider_id || undefined,
-                seo_og_image: v.media_url || v.seo_og_image || undefined,
-                hsn_sac_code: v.hsn_sac_code || undefined,
-                weight: (v.weight || 0) > 0 ? v.weight : undefined,
-                weight_unit: (v.weight || 0) > 0 ? (v.weight_unit || form.weight_unit || undefined) : undefined,
-                length: v.length || 0,
-                width: v.width || 0,
-                height: v.height || 0,
-                dimension_unit: v.dimension_unit || "cm",
-                pack_size: v.pack_size || (hasPackaging.value ? (form.pack_size.trim() || undefined) : undefined),
-                conversion_factor: (v.conversion_factor || 0) > 0 ? v.conversion_factor : (hasPackaging.value && form.conversion_factor ? parseFloat(form.conversion_factor) : 1),
-                scheme_on: (v.scheme_on || 0) > 0 ? v.scheme_on : (hasScheme.value && form.scheme_on ? parseFloat(form.scheme_on) : 0),
-                scheme_free: (v.scheme_free || 0) > 0 ? v.scheme_free : (hasScheme.value && form.scheme_free ? parseFloat(form.scheme_free) : 0),
-                country_of_origin: v.country_of_origin || undefined,
-                allow_backorder: v.allow_backorder ?? 0,
-                track_inventory: v.track_inventory ?? 1,
-                tax_rate_id: v.tax_rate_id || form.tax_rate_id || undefined,
-                is_taxable: v.is_taxable ?? 1,
-                tax_inclusive: v.tax_inclusive ?? (form.tax_inclusive ? 1 : 0),
-                color_hex: v.color_hex || undefined,
-                attributes: typeof v.attributes === "string" ? v.attributes : JSON.stringify(v.attributes),
-              };
-            }),
-          }).catch((e) => console.warn("[AddProductModal] shop_save_item_variants failed:", e));
+          try {
+            await invoke("shop_save_item_variants", {
+              itemId: saved.id,
+              variants: itemVariants.value.map((v) => {
+                const finalPrice = (v.price !== undefined && v.price !== null && !isNaN(v.price))
+                  ? v.price
+                  : ((v.price_delta || 0) !== 0 ? (baseSellingPrice > 0 ? baseSellingPrice + v.price_delta : v.price_delta) : baseSellingPrice);
+                const finalDelta = (v.price_delta !== undefined && !isNaN(v.price_delta))
+                  ? v.price_delta
+                  : (baseSellingPrice > 0 ? finalPrice - baseSellingPrice : 0);
+                return {
+                  item_id: saved.id,
+                  name: v.name,
+                  sku: (v.sku && v.sku.trim().length > 0) ? v.sku.trim() : generateSku(),
+                  barcode: v.barcode || undefined,
+                  price: finalPrice,
+                  price_delta: finalDelta,
+                  cost_price: (v.cost_price && v.cost_price > 0) ? v.cost_price : (parseFloat(form.cost_price) || 0),
+                  compare_price: (v.compare_price && v.compare_price > 0) ? v.compare_price : (parseFloat(form.compare_price) || undefined),
+                  default_mrp: (v.default_mrp && v.default_mrp > 0) ? v.default_mrp : (parseFloat(form.default_mrp) || 0),
+                  unit_price: (v.unit_price && v.unit_price > 0) ? v.unit_price : (parseFloat(form.unit_price) || 0),
+                  discount_pct: (v.discount_pct && v.discount_pct > 0) ? v.discount_pct : (parseFloat(form.discount_pct) || 0),
+                  extra_discount: (v.extra_discount && v.extra_discount > 0) ? v.extra_discount : (parseFloat(form.extra_discount) || 0),
+                  stock_qty: v.stock_qty || 0,
+                  media_id: v.media_id || undefined,
+                  media_url: v.media_url || undefined,
+                  slider_id: v.slider_id || undefined,
+                  seo_og_image: v.media_url || v.seo_og_image || undefined,
+                  hsn_sac_code: v.hsn_sac_code || form.hsn_sac_code || undefined,
+                  weight: (v.weight || 0) > 0 ? v.weight : (parseFloat(form.weight) || undefined),
+                  weight_unit: (v.weight || 0) > 0 ? (v.weight_unit || form.weight_unit || undefined) : (form.weight_unit || undefined),
+                  length: v.length || (parseFloat(form.dim_length) || 0),
+                  width: v.width || (parseFloat(form.width) || 0),
+                  height: v.height || (parseFloat(form.height) || 0),
+                  dimension_unit: v.dimension_unit || form.dimension_unit || "cm",
+                  pack_size: v.pack_size || (form.pack_size.trim() || undefined),
+                  conversion_factor: (v.conversion_factor || 0) > 0 ? v.conversion_factor : (form.conversion_factor ? parseFloat(form.conversion_factor) : 1),
+                  scheme_on: (v.scheme_on || 0) > 0 ? v.scheme_on : (form.scheme_on ? parseFloat(form.scheme_on) : 0),
+                  scheme_free: (v.scheme_free || 0) > 0 ? v.scheme_free : (form.scheme_free ? parseFloat(form.scheme_free) : 0),
+                  country_of_origin: v.country_of_origin || form.country_of_origin || undefined,
+                  allow_backorder: v.allow_backorder ?? 0,
+                  track_inventory: v.track_inventory ?? (form.track_inventory ? 1 : 0),
+                  tax_rate_id: v.tax_rate_id || form.tax_rate_id || undefined,
+                  is_taxable: v.is_taxable ?? (form.tax_rate_id ? 1 : 1),
+                  tax_inclusive: v.tax_inclusive ?? (form.tax_inclusive ? 1 : 0),
+                  color_hex: v.color_hex || undefined,
+                  attributes: typeof v.attributes === "string" ? v.attributes : JSON.stringify(v.attributes),
+                };
+              }),
+            });
+          } catch (e) {
+            console.error("[AddProductModal] shop_save_item_variants failed:", e);
+          }
         } else {
-          await invoke("shop_save_item_variants", {
-            itemId: saved.id,
-            variants: [],
-          }).catch(() => { });
+          try {
+            await invoke("shop_save_item_variants", {
+              itemId: saved.id,
+              variants: [],
+            });
+          } catch (e) {
+            console.error("[AddProductModal] shop_save_item_variants (empty) failed:", e);
+          }
         }
 
         await onSaved$(saved);
@@ -2311,13 +2337,15 @@ export const AddProductModal = component$<AddProductModalProps>(
                                           type="number"
                                           step="0.01"
                                           placeholder="0.00"
-                                          value={groupItems[0]?.price !== undefined && groupItems[0]?.price !== 0 ? groupItems[0].price : ((groupItems[0]?.price_delta || 0) !== 0 ? groupItems[0].price_delta : (parseFloat(form.price) || 0))}
+                                          value={(groupItems[0]?.price !== undefined && groupItems[0]?.price !== null && !isNaN(groupItems[0].price)) ? groupItems[0].price : ((groupItems[0]?.price_delta || 0) !== 0 ? (parseFloat(form.price) || 0) + groupItems[0].price_delta : (parseFloat(form.price) || 0))}
                                           onInput$={(e) => {
                                             const newPrice = parseFloat((e.target as HTMLInputElement).value) || 0;
                                             const baseSellingPrice = parseFloat(form.price) || 0;
-                                            const newDelta = baseSellingPrice > 0 ? (newPrice - baseSellingPrice) : newPrice;
+                                            const newDelta = baseSellingPrice > 0 ? (newPrice - baseSellingPrice) : 0;
+                                            const groupNames = new Set(groupItems.map((g) => g.name));
+                                            const groupIds = new Set(groupItems.map((g) => g.id).filter(Boolean));
                                             const updated = itemVariants.value.map((item) => {
-                                              if (groupItems.includes(item)) {
+                                              if (groupNames.has(item.name) || (item.id && groupIds.has(item.id))) {
                                                 return { ...item, price: newPrice, price_delta: newDelta };
                                               }
                                               return item;
@@ -2357,7 +2385,7 @@ export const AddProductModal = component$<AddProductModalProps>(
                                     {isExpanded && (
                                       <div style={{ background: "var(--surface-2)", borderTop: "1px solid var(--border)" }}>
                                         {groupItems.map((v) => {
-                                          const vIdx = itemVariants.value.findIndex((item) => item === v);
+                                          const vIdx = itemVariants.value.findIndex((item) => (v.id && item.id === v.id) || item.name === v.name);
 
                                           // Clean child item name: ONLY show child value (e.g. "S", "M", "L"), strip group title!
                                           const parts = (v.name || "").split("/").map((p) => p.trim());
@@ -2381,7 +2409,7 @@ export const AddProductModal = component$<AddProductModalProps>(
                                           }
 
                                           return (
-                                            <div key={vIdx} style={{ display: "flex", alignItems: "center", padding: "0.5rem 0.875rem", borderTop: "1px solid var(--border)", fontSize: "0.8125rem", background: "var(--surface-2)", gap: "0.75rem" }}>
+                                            <div key={v.id || v.name} style={{ display: "flex", alignItems: "center", padding: "0.5rem 0.875rem", borderTop: "1px solid var(--border)", fontSize: "0.8125rem", background: "var(--surface-2)", gap: "0.75rem" }}>
                                               {/* Checkbox — aligned in straight line */}
                                               <input type="checkbox" style={{ marginRight: 0, opacity: 0.5, flexShrink: 0 }} />
 
@@ -2389,7 +2417,7 @@ export const AddProductModal = component$<AddProductModalProps>(
                                               <div
                                                 onClick$={(e) => {
                                                   e.stopPropagation();
-                                                  variantMediaIndex.value = vIdx;
+                                                  variantMediaIndex.value = vIdx !== -1 ? vIdx : null;
                                                   mediaPickerFilter.value = "image";
                                                   mediaPickerOpen.value = true;
                                                 }}
@@ -2416,15 +2444,17 @@ export const AddProductModal = component$<AddProductModalProps>(
                                                   type="number"
                                                   step="0.01"
                                                   placeholder="0.00"
-                                                  value={v.price !== undefined && v.price !== 0 ? v.price : ((v.price_delta || 0) !== 0 ? v.price_delta : (parseFloat(form.price) || 0))}
+                                                  value={(v.price !== undefined && v.price !== null && !isNaN(v.price)) ? v.price : ((v.price_delta || 0) !== 0 ? ((parseFloat(form.price) || 0) + v.price_delta) : (parseFloat(form.price) || 0))}
                                                   onInput$={(e) => {
-                                                    const updated = [...itemVariants.value];
-                                                    const newPrice = parseFloat((e.target as HTMLInputElement).value) || 0;
-                                                    const baseSellingPrice = parseFloat(form.price) || 0;
-                                                    const newDelta = baseSellingPrice > 0 ? (newPrice - baseSellingPrice) : newPrice;
-                                                    updated[vIdx].price = newPrice;
-                                                    updated[vIdx].price_delta = newDelta;
-                                                    itemVariants.value = updated;
+                                                    const targetIdx = itemVariants.value.findIndex((item) => (v.id && item.id === v.id) || item.name === v.name);
+                                                    if (targetIdx !== -1) {
+                                                      const updated = [...itemVariants.value];
+                                                      const newPrice = parseFloat((e.target as HTMLInputElement).value) || 0;
+                                                      const baseSellingPrice = parseFloat(form.price) || 0;
+                                                      const newDelta = baseSellingPrice > 0 ? (newPrice - baseSellingPrice) : 0;
+                                                      updated[targetIdx] = { ...updated[targetIdx], price: newPrice, price_delta: newDelta };
+                                                      itemVariants.value = updated;
+                                                    }
                                                   }}
                                                   style={{
                                                     ...inputStyle,
@@ -2446,9 +2476,12 @@ export const AddProductModal = component$<AddProductModalProps>(
                                                   placeholder="Stock"
                                                   value={v.stock_qty || 0}
                                                   onInput$={(e) => {
-                                                    const updated = [...itemVariants.value];
-                                                    updated[vIdx].stock_qty = parseFloat((e.target as HTMLInputElement).value) || 0;
-                                                    itemVariants.value = updated;
+                                                    const targetIdx = itemVariants.value.findIndex((item) => (v.id && item.id === v.id) || item.name === v.name);
+                                                    if (targetIdx !== -1) {
+                                                      const updated = [...itemVariants.value];
+                                                      updated[targetIdx] = { ...updated[targetIdx], stock_qty: parseFloat((e.target as HTMLInputElement).value) || 0 };
+                                                      itemVariants.value = updated;
+                                                    }
                                                   }}
                                                   style={{
                                                     ...inputStyle,
@@ -2468,8 +2501,9 @@ export const AddProductModal = component$<AddProductModalProps>(
                                                 <button
                                                   type="button"
                                                   onClick$={() => {
-                                                    variantDetailsIndex.value = vIdx;
-                                                    selectedVariantForDetails.value = { ...v };
+                                                    const targetIdx = itemVariants.value.findIndex((item) => (v.id && item.id === v.id) || item.name === v.name);
+                                                    variantDetailsIndex.value = targetIdx !== -1 ? targetIdx : null;
+                                                    selectedVariantForDetails.value = targetIdx !== -1 ? { ...itemVariants.value[targetIdx] } : { ...v };
                                                     variantDetailsOpen.value = true;
                                                   }}
                                                   style={{
@@ -2536,10 +2570,13 @@ export const AddProductModal = component$<AddProductModalProps>(
                                       type="number"
                                       step="0.01"
                                       placeholder="0.00"
-                                      value={v.price_delta || 0}
+                                      value={(v.price !== undefined && v.price !== null && !isNaN(v.price)) ? v.price : ((v.price_delta || 0) !== 0 ? ((parseFloat(form.price) || 0) + v.price_delta) : (parseFloat(form.price) || 0))}
                                       onInput$={(e) => {
                                         const updated = [...itemVariants.value];
-                                        updated[vIdx].price_delta = parseFloat((e.target as HTMLInputElement).value) || 0;
+                                        const newPrice = parseFloat((e.target as HTMLInputElement).value) || 0;
+                                        const baseSellingPrice = parseFloat(form.price) || 0;
+                                        const newDelta = baseSellingPrice > 0 ? (newPrice - baseSellingPrice) : 0;
+                                        updated[vIdx] = { ...updated[vIdx], price: newPrice, price_delta: newDelta };
                                         itemVariants.value = updated;
                                       }}
                                       style={{
@@ -2561,7 +2598,7 @@ export const AddProductModal = component$<AddProductModalProps>(
                                       value={v.stock_qty || 0}
                                       onInput$={(e) => {
                                         const updated = [...itemVariants.value];
-                                        updated[vIdx].stock_qty = parseFloat((e.target as HTMLInputElement).value) || 0;
+                                        updated[vIdx] = { ...updated[vIdx], stock_qty: parseFloat((e.target as HTMLInputElement).value) || 0 };
                                         itemVariants.value = updated;
                                       }}
                                       style={{
@@ -2581,7 +2618,7 @@ export const AddProductModal = component$<AddProductModalProps>(
                                       type="button"
                                       onClick$={() => {
                                         variantDetailsIndex.value = vIdx;
-                                        selectedVariantForDetails.value = { ...v };
+                                        selectedVariantForDetails.value = { ...itemVariants.value[vIdx] };
                                         variantDetailsOpen.value = true;
                                       }}
                                       style={{
@@ -3525,16 +3562,151 @@ export const AddProductModal = component$<AddProductModalProps>(
         <VariantDetails
           open={variantDetailsOpen}
           variant={selectedVariantForDetails.value}
+          parentItem={{
+            price: parseFloat(form.price) || 0,
+            cost_price: parseFloat(form.cost_price) || 0,
+            compare_price: parseFloat(form.compare_price) || undefined,
+            default_mrp: parseFloat(form.default_mrp) || 0,
+            discount_pct: parseFloat(form.discount_pct) || 0,
+            extra_discount: parseFloat(form.extra_discount) || 0,
+            unit_price: parseFloat(form.unit_price) || 0,
+            hsn_sac_code: form.hsn_sac_code || "",
+            weight: parseFloat(form.weight) || 0,
+            weight_unit: form.weight_unit || "kg",
+            length: parseFloat(form.dim_length) || 0,
+            width: parseFloat(form.width) || 0,
+            height: parseFloat(form.height) || 0,
+            dimension_unit: form.dimension_unit || "cm",
+            pack_size: form.pack_size || "",
+            conversion_factor: parseFloat(form.conversion_factor) || 1,
+            scheme_on: parseFloat(form.scheme_on) || 0,
+            scheme_free: parseFloat(form.scheme_free) || 0,
+            country_of_origin: form.country_of_origin || "",
+            track_inventory: form.track_inventory ? 1 : 0,
+            tax_rate_id: form.tax_rate_id || "",
+            tax_inclusive: form.tax_inclusive ? 1 : 0,
+          }}
           currencySymbol={form.currency === "USD" ? "$" : form.currency === "EUR" ? "€" : form.currency === "GBP" ? "£" : "₹"}
           parentTaxRateId={form.tax_rate_id}
           parentTaxInclusive={form.tax_inclusive}
           taxRates={taxRates.value}
-          onSave$={$((updated: ShopItemVariant) => {
-            if (variantDetailsIndex.value !== null) {
-              const updatedList = [...itemVariants.value];
-              updatedList[variantDetailsIndex.value] = updated;
+          onSave$={$(async (updated: ShopItemVariant) => {
+            const updatedList = [...itemVariants.value];
+            let idx = variantDetailsIndex.value;
+            if (idx === null || idx < 0 || idx >= updatedList.length || (updated.id && updatedList[idx]?.id !== updated.id) || (!updated.id && updatedList[idx]?.name !== updated.name)) {
+              idx = updatedList.findIndex((item) => (updated.id && item.id === updated.id) || item.name === updated.name);
+            }
+            if (idx !== -1 && idx < updatedList.length) {
+              updatedList[idx] = updated;
               itemVariants.value = updatedList;
-              variantDetailsIndex.value = null;
+            }
+            variantDetailsIndex.value = null;
+
+            // Direct Save: If this product exists in DB, immediately persist the variant changes!
+            if (editingItem.value?.id) {
+              try {
+                if (updated.id) {
+                  await invoke("shop_update_variant", {
+                    variantId: updated.id,
+                    data: {
+                      name: updated.name,
+                      sku: (updated.sku && updated.sku.trim().length > 0) ? updated.sku.trim() : generateSku(),
+                      barcode: updated.barcode || undefined,
+                      price: updated.price,
+                      price_delta: updated.price_delta,
+                      cost_price: updated.cost_price,
+                      compare_price: updated.compare_price,
+                      default_mrp: updated.default_mrp,
+                      unit_price: updated.unit_price,
+                      discount_pct: updated.discount_pct,
+                      extra_discount: updated.extra_discount,
+                      stock_qty: updated.stock_qty,
+                      media_id: updated.media_id || undefined,
+                      media_url: updated.media_url || undefined,
+                      slider_id: updated.slider_id || undefined,
+                      seo_og_image: updated.media_url || updated.seo_og_image || undefined,
+                      hsn_sac_code: updated.hsn_sac_code || undefined,
+                      weight: updated.weight,
+                      weight_unit: updated.weight_unit,
+                      length: updated.length,
+                      width: updated.width,
+                      height: updated.height,
+                      dimension_unit: updated.dimension_unit,
+                      pack_size: updated.pack_size || undefined,
+                      conversion_factor: updated.conversion_factor,
+                      scheme_on: updated.scheme_on,
+                      scheme_free: updated.scheme_free,
+                      country_of_origin: updated.country_of_origin || undefined,
+                      allow_backorder: updated.allow_backorder,
+                      track_inventory: updated.track_inventory,
+                      tax_rate_id: updated.tax_rate_id || undefined,
+                      is_taxable: updated.is_taxable,
+                      tax_inclusive: updated.tax_inclusive,
+                      attributes: typeof updated.attributes === "string" ? updated.attributes : JSON.stringify(updated.attributes),
+                      color_hex: updated.color_hex || undefined,
+                      is_active: updated.is_active ?? 1,
+                      sort_order: updated.sort_order ?? 0,
+                      seo_title: updated.seo_title || undefined,
+                      seo_description: updated.seo_description || undefined,
+                      seo_robots: updated.seo_robots || undefined,
+                      seo_block_indexing: updated.seo_block_indexing ?? 0,
+                    },
+                  });
+                } else {
+                  const baseSellingPrice = parseFloat(form.price) || 0;
+                  const res = await invoke<ShopItemVariant[]>("shop_save_item_variants", {
+                    itemId: editingItem.value.id,
+                    variants: updatedList.map((v) => ({
+                      id: v.id || undefined,
+                      item_id: editingItem.value!.id,
+                      name: v.name,
+                      sku: (v.sku && v.sku.trim().length > 0) ? v.sku.trim() : generateSku(),
+                      barcode: v.barcode || undefined,
+                      price: (v.price !== undefined && v.price !== null && !isNaN(v.price))
+                        ? v.price
+                        : ((v.price_delta || 0) !== 0 ? (baseSellingPrice > 0 ? baseSellingPrice + v.price_delta : v.price_delta) : baseSellingPrice),
+                      price_delta: (v.price_delta !== undefined && !isNaN(v.price_delta))
+                        ? v.price_delta
+                        : (baseSellingPrice > 0 ? (v.price || 0) - baseSellingPrice : 0),
+                      cost_price: (v.cost_price && v.cost_price > 0) ? v.cost_price : (parseFloat(form.cost_price) || 0),
+                      compare_price: (v.compare_price && v.compare_price > 0) ? v.compare_price : (parseFloat(form.compare_price) || undefined),
+                      default_mrp: (v.default_mrp && v.default_mrp > 0) ? v.default_mrp : (parseFloat(form.default_mrp) || 0),
+                      unit_price: (v.unit_price && v.unit_price > 0) ? v.unit_price : (parseFloat(form.unit_price) || 0),
+                      discount_pct: (v.discount_pct && v.discount_pct > 0) ? v.discount_pct : (parseFloat(form.discount_pct) || 0),
+                      extra_discount: (v.extra_discount && v.extra_discount > 0) ? v.extra_discount : (parseFloat(form.extra_discount) || 0),
+                      stock_qty: v.stock_qty || 0,
+                      media_id: v.media_id || undefined,
+                      media_url: v.media_url || undefined,
+                      slider_id: v.slider_id || undefined,
+                      seo_og_image: v.media_url || v.seo_og_image || undefined,
+                      hsn_sac_code: v.hsn_sac_code || form.hsn_sac_code || undefined,
+                      weight: (v.weight || 0) > 0 ? v.weight : (parseFloat(form.weight) || undefined),
+                      weight_unit: (v.weight || 0) > 0 ? (v.weight_unit || form.weight_unit || undefined) : (form.weight_unit || undefined),
+                      length: v.length || (parseFloat(form.dim_length) || 0),
+                      width: v.width || (parseFloat(form.width) || 0),
+                      height: v.height || (parseFloat(form.height) || 0),
+                      dimension_unit: v.dimension_unit || form.dimension_unit || "cm",
+                      pack_size: v.pack_size || (form.pack_size.trim() || undefined),
+                      conversion_factor: (v.conversion_factor || 0) > 0 ? v.conversion_factor : (form.conversion_factor ? parseFloat(form.conversion_factor) : 1),
+                      scheme_on: (v.scheme_on || 0) > 0 ? v.scheme_on : (form.scheme_on ? parseFloat(form.scheme_on) : 0),
+                      scheme_free: (v.scheme_free || 0) > 0 ? v.scheme_free : (form.scheme_free ? parseFloat(form.scheme_free) : 0),
+                      country_of_origin: v.country_of_origin || form.country_of_origin || undefined,
+                      allow_backorder: v.allow_backorder ?? 0,
+                      track_inventory: v.track_inventory ?? (form.track_inventory ? 1 : 0),
+                      tax_rate_id: v.tax_rate_id || form.tax_rate_id || undefined,
+                      is_taxable: v.is_taxable ?? (form.tax_rate_id ? 1 : 1),
+                      tax_inclusive: v.tax_inclusive ?? (form.tax_inclusive ? 1 : 0),
+                      color_hex: v.color_hex || undefined,
+                      attributes: typeof v.attributes === "string" ? v.attributes : JSON.stringify(v.attributes),
+                    })),
+                  });
+                  if (res && res.length > 0) {
+                    itemVariants.value = res;
+                  }
+                }
+              } catch (e) {
+                console.error("[AddProductModal] Direct variant save failed:", e);
+              }
             }
           })}
         />

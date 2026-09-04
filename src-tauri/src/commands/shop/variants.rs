@@ -72,7 +72,8 @@ pub struct ShopItemVariant {
 
 #[derive(Debug, Deserialize)]
 pub struct CreateVariantData {
-    pub item_id: String,
+    pub id: Option<String>,
+    pub item_id: Option<String>,
     pub name: String,
     pub sku: Option<String>,
     pub barcode: Option<String>,
@@ -305,7 +306,7 @@ pub async fn shop_create_variant(
         crate::turso_params![
             id.clone(),
             profile_id.clone(),
-            data.item_id.clone(),
+            data.item_id.unwrap_or_default(),
             data.name.clone(),
             data.sku.clone(),
             data.barcode.clone(),
@@ -506,16 +507,20 @@ pub async fn shop_save_item_variants(
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     // Delete existing variants for this item
-    let _ = conn
+    if let Err(e) = conn
         .execute(
             "DELETE FROM shop_item_variants WHERE item_id = ? AND profile_id = ?",
             crate::turso_params![item_id.clone(), profile_id.clone()],
         )
-        .await;
+        .await
+    {
+        eprintln!("[shop_save_item_variants] failed to delete existing variants: {}", e);
+        return Err(e.to_string());
+    }
 
     // Insert new list
     for (idx, v) in variants.into_iter().enumerate() {
-        let id = new_variant_id();
+        let id = v.id.filter(|s| !s.trim().is_empty()).unwrap_or_else(new_variant_id);
         let price_delta = v.price_delta.unwrap_or(0.0);
         let price = v.price.unwrap_or(price_delta);
         let cost_price = v.cost_price.unwrap_or(0.0);
@@ -541,7 +546,7 @@ pub async fn shop_save_item_variants(
         let attributes = v.attributes.unwrap_or_else(|| "{}".to_string());
         let seo_block_indexing = v.seo_block_indexing.unwrap_or(0);
 
-        let _ = conn
+        if let Err(e) = conn
             .execute(
                 "INSERT INTO shop_item_variants \
                  (id, profile_id, item_id, name, sku, barcode, price, price_delta, cost_price, compare_price, default_mrp, unit_price, discount_pct, extra_discount, stock_qty, media_id, media_url, slider_id, seo_og_image, hsn_sac_code, weight, weight_unit, dim_length, width, height, dimension_unit, pack_size, conversion_factor, scheme_on, scheme_free, country_of_origin, allow_backorder, track_inventory, tax_rate_id, is_taxable, tax_inclusive, attributes, color_hex, is_active, sort_order, seo_title, seo_description, seo_robots, seo_block_indexing) \
@@ -550,7 +555,7 @@ pub async fn shop_save_item_variants(
                     id,
                     profile_id.clone(),
                     item_id.clone(),
-                    v.name,
+                    v.name.clone(),
                     v.sku,
                     v.barcode,
                     price,
@@ -592,7 +597,11 @@ pub async fn shop_save_item_variants(
                     seo_block_indexing,
                 ],
             )
-            .await;
+            .await
+        {
+            eprintln!("[shop_save_item_variants] failed to insert variant {}: {}", v.name, e);
+            return Err(format!("Failed to insert variant {}: {}", v.name, e));
+        }
     }
 
     shop_list_variants(item_id, state).await

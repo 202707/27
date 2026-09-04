@@ -1,6 +1,6 @@
 // src-tauri/src/db/schema_version.rs
 
-pub const SCHEMA_VERSION: &str = "2026-08-31e";
+pub const SCHEMA_VERSION: &str = "2026-09-5b";
 
 pub const CORE_MIGRATIONS: &[crate::db::schema::Migration] = &[
     crate::db::schema::Migration {
@@ -167,6 +167,39 @@ pub const CORE_MIGRATIONS: &[crate::db::schema::Migration] = &[
         id: "fin_tax_configs_watermark_v1",
         table: "fin_tax_configs",
         sql: "ALTER TABLE fin_tax_configs ADD COLUMN watermark INTEGER NOT NULL DEFAULT 1",
+    },
+    // ── Document Lines Pricing Snapshot (Purchase Breakdown JSON) ───────────
+    crate::db::schema::Migration {
+        id: "shop_document_lines_pricing_snapshot_v1",
+        table: "shop_document_lines",
+        sql: "ALTER TABLE shop_document_lines ADD COLUMN pricing_snapshot TEXT",
+    },
+    // ── Customer & Vendor Image / Media Columns ──────────────────────────────
+    crate::db::schema::Migration {
+        id: "shop_customers_media_id_v1",
+        table: "shop_customers",
+        sql: "ALTER TABLE shop_customers ADD COLUMN media_id TEXT",
+    },
+    crate::db::schema::Migration {
+        id: "shop_customers_image_url_v1",
+        table: "shop_customers",
+        sql: "ALTER TABLE shop_customers ADD COLUMN image_url TEXT",
+    },
+    crate::db::schema::Migration {
+        id: "shop_vendors_media_id_v1",
+        table: "shop_vendors",
+        sql: "ALTER TABLE shop_vendors ADD COLUMN media_id TEXT",
+    },
+    crate::db::schema::Migration {
+        id: "shop_vendors_image_url_v1",
+        table: "shop_vendors",
+        sql: "ALTER TABLE shop_vendors ADD COLUMN image_url TEXT",
+    },
+    // ── Customer Pin / Zip Code Migration ────────────────────────────────────
+    crate::db::schema::Migration {
+        id: "shop_customers_pincode_v1",
+        table: "shop_customers",
+        sql: "ALTER TABLE shop_customers ADD COLUMN pincode TEXT",
     },
 ];
 

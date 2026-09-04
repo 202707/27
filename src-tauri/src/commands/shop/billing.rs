@@ -49,6 +49,7 @@ pub struct InvoiceLine {
     pub line_meta: Option<String>,
     pub line_total: f64,
     pub sort_order: i64,
+    pub pricing_snapshot: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -440,12 +441,50 @@ pub async fn shop_create_invoice(
     let mut db_lines = Vec::new();
     for (i, line) in data.lines.iter().enumerate() {
         let line_id = new_id("line");
-        let disc_pct = line.discount_pct.unwrap_or(0.0);
+        let base_disc = line.discount_pct.unwrap_or(0.0);
+        let extra_disc = line.extra_discount.unwrap_or(0.0);
+        let disc_pct = base_disc + extra_disc;
         let disc_amt = line.unit_price * line.qty * disc_pct / 100.0;
         let lt = &line_taxes[i];
         let line_tax = lt.cgst + lt.sgst + lt.igst;
         let line_grand = lt.taxable + line_tax;
-        let line_meta = line.line_meta.clone().unwrap_or_else(|| "{}".to_string());
+        let mut pack_size = line.pack_size.clone();
+        if pack_size.as_ref().map_or(true, |s| s.trim().is_empty()) {
+            if let Ok(mut item_rows) = conn
+                .query("SELECT pack_size FROM shop_items WHERE id = ?1", crate::turso_params![line.item_id.clone()])
+                .await
+            {
+                if let Ok(Some(i_row)) = item_rows.next().await {
+                    if let Ok(ps) = i_row.get::<String>(0) {
+                        if !ps.trim().is_empty() {
+                            pack_size = Some(ps);
+                        }
+                    }
+                }
+            }
+        }
+        let line_meta = {
+            let raw_meta = line.line_meta.clone().unwrap_or_else(|| "{}".to_string());
+            let mut meta_val: serde_json::Value = serde_json::from_str(&raw_meta).unwrap_or_else(|_| serde_json::json!({}));
+            if let Some(ref ps) = pack_size {
+                if meta_val.get("pack").is_none() || meta_val["pack"].as_str().map_or(true, |s| s.is_empty()) {
+                    meta_val["pack"] = serde_json::Value::String(ps.clone());
+                    meta_val["pack_size"] = serde_json::Value::String(ps.clone());
+                }
+            }
+            if let Some(ed) = line.extra_discount {
+                if ed > 0.0 {
+                    meta_val["extra_discount"] = serde_json::json!(ed);
+                    meta_val["discount2"] = serde_json::json!(ed);
+                    meta_val["dis2"] = serde_json::json!(ed);
+                }
+            }
+            if let Some(bd) = line.discount_pct {
+                meta_val["discount_pct"] = serde_json::json!(bd);
+                meta_val["dis1"] = serde_json::json!(bd);
+            }
+            serde_json::to_string(&meta_val).unwrap_or(raw_meta)
+        };
 
         // Snapshot cost_price from the product catalog
         let unit_cost: f64 = {
@@ -468,7 +507,6 @@ pub async fn shop_create_invoice(
         let free_qty = line.free_qty.unwrap_or(0.0);
         let scheme_on = line.scheme_on.unwrap_or(0.0);
         let scheme_free = line.scheme_free.unwrap_or(0.0);
-        let pack_size = line.pack_size.clone();
         let conv_factor = line.conversion_factor.unwrap_or(1.0);
         let landing_cost = line.landing_cost.unwrap_or(unit_cost);
 
@@ -542,6 +580,7 @@ pub async fn shop_create_invoice(
             line_meta: Some(line_meta),
             line_total: line_grand,
             sort_order: i as i64,
+            pricing_snapshot: None,
         });
         if unit_cost > 0.0 {
             profit += (line.unit_price - unit_cost) * line.qty - disc_amt;
@@ -847,10 +886,12 @@ pub async fn shop_get_invoice(
         .query(
             "SELECT l.id, l.document_id, l.item_id, l.description, l.qty, l.unit_price, l.unit_cost, \
          l.discount_pct, l.discount_amt, l.tax_amount, COALESCE(l.line_meta, '{}'), l.line_total, l.sort_order, \
-         l.free_qty, l.pack_size, l.conversion_factor, l.landing_cost, l.mrp, l.scheme_on, l.scheme_free, \
-         b.shelf_location, b.batch_no, b.expiry_date \
+         l.free_qty, COALESCE(l.pack_size, b.pack_size, si.pack_size) as resolved_pack, \
+         l.conversion_factor, l.landing_cost, l.mrp, l.scheme_on, l.scheme_free, \
+         b.shelf_location, b.batch_no, b.expiry_date, l.pricing_snapshot \
          FROM shop_document_lines l \
          LEFT JOIN shop_item_batches b ON b.id = l.batch_id \
+         LEFT JOIN shop_items si ON si.id = l.item_id \
          WHERE l.document_id = ? \
          ORDER BY l.sort_order ASC",
             crate::turso_params![invoice_id.clone()],
@@ -861,12 +902,19 @@ pub async fn shop_get_invoice(
     let mut lines = Vec::new();
     while let Ok(Some(row)) = line_rows.next().await {
         let raw_meta_str: String = row.get(10).unwrap_or_else(|_| "{}".to_string());
+        let resolved_pack: Option<String> = row.get(14).ok();
         let batch_shelf: Option<String> = row.get(20).ok();
         let batch_no: Option<String> = row.get(21).ok();
         let batch_exp: Option<i64> = row.get(22).ok();
 
         let final_meta = {
             let mut obj: serde_json::Value = serde_json::from_str(&raw_meta_str).unwrap_or_else(|_| serde_json::json!({}));
+            if let Some(ref p) = resolved_pack {
+                if !p.trim().is_empty() && (obj.get("pack").is_none() || obj["pack"].as_str().map_or(true, |s| s.is_empty())) {
+                    obj["pack"] = serde_json::Value::String(p.clone());
+                    obj["pack_size"] = serde_json::Value::String(p.clone());
+                }
+            }
             if let Some(shelf) = batch_shelf {
                 if !shelf.trim().is_empty() && obj.get("shelf_id").is_none() && obj.get("shelf_location").is_none() {
                     obj["shelf_id"] = serde_json::Value::String(shelf.clone());
@@ -903,12 +951,13 @@ pub async fn shop_get_invoice(
             line_total: row.get(11).unwrap_or(0.0),
             sort_order: row.get(12).unwrap_or(0),
             free_qty: row.get(13).ok(),
-            pack_size: row.get(14).ok(),
+            pack_size: resolved_pack,
             conversion_factor: row.get(15).ok(),
             landing_cost: row.get(16).ok(),
             mrp: row.get(17).ok(),
             scheme_on: row.get(18).ok(),
             scheme_free: row.get(19).ok(),
+            pricing_snapshot: row.get(23).ok(),
         });
     }
 
@@ -1114,7 +1163,9 @@ pub async fn shop_update_invoice(
     let mut line_taxes: Vec<LineTax> = Vec::new();
 
     for line in &data.lines {
-        let disc_pct = line.discount_pct.unwrap_or(0.0);
+        let base_disc = line.discount_pct.unwrap_or(0.0);
+        let extra_disc = line.extra_discount.unwrap_or(0.0);
+        let disc_pct = base_disc + extra_disc;
         let disc_amt = line.unit_price * line.qty * disc_pct / 100.0;
         let line_gross = line.unit_price * line.qty - disc_amt;
 
@@ -1202,7 +1253,9 @@ pub async fn shop_update_invoice(
     let mut db_lines = Vec::new();
     for (i, line) in data.lines.iter().enumerate() {
         let line_id = new_id("line");
-        let disc_pct = line.discount_pct.unwrap_or(0.0);
+        let base_disc = line.discount_pct.unwrap_or(0.0);
+        let extra_disc = line.extra_discount.unwrap_or(0.0);
+        let disc_pct = base_disc + extra_disc;
         let disc_amt = line.unit_price * line.qty * disc_pct / 100.0;
         let lt = &line_taxes[i];
         let line_tax = lt.cgst + lt.sgst + lt.igst;
@@ -1212,7 +1265,21 @@ pub async fn shop_update_invoice(
         let free_qty = line.free_qty.unwrap_or(0.0);
         let scheme_on = line.scheme_on.unwrap_or(0.0);
         let scheme_free = line.scheme_free.unwrap_or(0.0);
-        let pack_size = line.pack_size.clone();
+        let mut pack_size = line.pack_size.clone();
+        if pack_size.as_ref().map_or(true, |s| s.trim().is_empty()) {
+            if let Ok(mut item_rows) = conn
+                .query("SELECT pack_size FROM shop_items WHERE id = ?1", crate::turso_params![line.item_id.clone()])
+                .await
+            {
+                if let Ok(Some(i_row)) = item_rows.next().await {
+                    if let Ok(ps) = i_row.get::<String>(0) {
+                        if !ps.trim().is_empty() {
+                            pack_size = Some(ps);
+                        }
+                    }
+                }
+            }
+        }
         let conv_factor = line.conversion_factor.unwrap_or(1.0);
 
         let unit_cost: f64 = {
@@ -1231,7 +1298,28 @@ pub async fn shop_update_invoice(
         };
 
         let landing_cost = line.landing_cost.unwrap_or(unit_cost);
-        let line_meta = line.line_meta.clone().unwrap_or_else(|| "{}".to_string());
+        let line_meta = {
+            let raw_meta = line.line_meta.clone().unwrap_or_else(|| "{}".to_string());
+            let mut meta_val: serde_json::Value = serde_json::from_str(&raw_meta).unwrap_or_else(|_| serde_json::json!({}));
+            if let Some(ref ps) = pack_size {
+                if meta_val.get("pack").is_none() || meta_val["pack"].as_str().map_or(true, |s| s.is_empty()) {
+                    meta_val["pack"] = serde_json::Value::String(ps.clone());
+                    meta_val["pack_size"] = serde_json::Value::String(ps.clone());
+                }
+            }
+            if let Some(ed) = line.extra_discount {
+                if ed > 0.0 {
+                    meta_val["extra_discount"] = serde_json::json!(ed);
+                    meta_val["discount2"] = serde_json::json!(ed);
+                    meta_val["dis2"] = serde_json::json!(ed);
+                }
+            }
+            if let Some(bd) = line.discount_pct {
+                meta_val["discount_pct"] = serde_json::json!(bd);
+                meta_val["dis1"] = serde_json::json!(bd);
+            }
+            serde_json::to_string(&meta_val).unwrap_or(raw_meta)
+        };
 
         conn.execute(
             "INSERT INTO shop_document_lines \
@@ -1290,6 +1378,7 @@ pub async fn shop_update_invoice(
             line_meta: Some(line_meta),
             line_total: line_grand,
             sort_order: i as i64,
+            pricing_snapshot: None,
         });
         if unit_cost > 0.0 {
             profit += (line.unit_price - unit_cost) * line.qty - disc_amt;

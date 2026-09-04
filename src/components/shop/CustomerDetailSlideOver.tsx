@@ -1,16 +1,17 @@
 // src/components/shop/CustomerDetailSlideOver.tsx
 //
-// WHAT: Shopify POS-style Customer Detail & Management SlideOver.
+// WHAT: Comprehensive Customer Detail & Management SlideOver.
 //       Includes:
-//         - Remove from cart
-//         - Credit line & prior dues (on top)
+//         - Remove from cart & Done action
+//         - Credit line & live prior dues with inline limit editing
 //         - Total spend & orders metrics
 //         - Store credit wallet management + append-only ledger history
-//         - Contact info editing
-//         - Email & SMS marketing opt-ins (custom check icon styling)
-//         - Multiple shipping/billing addresses
+//         - Contact & Business Info editing (Name, Phone, Email, GSTIN, PAN, DL No, Billing Address, City, State)
+//         - Marketing Toggles (Email, SMS, WhatsApp)
+//         - Important Dates & Milestones (Date of Birth, Anniversary)
+//         - Multiple shipping/billing addresses (Add, Edit, Delete, Default toggle)
 //         - Customer notes & tags
-//         - Collect taxes toggle (custom check icon styling)
+//         - Customer Options: GST Supply Classification (Regular, SEZ, Export, Overseas) & Collect Taxes toggle
 
 import {
   component$,
@@ -26,11 +27,18 @@ import {
   LuTag,
   LuCheck,
   LuHistory,
+  LuCalendar,
+  LuPencil,
+  LuImage,
+  LuUser,
+  LuUpload,
 } from "@qwikest/icons/lucide";
 import { SlideOver } from "~/components/SlideOver";
 import { fmtMoney } from "~/lib/fin-format";
 import { invoke } from "@tauri-apps/api/core";
 import type { CustomerBasic } from "./CustomerLookupSlideOver";
+import { MediaPickerModal, type MediaItem } from "~/components/media/MediaPickerModal";
+import { MediaModal } from "~/components/media/MediaModal";
 
 export interface CustomerAddress {
   id: string;
@@ -55,10 +63,17 @@ export interface OutstandingInvoiceSummary {
 }
 
 export interface CustomerBillingContext {
-  customer_id: string;
+  customer_id?: string;
   customer_name: string;
   email?: string | null;
   phone?: string | null;
+  gstin?: string | null;
+  pan?: string | null;
+  dl_no?: string | null;
+  billing_addr?: string | null;
+  city?: string | null;
+  state?: string | null;
+  pincode?: string | null;
   credit_limit: number;
   credit_used: number;
   wallet_balance?: number;
@@ -66,6 +81,9 @@ export interface CustomerBillingContext {
   collect_taxes: number;
   accepts_email_marketing: number;
   accepts_sms_marketing: number;
+  accepts_whatsapp_marketing: number;
+  date_of_birth?: string | null;
+  anniversary?: string | null;
   notes?: string | null;
   tags?: string | null;
   addresses?: string | null;
@@ -74,7 +92,18 @@ export interface CustomerBillingContext {
   total_orders: number;
   available_credit: number;
   is_over_limit: boolean;
+  media_id?: string | null;
+  image_url?: string | null;
+  price_list_id?: string | null;
   outstanding_invoices: OutstandingInvoiceSummary[];
+}
+
+export interface PriceListOption {
+  id: string;
+  name: string;
+  description?: string | null;
+  discount_pct: number;
+  is_active?: boolean;
 }
 
 export interface CreditLedgerItem {
@@ -162,15 +191,28 @@ export const CustomerDetailSlideOver = component$<CustomerDetailSlideOverProps>(
   ({ open, customer, zIndex = 500, onRemoveFromCart$, onCustomerUpdated$, onSelectShippingAddress$ }) => {
     const c = customer.value;
 
-    // Contact info edit state
+    // Contact & Identity info edit state
     const isEditingContact = useSignal(false);
     const editName = useSignal("");
     const editEmail = useSignal("");
     const editPhone = useSignal("");
+    const editGstin = useSignal("");
+    const editPan = useSignal("");
+    const editDlNo = useSignal("");
+    const editBillingAddr = useSignal("");
+    const editCity = useSignal("");
+    const editState = useSignal("");
+    const editPincode = useSignal("");
+
+    // Dates & Milestones edit state
+    const isEditingDates = useSignal(false);
+    const dob = useSignal("");
+    const anniversary = useSignal("");
 
     // Preferences signals
     const emailMarketing = useSignal(false);
     const smsMarketing = useSignal(false);
+    const whatsappMarketing = useSignal(false);
     const collectTaxes = useSignal(true);
     const gstSupplyType = useSignal("regular");
     const storeCredit = useSignal(0);
@@ -209,20 +251,54 @@ export const CustomerDetailSlideOver = component$<CustomerDetailSlideOverProps>(
     const isEditingCreditLimit = useSignal(false);
     const newCreditLimit = useSignal("");
 
+    // Avatar / Media
+    const avatarUrl = useSignal<string | null>(null);
+    const mediaId = useSignal<string | null>(null);
+    const showAvatarPicker = useSignal(false);
+    const showAvatarUpload = useSignal(false);
+
+    // Pricing Tier / Price List
+    const priceLists = useSignal<PriceListOption[]>([]);
+    const selectedPriceListId = useSignal<string>("");
+
     // Sync state when customer changes
     useTask$(({ track }) => {
       const cust = track(() => customer.value);
       if (cust) {
+        avatarUrl.value = cust.image_url || null;
+        mediaId.value = cust.media_id || null;
+        selectedPriceListId.value = cust.price_list_id || "";
+
+        // Fetch active price lists
+        invoke<PriceListOption[]>("shop_list_price_lists", {})
+          .then((lists) => {
+            priceLists.value = lists || [];
+          })
+          .catch(() => {
+            priceLists.value = [];
+          });
+
         editName.value = cust.name || "";
         editEmail.value = cust.email || "";
         editPhone.value = cust.phone || "";
+        editGstin.value = cust.gstin || "";
+        editPan.value = cust.pan || "";
+        editDlNo.value = cust.dl_no || "";
+        editBillingAddr.value = (cust.billing_addr && cust.billing_addr !== "{}") ? cust.billing_addr : "";
+        editCity.value = cust.city || "";
+        editState.value = cust.state || "";
+        editPincode.value = cust.pincode || "";
+        dob.value = cust.date_of_birth || "";
+        anniversary.value = cust.anniversary || "";
         emailMarketing.value = cust.accepts_email_marketing === 1;
         smsMarketing.value = cust.accepts_sms_marketing === 1;
+        whatsappMarketing.value = cust.accepts_whatsapp_marketing === 1;
         collectTaxes.value = cust.collect_taxes !== 0;
         gstSupplyType.value = cust.gst_supply_type || "regular";
         storeCredit.value = cust.wallet_balance ?? cust.store_credit ?? 0;
         noteText.value = cust.notes || "";
         isEditingContact.value = false;
+        isEditingDates.value = false;
         isEditingNote.value = false;
         isEditingCreditLimit.value = false;
         newCreditLimit.value = String(cust.credit_limit || 0);
@@ -232,6 +308,23 @@ export const CustomerDetailSlideOver = component$<CustomerDetailSlideOverProps>(
           .then((ctx) => {
             creditContext.value = ctx;
             newCreditLimit.value = String(ctx.credit_limit || 0);
+            if (ctx.price_list_id !== undefined && ctx.price_list_id !== null) {
+              selectedPriceListId.value = ctx.price_list_id || "";
+            }
+            if (ctx.image_url) avatarUrl.value = ctx.image_url;
+            if (ctx.media_id) mediaId.value = ctx.media_id;
+            if (!editGstin.value && ctx.gstin) editGstin.value = ctx.gstin;
+            if (!editPan.value && ctx.pan) editPan.value = ctx.pan;
+            if (!editDlNo.value && ctx.dl_no) editDlNo.value = ctx.dl_no;
+            if (!editBillingAddr.value && ctx.billing_addr && ctx.billing_addr !== "{}") editBillingAddr.value = ctx.billing_addr;
+            if (!editCity.value && ctx.city) editCity.value = ctx.city;
+            if (!editState.value && ctx.state) editState.value = ctx.state;
+            if (!editPincode.value && ctx.pincode) editPincode.value = ctx.pincode;
+            if (ctx.accepts_whatsapp_marketing !== undefined) {
+              whatsappMarketing.value = ctx.accepts_whatsapp_marketing === 1;
+            }
+            if (ctx.date_of_birth) dob.value = ctx.date_of_birth;
+            if (ctx.anniversary) anniversary.value = ctx.anniversary;
           })
           .catch(() => {
             creditContext.value = null;
@@ -278,12 +371,18 @@ export const CustomerDetailSlideOver = component$<CustomerDetailSlideOverProps>(
     const persistPreferences = $(async (updates: Partial<{
       accepts_email_marketing: number;
       accepts_sms_marketing: number;
+      accepts_whatsapp_marketing: number;
+      date_of_birth: string | null;
+      anniversary: string | null;
       collect_taxes: number;
       store_credit: number;
       notes: string;
       tags: string;
       addresses: string;
       gst_supply_type: string;
+      media_id: string | null;
+      image_url: string | null;
+      price_list_id: string | null;
     }>) => {
       if (!customer.value) return;
       try {
@@ -304,6 +403,35 @@ export const CustomerDetailSlideOver = component$<CustomerDetailSlideOverProps>(
       }
     });
 
+    const handleAvatarSelected = $(async (media: MediaItem) => {
+      const url = media.url || media.local_url || "";
+      avatarUrl.value = url;
+      mediaId.value = media.id;
+      await persistPreferences({
+        media_id: media.id,
+        image_url: url,
+      });
+    });
+
+    const handleAvatarUploaded = $(async (media: MediaItem) => {
+      const url = media.url || media.local_url || "";
+      avatarUrl.value = url;
+      mediaId.value = media.id;
+      await persistPreferences({
+        media_id: media.id,
+        image_url: url,
+      });
+    });
+
+    const handleRemoveAvatar = $(async () => {
+      avatarUrl.value = null;
+      mediaId.value = null;
+      await persistPreferences({
+        media_id: null,
+        image_url: null,
+      });
+    });
+
     const handleSaveContact = $(async () => {
       if (!customer.value || !editName.value.trim()) return;
       try {
@@ -313,12 +441,13 @@ export const CustomerDetailSlideOver = component$<CustomerDetailSlideOverProps>(
             name: editName.value.trim(),
             email: editEmail.value.trim() || null,
             phone: editPhone.value.trim() || null,
-            gstin: customer.value.gstin || null,
-            pan: customer.value.pan || null,
-            dl_no: customer.value.dl_no || null,
-            billing_addr: customer.value.billing_addr || null,
-            city: customer.value.city || null,
-            state: customer.value.state || null,
+            gstin: editGstin.value.trim() || null,
+            pan: editPan.value.trim() || null,
+            dl_no: editDlNo.value.trim() || null,
+            billing_addr: editBillingAddr.value.trim() || null,
+            city: editCity.value.trim() || null,
+            state: editState.value.trim() || null,
+            pincode: editPincode.value.trim() || null,
             credit_limit: customer.value.credit_limit || 0,
             wallet_balance: storeCredit.value,
             notes: noteText.value || null,
@@ -326,7 +455,14 @@ export const CustomerDetailSlideOver = component$<CustomerDetailSlideOverProps>(
             collect_taxes: collectTaxes.value ? 1 : 0,
             accepts_email_marketing: emailMarketing.value ? 1 : 0,
             accepts_sms_marketing: smsMarketing.value ? 1 : 0,
+            accepts_whatsapp_marketing: whatsappMarketing.value ? 1 : 0,
+            date_of_birth: dob.value || null,
+            anniversary: anniversary.value || null,
             addresses: JSON.stringify(addressesList.value),
+            gst_supply_type: gstSupplyType.value,
+            media_id: mediaId.value || null,
+            image_url: avatarUrl.value || null,
+            price_list_id: selectedPriceListId.value || null,
           },
         });
         const updated: CustomerBasic = {
@@ -334,6 +470,16 @@ export const CustomerDetailSlideOver = component$<CustomerDetailSlideOverProps>(
           name: editName.value.trim(),
           email: editEmail.value.trim() || null,
           phone: editPhone.value.trim() || null,
+          gstin: editGstin.value.trim() || null,
+          pan: editPan.value.trim() || null,
+          dl_no: editDlNo.value.trim() || null,
+          billing_addr: editBillingAddr.value.trim() || null,
+          city: editCity.value.trim() || null,
+          state: editState.value.trim() || null,
+          pincode: editPincode.value.trim() || null,
+          media_id: mediaId.value || null,
+          image_url: avatarUrl.value || null,
+          price_list_id: selectedPriceListId.value || null,
         };
         customer.value = updated;
         isEditingContact.value = false;
@@ -360,6 +506,20 @@ export const CustomerDetailSlideOver = component$<CustomerDetailSlideOverProps>(
       const next = tagsList.value.filter(t => t !== tagToRemove);
       tagsList.value = next;
       await persistPreferences({ tags: JSON.stringify(next) });
+    });
+
+    const handleStartEditAddress = $((addr: CustomerAddress) => {
+      editingAddressId.value = addr.id;
+      addrName.value = addr.name || "";
+      addr1.value = addr.address1 || "";
+      addr2.value = addr.address2 || "";
+      addrCity.value = addr.city || "";
+      addrState.value = addr.state || "";
+      addrZip.value = addr.zip || "";
+      addrCountry.value = addr.country || "India";
+      addrPhone.value = addr.phone || "";
+      addrDefault.value = !!addr.is_default;
+      showAddAddress.value = true;
     });
 
     const handleSaveAddress = $(async () => {
@@ -448,10 +608,11 @@ export const CustomerDetailSlideOver = component$<CustomerDetailSlideOverProps>(
     });
 
     return (
-      <SlideOver
+      <>
+        <SlideOver
         open={open}
-        title={c?.name || "Customer"}
-        subtitle={c?.email || c?.phone || ""}
+        title={c?.name || editName.value || "Customer"}
+        subtitle={c?.email || c?.phone || editPhone.value || editEmail.value || ""}
         width="440px"
         zIndex={zIndex}
       >
@@ -501,6 +662,106 @@ export const CustomerDetailSlideOver = component$<CustomerDetailSlideOverProps>(
               </button>
             </div>
 
+            {/* ── Customer Profile & Avatar Card ────────────────────────── */}
+            <div style={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.5rem", padding: "0.875rem 1rem", display: "flex", alignItems: "center", gap: "1rem" }}>
+              <div
+                style={{
+                  width: "3.75rem",
+                  height: "3.75rem",
+                  borderRadius: "50%",
+                  background: "var(--surface-3)",
+                  border: "1px solid var(--border)",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  overflow: "hidden",
+                  flexShrink: 0,
+                  fontWeight: "700",
+                  fontSize: "1.25rem",
+                  color: "var(--text-primary)",
+                  position: "relative",
+                }}
+              >
+                {avatarUrl.value ? (
+                  <img
+                    src={avatarUrl.value}
+                    alt={c.name}
+                    style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                  />
+                ) : (
+                  c.name ? c.name.charAt(0).toUpperCase() : <LuUser style="width:1.5rem;height:1.5rem;color:var(--text-secondary);" />
+                )}
+              </div>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontWeight: "700", fontSize: "1rem", color: "var(--text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  {c.name}
+                </div>
+                {(c.phone || c.email) && (
+                  <div style={{ fontSize: "0.8125rem", color: "var(--text-secondary)", marginTop: "0.15rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {c.phone ? `${c.phone}${c.email ? ` • ${c.email}` : ""}` : c.email}
+                  </div>
+                )}
+                <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginTop: "0.4rem", flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    onClick$={() => { showAvatarPicker.value = true; }}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "0.3rem",
+                      padding: "0.25rem 0.6rem",
+                      background: "var(--field-fill)",
+                      border: "1px solid var(--border)",
+                      borderRadius: "0.25rem",
+                      fontSize: "0.72rem",
+                      fontWeight: "500",
+                      color: "var(--text-primary)",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <LuImage style="width:0.75rem;height:0.75rem;" />
+                    {avatarUrl.value ? "Change Photo" : "Add Photo"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick$={() => { showAvatarUpload.value = true; }}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "0.3rem",
+                      padding: "0.25rem 0.6rem",
+                      background: "var(--field-fill)",
+                      border: "1px solid var(--border)",
+                      borderRadius: "0.25rem",
+                      fontSize: "0.72rem",
+                      fontWeight: "500",
+                      color: "var(--text-primary)",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <LuUpload style="width:0.75rem;height:0.75rem;" />
+                    Upload
+                  </button>
+                  {avatarUrl.value && (
+                    <button
+                      type="button"
+                      onClick$={handleRemoveAvatar}
+                      style={{
+                        background: "transparent",
+                        border: "none",
+                        color: "var(--error)",
+                        fontSize: "0.72rem",
+                        cursor: "pointer",
+                        padding: 0,
+                      }}
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+
             {/* ── Credit Line & Account Balance (TOP) ──────────────────── */}
             <div style={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.5rem", padding: "0.875rem 1rem" }}>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "0.5rem" }}>
@@ -537,20 +798,27 @@ export const CustomerDetailSlideOver = component$<CustomerDetailSlideOverProps>(
                           name: editName.value.trim() || customer.value!.name,
                           email: editEmail.value.trim() || null,
                           phone: editPhone.value.trim() || null,
-                          gstin: customer.value!.gstin || null,
-                          pan: customer.value!.pan || null,
-                          dl_no: customer.value!.dl_no || null,
-                          billing_addr: customer.value!.billing_addr || null,
-                          city: customer.value!.city || null,
-                          state: customer.value!.state || null,
+                          gstin: editGstin.value.trim() || null,
+                          pan: editPan.value.trim() || null,
+                          dl_no: editDlNo.value.trim() || null,
+                          billing_addr: editBillingAddr.value.trim() || null,
+                          city: editCity.value.trim() || null,
+                          state: editState.value.trim() || null,
+                          pincode: editPincode.value.trim() || null,
                           credit_limit: limit,
-                          store_credit: storeCredit.value,
+                          wallet_balance: storeCredit.value,
                           notes: noteText.value || null,
                           tags: JSON.stringify(tagsList.value),
                           collect_taxes: collectTaxes.value ? 1 : 0,
                           accepts_email_marketing: emailMarketing.value ? 1 : 0,
                           accepts_sms_marketing: smsMarketing.value ? 1 : 0,
+                          accepts_whatsapp_marketing: whatsappMarketing.value ? 1 : 0,
+                          date_of_birth: dob.value || null,
+                          anniversary: anniversary.value || null,
                           addresses: JSON.stringify(addressesList.value),
+                          gst_supply_type: gstSupplyType.value,
+                          media_id: mediaId.value || null,
+                          image_url: avatarUrl.value || null,
                         },
                       });
                       if (creditContext.value) {
@@ -762,10 +1030,12 @@ export const CustomerDetailSlideOver = component$<CustomerDetailSlideOverProps>(
               )}
             </div>
 
-            {/* ── Contact Information ─────────────────────────────────── */}
+            {/* ── Contact & Business Info ─────────────────────────────── */}
             <div style={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.5rem", padding: "0.875rem 1rem" }}>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "0.5rem" }}>
-                <span style={{ fontSize: "0.72rem", fontWeight: "600", color: "var(--text-secondary)", textTransform: "uppercase" }}>Contact info</span>
+                <span style={{ fontSize: "0.72rem", fontWeight: "600", color: "var(--text-secondary)", textTransform: "uppercase" }}>
+                  Contact &amp; Business Info
+                </span>
                 <button
                   type="button"
                   onClick$={() => { isEditingContact.value = !isEditingContact.value; }}
@@ -777,29 +1047,211 @@ export const CustomerDetailSlideOver = component$<CustomerDetailSlideOverProps>(
 
               {isEditingContact.value ? (
                 <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
-                  <input type="text" placeholder="Name *" value={editName.value} onInput$={(e) => { editName.value = (e.target as HTMLInputElement).value; }} style={inputStyle} />
-                  <input type="email" placeholder="Email" value={editEmail.value} onInput$={(e) => { editEmail.value = (e.target as HTMLInputElement).value; }} style={inputStyle} />
-                  <input type="tel" placeholder="Phone" value={editPhone.value} onInput$={(e) => { editPhone.value = (e.target as HTMLInputElement).value; }} style={inputStyle} />
+                  <div>
+                    <label style={{ display: "block", fontSize: "0.72rem", color: "var(--text-secondary)", marginBottom: "0.25rem" }}>
+                      Customer Name *
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Name *"
+                      value={editName.value}
+                      onInput$={(e) => { editName.value = (e.target as HTMLInputElement).value; }}
+                      style={inputStyle}
+                    />
+                  </div>
+
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.5rem" }}>
+                    <div>
+                      <label style={{ display: "block", fontSize: "0.72rem", color: "var(--text-secondary)", marginBottom: "0.25rem" }}>
+                        Phone
+                      </label>
+                      <input
+                        type="tel"
+                        placeholder="e.g. +91 9876543210"
+                        value={editPhone.value}
+                        onInput$={(e) => { editPhone.value = (e.target as HTMLInputElement).value; }}
+                        style={inputStyle}
+                      />
+                    </div>
+                    <div>
+                      <label style={{ display: "block", fontSize: "0.72rem", color: "var(--text-secondary)", marginBottom: "0.25rem" }}>
+                        Email
+                      </label>
+                      <input
+                        type="email"
+                        placeholder="customer@example.com"
+                        value={editEmail.value}
+                        onInput$={(e) => { editEmail.value = (e.target as HTMLInputElement).value; }}
+                        style={inputStyle}
+                      />
+                    </div>
+                  </div>
+
+                  <div style={{ fontSize: "0.68rem", fontWeight: "600", color: "var(--text-secondary)", textTransform: "uppercase", marginTop: "0.35rem", letterSpacing: "0.03em" }}>
+                    Tax &amp; Statutory Identifiers
+                  </div>
+
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.5rem" }}>
+                    <div>
+                      <label style={{ display: "block", fontSize: "0.72rem", color: "var(--text-secondary)", marginBottom: "0.25rem" }}>
+                        GSTIN (15 chars)
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={15}
+                        placeholder="e.g. 27ABCDE1234F1Z5"
+                        value={editGstin.value}
+                        onInput$={(e) => { editGstin.value = (e.target as HTMLInputElement).value.toUpperCase(); }}
+                        style={{ ...inputStyle, textTransform: "uppercase", fontFamily: "monospace" }}
+                      />
+                    </div>
+                    <div>
+                      <label style={{ display: "block", fontSize: "0.72rem", color: "var(--text-secondary)", marginBottom: "0.25rem" }}>
+                        PAN (10 chars)
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={10}
+                        placeholder="e.g. ABCDE1234F"
+                        value={editPan.value}
+                        onInput$={(e) => { editPan.value = (e.target as HTMLInputElement).value.toUpperCase(); }}
+                        style={{ ...inputStyle, textTransform: "uppercase", fontFamily: "monospace" }}
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label style={{ display: "block", fontSize: "0.72rem", color: "var(--text-secondary)", marginBottom: "0.25rem" }}>
+                      Drug License No. (Pharma / Medical)
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g. 20B/21B-MH-12345"
+                      value={editDlNo.value}
+                      onInput$={(e) => { editDlNo.value = (e.target as HTMLInputElement).value; }}
+                      style={{ ...inputStyle, fontFamily: "monospace" }}
+                    />
+                  </div>
+
+                  <div style={{ fontSize: "0.68rem", fontWeight: "600", color: "var(--text-secondary)", textTransform: "uppercase", marginTop: "0.35rem", letterSpacing: "0.03em" }}>
+                    Billing Address
+                  </div>
+
+                  <div>
+                    <label style={{ display: "block", fontSize: "0.72rem", color: "var(--text-secondary)", marginBottom: "0.25rem" }}>
+                      Street / Building Address
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Shop 4, Market Complex"
+                      value={editBillingAddr.value}
+                      onInput$={(e) => { editBillingAddr.value = (e.target as HTMLInputElement).value; }}
+                      style={inputStyle}
+                    />
+                  </div>
+
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "0.5rem" }}>
+                    <div>
+                      <label style={{ display: "block", fontSize: "0.72rem", color: "var(--text-secondary)", marginBottom: "0.25rem" }}>
+                        City
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="City"
+                        value={editCity.value}
+                        onInput$={(e) => { editCity.value = (e.target as HTMLInputElement).value; }}
+                        style={inputStyle}
+                      />
+                    </div>
+                    <div>
+                      <label style={{ display: "block", fontSize: "0.72rem", color: "var(--text-secondary)", marginBottom: "0.25rem" }}>
+                        State / Province
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="State"
+                        value={editState.value}
+                        onInput$={(e) => { editState.value = (e.target as HTMLInputElement).value; }}
+                        style={inputStyle}
+                      />
+                    </div>
+                    <div>
+                      <label style={{ display: "block", fontSize: "0.72rem", color: "var(--text-secondary)", marginBottom: "0.25rem" }}>
+                        PIN / ZIP Code
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="PIN / ZIP"
+                        value={editPincode.value}
+                        onInput$={(e) => { editPincode.value = (e.target as HTMLInputElement).value; }}
+                        style={inputStyle}
+                      />
+                    </div>
+                  </div>
+
                   <button
                     type="button"
                     onClick$={handleSaveContact}
-                    style={{ alignSelf: "flex-end", marginTop: "0.25rem", padding: "0.35rem 0.875rem", background: "var(--button-primary-bg)", color: "var(--button-primary-text)", border: "none", borderRadius: "0.375rem", fontSize: "0.75rem", fontWeight: "600", cursor: "pointer" }}
+                    style={{ alignSelf: "flex-end", marginTop: "0.35rem", padding: "0.4rem 1rem", background: "var(--button-primary-bg)", color: "var(--button-primary-text)", border: "none", borderRadius: "0.375rem", fontSize: "0.75rem", fontWeight: "600", cursor: "pointer" }}
                   >
                     Save Contact
                   </button>
                 </div>
               ) : (
-                <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem", fontSize: "0.875rem" }}>
+                <div style={{ display: "flex", flexDirection: "column", gap: "0.35rem", fontSize: "0.875rem" }}>
                   <div style={{ fontWeight: "600", color: "var(--text-primary)" }}>{c.name}</div>
-                  {c.email && <div style={{ color: "var(--text-secondary)", fontSize: "0.8125rem" }}>{c.email}</div>}
-                  {c.phone && <div style={{ color: "var(--text-secondary)", fontSize: "0.8125rem" }}>{c.phone}</div>}
-                  {!c.email && !c.phone && <div style={{ color: "var(--text-secondary)", fontSize: "0.8125rem", fontStyle: "italic" }}>No email or phone provided.</div>}
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "0.75rem", color: "var(--text-secondary)", fontSize: "0.8125rem" }}>
+                    {c.phone && <span>📞 {c.phone}</span>}
+                    {c.email && <span>✉️ {c.email}</span>}
+                  </div>
+
+                  {/* Badges for GSTIN, PAN, DL No */}
+                  {(editGstin.value || editPan.value || editDlNo.value) && (
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem", marginTop: "0.2rem" }}>
+                      {editGstin.value && (
+                        <span style={{ fontSize: "0.72rem", padding: "0.15rem 0.45rem", borderRadius: "0.25rem", background: "var(--field-fill)", border: "1px solid var(--border)", fontFamily: "monospace", color: "var(--text-primary)" }}>
+                          GSTIN: <strong>{editGstin.value}</strong>
+                        </span>
+                      )}
+                      {editPan.value && (
+                        <span style={{ fontSize: "0.72rem", padding: "0.15rem 0.45rem", borderRadius: "0.25rem", background: "var(--field-fill)", border: "1px solid var(--border)", fontFamily: "monospace", color: "var(--text-primary)" }}>
+                          PAN: <strong>{editPan.value}</strong>
+                        </span>
+                      )}
+                      {editDlNo.value && (
+                        <span style={{ fontSize: "0.72rem", padding: "0.15rem 0.45rem", borderRadius: "0.25rem", background: "var(--field-fill)", border: "1px solid var(--border)", fontFamily: "monospace", color: "var(--text-primary)" }}>
+                          DL: <strong>{editDlNo.value}</strong>
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Billing address line */}
+                  {(editBillingAddr.value || editCity.value || editState.value || editPincode.value) && (
+                    <div style={{ color: "var(--text-secondary)", fontSize: "0.75rem", marginTop: "0.15rem" }}>
+                      📍 {[
+                        editBillingAddr.value,
+                        [editCity.value, editState.value].filter(Boolean).join(", "),
+                        editPincode.value ? (editCity.value || editState.value ? `- ${editPincode.value}` : editPincode.value) : "",
+                      ].filter(Boolean).join(" ")}
+                    </div>
+                  )}
+
+                  {!c.email && !c.phone && !editGstin.value && !editPan.value && !editDlNo.value && !editBillingAddr.value && !editCity.value && !editPincode.value && (
+                    <div style={{ color: "var(--text-secondary)", fontSize: "0.8125rem", fontStyle: "italic" }}>
+                      No phone, email, tax or address details set.
+                    </div>
+                  )}
                 </div>
               )}
             </div>
 
-            {/* ── Marketing Toggles (Custom Checkbox) ─────────────────── */}
+            {/* ── Marketing Preferences (Custom Checkbox) ─────────────── */}
             <div style={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.5rem", overflow: "hidden" }}>
+              <div style={{ padding: "0.75rem 1rem", borderBottom: "1px solid var(--border)", fontSize: "0.72rem", fontWeight: "600", color: "var(--text-secondary)", textTransform: "uppercase" }}>
+                Marketing Preferences
+              </div>
+
               {/* Email marketing */}
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0.75rem 1rem", borderBottom: "1px solid var(--border)" }}>
                 <div>
@@ -816,7 +1268,7 @@ export const CustomerDetailSlideOver = component$<CustomerDetailSlideOverProps>(
               </div>
 
               {/* SMS marketing */}
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0.75rem 1rem" }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0.75rem 1rem", borderBottom: "1px solid var(--border)" }}>
                 <div>
                   <div style={{ fontSize: "0.875rem", fontWeight: "500", color: "var(--text-primary)" }}>SMS marketing</div>
                   <div style={{ fontSize: "0.72rem", color: "var(--text-secondary)" }}>{smsMarketing.value ? "Customer opted in" : "Not subscribed"}</div>
@@ -829,12 +1281,103 @@ export const CustomerDetailSlideOver = component$<CustomerDetailSlideOverProps>(
                   })}
                 />
               </div>
+
+              {/* WhatsApp marketing */}
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0.75rem 1rem" }}>
+                <div>
+                  <div style={{ fontSize: "0.875rem", fontWeight: "500", color: "var(--text-primary)" }}>WhatsApp marketing</div>
+                  <div style={{ fontSize: "0.72rem", color: "var(--text-secondary)" }}>{whatsappMarketing.value ? "Customer opted in" : "Not subscribed"}</div>
+                </div>
+                <CustomCheckbox
+                  checked={whatsappMarketing.value}
+                  onChange$={$(async (checked) => {
+                    whatsappMarketing.value = checked;
+                    await persistPreferences({ accepts_whatsapp_marketing: checked ? 1 : 0 });
+                  })}
+                />
+              </div>
+            </div>
+
+            {/* ── Important Dates & Milestones ─────────────────────────── */}
+            <div style={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.5rem", padding: "0.875rem 1rem" }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "0.5rem" }}>
+                <span style={{ fontSize: "0.72rem", fontWeight: "600", color: "var(--text-secondary)", textTransform: "uppercase", display: "flex", alignItems: "center", gap: "0.3rem" }}>
+                  <LuCalendar style={{ width: "0.85rem", height: "0.85rem" }} />
+                  Important Dates &amp; Milestones
+                </span>
+                <button
+                  type="button"
+                  onClick$={() => { isEditingDates.value = !isEditingDates.value; }}
+                  style={{ background: "transparent", border: "none", color: "var(--accent)", fontSize: "0.8125rem", cursor: "pointer", padding: 0 }}
+                >
+                  {isEditingDates.value ? "Cancel" : "Edit Dates"}
+                </button>
+              </div>
+
+              {isEditingDates.value ? (
+                <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.5rem" }}>
+                    <div>
+                      <label style={{ display: "block", fontSize: "0.72rem", color: "var(--text-secondary)", marginBottom: "0.25rem" }}>
+                        Date of Birth
+                      </label>
+                      <input
+                        type="date"
+                        value={dob.value}
+                        onInput$={(e) => { dob.value = (e.target as HTMLInputElement).value; }}
+                        style={inputStyle}
+                      />
+                    </div>
+                    <div>
+                      <label style={{ display: "block", fontSize: "0.72rem", color: "var(--text-secondary)", marginBottom: "0.25rem" }}>
+                        Anniversary
+                      </label>
+                      <input
+                        type="date"
+                        value={anniversary.value}
+                        onInput$={(e) => { anniversary.value = (e.target as HTMLInputElement).value; }}
+                        style={inputStyle}
+                      />
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick$={$(async () => {
+                      isEditingDates.value = false;
+                      await persistPreferences({
+                        date_of_birth: dob.value || null,
+                        anniversary: anniversary.value || null,
+                      });
+                    })}
+                    style={{ alignSelf: "flex-end", marginTop: "0.25rem", padding: "0.35rem 0.875rem", background: "var(--button-primary-bg)", color: "var(--button-primary-text)", border: "none", borderRadius: "0.375rem", fontSize: "0.75rem", fontWeight: "600", cursor: "pointer" }}
+                  >
+                    Save Dates
+                  </button>
+                </div>
+              ) : (
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.5rem", fontSize: "0.8125rem" }}>
+                  <div>
+                    <div style={{ fontSize: "0.72rem", color: "var(--text-secondary)" }}>Date of Birth</div>
+                    <div style={{ color: dob.value ? "var(--text-primary)" : "var(--text-secondary)", fontStyle: dob.value ? "normal" : "italic", marginTop: "0.15rem", fontWeight: dob.value ? "500" : "normal" }}>
+                      {dob.value || "Not set"}
+                    </div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: "0.72rem", color: "var(--text-secondary)" }}>Anniversary</div>
+                    <div style={{ color: anniversary.value ? "var(--text-primary)" : "var(--text-secondary)", fontStyle: anniversary.value ? "normal" : "italic", marginTop: "0.15rem", fontWeight: anniversary.value ? "500" : "normal" }}>
+                      {anniversary.value || "Not set"}
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* ── Addresses ───────────────────────────────────────────── */}
             <div style={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.5rem", padding: "0.875rem 1rem" }}>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "0.5rem" }}>
-                <span style={{ fontSize: "0.72rem", fontWeight: "600", color: "var(--text-secondary)", textTransform: "uppercase" }}>Addresses ({addressesList.value.length})</span>
+                <span style={{ fontSize: "0.72rem", fontWeight: "600", color: "var(--text-secondary)", textTransform: "uppercase" }}>
+                  Addresses ({addressesList.value.length})
+                </span>
                 <button
                   type="button"
                   onClick$={() => {
@@ -858,6 +1401,9 @@ export const CustomerDetailSlideOver = component$<CustomerDetailSlideOverProps>(
               {/* Add / Edit Address form */}
               {showAddAddress.value && (
                 <div style={{ background: "var(--field-fill)", padding: "0.75rem", borderRadius: "0.375rem", marginBottom: "0.75rem", display: "flex", flexDirection: "column", gap: "0.5rem", border: "1px solid var(--border)" }}>
+                  <div style={{ fontSize: "0.75rem", fontWeight: "600", color: "var(--text-primary)", marginBottom: "0.15rem" }}>
+                    {editingAddressId.value ? "Edit Address" : "New Address"}
+                  </div>
                   <input type="text" placeholder="Contact Name (optional)" value={addrName.value} onInput$={(e) => { addrName.value = (e.target as HTMLInputElement).value; }} style={inputStyle} />
                   <input type="text" placeholder="Address Line 1 *" value={addr1.value} onInput$={(e) => { addr1.value = (e.target as HTMLInputElement).value; }} style={inputStyle} />
                   <input type="text" placeholder="Address Line 2 (optional)" value={addr2.value} onInput$={(e) => { addr2.value = (e.target as HTMLInputElement).value; }} style={inputStyle} />
@@ -879,13 +1425,25 @@ export const CustomerDetailSlideOver = component$<CustomerDetailSlideOverProps>(
                     />
                     Set as default address
                   </label>
-                  <button
-                    type="button"
-                    onClick$={handleSaveAddress}
-                    style={{ alignSelf: "flex-end", marginTop: "0.25rem", padding: "0.35rem 0.875rem", background: "var(--button-primary-bg)", color: "var(--button-primary-text)", border: "none", borderRadius: "0.375rem", fontSize: "0.75rem", fontWeight: "600", cursor: "pointer" }}
-                  >
-                    Save Address
-                  </button>
+                  <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem", marginTop: "0.25rem" }}>
+                    <button
+                      type="button"
+                      onClick$={() => {
+                        showAddAddress.value = false;
+                        editingAddressId.value = null;
+                      }}
+                      style={{ padding: "0.35rem 0.75rem", background: "transparent", color: "var(--text-secondary)", border: "1px solid var(--border)", borderRadius: "0.375rem", fontSize: "0.75rem", cursor: "pointer" }}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick$={handleSaveAddress}
+                      style={{ padding: "0.35rem 0.875rem", background: "var(--button-primary-bg)", color: "var(--button-primary-text)", border: "none", borderRadius: "0.375rem", fontSize: "0.75rem", fontWeight: "600", cursor: "pointer" }}
+                    >
+                      Save Address
+                    </button>
+                  </div>
                 </div>
               )}
 
@@ -925,8 +1483,18 @@ export const CustomerDetailSlideOver = component$<CustomerDetailSlideOverProps>(
                           )}
                           <button
                             type="button"
+                            onClick$={() => handleStartEditAddress(addr)}
+                            style={{ background: "transparent", border: "none", color: "var(--accent)", fontSize: "0.72rem", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "0.2rem", padding: "0.1rem 0.25rem" }}
+                            title="Edit Address"
+                          >
+                            <LuPencil style={{ width: "0.75rem", height: "0.75rem" }} />
+                            Edit
+                          </button>
+                          <button
+                            type="button"
                             onClick$={() => handleDeleteAddress(addr.id)}
                             style={{ background: "transparent", border: "none", color: "var(--error, #ef4444)", cursor: "pointer", padding: "0.1rem" }}
+                            title="Delete Address"
                           >
                             <LuTrash2 style={{ width: "0.85rem", height: "0.85rem" }} />
                           </button>
@@ -1063,7 +1631,7 @@ export const CustomerDetailSlideOver = component$<CustomerDetailSlideOverProps>(
               </div>
             </div>
 
-            {/* ── Customer Options (Collect Taxes & GST Supply Classification) ────────────────────── */}
+            {/* ── Customer Options (Collect Taxes & GST Supply Classification) ── */}
             <div style={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.5rem", overflow: "hidden" }}>
               <div style={{ padding: "0.75rem 1rem", borderBottom: "1px solid var(--border)", fontSize: "0.72rem", fontWeight: "600", color: "var(--text-secondary)", textTransform: "uppercase" }}>
                 Customer options
@@ -1104,6 +1672,63 @@ export const CustomerDetailSlideOver = component$<CustomerDetailSlideOverProps>(
                 </div>
               </div>
 
+              {/* Pricing Tier / Price List */}
+              <div style={{ padding: "0.75rem 1rem", borderBottom: "1px solid var(--border)" }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "0.4rem" }}>
+                  <div style={{ fontSize: "0.875rem", fontWeight: "500", color: "var(--text-primary)" }}>Pricing Tier / Price List</div>
+                  {selectedPriceListId.value ? (
+                    (() => {
+                      const activePl = priceLists.value.find(p => p.id === selectedPriceListId.value);
+                      return activePl && activePl.discount_pct > 0 ? (
+                        <span style={{ fontSize: "0.68rem", fontWeight: "600", padding: "0.15rem 0.5rem", borderRadius: "1rem", background: "rgba(16, 185, 129, 0.12)", color: "#10b981" }}>
+                          {activePl.discount_pct}% Off Catalog
+                        </span>
+                      ) : (
+                        <span style={{ fontSize: "0.68rem", fontWeight: "600", padding: "0.15rem 0.5rem", borderRadius: "1rem", background: "rgba(99, 102, 241, 0.12)", color: "#6366f1" }}>
+                          Custom Rates
+                        </span>
+                      );
+                    })()
+                  ) : (
+                    <span style={{ fontSize: "0.68rem", fontWeight: "500", color: "var(--text-secondary)" }}>
+                      Base Price
+                    </span>
+                  )}
+                </div>
+                <select
+                  value={selectedPriceListId.value}
+                  onChange$={$(async (e) => {
+                    const val = (e.target as HTMLSelectElement).value;
+                    selectedPriceListId.value = val;
+                    await persistPreferences({ price_list_id: val || null });
+                    await invoke("shop_assign_customer_price_list", {
+                      customerId: customer.value?.id,
+                      priceListId: val || null,
+                    }).catch(() => {});
+                  })}
+                  style={{
+                    ...inputStyle,
+                    fontSize: "0.8125rem",
+                    cursor: "pointer",
+                  }}
+                >
+                  <option value="">Standard Base Pricing (Default)</option>
+                  {priceLists.value.map((pl) => (
+                    <option key={pl.id} value={pl.id}>
+                      {`${pl.name}${pl.discount_pct > 0 ? ` (${pl.discount_pct}% off)` : ""}`}
+                    </option>
+                  ))}
+                </select>
+                <div style={{ fontSize: "0.72rem", color: "var(--text-secondary)", marginTop: "0.35rem" }}>
+                  {selectedPriceListId.value
+                    ? (() => {
+                        const pl = priceLists.value.find(p => p.id === selectedPriceListId.value);
+                        return pl?.description || "Assigned price list automatically applies rate overrides & tier discounts during billing.";
+                      })()
+                    : "Customer is charged standard catalog item prices with no automated tier discount."}
+                </div>
+              </div>
+
               {/* Collect taxes toggle */}
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0.75rem 1rem" }}>
                 <div>
@@ -1125,6 +1750,22 @@ export const CustomerDetailSlideOver = component$<CustomerDetailSlideOverProps>(
           </div>
         )}
       </SlideOver>
-    );
-  }
+
+      {/* Avatar Media Picker Modal - rendered outside SlideOver to avoid transform & clipping */}
+      <MediaPickerModal
+        open={showAvatarPicker}
+        filterType="image"
+        zIndex={zIndex ? zIndex + 50 : 600}
+        onSelected$={handleAvatarSelected}
+      />
+
+      {/* Direct Upload Modal for Avatar */}
+      <MediaModal
+        open={showAvatarUpload}
+        zIndex={zIndex ? zIndex + 50 : 600}
+        onUploaded$={handleAvatarUploaded}
+      />
+    </>
+  );
+}
 );

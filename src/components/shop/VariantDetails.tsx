@@ -49,6 +49,7 @@ import { SliderPickerModal, type Slider as PickerSlider } from "~/components/med
 export interface VariantDetailsProps {
   open: { value: boolean };
   variant: ShopItemVariant | null;
+  parentItem?: Partial<ShopItemVariant>;
   currencySymbol?: string;
   parentTaxRateId?: string;
   parentTaxInclusive?: boolean;
@@ -195,17 +196,17 @@ const cardStyle = {
 
 const SELECT_ARROW = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E")`;
 
-function generateVariantSku(): string {
+export function generateSku(): string {
   const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-  let result = "SKU-";
-  for (let i = 0; i < 8; i++) {
-    result += chars.charAt(Math.floor(Math.random() * chars.length));
+  let code = "";
+  for (let i = 0; i < 10; i++) {
+    code += chars[Math.floor(Math.random() * chars.length)];
   }
-  return result;
+  return code;
 }
 
 export const VariantDetails = component$<VariantDetailsProps>(
-  ({ open, variant, currencySymbol = "₹", parentTaxRateId, parentTaxInclusive, taxRates = [], onSave$ }) => {
+  ({ open, variant, parentItem, currencySymbol = "₹", parentTaxRateId, parentTaxInclusive, taxRates = [], onSave$ }) => {
     const mediaPickerOpen = useSignal(false);
     const sliderPickerOpen = useSignal(false);
     const unitPricePopoverOpen = useSignal(false);
@@ -213,6 +214,8 @@ export const VariantDetails = component$<VariantDetailsProps>(
     const availableTaxRates = useSignal<{ id: string; name: string; rate_pct: number }[]>([]);
     const taxConfig = useSignal<any>(null);
     const defaultTaxRateId = useSignal<string>("");
+    const isDrawerOpen = useSignal(false);
+    const lastVariantKey = useSignal("");
 
     // Physical product expandable toggle state
     const isPhysical = useSignal(true);
@@ -225,11 +228,13 @@ export const VariantDetails = component$<VariantDetailsProps>(
     const unitTotalUnit = useSignal("g");
     const unitBaseMeasure = useSignal(1);
     const unitBaseUnit = useSignal("kg");
+    const isSaving = useSignal(false);
 
     const form = useStore<ShopItemVariant>({
       name: "",
       sku: "",
       barcode: "",
+      price: 0,
       price_delta: 0,
       cost_price: 0,
       compare_price: undefined,
@@ -249,6 +254,8 @@ export const VariantDetails = component$<VariantDetailsProps>(
       width: 0,
       height: 0,
       dimension_unit: "cm",
+      pack_size: "",
+      conversion_factor: 1,
       country_of_origin: "",
       allow_backorder: 0,
       track_inventory: 1,
@@ -268,52 +275,83 @@ export const VariantDetails = component$<VariantDetailsProps>(
       }
     });
 
-    // Reactive task updating form whenever drawer opens or parent props change
+    // Reactive task updating form whenever drawer opens or variant selection changes
     useTask$(({ track }) => {
+      const isOpen = track(() => open.value);
       const v = track(() => variant);
+      const p = track(() => parentItem);
       const pTax = track(() => parentTaxRateId);
       const pTaxIncl = track(() => parentTaxInclusive);
       const defTax = track(() => defaultTaxRateId.value);
 
-      const resolvedTaxRate = v?.tax_rate_id !== undefined ? (v.tax_rate_id || "") : (pTax !== undefined ? (pTax || "") : (defTax || ""));
-
-      if (v) {
-        const resolvedPrice = v.price !== undefined && v.price !== null && v.price !== 0
-          ? v.price
-          : ((v.price_delta || 0) !== 0 ? v.price_delta : 0);
-
-        Object.assign(form, {
-          ...v,
-          price: resolvedPrice,
-          price_delta: v.price_delta || 0,
-          sku: v.sku || "",
-          barcode: v.barcode || "",
-          hsn_sac_code: v.hsn_sac_code || "",
-          media_id: v.media_id || "",
-          media_url: v.media_url || "",
-          slider_id: v.slider_id || "",
-          seo_og_image: v.seo_og_image || "",
-          unit_price: v.unit_price || 0,
-          weight_unit: v.weight_unit || "kg",
-          dimension_unit: v.dimension_unit || "cm",
-          country_of_origin: v.country_of_origin || "",
-          allow_backorder: v.allow_backorder ?? 0,
-          track_inventory: v.track_inventory ?? 1,
-          tax_rate_id: resolvedTaxRate,
-          is_taxable: v.is_taxable ?? (resolvedTaxRate ? 1 : 1),
-          tax_inclusive: v.tax_inclusive ?? (pTaxIncl ? 1 : 0),
-          scheme_on: v.scheme_on || 0,
-          scheme_free: v.scheme_free || 0,
-        });
-
-        hasScheme.value = Boolean((v.scheme_on || 0) > 0 || (v.scheme_free || 0) > 0);
-        isPhysical.value = (v.weight || 0) > 0 || ((v as any).dim_length || v.length || 0) > 0 || (v.width || 0) > 0 || (v.height || 0) > 0;
-      } else {
-        form.tax_rate_id = resolvedTaxRate;
-        form.is_taxable = resolvedTaxRate ? 1 : 1;
-        form.tax_inclusive = pTaxIncl ? 1 : 0;
-        hasScheme.value = false;
+      if (!isOpen || !v) {
+        isDrawerOpen.value = false;
+        lastVariantKey.value = "";
+        return;
       }
+
+      const currentKey = `${v.id || ""}:${v.name}`;
+      if (isDrawerOpen.value && lastVariantKey.value === currentKey) {
+        // Drawer is already open for this variant: preserve active user edits in form!
+        return;
+      }
+
+      isDrawerOpen.value = true;
+      lastVariantKey.value = currentKey;
+
+      const resolvedTaxRate = v?.tax_rate_id !== undefined
+        ? (v.tax_rate_id || "")
+        : (p?.tax_rate_id || (pTax !== undefined ? (pTax || "") : (defTax || "")));
+
+      const baseSellingPrice = p?.price ?? 0;
+
+      const resolvedPrice = (v.price !== undefined && v.price !== null && !isNaN(v.price))
+        ? v.price
+        : ((v.price_delta || 0) !== 0 ? (baseSellingPrice + v.price_delta) : baseSellingPrice);
+
+      const resolvedDelta = (v.price_delta !== undefined && !isNaN(v.price_delta))
+        ? v.price_delta
+        : (baseSellingPrice > 0 ? Number((resolvedPrice - baseSellingPrice).toFixed(2)) : 0);
+
+      const resolvedSku = (v.sku && v.sku.trim().length > 0) ? v.sku.trim() : generateSku();
+
+      Object.assign(form, {
+        ...v,
+        price: resolvedPrice,
+        price_delta: resolvedDelta,
+        sku: resolvedSku,
+        barcode: v.barcode || "",
+        cost_price: (v.cost_price && v.cost_price > 0) ? v.cost_price : (p?.cost_price || 0),
+        compare_price: v.compare_price !== undefined ? v.compare_price : p?.compare_price,
+        default_mrp: (v.default_mrp && v.default_mrp > 0) ? v.default_mrp : (p?.default_mrp || 0),
+        discount_pct: (v.discount_pct && v.discount_pct > 0) ? v.discount_pct : (p?.discount_pct || 0),
+        extra_discount: (v.extra_discount && v.extra_discount > 0) ? v.extra_discount : (p?.extra_discount || 0),
+        pack_size: v.pack_size || p?.pack_size || "",
+        conversion_factor: (v.conversion_factor && v.conversion_factor > 0) ? v.conversion_factor : (p?.conversion_factor || 1),
+        scheme_on: (v.scheme_on && v.scheme_on > 0) ? v.scheme_on : (p?.scheme_on || 0),
+        scheme_free: (v.scheme_free && v.scheme_free > 0) ? v.scheme_free : (p?.scheme_free || 0),
+        hsn_sac_code: v.hsn_sac_code || p?.hsn_sac_code || "",
+        weight: (v.weight && v.weight > 0) ? v.weight : (p?.weight || 0),
+        weight_unit: v.weight_unit || p?.weight_unit || "kg",
+        length: ((v as any)?.dim_length || v.length || 0) > 0 ? ((v as any)?.dim_length || v.length) : ((p as any)?.dim_length || p?.length || 0),
+        width: (v.width && v.width > 0) ? v.width : (p?.width || 0),
+        height: (v.height && v.height > 0) ? v.height : (p?.height || 0),
+        dimension_unit: v.dimension_unit || p?.dimension_unit || "cm",
+        media_id: v.media_id || "",
+        media_url: v.media_url || "",
+        slider_id: v.slider_id || "",
+        seo_og_image: v.seo_og_image || "",
+        unit_price: (v.unit_price && v.unit_price > 0) ? v.unit_price : (p?.unit_price || 0),
+        country_of_origin: v.country_of_origin || p?.country_of_origin || "",
+        allow_backorder: v.allow_backorder ?? 0,
+        track_inventory: v.track_inventory ?? (p?.track_inventory ?? 1),
+        tax_rate_id: resolvedTaxRate,
+        is_taxable: v.is_taxable ?? (p?.is_taxable ?? (resolvedTaxRate ? 1 : 1)),
+        tax_inclusive: v.tax_inclusive ?? (pTaxIncl ? 1 : (p?.tax_inclusive ? 1 : 0)),
+      });
+
+      hasScheme.value = Boolean((form.scheme_on || 0) > 0 || (form.scheme_free || 0) > 0);
+      isPhysical.value = (form.weight || 0) > 0 || (form.length || 0) > 0 || (form.width || 0) > 0 || (form.height || 0) > 0;
     });
 
     // Load available tax rates & default tax rate from backend if not passed from parent
@@ -382,21 +420,42 @@ export const VariantDetails = component$<VariantDetailsProps>(
     }
 
     const handleSave$ = $(async () => {
-      if (onSave$) {
-        await onSave$({
-          ...form,
-          scheme_on: hasScheme.value ? Number(form.scheme_on) || 0 : 0,
-          scheme_free: hasScheme.value ? Number(form.scheme_free) || 0 : 0,
-        });
+      if (isSaving.value) return;
+      isSaving.value = true;
+      try {
+        if (onSave$) {
+          const base = parentItem?.price || 0;
+          const currentPrice = (form.price !== undefined && form.price !== null && !isNaN(form.price))
+            ? form.price
+            : (base + (form.price_delta || 0));
+          const currentDelta = form.price_delta !== undefined
+            ? form.price_delta
+            : (base > 0 ? Number((currentPrice - base).toFixed(2)) : 0);
+
+          await onSave$({
+            ...form,
+            price: currentPrice,
+            price_delta: currentDelta,
+            scheme_on: hasScheme.value ? Number(form.scheme_on) || 0 : 0,
+            scheme_free: hasScheme.value ? Number(form.scheme_free) || 0 : 0,
+          });
+        }
+        isDrawerOpen.value = false;
+        lastVariantKey.value = "";
+        open.value = false;
+      } finally {
+        isSaving.value = false;
       }
-      open.value = false;
     });
 
     // Profit & Margin calculations
     const cost = form.cost_price || 0;
-    const price = form.price_delta || 0;
-    const profit = price - cost;
-    const margin = price > 0 ? ((profit / price) * 100).toFixed(1) : "0";
+    const baseSellingPrice = parentItem?.price || 0;
+    const currentSellingPrice = (form.price !== undefined && form.price !== 0)
+      ? form.price
+      : (baseSellingPrice + (form.price_delta || 0));
+    const profit = currentSellingPrice - cost;
+    const margin = currentSellingPrice > 0 ? ((profit / currentSellingPrice) * 100).toFixed(1) : "0";
 
     const currentTotalCat = UNIT_CATEGORY_MAP[unitTotalUnit.value] || "weight";
     const allowedBaseUnits = UNIT_OPTIONS[currentTotalCat];
@@ -626,7 +685,14 @@ export const VariantDetails = component$<VariantDetailsProps>(
 
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem" }}>
                 <div>
-                  <label style={labelStyle}>Variant Price (Selling Price)</label>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.35rem" }}>
+                    <label style={{ ...labelStyle, marginBottom: 0 }}>Variant Price (Selling Price)</label>
+                    {parentItem?.price !== undefined && (
+                      <span style={{ fontSize: "0.7rem", color: "var(--text-secondary)" }}>
+                        Base: {currencySymbol}{parentItem.price.toFixed(2)}
+                      </span>
+                    )}
+                  </div>
                   <div style={{ position: "relative" }}>
                     <span style={{ position: "absolute", left: "0.75rem", top: "50%", transform: "translateY(-50%)", color: "var(--text-secondary)", fontWeight: "600", fontSize: "0.875rem" }}>
                       {currencySymbol}
@@ -638,7 +704,8 @@ export const VariantDetails = component$<VariantDetailsProps>(
                       onInput$={(e) => {
                         const val = parseFloat((e.target as HTMLInputElement).value);
                         form.price = isNaN(val) ? 0 : val;
-                        form.price_delta = form.price;
+                        const base = parentItem?.price || 0;
+                        form.price_delta = Number((form.price - base).toFixed(2));
                       }}
                       placeholder="0.00"
                       style={{ ...inputStyle, paddingLeft: "1.75rem" }}
@@ -647,7 +714,7 @@ export const VariantDetails = component$<VariantDetailsProps>(
                 </div>
 
                 <div>
-                  <label style={labelStyle}>Price Delta (+/-)</label>
+                  <label style={labelStyle}>Price Delta (+/- from base)</label>
                   <div style={{ position: "relative" }}>
                     <span style={{ position: "absolute", left: "0.75rem", top: "50%", transform: "translateY(-50%)", color: "var(--text-secondary)", fontWeight: "600", fontSize: "0.875rem" }}>
                       {currencySymbol}
@@ -659,9 +726,8 @@ export const VariantDetails = component$<VariantDetailsProps>(
                       onInput$={(e) => {
                         const delta = parseFloat((e.target as HTMLInputElement).value) || 0;
                         form.price_delta = delta;
-                        if (!form.price || form.price === 0) {
-                          form.price = delta;
-                        }
+                        const base = parentItem?.price || 0;
+                        form.price = Number((base + delta).toFixed(2));
                       }}
                       placeholder="0.00"
                       style={{ ...inputStyle, paddingLeft: "1.75rem" }}
@@ -858,7 +924,11 @@ export const VariantDetails = component$<VariantDetailsProps>(
                             <button
                               type="button"
                               onClick$={() => {
-                                const calc = form.price_delta > 0 ? (form.price_delta / (unitTotalAmount.value || 1)) * (unitBaseMeasure.value || 1) : 0;
+                                const base = parentItem?.price || 0;
+                                const effectivePrice = (form.price !== undefined && form.price !== 0)
+                                  ? form.price
+                                  : (base + (form.price_delta || 0));
+                                const calc = effectivePrice > 0 ? Number(((effectivePrice / (unitTotalAmount.value || 1)) * (unitBaseMeasure.value || 1)).toFixed(2)) : 0;
                                 form.unit_price = calc;
                                 unitPricePopoverOpen.value = false;
                               }}
@@ -1240,7 +1310,7 @@ export const VariantDetails = component$<VariantDetailsProps>(
                     <label style={{ ...labelStyle, marginBottom: 0 }}>SKU (Stock Keeping Unit)</label>
                     <button
                       type="button"
-                      onClick$={() => { form.sku = generateVariantSku(); }}
+                      onClick$={() => { form.sku = generateSku(); }}
                       style={{ fontSize: "0.7rem", fontWeight: "600", color: "var(--accent)", background: "transparent", border: "none", cursor: "pointer", padding: "0" }}
                       title="Auto-generate SKU for this variant"
                     >
@@ -1249,7 +1319,7 @@ export const VariantDetails = component$<VariantDetailsProps>(
                   </div>
                   <input
                     type="text"
-                    placeholder="e.g. SKU-983A71"
+                    placeholder="e.g. 8WPEF7F2B1"
                     value={form.sku || ""}
                     onInput$={(e) => { form.sku = (e.target as HTMLInputElement).value; }}
                     style={{ ...inputStyle, fontFamily: "monospace", fontSize: "0.8125rem" }}
@@ -1393,6 +1463,38 @@ export const VariantDetails = component$<VariantDetailsProps>(
                         <option value="lb">lb</option>
                         <option value="oz">oz</option>
                       </select>
+                    </div>
+                  </div>
+
+                  {/* Packaging Spec & Units per Pack (Conversion Factor) */}
+                  <div style={{ display: "grid", gridTemplateColumns: "1.5fr 1fr", gap: "0.75rem" }}>
+                    <div>
+                      <label style={labelStyle}>
+                        Packaging Size
+                        <span style={{ fontSize: "0.7rem", color: "var(--text-secondary)", marginLeft: "0.375rem" }}>(e.g. 10 TAB / Box of 24)</span>
+                      </label>
+                      <input
+                        type="text"
+                        value={form.pack_size || ""}
+                        onInput$={(e) => { form.pack_size = (e.target as HTMLInputElement).value; }}
+                        placeholder="e.g. 10 TAB / 15x1x10 / Box of 24"
+                        style={inputStyle}
+                      />
+                    </div>
+                    <div>
+                      <label style={labelStyle}>
+                        Units per Pack
+                        <span style={{ fontSize: "0.7rem", color: "var(--text-secondary)", marginLeft: "0.375rem" }}>(Conversion Factor)</span>
+                      </label>
+                      <input
+                        type="number"
+                        min="0.01"
+                        step="0.01"
+                        value={form.conversion_factor || 1}
+                        onInput$={(e) => { form.conversion_factor = parseFloat((e.target as HTMLInputElement).value) || 1; }}
+                        placeholder="1"
+                        style={inputStyle}
+                      />
                     </div>
                   </div>
 
@@ -1556,32 +1658,46 @@ export const VariantDetails = component$<VariantDetailsProps>(
               )}
             </div>
 
-            {/* Save Footer Button — Polished Theme Button Colors */}
+          </div>
+
+          {/* ── Pinned Save Footer (Fixed at Bottom matching AddProductModal) ── */}
+          <div
+            q:slot="footer"
+            style={{
+              position: "relative",
+              zIndex: "200",
+              padding: "1rem 1.5rem",
+              background: "var(--surface-2)",
+              borderTop: "1px solid var(--border)",
+              boxSizing: "border-box",
+              width: "100%",
+            }}
+          >
             <button
               type="button"
               onClick$={handleSave$}
+              disabled={isSaving.value}
               style={{
                 width: "100%",
                 height: "2.75rem",
-                background: "var(--button-primary-bg, #2563eb)",
-                color: "var(--button-primary-text, #ffffff)",
+                background: isSaving.value ? "var(--muted)" : "var(--button-primary-bg, #2563eb)",
+                color: isSaving.value ? "var(--text-secondary)" : "var(--button-primary-text, #ffffff)",
                 border: "none",
                 borderRadius: "0.375rem",
                 fontSize: "0.875rem",
                 fontWeight: "600",
-                cursor: "pointer",
+                cursor: isSaving.value ? "not-allowed" : "pointer",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
                 gap: "0.5rem",
-                marginTop: "0.5rem",
-                boxShadow: "0 4px 14px rgba(37, 99, 235, 0.35)",
+                boxShadow: isSaving.value ? "none" : "0 4px 14px rgba(37, 99, 235, 0.35)",
+                opacity: isSaving.value ? 0.7 : 1,
               }}
             >
               <LuSave style={{ width: "1rem", height: "1rem" }} />
-              Save Variant Details
+              {isSaving.value ? "Saving Variant..." : "Save Variant Details"}
             </button>
-
           </div>
         </SlideOver>
 

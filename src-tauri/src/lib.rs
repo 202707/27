@@ -830,6 +830,9 @@ pub fn run() {
             commands::shop::stock::shop_delete_warehouse,
             commands::shop::stock::shop_get_stock_position,
             commands::shop::stock::shop_receive_stock,
+            commands::shop::stock::shop_list_goods_receipts,
+            commands::shop::stock::shop_get_goods_receipt,
+            commands::shop::stock::shop_update_receive_stock,
             commands::shop::stock::shop_adjust_stock,
             commands::shop::stock::shop_transfer_stock,
             commands::shop::stock::shop_get_low_stock_items,
@@ -871,6 +874,12 @@ pub fn run() {
             commands::shop::price_lists::shop_update_price_list,
             commands::shop::price_lists::shop_assign_customer_price_list,
             commands::shop::price_lists::shop_resolve_item_price,
+            // Shop — Discounts & Coupons
+            commands::shop::discounts::shop_list_discount_codes,
+            commands::shop::discounts::shop_create_discount_code,
+            commands::shop::discounts::shop_update_discount_code,
+            commands::shop::discounts::shop_delete_discount_code,
+            commands::shop::discounts::shop_validate_discount_code,
             // Shop — Phase 5: Restaurant
             commands::shop::restaurant::shop_list_restaurant_tables,
             commands::shop::restaurant::shop_create_restaurant_table,

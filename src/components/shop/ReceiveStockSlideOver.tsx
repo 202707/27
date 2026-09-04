@@ -38,17 +38,31 @@ import { MediaModal } from "~/components/media/MediaModal";
 
 interface Warehouse { id: string; name: string; is_default: number; }
 
+export interface PricingSnapshot {
+  rate: number;
+  discount: number;
+  discount2: number;
+  tax: number;
+  tax_code: string;
+}
+
 export interface ReceiveStockSlideOverProps {
   open: Signal<boolean>;
   onSaved$: PropFunction<() => void>;
+  editingDocument?: Signal<any | null>;
 }
 
-interface ReceiveLine {
+export interface ReceiveLine {
   item_id: string;
   item_name: string;
   qty: number;
   free_qty: number;
   cost: number;
+  rate: number;
+  discount: number;
+  discount2: number;
+  tax: number;
+  tax_code: string;
   selling_price?: number;
   mrp?: number;
   pack_size?: string;
@@ -59,6 +73,39 @@ interface ReceiveLine {
   expiry_date: string;
   shelf_location: string;
 }
+
+export function calcLineNetCost(rate: number, discount: number, discount2: number, tax: number): number {
+  if (!rate || rate <= 0) return 0;
+  const d1 = (rate * (discount || 0)) / 100;
+  const afterD1 = Math.max(0, rate - d1);
+  const d2 = (afterD1 * (discount2 || 0)) / 100;
+  const taxable = Math.max(0, afterD1 - d2);
+  const taxAmt = (taxable * (tax || 0)) / 100;
+  const netCost = taxable + taxAmt;
+  return Math.round(netCost * 100) / 100;
+}
+
+const createDefaultLine = (): ReceiveLine => ({
+  item_id: "",
+  item_name: "",
+  qty: 1,
+  free_qty: 0,
+  cost: 0,
+  rate: 0,
+  discount: 0,
+  discount2: 0,
+  tax: 0,
+  tax_code: "",
+  selling_price: 0,
+  mrp: 0,
+  pack_size: "",
+  conversion_factor: 1,
+  scheme_on: 0,
+  scheme_free: 0,
+  batch_no: "",
+  expiry_date: "",
+  shelf_location: "",
+});
 
 const inputStyle = {
   width: "100%",
@@ -81,11 +128,10 @@ const labelStyle = {
   marginBottom: "0.375rem",
 };
 
-export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ open, onSaved$ }) => {
+export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ open, onSaved$, editingDocument }) => {
   const warehouses = useSignal<Warehouse[]>([]);
-  const lines = useSignal<ReceiveLine[]>([
-    { item_id: "", item_name: "", qty: 1, free_qty: 0, cost: 0, selling_price: 0, mrp: 0, pack_size: "", conversion_factor: 1, scheme_on: 0, scheme_free: 0, batch_no: "", expiry_date: "", shelf_location: "" },
-  ]);
+  const taxRates = useSignal<{ id: string; name: string; rate_pct: number }[]>([]);
+  const lines = useSignal<ReceiveLine[]>([createDefaultLine()]);
   const pickedVendor = useSignal<VendorBasic | null>(null);
   const showVendorPicker = useSignal(false);
   const showItemPicker = useSignal(false);
@@ -115,21 +161,119 @@ export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ o
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async ({ track }) => {
     const isOpen = track(() => open.value);
-    if (!isOpen || loaded.value) return;
+    if (!isOpen) return;
     try {
-      const whs = await invoke<Warehouse[]>("shop_list_warehouses", {});
-      warehouses.value = whs;
-      warehouseId.value = whs.find(w => w.is_default)?.id ?? whs[0]?.id ?? "";
+      const [whs, rates] = await Promise.all([
+        invoke<Warehouse[]>("shop_list_warehouses", {}).catch(() => []),
+        invoke<{ id: string; name: string; rate_pct: number }[]>("fin_list_tax_rates").catch(() => []),
+      ]);
+      if (whs.length) {
+        warehouses.value = whs;
+        if (!warehouseId.value) {
+          warehouseId.value = whs.find(w => w.is_default)?.id ?? whs[0]?.id ?? "";
+        }
+      }
+      taxRates.value = rates;
       loaded.value = true;
     } catch (e) {
       console.error("[ReceiveStock] load failed:", e);
     }
   });
 
+  // Rehydrate state when editing an existing invoice/document
+  useTask$(({ track }) => {
+    const isOpen = track(() => open.value);
+    const doc = editingDocument ? track(() => editingDocument.value) : null;
+
+    if (!isOpen) return;
+
+    if (doc) {
+      if (doc.warehouse_id) warehouseId.value = doc.warehouse_id;
+      if (doc.vendor_id || doc.vendor_name) {
+        pickedVendor.value = {
+          id: doc.vendor_id || "",
+          name: doc.vendor_name || "",
+          payment_terms: doc.payment_terms || "immediate",
+        };
+      }
+      if (doc.doc_number || doc.ref_number) refNumber.value = doc.doc_number || doc.ref_number || "";
+      if (doc.doc_date) {
+        const d = new Date(doc.doc_date * 1000);
+        vendorBillDate.value = d.toISOString().split("T")[0];
+      }
+      if (doc.cash_discount_pct !== undefined && doc.cash_discount_pct !== null) cashDiscountPct.value = String(doc.cash_discount_pct);
+      if (doc.inward_expense !== undefined && doc.inward_expense !== null) inwardExpense.value = String(doc.inward_expense);
+      if (doc.transporter_name) transporterName.value = doc.transporter_name;
+      if (doc.lr_number) lrNumber.value = doc.lr_number;
+      if (doc.vehicle_number) vehicleNumber.value = doc.vehicle_number;
+      if (doc.transaction_id) transactionId.value = doc.transaction_id;
+      if (doc.payment_mode || doc.payment_method) paymentMethod.value = doc.payment_mode || doc.payment_method || "cash";
+      if (doc.amount_paid !== undefined && doc.amount_paid !== null) {
+        amountPaid.value = String(doc.amount_paid);
+        userCustomizedPaid.value = true;
+      }
+      if (doc.media_id) mediaId.value = doc.media_id;
+      if (doc.notes) notes.value = doc.notes;
+
+      if (Array.isArray(doc.lines) && doc.lines.length > 0) {
+        lines.value = doc.lines.map((l: any) => {
+          let snapshot: PricingSnapshot | null = null;
+          if (l.pricing_snapshot) {
+            try {
+              snapshot = typeof l.pricing_snapshot === "string" ? JSON.parse(l.pricing_snapshot) : l.pricing_snapshot;
+            } catch (e) {
+              console.warn("Failed to parse pricing_snapshot:", e);
+            }
+          }
+
+          const rate = snapshot?.rate ?? (l.unit_cost || l.cost || l.unit_price || 0);
+          const discount = snapshot?.discount ?? (l.discount_pct || 0);
+          const discount2 = snapshot?.discount2 ?? 0;
+          const tax = snapshot?.tax ?? 0;
+          const tax_code = snapshot?.tax_code ?? "";
+          const cost = l.unit_cost || l.cost || (snapshot ? calcLineNetCost(rate, discount, discount2, tax) : rate);
+
+          let expiryStr = "";
+          if (l.expiry_date) {
+            try {
+              const expD = new Date(typeof l.expiry_date === "number" ? l.expiry_date * 1000 : l.expiry_date);
+              expiryStr = expD.toISOString().split("T")[0];
+            } catch {
+              // ignore invalid date
+            }
+          }
+
+          return {
+            item_id: l.item_id || "",
+            item_name: l.item_name || l.description || "",
+            qty: l.qty || 1,
+            free_qty: l.free_qty || 0,
+            rate,
+            discount,
+            discount2,
+            tax,
+            tax_code,
+            cost,
+            selling_price: l.selling_price || l.unit_price || 0,
+            mrp: l.mrp || 0,
+            pack_size: l.pack_size || "",
+            conversion_factor: l.conversion_factor || 1,
+            scheme_on: l.scheme_on || 0,
+            scheme_free: l.scheme_free || 0,
+            batch_no: l.batch_no || "",
+            expiry_date: expiryStr,
+            shelf_location: l.shelf_location || "",
+          };
+        });
+      }
+    }
+  });
+
   const reset = $(() => {
-    lines.value = [
-      { item_id: "", item_name: "", qty: 1, free_qty: 0, cost: 0, selling_price: 0, mrp: 0, pack_size: "", conversion_factor: 1, scheme_on: 0, scheme_free: 0, batch_no: "", expiry_date: "", shelf_location: "" },
-    ];
+    if (editingDocument) {
+      editingDocument.value = null;
+    }
+    lines.value = [createDefaultLine()];
     pickedVendor.value = null;
     refNumber.value = "";
     vendorBillDate.value = "";
@@ -151,7 +295,7 @@ export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ o
   const addLine = $(() => {
     lines.value = [
       ...lines.value,
-      { item_id: "", item_name: "", qty: 1, free_qty: 0, cost: 0, selling_price: 0, mrp: 0, pack_size: "", conversion_factor: 1, scheme_on: 0, scheme_free: 0, batch_no: "", expiry_date: "", shelf_location: "" },
+      createDefaultLine(),
     ];
   });
 
@@ -168,12 +312,20 @@ export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ o
     saving.value = true;
     error.value = null;
     try {
-      await invoke("shop_receive_stock", {
-        data: {
-          warehouse_id: warehouseId.value || null,
-          vendor_id: pickedVendor.value?.id ?? null,
-          vendor_name: pickedVendor.value?.name ?? null,
-          lines: validLines.map(l => ({
+      const isEdit = Boolean(editingDocument?.value?.id);
+      const dataPayload = {
+        warehouse_id: warehouseId.value || null,
+        vendor_id: pickedVendor.value?.id ?? null,
+        vendor_name: pickedVendor.value?.name ?? null,
+        lines: validLines.map(l => {
+          const snapshot: PricingSnapshot = {
+            rate: Number(l.rate || 0),
+            discount: Number(l.discount || 0),
+            discount2: Number(l.discount2 || 0),
+            tax: Number(l.tax || 0),
+            tax_code: l.tax_code || "",
+          };
+          return {
             item_id: l.item_id,
             item_name: l.item_name,
             qty: l.qty,
@@ -188,21 +340,33 @@ export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ o
             batch_no: l.batch_no.trim() || undefined,
             expiry_date: l.expiry_date && l.expiry_date.trim() ? Math.floor(Date.parse(l.expiry_date + "T00:00:00Z") / 1000) : undefined,
             shelf_location: l.shelf_location?.trim() || undefined,
-          })),
-          ref_number: refNumber.value.trim() || null,
-          vendor_bill_date: vendorBillDate.value && vendorBillDate.value.trim() ? Math.floor(Date.parse(vendorBillDate.value + "T00:00:00Z") / 1000) : undefined,
-          cash_discount_pct: cashDiscountPct.value ? parseFloat(cashDiscountPct.value) : undefined,
-          inward_expense: inwardExpense.value ? parseFloat(inwardExpense.value) : undefined,
-          transporter_name: transporterName.value.trim() || null,
-          lr_number: lrNumber.value.trim() || null,
-          vehicle_number: vehicleNumber.value.trim() || null,
-          transaction_id: transactionId.value.trim() || null,
-          payment_method: paymentMethod.value || null,
-          amount_paid: amountPaid.value ? parseFloat(amountPaid.value) : undefined,
-          media_id: mediaId.value.trim() || null,
-          notes: notes.value.trim() || null,
-        },
-      });
+            pricing_snapshot: JSON.stringify(snapshot),
+          };
+        }),
+        ref_number: refNumber.value.trim() || null,
+        vendor_bill_date: vendorBillDate.value && vendorBillDate.value.trim() ? Math.floor(Date.parse(vendorBillDate.value + "T00:00:00Z") / 1000) : undefined,
+        cash_discount_pct: cashDiscountPct.value ? parseFloat(cashDiscountPct.value) : undefined,
+        inward_expense: inwardExpense.value ? parseFloat(inwardExpense.value) : undefined,
+        transporter_name: transporterName.value.trim() || null,
+        lr_number: lrNumber.value.trim() || null,
+        vehicle_number: vehicleNumber.value.trim() || null,
+        transaction_id: transactionId.value.trim() || null,
+        payment_method: paymentMethod.value || null,
+        amount_paid: amountPaid.value ? parseFloat(amountPaid.value) : undefined,
+        media_id: mediaId.value.trim() || null,
+        notes: notes.value.trim() || null,
+      };
+
+      if (isEdit) {
+        await invoke("shop_update_receive_stock", {
+          docId: editingDocument!.value!.id,
+          data: dataPayload,
+        });
+      } else {
+        await invoke("shop_receive_stock", {
+          data: dataPayload,
+        });
+      }
       open.value = false;
       reset();
       await onSaved$();
@@ -235,9 +399,15 @@ export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ o
     }
   });
 
+  const isEditingReceipt = editingDocument?.value?.id;
+
   return (
     <>
-      <SlideOver open={open} title="Receive Stock / Purchase Entry" width="700px">
+      <SlideOver
+        open={open}
+        title={isEditingReceipt ? `Edit Purchase Receipt (${editingDocument?.value?.doc_number || "Receipt"})` : "Receive Stock / Purchase Entry"}
+        width="700px"
+      >
         <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
           {error.value && (
             <div style={{ padding: "0.625rem 0.875rem", background: "rgba(239,68,68,0.1)", border: "1px solid rgba(239,68,68,0.3)", borderRadius: "0.375rem", color: "var(--error)", fontSize: "0.8125rem" }}>
@@ -642,8 +812,8 @@ export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ o
                       )}
                     </div>
 
-                    {/* Pricing & Qty Grid: Fully Responsive across mobile and desktop without clipping */}
-                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(90px, 1fr))", gap: "0.4rem", alignItems: "flex-end" }}>
+                    {/* Real-time Purchase Cost Breakdown Grid */}
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(85px, 1fr))", gap: "0.4rem", alignItems: "flex-end" }}>
                       <div>
                         <span style={{ fontSize: "0.7rem", color: "var(--text-secondary)", fontWeight: "500", display: "block", marginBottom: "0.2rem" }}>Billed Qty</span>
                         <input
@@ -682,20 +852,128 @@ export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ o
                       </div>
 
                       <div>
-                        <span style={{ fontSize: "0.7rem", color: "var(--text-secondary)", fontWeight: "500", display: "block", marginBottom: "0.2rem" }}>Cost / PTS</span>
+                        <span style={{ fontSize: "0.7rem", color: "var(--text-secondary)", fontWeight: "500", display: "block", marginBottom: "0.2rem" }}>Rate (₹)</span>
                         <input
                           type="number"
                           min="0"
                           step="0.01"
-                          value={String(line.cost)}
+                          placeholder="0.00"
+                          value={line.rate ? String(line.rate) : ""}
                           onInput$={(e) => {
-                            const v = parseFloat((e.target as HTMLInputElement).value) || 0;
-                            lines.value = lines.value.map((l, i) => i === idx ? { ...l, cost: v } : l);
+                            const r = parseFloat((e.target as HTMLInputElement).value) || 0;
+                            lines.value = lines.value.map((l, i) => {
+                              if (i !== idx) return l;
+                              const newCost = calcLineNetCost(r, l.discount, l.discount2, l.tax);
+                              return { ...l, rate: r, cost: newCost };
+                            });
                           }}
                           style={{ ...inputStyle, height: "2.125rem", fontSize: "0.8125rem", padding: "0 0.35rem" }}
                         />
                       </div>
 
+                      <div>
+                        <span style={{ fontSize: "0.7rem", color: "var(--text-secondary)", fontWeight: "500", display: "block", marginBottom: "0.2rem" }}>Disc 1 %</span>
+                        <input
+                          type="number"
+                          min="0"
+                          max="100"
+                          step="0.01"
+                          placeholder="0"
+                          value={line.discount ? String(line.discount) : ""}
+                          onInput$={(e) => {
+                            const d1 = parseFloat((e.target as HTMLInputElement).value) || 0;
+                            lines.value = lines.value.map((l, i) => {
+                              if (i !== idx) return l;
+                              const newCost = calcLineNetCost(l.rate, d1, l.discount2, l.tax);
+                              return { ...l, discount: d1, cost: newCost };
+                            });
+                          }}
+                          style={{ ...inputStyle, height: "2.125rem", fontSize: "0.8125rem", padding: "0 0.35rem" }}
+                        />
+                      </div>
+
+                      <div>
+                        <span style={{ fontSize: "0.7rem", color: "var(--text-secondary)", fontWeight: "500", display: "block", marginBottom: "0.2rem" }}>Disc 2 %</span>
+                        <input
+                          type="number"
+                          min="0"
+                          max="100"
+                          step="0.01"
+                          placeholder="0"
+                          value={line.discount2 ? String(line.discount2) : ""}
+                          onInput$={(e) => {
+                            const d2 = parseFloat((e.target as HTMLInputElement).value) || 0;
+                            lines.value = lines.value.map((l, i) => {
+                              if (i !== idx) return l;
+                              const newCost = calcLineNetCost(l.rate, l.discount, d2, l.tax);
+                              return { ...l, discount2: d2, cost: newCost };
+                            });
+                          }}
+                          style={{ ...inputStyle, height: "2.125rem", fontSize: "0.8125rem", padding: "0 0.35rem" }}
+                        />
+                      </div>
+
+                      <div>
+                        <span style={{ fontSize: "0.7rem", color: "var(--text-secondary)", fontWeight: "500", display: "block", marginBottom: "0.2rem" }}>Tax %</span>
+                        <select
+                          value={line.tax_code || ""}
+                          onChange$={(e) => {
+                            const code = (e.target as HTMLSelectElement).value;
+                            const matched = taxRates.value.find(r => r.id === code);
+                            const taxPct = matched ? matched.rate_pct : 0;
+                            lines.value = lines.value.map((l, i) => {
+                              if (i !== idx) return l;
+                              const newCost = calcLineNetCost(l.rate, l.discount, l.discount2, taxPct);
+                              return { ...l, tax_code: code, tax: taxPct, cost: newCost };
+                            });
+                          }}
+                          style={{ ...inputStyle, height: "2.125rem", fontSize: "0.75rem", padding: "0 0.25rem", cursor: "pointer" }}
+                        >
+                          <option value="">None (0%)</option>
+                          {!taxRates.value.some(r => r.id === "exempt" || r.id === "nil" || r.rate_pct === 0) && (
+                            <option value="exempt">Exempt (0%)</option>
+                          )}
+                          {taxRates.value.map(r => (
+                            <option key={r.id} value={r.id}>
+                              {`${r.name} (${r.rate_pct}%)`}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <span style={{ fontSize: "0.7rem", color: "var(--accent)", fontWeight: "600", display: "block", marginBottom: "0.2rem" }}>Net Cost / PTS</span>
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={line.cost ? String(line.cost) : ""}
+                          placeholder="0.00"
+                          onInput$={(e) => {
+                            const v = parseFloat((e.target as HTMLInputElement).value) || 0;
+                            lines.value = lines.value.map((l, i) => {
+                              if (i !== idx) return l;
+                              const r = (l.rate === 0 || !l.rate) ? v : l.rate;
+                              return { ...l, cost: v, rate: r };
+                            });
+                          }}
+                          style={{
+                            ...inputStyle,
+                            height: "2.125rem",
+                            fontSize: "0.8125rem",
+                            fontWeight: "600",
+                            color: "var(--accent)",
+                            background: "rgba(59,130,246,0.06)",
+                            borderColor: "var(--accent)",
+                            padding: "0 0.35rem",
+                          }}
+                          title={line.rate > 0 ? `Calculated: Rate ₹${line.rate} - ${line.discount}% - ${line.discount2}% + ${line.tax}% Tax = ₹${line.cost.toFixed(2)}` : "Net unit cost"}
+                        />
+                      </div>
+                    </div>
+
+                    {/* Selling Price, MRP, Row Total */}
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(110px, 1fr))", gap: "0.4rem", alignItems: "flex-end" }}>
                       <div>
                         <span style={{ fontSize: "0.7rem", color: "var(--text-secondary)", fontWeight: "500", display: "block", marginBottom: "0.2rem" }}>Selling (PTR)</span>
                         <input
@@ -889,6 +1167,30 @@ export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ o
                         </div>
 
                         <div style={{ display: "flex", gap: "0.375rem", alignItems: "center", flexWrap: "wrap" }}>
+                          {line.rate > 0 && (
+                            <div
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                padding: "0.2rem 0.5rem",
+                                borderRadius: "0.25rem",
+                                background: "rgba(59,130,246,0.08)",
+                                border: "1px solid rgba(59,130,246,0.2)",
+                                color: "#3b82f6",
+                                fontSize: "0.7rem",
+                                fontWeight: "500",
+                                whiteSpace: "nowrap",
+                              }}
+                              title="Purchase cost breakdown"
+                            >
+                              Rate ₹{line.rate}
+                              {line.discount > 0 ? ` - ${line.discount}%` : ""}
+                              {line.discount2 > 0 ? ` - ${line.discount2}%` : ""}
+                              {line.tax > 0 ? ` + ${line.tax}% Tax` : ""}
+                              {` = ₹${line.cost.toFixed(2)}`}
+                            </div>
+                          )}
+
                           {line.cost > 0 && (
                             <div
                               style={{
@@ -1024,7 +1326,13 @@ export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ o
               onClick$={handleSave}
               style={{ width: "100%", height: "2.5rem", background: saving.value ? "var(--muted)" : "var(--button-primary-bg)", color: saving.value ? "var(--text-secondary)" : "var(--button-primary-text)", border: "none", borderRadius: "0.375rem", fontSize: "0.9375rem", fontWeight: "600", cursor: saving.value ? "not-allowed" : "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: "0.5rem" }}
             >
-              {saving.value ? <><LuLoader style="width:1rem;height:1rem;" /> Saving…</> : "Save Receipt"}
+              {saving.value ? (
+                <><LuLoader style="width:1rem;height:1rem;" /> Saving…</>
+              ) : isEditingReceipt ? (
+                "Update Receipt"
+              ) : (
+                "Save Receipt"
+              )}
             </button>
           </div>
         </div>
@@ -1040,13 +1348,24 @@ export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ o
         onSelect$={$((item) => {
           if (activePickerLineIndex.value !== null) {
             const idx = activePickerLineIndex.value;
+            const itemRate = item?.cost_price || item?.price || 0;
+            const matchedTax = taxRates.value.find(r => r.id === item?.tax_rate_id);
+            const taxPct = matchedTax ? matchedTax.rate_pct : 0;
+            const taxCode = matchedTax ? matchedTax.id : (item?.tax_rate_id || "");
+            const initialCost = calcLineNetCost(itemRate, 0, 0, taxPct);
+
             lines.value = lines.value.map((l, i) =>
               i === idx
                 ? {
                     ...l,
                     item_id: item?.id ?? "",
                     item_name: item?.name ?? "",
-                    cost: item?.cost_price ?? l.cost ?? 0,
+                    rate: itemRate,
+                    discount: 0,
+                    discount2: 0,
+                    tax: taxPct,
+                    tax_code: taxCode,
+                    cost: initialCost > 0 ? initialCost : (item?.cost_price ?? l.cost ?? 0),
                     selling_price: item?.price ?? l.selling_price ?? 0,
                     mrp: item?.default_mrp ?? l.mrp ?? 0,
                     pack_size: item?.pack_size ?? l.pack_size ?? "",

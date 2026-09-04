@@ -26,9 +26,10 @@ import {
   type Signal,
   type PropFunction,
 } from "@builder.io/qwik";
-import { LuSave, LuLoader } from "@qwikest/icons/lucide";
+import { LuSave, LuLoader, LuImage, LuTrash2, LuUser } from "@qwikest/icons/lucide";
 import { SlideOver } from "~/components/SlideOver";
 import { invoke } from "@tauri-apps/api/core";
+import { MediaPickerModal, type MediaItem } from "~/components/media/MediaPickerModal";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -43,6 +44,7 @@ export interface CustomerBasic {
   billing_addr?: string | null;
   city?: string | null;
   state?: string | null;
+  pincode?: string | null;
   credit_limit?: number;
   credit_used?: number;
   wallet_balance?: number;
@@ -50,12 +52,18 @@ export interface CustomerBasic {
   collect_taxes?: number;
   accepts_email_marketing?: number;
   accepts_sms_marketing?: number;
+  accepts_whatsapp_marketing?: number;
+  date_of_birth?: string | null;
+  anniversary?: string | null;
   notes?: string | null;
   tags?: string | null;
   addresses?: string | null;
   gst_supply_type?: string;
   total_spent?: number;
   total_orders?: number;
+  media_id?: string | null;
+  image_url?: string | null;
+  price_list_id?: string | null;
 }
 
 export interface CustomerLookupSlideOverProps {
@@ -126,6 +134,10 @@ export const CustomerLookupSlideOver = component$<CustomerLookupSlideOverProps>(
     const fbilling_addr = useSignal("");
     const fcity         = useSignal("");
     const fstate        = useSignal("");
+    const fpincode      = useSignal("");
+    const fmedia_id     = useSignal<string | null>(null);
+    const fimage_url    = useSignal<string | null>(null);
+    const showMediaPicker = useSignal(false);
 
     // Reset form on close
     useTask$(({ track }) => {
@@ -142,6 +154,9 @@ export const CustomerLookupSlideOver = component$<CustomerLookupSlideOverProps>(
         fbilling_addr.value = "";
         fcity.value         = "";
         fstate.value        = "";
+        fpincode.value      = "";
+        fmedia_id.value     = null;
+        fimage_url.value    = null;
         error.value         = null;
       }
     });
@@ -154,7 +169,9 @@ export const CustomerLookupSlideOver = component$<CustomerLookupSlideOverProps>(
         (c.phone ?? "").includes(q) ||
         (c.email ?? "").toLowerCase().includes(q) ||
         (c.gstin ?? "").toLowerCase().includes(q) ||
-        (c.dl_no ?? "").toLowerCase().includes(q)
+        (c.dl_no ?? "").toLowerCase().includes(q) ||
+        (c.pincode ?? "").includes(q) ||
+        (c.city ?? "").toLowerCase().includes(q)
       );
     });
 
@@ -179,6 +196,9 @@ export const CustomerLookupSlideOver = component$<CustomerLookupSlideOverProps>(
             billing_addr: fbilling_addr.value.trim() || null,
             city:         fcity.value.trim() || null,
             state:        fstate.value.trim() || null,
+            pincode:      fpincode.value.trim() || null,
+            media_id:     fmedia_id.value || null,
+            image_url:    fimage_url.value || null,
           },
         });
         // Let parent update its cache (so the list is fresh)
@@ -194,7 +214,8 @@ export const CustomerLookupSlideOver = component$<CustomerLookupSlideOverProps>(
     });
 
     return (
-      <SlideOver open={open} title="Pick Customer" subtitle="Search contacts or add a new one." width="420px" zIndex={zIndex}>
+      <>
+        <SlideOver open={open} title="Pick Customer" subtitle="Search contacts or add a new one." width="420px" zIndex={zIndex}>
         <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
 
           {/* ── Error banner ─────────────────────────────────────────────── */}
@@ -244,15 +265,24 @@ export const CustomerLookupSlideOver = component$<CustomerLookupSlideOverProps>(
                       transition: "border-color 150ms ease",
                       fontFamily: "inherit",
                     }}>
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ fontWeight: "500", color: "var(--text-primary)", fontSize: "0.875rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                        {c.name}
+                    <div style={{ display: "flex", alignItems: "center", gap: "0.625rem", minWidth: 0 }}>
+                      <div style={{ width: "2rem", height: "2rem", borderRadius: "50%", background: "var(--surface-3)", border: "1px solid var(--border)", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", flexShrink: 0, fontWeight: "600", fontSize: "0.75rem", color: "var(--text-primary)" }}>
+                        {c.image_url ? (
+                          <img src={c.image_url} alt={c.name} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                        ) : (
+                          c.name.charAt(0).toUpperCase()
+                        )}
                       </div>
-                      {(c.phone || c.email) && (
-                        <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.1rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                          {c.phone ?? c.email}
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontWeight: "500", color: "var(--text-primary)", fontSize: "0.875rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          {c.name}
                         </div>
-                      )}
+                        {(c.phone || c.email || c.city) && (
+                          <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.1rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                            {[c.phone ?? c.email, [c.city, c.pincode].filter(Boolean).join(" - ")].filter(Boolean).join(" · ")}
+                          </div>
+                        )}
+                      </div>
                     </div>
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
                       style={{ color: "var(--text-secondary)", flexShrink: 0, marginLeft: "0.5rem" }}>
@@ -339,7 +369,7 @@ export const CustomerLookupSlideOver = component$<CustomerLookupSlideOverProps>(
                     onInput$={(e) => { fbilling_addr.value = (e.target as HTMLInputElement).value; }}
                     placeholder="RC PLACE G.M ROAD" style={inputStyle} />
                 </div>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem" }}>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "0.75rem" }}>
                   <div>
                     <label style={labelStyle}>City</label>
                     <input type="text" value={fcity.value}
@@ -351,6 +381,43 @@ export const CustomerLookupSlideOver = component$<CustomerLookupSlideOverProps>(
                     <input type="text" value={fstate.value}
                       onInput$={(e) => { fstate.value = (e.target as HTMLInputElement).value; }}
                       placeholder="BIHAR" style={inputStyle} />
+                  </div>
+                  <div>
+                    <label style={labelStyle}>PIN / ZIP Code</label>
+                    <input type="text" value={fpincode.value}
+                      onInput$={(e) => { fpincode.value = (e.target as HTMLInputElement).value; }}
+                      placeholder="800004" style={inputStyle} />
+                  </div>
+                </div>
+                <div>
+                  <label style={labelStyle}>Customer Photo</label>
+                  <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+                    <div style={{ width: "3rem", height: "3rem", borderRadius: "50%", background: "var(--surface-2)", border: "1px dashed var(--border)", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", flexShrink: 0 }}>
+                      {fimage_url.value ? (
+                        <img src={fimage_url.value} alt="Customer" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                      ) : (
+                        <LuUser style="width:1.25rem;height:1.25rem;color:var(--text-secondary);" />
+                      )}
+                    </div>
+                    <div style={{ display: "flex", gap: "0.375rem" }}>
+                      <button
+                        type="button"
+                        onClick$={() => { showMediaPicker.value = true; }}
+                        style={{ padding: "0.35rem 0.65rem", background: "var(--field-fill)", border: "1px solid var(--border)", borderRadius: "0.375rem", fontSize: "0.75rem", fontWeight: "500", color: "var(--text-primary)", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "0.25rem" }}
+                      >
+                        <LuImage style="width:0.75rem;height:0.75rem;" />
+                        {fimage_url.value ? "Change Photo" : "Add Photo"}
+                      </button>
+                      {fimage_url.value && (
+                        <button
+                          type="button"
+                          onClick$={() => { fmedia_id.value = null; fimage_url.value = null; }}
+                          style={{ padding: "0.35rem 0.5rem", background: "transparent", border: "none", color: "var(--error)", fontSize: "0.75rem", cursor: "pointer" }}
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
               </div>
@@ -397,6 +464,18 @@ export const CustomerLookupSlideOver = component$<CustomerLookupSlideOverProps>(
           )}
         </div>
       </SlideOver>
-    );
-  }
+
+      {/* Media Picker Modal for Customer Photo */}
+      <MediaPickerModal
+        open={showMediaPicker}
+        filterType="image"
+        zIndex={zIndex ? zIndex + 50 : 650}
+        onSelected$={$((media: MediaItem) => {
+          fmedia_id.value = media.id;
+          fimage_url.value = media.url || media.local_url || "";
+        })}
+      />
+    </>
+  );
+}
 );

@@ -62,19 +62,31 @@ export default component$(() => {
   const fbilling_addr = useSignal("");
   const fcity         = useSignal("");
   const fstate        = useSignal("");
+  const fpincode      = useSignal("");
   const flimit        = useSignal("0");
   const fstoreCredit  = useSignal("0");
   const fnotes        = useSignal("");
   const ftags         = useSignal("");
+  const fpriceList    = useSignal("");
   const fcollectTaxes = useSignal(true);
   const femailMarketing = useSignal(false);
   const fsmsMarketing = useSignal(false);
+  const priceLists    = useSignal<{ id: string; name: string; discount_pct: number }[]>([]);
 
   const load = $(async () => {
     loading.value = true;
-    try { customers.value = await invoke<Customer[]>("shop_list_customers", {}); }
-    catch (e) { console.error("[Customers]", e); }
-    finally { loading.value = false; }
+    try {
+      const [custs, pls] = await Promise.all([
+        invoke<Customer[]>("shop_list_customers", {}),
+        invoke<{ id: string; name: string; discount_pct: number }[]>("shop_list_price_lists", {}).catch(() => []),
+      ]);
+      customers.value = custs || [];
+      priceLists.value = pls || [];
+    } catch (e) {
+      console.error("[Customers]", e);
+    } finally {
+      loading.value = false;
+    }
   });
 
   // eslint-disable-next-line qwik/no-use-visible-task
@@ -90,6 +102,7 @@ export default component$(() => {
       (c.gstin ?? "").toLowerCase().includes(q) ||
       (c.dl_no ?? "").toLowerCase().includes(q) ||
       (c.city ?? "").toLowerCase().includes(q) ||
+      (c.pincode ?? "").includes(q) ||
       (c.tags ?? "").toLowerCase().includes(q)
     );
   });
@@ -118,8 +131,10 @@ export default component$(() => {
           billing_addr: fbilling_addr.value.trim() || null,
           city:         fcity.value.trim() || null,
           state:        fstate.value.trim() || null,
+          pincode:      fpincode.value.trim() || null,
           credit_limit: parseFloat(flimit.value) || 0,
           wallet_balance: parseFloat(fstoreCredit.value) || 0,
+          price_list_id: fpriceList.value || null,
           notes:        fnotes.value.trim() || null,
           tags:         parsedTags,
           collect_taxes: fcollectTaxes.value ? 1 : 0,
@@ -131,8 +146,8 @@ export default component$(() => {
       showAdd.value = false;
       fname.value = ""; fphone.value = ""; femail.value = "";
       fgstin.value = ""; fdl_no.value = ""; fpan.value = "";
-      fbilling_addr.value = ""; fcity.value = ""; fstate.value = "";
-      flimit.value = "0"; fstoreCredit.value = "0"; fnotes.value = ""; ftags.value = "";
+      fbilling_addr.value = ""; fcity.value = ""; fstate.value = ""; fpincode.value = "";
+      flimit.value = "0"; fstoreCredit.value = "0"; fnotes.value = ""; ftags.value = ""; fpriceList.value = "";
       fcollectTaxes.value = true; femailMarketing.value = false; fsmsMarketing.value = false;
       await load();
     } catch (e) { error.value = String(e); }
@@ -194,7 +209,7 @@ export default component$(() => {
               <label style={lbl}>Billing Address</label>
               <input type="text" value={fbilling_addr.value} onInput$={(e) => { fbilling_addr.value = (e.target as HTMLInputElement).value; }} placeholder="RC PLACE G.M ROAD" style={inp} />
             </div>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.5rem" }}>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "0.5rem" }}>
               <div>
                 <label style={lbl}>City</label>
                 <input type="text" value={fcity.value} onInput$={(e) => { fcity.value = (e.target as HTMLInputElement).value; }} placeholder="PATNA" style={inp} />
@@ -202,6 +217,10 @@ export default component$(() => {
               <div>
                 <label style={lbl}>State</label>
                 <input type="text" value={fstate.value} onInput$={(e) => { fstate.value = (e.target as HTMLInputElement).value; }} placeholder="BIHAR" style={inp} />
+              </div>
+              <div>
+                <label style={lbl}>PIN / ZIP Code</label>
+                <input type="text" value={fpincode.value} onInput$={(e) => { fpincode.value = (e.target as HTMLInputElement).value; }} placeholder="800004" style={inp} />
               </div>
             </div>
             <div>
@@ -219,6 +238,21 @@ export default component$(() => {
             <div>
               <label style={lbl}>Notes</label>
               <input type="text" value={fnotes.value} onInput$={(e) => { fnotes.value = (e.target as HTMLInputElement).value; }} placeholder="Customer preferences or delivery notes…" style={inp} />
+            </div>
+            <div>
+              <label style={lbl}>Pricing Tier / Price List</label>
+              <select
+                value={fpriceList.value}
+                onChange$={(e) => { fpriceList.value = (e.target as HTMLSelectElement).value; }}
+                style={{ ...inp, cursor: "pointer" }}
+              >
+                <option value="">Standard Base Pricing (Default)</option>
+                {priceLists.value.map((pl) => (
+                  <option key={pl.id} value={pl.id}>
+                    {`${pl.name}${pl.discount_pct > 0 ? ` (${pl.discount_pct}% off)` : ""}`}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
 
@@ -280,12 +314,21 @@ export default component$(() => {
                   if (c.tags) parsedTags = c.tags.split(",").map(t => t.trim()).filter(Boolean);
                 }
 
+                const matchedPl = c.price_list_id ? priceLists.value.find(p => p.id === c.price_list_id) : null;
+
                 return (
                   <tr key={c.id}
                     onClick$={$(() => openDetail(c))}
                     style={{ borderBottom: "1px solid var(--border)", cursor: "pointer", transition: "background 120ms" }}>
                     <td style={{ padding: "0.625rem 0.875rem", fontWeight: "500", color: "var(--text-primary)" }}>
-                      <div>{c.name}</div>
+                      <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", flexWrap: "wrap" }}>
+                        <span>{c.name}</span>
+                        {matchedPl && (
+                          <span style={{ fontSize: "0.6875rem", background: "rgba(16, 185, 129, 0.1)", border: "1px solid rgba(16, 185, 129, 0.25)", color: "#10b981", borderRadius: "0.25rem", padding: "0.08rem 0.35rem", fontWeight: "600" }}>
+                            {matchedPl.name} {matchedPl.discount_pct > 0 ? `(${matchedPl.discount_pct}% off)` : ""}
+                          </span>
+                        )}
+                      </div>
                       {parsedTags.length > 0 && (
                         <div style={{ display: "flex", gap: "0.25rem", flexWrap: "wrap", marginTop: "0.2rem" }}>
                           {parsedTags.map(tag => (
@@ -304,7 +347,7 @@ export default component$(() => {
                       {!c.gstin && !c.dl_no && <span>—</span>}
                     </td>
                     <td style={{ padding: "0.625rem 0.875rem", color: "var(--text-secondary)", fontSize: "0.8125rem" }}>
-                      {c.city || c.state ? `${c.city ?? ""}${c.state ? `, ${c.state}` : ""}` : "—"}
+                      {c.city || c.state ? `${c.city ?? ""}${c.state ? `, ${c.state}` : ""}${c.pincode ? ` - ${c.pincode}` : ""}` : (c.pincode ?? "—")}
                     </td>
                     <td style={{ padding: "0.625rem 0.875rem", color: "var(--text-secondary)", fontVariantNumeric: "tabular-nums" }}>{c.total_orders}</td>
                     <td style={{ padding: "0.625rem 0.875rem", color: "var(--text-primary)", fontVariantNumeric: "tabular-nums", fontWeight: "500" }}>{fmtMoney(c.total_spent)}</td>

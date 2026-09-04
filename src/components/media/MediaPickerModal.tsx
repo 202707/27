@@ -18,9 +18,11 @@ import {
   LuSearch,
   LuLoader,
   LuPlus,
+  LuUpload,
 } from "@qwikest/icons/lucide";
 import { SlideOver } from "~/components/SlideOver";
 import { invoke } from "@tauri-apps/api/core";
+import { MediaModal } from "~/components/media/MediaModal";
 
 export interface MediaItem {
   id: string;
@@ -38,6 +40,7 @@ export interface MediaItem {
 export interface MediaPickerModalProps {
   open: Signal<boolean>;
   filterType?: string; // 'image' | 'video' | 'document' | 'all'
+  zIndex?: number;
   onSelected$: PropFunction<(media: MediaItem) => void>;
 }
 
@@ -127,12 +130,13 @@ export async function convertToAvif(
   });
 }
 
-export const MediaPickerModal = component$<MediaPickerModalProps>(({ open, filterType = "all", onSelected$ }) => {
+export const MediaPickerModal = component$<MediaPickerModalProps>(({ open, filterType = "all", zIndex, onSelected$ }) => {
   const mediaList = useSignal<MediaItem[]>([]);
   const currentFilter = useSignal(filterType);
   const searchQuery = useSignal("");
   const loading = useSignal(false);
   const error = useSignal<string | null>(null);
+  const showUploadModal = useSignal(false);
 
   const loadMedia = $(async () => {
     loading.value = true;
@@ -151,6 +155,12 @@ export const MediaPickerModal = component$<MediaPickerModalProps>(({ open, filte
     }
   });
 
+  const handleUploadedFromPicker = $(async (newMedia: MediaItem) => {
+    await loadMedia();
+    open.value = false;
+    await onSelected$(newMedia);
+  });
+
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async ({ track }) => {
     const isOpen = track(() => open.value);
@@ -162,135 +172,177 @@ export const MediaPickerModal = component$<MediaPickerModalProps>(({ open, filte
   });
 
   return (
-    <SlideOver open={open} title="Select Media" subtitle="Choose a file from your media library." width="560px">
-      <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
-        {error.value && (
-          <div style={{ padding: "0.75rem", background: "rgba(239,68,68,0.08)", border: "1px solid rgba(239,68,68,0.25)", borderRadius: "0.375rem", color: "var(--error)", fontSize: "0.8125rem" }}>
-            {error.value}
-          </div>
-        )}
-
-        {/* Filter Pills & Search */}
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem" }}>
-          <div style={{ position: "relative", flex: 1 }}>
-            <input
-              type="text"
-              placeholder="Search media..."
-              value={searchQuery.value}
-              onInput$={(e) => { searchQuery.value = (e.target as HTMLInputElement).value; }}
-              style={{
-                width: "100%",
-                height: "2.25rem",
-                padding: "0 0.75rem 0 2.25rem",
-                background: "var(--field-fill)",
-                border: "1px solid var(--border)",
-                borderRadius: "0.375rem",
-                color: "var(--text-primary)",
-                fontSize: "0.8125rem",
-                outline: "none",
-              }}
-            />
-            <LuSearch style="position:absolute;left:0.75rem;top:0.625rem;width:0.875rem;height:0.875rem;color:var(--text-secondary);" />
-          </div>
-
-          <div style={{ display: "flex", gap: "0.25rem", background: "var(--field-fill)", padding: "2px", borderRadius: "0.375rem" }}>
-            {["all", "image", "video", "document"].map(ft => (
-              <button
-                key={ft}
-                type="button"
-                onClick$={() => { currentFilter.value = ft; }}
-                style={{
-                  padding: "0.2rem 0.5rem",
-                  fontSize: "0.72rem",
-                  fontWeight: "500",
-                  borderRadius: "0.25rem",
-                  textTransform: "capitalize",
-                  background: currentFilter.value === ft ? "var(--surface-2)" : "transparent",
-                  color: currentFilter.value === ft ? "var(--text-primary)" : "var(--text-secondary)",
-                  border: "none",
-                  cursor: "pointer",
-                }}
-              >
-                {ft}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Media Grid */}
-        {loading.value ? (
-          <div style={{ padding: "3rem", textAlign: "center", color: "var(--text-secondary)", fontSize: "0.875rem" }}>
-            <LuLoader style="width:1.25rem;height:1.25rem;animation:spin 1s linear infinite;margin:0 auto 0.5rem;" /> Loading media...
-          </div>
-        ) : mediaList.value.length === 0 ? (
-          <div style={{ padding: "2.5rem 1rem", textAlign: "center", background: "var(--surface-2)", border: "1px dashed var(--border)", borderRadius: "0.5rem" }}>
-            <LuImage style="width:2rem;height:2rem;color:var(--text-secondary);margin:0 auto 0.5rem;" />
-            <div style={{ fontSize: "0.875rem", fontWeight: "500", color: "var(--text-primary)", marginBottom: "0.25rem" }}>No media files found</div>
-            <div style={{ fontSize: "0.8125rem", color: "var(--text-secondary)", marginBottom: "1rem" }}>
-              Upload files to your media library first.
+    <>
+      <SlideOver open={open} title="Select Media" subtitle="Choose a file from your media library." width="560px" zIndex={zIndex}>
+        <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+          {error.value && (
+            <div style={{ padding: "0.75rem", background: "rgba(239,68,68,0.08)", border: "1px solid rgba(239,68,68,0.25)", borderRadius: "0.375rem", color: "var(--error)", fontSize: "0.8125rem" }}>
+              {error.value}
             </div>
-            <Link
-              href="/dashboard/media"
-              onClick$={() => { open.value = false; }}
-              style={{ display: "inline-flex", alignItems: "center", gap: "0.25rem", padding: "0.4rem 0.875rem", background: "var(--button-primary-bg)", color: "var(--button-primary-text)", borderRadius: "0.375rem", fontSize: "0.8125rem", fontWeight: "600", textDecoration: "none" }}
-            >
-              <LuPlus style="width:0.875rem;height:0.875rem;" /> Go to Media Library
-            </Link>
-          </div>
-        ) : (
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "0.75rem", maxHeight: "380px", overflowY: "auto", paddingRight: "0.25rem" }}>
-            {mediaList.value.map(item => (
-              <button
-                key={item.id}
-                type="button"
-                onClick$={async () => {
-                  open.value = false;
-                  await onSelected$(item);
-                }}
+          )}
+
+          {/* Filter Pills, Search & Upload Action */}
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+            <div style={{ position: "relative", flex: "1 1 180px", minWidth: "140px" }}>
+              <input
+                type="text"
+                placeholder="Search media..."
+                value={searchQuery.value}
+                onInput$={(e) => { searchQuery.value = (e.target as HTMLInputElement).value; }}
                 style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  background: "var(--surface-2)",
+                  width: "100%",
+                  height: "2.25rem",
+                  padding: "0 0.75rem 0 2.25rem",
+                  background: "var(--field-fill)",
                   border: "1px solid var(--border)",
                   borderRadius: "0.375rem",
-                  overflow: "hidden",
-                  cursor: "pointer",
-                  textAlign: "left",
-                  position: "relative",
-                  transition: "transform 0.1s, border-color 0.1s",
+                  color: "var(--text-primary)",
+                  fontSize: "0.8125rem",
+                  outline: "none",
                 }}
-              >
-                <div style={{ height: "100px", background: "var(--surface-3)", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
-                  {item.file_type === "image" || item.url.match(/\.(jpeg|jpg|gif|png|svg|webp|avif)/i) ? (
-                    <img
-                      src={item.local_url || item.url}
-                      alt={item.filename}
-                      width="100"
-                      height="100"
-                      onError$={(e) => { (e.target as HTMLImageElement).src = item.url; }}
-                      style={{ width: "100%", height: "100%", objectFit: "cover" }}
-                    />
-                  ) : (
-                    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "0.25rem", color: "var(--text-secondary)" }}>
-                      <LuFile style="width:1.5rem;height:1.5rem;" />
-                      <span style={{ fontSize: "0.7rem" }}>{item.file_type}</span>
-                    </div>
-                  )}
-                </div>
-                <div style={{ padding: "0.5rem" }}>
-                  <div style={{ fontSize: "0.75rem", fontWeight: "500", color: "var(--text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                    {item.filename}
-                  </div>
-                  <div style={{ fontSize: "0.6875rem", color: "var(--text-secondary)", marginTop: "0.1rem", display: "flex", justifyContent: "space-between" }}>
-                    <span>{item.storage_provider.toUpperCase()}</span>
-                    <span>{(item.size_bytes / 1024).toFixed(0)} KB</span>
-                  </div>
-                </div>
-              </button>
-            ))}
+              />
+              <LuSearch style="position:absolute;left:0.75rem;top:0.625rem;width:0.875rem;height:0.875rem;color:var(--text-secondary);" />
+            </div>
+
+            <div style={{ display: "flex", gap: "0.25rem", background: "var(--field-fill)", padding: "2px", borderRadius: "0.375rem" }}>
+              {["all", "image", "video", "document"].map(ft => (
+                <button
+                  key={ft}
+                  type="button"
+                  onClick$={() => { currentFilter.value = ft; }}
+                  style={{
+                    padding: "0.2rem 0.5rem",
+                    fontSize: "0.72rem",
+                    fontWeight: "500",
+                    borderRadius: "0.25rem",
+                    textTransform: "capitalize",
+                    background: currentFilter.value === ft ? "var(--surface-2)" : "transparent",
+                    color: currentFilter.value === ft ? "var(--text-primary)" : "var(--text-secondary)",
+                    border: "none",
+                    cursor: "pointer",
+                  }}
+                >
+                  {ft}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick$={() => { showUploadModal.value = true; }}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "0.35rem",
+                height: "2.25rem",
+                padding: "0 0.75rem",
+                background: "var(--button-primary-bg)",
+                color: "var(--button-primary-text)",
+                border: "none",
+                borderRadius: "0.375rem",
+                fontSize: "0.8125rem",
+                fontWeight: "600",
+                cursor: "pointer",
+                whiteSpace: "nowrap",
+                flexShrink: 0,
+              }}
+            >
+              <LuUpload style="width:0.875rem;height:0.875rem;" />
+              <span>Upload</span>
+            </button>
           </div>
-        )}
-      </div>
-    </SlideOver>
+
+          {/* Media Grid */}
+          {loading.value ? (
+            <div style={{ padding: "3rem", textAlign: "center", color: "var(--text-secondary)", fontSize: "0.875rem" }}>
+              <LuLoader style="width:1.25rem;height:1.25rem;animation:spin 1s linear infinite;margin:0 auto 0.5rem;" /> Loading media...
+            </div>
+          ) : mediaList.value.length === 0 ? (
+            <div style={{ padding: "2.5rem 1rem", textAlign: "center", background: "var(--surface-2)", border: "1px dashed var(--border)", borderRadius: "0.5rem" }}>
+              <LuImage style="width:2rem;height:2rem;color:var(--text-secondary);margin:0 auto 0.5rem;" />
+              <div style={{ fontSize: "0.875rem", fontWeight: "500", color: "var(--text-primary)", marginBottom: "0.25rem" }}>No media files found</div>
+              <div style={{ fontSize: "0.8125rem", color: "var(--text-secondary)", marginBottom: "1rem" }}>
+                Upload files to your media library first or upload directly now.
+              </div>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  onClick$={() => { showUploadModal.value = true; }}
+                  style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem", padding: "0.45rem 0.875rem", background: "var(--button-primary-bg)", color: "var(--button-primary-text)", border: "none", borderRadius: "0.375rem", fontSize: "0.8125rem", fontWeight: "600", cursor: "pointer" }}
+                >
+                  <LuUpload style="width:0.875rem;height:0.875rem;" /> Upload Media
+                </button>
+                <Link
+                  href="/dashboard/media"
+                  onClick$={() => { open.value = false; }}
+                  style={{ display: "inline-flex", alignItems: "center", gap: "0.25rem", padding: "0.45rem 0.875rem", background: "var(--surface-3)", color: "var(--text-primary)", border: "1px solid var(--border)", borderRadius: "0.375rem", fontSize: "0.8125rem", fontWeight: "600", textDecoration: "none" }}
+                >
+                  <LuPlus style="width:0.875rem;height:0.875rem;" /> Go to Media Library
+                </Link>
+              </div>
+            </div>
+          ) : (
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "0.75rem", maxHeight: "380px", overflowY: "auto", paddingRight: "0.25rem" }}>
+              {mediaList.value.map(item => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick$={async () => {
+                    open.value = false;
+                    await onSelected$(item);
+                  }}
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    background: "var(--surface-2)",
+                    border: "1px solid var(--border)",
+                    borderRadius: "0.375rem",
+                    overflow: "hidden",
+                    cursor: "pointer",
+                    textAlign: "left",
+                    position: "relative",
+                    transition: "transform 0.1s, border-color 0.1s",
+                  }}
+                >
+                  <div style={{ height: "100px", background: "var(--surface-3)", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
+                    {item.file_type === "image" || item.url.match(/\.(jpeg|jpg|gif|png|svg|webp|avif)/i) ? (
+                      <img
+                        src={item.local_url || item.url}
+                        alt={item.filename}
+                        width="100"
+                        height="100"
+                        onError$={(e) => { (e.target as HTMLImageElement).src = item.url; }}
+                        style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                      />
+                    ) : (
+                      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "0.25rem", color: "var(--text-secondary)" }}>
+                        <LuFile style="width:1.5rem;height:1.5rem;" />
+                        <span style={{ fontSize: "0.7rem" }}>{item.file_type}</span>
+                      </div>
+                    )}
+                  </div>
+                  <div style={{ padding: "0.5rem" }}>
+                    <div style={{ fontSize: "0.75rem", fontWeight: "500", color: "var(--text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      {item.filename}
+                    </div>
+                    <div style={{ fontSize: "0.6875rem", color: "var(--text-secondary)", marginTop: "0.1rem", display: "flex", justifyContent: "space-between" }}>
+                      <span>{item.storage_provider.toUpperCase()}</span>
+                      <span>{(item.size_bytes / 1024).toFixed(0)} KB</span>
+                    </div>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </SlideOver>
+
+      {/* Direct Upload Modal from Picker */}
+      <MediaModal
+        open={showUploadModal}
+        zIndex={zIndex ? zIndex + 20 : 650}
+        onUploaded$={handleUploadedFromPicker}
+      />
+    </>
   );
 });

@@ -128,6 +128,11 @@ const ROUTE_CONFIG = [
     description: "Tiered pricing rules, wholesale vs retail rates, and customer-specific discounts.",
   },
   {
+    route: "/dashboard/shop/settings/discounts/",
+    title: "Discount Codes & Coupons",
+    description: "Promotional discount codes, percentage or flat discounts, and coupon validity.",
+  },
+  {
     route: "/dashboard/shop/settings/currency/",
     title: "Currency & Rates",
     description: "Multi-currency rates and international currency formatting settings.",

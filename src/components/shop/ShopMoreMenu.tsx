@@ -156,11 +156,10 @@ export const ShopMoreMenu = component$(() => {
           Price Lists
         </Link>
 
-        <div style={{ ...itemStyle(false), opacity: 0.45, cursor: "not-allowed" }}>
+        <Link href="/dashboard/shop/settings/discounts" style={itemStyle(isActive("/dashboard/shop/settings/discounts"))}>
           <LuTag style="width:1rem;height:1rem;flex-shrink:0;" />
-          <span style="flex:1;">Discounts</span>
-          <span style={{ fontSize: "0.6rem", fontWeight: "700", background: "var(--surface-3)", border: "1px solid var(--border)", borderRadius: "0.2rem", padding: "0.05rem 0.3rem", color: "var(--text-secondary)" }}>soon</span>
-        </div>
+          Discounts
+        </Link>
 
         <div style={{ ...itemStyle(false), opacity: 0.45, cursor: "not-allowed" }}>
           <LuSettings style="width:1rem;height:1rem;flex-shrink:0;" />

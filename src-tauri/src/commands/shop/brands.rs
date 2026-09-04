@@ -46,6 +46,7 @@ pub struct CreateBrandData {
     pub slug: Option<String>,
     pub country_origin: Option<String>,
     pub website_url: Option<String>,
+    pub media_id: Option<String>,
     pub logo_url: Option<String>,
     pub cover_image_url: Option<String>,
     pub description: Option<String>,
@@ -66,6 +67,7 @@ pub struct UpdateBrandData {
     pub slug: Option<String>,
     pub country_origin: Option<String>,
     pub website_url: Option<String>,
+    pub media_id: Option<String>,
     pub logo_url: Option<String>,
     pub cover_image_url: Option<String>,
     pub description: Option<String>,
@@ -204,9 +206,9 @@ pub async fn shop_create_brand(
 
     conn.execute(
         "INSERT INTO shop_brands \
-         (id, profile_id, name, slug, country_origin, website_url, logo_url, cover_image_url, \
+         (id, profile_id, name, slug, country_origin, website_url, media_id, logo_url, cover_image_url, \
           description, sections, faq, additional_details, ai_summary, seo_title, seo_description, seo_og_image, theme, custom_css, is_active) \
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,1)",
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,1)",
         crate::turso_params![
             id.clone(),
             profile_id.clone(),
@@ -214,6 +216,7 @@ pub async fn shop_create_brand(
             slug,
             data.country_origin,
             data.website_url,
+            data.media_id,
             data.logo_url,
             data.cover_image_url,
             data.description,
@@ -272,6 +275,7 @@ pub async fn shop_update_brand(
     }
     if let Some(ref v) = data.country_origin { update_col!("country_origin", v.clone()); }
     if let Some(ref v) = data.website_url { update_col!("website_url", v.clone()); }
+    if let Some(ref v) = data.media_id { update_col!("media_id", v.clone()); }
     if let Some(ref v) = data.logo_url { update_col!("logo_url", v.clone()); }
     if let Some(ref v) = data.cover_image_url { update_col!("cover_image_url", v.clone()); }
     if let Some(ref v) = data.description { update_col!("description", v.clone()); }
