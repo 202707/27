@@ -880,6 +880,7 @@ pub fn run() {
             commands::shop::discounts::shop_update_discount_code,
             commands::shop::discounts::shop_delete_discount_code,
             commands::shop::discounts::shop_validate_discount_code,
+            commands::shop::discounts::shop_redeem_discount_code,
             // Shop — Phase 5: Restaurant
             commands::shop::restaurant::shop_list_restaurant_tables,
             commands::shop::restaurant::shop_create_restaurant_table,

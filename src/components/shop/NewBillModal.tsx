@@ -41,10 +41,17 @@ import {
   LuChevronRight,
   LuChevronDown,
   LuX,
+  LuTag,
+  LuPercent,
+  LuClock,
+  LuCheck,
+  LuSparkles,
+  LuCreditCard,
 } from "@qwikest/icons/lucide";
 import { SlideOver } from "~/components/SlideOver";
 import { invoke } from "@tauri-apps/api/core";
 import { fmtMoney } from "~/lib/fin-format";
+import type { ShopDiscountCode } from "~/routes/dashboard/shop/settings/discounts/index";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -83,6 +90,22 @@ export interface TaxConfig {
   global_tax_rate_id?: string;
   tax_inclusive?: number;
 }
+
+export interface SplitPaymentEntry {
+  id: string;
+  mode: "cash" | "card" | "upi" | "bank" | "cheque";
+  amount: number;
+  label: string;
+}
+
+export interface AppliedCoupon {
+  code: string;
+  discount_type: string;
+  value: number;
+  max_discount?: number | null;
+  amount: number;
+}
+
 
 export interface ShopItem {
   id: string;
@@ -339,14 +362,16 @@ const STYLES = `
     }
     .bill-step1-layout.cart-empty .bill-item-grid {
       display: grid !important;
-      grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)) !important;
-      gap: 0.35rem !important;
+      grid-template-columns: repeat(3, 1fr) !important;
+      gap: 0.45rem !important;
       overflow-y: auto !important;
       flex: 1 1 0% !important;
       min-height: 0 !important;
       max-height: none !important;
       height: auto !important;
+      padding-right: 0 !important;
       padding-bottom: 0.25rem !important;
+      box-sizing: border-box !important;
     }
     .bill-step1-layout.cart-empty .bill-show-more-wrap {
       grid-column: 1 / -1 !important;
@@ -382,14 +407,16 @@ const STYLES = `
     }
     .bill-step1-layout.cart-some-items .bill-item-grid {
       display: grid !important;
-      grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)) !important;
-      gap: 0.35rem !important;
+      grid-template-columns: repeat(3, 1fr) !important;
+      gap: 0.45rem !important;
       overflow-y: auto !important;
       flex: 1 1 auto !important;
       min-height: 90px !important;
       max-height: none !important;
       height: auto !important;
+      padding-right: 0 !important;
       padding-bottom: 0.25rem !important;
+      box-sizing: border-box !important;
     }
     .bill-step1-layout.cart-some-items .bill-show-more-wrap {
       grid-column: 1 / -1 !important;
@@ -428,12 +455,14 @@ const STYLES = `
       overflow-x: auto !important;
       overflow-y: hidden !important;
       flex-wrap: nowrap !important;
-      gap: 0.35rem !important;
-      min-height: 100px !important;
-      max-height: 105px !important;
-      height: 105px !important;
+      gap: 0.5rem !important;
+      min-height: 140px !important;
+      max-height: 148px !important;
+      height: 148px !important;
       flex: 0 0 auto !important;
-      padding-bottom: 0.25rem !important;
+      align-items: stretch !important;
+      padding-bottom: 0.35rem !important;
+      padding-top: 0.1rem !important;
       -webkit-overflow-scrolling: touch;
       scrollbar-width: none !important;
       -ms-overflow-style: none !important;
@@ -444,7 +473,8 @@ const STYLES = `
       display: flex !important;
       align-items: center !important;
       flex-shrink: 0 !important;
-      height: 100px !important;
+      height: 100% !important;
+      min-height: 138px !important;
     }
     .bill-step1-layout.cart-many-items .bill-show-more-wrap button {
       height: 100% !important;
@@ -471,29 +501,225 @@ const STYLES = `
 
     /* Common Card Styling on Mobile */
     .bill-item-card {
-      width: 95px !important;
-      min-width: 95px !important;
-      max-width: 95px !important;
-      min-height: 95px !important;
-      height: 95px !important;
+      width: 100% !important;
+      min-width: 0 !important;
+      max-width: none !important;
+      min-height: 105px !important;
+      height: auto !important;
+      flex-shrink: 0 !important;
+    }
+    .bill-step1-layout.cart-many-items .bill-item-card {
+      width: 116px !important;
+      min-width: 116px !important;
+      max-width: 116px !important;
+      height: 100% !important;
+      min-height: 0 !important;
+      display: flex !important;
+      flex-direction: column !important;
+      justify-content: space-between !important;
+    }
+    .bill-step1-layout.cart-many-items .bill-item-thumb {
+      height: 2.75rem !important;
+      min-height: 2.75rem !important;
+      max-height: 2.75rem !important;
       flex-shrink: 0 !important;
     }
     .bill-item-thumb {
-      height: 2.75rem !important;
+      height: 3.25rem !important;
     }
     .bill-item-info {
-      padding: 0.25rem 0.35rem !important;
-      gap: 0.1rem !important;
+      padding: 0.35rem 0.45rem !important;
+      gap: 0.15rem !important;
+      flex: 1 !important;
+      display: flex !important;
+      flex-direction: column !important;
     }
     .bill-item-title {
-      font-size: 0.6875rem !important;
-      line-height: 1.1 !important;
+      font-size: 0.75rem !important;
+      line-height: 1.2 !important;
       white-space: nowrap !important;
       overflow: hidden !important;
       text-overflow: ellipsis !important;
     }
     .bill-item-price-val {
-      font-size: 0.75rem !important;
+      font-size: 0.8125rem !important;
+    }
+    .back-btn-text-full {
+      display: none !important;
+    }
+    .back-btn-text-mobile {
+      display: inline !important;
+    }
+    .add-cust-btn-text-full {
+      display: none !important;
+    }
+    .add-cust-btn-text-mobile {
+      display: inline !important;
+    }
+  }
+
+  .back-btn-text-full {
+    display: inline;
+  }
+  .back-btn-text-mobile {
+    display: none;
+  }
+  .add-cust-btn-text-full {
+    display: inline;
+  }
+  .add-cust-btn-text-mobile {
+    display: none;
+  }
+
+  /* POS Charge 2-Column Shopify Style Layout */
+  .pos-charge-layout {
+    display: grid;
+    grid-template-columns: 1fr 380px;
+    grid-template-rows: auto 1fr;
+    gap: 1.25rem 1.5rem;
+    flex: 1;
+    height: 100%;
+    min-height: 0;
+    align-items: stretch;
+    box-sizing: border-box;
+  }
+  .pos-charge-top {
+    grid-column: 1;
+    grid-row: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+  .pos-charge-pay {
+    grid-column: 1;
+    grid-row: 2;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow-y: auto;
+    padding-right: 0.5rem;
+  }
+  .pos-charge-actions {
+    flex-shrink: 0;
+    margin-top: auto;
+    padding-top: 0.875rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+  .pos-payment-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 0.75rem;
+  }
+  .pos-payment-card {
+    min-height: 4rem;
+    padding: 0.75rem;
+    border-radius: 0.625rem;
+    border: 1.5px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text-primary);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease;
+    user-select: none;
+    text-align: center;
+    box-sizing: border-box;
+  }
+  .pos-payment-card:hover {
+    background: var(--surface-3);
+    border-color: var(--accent);
+  }
+  .pos-payment-card.active {
+    background: var(--field-fill);
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent);
+  }
+  .pos-payment-card.card-full {
+    grid-column: 1 / -1;
+  }
+  .pos-checkout-panel {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 0.75rem;
+    padding: 1.25rem;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+    box-sizing: border-box;
+  }
+  .pos-checkout-items {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    flex: 1 1 0%;
+    min-height: 0;
+    overflow-y: auto;
+    padding-right: 0.25rem;
+    padding-bottom: 0.875rem;
+    margin-top: 0.5rem;
+  }
+  .pos-checkout-bottom {
+    margin-top: auto;
+    flex-shrink: 0;
+    padding-top: 0.875rem;
+    border-top: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+
+  @media (max-width: 960px) {
+    .pos-charge-layout {
+      display: flex !important;
+      flex-direction: column !important;
+      height: auto !important;
+      min-height: 0 !important;
+      gap: 1.25rem !important;
+      overflow: visible !important;
+    }
+    .pos-charge-top {
+      order: 1 !important;
+      height: auto !important;
+      min-height: 0 !important;
+      overflow: visible !important;
+      flex: none !important;
+    }
+    .pos-checkout-panel {
+      order: 2 !important;
+      height: auto !important;
+      min-height: 0 !important;
+      overflow: visible !important;
+      flex: none !important;
+    }
+    .pos-checkout-items {
+      max-height: none !important;
+      overflow: visible !important;
+      flex: none !important;
+      padding-bottom: 0.875rem !important;
+    }
+    .pos-charge-pay {
+      order: 3 !important;
+      height: auto !important;
+      min-height: 0 !important;
+      overflow: visible !important;
+      flex: none !important;
+      padding-right: 0 !important;
+    }
+    .pos-charge-actions {
+      margin-top: 1.25rem !important;
     }
   }
 `;
@@ -594,6 +820,20 @@ export const NewBillModal = component$<NewBillModalProps>(({
   const billDiscountAmt = useSignal<number>(0);
   const billDiscountMode = useSignal<"pct" | "flat">("pct");
 
+  // Split Payment Signals
+  const isSplitMode = useSignal(false);
+  const splitPayments = useSignal<SplitPaymentEntry[]>([]);
+  const splitTenderAmt = useSignal<string>("");
+
+  // Saved Discounts Signals
+  const savedDiscounts = useSignal<ShopDiscountCode[]>([]);
+  const appliedCoupon = useSignal<AppliedCoupon | null>(null);
+  const couponCodeInput = useSignal("");
+  const couponError = useSignal<string | null>(null);
+  const couponValidating = useSignal(false);
+  const showCouponDrawer = useSignal(false);
+  const showManualDiscount = useSignal(false);
+
   // Batch Picker Signals
   const batchPickerOpen = useSignal(false);
   const batchPickerItem = useSignal<ShopItem | null>(null);
@@ -626,6 +866,15 @@ export const NewBillModal = component$<NewBillModalProps>(({
       batchPickerItem.value = null;
       batchPickerList.value = [];
       batchPickerTargetLineIndex.value = null;
+      isSplitMode.value = false;
+      splitPayments.value = [];
+      splitTenderAmt.value = "";
+      appliedCoupon.value = null;
+      couponCodeInput.value = "";
+      couponError.value = null;
+      couponValidating.value = false;
+      showCouponDrawer.value = false;
+      showManualDiscount.value = false;
     }
   });
 
@@ -683,7 +932,7 @@ export const NewBillModal = component$<NewBillModalProps>(({
     if (!isOpen || loaded.value) return;
     loading.value = true;
     try {
-      const [items, variants, positions, rates, tConfig] = await Promise.all([
+      const [items, variants, positions, rates, tConfig, discounts] = await Promise.all([
         invoke<ShopItem[]>("shop_list_items", {}),
         invoke<Array<{
           id: string;
@@ -704,10 +953,12 @@ export const NewBillModal = component$<NewBillModalProps>(({
         invoke<Array<{ item_id: string; qty_on_hand: number }>>("shop_get_stock_position", {}).catch(() => []),
         invoke<TaxRate[]>("fin_list_tax_rates", {}).catch(() => []),
         invoke<TaxConfig | null>("fin_get_tax_config", {}).catch(() => null),
+        invoke<ShopDiscountCode[]>("shop_list_discount_codes", {}).catch(() => []),
       ]);
 
       taxRates.value = Array.isArray(rates) ? rates : [];
       taxConfig.value = tConfig;
+      savedDiscounts.value = Array.isArray(discounts) ? discounts : [];
 
       const expandedItems: ShopItem[] = [];
       for (const item of items) {
@@ -790,8 +1041,27 @@ export const NewBillModal = component$<NewBillModalProps>(({
   // subtotal after item-level discounts
   const postItemSubtotal = useComputed$(() => Math.max(0, rawSubtotal.value - itemDiscounts.value));
 
+  // coupon discount amount
+  const couponDiscountAmt = useComputed$(() => {
+    if (!appliedCoupon.value) return 0;
+    const c = appliedCoupon.value;
+    let disc = 0;
+    if (c.discount_type === "percent") {
+      disc = (postItemSubtotal.value * c.value) / 100;
+      if (c.max_discount && c.max_discount > 0 && disc > c.max_discount) {
+        disc = c.max_discount;
+      }
+    } else if (c.discount_type === "flat") {
+      disc = c.value;
+    }
+    return Math.round(Math.min(postItemSubtotal.value, Math.max(0, disc)) * 100) / 100;
+  });
+
   // order-level / checkout discount
   const billDiscount = useComputed$(() => {
+    if (appliedCoupon.value) {
+      return couponDiscountAmt.value;
+    }
     if (billDiscountMode.value === "flat") {
       return Math.min(postItemSubtotal.value, Math.max(0, billDiscountAmt.value || 0));
     }
@@ -887,6 +1157,15 @@ export const NewBillModal = component$<NewBillModalProps>(({
 
   // Net payable amount after store credit deduction
   const payableTotal = useComputed$(() => Math.max(0, total.value - appliedCreditAmt.value));
+
+  // Split payment totals
+  const totalSplitTendered = useComputed$(() =>
+    splitPayments.value.reduce((sum, p) => sum + p.amount, 0)
+  );
+
+  const remainingBalanceDue = useComputed$(() =>
+    Math.max(0, Math.round((payableTotal.value - totalSplitTendered.value) * 100) / 100)
+  );
 
   const selectBatchForBill = $((batch: ItemBatch) => {
     if (batchPickerTargetLineIndex.value !== null) {
@@ -1098,6 +1377,99 @@ export const NewBillModal = component$<NewBillModalProps>(({
 
   const isEditMode = useComputed$(() => !!(editInvoice?.value));
 
+  const applyCouponByCode = $(async (codeToApply: string) => {
+    const trimmed = codeToApply.trim().toUpperCase();
+    if (!trimmed) {
+      couponError.value = "Please enter a coupon code";
+      return;
+    }
+    couponValidating.value = true;
+    couponError.value = null;
+    try {
+      const res = await invoke<{
+        is_valid: boolean;
+        reason?: string | null;
+        discount_code?: ShopDiscountCode | null;
+        discount_amount: number;
+      }>("shop_validate_discount_code", {
+        code: trimmed,
+        orderSubtotal: postItemSubtotal.value,
+      });
+
+      if (!res.is_valid) {
+        couponError.value = res.reason || "Invalid coupon code";
+        return;
+      }
+
+      const disc = res.discount_code;
+      if (disc) {
+        appliedCoupon.value = {
+          code: disc.code,
+          discount_type: disc.discount_type,
+          value: disc.value,
+          max_discount: disc.max_discount,
+          amount: res.discount_amount,
+        };
+        // Reset manual discount
+        billDiscountPct.value = 0;
+        billDiscountAmt.value = 0;
+        couponCodeInput.value = "";
+        showCouponDrawer.value = false;
+      }
+    } catch (err) {
+      couponError.value = String(err);
+    } finally {
+      couponValidating.value = false;
+    }
+  });
+
+  const removeCoupon = $(() => {
+    appliedCoupon.value = null;
+    couponError.value = null;
+  });
+
+  const addSplitPayment = $((mode: "cash" | "card" | "upi" | "bank" | "cheque") => {
+    const inputVal = parseFloat(splitTenderAmt.value);
+    const amt = (!isNaN(inputVal) && inputVal > 0)
+      ? Math.min(inputVal, remainingBalanceDue.value)
+      : remainingBalanceDue.value;
+
+    if (amt <= 0.005) return;
+
+    const modeLabels: Record<string, string> = {
+      cash: "Cash",
+      card: "Card",
+      upi: "UPI",
+      bank: "Bank",
+      cheque: "Cheque",
+    };
+
+    splitPayments.value = [
+      ...splitPayments.value,
+      {
+        id: `split-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        mode,
+        label: modeLabels[mode] || mode,
+        amount: Math.round(amt * 100) / 100,
+      }
+    ];
+
+    splitTenderAmt.value = "";
+  });
+
+  const removeSplitPayment = $((idx: number) => {
+    const updated = [...splitPayments.value];
+    updated.splice(idx, 1);
+    splitPayments.value = updated;
+    splitTenderAmt.value = "";
+  });
+
+  const cancelSplitMode = $(() => {
+    isSplitMode.value = false;
+    splitPayments.value = [];
+    splitTenderAmt.value = "";
+  });
+
   const handleConfirm = $(async () => {
     if (bill.value.length === 0) return;
     processing.value = true;
@@ -1203,11 +1575,16 @@ export const NewBillModal = component$<NewBillModalProps>(({
               channel: "pos",
               service_mode: serviceMode.value,
               customer_id: pickedCustomer.value?.id ?? null,
-              bill_discount_pct: billDiscountMode.value === "pct" && billDiscountPct.value > 0 ? billDiscountPct.value : undefined,
+              bill_discount_pct: appliedCoupon.value
+                ? (appliedCoupon.value.discount_type === "percent" ? appliedCoupon.value.value : undefined)
+                : (billDiscountMode.value === "pct" && billDiscountPct.value > 0 ? billDiscountPct.value : undefined),
               bill_discount_amt: billDiscount.value > 0 ? billDiscount.value : undefined,
-              notes: pickedCustomer.value
-                ? `${pickedCustomer.value.name}${selectedShippingAddress.value ? ` | Ship to: ${selectedShippingAddress.value.address1}, ${selectedShippingAddress.value.city}` : ""}`
-                : customerName.value.trim() || undefined,
+              notes: [
+                pickedCustomer.value
+                  ? `${pickedCustomer.value.name}${selectedShippingAddress.value ? ` | Ship to: ${selectedShippingAddress.value.address1}, ${selectedShippingAddress.value.city}` : ""}`
+                  : customerName.value.trim() || undefined,
+                appliedCoupon.value ? `[Coupon: ${appliedCoupon.value.code}]` : undefined,
+              ].filter(Boolean).join(" • ") || undefined,
             },
           }
         );
@@ -1225,16 +1602,39 @@ export const NewBillModal = component$<NewBillModalProps>(({
           });
         }
 
-        // Record payment for net payable balance
-        const payAmount = Math.max(0, inv.grand_total - appliedCreditAmt.value);
-        if (payAmount > 0.005) {
-          await invoke("shop_record_payment", {
-            data: {
-              invoice_id: inv.id,
-              amount: payAmount,
-              payment_mode: payMode.value,
-            },
-          });
+        // Record payments: Split or Single
+        if (isSplitMode.value && splitPayments.value.length > 0) {
+          for (const sp of splitPayments.value) {
+            await invoke("shop_record_payment", {
+              data: {
+                invoice_id: inv.id,
+                amount: sp.amount,
+                payment_mode: sp.mode,
+                reference: `SPLIT-${sp.mode.toUpperCase()}`,
+                notes: `Split payment (${sp.label})`,
+              },
+            });
+          }
+        } else {
+          const payAmount = Math.max(0, inv.grand_total - appliedCreditAmt.value);
+          if (payAmount > 0.005) {
+            await invoke("shop_record_payment", {
+              data: {
+                invoice_id: inv.id,
+                amount: payAmount,
+                payment_mode: payMode.value,
+              },
+            });
+          }
+        }
+
+        // Redeem coupon usage
+        if (appliedCoupon.value) {
+          try {
+            await invoke("shop_redeem_discount_code", { code: appliedCoupon.value.code });
+          } catch (e) {
+            console.warn("[NewBillModal] Failed to increment coupon usage:", e);
+          }
         }
 
         open.value = false;
@@ -1244,6 +1644,213 @@ export const NewBillModal = component$<NewBillModalProps>(({
           total: inv.grand_total,
         });
       }
+    } catch (e) {
+      error.value = String(e);
+    } finally {
+      processing.value = false;
+    }
+  });
+
+  const handleMarkUnpaid = $(async () => {
+    if (bill.value.length === 0) return;
+    processing.value = true;
+    error.value = null;
+    try {
+      const inv = await invoke<{
+        id: string;
+        doc_number: string;
+        grand_total: number;
+        lines: unknown[];
+      }>(
+        "shop_create_invoice",
+        {
+          data: {
+            lines: bill.value.map(l => ({
+              item_id: l.item.id,
+              item_name: l.item.name,
+              batch_id: l.batch?.id ?? null,
+              qty: l.qty,
+              free_qty: l.free_qty ?? 0,
+              unit_price: l.item.price,
+              discount_pct: l.discount_pct,
+              extra_discount: l.extra_discount,
+              scheme_on: l.item.scheme_on ?? 0,
+              scheme_free: l.item.scheme_free ?? 0,
+              mrp: l.batch?.mrp || l.item.default_mrp || 0,
+              pack_size: l.batch?.pack_size || l.item.pack_size || null,
+              conversion_factor: l.batch?.conversion_factor || l.item.conversion_factor || 1,
+              hsn_sac_code: l.item.hsn_sac_code ?? null,
+              line_meta: JSON.stringify({
+                shelf_id: l.batch?.shelf_location || (l.item as any).shelf_location || null,
+                shelf_location: l.batch?.shelf_location || (l.item as any).shelf_location || null,
+                pack: l.batch?.pack_size || l.item.pack_size || null,
+                batch_no: l.batch?.batch_no || null,
+                expiry_date: l.batch?.expiry_date ? new Date(l.batch.expiry_date).toLocaleDateString("en-IN", { month: "2-digit", year: "2-digit" }) : null,
+                mrp: l.batch?.mrp || l.item.default_mrp || 0,
+                extra_discount: l.extra_discount || 0,
+                discount2: l.extra_discount || 0,
+                dis2: l.extra_discount || 0,
+                discount_pct: l.discount_pct || 0,
+                dis1: l.discount_pct || 0,
+              }),
+            })),
+            channel: "pos",
+            service_mode: serviceMode.value,
+            status: "confirmed",
+            customer_id: pickedCustomer.value?.id ?? null,
+            bill_discount_pct: appliedCoupon.value
+              ? (appliedCoupon.value.discount_type === "percent" ? appliedCoupon.value.value : undefined)
+              : (billDiscountMode.value === "pct" && billDiscountPct.value > 0 ? billDiscountPct.value : undefined),
+            bill_discount_amt: billDiscount.value > 0 ? billDiscount.value : undefined,
+            notes: [
+              pickedCustomer.value
+                ? `${pickedCustomer.value.name}${selectedShippingAddress.value ? ` | Ship to: ${selectedShippingAddress.value.address1}, ${selectedShippingAddress.value.city}` : ""}`
+                : customerName.value.trim() || undefined,
+              appliedCoupon.value ? `[Coupon: ${appliedCoupon.value.code}]` : undefined,
+              "[Unpaid]",
+            ].filter(Boolean).join(" • ") || undefined,
+          },
+        }
+      );
+
+      // If store credit was applied, record that portion
+      if (pickedCustomer.value && appliedCreditAmt.value > 0) {
+        await invoke("shop_record_payment", {
+          data: {
+            invoice_id: inv.id,
+            amount: appliedCreditAmt.value,
+            payment_mode: "store_credit",
+            reference: "STORE-CREDIT-REDEEM",
+            notes: `Store credit applied by ${pickedCustomer.value.name}`,
+          },
+        });
+      }
+
+      // Redeem coupon usage
+      if (appliedCoupon.value) {
+        try {
+          await invoke("shop_redeem_discount_code", { code: appliedCoupon.value.code });
+        } catch (e) {
+          console.warn("[NewBillModal] Failed to increment coupon usage:", e);
+        }
+      }
+
+      open.value = false;
+      await onBilled$({
+        invoiceId: inv.id,
+        docNumber: inv.doc_number,
+        total: inv.grand_total,
+      });
+    } catch (e) {
+      error.value = String(e);
+    } finally {
+      processing.value = false;
+    }
+  });
+
+  const handleMarkPartiallyPaid = $(async () => {
+    if (bill.value.length === 0 || splitPayments.value.length === 0) return;
+    processing.value = true;
+    error.value = null;
+    try {
+      const inv = await invoke<{
+        id: string;
+        doc_number: string;
+        grand_total: number;
+        lines: unknown[];
+      }>(
+        "shop_create_invoice",
+        {
+          data: {
+            lines: bill.value.map(l => ({
+              item_id: l.item.id,
+              item_name: l.item.name,
+              batch_id: l.batch?.id ?? null,
+              qty: l.qty,
+              free_qty: l.free_qty ?? 0,
+              unit_price: l.item.price,
+              discount_pct: l.discount_pct,
+              extra_discount: l.extra_discount,
+              scheme_on: l.item.scheme_on ?? 0,
+              scheme_free: l.item.scheme_free ?? 0,
+              mrp: l.batch?.mrp || l.item.default_mrp || 0,
+              pack_size: l.batch?.pack_size || l.item.pack_size || null,
+              conversion_factor: l.batch?.conversion_factor || l.item.conversion_factor || 1,
+              hsn_sac_code: l.item.hsn_sac_code ?? null,
+              line_meta: JSON.stringify({
+                shelf_id: l.batch?.shelf_location || (l.item as any).shelf_location || null,
+                shelf_location: l.batch?.shelf_location || (l.item as any).shelf_location || null,
+                pack: l.batch?.pack_size || l.item.pack_size || null,
+                batch_no: l.batch?.batch_no || null,
+                expiry_date: l.batch?.expiry_date ? new Date(l.batch.expiry_date).toLocaleDateString("en-IN", { month: "2-digit", year: "2-digit" }) : null,
+                mrp: l.batch?.mrp || l.item.default_mrp || 0,
+                extra_discount: l.extra_discount || 0,
+                discount2: l.extra_discount || 0,
+                dis2: l.extra_discount || 0,
+                discount_pct: l.discount_pct || 0,
+                dis1: l.discount_pct || 0,
+              }),
+            })),
+            channel: "pos",
+            service_mode: serviceMode.value,
+            status: "confirmed",
+            customer_id: pickedCustomer.value?.id ?? null,
+            bill_discount_pct: appliedCoupon.value
+              ? (appliedCoupon.value.discount_type === "percent" ? appliedCoupon.value.value : undefined)
+              : (billDiscountMode.value === "pct" && billDiscountPct.value > 0 ? billDiscountPct.value : undefined),
+            bill_discount_amt: billDiscount.value > 0 ? billDiscount.value : undefined,
+            notes: [
+              pickedCustomer.value
+                ? `${pickedCustomer.value.name}${selectedShippingAddress.value ? ` | Ship to: ${selectedShippingAddress.value.address1}, ${selectedShippingAddress.value.city}` : ""}`
+                : customerName.value.trim() || undefined,
+              appliedCoupon.value ? `[Coupon: ${appliedCoupon.value.code}]` : undefined,
+              "[Partially Paid]",
+            ].filter(Boolean).join(" • ") || undefined,
+          },
+        }
+      );
+
+      // Record store credit redemption
+      if (pickedCustomer.value && appliedCreditAmt.value > 0) {
+        await invoke("shop_record_payment", {
+          data: {
+            invoice_id: inv.id,
+            amount: appliedCreditAmt.value,
+            payment_mode: "store_credit",
+            reference: "STORE-CREDIT-REDEEM",
+            notes: `Store credit applied by ${pickedCustomer.value.name}`,
+          },
+        });
+      }
+
+      // Record each tendered split payment
+      for (const sp of splitPayments.value) {
+        await invoke("shop_record_payment", {
+          data: {
+            invoice_id: inv.id,
+            amount: sp.amount,
+            payment_mode: sp.mode,
+            reference: `SPLIT-${sp.mode.toUpperCase()}`,
+            notes: `Split payment (${sp.label})`,
+          },
+        });
+      }
+
+      // Redeem coupon usage
+      if (appliedCoupon.value) {
+        try {
+          await invoke("shop_redeem_discount_code", { code: appliedCoupon.value.code });
+        } catch (e) {
+          console.warn("[NewBillModal] Failed to increment coupon usage:", e);
+        }
+      }
+
+      open.value = false;
+      await onBilled$({
+        invoiceId: inv.id,
+        docNumber: inv.doc_number,
+        total: inv.grand_total,
+      });
     } catch (e) {
       error.value = String(e);
     } finally {
@@ -1459,6 +2066,7 @@ export const NewBillModal = component$<NewBillModalProps>(({
                         <div
                           class="bill-item-title"
                           title={item.name}
+                          style={!(item.seo_og_image || item.media_url) && stockMap.value[item.id] !== undefined && stockMap.value[item.id] <= 5 ? { paddingRight: "2.5rem" } : undefined}
                         >
                           {item.name}
                         </div>
@@ -1645,8 +2253,9 @@ export const NewBillModal = component$<NewBillModalProps>(({
                       gap: "0.25rem",
                     }}
                   >
-                    <LuPlus style={{ width: "0.75rem", height: "0.75rem" }} />
-                    Add customer
+                    <LuPlus style={{ width: "0.75rem", height: "0.75rem", flexShrink: 0 }} />
+                    <span class="add-cust-btn-text-full">Add customer</span>
+                    <span class="add-cust-btn-text-mobile">Add</span>
                   </button>
                 </div>
               )}
@@ -2163,556 +2772,1139 @@ export const NewBillModal = component$<NewBillModalProps>(({
 
         {/* ══════════════════════ STEP 2 — PAYMENT ════════════════════════ */}
         {payStep.value && (
-          <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
+          <div class="pos-charge-layout">
 
-            {/* Back to bill */}
-            <button
-              type="button"
-              onClick$={$(() => { payStep.value = false; })}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: "0.35rem",
-                background: "transparent",
-                border: "none",
-                color: "var(--text-secondary)",
-                fontSize: "0.8125rem",
-                cursor: "pointer",
-                padding: 0,
-                fontWeight: "500",
-              }}
-            >
-              <LuChevronLeft style="width:1rem;height:1rem;" />
-              Back to bill
-            </button>
+            {/* ── TOP SECTION: Back to bill, Customer, Discounts & Coupons ── */}
+            <div class="pos-charge-top">
 
-            {/* Customer section */}
-            <div>
-              <SectionTitle>Customer</SectionTitle>
-              {pickedCustomer.value ? (
-                /* Picked from contacts — show card with open drawer & clear */
-                <div>
-                  <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                    <div
-                      onClick$={() => { showCustomerDetail.value = true; }}
+              {/* Back to bill & Customer unified bar */}
+              <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", width: "100%", minWidth: 0, maxWidth: "100%", boxSizing: "border-box" as const }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "0.35rem", flexShrink: 0 }}>
+                  <button
+                    type="button"
+                    onClick$={$(() => { payStep.value = false; })}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "0.35rem",
+                      background: "transparent",
+                      border: "none",
+                      color: "var(--text-secondary)",
+                      fontSize: "0.875rem",
+                      cursor: "pointer",
+                      padding: "0.25rem 0",
+                      fontWeight: "500",
+                      whiteSpace: "nowrap",
+                      flexShrink: 0,
+                    }}
+                  >
+                    <LuChevronLeft style="width:1.1rem;height:1.1rem;flex-shrink:0;" />
+                    <span class="back-btn-text-full">Back to bill</span>
+                    <span class="back-btn-text-mobile">Back</span>
+                  </button>
+
+                  {isSplitMode.value && (
+                    <button
+                      type="button"
+                      onClick$={cancelSplitMode}
                       style={{
-                        flex: 1,
-                        padding: "0.5rem 0.75rem",
-                        background: "var(--field-fill)",
-                        border: "1px solid var(--border)",
-                        borderRadius: "0.375rem",
-                        fontSize: "0.875rem",
+                        background: "transparent",
+                        border: "none",
+                        color: "#60a5fa",
+                        fontSize: "0.8125rem",
+                        fontWeight: "600",
                         cursor: "pointer",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
+                        padding: "0.2rem 0.5rem",
+                        whiteSpace: "nowrap",
+                        flexShrink: 0,
                       }}
                     >
-                      <div>
-                        <div style={{ fontWeight: "600", color: "var(--text-primary)" }}>{pickedCustomer.value.name}</div>
-                        {pickedCustomer.value.phone && <div style={{ fontSize: "0.72rem", color: "var(--text-secondary)" }}>{pickedCustomer.value.phone}</div>}
-                        {pickedCustomer.value.email && <div style={{ fontSize: "0.72rem", color: "var(--text-secondary)" }}>{pickedCustomer.value.email}</div>}
-                      </div>
-                      <LuChevronRight style={{ width: "1rem", height: "1rem", color: "var(--text-secondary)" }} />
-                    </div>
-                    <button type="button" onClick$={() => { pickedCustomer.value = null; creditContext.value = null; showOutstanding.value = false; applyStoreCredit.value = false; selectedShippingAddress.value = null; }}
-                      style={{ background: "transparent", border: "1px solid var(--border)", borderRadius: "0.375rem", width: "2.25rem", height: "2.25rem", cursor: "pointer", color: "var(--text-secondary)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>✕</button>
-                  </div>
+                      Cancel split
+                    </button>
+                  )}
+                </div>
 
-                  {/* Customer credit line & prior dues (shown if credit_limit > 0) */}
-                  {creditContext.value && creditContext.value.credit_limit > 0 && (
-                    <div style={{ marginTop: "0.5rem", background: "var(--field-fill)", border: "1px solid var(--border)", borderRadius: "0.375rem", padding: "0.5rem 0.65rem", fontSize: "0.78rem" }}>
-                      <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "0.2rem" }}>
-                        <span style={{ color: "var(--text-secondary)" }}>Credit Limit:</span>
-                        <span style={{ fontWeight: "600", color: "var(--text-primary)" }}>{fmt(creditContext.value.credit_limit)}</span>
-                      </div>
-                      <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "0.2rem" }}>
-                        <span style={{ color: "var(--text-secondary)" }}>Prior Dues:</span>
-                        <span style={{ fontWeight: "600", color: creditContext.value.credit_used > 0 ? "var(--error, #ef4444)" : "var(--text-secondary)" }}>{fmt(creditContext.value.credit_used)}</span>
-                      </div>
-                      <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "0.2rem" }}>
-                        <span style={{ color: "var(--text-secondary)" }}>Available Credit:</span>
-                        <span style={{ fontWeight: "700", color: creditContext.value.available_credit > 0 ? "#10b981" : "var(--error, #ef4444)" }}>{fmt(creditContext.value.available_credit)}</span>
-                      </div>
-
-                      {(creditContext.value.is_over_limit || total.value > creditContext.value.available_credit) && (
-                        <div style={{ marginTop: "0.35rem", padding: "0.25rem 0.5rem", background: "rgba(239,68,68,0.1)", border: "1px solid rgba(239,68,68,0.25)", borderRadius: "0.25rem", color: "#ef4444", fontSize: "0.72rem", fontWeight: "500" }}>
-                          ⚠️ This sale ({fmt(total.value)}) exceeds available credit ({fmt(creditContext.value.available_credit)})
+                {/* Customer section */}
+                <div style={{ flex: 1, minWidth: 0, width: "100%", maxWidth: "100%" }}>
+                  {pickedCustomer.value ? (
+                    /* Picked from contacts — show card with open drawer & clear */
+                    <div style={{ width: "100%", minWidth: 0, maxWidth: "100%" }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", width: "100%", minWidth: 0 }}>
+                        <div
+                          onClick$={() => { showCustomerDetail.value = true; }}
+                          style={{
+                            flex: 1,
+                            minWidth: 0,
+                            padding: "0.45rem 0.75rem",
+                            background: "var(--field-fill)",
+                            border: "1px solid var(--border)",
+                            borderRadius: "0.375rem",
+                            fontSize: "0.875rem",
+                            cursor: "pointer",
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            overflow: "hidden",
+                          }}
+                        >
+                          <div style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>
+                            <div style={{ fontWeight: "600", color: "var(--text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{pickedCustomer.value.name}</div>
+                            {pickedCustomer.value.phone && <div style={{ fontSize: "0.72rem", color: "var(--text-secondary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{pickedCustomer.value.phone}</div>}
+                            {pickedCustomer.value.email && <div style={{ fontSize: "0.72rem", color: "var(--text-secondary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{pickedCustomer.value.email}</div>}
+                          </div>
+                          <LuChevronRight style={{ width: "1rem", height: "1rem", color: "var(--text-secondary)", flexShrink: 0 }} />
                         </div>
-                      )}
+                        <button
+                          type="button"
+                          onClick$={() => { pickedCustomer.value = null; creditContext.value = null; showOutstanding.value = false; applyStoreCredit.value = false; selectedShippingAddress.value = null; }}
+                          style={{ background: "transparent", border: "1px solid var(--border)", borderRadius: "0.375rem", width: "2.25rem", height: "2.25rem", cursor: "pointer", color: "var(--text-secondary)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}
+                        >
+                          ✕
+                        </button>
+                      </div>
 
-                      {creditContext.value.outstanding_invoices.length > 0 && (
-                        <div style={{ marginTop: "0.35rem", borderTop: "1px solid var(--border)", paddingTop: "0.35rem" }}>
-                          <button
-                            type="button"
-                            onClick$={() => { showOutstanding.value = !showOutstanding.value; }}
-                            style={{ background: "transparent", border: "none", color: "var(--text-secondary)", fontSize: "0.72rem", cursor: "pointer", padding: 0, textDecoration: "underline" }}
-                          >
-                            {showOutstanding.value ? "Hide prior unpaid invoices" : `View ${creditContext.value.outstanding_invoices.length} prior unpaid invoice(s)`}
-                          </button>
-                          {showOutstanding.value && (
-                            <div style={{ marginTop: "0.35rem", display: "flex", flexDirection: "column", gap: "0.25rem", maxHeight: "100px", overflowY: "auto" }}>
-                              {creditContext.value.outstanding_invoices.map((inv) => (
-                                <div key={inv.document_id} style={{ display: "flex", justifyContent: "space-between", fontSize: "0.72rem", color: "var(--text-secondary)" }}>
-                                  <span>{inv.doc_number}</span>
-                                  <span style={{ color: "var(--error, #ef4444)", fontWeight: "600" }}>Due: {fmt(inv.amount_due)}</span>
+                      {/* Customer credit line & prior dues (shown if credit_limit > 0) */}
+                      {creditContext.value && creditContext.value.credit_limit > 0 && (
+                        <div style={{ marginTop: "0.5rem", background: "var(--field-fill)", border: "1px solid var(--border)", borderRadius: "0.375rem", padding: "0.5rem 0.65rem", fontSize: "0.78rem" }}>
+                          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "0.2rem" }}>
+                            <span style={{ color: "var(--text-secondary)" }}>Credit Limit:</span>
+                            <span style={{ fontWeight: "600", color: "var(--text-primary)" }}>{fmt(creditContext.value.credit_limit)}</span>
+                          </div>
+                          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "0.2rem" }}>
+                            <span style={{ color: "var(--text-secondary)" }}>Prior Dues:</span>
+                            <span style={{ fontWeight: "600", color: creditContext.value.credit_used > 0 ? "var(--error, #ef4444)" : "var(--text-secondary)" }}>{fmt(creditContext.value.credit_used)}</span>
+                          </div>
+                          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "0.2rem" }}>
+                            <span style={{ color: "var(--text-secondary)" }}>Available Credit:</span>
+                            <span style={{ fontWeight: "700", color: creditContext.value.available_credit > 0 ? "#10b981" : "var(--error, #ef4444)" }}>{fmt(creditContext.value.available_credit)}</span>
+                          </div>
+
+                          {(creditContext.value.is_over_limit || total.value > creditContext.value.available_credit) && (
+                            <div style={{ marginTop: "0.35rem", padding: "0.25rem 0.5rem", background: "rgba(239,68,68,0.1)", border: "1px solid rgba(239,68,68,0.25)", borderRadius: "0.25rem", color: "#ef4444", fontSize: "0.72rem", fontWeight: "500" }}>
+                              ⚠️ This sale ({fmt(total.value)}) exceeds available credit ({fmt(creditContext.value.available_credit)})
+                            </div>
+                          )}
+
+                          {creditContext.value.outstanding_invoices.length > 0 && (
+                            <div style={{ marginTop: "0.35rem", borderTop: "1px solid var(--border)", paddingTop: "0.35rem" }}>
+                              <button
+                                type="button"
+                                onClick$={() => { showOutstanding.value = !showOutstanding.value; }}
+                                style={{ background: "transparent", border: "none", color: "var(--text-secondary)", fontSize: "0.72rem", cursor: "pointer", padding: 0, textDecoration: "underline" }}
+                              >
+                                {showOutstanding.value ? "Hide prior unpaid invoices" : `View ${creditContext.value.outstanding_invoices.length} prior unpaid invoice(s)`}
+                              </button>
+                              {showOutstanding.value && (
+                                <div style={{ marginTop: "0.35rem", display: "flex", flexDirection: "column", gap: "0.25rem", maxHeight: "100px", overflowY: "auto" }}>
+                                  {creditContext.value.outstanding_invoices.map((inv) => (
+                                    <div key={inv.document_id} style={{ display: "flex", justifyContent: "space-between", fontSize: "0.72rem", color: "var(--text-secondary)" }}>
+                                      <span>{inv.doc_number}</span>
+                                      <span style={{ color: "var(--error, #ef4444)", fontWeight: "600" }}>Due: {fmt(inv.amount_due)}</span>
+                                    </div>
+                                  ))}
                                 </div>
-                              ))}
+                              )}
                             </div>
                           )}
                         </div>
                       )}
                     </div>
+                  ) : (
+                    /* Walk-in or search existing */
+                    <div style={{ display: "flex", gap: "0.5rem", width: "100%", minWidth: 0, maxWidth: "100%", alignItems: "center" }}>
+                      <input type="text" placeholder="Walk-in name"
+                        value={customerName.value}
+                        onInput$={(e) => { customerName.value = (e.target as HTMLInputElement).value; }}
+                        style={{ flex: 1, minWidth: 0, width: "100%", height: "2.25rem", padding: "0 0.75rem", background: "var(--field-fill)", border: "1px solid var(--border)", borderRadius: "0.375rem", color: "var(--text-primary)", fontSize: "0.875rem", outline: "none", boxSizing: "border-box" as const }} />
+                      <button type="button" onClick$={() => { showCustPicker.value = true; }}
+                        style={{ flexShrink: 0, background: "var(--field-fill)", border: "1px solid var(--border)", borderRadius: "0.375rem", padding: "0 0.65rem", height: "2.25rem", fontSize: "0.8125rem", color: "var(--text-secondary)", cursor: "pointer", whiteSpace: "nowrap", display: "inline-flex", alignItems: "center", gap: "0.25rem", boxSizing: "border-box" as const }}>
+                        <LuPlus style={{ width: "0.75rem", height: "0.75rem", flexShrink: 0 }} />
+                        <span class="add-cust-btn-text-full">Add customer</span>
+                        <span class="add-cust-btn-text-mobile">Add</span>
+                      </button>
+                    </div>
                   )}
                 </div>
-              ) : (
-                /* Walk-in or search existing */
-                <div style={{ display: "flex", gap: "0.5rem" }}>
-                  <input type="text" placeholder="Walk-in name (optional)"
-                    value={customerName.value}
-                    onInput$={(e) => { customerName.value = (e.target as HTMLInputElement).value; }}
-                    style={{ flex: 1, height: "2.25rem", padding: "0 0.75rem", background: "var(--field-fill)", border: "1px solid var(--border)", borderRadius: "0.375rem", color: "var(--text-primary)", fontSize: "0.875rem", outline: "none", boxSizing: "border-box" as const }} />
-                  <button type="button" onClick$={() => { showCustPicker.value = true; }}
-                    style={{ flexShrink: 0, background: "var(--field-fill)", border: "1px solid var(--border)", borderRadius: "0.375rem", padding: "0 0.75rem", height: "2.25rem", fontSize: "0.8125rem", color: "var(--text-secondary)", cursor: "pointer", whiteSpace: "nowrap" }}>
-                    Pick existing
-                  </button>
+              </div>
+
+              {/* Discounts & Saved Coupons */}
+              <div style={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.625rem", padding: "0.875rem" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.6rem" }}>
+                  <div style={{ fontSize: "0.8125rem", fontWeight: "600", color: "var(--text-primary)", display: "flex", alignItems: "center", gap: "0.4rem" }}>
+                    <LuTag style="width:0.95rem;height:0.95rem;color:var(--accent);" />
+                    Discounts & Coupons
+                  </div>
+                  {savedDiscounts.value.filter(d => d.is_active === 1).length > 0 && (
+                    <button
+                      type="button"
+                      onClick$={$(() => { showCouponDrawer.value = true; })}
+                      style={{
+                        background: "transparent",
+                        border: "none",
+                        color: "var(--accent)",
+                        fontSize: "0.75rem",
+                        fontWeight: "600",
+                        cursor: "pointer",
+                        padding: 0,
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "0.25rem",
+                      }}
+                    >
+                      <LuSparkles style="width:0.85rem;height:0.85rem;" />
+                      Saved discounts ({savedDiscounts.value.filter(d => d.is_active === 1).length})
+                    </button>
+                  )}
+                </div>
+
+                {/* If coupon is applied */}
+                {appliedCoupon.value ? (
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      padding: "0.5rem 0.75rem",
+                      borderRadius: "0.375rem",
+                      background: "rgba(16,185,129,0.1)",
+                      border: "1px solid rgba(16,185,129,0.25)",
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                      <LuCheck style="width:1rem;height:1rem;color:#10b981;" />
+                      <div>
+                        <span style={{ fontWeight: "700", color: "#10b981", fontSize: "0.8125rem" }}>
+                          {appliedCoupon.value.code}
+                        </span>
+                        <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginLeft: "0.4rem" }}>
+                          ({appliedCoupon.value.discount_type === "percent" ? `${appliedCoupon.value.value}% off` : `₹${appliedCoupon.value.value} flat off`})
+                        </span>
+                        <span style={{ fontSize: "0.75rem", fontWeight: "600", color: "#10b981", marginLeft: "0.4rem" }}>
+                          −{fmt(couponDiscountAmt.value)}
+                        </span>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick$={removeCoupon}
+                      style={{
+                        background: "transparent",
+                        border: "none",
+                        color: "var(--text-secondary)",
+                        cursor: "pointer",
+                        fontSize: "0.75rem",
+                        fontWeight: "600",
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "0.2rem",
+                      }}
+                    >
+                      <LuX style="width:0.9rem;height:0.9rem;" /> Remove
+                    </button>
+                  </div>
+                ) : (
+                  <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+                    <div style={{ display: "flex", gap: "0.5rem" }}>
+                      <input
+                        type="text"
+                        placeholder="Enter coupon code (e.g. SAVE10)"
+                        value={couponCodeInput.value}
+                        onInput$={$((e: any) => { couponCodeInput.value = e.target.value.toUpperCase(); })}
+                        onKeyDown$={$((e: any) => { if (e.key === "Enter") applyCouponByCode(couponCodeInput.value); })}
+                        style={{
+                          flex: 1,
+                          height: "2.25rem",
+                          padding: "0 0.65rem",
+                          borderRadius: "0.375rem",
+                          border: "1px solid var(--border)",
+                          background: "var(--field-fill)",
+                          color: "var(--text-primary)",
+                          fontSize: "0.8125rem",
+                          fontFamily: "monospace",
+                        }}
+                      />
+                      <button
+                        type="button"
+                        disabled={couponValidating.value || !couponCodeInput.value.trim()}
+                        onClick$={$(() => { applyCouponByCode(couponCodeInput.value); })}
+                        style={{
+                          height: "2.25rem",
+                          padding: "0 0.875rem",
+                          borderRadius: "0.375rem",
+                          border: "none",
+                          background: "var(--button-primary-bg)",
+                          color: "var(--button-primary-text)",
+                          fontSize: "0.8125rem",
+                          fontWeight: "600",
+                          cursor: couponCodeInput.value.trim() ? "pointer" : "not-allowed",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {couponValidating.value ? "Checking…" : "Apply"}
+                      </button>
+                    </div>
+
+                    {couponError.value && (
+                      <div style={{ fontSize: "0.75rem", color: "var(--error, #ef4444)", marginTop: "0.1rem" }}>
+                        ⚠️ {couponError.value}
+                      </div>
+                    )}
+
+                    {/* Manual % or flat discount toggle */}
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "0.25rem" }}>
+                      <button
+                        type="button"
+                        onClick$={$(() => { showManualDiscount.value = !showManualDiscount.value; })}
+                        style={{
+                          background: "transparent",
+                          border: "none",
+                          color: "var(--text-secondary)",
+                          fontSize: "0.75rem",
+                          cursor: "pointer",
+                          padding: 0,
+                          textDecoration: "underline",
+                        }}
+                      >
+                        {showManualDiscount.value ? "Hide custom discount" : "Or apply manual % / ₹ discount"}
+                      </button>
+                      {(billDiscountPct.value > 0 || billDiscountAmt.value > 0) && (
+                        <span style={{ fontSize: "0.75rem", color: "#10b981", fontWeight: "600" }}>
+                          Manual: −{fmt(billDiscount.value)}
+                        </span>
+                      )}
+                    </div>
+
+                    {showManualDiscount.value && (
+                      <div style={{ display: "flex", flexDirection: "column", gap: "0.4rem", paddingTop: "0.35rem", borderTop: "1px dashed var(--border)" }}>
+                        <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
+                          <div style={{ display: "flex", background: "var(--surface-3)", borderRadius: "0.25rem", padding: "2px", border: "1px solid var(--border)" }}>
+                            <button
+                              type="button"
+                              onClick$={$(() => { billDiscountMode.value = "pct"; })}
+                              style={{
+                                background: billDiscountMode.value === "pct" ? "var(--field-fill)" : "transparent",
+                                color: billDiscountMode.value === "pct" ? "var(--accent)" : "var(--text-secondary)",
+                                border: "none",
+                                borderRadius: "0.2rem",
+                                padding: "0.15rem 0.5rem",
+                                fontSize: "0.75rem",
+                                fontWeight: "600",
+                                cursor: "pointer",
+                              }}
+                            >
+                              % Pct
+                            </button>
+                            <button
+                              type="button"
+                              onClick$={$(() => { billDiscountMode.value = "flat"; })}
+                              style={{
+                                background: billDiscountMode.value === "flat" ? "var(--field-fill)" : "transparent",
+                                color: billDiscountMode.value === "flat" ? "var(--accent)" : "var(--text-secondary)",
+                                border: "none",
+                                borderRadius: "0.2rem",
+                                padding: "0.15rem 0.5rem",
+                                fontSize: "0.75rem",
+                                fontWeight: "600",
+                                cursor: "pointer",
+                              }}
+                            >
+                              ₹ Flat
+                            </button>
+                          </div>
+                          <input
+                            type="number"
+                            min="0"
+                            max={billDiscountMode.value === "pct" ? "100" : undefined}
+                            value={billDiscountMode.value === "pct" ? (billDiscountPct.value || "") : (billDiscountAmt.value || "")}
+                            onInput$={$((e: any) => {
+                              const val = parseFloat(e.target.value) || 0;
+                              if (billDiscountMode.value === "pct") {
+                                billDiscountPct.value = Math.min(100, Math.max(0, val));
+                              } else {
+                                billDiscountAmt.value = Math.max(0, val);
+                              }
+                            })}
+                            placeholder={billDiscountMode.value === "pct" ? "e.g. 10%" : "e.g. ₹100"}
+                            style={{
+                              flex: 1,
+                              height: "2.125rem",
+                              padding: "0 0.6rem",
+                              borderRadius: "0.375rem",
+                              border: "1px solid var(--border)",
+                              background: "var(--field-fill)",
+                              color: "var(--text-primary)",
+                              fontSize: "0.8125rem",
+                            }}
+                          />
+                          {(billDiscountPct.value > 0 || billDiscountAmt.value > 0) && (
+                            <button
+                              type="button"
+                              onClick$={$(() => { billDiscountPct.value = 0; billDiscountAmt.value = 0; })}
+                              style={{
+                                height: "2.125rem",
+                                padding: "0 0.5rem",
+                                borderRadius: "0.375rem",
+                                border: "1px solid var(--border)",
+                                background: "transparent",
+                                color: "var(--text-secondary)",
+                                fontSize: "0.75rem",
+                                cursor: "pointer",
+                              }}
+                            >
+                              Clear
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Promotional Schemes highlight banner */}
+              {totalFreeUnits.value > 0 && (
+                <div
+                  style={{
+                    padding: "0.5rem 0.75rem",
+                    borderRadius: "0.375rem",
+                    background: "rgba(139,92,246,0.1)",
+                    border: "1px solid rgba(139,92,246,0.25)",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "0.5rem",
+                    fontSize: "0.8125rem",
+                    color: "#8b5cf6",
+                    fontWeight: "600",
+                  }}
+                >
+                  <span>🎁</span>
+                  <span>
+                    Promotional Scheme Applied: <strong>+{totalFreeUnits.value} Free Units</strong> included in this order!
+                  </span>
                 </div>
               )}
+
             </div>
 
-            {/* Amount display */}
-            <div>
-              <SectionTitle>Amount Due</SectionTitle>
-              <div style={{ textAlign: "center", padding: "0.5rem 0" }}>
-                <div style={{ fontSize: "2.5rem", fontWeight: "700", color: "var(--text-primary)", fontVariantNumeric: "tabular-nums", letterSpacing: "-0.02em" }}>
-                  {fmt(payableTotal.value)}
-                </div>
-                {appliedCreditAmt.value > 0 && (
-                  <div style={{ fontSize: "0.8125rem", color: "#10b981", marginTop: "0.2rem" }}>
-                    −{fmt(appliedCreditAmt.value)} Store credit applied
-                  </div>
-                )}
-                {totalDiscount.value > 0 && (
-                  <div style={{ fontSize: "0.8125rem", color: "#10b981", marginTop: "0.2rem" }}>
-                    {fmt(totalDiscount.value)} discount applied
-                  </div>
-                )}
-                <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.25rem", fontStyle: "italic" }}>
-                  {creditContext.value?.collect_taxes === 0
-                    ? "Customer is tax-exempt"
-                    : (creditContext.value?.gst_supply_type && creditContext.value.gst_supply_type !== "regular") || (pickedCustomer.value?.gst_supply_type && pickedCustomer.value.gst_supply_type !== "regular")
-                      ? "Zero-Rated (Export / SEZ under LUT)"
-                      : "GST / tax will be added on save"}
-                </div>
-              </div>
-            </div>
-
-            {/* Payment mode — 5 options, dark-mode safe */}
-            <div>
-              <SectionTitle>Payment Mode</SectionTitle>
-              <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-                {([
-                  { id: "cash", label: "💵 Cash" },
-                  { id: "card", label: "💳 Card" },
-                  { id: "upi", label: "📱 UPI" },
-                  { id: "bank", label: "🏦 Bank" },
-                  { id: "cheque", label: "📄 Cheque" },
-                ] as const).map(({ id, label }) => {
-                  const active = payMode.value === id;
-                  return (
-                    <button
-                      key={id}
-                      type="button"
-                      onClick$={$(() => { payMode.value = id; })}
-                      style={{
-                        flex: "1 1 calc(33% - 0.5rem)",
-                        minWidth: "4.5rem",
-                        height: "2.625rem",
-                        border: `1.5px solid ${active ? "var(--accent)" : "var(--border)"}`,
-                        borderRadius: "0.375rem",
-                        background: active ? "var(--field-fill)" : "transparent",
-                        color: active ? "var(--text-primary)" : "var(--text-secondary)",
-                        fontWeight: active ? "700" : "500",
-                        fontSize: "0.8125rem",
-                        cursor: "pointer",
-                        transition: "background 150ms ease, color 150ms ease",
-                      }}
-                    >
-                      {label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Checkout / Bill-Level Discount */}
-            <div>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.4rem" }}>
-                <SectionTitle>Bill Discount</SectionTitle>
-                <div style={{ display: "flex", background: "var(--surface-3)", borderRadius: "0.25rem", padding: "2px", border: "1px solid var(--border)" }}>
-                  <button
-                    type="button"
-                    onClick$={$(() => { billDiscountMode.value = "pct"; })}
-                    style={{
-                      background: billDiscountMode.value === "pct" ? "var(--field-fill)" : "transparent",
-                      color: billDiscountMode.value === "pct" ? "var(--accent)" : "var(--text-secondary)",
-                      border: "none",
-                      borderRadius: "0.2rem",
-                      padding: "0.15rem 0.5rem",
-                      fontSize: "0.75rem",
-                      fontWeight: "600",
-                      cursor: "pointer",
-                    }}
-                  >
-                    % Pct
-                  </button>
-                  <button
-                    type="button"
-                    onClick$={$(() => { billDiscountMode.value = "flat"; })}
-                    style={{
-                      background: billDiscountMode.value === "flat" ? "var(--field-fill)" : "transparent",
-                      color: billDiscountMode.value === "flat" ? "var(--accent)" : "var(--text-secondary)",
-                      border: "none",
-                      borderRadius: "0.2rem",
-                      padding: "0.15rem 0.5rem",
-                      fontSize: "0.75rem",
-                      fontWeight: "600",
-                      cursor: "pointer",
-                    }}
-                  >
-                    ₹ Flat
-                  </button>
-                </div>
+            {/* ── RIGHT COLUMN (Desktop) / MIDDLE (Mobile): Checkout Summary Panel ── */}
+            <div class="pos-checkout-panel">
+              <div style={{ fontSize: "1.125rem", fontWeight: "700", color: "var(--text-primary)", flexShrink: 0 }}>
+                Checkout
               </div>
 
-              <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", marginBottom: "0.4rem" }}>
-                <input
-                  type="number"
-                  min="0"
-                  max={billDiscountMode.value === "pct" ? "100" : undefined}
-                  value={billDiscountMode.value === "pct" ? (billDiscountPct.value || "") : (billDiscountAmt.value || "")}
-                  onInput$={$((e: any) => {
-                    const val = parseFloat(e.target.value) || 0;
-                    if (billDiscountMode.value === "pct") {
-                      billDiscountPct.value = Math.min(100, Math.max(0, val));
-                    } else {
-                      billDiscountAmt.value = Math.max(0, val);
-                    }
-                  })}
-                  placeholder={billDiscountMode.value === "pct" ? "e.g. 10%" : "e.g. ₹100"}
-                  style={{
-                    flex: 1,
-                    height: "2.25rem",
-                    padding: "0 0.6rem",
-                    borderRadius: "0.375rem",
-                    border: "1px solid var(--border)",
-                    background: "var(--field-fill)",
-                    color: "var(--text-primary)",
-                    fontSize: "0.875rem",
-                  }}
-                />
-                {(billDiscountPct.value > 0 || billDiscountAmt.value > 0) && (
-                  <button
-                    type="button"
-                    onClick$={$(() => { billDiscountPct.value = 0; billDiscountAmt.value = 0; })}
-                    style={{
-                      height: "2.25rem",
-                      padding: "0 0.6rem",
-                      borderRadius: "0.375rem",
-                      border: "1px solid var(--border)",
-                      background: "transparent",
-                      color: "var(--text-secondary)",
-                      fontSize: "0.75rem",
-                      cursor: "pointer",
-                    }}
-                  >
-                    Clear
-                  </button>
-                )}
-              </div>
-
-              {/* Quick preset chips */}
-              <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
-                {billDiscountMode.value === "pct" ? (
-                  [5, 10, 15, 20].map(pct => (
-                    <button
-                      key={pct}
-                      type="button"
-                      onClick$={$(() => { billDiscountPct.value = pct; })}
-                      style={{
-                        padding: "0.15rem 0.5rem",
-                        borderRadius: "0.25rem",
-                        border: `1px solid ${billDiscountPct.value === pct ? "var(--accent)" : "var(--border)"}`,
-                        background: billDiscountPct.value === pct ? "rgba(16,185,129,0.12)" : "transparent",
-                        color: billDiscountPct.value === pct ? "#10b981" : "var(--text-secondary)",
-                        fontSize: "0.75rem",
-                        fontWeight: "600",
-                        cursor: "pointer",
-                      }}
-                    >
-                      {pct}% Off
-                    </button>
-                  ))
-                ) : (
-                  [50, 100, 200, 500].map(amt => (
-                    <button
-                      key={amt}
-                      type="button"
-                      onClick$={$(() => { billDiscountAmt.value = amt; })}
-                      style={{
-                        padding: "0.15rem 0.5rem",
-                        borderRadius: "0.25rem",
-                        border: `1px solid ${billDiscountAmt.value === amt ? "var(--accent)" : "var(--border)"}`,
-                        background: billDiscountAmt.value === amt ? "rgba(16,185,129,0.12)" : "transparent",
-                        color: billDiscountAmt.value === amt ? "#10b981" : "var(--text-secondary)",
-                        fontSize: "0.75rem",
-                        fontWeight: "600",
-                        cursor: "pointer",
-                      }}
-                    >
-                      ₹{amt} Off
-                    </button>
-                  ))
-                )}
-              </div>
-            </div>
-
-            {/* Scheme savings highlight banner */}
-            {totalFreeUnits.value > 0 && (
-              <div
-                style={{
-                  padding: "0.5rem 0.75rem",
-                  borderRadius: "0.375rem",
-                  background: "rgba(139,92,246,0.1)",
-                  border: "1px solid rgba(139,92,246,0.25)",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "0.5rem",
-                  fontSize: "0.8125rem",
-                  color: "#8b5cf6",
-                  fontWeight: "600",
-                }}
-              >
-                <span>🎁</span>
-                <span>
-                  Promotional Scheme Applied: <strong>+{totalFreeUnits.value} Free Units</strong> included in this order!
-                </span>
-              </div>
-            )}
-
-            {/* Bill summary */}
-            <div>
-              <SectionTitle>Summary</SectionTitle>
-              <div style={{ display: "flex", flexDirection: "column", gap: "0.375rem" }}>
-                {bill.value.map(line => {
+              {/* Cart line items */}
+              <div class="pos-checkout-items">
+                {bill.value.map((line) => {
                   const lineSubtotal = line.item.price * line.qty;
                   const lineDiscPct = (line.discount_pct || 0) + (line.extra_discount || 0);
-                  const lineDiscount = lineSubtotal * (lineDiscPct / 100);
+                  const lineNet = lineSubtotal * (1 - lineDiscPct / 100);
                   return (
-                    <div key={line.item.id} style={{ display: "flex", justifyContent: "space-between", fontSize: "0.875rem" }}>
-                      <span style={{ color: "var(--text-secondary)" }}>
-                        {line.item.name}
-                        {line.qty > 1 && <span style={{ marginLeft: "0.4rem", fontWeight: "600" }}>×{line.qty}</span>}
-                        {line.free_qty && line.free_qty > 0 ? (
-                          <span style={{ marginLeft: "0.4rem", fontSize: "0.75rem", color: "#8b5cf6", fontWeight: "700" }}>
-                            (+{line.free_qty} Free)
+                    <div key={line.item.id} style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+                      <div
+                        style={{
+                          width: "2.75rem",
+                          height: "2.75rem",
+                          borderRadius: "0.5rem",
+                          background: "var(--surface-3)",
+                          border: "1px solid var(--border)",
+                          overflow: "hidden",
+                          flexShrink: 0,
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                        }}
+                      >
+                        {line.item.media_url ? (
+                          <img src={line.item.media_url} alt={line.item.name} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                        ) : (
+                          <span style={{ fontSize: "1.25rem" }}>🛍️</span>
+                        )}
+                      </div>
+
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontSize: "0.875rem", fontWeight: "600", color: "var(--text-primary)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                          {line.item.name}
+                        </div>
+                        <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", display: "flex", alignItems: "center", gap: "0.4rem", flexWrap: "wrap", marginTop: "0.1rem" }}>
+                          <span>
+                            {line.batch?.batch_no ? `Batch ${line.batch.batch_no}` : (line.item.pack_size || "Standard")}
+                            {line.qty > 1 && ` • Qty ${line.qty}`}
+                            {line.free_qty && line.free_qty > 0 ? ` (+${line.free_qty} free)` : ""}
                           </span>
-                        ) : null}
-                        {(() => {
-                          const d1 = line.discount_pct || 0;
-                          const d2 = line.extra_discount || 0;
-                          if (d1 === 0 && d2 === 0) return null;
-                          const discStr = (d1 > 0 && d2 > 0)
-                            ? `${d1}%+${d2}% off`
-                            : `${d1 > 0 ? d1 : d2}% off`;
-                          return (
-                            <span style={{ marginLeft: "0.5rem", fontSize: "0.75rem", color: "#10b981", fontWeight: "600" }}>
-                              {discStr}
+                          {((line.discount_pct || 0) > 0 || (line.extra_discount || 0) > 0) && (
+                            <span style={{ color: "#10b981", fontWeight: "600" }}>
+                              Dis: {line.discount_pct || 0}%{line.extra_discount && line.extra_discount > 0 ? ` + ${line.extra_discount}%` : ""}
                             </span>
-                          );
-                        })()}
-                      </span>
-                      <span style={{ display: "inline-flex", alignItems: "center", gap: "0.4rem", fontVariantNumeric: "tabular-nums" }}>
-                        {lineDiscount > 0 ? (
+                          )}
+                        </div>
+                      </div>
+
+                      <div style={{ textAlign: "right", flexShrink: 0, display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "0.1rem" }}>
+                        {lineDiscPct > 0 ? (
                           <>
-                            <span style={{ color: "var(--text-secondary)", fontSize: "0.725rem", textDecoration: "line-through" }}>
-                              {fmt(lineSubtotal)}
+                            <span style={{ fontSize: "0.875rem", fontWeight: "600", color: "var(--text-primary)", fontVariantNumeric: "tabular-nums" }}>
+                              {fmt(lineNet)}
                             </span>
-                            <span style={{ color: "var(--text-primary)", fontWeight: "600" }}>
-                              {fmt(lineSubtotal - lineDiscount)}
+                            <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)", textDecoration: "line-through", fontVariantNumeric: "tabular-nums" }}>
+                              {fmt(lineSubtotal)}
                             </span>
                           </>
                         ) : (
-                          <span style={{ color: "var(--text-primary)", fontWeight: "500" }}>
-                            {fmt(lineSubtotal)}
+                          <span style={{ fontSize: "0.875rem", fontWeight: "600", color: "var(--text-primary)", fontVariantNumeric: "tabular-nums" }}>
+                            {fmt(lineNet)}
                           </span>
                         )}
-                      </span>
+                      </div>
                     </div>
                   );
                 })}
-                {/* Subtotal / Total row */}
-                <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.875rem", paddingTop: "0.25rem" }}>
-                  <span style={{ fontWeight: "600", color: "var(--text-primary)" }}>Total</span>
-                  <span style={{ fontWeight: "600", color: "var(--text-primary)", fontVariantNumeric: "tabular-nums" }}>
+              </div>
+
+              {/* Bottom pinned section: Financial summary & Total / Balance Due */}
+              <div class="pos-checkout-bottom">
+                {/* Subtotal */}
+                <div style={{ display: "flex", justifyContent: "space-between", color: "var(--text-secondary)", fontSize: "0.875rem" }}>
+                  <span>Subtotal</span>
+                  <span style={{ fontVariantNumeric: "tabular-nums", color: "var(--text-primary)", fontWeight: "500" }}>
                     {fmt(rawSubtotal.value)}
                   </span>
                 </div>
-                {/* Discount row */}
-                {totalDiscount.value > 0 && (
-                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.875rem" }}>
-                    <span style={{ color: "#10b981" }}>
-                      Total Discount {billDiscount.value > 0 ? "(Line + Bill)" : ""}
-                    </span>
-                    <span style={{ color: "#10b981", fontVariantNumeric: "tabular-nums", fontWeight: "600" }}>
-                      −{fmt(totalDiscount.value)}
+
+                {/* Item discounts (if any) */}
+                {itemDiscounts.value > 0 && (
+                  <div style={{ display: "flex", justifyContent: "space-between", color: "#10b981", fontSize: "0.875rem" }}>
+                    <span>Item discounts</span>
+                    <span style={{ fontVariantNumeric: "tabular-nums", fontWeight: "600" }}>
+                      −{fmt(itemDiscounts.value)}
                     </span>
                   </div>
                 )}
-                {/* Total After Discount */}
+
+                {/* Applied Discount Code (Separate dedicated line) */}
+                {appliedCoupon.value && couponDiscountAmt.value > 0 && (
+                  <div style={{ display: "flex", justifyContent: "space-between", color: "#10b981", fontSize: "0.875rem" }}>
+                    <span>
+                      Discount Code • {appliedCoupon.value.code} {appliedCoupon.value.discount_type === "percent" ? `${appliedCoupon.value.value}%` : `Flat ${fmt(appliedCoupon.value.value)}`}
+                    </span>
+                    <span style={{ fontVariantNumeric: "tabular-nums", fontWeight: "600" }}>
+                      −{fmt(couponDiscountAmt.value)}
+                    </span>
+                  </div>
+                )}
+
+                {/* Manual Order Discount (if applied and no coupon) */}
+                {!appliedCoupon.value && billDiscount.value > 0 && (
+                  <div style={{ display: "flex", justifyContent: "space-between", color: "#10b981", fontSize: "0.875rem" }}>
+                    <span>
+                      Order discount {billDiscountMode.value === "pct" && billDiscountPct.value > 0 ? `(${billDiscountPct.value}%)` : "(Flat)"}
+                    </span>
+                    <span style={{ fontVariantNumeric: "tabular-nums", fontWeight: "600" }}>
+                      −{fmt(billDiscount.value)}
+                    </span>
+                  </div>
+                )}
+
+                {/* Total after discount */}
                 {totalDiscount.value > 0 && (
-                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.875rem" }}>
-                    <span style={{ fontWeight: "600", color: "var(--text-secondary)" }}>Total After Discount</span>
-                    <span style={{ fontWeight: "600", color: "var(--text-primary)", fontVariantNumeric: "tabular-nums" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", color: "var(--text-secondary)", fontSize: "0.875rem" }}>
+                    <span>Total after discount</span>
+                    <span style={{ fontVariantNumeric: "tabular-nums", color: "var(--text-primary)", fontWeight: "500" }}>
                       {fmt(Math.max(0, rawSubtotal.value - totalDiscount.value))}
                     </span>
                   </div>
                 )}
-                {/* Live Real-Time Tax Breakdown */}
-                {liveTaxDetails.value.totalTax > 0 ? (
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "0.875rem" }}>
-                    <span style={{ color: "#0284c7", display: "inline-flex", alignItems: "center", gap: "0.35rem" }}>
-                      <span>Tax ({taxConfig.value?.tax_mode === "global" ? `Global ${taxConfig.value?.global_tax_rate ? `${taxConfig.value.global_tax_rate}%` : ""}` : (taxConfig.value?.regime || "GST")})</span>
-                      {cartTaxModeStatus.value === "inclusive" && (
-                        <span style={{ fontSize: "0.675rem", fontWeight: "700", color: "#10b981", background: "rgba(16,185,129,0.12)", border: "1px solid rgba(16,185,129,0.25)", borderRadius: "0.25rem", padding: "0.05rem 0.35rem" }}>
-                          Tax Inclusive
-                        </span>
-                      )}
-                    </span>
-                    <span style={{ color: "#0284c7", fontVariantNumeric: "tabular-nums", fontWeight: "600" }}>
-                      {cartTaxModeStatus.value === "inclusive" ? `(Incl) ${fmt(liveTaxDetails.value.totalTax)}` : `+${fmt(liveTaxDetails.value.totalTax)}`}
-                    </span>
-                  </div>
-                ) : (
-                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.75rem", color: "var(--text-secondary)" }}>
-                    <span>Tax ({taxConfig.value?.tax_mode === "global" ? `Global ${taxConfig.value?.global_tax_rate ? `${taxConfig.value.global_tax_rate}%` : ""}` : (taxConfig.value?.regime || "GST")})</span>
-                    <span>₹0.00 (Exempt / 0%)</span>
-                  </div>
-                )}
-                {/* Store credit deduction row */}
+
+                {/* Taxes */}
+                <div style={{ display: "flex", justifyContent: "space-between", color: "var(--text-secondary)", fontSize: "0.875rem" }}>
+                  <span>Taxes</span>
+                  <span style={{ fontVariantNumeric: "tabular-nums", color: "var(--text-primary)", fontWeight: "500" }}>
+                    {cartTaxModeStatus.value === "inclusive" ? `(Incl.) ${fmt(liveTaxDetails.value.totalTax)}` : fmt(liveTaxDetails.value.totalTax)}
+                  </span>
+                </div>
+
+                {/* Store Credit */}
                 {appliedCreditAmt.value > 0 && (
-                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.875rem" }}>
-                    <span style={{ color: "#10b981" }}>Store Credit</span>
-                    <span style={{ color: "#10b981", fontVariantNumeric: "tabular-nums", fontWeight: "600" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", color: "#10b981", fontSize: "0.875rem" }}>
+                    <span>Store Credit</span>
+                    <span style={{ fontVariantNumeric: "tabular-nums", fontWeight: "600" }}>
                       −{fmt(appliedCreditAmt.value)}
                     </span>
                   </div>
                 )}
-                {/* Grand total */}
-                <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.9375rem", fontWeight: "700", borderTop: "1px solid var(--border)", paddingTop: "0.5rem", marginTop: "0.25rem" }}>
-                  <span style={{ color: "var(--text-primary)" }}>Grand Total / Net</span>
-                  <span style={{ color: "var(--text-primary)", fontVariantNumeric: "tabular-nums" }}>
-                    {fmt(payableTotal.value)}
+
+                {/* Split Payments Tendered (in Green #10b981) */}
+                {isSplitMode.value && splitPayments.value.length > 0 && (
+                  <>
+                    <div style={{ height: "1px", background: "var(--border)", margin: "0.15rem 0" }} />
+                    {splitPayments.value.map((sp) => (
+                      <div key={sp.id} style={{ display: "flex", justifyContent: "space-between", color: "#10b981", fontWeight: "600", fontSize: "0.875rem" }}>
+                        <span>{sp.label}</span>
+                        <span style={{ fontVariantNumeric: "tabular-nums" }}>
+                          {fmt(sp.amount)}
+                        </span>
+                      </div>
+                    ))}
+                  </>
+                )}
+
+                <div style={{ height: "1px", background: "var(--border)", margin: "0.25rem 0" }} />
+
+                {/* Large Total or Balance Due */}
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
+                  <span style={{ fontSize: "1.125rem", fontWeight: "700", color: "var(--text-primary)" }}>
+                    {isSplitMode.value && splitPayments.value.length > 0 ? "Balance due" : "Total"}
+                  </span>
+                  <span style={{ fontSize: "1.75rem", fontWeight: "800", color: "var(--text-primary)", fontVariantNumeric: "tabular-nums" }}>
+                    {fmt(isSplitMode.value && splitPayments.value.length > 0 ? remainingBalanceDue.value : payableTotal.value)}
                   </span>
                 </div>
               </div>
             </div>
 
-          </div>
-        )}
+            {/* ── PAYMENT AREA & ACTION BUTTONS: Column 1, Row 2 (Desktop) / Order 3 (Mobile) ── */}
+            <div class="pos-charge-pay">
+              {!isSplitMode.value ? (
+                /* ── Initial Payment Options ── */
+                <div>
+                  <div style={{ fontSize: "1.25rem", fontWeight: "700", color: "var(--text-primary)", marginBottom: "0.875rem" }}>
+                    Payment options
+                  </div>
 
-        {/* ── SlideOver footer ─────────────────────────────────────────── */}
-        {payStep.value && (
-          <div
-            q:slot="footer"
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              gap: "0.5rem",
-              padding: "1rem 1.5rem",
-              borderTop: "1px solid var(--border)",
-              background: "var(--surface-2)",
-            }}
-          >
-            {error.value && (
-              <div
-                style={{
-                  fontSize: "0.8125rem",
-                  color: "var(--error, #ef4444)",
-                  padding: "0.35rem 0.6rem",
-                  background: "rgba(239,68,68,0.1)",
-                  borderRadius: "0.25rem",
-                  border: "1px solid rgba(239,68,68,0.2)",
-                }}
-              >
-                {error.value}
-              </div>
-            )}
-            {/* Main action: Confirm payment or Update Invoice */}
-            <button
-              type="button"
-              disabled={processing.value || (isEditMode.value ? bill.value.length === 0 : payableTotal.value <= 0 && appliedCreditAmt.value <= 0)}
-              onClick$={handleConfirm}
-              style={{
-                width: "100%",
-                height: "2.75rem",
-                background: processing.value ? "var(--muted)" : "var(--button-primary-bg)",
-                color: "var(--button-primary-text)",
-                border: "none",
-                borderRadius: "0.375rem",
-                fontSize: "0.9375rem",
-                fontWeight: "600",
-                cursor: processing.value ? "not-allowed" : "pointer",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: "0.5rem",
-              }}
-            >
-              {processing.value ? (
-                <>
-                  <LuLoader style="width:1rem;height:1rem;animation:spin 1s linear infinite;" stroke-width="1" />
-                  Processing…
-                </>
-              ) : isEditMode.value ? (
-                <>
-                  <LuSave style="width:1rem;height:1rem;" stroke-width="1" />
-                  Update Invoice
-                </>
+                  <div class="pos-payment-grid">
+                    {/* Primary Mode: Cash */}
+                    <div
+                      class={["pos-payment-card", payMode.value === "cash" ? "active" : ""].join(" ")}
+                      onClick$={$(() => { payMode.value = "cash"; })}
+                    >
+                      <span style={{ fontSize: "1rem" }}>💵</span>
+                      <span>Cash</span>
+                    </div>
+
+                    {/* Card */}
+                    <div
+                      class={["pos-payment-card", payMode.value === "card" ? "active" : ""].join(" ")}
+                      onClick$={$(() => { payMode.value = "card"; })}
+                    >
+                      <span style={{ fontSize: "1rem" }}>💳</span>
+                      <span>Card</span>
+                    </div>
+
+                    {/* UPI */}
+                    <div
+                      class={["pos-payment-card", payMode.value === "upi" ? "active" : ""].join(" ")}
+                      onClick$={$(() => { payMode.value = "upi"; })}
+                    >
+                      <span style={{ fontSize: "1rem" }}>📱</span>
+                      <span>UPI</span>
+                    </div>
+
+                    {/* Bank */}
+                    <div
+                      class={["pos-payment-card", payMode.value === "bank" ? "active" : ""].join(" ")}
+                      onClick$={$(() => { payMode.value = "bank"; })}
+                    >
+                      <span style={{ fontSize: "1rem" }}>🏦</span>
+                      <span>Bank</span>
+                    </div>
+
+                    {/* Split payment option */}
+                    <div
+                      class="pos-payment-card"
+                      onClick$={$(() => {
+                        isSplitMode.value = true;
+                        splitTenderAmt.value = "";
+                      })}
+                    >
+                      <span style={{ fontSize: "1rem" }}>⚡</span>
+                      <span>Split payment</span>
+                    </div>
+
+                    {/* Mark unpaid option */}
+                    <div
+                      class="pos-payment-card"
+                      onClick$={handleMarkUnpaid}
+                    >
+                      <span style={{ fontSize: "1rem" }}>🕒</span>
+                      <span>Mark unpaid</span>
+                    </div>
+                  </div>
+                </div>
               ) : (
-                <>
-                  <LuSave style="width:1rem;height:1rem;" stroke-width="1" />
-                  Confirm {fmt(payableTotal.value)}
-                </>
+                /* ── Split Payment Active ── */
+                <div>
+                  <div style={{ marginBottom: "1rem" }}>
+                    <div style={{ fontSize: "1.375rem", fontWeight: "700", color: "var(--text-primary)" }}>
+                      {splitPayments.value.length === 0 ? "First payment" : splitPayments.value.length === 1 ? "Second payment" : `${splitPayments.value.length + 1}th payment`}
+                    </div>
+                    <div style={{ fontSize: "0.9375rem", color: "var(--text-secondary)", marginTop: "0.2rem" }}>
+                      Balance due: <strong style={{ color: "var(--text-primary)" }}>{fmt(remainingBalanceDue.value)}</strong>
+                    </div>
+                  </div>
+
+                  {/* Tender amount input */}
+                  <div style={{ marginBottom: "1rem", background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.5rem", padding: "0.875rem" }}>
+                    <label style={{ display: "block", fontSize: "0.8125rem", color: "var(--text-secondary)", fontWeight: "600", marginBottom: "0.4rem" }}>
+                      Amount for this payment
+                    </label>
+                    <div style={{ display: "flex", gap: "0.5rem" }}>
+                      <input
+                        type="number"
+                        min="1"
+                        max={remainingBalanceDue.value}
+                        value={splitTenderAmt.value || remainingBalanceDue.value}
+                        onInput$={$((e: any) => { splitTenderAmt.value = e.target.value; })}
+                        placeholder={remainingBalanceDue.value.toString()}
+                        style={{
+                          flex: 1,
+                          height: "2.5rem",
+                          padding: "0 0.75rem",
+                          borderRadius: "0.375rem",
+                          border: "1.5px solid var(--accent)",
+                          background: "var(--field-fill)",
+                          color: "var(--text-primary)",
+                          fontSize: "1.125rem",
+                          fontWeight: "700",
+                          fontVariantNumeric: "tabular-nums",
+                        }}
+                      />
+                    </div>
+                    {/* Quick tender suggestions */}
+                    <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap", marginTop: "0.4rem" }}>
+                      <button
+                        type="button"
+                        onClick$={$(() => { splitTenderAmt.value = remainingBalanceDue.value.toString(); })}
+                        style={{
+                          padding: "0.2rem 0.5rem",
+                          borderRadius: "0.25rem",
+                          border: "1px solid var(--border)",
+                          background: "var(--surface-3)",
+                          color: "var(--text-secondary)",
+                          fontSize: "0.75rem",
+                          fontWeight: "600",
+                          cursor: "pointer",
+                        }}
+                      >
+                        Full: {fmt(remainingBalanceDue.value)}
+                      </button>
+                      {[500, 1000, 2000, 5000].filter(n => n < remainingBalanceDue.value).map(amt => (
+                        <button
+                          key={amt}
+                          type="button"
+                          onClick$={$(() => { splitTenderAmt.value = amt.toString(); })}
+                          style={{
+                            padding: "0.2rem 0.5rem",
+                            borderRadius: "0.25rem",
+                            border: "1px solid var(--border)",
+                            background: "var(--surface-3)",
+                            color: "var(--text-secondary)",
+                            fontSize: "0.75rem",
+                            cursor: "pointer",
+                          }}
+                        >
+                          ₹{amt}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Payment modes & Mark as partially paid */}
+                  <div class="pos-payment-grid">
+                    <div
+                      class="pos-payment-card"
+                      onClick$={$(() => { addSplitPayment("cash"); })}
+                    >
+                      <span style={{ fontSize: "1rem" }}>💵</span>
+                      <span>Cash</span>
+                    </div>
+
+                    <div
+                      class="pos-payment-card"
+                      onClick$={$(() => { addSplitPayment("card"); })}
+                    >
+                      <span style={{ fontSize: "1rem" }}>💳</span>
+                      <span>Card</span>
+                    </div>
+
+                    <div
+                      class="pos-payment-card"
+                      onClick$={$(() => { addSplitPayment("upi"); })}
+                    >
+                      <span style={{ fontSize: "1rem" }}>📱</span>
+                      <span>UPI</span>
+                    </div>
+
+                    <div
+                      class="pos-payment-card"
+                      onClick$={$(() => { addSplitPayment("bank"); })}
+                    >
+                      <span style={{ fontSize: "1rem" }}>🏦</span>
+                      <span>Bank</span>
+                    </div>
+
+                    {/* Mark as partially paid button */}
+                    {splitPayments.value.length > 0 && (
+                      <div
+                        class="pos-payment-card card-full"
+                        onClick$={handleMarkPartiallyPaid}
+                      >
+                        <span style={{ fontSize: "1rem" }}>✓</span>
+                        <span>Mark as partially paid</span>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Tendered payments so far */}
+                  {splitPayments.value.length > 0 && (
+                    <div style={{ marginTop: "1rem" }}>
+                      <div style={{ fontSize: "0.8125rem", fontWeight: "600", color: "var(--text-secondary)", marginBottom: "0.5rem" }}>
+                        Recorded Split Payments ({splitPayments.value.length})
+                      </div>
+                      <div style={{ display: "flex", flexDirection: "column", gap: "0.4rem" }}>
+                        {splitPayments.value.map((sp, idx) => (
+                          <div
+                            key={sp.id}
+                            style={{
+                              display: "flex",
+                              justifyContent: "space-between",
+                              alignItems: "center",
+                              padding: "0.5rem 0.75rem",
+                              borderRadius: "0.375rem",
+                              background: "var(--surface-2)",
+                              border: "1px solid var(--border)",
+                            }}
+                          >
+                            <span style={{ fontSize: "0.875rem", fontWeight: "600", color: "var(--text-primary)" }}>
+                              {idx + 1}. {sp.label}
+                            </span>
+                            <div style={{ display: "flex", alignItems: "center", gap: "0.6rem" }}>
+                              <span style={{ fontSize: "0.875rem", fontWeight: "700", color: "#10b981", fontVariantNumeric: "tabular-nums" }}>
+                                {fmt(sp.amount)}
+                              </span>
+                              <button
+                                type="button"
+                                onClick$={$(() => { removeSplitPayment(idx); })}
+                                title="Remove tender"
+                                style={{
+                                  background: "transparent",
+                                  border: "none",
+                                  color: "var(--text-secondary)",
+                                  cursor: "pointer",
+                                  padding: "0.2rem",
+                                  display: "flex",
+                                  alignItems: "center",
+                                }}
+                              >
+                                <LuX style="width:1rem;height:1rem;" />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
               )}
-            </button>
-            {/* Save as Draft — only for new invoices */}
-            {!isEditMode.value && (
-              <button
-                type="button"
-                disabled={processing.value}
-                onClick$={handleSaveDraft}
-                style={{
-                  width: "100%",
-                  height: "2.25rem",
-                  background: "transparent",
-                  color: "var(--text-secondary)",
-                  border: "1px solid var(--border)",
-                  borderRadius: "0.375rem",
-                  fontSize: "0.875rem",
-                  fontWeight: "500",
-                  cursor: processing.value ? "not-allowed" : "pointer",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: "0.4rem",
-                }}
-              >
-                Save as Draft
-              </button>
-            )}
+
+              {/* ── Action Buttons Scoped Exclusively to Payment Column ────────── */}
+              <div class="pos-charge-actions">
+                {error.value && (
+                  <div
+                    style={{
+                      fontSize: "0.8125rem",
+                      color: "var(--error, #ef4444)",
+                      padding: "0.35rem 0.6rem",
+                      background: "rgba(239,68,68,0.1)",
+                      borderRadius: "0.25rem",
+                      border: "1px solid rgba(239,68,68,0.2)",
+                    }}
+                  >
+                    {error.value}
+                  </div>
+                )}
+
+                {isSplitMode.value ? (
+                  /* ── Split Payment Mode Actions ── */
+                  <div style={{ display: "flex", gap: "0.75rem" }}>
+                    {remainingBalanceDue.value <= 0.005 ? (
+                      /* Split is fully settled */
+                      <button
+                        type="button"
+                        disabled={processing.value}
+                        onClick$={handleConfirm}
+                        style={{
+                          flex: 1,
+                          height: "2.75rem",
+                          background: "var(--button-primary-bg)",
+                          color: "var(--button-primary-text)",
+                          border: "none",
+                          borderRadius: "0.375rem",
+                          fontSize: "0.9375rem",
+                          fontWeight: "600",
+                          cursor: processing.value ? "not-allowed" : "pointer",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          gap: "0.5rem",
+                        }}
+                      >
+                        {processing.value ? (
+                          <>
+                            <LuLoader style="width:1rem;height:1rem;animation:spin 1s linear infinite;" stroke-width="1" />
+                            Processing…
+                          </>
+                        ) : (
+                          <>
+                            <LuCheck style="width:1rem;height:1rem;" stroke-width="2" />
+                            Complete Split Payment ({fmt(payableTotal.value)})
+                          </>
+                        )}
+                      </button>
+                    ) : splitPayments.value.length > 0 ? (
+                      /* Partial payments tendered, residual balance due */
+                      <button
+                        type="button"
+                        disabled={processing.value}
+                        onClick$={handleMarkPartiallyPaid}
+                        style={{
+                          flex: 1,
+                          height: "2.75rem",
+                          background: "#10b981",
+                          color: "#fff",
+                          border: "none",
+                          borderRadius: "0.375rem",
+                          fontSize: "0.9375rem",
+                          fontWeight: "600",
+                          cursor: processing.value ? "not-allowed" : "pointer",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          gap: "0.5rem",
+                        }}
+                      >
+                        {processing.value ? (
+                          <>
+                            <LuLoader style="width:1rem;height:1rem;animation:spin 1s linear infinite;" stroke-width="1" />
+                            Saving…
+                          </>
+                        ) : (
+                          <>
+                            <LuCheck style="width:1rem;height:1rem;" stroke-width="2" />
+                            Mark as Partially Paid ({fmt(totalSplitTendered.value)} Paid)
+                          </>
+                        )}
+                      </button>
+                    ) : (
+                      /* No tender entered yet */
+                      <button
+                        type="button"
+                        disabled={true}
+                        style={{
+                          flex: 1,
+                          height: "2.75rem",
+                          background: "var(--muted)",
+                          color: "var(--text-secondary)",
+                          border: "none",
+                          borderRadius: "0.375rem",
+                          fontSize: "0.9375rem",
+                          fontWeight: "600",
+                          cursor: "not-allowed",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          gap: "0.5rem",
+                        }}
+                      >
+                        Select mode above to tender
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      disabled={processing.value}
+                      onClick$={cancelSplitMode}
+                      style={{
+                        height: "2.75rem",
+                        padding: "0 1.25rem",
+                        background: "transparent",
+                        color: "var(--text-secondary)",
+                        border: "1px solid var(--border)",
+                        borderRadius: "0.375rem",
+                        fontSize: "0.875rem",
+                        fontWeight: "500",
+                        cursor: "pointer",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      Cancel Split
+                    </button>
+                  </div>
+                ) : (
+                  /* ── Regular Single Payment Mode Actions ── */
+                  <>
+                    <button
+                      type="button"
+                      disabled={processing.value || (isEditMode.value ? bill.value.length === 0 : payableTotal.value <= 0 && appliedCreditAmt.value <= 0)}
+                      onClick$={handleConfirm}
+                      style={{
+                        width: "100%",
+                        height: "2.75rem",
+                        background: processing.value ? "var(--muted)" : "var(--button-primary-bg)",
+                        color: "var(--button-primary-text)",
+                        border: "none",
+                        borderRadius: "0.375rem",
+                        fontSize: "0.9375rem",
+                        fontWeight: "600",
+                        cursor: processing.value ? "not-allowed" : "pointer",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        gap: "0.5rem",
+                      }}
+                    >
+                      {processing.value ? (
+                        <>
+                          <LuLoader style="width:1rem;height:1rem;animation:spin 1s linear infinite;" stroke-width="1" />
+                          Processing…
+                        </>
+                      ) : isEditMode.value ? (
+                        <>
+                          <LuSave style="width:1rem;height:1rem;" stroke-width="1" />
+                          Update Invoice
+                        </>
+                      ) : (
+                        <>
+                          <LuSave style="width:1rem;height:1rem;" stroke-width="1" />
+                          Confirm {payMode.value.toUpperCase()} • {fmt(payableTotal.value)}
+                        </>
+                      )}
+                    </button>
+
+                    {/* Save as Draft */}
+                    {!isEditMode.value && (
+                      <button
+                        type="button"
+                        disabled={processing.value}
+                        onClick$={handleSaveDraft}
+                        style={{
+                          width: "100%",
+                          height: "2.25rem",
+                          background: "transparent",
+                          color: "var(--text-secondary)",
+                          border: "1px solid var(--border)",
+                          borderRadius: "0.375rem",
+                          fontSize: "0.875rem",
+                          fontWeight: "500",
+                          cursor: processing.value ? "not-allowed" : "pointer",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          gap: "0.4rem",
+                        }}
+                      >
+                        Save as Draft
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
+
+            </div>
+
           </div>
         )}
+      </SlideOver>
+
+      {/* Saved Store Discount Codes SlideOver */}
+      <SlideOver
+        open={showCouponDrawer}
+        title="Saved Store Discounts"
+        subtitle="Active coupons managed under Settings > Discounts"
+        width="420px"
+        onClose$={$(() => { showCouponDrawer.value = false; })}
+      >
+        <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+          {savedDiscounts.value.filter(c => c.is_active === 1).length === 0 ? (
+            <div style={{ textAlign: "center", padding: "2.5rem 1rem", color: "var(--text-secondary)", fontSize: "0.875rem" }}>
+              No active discount codes found in store settings.
+            </div>
+          ) : (
+            savedDiscounts.value.filter(c => c.is_active === 1).map((c) => {
+              const meetsMin = postItemSubtotal.value >= c.min_order_value;
+              const isCurrentlyApplied = appliedCoupon.value?.code === c.code;
+              return (
+                <div
+                  key={c.id}
+                  style={{
+                    padding: "0.875rem",
+                    borderRadius: "0.5rem",
+                    background: isCurrentlyApplied ? "rgba(16,185,129,0.08)" : "var(--surface-2)",
+                    border: `1.5px solid ${isCurrentlyApplied ? "#10b981" : "var(--border)"}`,
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "0.5rem",
+                  }}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
+                      <span style={{ fontFamily: "monospace", fontWeight: "700", fontSize: "0.9375rem", color: "var(--text-primary)" }}>
+                        {c.code}
+                      </span>
+                      <span
+                        style={{
+                          padding: "0.1rem 0.4rem",
+                          borderRadius: "0.25rem",
+                          fontSize: "0.72rem",
+                          fontWeight: "700",
+                          background: "rgba(59,130,246,0.12)",
+                          color: "#3b82f6",
+                        }}
+                      >
+                        {c.discount_type === "percent" ? `${c.value}% OFF` : `₹${c.value} FLAT`}
+                      </span>
+                    </div>
+                    {isCurrentlyApplied ? (
+                      <span style={{ fontSize: "0.75rem", fontWeight: "600", color: "#10b981" }}>
+                        ✓ Applied
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={!meetsMin}
+                        onClick$={$(() => { applyCouponByCode(c.code); })}
+                        style={{
+                          padding: "0.25rem 0.75rem",
+                          borderRadius: "0.375rem",
+                          border: "none",
+                          background: meetsMin ? "var(--button-primary-bg)" : "var(--muted)",
+                          color: meetsMin ? "var(--button-primary-text)" : "var(--text-secondary)",
+                          fontSize: "0.75rem",
+                          fontWeight: "600",
+                          cursor: meetsMin ? "pointer" : "not-allowed",
+                        }}
+                      >
+                        Apply
+                      </button>
+                    )}
+                  </div>
+
+                  <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", display: "flex", flexDirection: "column", gap: "0.15rem" }}>
+                    {c.min_order_value > 0 && (
+                      <span style={{ color: meetsMin ? "var(--text-secondary)" : "#ef4444" }}>
+                        • Min. order value: {fmt(c.min_order_value)} {!meetsMin && `(Cart: ${fmt(postItemSubtotal.value)})`}
+                      </span>
+                    )}
+                    {c.max_discount && c.max_discount > 0 && (
+                      <span>• Max discount cap: {fmt(c.max_discount)}</span>
+                    )}
+                    {c.valid_until && (
+                      <span>• Valid until: {new Date(c.valid_until * 1000).toLocaleDateString("en-IN")}</span>
+                    )}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
       </SlideOver>
 
       {/* Customer picker — instant open from Step 1 (cart tab) or Step 2 (charge tab) */}

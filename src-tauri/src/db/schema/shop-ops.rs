@@ -639,6 +639,8 @@ pub const SHOP_OPS_SCHEMA: &[&str] = &[
     r#"CREATE TABLE IF NOT EXISTS shop_discount_codes (
     id                  TEXT PRIMARY KEY,
     profile_id          TEXT NOT NULL,
+    user_id             TEXT NOT NULL DEFAULT 'owner',
+    updated_by          TEXT NOT NULL DEFAULT 'owner',
     code                TEXT NOT NULL,
     discount_type       TEXT NOT NULL DEFAULT 'percent',
     value               REAL NOT NULL DEFAULT 0,
@@ -651,10 +653,17 @@ pub const SHOP_OPS_SCHEMA: &[&str] = &[
     valid_from          INTEGER,
     valid_until         INTEGER,
     is_active           INTEGER NOT NULL DEFAULT 1,
-    created_at          INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+    created_at          INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+    updated_at          INTEGER NOT NULL DEFAULT (strftime('%s','now'))
   )"#,
     r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_shop_discount_codes_code
      ON shop_discount_codes (profile_id, code)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_shop_discount_codes_profile
+     ON shop_discount_codes (profile_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_shop_discount_codes_user
+     ON shop_discount_codes (profile_id, user_id)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_shop_discount_codes_updated_by
+     ON shop_discount_codes (profile_id, updated_by)"#,
     // ── shop_shipping_rates ──────────────────────────────────────────────────
     // Shipping zones and rates combined in one table.
     // rate_type: flat | weight_based | free_above

@@ -201,5 +201,21 @@ pub const CORE_MIGRATIONS: &[crate::db::schema::Migration] = &[
         table: "shop_customers",
         sql: "ALTER TABLE shop_customers ADD COLUMN pincode TEXT",
     },
+    // ── Shop Discount Codes Audit Fields (User ID, Updated By, Updated At) ────
+    crate::db::schema::Migration {
+        id: "shop_discount_codes_user_id_v1",
+        table: "shop_discount_codes",
+        sql: "ALTER TABLE shop_discount_codes ADD COLUMN user_id TEXT NOT NULL DEFAULT 'owner'",
+    },
+    crate::db::schema::Migration {
+        id: "shop_discount_codes_updated_by_v1",
+        table: "shop_discount_codes",
+        sql: "ALTER TABLE shop_discount_codes ADD COLUMN updated_by TEXT NOT NULL DEFAULT 'owner'",
+    },
+    crate::db::schema::Migration {
+        id: "shop_discount_codes_updated_at_v1",
+        table: "shop_discount_codes",
+        sql: "ALTER TABLE shop_discount_codes ADD COLUMN updated_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))",
+    },
 ];
 
