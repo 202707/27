@@ -30,10 +30,12 @@ import {
   useStylesScoped$,
   $,
 } from "@builder.io/qwik";
-import { LuPlus } from "@qwikest/icons/lucide";
+import { LuPlus, LuEye, LuBell } from "@qwikest/icons/lucide";
 import { invoke } from "@tauri-apps/api/core";
 import { ReceiveStockSlideOver } from "~/components/shop/ReceiveStockSlideOver";
 import { AdjustStockSlideOver } from "~/components/shop/AdjustStockSlideOver";
+import { PurchaseInvoiceView } from "~/components/shop/PurchaseInvoiceView";
+import { SetReorderAlertSlideOver } from "~/components/shop/SetReorderAlertSlideOver";
 import { ProductsCtx, type StockPosition, type LedgerEntry } from "../layout";
 
 // ── Scoped styles — pill toggle matching ProductTabs ──────────────────────────
@@ -76,6 +78,11 @@ const STYLES = `
     min-width: 1rem;
     text-align: center;
     line-height: 1.4;
+  }
+  @media (max-width: 640px) {
+    .inv-badge {
+      display: none;
+    }
   }
 `;
 
@@ -149,6 +156,11 @@ export default component$(() => {
   const search     = useSignal("");
   const showReceive  = useSignal(false);
   const showAdjust   = useSignal(false);
+  const showPurchaseInvoice = useSignal(false);
+  const showAlert = useSignal(false);
+  const alertItemId = useSignal<string | undefined>(undefined);
+  const alertWarehouseId = useSignal<string | undefined>(undefined);
+  const viewReceiptDocId = useSignal<string | null>(null);
   const editingReceipt = useSignal<any | null>(null);
   const adjustItemId   = useSignal("");
   const adjustItemName = useSignal("");
@@ -310,6 +322,17 @@ export default component$(() => {
     }
   });
 
+  const openViewReceipt = $((r: GoodsReceiptSummary) => {
+    viewReceiptDocId.value = r.id;
+    showPurchaseInvoice.value = true;
+  });
+
+  const openAlert = $((itemId?: string, warehouseId?: string) => {
+    alertItemId.value = itemId;
+    alertWarehouseId.value = warehouseId;
+    showAlert.value = true;
+  });
+
   // ── Styles ─────────────────────────────────────────────────────────────
 
   const thL = { padding: "0.625rem 0.75rem", textAlign: "left"  as const, fontWeight: "600" as const, color: "var(--text-secondary)", fontSize: "0.75rem", textTransform: "uppercase" as const, letterSpacing: "0.04em", whiteSpace: "nowrap" as const };
@@ -319,6 +342,13 @@ export default component$(() => {
     <>
       <ReceiveStockSlideOver open={showReceive} editingDocument={editingReceipt} onSaved$={reloadAll} />
       <AdjustStockSlideOver  open={showAdjust}  prefillItemId={adjustItemId} prefillItemName={adjustItemName} onSaved$={reloadAll} />
+      <PurchaseInvoiceView   open={showPurchaseInvoice} docId={viewReceiptDocId} />
+      <SetReorderAlertSlideOver
+        open={showAlert}
+        prefillItemId={alertItemId}
+        prefillWarehouseId={alertWarehouseId}
+        onSaved$={reloadAll}
+      />
 
       {/* ── 1. Stats cards ─────────────────────────────────────────────────── */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(140px,1fr))", gap: "0.75rem", marginBottom: "1rem" }}>
@@ -440,41 +470,67 @@ export default component$(() => {
                         <span style={{ background: "rgba(34,197,94,0.1)", color: "#22c55e", borderRadius: "0.25rem", padding: "0.15rem 0.5rem", fontSize: "0.75rem", fontWeight: "600" }}>OK</span>
                       )}
                     </td>
-                    <td style={{ padding: "0.625rem 0.75rem", textAlign: "center" }}>
-                      <button
-                        type="button"
-                        onClick$={(e) => {
-                          e.stopPropagation();
-                          openAdjust(pos.item_id, pos.item_name);
-                        }}
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          width: "1.75rem",
-                          height: "1.75rem",
-                          background: "transparent",
-                          border: "1px solid var(--border)",
-                          borderRadius: "0.375rem",
-                          color: "var(--text-secondary)",
-                          cursor: "pointer",
-                          padding: 0,
-                          transition: "border-color 0.15s, color 0.15s",
-                        }}
-                        onMouseOver$={(e) => {
-                          const el = e.currentTarget as HTMLElement;
-                          el.style.borderColor = "var(--accent)";
-                          el.style.color = "var(--accent)";
-                        }}
-                        onMouseOut$={(e) => {
-                          const el = e.currentTarget as HTMLElement;
-                          el.style.borderColor = "var(--border)";
-                          el.style.color = "var(--text-secondary)";
-                        }}
-                        title="Adjust stock for this item"
-                      >
-                        <LuPlus style={{ width: "0.875rem", height: "0.875rem", strokeWidth: 2 }} />
-                      </button>
+                    <td style={{ padding: "0.625rem 0.75rem", textAlign: "center", whiteSpace: "nowrap" }}>
+                      <div style={{ display: "inline-flex", gap: "0.35rem", alignItems: "center" }}>
+                        <button
+                          type="button"
+                          onClick$={(e) => {
+                            e.stopPropagation();
+                            openAlert(pos.item_id, pos.warehouse_id);
+                          }}
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            width: "1.75rem",
+                            height: "1.75rem",
+                            background: "transparent",
+                            border: "1px solid var(--border)",
+                            borderRadius: "0.375rem",
+                            color: pos.reorder_min != null ? "var(--accent)" : "var(--text-secondary)",
+                            cursor: "pointer",
+                            padding: 0,
+                            transition: "border-color 0.15s, color 0.15s",
+                          }}
+                          title={pos.reorder_min != null ? `Alert configured (Min: ${pos.reorder_min})` : "Set reorder alert"}
+                        >
+                          <LuBell style={{ width: "0.875rem", height: "0.875rem", strokeWidth: 2 }} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick$={(e) => {
+                            e.stopPropagation();
+                            openAdjust(pos.item_id, pos.item_name);
+                          }}
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            width: "1.75rem",
+                            height: "1.75rem",
+                            background: "transparent",
+                            border: "1px solid var(--border)",
+                            borderRadius: "0.375rem",
+                            color: "var(--text-secondary)",
+                            cursor: "pointer",
+                            padding: 0,
+                            transition: "border-color 0.15s, color 0.15s",
+                          }}
+                          onMouseOver$={(e) => {
+                            const el = e.currentTarget as HTMLElement;
+                            el.style.borderColor = "var(--accent)";
+                            el.style.color = "var(--accent)";
+                          }}
+                          onMouseOut$={(e) => {
+                            const el = e.currentTarget as HTMLElement;
+                            el.style.borderColor = "var(--border)";
+                            el.style.color = "var(--text-secondary)";
+                          }}
+                          title="Adjust stock for this item"
+                        >
+                          <LuPlus style={{ width: "0.875rem", height: "0.875rem", strokeWidth: 2 }} />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -607,7 +663,7 @@ export default component$(() => {
                   <th style={thR}>Grand Total</th>
                   <th style={thR}>Paid</th>
                   <th style={{ ...thL, textAlign: "center" }}>Status</th>
-                  <th style={{ ...thL, width: "4rem", textAlign: "center" }}>Action</th>
+                  <th style={{ ...thL, width: "7.5rem", textAlign: "center" }}>Action</th>
                 </tr>
               </thead>
               <tbody>
@@ -617,10 +673,10 @@ export default component$(() => {
                     style={{ borderBottom: "1px solid var(--border)", cursor: "pointer" }}
                     onClick$={() => openEditReceipt(r)}
                   >
-                    <td style={{ padding: "0.625rem 0.875rem" }}>
-                      <div style={{ fontWeight: "600", color: "var(--text-primary)", fontFamily: "monospace", fontSize: "0.8125rem" }}>{r.doc_number}</div>
+                    <td style={{ padding: "0.625rem 0.875rem", whiteSpace: "nowrap" }}>
+                      <div style={{ fontWeight: "600", color: "var(--text-primary)", fontFamily: "monospace", fontSize: "0.8125rem", whiteSpace: "nowrap" }}>{r.doc_number}</div>
                       {r.ref_number && (
-                        <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
+                        <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", whiteSpace: "nowrap" }}>
                           Bill: {r.ref_number}
                         </div>
                       )}
@@ -628,51 +684,77 @@ export default component$(() => {
                     <td style={{ padding: "0.625rem 0.875rem", color: "var(--text-secondary)", fontSize: "0.8125rem", whiteSpace: "nowrap" }}>
                       {fmtDate(r.vendor_bill_date || r.doc_date || r.created_at)}
                     </td>
-                    <td style={{ padding: "0.625rem 0.875rem", color: "var(--text-primary)", fontWeight: "500" }}>
+                    <td style={{ padding: "0.625rem 0.875rem", color: "var(--text-primary)", fontWeight: "500", whiteSpace: "nowrap" }}>
                       {r.vendor_name || "—"}
                     </td>
-                    <td style={{ padding: "0.625rem 0.875rem", color: "var(--text-secondary)" }}>
+                    <td style={{ padding: "0.625rem 0.875rem", color: "var(--text-secondary)", whiteSpace: "nowrap" }}>
                       {r.warehouse_name || "Main Warehouse"}
                     </td>
-                    <td style={{ padding: "0.625rem 0.875rem", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
+                    <td style={{ padding: "0.625rem 0.875rem", textAlign: "right", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
                       <span style={{ fontWeight: "600", color: "var(--text-primary)" }}>{r.line_count}</span>
                       <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginLeft: "0.25rem" }}>({r.total_qty} units)</span>
                     </td>
-                    <td style={{ padding: "0.625rem 0.875rem", textAlign: "right", fontVariantNumeric: "tabular-nums", fontWeight: "700", color: "var(--text-primary)" }}>
+                    <td style={{ padding: "0.625rem 0.875rem", textAlign: "right", fontVariantNumeric: "tabular-nums", fontWeight: "700", color: "var(--text-primary)", whiteSpace: "nowrap" }}>
                       ₹{r.grand_total.toFixed(2)}
                     </td>
-                    <td style={{ padding: "0.625rem 0.875rem", textAlign: "right", fontVariantNumeric: "tabular-nums", color: r.amount_paid > 0 ? "#16a34a" : "var(--text-secondary)" }}>
+                    <td style={{ padding: "0.625rem 0.875rem", textAlign: "right", fontVariantNumeric: "tabular-nums", color: r.amount_paid > 0 ? "#16a34a" : "var(--text-secondary)", whiteSpace: "nowrap" }}>
                       ₹{r.amount_paid.toFixed(2)}
                     </td>
-                    <td style={{ padding: "0.625rem 0.875rem", textAlign: "center" }}>
+                    <td style={{ padding: "0.625rem 0.875rem", textAlign: "center", whiteSpace: "nowrap" }}>
                       {r.status === "paid" ? (
-                        <span style={{ background: "rgba(34,197,94,0.1)", color: "#22c55e", borderRadius: "0.25rem", padding: "0.15rem 0.5rem", fontSize: "0.75rem", fontWeight: "600" }}>Paid</span>
+                        <span style={{ background: "rgba(34,197,94,0.1)", color: "#22c55e", borderRadius: "0.25rem", padding: "0.15rem 0.5rem", fontSize: "0.75rem", fontWeight: "600", whiteSpace: "nowrap" }}>Paid</span>
                       ) : r.status === "partial" ? (
-                        <span style={{ background: "rgba(245,158,11,0.12)", color: "#f59e0b", borderRadius: "0.25rem", padding: "0.15rem 0.5rem", fontSize: "0.75rem", fontWeight: "600" }}>Partial</span>
+                        <span style={{ background: "rgba(245,158,11,0.12)", color: "#f59e0b", borderRadius: "0.25rem", padding: "0.15rem 0.5rem", fontSize: "0.75rem", fontWeight: "600", whiteSpace: "nowrap" }}>Partial</span>
                       ) : (
-                        <span style={{ background: "rgba(239,68,68,0.12)", color: "var(--error)", borderRadius: "0.25rem", padding: "0.15rem 0.5rem", fontSize: "0.75rem", fontWeight: "600" }}>Unpaid / Credit</span>
+                        <span style={{ background: "rgba(239,68,68,0.12)", color: "var(--error)", borderRadius: "0.25rem", padding: "0.15rem 0.5rem", fontSize: "0.75rem", fontWeight: "600", whiteSpace: "nowrap" }}>Unpaid / Credit</span>
                       )}
                     </td>
-                    <td style={{ padding: "0.625rem 0.75rem", textAlign: "center" }}>
-                      <button
-                        type="button"
-                        onClick$={(e) => {
-                          e.stopPropagation();
-                          openEditReceipt(r);
-                        }}
-                        style={{
-                          background: "var(--surface-3)",
-                          border: "1px solid var(--border)",
-                          borderRadius: "0.375rem",
-                          padding: "0.25rem 0.5rem",
-                          fontSize: "0.75rem",
-                          fontWeight: "600",
-                          color: "var(--accent)",
-                          cursor: "pointer",
-                        }}
-                      >
-                        Edit
-                      </button>
+                    <td style={{ padding: "0.625rem 0.75rem", textAlign: "center", whiteSpace: "nowrap" }}>
+                      <div style={{ display: "inline-flex", alignItems: "center", gap: "0.375rem" }}>
+                        <button
+                          type="button"
+                          title="View / Print Invoice"
+                          onClick$={(e) => {
+                            e.stopPropagation();
+                            openViewReceipt(r);
+                          }}
+                          style={{
+                            background: "var(--surface-3)",
+                            border: "1px solid var(--border)",
+                            borderRadius: "0.375rem",
+                            padding: "0.25rem 0.5rem",
+                            fontSize: "0.75rem",
+                            fontWeight: "600",
+                            color: "var(--text-primary)",
+                            cursor: "pointer",
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "0.25rem",
+                          }}
+                        >
+                          <LuEye style={{ width: "0.875rem", height: "0.875rem" }} />
+                          <span>View</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick$={(e) => {
+                            e.stopPropagation();
+                            openEditReceipt(r);
+                          }}
+                          style={{
+                            background: "var(--surface-3)",
+                            border: "1px solid var(--border)",
+                            borderRadius: "0.375rem",
+                            padding: "0.25rem 0.5rem",
+                            fontSize: "0.75rem",
+                            fontWeight: "600",
+                            color: "var(--accent)",
+                            cursor: "pointer",
+                          }}
+                        >
+                          Edit
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}

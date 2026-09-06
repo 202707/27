@@ -4,7 +4,7 @@
 //       Used in both standard Billing (/dashboard/shop/billing) and
 //       Restaurant Orders & Billing (/dashboard/shop/restaurant/orders).
 
-import { component$, $, type PropFunction } from "@builder.io/qwik";
+import { component$, useStylesScoped$, $, type PropFunction } from "@builder.io/qwik";
 import {
   LuFileText,
   LuPencil,
@@ -22,6 +22,7 @@ export interface BillingTableProps {
   loading: boolean;
   hasMore?: boolean;
   loadingMore?: boolean;
+  pageSize?: number;
   showProfitColumns?: boolean;
   onLoadMore$?: PropFunction<() => void>;
   onSelectInvoice$?: PropFunction<(invoice: InvoiceBasic) => void>;
@@ -50,11 +51,69 @@ const PAY_ICON: Record<string, string> = {
 
 const fmt = (n: number, currency?: string) => fmtMoney(n, currency);
 
+const TABLE_STYLES = `
+  .billing-table-row {
+    border-bottom: 1px solid var(--border);
+  }
+  .billing-table-row:hover {
+    background: var(--surface-3, rgba(255, 255, 255, 0.04));
+  }
+  .billing-row-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    justify-content: flex-end;
+  }
+  .billing-hover-action {
+    visibility: hidden;
+    pointer-events: none;
+  }
+  .billing-table-row:hover .billing-hover-action {
+    visibility: visible;
+    pointer-events: auto;
+  }
+  .billing-action-btn {
+    background: transparent;
+    border: none;
+    color: var(--text-secondary);
+    cursor: pointer;
+    padding: 0.3rem 0.4rem;
+    border-radius: 0.375rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .billing-action-btn:hover {
+    background: var(--surface-3);
+    color: var(--text-primary);
+  }
+  .billing-action-btn.whatsapp {
+    color: #25D366;
+  }
+  .billing-action-btn.whatsapp:hover {
+    background: rgba(37, 211, 102, 0.15);
+    color: #25D366;
+  }
+  .billing-action-btn.delete {
+    color: var(--error, #ef4444);
+  }
+  .billing-action-btn.delete:hover {
+    background: rgba(239, 68, 68, 0.15);
+  }
+  @media (hover: none) {
+    .billing-hover-action {
+      visibility: visible;
+      pointer-events: auto;
+    }
+  }
+`;
+
 export const BillingTable = component$<BillingTableProps>(({
   invoices,
   loading,
   hasMore = false,
   loadingMore = false,
+  pageSize = 30,
   showProfitColumns = true,
   onLoadMore$,
   onSelectInvoice$,
@@ -64,6 +123,7 @@ export const BillingTable = component$<BillingTableProps>(({
   onDownloadInvoice$,
   onWhatsAppInvoice$,
 }) => {
+  useStylesScoped$(TABLE_STYLES);
   if (loading) {
     return (
       <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
@@ -192,13 +252,12 @@ export const BillingTable = component$<BillingTableProps>(({
               return (
                 <tr
                   key={inv.id}
+                  class="billing-table-row"
                   onClick$={$(() => {
                     if (onSelectInvoice$) onSelectInvoice$(inv);
                   })}
                   style={{
-                    borderBottom: "1px solid var(--border)",
                     cursor: onSelectInvoice$ ? "pointer" : "default",
-                    transition: "background 100ms",
                   }}
                 >
                   <td style={{ padding: "0.6875rem 0.875rem", fontSize: "0.875rem", fontWeight: 600, color: "var(--text-primary)", whiteSpace: "nowrap" }}>
@@ -256,49 +315,29 @@ export const BillingTable = component$<BillingTableProps>(({
                   </td>
 
                   <td style={{ padding: "0.6875rem 0.5rem", textAlign: "right", whiteSpace: "nowrap" }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: "0.25rem", justifyContent: "flex-end" }}>
+                    <div class="billing-row-actions">
                       {inv.status === "draft" && onDeleteInvoice$ && (
                         <button
                           type="button"
+                          class="billing-action-btn delete"
                           title="Delete draft"
                           onClick$={$((e: Event) => {
                             e.stopPropagation();
                             onDeleteInvoice$(inv);
                           })}
-                          style={{
-                            background: "transparent",
-                            border: "none",
-                            color: "var(--error, #ef4444)",
-                            cursor: "pointer",
-                            padding: "0.25rem",
-                            borderRadius: "0.25rem",
-                            display: "inline-flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                          }}
                         >
                           <LuTrash2 style={{ width: "0.875rem", height: "0.875rem" }} />
                         </button>
                       )}
-                      {inv.status !== "paid" && onEditInvoice$ && (
+                      {inv.status === "draft" && onEditInvoice$ && (
                         <button
                           type="button"
-                          title="Edit invoice"
+                          class="billing-action-btn"
+                          title="Edit draft"
                           onClick$={$((e: Event) => {
                             e.stopPropagation();
                             onEditInvoice$(inv);
                           })}
-                          style={{
-                            background: "transparent",
-                            border: "none",
-                            color: "var(--text-secondary)",
-                            cursor: "pointer",
-                            padding: "0.25rem",
-                            borderRadius: "0.25rem",
-                            display: "inline-flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                          }}
                         >
                           <LuPencil style={{ width: "0.875rem", height: "0.875rem" }} />
                         </button>
@@ -306,22 +345,12 @@ export const BillingTable = component$<BillingTableProps>(({
                       {inv.status !== "draft" && onWhatsAppInvoice$ && (
                         <button
                           type="button"
+                          class="billing-action-btn whatsapp billing-hover-action"
                           title="Send via WhatsApp"
                           onClick$={$((e: Event) => {
                             e.stopPropagation();
                             onWhatsAppInvoice$(inv);
                           })}
-                          style={{
-                            background: "transparent",
-                            border: "none",
-                            color: "#25D366",
-                            cursor: "pointer",
-                            padding: "0.25rem",
-                            borderRadius: "0.25rem",
-                            display: "inline-flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                          }}
                         >
                           <WhatsAppIcon style={{ width: "0.9375rem", height: "0.9375rem" }} />
                         </button>
@@ -329,22 +358,12 @@ export const BillingTable = component$<BillingTableProps>(({
                       {onDownloadInvoice$ && (
                         <button
                           type="button"
+                          class="billing-action-btn billing-hover-action"
                           title="Download invoice as PDF"
                           onClick$={$((e: Event) => {
                             e.stopPropagation();
                             onDownloadInvoice$(inv);
                           })}
-                          style={{
-                            background: "transparent",
-                            border: "none",
-                            color: "var(--text-secondary)",
-                            cursor: "pointer",
-                            padding: "0.25rem",
-                            borderRadius: "0.25rem",
-                            display: "inline-flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                          }}
                         >
                           <LuDownload style={{ width: "0.875rem", height: "0.875rem" }} />
                         </button>
@@ -352,22 +371,12 @@ export const BillingTable = component$<BillingTableProps>(({
                       {onPrintInvoice$ && (
                         <button
                           type="button"
+                          class="billing-action-btn"
                           title="Print invoice"
                           onClick$={$((e: Event) => {
                             e.stopPropagation();
                             onPrintInvoice$(inv);
                           })}
-                          style={{
-                            background: "transparent",
-                            border: "none",
-                            color: "var(--text-secondary)",
-                            cursor: "pointer",
-                            padding: "0.25rem",
-                            borderRadius: "0.25rem",
-                            display: "inline-flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                          }}
                         >
                           <LuPrinter style={{ width: "0.875rem", height: "0.875rem" }} />
                         </button>
@@ -379,38 +388,46 @@ export const BillingTable = component$<BillingTableProps>(({
             })}
           </tbody>
         </table>
-      </div>
-
-      {hasMore && onLoadMore$ && (
-        <div style={{ display: "flex", justifyContent: "center", marginTop: "1rem" }}>
-          <button
-            type="button"
-            onClick$={onLoadMore$}
-            disabled={loadingMore}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "0.4rem",
-              background: "var(--surface-2)",
-              color: "var(--text-secondary)",
-              border: "1px solid var(--border)",
-              borderRadius: "0.375rem",
-              padding: "0 1.25rem",
-              height: "2.25rem",
-              fontSize: "0.875rem",
-              fontWeight: 500,
-              cursor: loadingMore ? "default" : "pointer",
-              opacity: loadingMore ? 0.6 : 1,
-            }}
-          >
-            <LuChevronDown style={{ width: "1rem", height: "1rem" }} />
-            {loadingMore ? "Loading…" : "Load more"}
-          </button>
+        {/* Footer: count + load more matching inventory style */}
+        <div style={{ padding: "0.75rem 0.875rem", borderTop: "1px solid var(--border)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "1rem" }}>
+          <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
+            {invoices.length} invoice{invoices.length !== 1 ? "s" : ""} · newest first
+          </span>
+          {hasMore && onLoadMore$ && (
+            <button
+              type="button"
+              disabled={loadingMore}
+              onClick$={onLoadMore$}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "0.35rem",
+                background: "var(--surface-3)",
+                border: "1px solid var(--border)",
+                borderRadius: "0.375rem",
+                padding: "0.35rem 0.875rem",
+                fontSize: "0.8125rem",
+                color: "var(--text-secondary)",
+                cursor: loadingMore ? "not-allowed" : "pointer",
+                fontWeight: "500",
+              }}
+            >
+              {loadingMore ? (
+                <>
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style={{ animation: "spin 1s linear infinite" }}>
+                    <path d="M21 12a9 9 0 1 1-6.219-8.56" />
+                  </svg>
+                  Loading…
+                </>
+              ) : (
+                <>
+                  <LuChevronDown style={{ width: "0.875rem", height: "0.875rem" }} />
+                  Load {pageSize} more
+                </>
+              )}
+            </button>
+          )}
         </div>
-      )}
-
-      <div style={{ textAlign: "center", marginTop: "0.625rem", fontSize: "0.75rem", color: "var(--text-secondary)" }}>
-        Showing {invoices.length} invoice{invoices.length !== 1 ? "s" : ""}
       </div>
     </>
   );

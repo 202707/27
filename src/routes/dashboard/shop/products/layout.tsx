@@ -69,6 +69,10 @@ export interface Warehouse {
 
 export interface InvoiceBasic {
   id:           string;
+  user_id?:     string | null;
+  updated_by?:  string | null;
+  creator_name?: string | null;
+  updater_name?: string | null;
   doc_number:   string;
   doc_date:     number;
   status:       string;
@@ -83,6 +87,8 @@ export interface InvoiceBasic {
   customer_name?: string | null;
   customer_phone?: string | null;
   payment_mode?:  string | null;
+  created_at?:  number;
+  updated_at?:  number;
 }
 
 export interface ProductsCtxState {
@@ -134,7 +140,7 @@ export default component$(() => {
         invoke<ShopCollection[]>("shop_list_collections", {}).catch(() => []),
         invoke<StockPosition[]>("shop_get_stock_position", {}).catch(() => []),
         invoke<Warehouse[]>("shop_list_warehouses", {}).catch(() => []),
-        invoke<InvoiceBasic[]>("shop_list_invoices", { limit: 50, offset: 0 }).catch(() => []),
+        invoke<InvoiceBasic[]>("shop_list_invoices", { limit: 30, offset: 0 }).catch(() => []),
         invoke<number>("shop_today_profit", {}).catch(() => null),
       ]);
 

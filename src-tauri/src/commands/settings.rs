@@ -447,3 +447,250 @@ pub async fn update_workos_creds(
 
     Ok(())
 }
+
+// ── User Profile Settings ──────────────────────────────────────────────────────
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UserSettingsDto {
+    pub id: Option<String>,
+    pub email: Option<String>,
+    pub first_name: Option<String>,
+    pub last_name: Option<String>,
+    pub profile_picture_url: Option<String>,
+    pub bio: Option<String>,
+    pub location: Option<String>,
+    pub website: Option<String>,
+    pub social_links: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateUserSettingsData {
+    pub first_name: Option<String>,
+    pub last_name: Option<String>,
+    pub profile_picture_url: Option<String>,
+    pub bio: Option<String>,
+    pub location: Option<String>,
+    pub website: Option<String>,
+    pub social_links: Option<serde_json::Value>,
+}
+
+/// Fetch user profile settings for the currently logged-in user
+#[tauri::command]
+pub async fn get_user_settings(
+    state: State<'_, Arc<AppState>>,
+) -> Result<UserSettingsDto, String> {
+    let user_id = state.get_current_user_id().await;
+    let auth_info = state.auth_session.read().await.clone();
+
+    // 1. Try Central DB
+    if let Ok(cdb) = state.cdb().await {
+        if let Ok(conn) = cdb.conn() {
+            if let Ok(mut rows) = conn
+                .query(
+                    "SELECT id, email, first_name, last_name, profile_picture_url, bio, location, website, social_links \
+                     FROM users WHERE id = ?1 OR workos_id = ?1 LIMIT 1",
+                    crate::turso_params![user_id.clone()],
+                )
+                .await
+            {
+                if let Ok(Some(row)) = rows.next().await {
+                    let social_links_raw: Option<String> = row.get(8).ok();
+                    let social_links: Option<serde_json::Value> = social_links_raw
+                        .and_then(|s| serde_json::from_str(&s).ok());
+
+                    return Ok(UserSettingsDto {
+                        id: row.get(0).ok(),
+                        email: row.get(1).ok(),
+                        first_name: row.get(2).ok(),
+                        last_name: row.get(3).ok(),
+                        profile_picture_url: row.get(4).ok(),
+                        bio: row.get(5).ok(),
+                        location: row.get(6).ok(),
+                        website: row.get(7).ok(),
+                        social_links,
+                    });
+                }
+            }
+        }
+    }
+
+    // 2. Try UserDB
+    if let Ok(db) = state.require_user_db().await {
+        if let Ok(conn) = db.conn() {
+            if let Ok(mut rows) = conn
+                .query(
+                    "SELECT id, email, first_name, last_name, profile_picture_url, bio, location, website, social_links \
+                     FROM users WHERE id = ?1 OR workos_id = ?1 LIMIT 1",
+                    crate::turso_params![user_id.clone()],
+                )
+                .await
+            {
+                if let Ok(Some(row)) = rows.next().await {
+                    let social_links_raw: Option<String> = row.get(8).ok();
+                    let social_links: Option<serde_json::Value> = social_links_raw
+                        .and_then(|s| serde_json::from_str(&s).ok());
+
+                    return Ok(UserSettingsDto {
+                        id: row.get(0).ok(),
+                        email: row.get(1).ok(),
+                        first_name: row.get(2).ok(),
+                        last_name: row.get(3).ok(),
+                        profile_picture_url: row.get(4).ok(),
+                        bio: row.get(5).ok(),
+                        location: row.get(6).ok(),
+                        website: row.get(7).ok(),
+                        social_links,
+                    });
+                }
+            }
+        }
+    }
+
+    // 3. Fallback to auth_session
+    if let Some(session) = auth_info {
+        let (first, last) = if let Some(ref name) = session.user.name {
+            let parts: Vec<&str> = name.splitn(2, ' ').collect();
+            if parts.len() == 2 {
+                (Some(parts[0].to_string()), Some(parts[1].to_string()))
+            } else {
+                (Some(name.clone()), None)
+            }
+        } else {
+            (None, None)
+        };
+
+        return Ok(UserSettingsDto {
+            id: Some(session.user.id),
+            email: Some(session.user.email),
+            first_name: first,
+            last_name: last,
+            profile_picture_url: session.user.avatar_url,
+            bio: None,
+            location: None,
+            website: None,
+            social_links: None,
+        });
+    }
+
+    Ok(UserSettingsDto {
+        id: Some(user_id),
+        email: None,
+        first_name: None,
+        last_name: None,
+        profile_picture_url: None,
+        bio: None,
+        location: None,
+        website: None,
+        social_links: None,
+    })
+}
+
+/// Update user profile settings
+#[tauri::command]
+pub async fn update_user_settings(
+    data: UpdateUserSettingsData,
+    state: State<'_, Arc<AppState>>,
+) -> Result<serde_json::Value, String> {
+    let user_id = state.get_current_user_id().await;
+    let auth_info = state.auth_session.read().await.clone();
+    let email = auth_info
+        .as_ref()
+        .map(|a| a.user.email.clone())
+        .unwrap_or_else(|| format!("{}@local", user_id));
+
+    let social_links_str = match data.social_links {
+        Some(serde_json::Value::String(s)) => s,
+        Some(ref v) => serde_json::to_string(v).unwrap_or_else(|_| "{}".to_string()),
+        None => "{}".to_string(),
+    };
+
+    // 1. Update Central DB if available
+    if let Ok(cdb) = state.cdb().await {
+        if let Ok(conn) = cdb.conn() {
+            let _ = conn
+                .execute(
+                    "UPDATE users SET \
+                     first_name = ?1, \
+                     last_name = ?2, \
+                     profile_picture_url = ?3, \
+                     bio = ?4, \
+                     location = ?5, \
+                     website = ?6, \
+                     social_links = ?7, \
+                     updated_at = strftime('%s','now') \
+                     WHERE id = ?8 OR workos_id = ?8",
+                    crate::turso_params![
+                        data.first_name.clone(),
+                        data.last_name.clone(),
+                        data.profile_picture_url.clone(),
+                        data.bio.clone(),
+                        data.location.clone(),
+                        data.website.clone(),
+                        social_links_str.clone(),
+                        user_id.clone()
+                    ],
+                )
+                .await;
+        }
+    }
+
+    // 2. Update/Upsert UserDB
+    if let Ok(db) = state.require_user_db().await {
+        if let Ok(conn) = db.conn() {
+            let _ = conn
+                .execute(
+                    "INSERT INTO users (id, email, first_name, last_name, profile_picture_url, bio, location, website, social_links, created_at, updated_at, is_active) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, strftime('%s','now'), strftime('%s','now'), 1) \
+                     ON CONFLICT(id) DO UPDATE SET \
+                     first_name = excluded.first_name, \
+                     last_name = excluded.last_name, \
+                     profile_picture_url = excluded.profile_picture_url, \
+                     bio = excluded.bio, \
+                     location = excluded.location, \
+                     website = excluded.website, \
+                     social_links = excluded.social_links, \
+                     updated_at = excluded.updated_at",
+                    crate::turso_params![
+                        user_id.clone(),
+                        email,
+                        data.first_name.clone(),
+                        data.last_name.clone(),
+                        data.profile_picture_url.clone(),
+                        data.bio.clone(),
+                        data.location.clone(),
+                        data.website.clone(),
+                        social_links_str
+                    ],
+                )
+                .await;
+        }
+    }
+
+    // 3. Update memory auth session
+    {
+        let mut session_guard = state.auth_session.write().await;
+        if let Some(ref mut session) = *session_guard {
+            let full_name = match (&data.first_name, &data.last_name) {
+                (Some(f), Some(l)) if !f.is_empty() && !l.is_empty() => format!("{} {}", f, l),
+                (Some(f), _) if !f.is_empty() => f.clone(),
+                (_, Some(l)) if !l.is_empty() => l.clone(),
+                _ => session.user.name.clone().unwrap_or_default(),
+            };
+            if !full_name.is_empty() {
+                session.user.name = Some(full_name);
+            }
+            if let Some(ref pic) = data.profile_picture_url {
+                if !pic.is_empty() {
+                    session.user.avatar_url = Some(pic.clone());
+                }
+            }
+        }
+    }
+
+    Ok(serde_json::json!({
+        "success": true,
+        "message": "User settings updated successfully"
+    }))
+}

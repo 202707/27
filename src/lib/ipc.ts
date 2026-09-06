@@ -26,6 +26,29 @@ export const signIn = (screenHint?: "sign-in" | "sign-up") =>
 export const signOut = () =>
   invoke<void>("sign_out");
 
+export interface UserSettingsData {
+  id?: string;
+  email?: string;
+  firstName?: string;
+  lastName?: string;
+  profilePictureUrl?: string;
+  bio?: string;
+  location?: string;
+  website?: string;
+  socialLinks?: {
+    twitter?: string;
+    instagram?: string;
+    linkedin?: string;
+    github?: string;
+  } | string;
+}
+
+export const getUserSettings = () =>
+  invoke<UserSettingsData>("get_user_settings");
+
+export const updateUserSettings = (data: UserSettingsData) =>
+  invoke<{ success: boolean; message?: string }>("update_user_settings", { data });
+
 // ── License ───────────────────────────────────────────────────────────────────
 export const getLicenseStatus = () =>
   invoke<LicenseStatus>("get_license_status");

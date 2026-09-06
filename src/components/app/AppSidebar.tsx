@@ -52,6 +52,7 @@ import {
 import { useAppContext } from "~/lib/app-context";
 import { authStatus, signOut, switchProject, switchOrganization, getUserdbStatus, getProvisionStatus } from "~/lib/ipc";
 import { triggerHaptic } from "~/lib/haptics";
+import { UserSettingsModal } from "~/components/app/UserSettingsModal";
 
 // ── Exact AppsIcon from ThinSidebar (businesskit flame) ──────────────────────
 const AppsIcon = (props: { style?: string }) => (
@@ -134,6 +135,7 @@ export default component$(() => {
   const orgMenuOpen = useSignal(false);
   const switching = useSignal(false);
   const switchingOrg = useSignal(false);
+  const showUserSettings = useSignal(false);
 
   const userAccess = useSignal<{ role: string; app_access: string[] } | null>(null);
 
@@ -755,9 +757,19 @@ export default component$(() => {
                 </div>
               )}
 
+              {/* 1.5 — About You (User Settings) */}
+              <button onClick$={() => { menuOpen.value = false; showUserSettings.value = true; }}
+                style="display:flex;align-items:center;gap:0.5rem;padding:0.75rem 1rem;color:var(--text-primary);font-size:0.875rem;font-weight:500;text-decoration:none;transition:background-color 0.15s;background:transparent;border:none;cursor:pointer;width:100%;text-align:left;"
+                onMouseOver$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "var(--muted)"; }}
+                onMouseOut$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"; }}
+              >
+                <LuUser style="width:1rem;height:1rem;stroke-width:1.5px;flex-shrink:0;" />
+                <span>About You</span>
+              </button>
+
               {/* 2 — Settings */}
               <button onClick$={() => { menuOpen.value = false; nav("/dashboard/settings"); }}
-                style="display:flex;align-items:center;gap:0.5rem;padding:0.75rem 1rem;color:var(--text-primary);font-size:0.875rem;font-weight:500;text-decoration:none;transition:background-color 0.15s;background:transparent;border:none;cursor:pointer;width:100%;text-align:left;"
+                style="display:flex;align-items:center;gap:0.5rem;padding:0.75rem 1rem;color:var(--text-primary);font-size:0.875rem;font-weight:500;text-decoration:none;border-top:1px solid var(--border);transition:background-color 0.15s;background:transparent;border-left:none;border-right:none;border-bottom:none;cursor:pointer;width:100%;text-align:left;"
                 onMouseOver$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "var(--muted)"; }}
                 onMouseOut$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"; }}
               >
@@ -839,6 +851,14 @@ export default component$(() => {
           )}
         </div>
       </div>
+
+      {/* User settings modal ("About You") */}
+      <UserSettingsModal
+        isOpen={showUserSettings.value}
+        onClose$={$(() => {
+          showUserSettings.value = false;
+        })}
+      />
     </aside>
   );
 });

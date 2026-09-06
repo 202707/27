@@ -25,6 +25,7 @@ pub struct ShopItem {
     pub shop_category_id: Option<String>,
     pub parent_id: Option<String>,
     pub collection_id: Option<String>,
+    pub brand_id: Option<String>,
     pub name: String,
     pub slug: String,
     pub description: Option<String>,
@@ -98,6 +99,7 @@ pub struct CreateItemData {
     pub shop_category_id: Option<String>,
     pub parent_id: Option<String>,
     pub collection_id: Option<String>,
+    pub brand_id: Option<String>,
     pub unit_id: Option<String>,
     pub item_type: Option<String>,
     pub description: Option<String>,
@@ -157,6 +159,7 @@ pub struct UpdateItemData {
     pub shop_category_id: Option<String>,
     pub parent_id: Option<String>,
     pub collection_id: Option<String>,
+    pub brand_id: Option<String>,
     pub unit_id: Option<String>,
     pub description: Option<String>,
     pub external_url: Option<String>,
@@ -221,11 +224,13 @@ fn new_id() -> String {
 }
 
 /// Row → ShopItem from a SELECT with columns in this order:
-/// 0:id 1:profile_id 2:user_id 3:link_id 4:affiliate_id 5:item_type 6:category_id 7:collection_id 8:name 9:slug
-/// 10:description 11:external_url 12:sku 13:unit_id 14:hsn_sac_code
-/// 15:media_id 16:slider_id 17:video_url 18:video_media_id 19:price 20:cost_price 21:default_mrp 22:discount_pct 23:currency
-/// 24:is_taxable 25:is_active 26:published 27:sort_order
-/// 28:created_at 29:updated_at 30:track_inventory 31:sections 32:faq 33:additional_details 34:ai_summary
+/// 0:id 1:profile_id 2:user_id 3:updated_by 4:link_id 5:affiliate_id 6:item_type 7:category_id 8:shop_category_id 9:parent_id 10:collection_id 11:brand_id 12:name 13:slug
+/// 14:description 15:external_url 16:sku 17:unit_id 18:hsn_sac_code
+/// 19:media_id 20:slider_id 21:video_url 22:video_media_id 23:price 24:cost_price 25:compare_price 26:default_mrp 27:unit_price 28:discount_pct 29:extra_discount 30:currency
+/// 31:tax_rate_id 32:is_taxable 33:tax_inclusive 34:is_active 35:published 36:sort_order
+/// 37:created_at 38:updated_at 39:track_inventory 40:sections 41:hide_default_sections 42:faq 43:additional_details 44:ai_summary 45:options 46:variant_group_by 47:has_variants
+/// 48:weight 49:weight_unit 50:dim_length 51:width 52:height 53:dimension_unit 54:pack_size 55:conversion_factor 56:scheme_on 57:scheme_free 58:country_of_origin
+/// 59:seo_title 60:seo_description 61:seo_og_image 62:seo_robots 63:seo_block_indexing
 fn row_to_item(row: crate::db::turso::TursoRow) -> ShopItem {
     ShopItem {
         id: row.get(0).unwrap_or_default(),
@@ -239,62 +244,63 @@ fn row_to_item(row: crate::db::turso::TursoRow) -> ShopItem {
         shop_category_id: row.get(8).ok(),
         parent_id: row.get(9).ok(),
         collection_id: row.get(10).ok(),
-        name: row.get(11).unwrap_or_default(),
-        slug: row.get(12).unwrap_or_default(),
-        description: row.get(13).ok(),
-        external_url: row.get(14).ok(),
-        sku: row.get(15).ok(),
-        unit_id: row.get(16).ok(),
-        hsn_sac_code: row.get(17).ok(),
-        media_id: row.get(18).ok(),
-        slider_id: row.get(19).ok(),
-        video_url: row.get(20).ok(),
-        video_media_id: row.get(21).ok(),
-        price: row.get(22).unwrap_or(0.0),
-        cost_price: row.get(23).unwrap_or(0.0),
-        compare_price: row.get(24).ok(),
-        default_mrp: row.get(25).unwrap_or(0.0),
-        unit_price: row.get(26).unwrap_or(0.0),
-        discount_pct: row.get(27).unwrap_or(0.0),
-        extra_discount: row.get(28).unwrap_or(0.0),
-        currency: row.get(29).unwrap_or_else(|_| "INR".to_string()),
-        tax_rate_id: row.get(30).ok(),
-        is_taxable: row.get(31).unwrap_or(1),
-        tax_inclusive: row.get(32).unwrap_or(0),
-        is_active: row.get(33).unwrap_or(1),
-        published: row.get(34).unwrap_or(0),
-        sort_order: row.get(35).unwrap_or(0),
-        created_at: row.get(36).unwrap_or(0),
-        updated_at: row.get(37).unwrap_or(0),
-        track_inventory: row.get(38).unwrap_or(0),
-        sections: row.get(39).ok(),
-        hide_default_sections: row.get(40).unwrap_or(0),
-        faq: row.get(41).ok(),
-        additional_details: row.get(42).ok(),
-        ai_summary: row.get(43).ok(),
-        options: row.get(44).ok(),
-        variant_group_by: row.get(45).ok(),
-        has_variants: row.get(46).unwrap_or(0),
-        weight: row.get(47).ok(),
-        weight_unit: row.get(48).ok(),
-        dim_length: row.get(49).ok(),
-        width: row.get(50).ok(),
-        height: row.get(51).ok(),
-        dimension_unit: row.get(52).ok(),
-        pack_size: row.get(53).ok(),
-        conversion_factor: row.get(54).ok(),
-        scheme_on: row.get(55).ok(),
-        scheme_free: row.get(56).ok(),
-        country_of_origin: row.get(57).ok(),
-        seo_title: row.get(58).ok(),
-        seo_description: row.get(59).ok(),
-        seo_og_image: row.get(60).ok(),
-        seo_robots: row.get(61).ok(),
-        seo_block_indexing: row.get(62).unwrap_or(0),
+        brand_id: row.get(11).ok(),
+        name: row.get(12).unwrap_or_default(),
+        slug: row.get(13).unwrap_or_default(),
+        description: row.get(14).ok(),
+        external_url: row.get(15).ok(),
+        sku: row.get(16).ok(),
+        unit_id: row.get(17).ok(),
+        hsn_sac_code: row.get(18).ok(),
+        media_id: row.get(19).ok(),
+        slider_id: row.get(20).ok(),
+        video_url: row.get(21).ok(),
+        video_media_id: row.get(22).ok(),
+        price: row.get(23).unwrap_or(0.0),
+        cost_price: row.get(24).unwrap_or(0.0),
+        compare_price: row.get(25).ok(),
+        default_mrp: row.get(26).unwrap_or(0.0),
+        unit_price: row.get(27).unwrap_or(0.0),
+        discount_pct: row.get(28).unwrap_or(0.0),
+        extra_discount: row.get(29).unwrap_or(0.0),
+        currency: row.get(30).unwrap_or_else(|_| "INR".to_string()),
+        tax_rate_id: row.get(31).ok(),
+        is_taxable: row.get(32).unwrap_or(1),
+        tax_inclusive: row.get(33).unwrap_or(0),
+        is_active: row.get(34).unwrap_or(1),
+        published: row.get(35).unwrap_or(0),
+        sort_order: row.get(36).unwrap_or(0),
+        created_at: row.get(37).unwrap_or(0),
+        updated_at: row.get(38).unwrap_or(0),
+        track_inventory: row.get(39).unwrap_or(0),
+        sections: row.get(40).ok(),
+        hide_default_sections: row.get(41).unwrap_or(0),
+        faq: row.get(42).ok(),
+        additional_details: row.get(43).ok(),
+        ai_summary: row.get(44).ok(),
+        options: row.get(45).ok(),
+        variant_group_by: row.get(46).ok(),
+        has_variants: row.get(47).unwrap_or(0),
+        weight: row.get(48).ok(),
+        weight_unit: row.get(49).ok(),
+        dim_length: row.get(50).ok(),
+        width: row.get(51).ok(),
+        height: row.get(52).ok(),
+        dimension_unit: row.get(53).ok(),
+        pack_size: row.get(54).ok(),
+        conversion_factor: row.get(55).ok(),
+        scheme_on: row.get(56).ok(),
+        scheme_free: row.get(57).ok(),
+        country_of_origin: row.get(58).ok(),
+        seo_title: row.get(59).ok(),
+        seo_description: row.get(60).ok(),
+        seo_og_image: row.get(61).ok(),
+        seo_robots: row.get(62).ok(),
+        seo_block_indexing: row.get(63).unwrap_or(0),
     }
 }
 
-const SELECT_COLS: &str = "id, profile_id, user_id, updated_by, link_id, affiliate_id, item_type, category_id, shop_category_id, parent_id, collection_id, name, slug, description, external_url, sku, \
+const SELECT_COLS: &str = "id, profile_id, user_id, updated_by, link_id, affiliate_id, item_type, category_id, shop_category_id, parent_id, collection_id, brand_id, name, slug, description, external_url, sku, \
      unit_id, hsn_sac_code, media_id, slider_id, video_url, video_media_id, price, cost_price, compare_price, default_mrp, unit_price, discount_pct, extra_discount, currency, \
      tax_rate_id, is_taxable, tax_inclusive, is_active, published, sort_order, created_at, updated_at, track_inventory, sections, hide_default_sections, faq, additional_details, ai_summary, \
      options, variant_group_by, has_variants, \
@@ -428,13 +434,13 @@ pub async fn shop_create_item(
 
     conn.execute(
         "INSERT INTO shop_items \
-         (id, profile_id, user_id, updated_by, link_id, affiliate_id, item_type, category_id, shop_category_id, parent_id, collection_id, name, slug, description, external_url, sku, \
+         (id, profile_id, user_id, updated_by, link_id, affiliate_id, item_type, category_id, shop_category_id, parent_id, collection_id, brand_id, name, slug, description, external_url, sku, \
           hsn_sac_code, unit_id, media_id, slider_id, video_url, video_media_id, price, cost_price, compare_price, default_mrp, unit_price, discount_pct, extra_discount, \
           currency, tax_rate_id, is_taxable, tax_inclusive, is_active, sort_order, track_inventory, sections, hide_default_sections, faq, additional_details, ai_summary, \
           options, variant_group_by, has_variants, \
           weight, weight_unit, dim_length, width, height, dimension_unit, pack_size, conversion_factor, scheme_on, scheme_free, country_of_origin, \
           seo_title, seo_description, seo_og_image, seo_robots, seo_block_indexing) \
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31,?32,?33,1,0,?34,?35,?36,?37,?38,?39,?40,?41,?42,?43,?44,?45,?46,?47,?48,?49,?50,?51,?52,?53,?54,?55,?56,?57,?58)",
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31,?32,?33,?34,1,0,?35,?36,?37,?38,?39,?40,?41,?42,?43,?44,?45,?46,?47,?48,?49,?50,?51,?52,?53,?54,?55,?56,?57,?58,?59)",
         crate::turso_params![
             id.clone(),
             profile_id.clone(),
@@ -447,6 +453,7 @@ pub async fn shop_create_item(
             data.shop_category_id,
             data.parent_id,
             data.collection_id,
+            data.brand_id,
             data.name.clone(),
             slug,
             data.description,
@@ -620,6 +627,13 @@ pub async fn shop_update_item(
     }
     if let Some(ref v) = data.collection_id {
         update_col!("collection_id", v.clone());
+    }
+    if let Some(ref v) = data.brand_id {
+        if v.trim().is_empty() || v == "none" {
+            update_col!("brand_id", None::<String>);
+        } else {
+            update_col!("brand_id", Some(v.clone()));
+        }
     }
     if let Some(ref v) = data.unit_id {
         update_col!("unit_id", v.clone());

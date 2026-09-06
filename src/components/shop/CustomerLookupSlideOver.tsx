@@ -26,7 +26,7 @@ import {
   type Signal,
   type PropFunction,
 } from "@builder.io/qwik";
-import { LuSave, LuLoader, LuImage, LuTrash2, LuUser } from "@qwikest/icons/lucide";
+import { LuSave, LuLoader, LuImage, LuUser } from "@qwikest/icons/lucide";
 import { SlideOver } from "~/components/SlideOver";
 import { invoke } from "@tauri-apps/api/core";
 import { MediaPickerModal, type MediaItem } from "~/components/media/MediaPickerModal";

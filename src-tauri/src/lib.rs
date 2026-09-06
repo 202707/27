@@ -747,6 +747,8 @@ pub fn run() {
             commands::settings::get_api_key,
             commands::settings::delete_api_key,
             commands::settings::get_billing_portal_url,
+            commands::settings::get_user_settings,
+            commands::settings::update_user_settings,
             // Phase 6 — Email Tracking
             commands::email_tracking::get_email_health_stats,
             commands::email_tracking::get_newsletter_stats,
@@ -836,6 +838,9 @@ pub fn run() {
             commands::shop::stock::shop_adjust_stock,
             commands::shop::stock::shop_transfer_stock,
             commands::shop::stock::shop_get_low_stock_items,
+            commands::shop::stock::shop_get_all_reorder_rules,
+            commands::shop::stock::shop_get_reorder_rule,
+            commands::shop::stock::shop_delete_reorder_rule,
             commands::shop::stock::shop_set_reorder_rule,
             commands::shop::stock::shop_find_item_by_barcode,
             commands::shop::stock::shop_get_stock_ledger,

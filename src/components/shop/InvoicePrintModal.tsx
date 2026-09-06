@@ -240,7 +240,9 @@ interface ParsedLineMeta {
   pack?: string;
   pack_size?: string;
   hsn_sac_code?: string;
+  hsn?: string;
   mfg_by?: string;
+  brand_name?: string;
   batch_no?: string;
   expiry_date?: string;
   mrp?: number;
@@ -287,8 +289,9 @@ const STYLES = `
     background: var(--surface-1, #121214);
     border: 1px solid var(--border);
     border-radius: 0.75rem;
-    width: 100%;
-    max-width: 960px;
+    width: 95vw;
+    max-width: 1140px;
+    max-height: 92vh;
     display: flex;
     flex-direction: column;
     box-shadow: 0 20px 40px rgba(0, 0, 0, 0.5);
@@ -437,8 +440,10 @@ const STYLES = `
     background: var(--surface-2, #18181b);
     display: block;
     overflow-x: auto;
+    overflow-y: auto;
     -webkit-overflow-scrolling: touch;
-    min-height: 420px;
+    flex: 1 1 0;
+    min-height: 0;
     width: 100%;
     box-sizing: border-box;
   }
@@ -475,6 +480,8 @@ const STYLES = `
       border-radius: 0.5rem;
       margin: 0;
       max-width: 100vw;
+      height: 96vh;
+      max-height: 96vh;
     }
     .modal-topbar {
       padding: 0.625rem 0.75rem;
@@ -512,8 +519,11 @@ const STYLES = `
     }
     .preview-container {
       padding: 0.75rem 0.375rem;
-      min-height: 300px;
       display: block;
+      overflow-x: auto;
+      overflow-y: auto;
+      flex: 1 1 0;
+      min-height: 0;
     }
   }
 
@@ -591,6 +601,7 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
     phone: props.storePhone || "",
     gstin: props.storeGstin || "",
     pan: props.storePan || "",
+    regime: "GST",
     terms: props.terms || "All Subject to Local Jurisdiction only. Goods once sold will not be taken back.",
     headerTopText: "[ OM ]",
     invoiceTitleText: "[ GST INVOICE ]",
@@ -619,9 +630,10 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
           phone: cfg.phone || props.storePhone || "",
           gstin: cfg.gstin || props.storeGstin || "",
           pan: cfg.pan || props.storePan || "",
+          regime: cfg.regime || "GST",
           terms: cfg.invoice_terms || props.terms || "All Subject to Local Jurisdiction only. Goods once sold will not be taken back.",
-          headerTopText: cfg.header_top_text || "[ OM ]",
-          invoiceTitleText: cfg.invoice_title_text || "[ GST INVOICE ]",
+          headerTopText: cfg.header_top_text || (cfg.regime === "None" ? "" : "[ OM ]"),
+          invoiceTitleText: cfg.invoice_title_text || (cfg.regime === "None" ? "INVOICE / BILL" : "[ GST INVOICE ]"),
           digitalSignUrl: cfg.digital_sign_url || "",
           signatoryName: cfg.signatory_name || (cfg.legal_name ? `For: ${cfg.legal_name}` : "Authorized Signatory"),
           jurisdictionCity: cfg.jurisdiction_city || "Local",
@@ -699,6 +711,7 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
   const custGstin = inv.customer_gstin || "";
   const custPan = inv.customer_pan || "";
   const custPhone = inv.customer_phone || "";
+  const isTaxExempt = (storeInfo.value.regime || "").toLowerCase() === "none" || (storeInfo.value.regime || "").toLowerCase() === "exempt";
 
   // ── Native PDF Generation Helper ──────────────────────────────────────────
   const generatePdfBlobAndDataUri = $(async (printElement: HTMLElement) => {
@@ -1110,7 +1123,16 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
 
         {/* ── Document Preview Area ───────────────────────────────── */}
         <div class="preview-container">
-          <div id="invoice-print-canvas" style={{ width: "max-content", minWidth: "100%", margin: "0 auto" }}>
+          <div
+            id="invoice-print-canvas"
+            style={{
+              width: "100%",
+              margin: "0 auto",
+              display: activeFormat.value === "thermal" ? "flex" : "block",
+              justifyContent: activeFormat.value === "thermal" ? "center" : undefined,
+              minWidth: activeFormat.value === "thermal" ? undefined : "max-content",
+            }}
+          >
 
             {/* ══════════════════════════════════════════════════════════════ */}
             {/* FORMAT 1: DOT MATRIX / PHARMA CONTINUOUS FEED TRACTOR PAPER */}
@@ -1119,8 +1141,8 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
               <div
                 class="print-canvas"
                 style={{
-                  width: "880px",
-                  minWidth: "880px",
+                  width: "100%",
+                  minWidth: "760px",
                   background: "#ffffff",
                   color: "#111111",
                   fontFamily: "'Courier New', Courier, Consolas, monospace",
@@ -1132,7 +1154,7 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
                   position: "relative",
                   margin: "0 auto",
                   borderRadius: "2px",
-                  padding: "16px 36px",
+                  padding: "24px",
                   boxSizing: "border-box",
                 }}
               >
@@ -1179,9 +1201,9 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
                         To : {custName.toUpperCase()}
                       </div>
                       {custAddr && <div>   : {custAddr.toUpperCase()}</div>}
-                      <div>DLNO:{custDlNo ? custDlNo : "—"}</div>
-                      <div>GST :{custGstin ? custGstin : "—"}</div>
-                      <div>PAN :{custPan ? custPan : "—"}</div>
+                      {!isTaxExempt && <div>DLNO:{custDlNo ? custDlNo : "—"}</div>}
+                      {!isTaxExempt && <div>GST :{custGstin ? custGstin : "—"}</div>}
+                      {!isTaxExempt && <div>PAN :{custPan ? custPan : "—"}</div>}
                       {custPhone ? <div>PH  :{custPhone}</div> : null}
                     </div>
 
@@ -1203,28 +1225,32 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
                   <table style={{ width: "100%", borderCollapse: "separate", borderSpacing: "0", fontSize: "9.5px", lineHeight: "1.2", textAlign: "left" }}>
                     <thead>
                       <tr style={{ verticalAlign: "middle" }}>
-                        <th style={{ padding: "6px 3px", fontWeight: "bold", verticalAlign: "middle", minWidth: "85px", maxWidth: "105px" }}>Particular</th>
-                        <th style={{ padding: "6px 2px", fontWeight: "bold", verticalAlign: "middle", width: "32px", whiteSpace: "nowrap", borderLeft: "1px dashed #888" }}>ShelfID</th>
-                        <th style={{ padding: "6px 2px", fontWeight: "bold", verticalAlign: "middle", width: "38px", whiteSpace: "nowrap", borderLeft: "1px dashed #888" }}>Pack</th>
-                        <th style={{ padding: "6px 2px", fontWeight: "bold", verticalAlign: "middle", width: "48px", minWidth: "44px", whiteSpace: "nowrap", borderLeft: "1px dashed #888" }}>HSN</th>
-                        <th style={{ padding: "6px 2px", fontWeight: "bold", verticalAlign: "middle", width: "34px", whiteSpace: "nowrap", borderLeft: "1px dashed #888" }}>MfgBy</th>
-                        <th style={{ padding: "6px 2px", fontWeight: "bold", verticalAlign: "middle", width: "48px", whiteSpace: "nowrap", borderLeft: "1px dashed #888" }}>Batch No</th>
-                        <th style={{ padding: "6px 2px", fontWeight: "bold", verticalAlign: "middle", textAlign: "right", width: "26px", borderLeft: "1px dashed #888" }}>Qnty</th>
-                        <th style={{ padding: "6px 2px", fontWeight: "bold", verticalAlign: "middle", textAlign: "right", width: "24px", borderLeft: "1px dashed #888" }}>Free</th>
-                        <th style={{ padding: "6px 2px", fontWeight: "bold", verticalAlign: "middle", textAlign: "right", width: "50px", borderLeft: "1px dashed #888" }}>Rate</th>
-                        <th style={{ padding: "6px 2px", fontWeight: "bold", verticalAlign: "middle", textAlign: "right", width: "54px", borderLeft: "1px dashed #888" }}>Amount</th>
-                        <th style={{ padding: "6px 2px", fontWeight: "bold", verticalAlign: "middle", textAlign: "right", width: "32px", borderLeft: "1px dashed #888" }}>Disc</th>
-                        <th style={{ padding: "6px 2px", fontWeight: "bold", verticalAlign: "middle", textAlign: "right", width: "32px", borderLeft: "1px dashed #888" }}>Dis2</th>
-                        <th style={{ padding: "6px 2px", fontWeight: "bold", verticalAlign: "middle", textAlign: "right", width: "52px", whiteSpace: "nowrap", borderLeft: "1px dashed #888" }}>Rate AD</th>
-                        <th style={{ padding: "6px 2px", fontWeight: "bold", verticalAlign: "middle", textAlign: "right", width: "56px", whiteSpace: "nowrap", borderLeft: "1px dashed #888" }}>Amount AD</th>
-                        <th style={{ padding: "6px 2px", fontWeight: "bold", verticalAlign: "middle", textAlign: "right", width: "30px", borderLeft: "1px dashed #888" }}>CGST%</th>
-                        <th style={{ padding: "6px 2px", fontWeight: "bold", verticalAlign: "middle", textAlign: "right", width: "30px", borderLeft: "1px dashed #888" }}>SGST%</th>
-                        <th style={{ padding: "6px 2px", fontWeight: "bold", verticalAlign: "middle", textAlign: "right", width: "50px", borderLeft: "1px dashed #888" }}>M.R.P.</th>
-                        <th style={{ padding: "6px 2px", fontWeight: "bold", verticalAlign: "middle", textAlign: "right", width: "34px", borderLeft: "1px dashed #888" }}>Exp.</th>
+                        <th style={{ padding: "6px 3px", fontWeight: "bold", verticalAlign: "middle", width: "16%", maxWidth: "130px" }}>Particular</th>
+                        <th style={{ padding: "6px 2px", fontWeight: "bold", verticalAlign: "middle", width: "4%", whiteSpace: "nowrap", borderLeft: "1px dashed #888" }}>ShelfID</th>
+                        <th style={{ padding: "6px 2px", fontWeight: "bold", verticalAlign: "middle", width: "5%", whiteSpace: "nowrap", borderLeft: "1px dashed #888" }}>Pack</th>
+                        <th style={{ padding: "6px 2px", fontWeight: "bold", verticalAlign: "middle", width: "6%", minWidth: "40px", whiteSpace: "nowrap", borderLeft: "1px dashed #888" }}>HSN</th>
+                        <th style={{ padding: "6px 2px", fontWeight: "bold", verticalAlign: "middle", width: "5%", whiteSpace: "nowrap", borderLeft: "1px dashed #888" }}>MfgBy</th>
+                        <th style={{ padding: "6px 2px", fontWeight: "bold", verticalAlign: "middle", width: "6%", whiteSpace: "nowrap", borderLeft: "1px dashed #888" }}>Batch No</th>
+                        <th style={{ padding: "6px 2px", fontWeight: "bold", verticalAlign: "middle", textAlign: "right", width: "4%", borderLeft: "1px dashed #888" }}>Qnty</th>
+                        <th style={{ padding: "6px 2px", fontWeight: "bold", verticalAlign: "middle", textAlign: "right", width: "4%", borderLeft: "1px dashed #888" }}>Free</th>
+                        <th style={{ padding: "6px 2px", fontWeight: "bold", verticalAlign: "middle", textAlign: "right", width: "6.5%", borderLeft: "1px dashed #888" }}>Rate</th>
+                        <th style={{ padding: "6px 2px", fontWeight: "bold", verticalAlign: "middle", textAlign: "right", width: "7%", borderLeft: "1px dashed #888" }}>Amount</th>
+                        <th style={{ padding: "6px 2px", fontWeight: "bold", verticalAlign: "middle", textAlign: "right", width: "4.5%", borderLeft: "1px dashed #888" }}>Disc</th>
+                        <th style={{ padding: "6px 2px", fontWeight: "bold", verticalAlign: "middle", textAlign: "right", width: "4.5%", borderLeft: "1px dashed #888" }}>Dis2</th>
+                        <th style={{ padding: "6px 2px", fontWeight: "bold", verticalAlign: "middle", textAlign: "right", width: "6.5%", whiteSpace: "nowrap", borderLeft: "1px dashed #888" }}>Rate AD</th>
+                        <th style={{ padding: "6px 2px", fontWeight: "bold", verticalAlign: "middle", textAlign: "right", width: "7.5%", whiteSpace: "nowrap", borderLeft: "1px dashed #888" }}>Amount AD</th>
+                        {!isTaxExempt && (
+                          <>
+                            <th style={{ padding: "6px 2px", fontWeight: "bold", verticalAlign: "middle", textAlign: "right", width: "4.5%", borderLeft: "1px dashed #888" }}>CGST%</th>
+                            <th style={{ padding: "6px 2px", fontWeight: "bold", verticalAlign: "middle", textAlign: "right", width: "4.5%", borderLeft: "1px dashed #888" }}>SGST%</th>
+                          </>
+                        )}
+                        <th style={{ padding: "6px 2px", fontWeight: "bold", verticalAlign: "middle", textAlign: "right", width: "6.5%", borderLeft: "1px dashed #888" }}>M.R.P.</th>
+                        <th style={{ padding: "6px 2px", fontWeight: "bold", verticalAlign: "middle", textAlign: "right", width: "5%", borderLeft: "1px dashed #888" }}>Exp.</th>
                       </tr>
                       {/* Physical thin solid separator row below header with balanced margins */}
                       <tr>
-                        <td colSpan={18} style={{ padding: "0" }}>
+                        <td colSpan={isTaxExempt ? 16 : 18} style={{ padding: "0" }}>
                           <div style={{ borderTop: "1px solid #333", margin: "4px 0 6px 0" }} />
                         </td>
                       </tr>
@@ -1234,12 +1260,12 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
                         const meta = parseLineMeta(line.line_meta);
                         const shelf = meta.shelf_id || meta.shelf_location || meta.shelf || (line as any).shelf_location || (line as any).shelf_id || "—";
                         const pack = meta.pack || meta.pack_size || line.pack_size || (line as any).pack || "—";
-                        const hsn = meta.hsn_sac_code || "—";
-                        const mfg = meta.mfg_by || "—";
+                        const hsn = meta.hsn_sac_code || (line as any).hsn_sac_code || (line as any).hsn || "—";
+                        const mfg = meta.mfg_by || meta.brand_name || (line as any).brand_name || (line as any).mfg_by || "—";
                         const batch = meta.batch_no || "—";
                         const exp = meta.expiry_date || "—";
                         const mrp = meta.mrp ? meta.mrp.toFixed(2) : line.unit_price.toFixed(2);
-                        const freeQty = meta.free_qty ? String(meta.free_qty) : "";
+                        const freeQty = meta.free_qty ? String(meta.free_qty) : (line.free_qty ? String(line.free_qty) : "");
 
                         let snapshotDisc2 = 0;
                         if ((line as any).pricing_snapshot) {
@@ -1296,16 +1322,20 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
                             <td style={{ padding: "5px 2px", borderLeft: "1px dashed #888", verticalAlign: "middle", whiteSpace: "nowrap" }}>{hsn}</td>
                             <td style={{ padding: "5px 2px", borderLeft: "1px dashed #888", verticalAlign: "middle", whiteSpace: "nowrap" }}>{mfg}</td>
                             <td style={{ padding: "5px 2px", borderLeft: "1px dashed #888", verticalAlign: "middle", whiteSpace: "nowrap" }}>{batch}</td>
-                            <td style={{ padding: "5px 2px", textAlign: "right", borderLeft: "1px dashed #888", verticalAlign: "middle", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{line.qty}</td>
-                            <td style={{ padding: "5px 2px", textAlign: "right", borderLeft: "1px dashed #888", verticalAlign: "middle", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{freeQty}</td>
-                            <td style={{ padding: "5px 2px", textAlign: "right", borderLeft: "1px dashed #888", verticalAlign: "middle", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{line.unit_price.toFixed(2)}</td>
+                            <td style={{ padding: "5px 2px", textAlign: "right", fontWeight: "bold", borderLeft: "1px dashed #888", verticalAlign: "middle", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{line.qty}</td>
+                            <td style={{ padding: "5px 2px", textAlign: "right", fontWeight: "bold", borderLeft: "1px dashed #888", verticalAlign: "middle", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{freeQty}</td>
+                            <td style={{ padding: "5px 2px", textAlign: "right", fontWeight: "bold", borderLeft: "1px dashed #888", verticalAlign: "middle", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{line.unit_price.toFixed(2)}</td>
                             <td style={{ padding: "5px 2px", textAlign: "right", fontWeight: "bold", borderLeft: "1px dashed #888", verticalAlign: "middle", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{lineGross.toFixed(2)}</td>
-                            <td style={{ padding: "5px 2px", textAlign: "right", borderLeft: "1px dashed #888", verticalAlign: "middle", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{discVal}</td>
+                            <td style={{ padding: "5px 2px", textAlign: "right", fontWeight: "bold", borderLeft: "1px dashed #888", verticalAlign: "middle", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{discVal}</td>
                             <td style={{ padding: "5px 2px", textAlign: "right", borderLeft: "1px dashed #888", verticalAlign: "middle", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{dis2Str}</td>
-                            <td style={{ padding: "5px 2px", textAlign: "right", borderLeft: "1px dashed #888", verticalAlign: "middle", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{rateAD.toFixed(2)}</td>
+                            <td style={{ padding: "5px 2px", textAlign: "right", fontWeight: "bold", borderLeft: "1px dashed #888", verticalAlign: "middle", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{rateAD.toFixed(2)}</td>
                             <td style={{ padding: "5px 2px", textAlign: "right", fontWeight: "bold", borderLeft: "1px dashed #888", verticalAlign: "middle", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{lineNet.toFixed(2)}</td>
-                            <td style={{ padding: "5px 2px", textAlign: "right", borderLeft: "1px dashed #888", verticalAlign: "middle", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{lineCgstPct}</td>
-                            <td style={{ padding: "5px 2px", textAlign: "right", borderLeft: "1px dashed #888", verticalAlign: "middle", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{lineSgstPct}</td>
+                            {!isTaxExempt && (
+                              <>
+                                <td style={{ padding: "5px 2px", textAlign: "right", borderLeft: "1px dashed #888", verticalAlign: "middle", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{lineCgstPct}</td>
+                                <td style={{ padding: "5px 2px", textAlign: "right", borderLeft: "1px dashed #888", verticalAlign: "middle", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{lineSgstPct}</td>
+                              </>
+                            )}
                             <td style={{ padding: "5px 2px", textAlign: "right", borderLeft: "1px dashed #888", verticalAlign: "middle", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{mrp}</td>
                             <td style={{ padding: "5px 2px", textAlign: "right", borderLeft: "1px dashed #888", verticalAlign: "middle", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{exp}</td>
                           </tr>
@@ -1338,7 +1368,7 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
                         ) : null}
 
                         {/* Tax breakdown */}
-                        {taxAmount > 0 ? (
+                        {!isTaxExempt && taxAmount > 0 ? (
                           <div style={{ fontSize: "9.5px", fontWeight: "bold", marginTop: "4px" }}>
                             <div>CGST {halfGstRate}% on {totalAfterDiscount.toFixed(2)} = {halfTax.toFixed(2)}</div>
                             <div>SGST {halfGstRate}% on {totalAfterDiscount.toFixed(2)} = {halfTax.toFixed(2)}</div>
@@ -1374,7 +1404,7 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
                           <span style={{ width: "96px" }}>TOTAL AFT DISC:</span>
                           <span style={{ width: "64px", textAlign: "right", fontWeight: "bold", fontVariantNumeric: "tabular-nums" }}>{totalAfterDiscount.toFixed(2)}</span>
                         </div>
-                        {taxAmount > 0 && (
+                        {!isTaxExempt && taxAmount > 0 && (
                           <>
                             <div style={{ display: "flex", alignItems: "center" }}>
                               <span style={{ width: "96px" }}>ADD CGST :</span>
@@ -1545,7 +1575,7 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
                       <span>{totalAfterDiscount.toFixed(2)}</span>
                     </div>
                   )}
-                  {taxAmount > 0 ? (
+                  {!isTaxExempt && taxAmount > 0 ? (
                     <>
                       <div style={{ display: "flex", justifyContent: "space-between" }}>
                         <span>CGST ({halfGstRate}%):</span>
@@ -1600,14 +1630,14 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
               <div
                 class="print-canvas"
                 style={{
-                  width: "800px",
-                  minWidth: "800px",
+                  width: "100%",
+                  minWidth: "720px",
                   background: "#ffffff",
                   color: "#1f2937",
                   fontFamily: "Arial, Helvetica, sans-serif",
                   fontSize: "12px",
                   lineHeight: "1.3",
-                  padding: "36px 40px",
+                  padding: "28px",
                   boxShadow: "0 10px 25px rgba(0,0,0,0.3)",
                   borderRadius: "2px",
                   boxSizing: "border-box",
@@ -1681,7 +1711,7 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
                     {inv.customer_phone && (
                       <div style={{ fontSize: "11px", color: "#4b5563" }}>Phone: {inv.customer_phone}</div>
                     )}
-                    {inv.customer_gstin && (
+                    {!isTaxExempt && inv.customer_gstin && (
                       <div style={{ fontSize: "11px", color: "#111827", marginTop: "2px" }}>GSTIN: <strong>{inv.customer_gstin}</strong></div>
                     )}
                   </div>
@@ -1712,13 +1742,13 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
                 <table style={{ width: "100%", borderCollapse: "collapse", margin: "16px 0", fontSize: "11px" }}>
                   <thead>
                     <tr style={{ background: "#f3f4f6", borderBottom: "2px solid #e5e7eb" }}>
-                      <th style={{ padding: "10px 10px", textAlign: "left", fontWeight: "700", color: "#374151", verticalAlign: "middle", lineHeight: "1.2" }}>#</th>
-                      <th style={{ padding: "10px 10px", textAlign: "left", fontWeight: "700", color: "#374151", verticalAlign: "middle", lineHeight: "1.2" }}>Item Description</th>
-                      <th style={{ padding: "10px 10px", textAlign: "right", fontWeight: "700", color: "#374151", verticalAlign: "middle", lineHeight: "1.2" }}>Qty</th>
-                      <th style={{ padding: "10px 10px", textAlign: "right", fontWeight: "700", color: "#374151", verticalAlign: "middle", lineHeight: "1.2" }}>Unit Price</th>
-                      <th style={{ padding: "10px 10px", textAlign: "right", fontWeight: "700", color: "#374151", verticalAlign: "middle", lineHeight: "1.2" }}>Disc%</th>
-                      <th style={{ padding: "10px 10px", textAlign: "right", fontWeight: "700", color: "#374151", verticalAlign: "middle", lineHeight: "1.2" }}>Tax</th>
-                      <th style={{ padding: "10px 10px", textAlign: "right", fontWeight: "700", color: "#374151", verticalAlign: "middle", lineHeight: "1.2" }}>Total</th>
+                      <th style={{ padding: "10px 10px", textAlign: "left", fontWeight: "700", color: "#374151", verticalAlign: "middle", lineHeight: "1.2", width: "40px" }}>#</th>
+                      <th style={{ padding: "10px 10px", textAlign: "left", fontWeight: "700", color: "#374151", verticalAlign: "middle", lineHeight: "1.2", width: "32%" }}>Item Description</th>
+                      <th style={{ padding: "10px 10px", textAlign: "right", fontWeight: "700", color: "#374151", verticalAlign: "middle", lineHeight: "1.2", width: "10%" }}>Qty</th>
+                      <th style={{ padding: "10px 10px", textAlign: "right", fontWeight: "700", color: "#374151", verticalAlign: "middle", lineHeight: "1.2", width: "15%" }}>Unit Price</th>
+                      <th style={{ padding: "10px 10px", textAlign: "right", fontWeight: "700", color: "#374151", verticalAlign: "middle", lineHeight: "1.2", width: "12%" }}>Disc%</th>
+                      {!isTaxExempt && <th style={{ padding: "10px 10px", textAlign: "right", fontWeight: "700", color: "#374151", verticalAlign: "middle", lineHeight: "1.2", width: "12%" }}>Tax</th>}
+                      <th style={{ padding: "10px 10px", textAlign: "right", fontWeight: "700", color: "#374151", verticalAlign: "middle", lineHeight: "1.2", width: "15%" }}>Total</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1774,9 +1804,11 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
                           <td style={{ padding: "10px 10px", textAlign: "right", color: (d1 > 0 || d2 > 0 || line.discount_pct > 0) ? "#10b981" : "#9ca3af", fontWeight: (d1 > 0 || d2 > 0) ? "600" : "normal", verticalAlign: "middle", lineHeight: "1.2" }}>
                             {discText}
                           </td>
-                          <td style={{ padding: "10px 10px", textAlign: "right", color: line.tax_amount > 0 ? "#f59e0b" : "#9ca3af", verticalAlign: "middle", lineHeight: "1.2" }}>
-                            {line.tax_amount > 0 ? fmtMoney(line.tax_amount) : "0%"}
-                          </td>
+                          {!isTaxExempt && (
+                            <td style={{ padding: "10px 10px", textAlign: "right", color: line.tax_amount > 0 ? "#f59e0b" : "#9ca3af", verticalAlign: "middle", lineHeight: "1.2" }}>
+                              {line.tax_amount > 0 ? fmtMoney(line.tax_amount) : "0%"}
+                            </td>
+                          )}
                           <td style={{ padding: "10px 10px", textAlign: "right", fontWeight: "700", color: "#111827", verticalAlign: "middle", lineHeight: "1.2" }}>
                             {fmtMoney(line.line_total)}
                           </td>
@@ -1819,7 +1851,7 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
                         <span style={{ fontWeight: "600" }}>{fmtMoney(totalAfterDiscount)}</span>
                       </div>
                     )}
-                    {taxAmount > 0 && (
+                    {!isTaxExempt && taxAmount > 0 && (
                       <>
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", color: "#4b5563", lineHeight: "1.2" }}>
                           <span>CGST ({halfGstRate}%):</span>

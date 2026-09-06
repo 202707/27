@@ -12,7 +12,7 @@ import {
   $,
 } from "@builder.io/qwik";
 import { invoke } from "@tauri-apps/api/core";
-import { LuImage, LuBuilding2, LuTrash2 } from "@qwikest/icons/lucide";
+import { LuImage, LuBuilding2 } from "@qwikest/icons/lucide";
 import { SlideOver } from "~/components/SlideOver";
 import { MediaPickerModal, type MediaItem } from "~/components/media/MediaPickerModal";
 

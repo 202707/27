@@ -483,12 +483,12 @@ pub async fn shop_get_stock_position(
         let mut rows = conn.query(
             "SELECT l.item_id, COALESCE(i.name, l.item_id), i.sku, l.warehouse_id, \
                     COALESCE(w.name, l.warehouse_id), \
-                    COALESCE(SUM(l.qty_in) - SUM(l.qty_out), 0) as qty_on_hand, \
+                    (COALESCE(SUM(l.qty_in), 0.0) - COALESCE(SUM(l.qty_out), 0.0)) as qty_on_hand, \
                     r.min_qty \
              FROM shop_stock_ledger l \
              LEFT JOIN shop_items i ON i.id = l.item_id \
              LEFT JOIN shop_warehouses w ON w.id = l.warehouse_id \
-             LEFT JOIN shop_reorder_rules r ON r.item_id = l.item_id AND r.warehouse_id = l.warehouse_id \
+             LEFT JOIN shop_reorder_rules r ON r.item_id = l.item_id AND (r.warehouse_id = l.warehouse_id OR r.warehouse_id = '' OR r.warehouse_id IS NULL) AND r.is_active = 1 \
              WHERE l.profile_id = ? \
              GROUP BY l.item_id, l.warehouse_id \
              ORDER BY COALESCE(i.name, l.item_id) ASC",
@@ -514,7 +514,7 @@ pub async fn shop_get_stock_position(
         v
     }; // first Rows dropped here
 
-    // Second query: items with track_inventory=1 but NO ledger rows yet.
+    // Second query: items with track_inventory=1 (or with reorder rule) but NO ledger rows yet.
     // LEFT JOIN shop_warehouses so items still show even if no warehouse seeded.
     // We use a subquery to get the most relevant warehouse (default first).
     {
@@ -529,13 +529,16 @@ pub async fn shop_get_stock_position(
                       (SELECT w2.name FROM shop_warehouses w2 WHERE w2.profile_id = ? AND w2.is_default = 1 LIMIT 1), \
                       (SELECT w2.name FROM shop_warehouses w2 WHERE w2.profile_id = ? LIMIT 1), \
                       'Main Warehouse' \
-                    ) as wh_name \
+                    ) as wh_name, \
+                    r.min_qty \
              FROM shop_items i \
-             WHERE i.profile_id = ? AND i.track_inventory = 1 AND i.is_active = 1 \
+             LEFT JOIN shop_reorder_rules r ON r.item_id = i.id AND r.is_active = 1 \
+             WHERE i.profile_id = ? AND (i.track_inventory = 1 OR r.id IS NOT NULL) AND (i.archived = 0 OR i.archived IS NULL) \
              AND NOT EXISTS ( \
                  SELECT 1 FROM shop_stock_ledger l \
                  WHERE l.item_id = i.id AND l.profile_id = i.profile_id \
              ) \
+             GROUP BY i.id \
              ORDER BY i.name ASC",
             crate::turso_params![
                 profile_id.clone(), profile_id.clone(),
@@ -545,6 +548,8 @@ pub async fn shop_get_stock_position(
         ).await.map_err(|e| e.to_string())?;
 
         while let Ok(Some(row)) = zero_rows.next().await {
+            let min_qty: Option<f64> = row.get(5).ok();
+            let is_low = min_qty.map(|m| 0.0 <= m).unwrap_or(false);
             positions.push(StockPosition {
                 item_id: row.get(0).unwrap_or_default(),
                 item_name: row.get(1).unwrap_or_default(),
@@ -552,8 +557,8 @@ pub async fn shop_get_stock_position(
                 warehouse_id: row.get(3).unwrap_or_else(|_| "default".into()),
                 warehouse_name: row.get(4).unwrap_or_else(|_| "Main Warehouse".into()),
                 qty_on_hand: 0.0,
-                reorder_min: None,
-                is_low: false,
+                reorder_min: min_qty,
+                is_low,
             });
         }
     } // second Rows dropped here
@@ -990,16 +995,16 @@ pub async fn shop_get_low_stock_items(
 
     let mut rows = conn
         .query(
-            "SELECT r.item_id, i.name, i.sku, r.warehouse_id, w.name, r.min_qty, r.reorder_qty,
-                COALESCE(SUM(l.qty_in) - SUM(l.qty_out), 0) as qty_on_hand
-         FROM shop_reorder_rules r
-         JOIN shop_items i ON i.id = r.item_id
-         JOIN shop_warehouses w ON w.id = r.warehouse_id
-         LEFT JOIN shop_stock_ledger l ON l.item_id = r.item_id AND l.warehouse_id = r.warehouse_id
-         WHERE r.profile_id = ? AND r.is_active = 1
-         GROUP BY r.item_id, r.warehouse_id
-         HAVING qty_on_hand <= r.min_qty
-         ORDER BY qty_on_hand ASC",
+            "SELECT r.item_id, COALESCE(i.name, r.item_id), i.sku, r.warehouse_id, COALESCE(w.name, 'Main Warehouse'), r.min_qty, r.reorder_qty, \
+                (COALESCE(SUM(l.qty_in), 0.0) - COALESCE(SUM(l.qty_out), 0.0)) as qty_on_hand \
+             FROM shop_reorder_rules r \
+             LEFT JOIN shop_items i ON i.id = r.item_id \
+             LEFT JOIN shop_warehouses w ON w.id = r.warehouse_id \
+             LEFT JOIN shop_stock_ledger l ON l.item_id = r.item_id AND (l.warehouse_id = r.warehouse_id OR r.warehouse_id = '' OR r.warehouse_id IS NULL) \
+             WHERE (r.profile_id = ? OR r.profile_id = '' OR r.profile_id IS NULL) AND r.is_active = 1 \
+             GROUP BY r.id, r.item_id, r.warehouse_id \
+             HAVING (COALESCE(SUM(l.qty_in), 0.0) - COALESCE(SUM(l.qty_out), 0.0)) <= r.min_qty \
+             ORDER BY qty_on_hand ASC",
             crate::turso_params![profile_id],
         )
         .await
@@ -1021,6 +1026,124 @@ pub async fn shop_get_low_stock_items(
     Ok(out)
 }
 
+/// Get all configured reorder rules regardless of whether currently low stock or not.
+#[tauri::command]
+pub async fn shop_get_all_reorder_rules(
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<LowStockItem>, String> {
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let mut rows = conn
+        .query(
+            "SELECT r.item_id, COALESCE(i.name, r.item_id), i.sku, r.warehouse_id, COALESCE(w.name, 'Main Warehouse'), r.min_qty, r.reorder_qty, \
+                (COALESCE(SUM(l.qty_in), 0.0) - COALESCE(SUM(l.qty_out), 0.0)) as qty_on_hand \
+             FROM shop_reorder_rules r \
+             LEFT JOIN shop_items i ON i.id = r.item_id \
+             LEFT JOIN shop_warehouses w ON w.id = r.warehouse_id \
+             LEFT JOIN shop_stock_ledger l ON l.item_id = r.item_id AND (l.warehouse_id = r.warehouse_id OR r.warehouse_id = '' OR r.warehouse_id IS NULL) \
+             WHERE (r.profile_id = ? OR r.profile_id = '' OR r.profile_id IS NULL) AND r.is_active = 1 \
+             GROUP BY r.id, r.item_id, r.warehouse_id \
+             ORDER BY COALESCE(i.name, r.item_id) ASC",
+            crate::turso_params![profile_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let mut out = Vec::new();
+    while let Ok(Some(row)) = rows.next().await {
+        out.push(LowStockItem {
+            item_id: row.get(0).unwrap_or_default(),
+            item_name: row.get(1).unwrap_or_default(),
+            sku: row.get(2).ok(),
+            warehouse_id: row.get(3).unwrap_or_default(),
+            warehouse_name: row.get(4).unwrap_or_default(),
+            min_qty: row.get(5).unwrap_or(0.0),
+            reorder_qty: row.get(6).unwrap_or(0.0),
+            qty_on_hand: row.get(7).unwrap_or(0.0),
+        });
+    }
+    Ok(out)
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ReorderRuleRecord {
+    pub id: String,
+    pub item_id: String,
+    pub warehouse_id: String,
+    pub min_qty: f64,
+    pub reorder_qty: f64,
+    pub is_active: i32,
+}
+
+/// Get a single reorder rule for an item + optional warehouse.
+#[tauri::command]
+pub async fn shop_get_reorder_rule(
+    item_id: String,
+    warehouse_id: Option<String>,
+    state: State<'_, Arc<AppState>>,
+) -> Result<Option<ReorderRuleRecord>, String> {
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let mut rows = if let Some(ref wid) = warehouse_id {
+        conn.query(
+            "SELECT id, item_id, warehouse_id, min_qty, reorder_qty, is_active \
+             FROM shop_reorder_rules \
+             WHERE (profile_id = ? OR profile_id = '' OR profile_id IS NULL) AND item_id = ? AND (warehouse_id = ? OR warehouse_id = '' OR warehouse_id IS NULL) AND is_active = 1 \
+             ORDER BY (CASE WHEN warehouse_id = ? THEN 0 ELSE 1 END) ASC LIMIT 1",
+            crate::turso_params![profile_id, item_id, wid.clone(), wid.clone()],
+        )
+        .await
+        .map_err(|e| e.to_string())?
+    } else {
+        conn.query(
+            "SELECT id, item_id, warehouse_id, min_qty, reorder_qty, is_active \
+             FROM shop_reorder_rules \
+             WHERE (profile_id = ? OR profile_id = '' OR profile_id IS NULL) AND item_id = ? AND is_active = 1 LIMIT 1",
+            crate::turso_params![profile_id, item_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?
+    };
+
+    if let Ok(Some(row)) = rows.next().await {
+        Ok(Some(ReorderRuleRecord {
+            id: row.get(0).unwrap_or_default(),
+            item_id: row.get(1).unwrap_or_default(),
+            warehouse_id: row.get(2).unwrap_or_default(),
+            min_qty: row.get(3).unwrap_or(0.0),
+            reorder_qty: row.get(4).unwrap_or(0.0),
+            is_active: row.get(5).unwrap_or(1),
+        }))
+    } else {
+        Ok(None)
+    }
+}
+
+/// Delete a reorder rule.
+#[tauri::command]
+pub async fn shop_delete_reorder_rule(
+    item_id: String,
+    warehouse_id: String,
+    state: State<'_, Arc<AppState>>,
+) -> Result<(), String> {
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    conn.execute(
+        "DELETE FROM shop_reorder_rules WHERE (profile_id = ? OR profile_id = '' OR profile_id IS NULL) AND item_id = ? AND (warehouse_id = ? OR warehouse_id = '' OR warehouse_id IS NULL)",
+        crate::turso_params![profile_id, item_id, warehouse_id],
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+
+    Ok(())
+}
+
 /// Set (upsert) a reorder rule for an item + warehouse.
 #[tauri::command]
 pub async fn shop_set_reorder_rule(
@@ -1031,31 +1154,88 @@ pub async fn shop_set_reorder_rule(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
+    if data.item_id.trim().is_empty() {
+        return Err("Item ID is required".to_string());
+    }
+
     let warehouse_id = match data.warehouse_id {
-        Some(w) => w,
-        None => get_default_warehouse(&conn, &profile_id)
+        Some(ref w) if !w.trim().is_empty() => w.trim().to_string(),
+        _ => get_default_warehouse(&conn, &profile_id)
             .await
-            .ok_or("No warehouse found")?,
+            .unwrap_or_else(|| format!("{}_main", profile_id)),
     };
 
-    let rule_id = new_id("rr");
-    conn.execute(
-        "INSERT INTO shop_reorder_rules \
-         (id, profile_id, item_id, warehouse_id, min_qty, reorder_qty, is_active) \
-         VALUES (?, ?, ?, ?, ?, ?, 1) \
-         ON CONFLICT(item_id, warehouse_id) DO UPDATE SET \
-           min_qty = excluded.min_qty, reorder_qty = excluded.reorder_qty, is_active = 1",
-        crate::turso_params![
-            rule_id,
-            profile_id,
-            data.item_id,
-            warehouse_id,
-            data.min_qty,
-            data.reorder_qty
-        ],
-    )
-    .await
-    .map_err(|e| e.to_string())?;
+    // Ensure warehouse exists in shop_warehouses so joins don't fail
+    let wh_exists: bool = {
+        let mut r = conn.query(
+            "SELECT 1 FROM shop_warehouses WHERE id = ? AND profile_id = ? LIMIT 1",
+            crate::turso_params![warehouse_id.clone(), profile_id.clone()],
+        ).await.map_err(|e| e.to_string())?;
+        r.next().await.map_err(|e| e.to_string())?.is_some()
+    };
+
+    if !wh_exists {
+        let _ = conn.execute(
+            "INSERT INTO shop_warehouses (id, profile_id, name, warehouse_type, is_default, is_active) \
+             VALUES (?, ?, 'Main Warehouse', 'store', 1, 1) \
+             ON CONFLICT(id) DO UPDATE SET is_active = 1",
+            crate::turso_params![warehouse_id.clone(), profile_id.clone()],
+        ).await;
+    }
+
+    // Auto-enable track_inventory on this item
+    let _ = conn.execute(
+        "UPDATE shop_items SET track_inventory = 1 WHERE id = ?",
+        crate::turso_params![data.item_id.clone()],
+    ).await;
+
+    // Check if an existing rule row exists for this item and warehouse
+    let existing_id: Option<String> = {
+        let mut r = conn.query(
+            "SELECT id FROM shop_reorder_rules WHERE item_id = ? AND (warehouse_id = ? OR warehouse_id = '' OR warehouse_id IS NULL) LIMIT 1",
+            crate::turso_params![data.item_id.clone(), warehouse_id.clone()],
+        ).await.map_err(|e| e.to_string())?;
+        if let Ok(Some(row)) = r.next().await {
+            while r.next().await.map(|r| r.is_some()).unwrap_or(false) {}
+            row.get::<String>(0).ok()
+        } else {
+            None
+        }
+    };
+
+    if let Some(eid) = existing_id {
+        conn.execute(
+            "UPDATE shop_reorder_rules \
+             SET profile_id = ?, warehouse_id = ?, min_qty = ?, reorder_qty = ?, is_active = 1 \
+             WHERE id = ?",
+            crate::turso_params![
+                profile_id,
+                warehouse_id,
+                data.min_qty,
+                data.reorder_qty,
+                eid,
+            ],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    } else {
+        let rule_id = new_id("rr");
+        conn.execute(
+            "INSERT INTO shop_reorder_rules \
+             (id, profile_id, item_id, warehouse_id, min_qty, reorder_qty, is_active) \
+             VALUES (?, ?, ?, ?, ?, ?, 1)",
+            crate::turso_params![
+                rule_id,
+                profile_id,
+                data.item_id,
+                warehouse_id,
+                data.min_qty,
+                data.reorder_qty,
+            ],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    }
 
     Ok(())
 }
@@ -1227,6 +1407,15 @@ pub struct GoodsReceiptSummary {
     pub warehouse_name: Option<String>,
     pub vendor_id: Option<String>,
     pub vendor_name: Option<String>,
+    pub vendor_phone: Option<String>,
+    pub vendor_email: Option<String>,
+    pub vendor_gstin: Option<String>,
+    pub vendor_pan: Option<String>,
+    pub vendor_address: Option<String>,
+    pub vendor_city: Option<String>,
+    pub vendor_state: Option<String>,
+    pub vendor_country: Option<String>,
+    pub vendor_dl_no: Option<String>,
     pub line_count: i64,
     pub total_qty: f64,
     pub notes: Option<String>,
@@ -1264,6 +1453,8 @@ pub struct GoodsReceiptLineDetail {
     pub shelf_location: Option<String>,
     pub pricing_snapshot: Option<String>,
     pub line_total: f64,
+    pub hsn_sac_code: Option<String>,
+    pub brand_name: Option<String>,
 }
 
 /// List goods receipt / purchase entry documents.
@@ -1289,6 +1480,8 @@ pub async fn shop_list_goods_receipts(
              COALESCE(w.name, 'Main Warehouse') as warehouse_name, \
              d.vendor_id, \
              COALESCE(v.name, CASE WHEN d.notes LIKE 'Vendor: %' THEN SUBSTR(d.notes, 9) ELSE NULL END) as vendor_name, \
+             v.phone as vendor_phone, v.email as vendor_email, v.gstin as vendor_gstin, v.pan as vendor_pan, \
+             v.address as vendor_address, v.city as vendor_city, v.state as vendor_state, v.country as vendor_country, v.dl_no as vendor_dl_no, \
              (SELECT COUNT(*) FROM shop_document_lines WHERE document_id = d.id) as line_count, \
              (SELECT COALESCE(SUM(qty + COALESCE(free_qty, 0)), 0.0) FROM shop_document_lines WHERE document_id = d.id) as total_qty, \
              d.notes, d.created_at \
@@ -1302,9 +1495,9 @@ pub async fn shop_list_goods_receipts(
         .await
         .map_err(|e| e.to_string())?;
 
-    let mut receipts = Vec::new();
+    let mut list = Vec::new();
     while let Ok(Some(row)) = rows.next().await {
-        receipts.push(GoodsReceiptSummary {
+        list.push(GoodsReceiptSummary {
             id: row.get(0).unwrap_or_default(),
             doc_number: row.get(1).unwrap_or_default(),
             ref_number: row.get(2).ok(),
@@ -1323,14 +1516,23 @@ pub async fn shop_list_goods_receipts(
             warehouse_name: row.get(15).ok(),
             vendor_id: row.get(16).ok(),
             vendor_name: row.get(17).ok(),
-            line_count: row.get(18).unwrap_or(0),
-            total_qty: row.get(19).unwrap_or(0.0),
-            notes: row.get(20).ok(),
-            created_at: row.get(21).unwrap_or(0),
+            vendor_phone: row.get(18).ok(),
+            vendor_email: row.get(19).ok(),
+            vendor_gstin: row.get(20).ok(),
+            vendor_pan: row.get(21).ok(),
+            vendor_address: row.get(22).ok(),
+            vendor_city: row.get(23).ok(),
+            vendor_state: row.get(24).ok(),
+            vendor_country: row.get(25).ok(),
+            vendor_dl_no: row.get(26).ok(),
+            line_count: row.get(27).unwrap_or(0),
+            total_qty: row.get(28).unwrap_or(0.0),
+            notes: row.get(29).ok(),
+            created_at: row.get(30).unwrap_or(0),
         });
     }
 
-    Ok(receipts)
+    Ok(list)
 }
 
 /// Get a single goods receipt / purchase entry with all lines (including pricing_snapshot).
@@ -1352,6 +1554,8 @@ pub async fn shop_get_goods_receipt(
              COALESCE(w.name, 'Main Warehouse') as warehouse_name, \
              d.vendor_id, \
              COALESCE(v.name, CASE WHEN d.notes LIKE 'Vendor: %' THEN SUBSTR(d.notes, 9) ELSE NULL END) as vendor_name, \
+             v.phone as vendor_phone, v.email as vendor_email, v.gstin as vendor_gstin, v.pan as vendor_pan, \
+             v.address as vendor_address, v.city as vendor_city, v.state as vendor_state, v.country as vendor_country, v.dl_no as vendor_dl_no, \
              (SELECT COUNT(*) FROM shop_document_lines WHERE document_id = d.id) as line_count, \
              (SELECT COALESCE(SUM(qty + COALESCE(free_qty, 0)), 0.0) FROM shop_document_lines WHERE document_id = d.id) as total_qty, \
              d.notes, d.created_at, \
@@ -1386,16 +1590,25 @@ pub async fn shop_get_goods_receipt(
                 warehouse_name: row.get(15).ok(),
                 vendor_id: row.get(16).ok(),
                 vendor_name: row.get(17).ok(),
-                line_count: row.get(18).unwrap_or(0),
-                total_qty: row.get(19).unwrap_or(0.0),
-                notes: row.get(20).ok(),
-                created_at: row.get(21).unwrap_or(0),
+                vendor_phone: row.get(18).ok(),
+                vendor_email: row.get(19).ok(),
+                vendor_gstin: row.get(20).ok(),
+                vendor_pan: row.get(21).ok(),
+                vendor_address: row.get(22).ok(),
+                vendor_city: row.get(23).ok(),
+                vendor_state: row.get(24).ok(),
+                vendor_country: row.get(25).ok(),
+                vendor_dl_no: row.get(26).ok(),
+                line_count: row.get(27).unwrap_or(0),
+                total_qty: row.get(28).unwrap_or(0.0),
+                notes: row.get(29).ok(),
+                created_at: row.get(30).unwrap_or(0),
             },
-            transaction_id: row.get(22).ok(),
-            transporter_name: row.get(23).ok(),
-            lr_number: row.get(24).ok(),
-            vehicle_number: row.get(25).ok(),
-            media_id: row.get(26).ok(),
+            transaction_id: row.get(31).ok(),
+            transporter_name: row.get(32).ok(),
+            lr_number: row.get(33).ok(),
+            vehicle_number: row.get(34).ok(),
+            media_id: row.get(35).ok(),
             lines: Vec::new(),
         }
     } else {
@@ -1407,10 +1620,13 @@ pub async fn shop_get_goods_receipt(
             "SELECT l.id, l.item_id, COALESCE(l.description, i.name, '') as item_name, \
              l.qty, l.free_qty, l.unit_cost, i.price as unit_price, l.mrp, \
              l.pack_size, l.conversion_factor, l.scheme_on, l.scheme_free, \
-             b.batch_no, b.expiry_date, b.shelf_location, l.pricing_snapshot, l.line_total \
+             b.batch_no, b.expiry_date, b.shelf_location, l.pricing_snapshot, l.line_total, \
+             COALESCE(l.hsn_sac_code, i.hsn_sac_code) as resolved_hsn, \
+             sb.name as resolved_brand_name \
              FROM shop_document_lines l \
              LEFT JOIN shop_items i ON i.id = l.item_id \
              LEFT JOIN shop_item_batches b ON b.id = l.batch_id \
+             LEFT JOIN shop_brands sb ON sb.id = i.brand_id \
              WHERE l.document_id = ? \
              ORDER BY l.created_at ASC",
             crate::turso_params![doc_id],
@@ -1438,6 +1654,8 @@ pub async fn shop_get_goods_receipt(
             shelf_location: row.get(14).ok(),
             pricing_snapshot: row.get(15).ok(),
             line_total: row.get(16).unwrap_or(0.0),
+            hsn_sac_code: row.get(17).ok(),
+            brand_name: row.get(18).ok(),
         });
     }
 

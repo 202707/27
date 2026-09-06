@@ -42,11 +42,8 @@ import {
   LuChevronDown,
   LuX,
   LuTag,
-  LuPercent,
-  LuClock,
   LuCheck,
   LuSparkles,
-  LuCreditCard,
 } from "@qwikest/icons/lucide";
 import { SlideOver } from "~/components/SlideOver";
 import { invoke } from "@tauri-apps/api/core";
@@ -556,6 +553,12 @@ const STYLES = `
     .add-cust-btn-text-mobile {
       display: inline !important;
     }
+    .pos-charge-actions {
+      padding-bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px)) !important;
+    }
+    .pos-charge-layout {
+      padding-bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px)) !important;
+    }
   }
 
   .back-btn-text-full {
@@ -681,6 +684,16 @@ const STYLES = `
     gap: 0.5rem;
   }
 
+  /* Tablet / iPad (Both Portrait & Landscape up to 1280px, and touch devices): Extra bottom padding matching SlideOver */
+  @media (min-width: 641px) and (max-width: 1280px), (min-width: 641px) and (hover: none) and (pointer: coarse) {
+    .pos-charge-actions {
+      padding-bottom: 1.25rem !important;
+    }
+    .pos-charge-layout {
+      padding-bottom: 1.25rem !important;
+    }
+  }
+
   @media (max-width: 960px) {
     .pos-charge-layout {
       display: flex !important;
@@ -689,6 +702,7 @@ const STYLES = `
       min-height: 0 !important;
       gap: 1.25rem !important;
       overflow: visible !important;
+      padding-bottom: 1.25rem !important;
     }
     .pos-charge-top {
       order: 1 !important;
@@ -720,28 +734,10 @@ const STYLES = `
     }
     .pos-charge-actions {
       margin-top: 1.25rem !important;
+      padding-bottom: 1.25rem !important;
     }
   }
 `;
-
-function SectionTitle({ children }: { children: string }) {
-  return (
-    <div
-      style={{
-        fontSize: "0.75rem",
-        fontWeight: "600",
-        color: "var(--text-secondary)",
-        textTransform: "uppercase",
-        letterSpacing: "0.06em",
-        marginBottom: "0.875rem",
-        paddingBottom: "0.5rem",
-        borderBottom: "1px solid var(--border)",
-      }}
-    >
-      {children}
-    </div>
-  );
-}
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
@@ -800,7 +796,7 @@ export const NewBillModal = component$<NewBillModalProps>(({
 
   // "pay" step toggle (inside the same panel)
   const payStep = useSignal(false);
-  const payMode = useSignal<"cash" | "card" | "upi" | "bank" | "cheque">("cash");
+  const payMode = useSignal<"cash" | "card" | "upi" | "bank" | "cheque" | "unpaid">("cash");
   const customerName = useSignal("");   // kept for walk-in free-text
   const pickedCustomer = useSignal<CustomerBasic | null>(null);
   const creditContext = useSignal<CustomerBillingContext | null>(null);
@@ -1470,6 +1466,38 @@ export const NewBillModal = component$<NewBillModalProps>(({
     splitTenderAmt.value = "";
   });
 
+  const buildBillLinesPayload = $(() =>
+    bill.value.map(l => ({
+      item_id: l.item.id,
+      item_name: l.item.name,
+      batch_id: l.batch?.id ?? null,
+      qty: l.qty,
+      free_qty: l.free_qty ?? 0,
+      unit_price: l.item.price,
+      discount_pct: l.discount_pct,
+      extra_discount: l.extra_discount,
+      scheme_on: l.item.scheme_on ?? 0,
+      scheme_free: l.item.scheme_free ?? 0,
+      mrp: l.batch?.mrp || l.item.default_mrp || 0,
+      pack_size: l.batch?.pack_size || l.item.pack_size || null,
+      conversion_factor: l.batch?.conversion_factor || l.item.conversion_factor || 1,
+      hsn_sac_code: l.item.hsn_sac_code ?? null,
+      line_meta: JSON.stringify({
+        shelf_id: l.batch?.shelf_location || (l.item as any).shelf_location || null,
+        shelf_location: l.batch?.shelf_location || (l.item as any).shelf_location || null,
+        pack: l.batch?.pack_size || l.item.pack_size || null,
+        batch_no: l.batch?.batch_no || null,
+        expiry_date: l.batch?.expiry_date ? new Date(l.batch.expiry_date).toLocaleDateString("en-IN", { month: "2-digit", year: "2-digit" }) : null,
+        mrp: l.batch?.mrp || l.item.default_mrp || 0,
+        extra_discount: l.extra_discount || 0,
+        discount2: l.extra_discount || 0,
+        dis2: l.extra_discount || 0,
+        discount_pct: l.discount_pct || 0,
+        dis1: l.discount_pct || 0,
+      }),
+    }))
+  );
+
   const handleConfirm = $(async () => {
     if (bill.value.length === 0) return;
     processing.value = true;
@@ -1478,25 +1506,27 @@ export const NewBillModal = component$<NewBillModalProps>(({
       if (isEditMode.value && editInvoice?.value) {
         const isDraftEdit = editInvoice.value.status === "draft";
 
-        // Always update the invoice lines first
+        // Always update the existing invoice lines and status
         const updated = await invoke<{ id: string; doc_number: string; grand_total: number; lines: unknown[] }>(
           "shop_update_invoice",
           {
             data: {
               invoice_id: editInvoice.value.id,
-              lines: bill.value.map(l => ({
-                item_id: l.item.id,
-                item_name: l.item.name,
-                qty: l.qty,
-                unit_price: l.item.price,
-                discount_pct: l.discount_pct,
-                mrp: l.item.default_mrp ?? 0,
-                hsn_sac_code: l.item.hsn_sac_code ?? null,
-              })),
+              lines: await buildBillLinesPayload(),
               channel: "pos",
               service_mode: serviceMode.value,
+              status: isDraftEdit ? "confirmed" : undefined,
               customer_id: pickedCustomer.value?.id ?? null,
-              notes: customerName.value.trim() || null,
+              bill_discount_pct: appliedCoupon.value
+                ? (appliedCoupon.value.discount_type === "percent" ? appliedCoupon.value.value : undefined)
+                : (billDiscountMode.value === "pct" && billDiscountPct.value > 0 ? billDiscountPct.value : undefined),
+              bill_discount_amt: billDiscount.value > 0 ? billDiscount.value : undefined,
+              notes: [
+                pickedCustomer.value
+                  ? `${pickedCustomer.value.name}${selectedShippingAddress.value ? ` | Ship to: ${selectedShippingAddress.value.address1}, ${selectedShippingAddress.value.city}` : ""}`
+                  : customerName.value.trim() || undefined,
+                appliedCoupon.value ? `[Coupon: ${appliedCoupon.value.code}]` : undefined,
+              ].filter(Boolean).join(" • ") || undefined,
             },
           }
         );
@@ -1514,15 +1544,39 @@ export const NewBillModal = component$<NewBillModalProps>(({
               },
             });
           }
-          const draftPayAmt = Math.max(0, updated.grand_total - appliedCreditAmt.value);
-          if (draftPayAmt > 0.005) {
-            await invoke("shop_record_payment", {
-              data: {
-                invoice_id: updated.id,
-                amount: draftPayAmt,
-                payment_mode: payMode.value,
-              },
-            });
+
+          if (isSplitMode.value && splitPayments.value.length > 0) {
+            for (const sp of splitPayments.value) {
+              await invoke("shop_record_payment", {
+                data: {
+                  invoice_id: updated.id,
+                  amount: sp.amount,
+                  payment_mode: sp.mode,
+                  reference: `SPLIT-${sp.mode.toUpperCase()}`,
+                  notes: `Split payment (${sp.label})`,
+                },
+              });
+            }
+          } else {
+            const draftPayAmt = Math.max(0, updated.grand_total - appliedCreditAmt.value);
+            if (draftPayAmt > 0.005) {
+              await invoke("shop_record_payment", {
+                data: {
+                  invoice_id: updated.id,
+                  amount: draftPayAmt,
+                  payment_mode: payMode.value,
+                },
+              });
+            }
+          }
+        }
+
+        // Redeem coupon usage
+        if (appliedCoupon.value) {
+          try {
+            await invoke("shop_redeem_discount_code", { code: appliedCoupon.value.code });
+          } catch (e) {
+            console.warn("[NewBillModal] Failed to increment coupon usage:", e);
           }
         }
 
@@ -1543,35 +1597,7 @@ export const NewBillModal = component$<NewBillModalProps>(({
           "shop_create_invoice",
           {
             data: {
-              lines: bill.value.map(l => ({
-                item_id: l.item.id,
-                item_name: l.item.name,
-                batch_id: l.batch?.id ?? null,
-                qty: l.qty,
-                free_qty: l.free_qty ?? 0,
-                unit_price: l.item.price,
-                discount_pct: l.discount_pct,
-                extra_discount: l.extra_discount,
-                scheme_on: l.item.scheme_on ?? 0,
-                scheme_free: l.item.scheme_free ?? 0,
-                mrp: l.batch?.mrp || l.item.default_mrp || 0,
-                pack_size: l.batch?.pack_size || l.item.pack_size || null,
-                conversion_factor: l.batch?.conversion_factor || l.item.conversion_factor || 1,
-                hsn_sac_code: l.item.hsn_sac_code ?? null,
-                line_meta: JSON.stringify({
-                  shelf_id: l.batch?.shelf_location || (l.item as any).shelf_location || null,
-                  shelf_location: l.batch?.shelf_location || (l.item as any).shelf_location || null,
-                  pack: l.batch?.pack_size || l.item.pack_size || null,
-                  batch_no: l.batch?.batch_no || null,
-                  expiry_date: l.batch?.expiry_date ? new Date(l.batch.expiry_date).toLocaleDateString("en-IN", { month: "2-digit", year: "2-digit" }) : null,
-                  mrp: l.batch?.mrp || l.item.default_mrp || 0,
-                  extra_discount: l.extra_discount || 0,
-                  discount2: l.extra_discount || 0,
-                  dis2: l.extra_discount || 0,
-                  discount_pct: l.discount_pct || 0,
-                  dis1: l.discount_pct || 0,
-                }),
-              })),
+              lines: await buildBillLinesPayload(),
               channel: "pos",
               service_mode: serviceMode.value,
               customer_id: pickedCustomer.value?.id ?? null,
@@ -1656,68 +1682,82 @@ export const NewBillModal = component$<NewBillModalProps>(({
     processing.value = true;
     error.value = null;
     try {
-      const inv = await invoke<{
-        id: string;
-        doc_number: string;
-        grand_total: number;
-        lines: unknown[];
-      }>(
-        "shop_create_invoice",
-        {
-          data: {
-            lines: bill.value.map(l => ({
-              item_id: l.item.id,
-              item_name: l.item.name,
-              batch_id: l.batch?.id ?? null,
-              qty: l.qty,
-              free_qty: l.free_qty ?? 0,
-              unit_price: l.item.price,
-              discount_pct: l.discount_pct,
-              extra_discount: l.extra_discount,
-              scheme_on: l.item.scheme_on ?? 0,
-              scheme_free: l.item.scheme_free ?? 0,
-              mrp: l.batch?.mrp || l.item.default_mrp || 0,
-              pack_size: l.batch?.pack_size || l.item.pack_size || null,
-              conversion_factor: l.batch?.conversion_factor || l.item.conversion_factor || 1,
-              hsn_sac_code: l.item.hsn_sac_code ?? null,
-              line_meta: JSON.stringify({
-                shelf_id: l.batch?.shelf_location || (l.item as any).shelf_location || null,
-                shelf_location: l.batch?.shelf_location || (l.item as any).shelf_location || null,
-                pack: l.batch?.pack_size || l.item.pack_size || null,
-                batch_no: l.batch?.batch_no || null,
-                expiry_date: l.batch?.expiry_date ? new Date(l.batch.expiry_date).toLocaleDateString("en-IN", { month: "2-digit", year: "2-digit" }) : null,
-                mrp: l.batch?.mrp || l.item.default_mrp || 0,
-                extra_discount: l.extra_discount || 0,
-                discount2: l.extra_discount || 0,
-                dis2: l.extra_discount || 0,
-                discount_pct: l.discount_pct || 0,
-                dis1: l.discount_pct || 0,
-              }),
-            })),
-            channel: "pos",
-            service_mode: serviceMode.value,
-            status: "confirmed",
-            customer_id: pickedCustomer.value?.id ?? null,
-            bill_discount_pct: appliedCoupon.value
-              ? (appliedCoupon.value.discount_type === "percent" ? appliedCoupon.value.value : undefined)
-              : (billDiscountMode.value === "pct" && billDiscountPct.value > 0 ? billDiscountPct.value : undefined),
-            bill_discount_amt: billDiscount.value > 0 ? billDiscount.value : undefined,
-            notes: [
-              pickedCustomer.value
-                ? `${pickedCustomer.value.name}${selectedShippingAddress.value ? ` | Ship to: ${selectedShippingAddress.value.address1}, ${selectedShippingAddress.value.city}` : ""}`
-                : customerName.value.trim() || undefined,
-              appliedCoupon.value ? `[Coupon: ${appliedCoupon.value.code}]` : undefined,
-              "[Unpaid]",
-            ].filter(Boolean).join(" • ") || undefined,
-          },
-        }
-      );
+      let invId = "";
+      let invDocNumber = "";
+      let invTotal = 0;
+
+      if (isEditMode.value && editInvoice?.value) {
+        const updated = await invoke<{
+          id: string;
+          doc_number: string;
+          grand_total: number;
+          lines: unknown[];
+        }>(
+          "shop_update_invoice",
+          {
+            data: {
+              invoice_id: editInvoice.value.id,
+              lines: await buildBillLinesPayload(),
+              channel: "pos",
+              service_mode: serviceMode.value,
+              status: "confirmed",
+              customer_id: pickedCustomer.value?.id ?? null,
+              bill_discount_pct: appliedCoupon.value
+                ? (appliedCoupon.value.discount_type === "percent" ? appliedCoupon.value.value : undefined)
+                : (billDiscountMode.value === "pct" && billDiscountPct.value > 0 ? billDiscountPct.value : undefined),
+              bill_discount_amt: billDiscount.value > 0 ? billDiscount.value : undefined,
+              notes: [
+                pickedCustomer.value
+                  ? `${pickedCustomer.value.name}${selectedShippingAddress.value ? ` | Ship to: ${selectedShippingAddress.value.address1}, ${selectedShippingAddress.value.city}` : ""}`
+                  : customerName.value.trim() || undefined,
+                appliedCoupon.value ? `[Coupon: ${appliedCoupon.value.code}]` : undefined,
+                "[Unpaid]",
+              ].filter(Boolean).join(" • ") || undefined,
+            },
+          }
+        );
+        invId = updated.id;
+        invDocNumber = updated.doc_number;
+        invTotal = updated.grand_total;
+      } else {
+        const inv = await invoke<{
+          id: string;
+          doc_number: string;
+          grand_total: number;
+          lines: unknown[];
+        }>(
+          "shop_create_invoice",
+          {
+            data: {
+              lines: await buildBillLinesPayload(),
+              channel: "pos",
+              service_mode: serviceMode.value,
+              status: "confirmed",
+              customer_id: pickedCustomer.value?.id ?? null,
+              bill_discount_pct: appliedCoupon.value
+                ? (appliedCoupon.value.discount_type === "percent" ? appliedCoupon.value.value : undefined)
+                : (billDiscountMode.value === "pct" && billDiscountPct.value > 0 ? billDiscountPct.value : undefined),
+              bill_discount_amt: billDiscount.value > 0 ? billDiscount.value : undefined,
+              notes: [
+                pickedCustomer.value
+                  ? `${pickedCustomer.value.name}${selectedShippingAddress.value ? ` | Ship to: ${selectedShippingAddress.value.address1}, ${selectedShippingAddress.value.city}` : ""}`
+                  : customerName.value.trim() || undefined,
+                appliedCoupon.value ? `[Coupon: ${appliedCoupon.value.code}]` : undefined,
+                "[Unpaid]",
+              ].filter(Boolean).join(" • ") || undefined,
+            },
+          }
+        );
+        invId = inv.id;
+        invDocNumber = inv.doc_number;
+        invTotal = inv.grand_total;
+      }
 
       // If store credit was applied, record that portion
       if (pickedCustomer.value && appliedCreditAmt.value > 0) {
         await invoke("shop_record_payment", {
           data: {
-            invoice_id: inv.id,
+            invoice_id: invId,
             amount: appliedCreditAmt.value,
             payment_mode: "store_credit",
             reference: "STORE-CREDIT-REDEEM",
@@ -1737,9 +1777,9 @@ export const NewBillModal = component$<NewBillModalProps>(({
 
       open.value = false;
       await onBilled$({
-        invoiceId: inv.id,
-        docNumber: inv.doc_number,
-        total: inv.grand_total,
+        invoiceId: invId,
+        docNumber: invDocNumber,
+        total: invTotal,
       });
     } catch (e) {
       error.value = String(e);
@@ -1753,68 +1793,82 @@ export const NewBillModal = component$<NewBillModalProps>(({
     processing.value = true;
     error.value = null;
     try {
-      const inv = await invoke<{
-        id: string;
-        doc_number: string;
-        grand_total: number;
-        lines: unknown[];
-      }>(
-        "shop_create_invoice",
-        {
-          data: {
-            lines: bill.value.map(l => ({
-              item_id: l.item.id,
-              item_name: l.item.name,
-              batch_id: l.batch?.id ?? null,
-              qty: l.qty,
-              free_qty: l.free_qty ?? 0,
-              unit_price: l.item.price,
-              discount_pct: l.discount_pct,
-              extra_discount: l.extra_discount,
-              scheme_on: l.item.scheme_on ?? 0,
-              scheme_free: l.item.scheme_free ?? 0,
-              mrp: l.batch?.mrp || l.item.default_mrp || 0,
-              pack_size: l.batch?.pack_size || l.item.pack_size || null,
-              conversion_factor: l.batch?.conversion_factor || l.item.conversion_factor || 1,
-              hsn_sac_code: l.item.hsn_sac_code ?? null,
-              line_meta: JSON.stringify({
-                shelf_id: l.batch?.shelf_location || (l.item as any).shelf_location || null,
-                shelf_location: l.batch?.shelf_location || (l.item as any).shelf_location || null,
-                pack: l.batch?.pack_size || l.item.pack_size || null,
-                batch_no: l.batch?.batch_no || null,
-                expiry_date: l.batch?.expiry_date ? new Date(l.batch.expiry_date).toLocaleDateString("en-IN", { month: "2-digit", year: "2-digit" }) : null,
-                mrp: l.batch?.mrp || l.item.default_mrp || 0,
-                extra_discount: l.extra_discount || 0,
-                discount2: l.extra_discount || 0,
-                dis2: l.extra_discount || 0,
-                discount_pct: l.discount_pct || 0,
-                dis1: l.discount_pct || 0,
-              }),
-            })),
-            channel: "pos",
-            service_mode: serviceMode.value,
-            status: "confirmed",
-            customer_id: pickedCustomer.value?.id ?? null,
-            bill_discount_pct: appliedCoupon.value
-              ? (appliedCoupon.value.discount_type === "percent" ? appliedCoupon.value.value : undefined)
-              : (billDiscountMode.value === "pct" && billDiscountPct.value > 0 ? billDiscountPct.value : undefined),
-            bill_discount_amt: billDiscount.value > 0 ? billDiscount.value : undefined,
-            notes: [
-              pickedCustomer.value
-                ? `${pickedCustomer.value.name}${selectedShippingAddress.value ? ` | Ship to: ${selectedShippingAddress.value.address1}, ${selectedShippingAddress.value.city}` : ""}`
-                : customerName.value.trim() || undefined,
-              appliedCoupon.value ? `[Coupon: ${appliedCoupon.value.code}]` : undefined,
-              "[Partially Paid]",
-            ].filter(Boolean).join(" • ") || undefined,
-          },
-        }
-      );
+      let invId = "";
+      let invDocNumber = "";
+      let invTotal = 0;
+
+      if (isEditMode.value && editInvoice?.value) {
+        const updated = await invoke<{
+          id: string;
+          doc_number: string;
+          grand_total: number;
+          lines: unknown[];
+        }>(
+          "shop_update_invoice",
+          {
+            data: {
+              invoice_id: editInvoice.value.id,
+              lines: await buildBillLinesPayload(),
+              channel: "pos",
+              service_mode: serviceMode.value,
+              status: "confirmed",
+              customer_id: pickedCustomer.value?.id ?? null,
+              bill_discount_pct: appliedCoupon.value
+                ? (appliedCoupon.value.discount_type === "percent" ? appliedCoupon.value.value : undefined)
+                : (billDiscountMode.value === "pct" && billDiscountPct.value > 0 ? billDiscountPct.value : undefined),
+              bill_discount_amt: billDiscount.value > 0 ? billDiscount.value : undefined,
+              notes: [
+                pickedCustomer.value
+                  ? `${pickedCustomer.value.name}${selectedShippingAddress.value ? ` | Ship to: ${selectedShippingAddress.value.address1}, ${selectedShippingAddress.value.city}` : ""}`
+                  : customerName.value.trim() || undefined,
+                appliedCoupon.value ? `[Coupon: ${appliedCoupon.value.code}]` : undefined,
+                "[Partially Paid]",
+              ].filter(Boolean).join(" • ") || undefined,
+            },
+          }
+        );
+        invId = updated.id;
+        invDocNumber = updated.doc_number;
+        invTotal = updated.grand_total;
+      } else {
+        const inv = await invoke<{
+          id: string;
+          doc_number: string;
+          grand_total: number;
+          lines: unknown[];
+        }>(
+          "shop_create_invoice",
+          {
+            data: {
+              lines: await buildBillLinesPayload(),
+              channel: "pos",
+              service_mode: serviceMode.value,
+              status: "confirmed",
+              customer_id: pickedCustomer.value?.id ?? null,
+              bill_discount_pct: appliedCoupon.value
+                ? (appliedCoupon.value.discount_type === "percent" ? appliedCoupon.value.value : undefined)
+                : (billDiscountMode.value === "pct" && billDiscountPct.value > 0 ? billDiscountPct.value : undefined),
+              bill_discount_amt: billDiscount.value > 0 ? billDiscount.value : undefined,
+              notes: [
+                pickedCustomer.value
+                  ? `${pickedCustomer.value.name}${selectedShippingAddress.value ? ` | Ship to: ${selectedShippingAddress.value.address1}, ${selectedShippingAddress.value.city}` : ""}`
+                  : customerName.value.trim() || undefined,
+                appliedCoupon.value ? `[Coupon: ${appliedCoupon.value.code}]` : undefined,
+                "[Partially Paid]",
+              ].filter(Boolean).join(" • ") || undefined,
+            },
+          }
+        );
+        invId = inv.id;
+        invDocNumber = inv.doc_number;
+        invTotal = inv.grand_total;
+      }
 
       // Record store credit redemption
       if (pickedCustomer.value && appliedCreditAmt.value > 0) {
         await invoke("shop_record_payment", {
           data: {
-            invoice_id: inv.id,
+            invoice_id: invId,
             amount: appliedCreditAmt.value,
             payment_mode: "store_credit",
             reference: "STORE-CREDIT-REDEEM",
@@ -1827,7 +1881,7 @@ export const NewBillModal = component$<NewBillModalProps>(({
       for (const sp of splitPayments.value) {
         await invoke("shop_record_payment", {
           data: {
-            invoice_id: inv.id,
+            invoice_id: invId,
             amount: sp.amount,
             payment_mode: sp.mode,
             reference: `SPLIT-${sp.mode.toUpperCase()}`,
@@ -1847,9 +1901,9 @@ export const NewBillModal = component$<NewBillModalProps>(({
 
       open.value = false;
       await onBilled$({
-        invoiceId: inv.id,
-        docNumber: inv.doc_number,
-        total: inv.grand_total,
+        invoiceId: invId,
+        docNumber: invDocNumber,
+        total: invTotal,
       });
     } catch (e) {
       error.value = String(e);
@@ -1863,49 +1917,52 @@ export const NewBillModal = component$<NewBillModalProps>(({
     processing.value = true;
     error.value = null;
     try {
-      const inv = await invoke<{ id: string; doc_number: string; grand_total: number; lines: unknown[] }>(
-        "shop_create_invoice",
-        {
-          data: {
-            lines: bill.value.map(l => ({
-              item_id: l.item.id,
-              item_name: l.item.name,
-              batch_id: l.batch?.id ?? null,
-              qty: l.qty,
-              unit_price: l.item.price,
-              discount_pct: l.discount_pct,
-              extra_discount: l.extra_discount,
-              mrp: l.batch?.mrp || l.item.default_mrp || 0,
-              pack_size: l.batch?.pack_size || l.item.pack_size || null,
-              conversion_factor: l.batch?.conversion_factor || l.item.conversion_factor || 1,
-              hsn_sac_code: l.item.hsn_sac_code ?? null,
-              line_meta: JSON.stringify({
-                shelf_id: l.batch?.shelf_location || (l.item as any).shelf_location || null,
-                shelf_location: l.batch?.shelf_location || (l.item as any).shelf_location || null,
-                pack: l.batch?.pack_size || l.item.pack_size || null,
-                batch_no: l.batch?.batch_no || null,
-                expiry_date: l.batch?.expiry_date ? new Date(l.batch.expiry_date).toLocaleDateString("en-IN", { month: "2-digit", year: "2-digit" }) : null,
-                mrp: l.batch?.mrp || l.item.default_mrp || 0,
-                extra_discount: l.extra_discount || 0,
-                discount2: l.extra_discount || 0,
-                dis2: l.extra_discount || 0,
-                discount_pct: l.discount_pct || 0,
-                dis1: l.discount_pct || 0,
-              }),
-            })),
-            channel: "pos",
-            service_mode: serviceMode.value,
-            customer_id: pickedCustomer.value?.id ?? null,
-            notes: customerName.value.trim() || undefined,
-            status: "draft",
-          },
-        }
-      );
+      let invId = "";
+      let invDocNumber = "";
+      let invTotal = 0;
+
+      if (isEditMode.value && editInvoice?.value) {
+        const updated = await invoke<{ id: string; doc_number: string; grand_total: number; lines: unknown[] }>(
+          "shop_update_invoice",
+          {
+            data: {
+              invoice_id: editInvoice.value.id,
+              lines: await buildBillLinesPayload(),
+              channel: "pos",
+              service_mode: serviceMode.value,
+              customer_id: pickedCustomer.value?.id ?? null,
+              notes: customerName.value.trim() || undefined,
+              status: "draft",
+            },
+          }
+        );
+        invId = updated.id;
+        invDocNumber = updated.doc_number;
+        invTotal = updated.grand_total;
+      } else {
+        const inv = await invoke<{ id: string; doc_number: string; grand_total: number; lines: unknown[] }>(
+          "shop_create_invoice",
+          {
+            data: {
+              lines: await buildBillLinesPayload(),
+              channel: "pos",
+              service_mode: serviceMode.value,
+              customer_id: pickedCustomer.value?.id ?? null,
+              notes: customerName.value.trim() || undefined,
+              status: "draft",
+            },
+          }
+        );
+        invId = inv.id;
+        invDocNumber = inv.doc_number;
+        invTotal = inv.grand_total;
+      }
+
       open.value = false;
       await onBilled$({
-        invoiceId: inv.id,
-        docNumber: inv.doc_number,
-        total: inv.grand_total,
+        invoiceId: invId,
+        docNumber: invDocNumber,
+        total: invTotal,
       });
     } catch (e) {
       error.value = String(e);
@@ -3421,8 +3478,8 @@ export const NewBillModal = component$<NewBillModalProps>(({
 
                     {/* Mark unpaid option */}
                     <div
-                      class="pos-payment-card"
-                      onClick$={handleMarkUnpaid}
+                      class={["pos-payment-card", payMode.value === "unpaid" ? "active" : ""].join(" ")}
+                      onClick$={$(() => { payMode.value = "unpaid"; })}
                     >
                       <span style={{ fontSize: "1rem" }}>🕒</span>
                       <span>Mark unpaid</span>
@@ -3744,7 +3801,7 @@ export const NewBillModal = component$<NewBillModalProps>(({
                     <button
                       type="button"
                       disabled={processing.value || (isEditMode.value ? bill.value.length === 0 : payableTotal.value <= 0 && appliedCreditAmt.value <= 0)}
-                      onClick$={handleConfirm}
+                      onClick$={payMode.value === "unpaid" ? handleMarkUnpaid : handleConfirm}
                       style={{
                         width: "100%",
                         height: "2.75rem",
@@ -3766,10 +3823,17 @@ export const NewBillModal = component$<NewBillModalProps>(({
                           <LuLoader style="width:1rem;height:1rem;animation:spin 1s linear infinite;" stroke-width="1" />
                           Processing…
                         </>
+                      ) : payMode.value === "unpaid" ? (
+                        <>
+                          <LuCheck style="width:1rem;height:1rem;" stroke-width="2" />
+                          Mark Unpaid
+                        </>
                       ) : isEditMode.value ? (
                         <>
                           <LuSave style="width:1rem;height:1rem;" stroke-width="1" />
-                          Update Invoice
+                          {editInvoice?.value?.status === "draft"
+                            ? `Confirm ${payMode.value.toUpperCase()} • ${fmt(payableTotal.value)}`
+                            : "Update Invoice"}
                         </>
                       ) : (
                         <>

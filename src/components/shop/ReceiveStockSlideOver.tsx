@@ -196,7 +196,7 @@ export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ o
           payment_terms: doc.payment_terms || "immediate",
         };
       }
-      if (doc.doc_number || doc.ref_number) refNumber.value = doc.doc_number || doc.ref_number || "";
+      refNumber.value = doc.ref_number || "";
       if (doc.doc_date) {
         const d = new Date(doc.doc_date * 1000);
         vendorBillDate.value = d.toISOString().split("T")[0];

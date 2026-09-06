@@ -9,11 +9,12 @@ import {
   type Signal,
   type PropFunction,
 } from "@builder.io/qwik";
-import { LuPrinter, LuDownload, LuCreditCard, LuHistory } from "@qwikest/icons/lucide";
+import { LuPrinter, LuDownload, LuCreditCard, LuHistory, LuSparkles } from "@qwikest/icons/lucide";
 import { WhatsAppIcon } from "./InvoicePrintModal";
 import { SlideOver } from "~/components/SlideOver";
 import { fmtMoney } from "~/lib/fin-format";
 import { invoke } from "@tauri-apps/api/core";
+import { FalseBillGenerator } from "./FalseBillGenerator";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -21,6 +22,8 @@ export interface InvoiceBasic {
   id: string;
   user_id?: string | null;
   updated_by?: string | null;
+  creator_name?: string | null;
+  updater_name?: string | null;
   doc_number: string;
   doc_date: number;
   status: string;
@@ -33,6 +36,8 @@ export interface InvoiceBasic {
   profit: number;           // 0 for old invoices with no cost data
   customer_name: string | null;
   payment_mode:  string | null;
+  created_at?: number;
+  updated_at?: number;
 }
 
 export interface InvoiceLine {
@@ -69,6 +74,10 @@ export interface DocumentPayment {
 // Flat — matches Rust InvoiceWithLines { #[serde(flatten)] invoice, lines, payments }
 export interface InvoiceDetail {
   id: string;
+  user_id?: string | null;
+  updated_by?: string | null;
+  creator_name?: string | null;
+  updater_name?: string | null;
   doc_number: string;
   doc_date: number;
   status: string;
@@ -82,6 +91,7 @@ export interface InvoiceDetail {
   profit: number;
   notes: string | null;
   created_at: number;
+  updated_at?: number;
   customer_name: string | null;
   payment_mode:  string | null;
   customer_phone?: string | null;
@@ -141,6 +151,9 @@ const inpStyle = {
 export const InvoiceDetailSlideOver = component$<InvoiceDetailSlideOverProps>(
   ({ open, invoice, detail, loading, error, onEdit$, onPrint$, onDownload$, onWhatsApp$, onPaymentRecorded$ }) => {
     const inv = invoice.value;
+
+    // False bill / custom generator modal state
+    const showFalseBillModal = useSignal(false);
 
     // Collect payment form state
     const showCollect = useSignal(false);
@@ -224,12 +237,13 @@ export const InvoiceDetailSlideOver = component$<InvoiceDetailSlideOverProps>(
     });
 
     return (
-      <SlideOver
-        open={open}
-        title={inv?.doc_number ?? "Invoice"}
-        subtitle={inv ? fmtDate(inv.doc_date) : ""}
-        width="480px"
-      >
+      <>
+        <SlideOver
+          open={open}
+          title={inv?.doc_number ?? "Invoice"}
+          subtitle={inv ? fmtDate(inv.doc_date) : ""}
+          width="480px"
+        >
         {inv && (
           <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
 
@@ -303,6 +317,31 @@ export const InvoiceDetailSlideOver = component$<InvoiceDetailSlideOverProps>(
                     style={{ padding: "0.25rem 0.75rem", background: "var(--surface-3)", border: "1px solid var(--border)", borderRadius: "0.375rem", fontSize: "0.75rem", fontWeight: "600", color: "var(--text-secondary)", cursor: "pointer" }}
                   >
                     Edit
+                  </button>
+                )}
+
+                {/* False Bill / Custom Generator button */}
+                {detail.value && (
+                  <button
+                    type="button"
+                    onClick$={() => { showFalseBillModal.value = true; }}
+                    title="Customize discounts, rates, or items & download without saving to DB"
+                    style={{
+                      padding: "0.25rem 0.75rem",
+                      background: "rgba(245, 158, 11, 0.12)",
+                      color: "#f59e0b",
+                      border: "1px solid rgba(245, 158, 11, 0.35)",
+                      borderRadius: "0.375rem",
+                      fontSize: "0.75rem",
+                      fontWeight: "600",
+                      cursor: "pointer",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "0.3rem",
+                    }}
+                  >
+                    <LuSparkles style={{ width: "0.75rem", height: "0.75rem" }} />
+                    Custom
                   </button>
                 )}
 
@@ -547,10 +586,33 @@ export const InvoiceDetailSlideOver = component$<InvoiceDetailSlideOverProps>(
                 </div>
               </div>
             )}
+
+            {/* Audit info (Created by, Updated by, Updated at) */}
+            {detail.value && (
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "1rem", fontSize: "0.75rem", color: "var(--text-secondary)", borderTop: "1px solid var(--border)", paddingTop: "0.875rem", marginTop: "0.5rem" }}>
+                {(detail.value.creator_name || detail.value.user_id) && (
+                  <div>Created by: <span style={{ color: "var(--text-primary)", fontWeight: "500" }}>{detail.value.creator_name || detail.value.user_id}</span></div>
+                )}
+                {detail.value.updated_at && detail.value.created_at && detail.value.updated_at > detail.value.created_at ? (
+                  <>
+                    {(detail.value.updater_name || detail.value.updated_by) && (
+                      <div>Updated by: <span style={{ color: "var(--text-primary)", fontWeight: "500" }}>{detail.value.updater_name || detail.value.updated_by}</span></div>
+                    )}
+                    <div>Updated: <span style={{ color: "var(--text-primary)", fontWeight: "500" }}>{new Date(detail.value.updated_at * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</span></div>
+                  </>
+                ) : null}
+              </div>
+            )}
           </div>
         )}
       </SlideOver>
-    );
-  }
-);
+
+      {/* False / Custom Bill Generator Modal (No DB changes) */}
+      <FalseBillGenerator
+        open={showFalseBillModal}
+        invoiceDetail={detail.value}
+      />
+    </>
+  );
+});
 

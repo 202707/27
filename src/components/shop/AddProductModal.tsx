@@ -17,6 +17,7 @@ import {
   component$,
   useStore,
   useSignal,
+  useComputed$,
   useTask$,
   useVisibleTask$,
   $,
@@ -305,6 +306,47 @@ const UNIT_OPTIONS: Record<UnitCategory, { value: string; label: string }[]> = {
   ],
 };
 
+const STANDARD_UNIT_SCALE: Record<string, number> = {
+  // Weight (base: g)
+  mg: 0.001,
+  g: 1,
+  kg: 1000,
+  oz: 28.349523,
+  lb: 453.59237,
+  // Volume (base: ml)
+  ml: 1,
+  cl: 10,
+  l: 1000,
+  "m³": 1000000,
+  // Size (base: cm)
+  mm: 0.1,
+  cm: 1,
+  m: 100,
+  in: 2.54,
+  ft: 30.48,
+  // Area (base: m²)
+  "m²": 1,
+  "sq ft": 0.092903,
+  // Item (base: 1)
+  item: 1,
+  piece: 1,
+  unit: 1,
+  pair: 2,
+  dozen: 12,
+};
+
+function computeUnitPrice(sellPrice: number, totalQty: number, totalUnit: string, baseMeasure: number, baseUnit: string): number {
+  if (sellPrice <= 0 || totalQty <= 0 || baseMeasure <= 0) return 0;
+  const scaleTotal = STANDARD_UNIT_SCALE[totalUnit];
+  const scaleBase = STANDARD_UNIT_SCALE[baseUnit];
+  if (scaleTotal !== undefined && scaleBase !== undefined && UNIT_CATEGORY_MAP[totalUnit] === UNIT_CATEGORY_MAP[baseUnit]) {
+    const totalInBase = totalQty * scaleTotal;
+    const measureInBase = baseMeasure * scaleBase;
+    return (sellPrice / totalInBase) * measureInBase;
+  }
+  return (sellPrice / totalQty) * baseMeasure;
+}
+
 const inputStyle = {
   width: "100%",
   padding: "0.5rem 0.75rem",
@@ -383,7 +425,7 @@ export const AddProductModal = component$<AddProductModalProps>(
     const form = useStore<FormState>({ ...EMPTY });
     const saving = useSignal(false);
     const error = useSignal<string | null>(null);
-    const isEdit = useSignal(false);
+    const isEdit = useComputed$(() => Boolean(editingItem.value?.id || editingItem.value));
     const taxRates = useSignal<{ id: string; name: string; rate_pct: number }[]>([]);
     const taxConfig = useSignal<any>(null);
     const brands = useSignal<{ id: string; name: string }[]>([]);
@@ -488,8 +530,6 @@ export const AddProductModal = component$<AddProductModalProps>(
 
       const optionValuesList = activeOptions.map((o) => o.values);
       const combinations = cartesian(optionValuesList);
-
-      const baseCost = parseFloat(form.cost_price) || 0;
 
       // Map existing variant items by name to preserve custom SKUs, price deltas, media, sliders, discounts, etc.
       const existingMap = new Map<string, ShopItemVariant>();
@@ -629,17 +669,26 @@ export const AddProductModal = component$<AddProductModalProps>(
         Object.assign(form, EMPTY);
         error.value = null;
         saving.value = false;
-        isEdit.value = false;
         selectedSlider.value = null;
         hasMedia.value = false;
         hasPackaging.value = false;
+        unitTotalAmount.value = 100;
+        unitTotalUnit.value = "g";
+        unitBaseMeasure.value = 1;
+        unitBaseUnit.value = "kg";
         return;
       }
+
+      (async () => {
+        try {
+          const b = await invoke<{ id: string; name: string }[]>("shop_list_brands");
+          brands.value = b;
+        } catch { /* brands not loaded */ }
+      })();
 
       const defaultUnit = units.value[0]?.id ?? "";
 
       if (item) {
-        isEdit.value = true;
         hasMedia.value = Boolean(
           item.media_id ||
           item.media_url ||
@@ -671,6 +720,25 @@ export const AddProductModal = component$<AddProductModalProps>(
         form.compare_price = item.compare_price && item.compare_price > 0 ? String(item.compare_price) : "";
         form.default_mrp = (item.default_mrp || 0) > 0 ? String(item.default_mrp) : "";
         form.unit_price = item.unit_price && item.unit_price > 0 ? String(item.unit_price) : "";
+
+        // Restore unit price configuration if available in additional_details
+        let parsedDetails: any = {};
+        if (item.additional_details) {
+          try {
+            parsedDetails = typeof item.additional_details === "string" ? JSON.parse(item.additional_details) : item.additional_details;
+          } catch { /* ignore */ }
+        }
+        if (parsedDetails?.unit_price_config) {
+          unitTotalAmount.value = Number(parsedDetails.unit_price_config.total_amount) || 100;
+          unitTotalUnit.value = parsedDetails.unit_price_config.total_unit || "g";
+          unitBaseMeasure.value = Number(parsedDetails.unit_price_config.base_measure) || 1;
+          unitBaseUnit.value = parsedDetails.unit_price_config.base_unit || "kg";
+        } else {
+          unitTotalAmount.value = 100;
+          unitTotalUnit.value = "g";
+          unitBaseMeasure.value = 1;
+          unitBaseUnit.value = "kg";
+        }
         form.discount_pct = item.discount_pct > 0 ? String(item.discount_pct) : "";
         form.extra_discount = item.extra_discount && item.extra_discount > 0 ? String(item.extra_discount) : "";
         form.weight = item.weight && item.weight > 0 ? String(item.weight) : "";
@@ -769,7 +837,6 @@ export const AddProductModal = component$<AddProductModalProps>(
           }
         })();
       } else {
-        isEdit.value = false;
         selectedSlider.value = null;
         parentProductName.value = "";
         hasMedia.value = false;
@@ -780,6 +847,10 @@ export const AddProductModal = component$<AddProductModalProps>(
         variantOptions.value = [];
         itemVariants.value = [];
         selectedGroupBy.value = "None";
+        unitTotalAmount.value = 100;
+        unitTotalUnit.value = "g";
+        unitBaseMeasure.value = 1;
+        unitBaseUnit.value = "kg";
         const findDefaultShopCat = () => {
           const itemType = defaultItemType || "";
           const catId = defaultCategoryId || "";
@@ -837,6 +908,28 @@ export const AddProductModal = component$<AddProductModalProps>(
 
         const activeProfile = app.profiles.value.find((p: { id: string; user_id?: string }) => p.id === app.activeProfileId.value);
 
+        let existingDetails: Record<string, any> = {};
+        if (isEdit.value && editingItem.value?.additional_details) {
+          try {
+            existingDetails = typeof editingItem.value.additional_details === "string"
+              ? JSON.parse(editingItem.value.additional_details)
+              : (editingItem.value.additional_details || {});
+          } catch { /* ignore */ }
+        }
+
+        if (form.unit_price && parseFloat(form.unit_price) > 0) {
+          existingDetails.unit_price_config = {
+            total_amount: unitTotalAmount.value || 1,
+            total_unit: unitTotalUnit.value || "g",
+            base_measure: unitBaseMeasure.value || 1,
+            base_unit: unitBaseUnit.value || "kg",
+          };
+        } else {
+          delete existingDetails.unit_price_config;
+        }
+
+        const additionalDetailsStr = Object.keys(existingDetails).length > 0 ? JSON.stringify(existingDetails) : undefined;
+
         const sharedData = {
           name: form.name.trim(),
           price: parseFloat(form.price),
@@ -846,6 +939,7 @@ export const AddProductModal = component$<AddProductModalProps>(
           compare_price: form.compare_price ? parseFloat(form.compare_price) : undefined,
           default_mrp: form.default_mrp ? parseFloat(form.default_mrp) : 0,
           unit_price: form.unit_price && parseFloat(form.unit_price) > 0 ? parseFloat(form.unit_price) : 0,
+          additional_details: additionalDetailsStr,
           discount_pct: form.discount_pct ? parseFloat(form.discount_pct) : 0,
           extra_discount: form.extra_discount ? parseFloat(form.extra_discount) : 0,
           weight: hasPackaging.value && form.weight && parseFloat(form.weight) > 0 ? parseFloat(form.weight) : undefined,
@@ -1340,7 +1434,9 @@ export const AddProductModal = component$<AddProductModalProps>(
                       }}
                     >
                       <span style={{ color: "var(--text-primary)" }}>
-                        {form.unit_price && parseFloat(form.unit_price) > 0 ? `${fmtMoney(parseFloat(form.unit_price), form.currency)} / ${unitTotalAmount.value}${unitTotalUnit.value}` : "--"}
+                        {form.unit_price && parseFloat(form.unit_price) > 0
+                          ? `${fmtMoney(parseFloat(form.unit_price), form.currency)} / ${unitBaseMeasure.value && unitBaseMeasure.value !== 1 ? `${unitBaseMeasure.value}` : ""}${unitBaseUnit.value}`
+                          : "--"}
                       </span>
                       <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>▼</span>
                     </button>
@@ -1351,7 +1447,7 @@ export const AddProductModal = component$<AddProductModalProps>(
                         {/* Total amount section */}
                         <div>
                           <div style={{ fontSize: "0.75rem", fontWeight: "600", color: "var(--text-primary)", marginBottom: "0.35rem" }}>
-                            Total amount
+                            Total Quantity
                           </div>
                           <div style={{ display: "flex", gap: "0.375rem" }}>
                             <input
@@ -1493,7 +1589,13 @@ export const AddProductModal = component$<AddProductModalProps>(
                               type="button"
                               onClick$={() => {
                                 const sellPrice = parseFloat(form.price) || 0;
-                                const calc = sellPrice > 0 ? (sellPrice / (unitTotalAmount.value || 1)) * (unitBaseMeasure.value || 1) : 0;
+                                const calc = computeUnitPrice(
+                                  sellPrice,
+                                  unitTotalAmount.value || 1,
+                                  unitTotalUnit.value,
+                                  unitBaseMeasure.value || 1,
+                                  unitBaseUnit.value
+                                );
                                 form.unit_price = calc > 0 ? calc.toFixed(2) : "";
                                 unitPricePopoverOpen.value = false;
                               }}

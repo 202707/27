@@ -88,7 +88,7 @@ export default component$(() => {
   const invoices     = useSignal<Invoice[]>(store.invoices as Invoice[]);
   const allCustomers = useSignal<CustomerBasic[]>(store.customers);
   const loading      = useSignal(store.loading && store.invoices.length === 0);
-  const hasMore      = useSignal(false);
+  const hasMore      = useSignal(store.invoices.length >= PAGE);
   const loadingMore  = useSignal(false);
   const todayProfit  = useSignal<number | null>(store.todayProfit);
 
@@ -102,6 +102,7 @@ export default component$(() => {
 
     if (sInvs.length > 0) {
       invoices.value = sInvs as Invoice[];
+      hasMore.value  = sInvs.length >= PAGE;
       loading.value = false;
     }
     if (sCust.length > 0) {
@@ -366,6 +367,7 @@ export default component$(() => {
         loading={loading.value}
         hasMore={hasMore.value}
         loadingMore={loadingMore.value}
+        pageSize={PAGE}
         onLoadMore$={loadMore}
         onSelectInvoice$={$((inv) => {
           pickedInvoice.value = inv;
