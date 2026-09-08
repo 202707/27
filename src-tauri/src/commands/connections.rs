@@ -190,6 +190,52 @@ pub async fn create_connection(
 }
 
 #[tauri::command]
+pub async fn update_connection(
+    id: String,
+    data: CreateConnectionData,
+    state: State<'_, Arc<AppState>>,
+) -> Result<(), String> {
+    state.require_license().await?;
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    conn.execute(
+        "UPDATE connections SET
+            name = ?1, label = ?2, service = ?3, client_id = ?4, client_secret = ?5,
+            access_token = ?6, refresh_token = ?7, token_expires_at = ?8,
+            external_profile_id = ?9, url = ?10, username = ?11, password = ?12,
+            webhook_url = ?13, mcp_server_url = ?14, provider = ?15, scopes = ?16,
+            email = ?17, extra = ?18, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now')
+        WHERE id = ?19 AND profile_id = ?20",
+        crate::turso_params![
+            data.name,
+            data.label,
+            data.service,
+            data.client_id,
+            data.client_secret,
+            data.access_token,
+            data.refresh_token,
+            data.token_expires_at,
+            data.external_profile_id,
+            data.url,
+            data.username,
+            data.password,
+            data.webhook_url,
+            data.mcp_server_url,
+            data.provider,
+            data.scopes,
+            data.email,
+            data.extra.unwrap_or("{}".to_string()),
+            id,
+            profile_id
+        ],
+    ).await.map_err(|e| e.to_string())?;
+
+    Ok(())
+}
+
+#[tauri::command]
 pub async fn delete_connection(id: String, state: State<'_, Arc<AppState>>) -> Result<(), String> {
     state.require_license().await?;
     let profile_id = state.require_profile().await?;
@@ -313,4 +359,146 @@ pub async fn fetch_external_profiles(
     }
 
     Ok(vec![])
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OpenRouterModelInfo {
+    pub id: String,
+    pub name: String,
+    pub description: Option<String>,
+    pub context_length: Option<u64>,
+    pub prompt_price: Option<f64>,
+    pub completion_price: Option<f64>,
+    pub price_formatted: String,
+    pub created: Option<i64>,
+    pub is_recent: bool,
+}
+
+#[tauri::command]
+pub async fn fetch_openrouter_models(
+    api_key: Option<String>,
+    _state: State<'_, Arc<AppState>>,
+) -> Result<Vec<OpenRouterModelInfo>, String> {
+    let key = api_key
+        .filter(|k| !k.trim().is_empty())
+        .or_else(|| std::env::var("OPENROUTER_API_KEY").ok())
+        .unwrap_or_default();
+
+    let client = reqwest::Client::new();
+    let mut req = client
+        .get("https://openrouter.ai/api/v1/models")
+        .header("User-Agent", "BusinessKitApp/1.0")
+        .header("HTTP-Referer", "https://businesskit.io")
+        .header("X-Title", "BusinessKit");
+
+    if !key.is_empty() {
+        req = req.header("Authorization", format!("Bearer {}", key.trim()));
+    }
+
+    let resp = req
+        .send()
+        .await
+        .map_err(|e| format!("Failed to reach OpenRouter API: {}", e))?;
+
+    if !resp.status().is_success() {
+        let status = resp.status();
+        let err_text = resp.text().await.unwrap_or_default();
+        return Err(format!("OpenRouter API error ({}): {}", status, err_text));
+    }
+
+    let json: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+    let mut result = Vec::new();
+
+    let now_ts = chrono::Utc::now().timestamp();
+    // 6 months in seconds ~ 180 days
+    let six_months_ago = now_ts - (180 * 86400);
+
+    let allowed_prefixes = [
+        "anthropic/", "google/", "openai/", "deepseek/", "meta-llama/", 
+        "mistralai/", "qwen/", "x-ai/", "cohere/", "microsoft/", "nvidia/", "amazon/"
+    ];
+
+    if let Some(data) = json.get("data").and_then(|v| v.as_array()) {
+        for item in data {
+            let id = item.get("id").and_then(|v| v.as_str()).unwrap_or_default().to_string();
+            if id.is_empty() {
+                continue;
+            }
+
+            let name = item
+                .get("name")
+                .and_then(|v| v.as_str())
+                .unwrap_or(&id)
+                .to_string();
+
+            let description = item
+                .get("description")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string());
+
+            let context_length = item
+                .get("context_length")
+                .and_then(|v| v.as_u64());
+
+            let created = item
+                .get("created")
+                .and_then(|v| v.as_i64());
+
+            // Check if model is recent (created within 6 months) or is a primary flagship
+            let is_recent = created.map(|c| c >= six_months_ago).unwrap_or(false);
+
+            // Filter relevance: only keep models from major providers or recent models
+            let is_top_provider = allowed_prefixes.iter().any(|prefix| id.starts_with(prefix));
+            
+            // Skip obscure/test models or models without top provider affiliation unless they're recent
+            if !is_top_provider && !is_recent {
+                continue;
+            }
+
+            // Pricing extraction
+            let mut prompt_price = None;
+            let mut completion_price = None;
+            let mut price_formatted = String::from("Free");
+
+            if let Some(pricing) = item.get("pricing") {
+                let p_str = pricing.get("prompt").and_then(|v| v.as_str()).unwrap_or("0");
+                let c_str = pricing.get("completion").and_then(|v| v.as_str()).unwrap_or("0");
+
+                let p_val: f64 = p_str.parse().unwrap_or(0.0) * 1_000_000.0;
+                let c_val: f64 = c_str.parse().unwrap_or(0.0) * 1_000_000.0;
+
+                prompt_price = Some(p_val);
+                completion_price = Some(c_val);
+
+                if p_val > 0.0 || c_val > 0.0 {
+                    if p_val < 0.05 && c_val < 0.05 {
+                        price_formatted = format!("${:.3} / ${:.3} (1M)", p_val, c_val);
+                    } else {
+                        price_formatted = format!("${:.2} / ${:.2} (1M)", p_val, c_val);
+                    }
+                }
+            }
+
+            result.push(OpenRouterModelInfo {
+                id,
+                name,
+                description,
+                context_length,
+                prompt_price,
+                completion_price,
+                price_formatted,
+                created,
+                is_recent,
+            });
+        }
+    }
+
+    // Sort: recent models and popular models first
+    result.sort_by(|a, b| {
+        let a_created = a.created.unwrap_or(0);
+        let b_created = b.created.unwrap_or(0);
+        b_created.cmp(&a_created)
+    });
+
+    Ok(result)
 }

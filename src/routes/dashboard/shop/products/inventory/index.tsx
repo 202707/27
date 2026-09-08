@@ -30,7 +30,8 @@ import {
   useStylesScoped$,
   $,
 } from "@builder.io/qwik";
-import { LuPlus, LuEye, LuBell } from "@qwikest/icons/lucide";
+import { useNavigate } from "@builder.io/qwik-city";
+import { LuPlus, LuEye, LuBell, LuRefreshCw } from "@qwikest/icons/lucide";
 import { invoke } from "@tauri-apps/api/core";
 import { ReceiveStockSlideOver } from "~/components/shop/ReceiveStockSlideOver";
 import { AdjustStockSlideOver } from "~/components/shop/AdjustStockSlideOver";
@@ -41,6 +42,29 @@ import { ProductsCtx, type StockPosition, type LedgerEntry } from "../layout";
 // ── Scoped styles — pill toggle matching ProductTabs ──────────────────────────
 
 const STYLES = `
+  .inv-stat-card {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+    padding: 0.75rem 1rem;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    transition: all 0.15s ease;
+    box-sizing: border-box;
+  }
+  .inv-stat-card.clickable {
+    cursor: pointer;
+  }
+  .inv-stat-card.clickable:hover {
+    border-color: var(--accent, #3b82f6);
+    background: var(--surface-3);
+    transform: translateY(-1px);
+    box-shadow: 0 4px 12px rgba(0,0,0,0.06);
+  }
+  .inv-stat-card.warn {
+    border-color: rgba(239,68,68,0.35);
+  }
   .inv-toggle {
     display: flex;
     background: var(--surface-3);
@@ -69,7 +93,7 @@ const STYLES = `
   .inv-tab.inactive { background: transparent; color: var(--text-secondary); }
   .inv-tab.inactive:hover { color: var(--text-primary); }
   .inv-badge {
-    background: var(--accent);
+    background: var(--button-primary-bg, var(--accent));
     color: var(--button-primary-text);
     border-radius: 0.9rem;
     padding: 0 0.35rem;
@@ -78,11 +102,55 @@ const STYLES = `
     min-width: 1rem;
     text-align: center;
     line-height: 1.4;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
   }
   @media (max-width: 640px) {
-    .inv-badge {
-      display: none;
+    .inv-tab {
+      padding: 0 0.5rem;
+      font-size: 0.75rem;
+      gap: 0.25rem;
     }
+    .inv-badge {
+      display: inline-flex;
+      font-size: 0.625rem;
+      padding: 0 0.3rem;
+      min-width: 0.875rem;
+      line-height: 1.3;
+    }
+  }
+  @keyframes pb-spin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+  }
+  .pb-refresh-btn {
+    height: 2.25rem;
+    width: 2.25rem;
+    padding: 0;
+    border-radius: 0.375rem;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    color: var(--text-secondary);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    flex-shrink: 0;
+    box-sizing: border-box;
+  }
+  .pb-refresh-btn:hover:not(:disabled) {
+    background: var(--surface-3);
+    color: var(--text-primary);
+    border-color: var(--border-hover, var(--border));
+  }
+  .pb-refresh-btn:disabled {
+    opacity: 0.65;
+    cursor: wait;
+  }
+  .pb-refresh-spinning {
+    animation: pb-spin 0.75s linear infinite;
   }
 `;
 
@@ -142,6 +210,7 @@ export interface GoodsReceiptSummary {
 export default component$(() => {
   useStylesScoped$(STYLES);
 
+  const nav = useNavigate();
   const store      = useContext(ProductsCtx);
   const positions  = useSignal<StockPosition[]>(store.positions);
   const ledger     = useSignal<LedgerEntry[]>(store.ledger);
@@ -150,6 +219,9 @@ export default component$(() => {
   const loadingLed = useSignal(store.loading && store.ledger.length === 0);
   const loadingReceipts = useSignal(false);
   const loadingMore = useSignal(false);
+  const unitsOnHold = useSignal(0);
+  const holdOrdersCount = useSignal(0);
+  const loadingHold = useSignal(false);
   const hasMore    = useSignal(true);   // false once a page returns < PAGE rows
   const offset     = useSignal(0);
   const tab        = useSignal<"position" | "movements" | "purchases">("position");
@@ -164,6 +236,7 @@ export default component$(() => {
   const editingReceipt = useSignal<any | null>(null);
   const adjustItemId   = useSignal("");
   const adjustItemName = useSignal("");
+  const isRefreshing   = useSignal(false);
 
   // Sync with store when store updates
   // eslint-disable-next-line qwik/no-use-visible-task
@@ -243,11 +316,43 @@ export default component$(() => {
     }
   });
 
+  const loadHoldStats = $(async () => {
+    loadingHold.value = true;
+    try {
+      const stats = await invoke<{
+        units_on_hold: number;
+        pending_orders_count: number;
+        total_hold_value: number;
+      }>("shop_get_b2b_hold_stats");
+      unitsOnHold.value = stats.units_on_hold || 0;
+      holdOrdersCount.value = stats.pending_orders_count || 0;
+    } catch (e) {
+      console.warn("[Inventory] loadHoldStats fallback:", e);
+      try {
+        const orders = await invoke<any[]>("shop_list_sales_orders", { statusFilter: null, limit: 100, offset: 0 });
+        const openOrders = (orders || []).filter(o => o.status !== "invoiced" && o.status !== "rejected" && o.status !== "cancelled");
+        holdOrdersCount.value = openOrders.length;
+      } catch {}
+    } finally {
+      loadingHold.value = false;
+    }
+  });
+
   const reloadAll = $(async () => {
-    loadPosition();
-    loadLedgerPage(true);
-    loadReceipts();
-    store.refresh();
+    isRefreshing.value = true;
+    try {
+      await Promise.all([
+        loadPosition(),
+        loadLedgerPage(true),
+        loadReceipts(),
+        loadHoldStats(),
+        store.refresh(),
+      ]);
+    } finally {
+      setTimeout(() => {
+        isRefreshing.value = false;
+      }, 350);
+    }
   });
 
   // eslint-disable-next-line qwik/no-use-visible-task
@@ -255,6 +360,7 @@ export default component$(() => {
     if (positions.value.length === 0) loadPosition();
     if (ledger.value.length === 0) loadLedgerPage(true);
     loadReceipts();
+    loadHoldStats();
   });
 
   // ── Computed ───────────────────────────────────────────────────────────
@@ -293,10 +399,34 @@ export default component$(() => {
   });
 
   const totalSkus  = useComputed$(() => new Set(positions.value.map(p => p.item_id)).size);
+  const totalUnits = useComputed$(() =>
+    positions.value.reduce((s, p) => s + Math.max(0, p.qty_on_hand), 0)
+  );
   const lowCount   = useComputed$(() => positions.value.filter(p => p.is_low).length);
   const zeroCount  = useComputed$(() => positions.value.filter(p => p.qty_on_hand <= 0).length);
   const stockValue = useComputed$(() =>
     ledger.value.reduce((s, e) => s + e.qty_in * e.unit_cost, 0)
+  );
+
+  // Today stats for cards & tab badges
+  const todayStart = new Date(); todayStart.setHours(0, 0, 0, 0);
+  const todayTs = todayStart.getTime() / 1000;
+
+  const todayMovements = useComputed$(() =>
+    ledger.value.filter(e => e.created_at >= todayTs)
+  );
+  const todayMovementsIn = useComputed$(() =>
+    todayMovements.value.filter(e => e.qty_in > 0).reduce((s, e) => s + e.qty_in, 0)
+  );
+  const todayMovementsOut = useComputed$(() =>
+    todayMovements.value.filter(e => e.qty_out > 0).reduce((s, e) => s + e.qty_out, 0)
+  );
+
+  const todayPurchases = useComputed$(() =>
+    receipts.value.filter(r => (r.doc_date || r.created_at) >= todayTs)
+  );
+  const todayPurchasesTotal = useComputed$(() =>
+    todayPurchases.value.reduce((s, r) => s + (r.grand_total || 0), 0)
   );
 
   const openAdjust = $((itemId: string, itemName: string) => {
@@ -353,14 +483,51 @@ export default component$(() => {
       {/* ── 1. Stats cards ─────────────────────────────────────────────────── */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(140px,1fr))", gap: "0.75rem", marginBottom: "1rem" }}>
         {[
-          { label: "Total SKUs",  value: String(totalSkus.value),    warn: false },
-          { label: "Low Stock",   value: String(lowCount.value),      warn: lowCount.value > 0 },
-          { label: "Zero Stock",  value: String(zeroCount.value),     warn: zeroCount.value > 0 },
-          { label: "Stock Value", value: fmtCur(stockValue.value),    warn: false, small: true },
+          { label: "Total SKUs",   value: String(totalSkus.value),    warn: false },
+          { label: "Units on Hand", value: fmt(totalUnits.value),      warn: false },
+          { label: "Stock Value",  value: fmtCur(stockValue.value),   warn: false, small: true },
+          { label: "Low Stock",    value: String(lowCount.value),     warn: lowCount.value > 0 },
+          { label: "Zero Stock",   value: String(zeroCount.value),    warn: zeroCount.value > 0 },
+          {
+            label: "Today's Inward",
+            value: todayPurchasesTotal.value > 0 ? fmtCur(todayPurchasesTotal.value) : "—",
+            sub: `${todayPurchases.value.length} purchase${todayPurchases.value.length !== 1 ? "s" : ""}`,
+            warn: false,
+            small: true,
+          },
+          {
+            label: "Units on Hold",
+            badge: "B2B Orders",
+            value: loadingHold.value && unitsOnHold.value === 0 ? "—" : fmt(unitsOnHold.value),
+            sub: `${holdOrdersCount.value} B2B order${holdOrdersCount.value !== 1 ? "s" : ""}`,
+            warn: false,
+            clickable: true,
+            title: "Reserved units for pending B2B orders from Online Order Review (Click to view orders in Billing)",
+            onClick$: $(() => nav("/dashboard/shop/products/billing/?tab=orders")),
+          },
         ].map(c => (
-          <div key={c.label} style={{ background: "var(--surface-2)", border: `1px solid ${c.warn ? "rgba(239,68,68,0.35)" : "var(--border)"}`, borderRadius: "0.5rem", padding: "0.75rem 1rem" }}>
-            <div style={{ fontSize: c.small ? "1rem" : "1.5rem", fontWeight: "700", color: c.warn ? "var(--error)" : "var(--text-primary)", fontVariantNumeric: "tabular-nums", lineHeight: 1.2 }}>{c.value}</div>
-            <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.2rem" }}>{c.label}</div>
+          <div
+            key={c.label}
+            onClick$={c.onClick$}
+            title={c.title}
+            class={`inv-stat-card ${c.clickable ? "clickable" : ""} ${c.warn ? "warn" : ""}`}
+          >
+            <div>
+              <div style={{ fontSize: c.small ? "1.125rem" : "1.5rem", fontWeight: "700", color: c.warn ? "var(--error)" : "var(--text-primary)", fontVariantNumeric: "tabular-nums", lineHeight: 1.2 }}>{c.value}</div>
+              <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.2rem", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.25rem" }}>
+                <span>{c.label}</span>
+                {c.badge && (
+                  <span style={{ fontSize: "0.625rem", background: "rgba(59,130,246,0.12)", color: "var(--accent, #3b82f6)", padding: "0.05rem 0.35rem", borderRadius: "0.25rem", fontWeight: "600", whiteSpace: "nowrap" }}>
+                    {c.badge}
+                  </span>
+                )}
+              </div>
+            </div>
+            {c.sub && (
+              <div style={{ fontSize: "0.6875rem", color: "var(--text-secondary)", marginTop: "0.35rem", opacity: 0.85 }}>
+                {c.sub}
+              </div>
+            )}
           </div>
         ))}
       </div>
@@ -391,12 +558,30 @@ export default component$(() => {
           <button type="button" class={`inv-tab ${tab.value === "movements" ? "active" : "inactive"}`} onClick$={() => { tab.value = "movements"; }}>
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="20" x2="12" y2="10"/><line x1="18" y1="20" x2="18" y2="4"/><line x1="6" y1="20" x2="6" y2="16"/></svg>
             Movements
-            {ledger.value.length > 0 && <span class="inv-badge">{ledger.value.length}{hasMore.value ? "+" : ""}</span>}
+            <span
+              class="inv-badge"
+              style={{
+                background: todayMovements.value.length > 0 ? "var(--button-primary-bg, var(--accent))" : "rgba(128,128,128,0.2)",
+                color: todayMovements.value.length > 0 ? "var(--button-primary-text)" : "var(--text-secondary)",
+              }}
+              title={`${todayMovements.value.length} movement${todayMovements.value.length !== 1 ? "s" : ""} today`}
+            >
+              {todayMovements.value.length}
+            </span>
           </button>
           <button type="button" class={`inv-tab ${tab.value === "purchases" ? "active" : "inactive"}`} onClick$={() => { tab.value = "purchases"; }}>
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
             Purchases
-            {receipts.value.length > 0 && <span class="inv-badge">{receipts.value.length}</span>}
+            <span
+              class="inv-badge"
+              style={{
+                background: todayPurchases.value.length > 0 ? "var(--button-primary-bg, var(--accent))" : "rgba(128,128,128,0.2)",
+                color: todayPurchases.value.length > 0 ? "var(--button-primary-text)" : "var(--text-secondary)",
+              }}
+              title={`${todayPurchases.value.length} purchase${todayPurchases.value.length !== 1 ? "s" : ""} today`}
+            >
+              {todayPurchases.value.length}
+            </span>
           </button>
         </div>
 
@@ -415,9 +600,18 @@ export default component$(() => {
         </button>
 
         {/* Refresh */}
-        <button type="button" onClick$={reloadAll}
-          style={{ display: "flex", alignItems: "center", justifyContent: "center", background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.375rem", width: "2.25rem", height: "2.25rem", cursor: "pointer", color: "var(--text-secondary)", flexShrink: 0 }}>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 4v6h-6"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+        <button
+          type="button"
+          onClick$={reloadAll}
+          disabled={isRefreshing.value}
+          class="pb-refresh-btn"
+          title="Refresh inventory and movements"
+          aria-label="Refresh inventory"
+        >
+          <LuRefreshCw
+            style="width: 0.9375rem; height: 0.9375rem;"
+            class={isRefreshing.value ? "pb-refresh-spinning" : ""}
+          />
         </button>
       </div>
 
@@ -760,6 +954,13 @@ export default component$(() => {
                 ))}
               </tbody>
             </table>
+
+            {/* Footer: count */}
+            <div style={{ padding: "0.75rem 0.875rem", borderTop: "1px solid var(--border)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "1rem" }}>
+              <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
+                {filteredReceipts.value.length} purchase receipt{filteredReceipts.value.length !== 1 ? "s" : ""}{search.value ? " (filtered)" : ""} · newest first
+              </span>
+            </div>
           </div>
         )
       )}

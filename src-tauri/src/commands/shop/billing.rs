@@ -41,6 +41,7 @@ pub struct InvoiceLine {
     pub unit_cost: f64, // for profit calculation
     pub landing_cost: Option<f64>,
     pub mrp: Option<f64>,
+    pub hsn_sac_code: Option<String>,
     pub scheme_on: Option<f64>,
     pub scheme_free: Option<f64>,
     pub discount_pct: f64,
@@ -144,6 +145,7 @@ pub struct CreateInvoiceData {
     pub bill_discount_amt: Option<f64>,
     pub user_id: Option<String>,
     pub updated_by: Option<String>,
+    pub sales_order_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -161,6 +163,7 @@ pub struct UpdateInvoiceData {
     pub bill_discount_amt: Option<f64>,
     pub user_id: Option<String>,
     pub updated_by: Option<String>,
+    pub sales_order_id: Option<String>,
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -466,6 +469,21 @@ pub async fn shop_create_invoice(
                 }
             }
         }
+        let mut hsn = line.hsn_sac_code.clone().unwrap_or_default();
+        if hsn.trim().is_empty() {
+            if let Ok(mut item_rows) = conn
+                .query("SELECT hsn_sac_code FROM shop_items WHERE id = ?1", crate::turso_params![line.item_id.clone()])
+                .await
+            {
+                if let Ok(Some(i_row)) = item_rows.next().await {
+                    if let Ok(Some(code)) = i_row.get::<Option<String>>(0) {
+                        if !code.trim().is_empty() {
+                            hsn = code;
+                        }
+                    }
+                }
+            }
+        }
         let line_meta = {
             let raw_meta = line.line_meta.clone().unwrap_or_else(|| "{}".to_string());
             let mut meta_val: serde_json::Value = serde_json::from_str(&raw_meta).unwrap_or_else(|_| serde_json::json!({}));
@@ -473,6 +491,12 @@ pub async fn shop_create_invoice(
                 if meta_val.get("pack").is_none() || meta_val["pack"].as_str().map_or(true, |s| s.is_empty()) {
                     meta_val["pack"] = serde_json::Value::String(ps.clone());
                     meta_val["pack_size"] = serde_json::Value::String(ps.clone());
+                }
+            }
+            if !hsn.trim().is_empty() {
+                if meta_val.get("hsn_sac_code").is_none() || meta_val["hsn_sac_code"].as_str().map_or(true, |s| s.is_empty()) {
+                    meta_val["hsn_sac_code"] = serde_json::Value::String(hsn.clone());
+                    meta_val["hsn"] = serde_json::Value::String(hsn.clone());
                 }
             }
             if let Some(ed) = line.extra_discount {
@@ -506,7 +530,6 @@ pub async fn shop_create_invoice(
         };
 
         let mrp = line.mrp.unwrap_or(0.0);
-        let hsn = line.hsn_sac_code.clone().unwrap_or_default();
         let free_qty = line.free_qty.unwrap_or(0.0);
         let scheme_on = line.scheme_on.unwrap_or(0.0);
         let scheme_free = line.scheme_free.unwrap_or(0.0);
@@ -527,7 +550,7 @@ pub async fn shop_create_invoice(
                 line.item_id.clone(),
                 line.batch_id.clone(),
                 line.item_name.clone(),
-                hsn,
+                hsn.clone(),
                 line.qty,
                 free_qty,
                 pack_size.clone(),
@@ -577,6 +600,7 @@ pub async fn shop_create_invoice(
             unit_cost,
             landing_cost: Some(landing_cost),
             mrp: Some(mrp),
+            hsn_sac_code: if hsn.trim().is_empty() { None } else { Some(hsn.clone()) },
             scheme_on: Some(scheme_on),
             scheme_free: Some(scheme_free),
             discount_pct: disc_pct,
@@ -705,24 +729,35 @@ pub async fn shop_create_invoice(
 
         if let Some(wh_id) = default_wh {
             for line in &data.lines {
-                let mut ti_rows = conn
-                    .query(
-                        "SELECT track_inventory FROM shop_items WHERE id = ? LIMIT 1",
-                        crate::turso_params![line.item_id.clone()],
-                    )
-                    .await
-                    .ok();
-                let track = if let Some(ref mut r) = ti_rows {
-                    if let Ok(Some(row)) = r.next().await {
-                        row.get::<i64>(0).unwrap_or(0)
+                let track = {
+                    let mut ti_rows = conn
+                        .query(
+                            "SELECT COALESCE( \
+                                (SELECT track_inventory FROM shop_items WHERE id = ?1 LIMIT 1), \
+                                (SELECT track_inventory FROM shop_item_variants WHERE id = ?1 LIMIT 1), \
+                                0 \
+                            )",
+                            crate::turso_params![line.item_id.clone()],
+                        )
+                        .await
+                        .ok();
+                    if let Some(ref mut r) = ti_rows {
+                        if let Ok(Some(row)) = r.next().await {
+                            row.get::<i64>(0).unwrap_or(0)
+                        } else {
+                            0
+                        }
                     } else {
                         0
                     }
-                } else {
-                    0
                 };
 
                 if track == 1 {
+                    // Decrement variant stock_qty if this item is in shop_item_variants
+                    let _ = conn.execute(
+                        "UPDATE shop_item_variants SET stock_qty = MAX(0, stock_qty - ?1) WHERE id = ?2 AND profile_id = ?3",
+                        crate::turso_params![line.qty, line.item_id.clone(), profile_id_for_ledger.clone()],
+                    ).await;
                     let mut bal_rows = conn
                         .query(
                             "SELECT COALESCE(SUM(qty_in) - SUM(qty_out), 0) \
@@ -760,6 +795,16 @@ pub async fn shop_create_invoice(
                         .await;
                 }
             }
+        }
+    }
+
+    // If linked to a sales order, mark the sales order as invoiced
+    if let Some(ref so_id) = data.sales_order_id {
+        if !so_id.trim().is_empty() {
+            let _ = conn.execute(
+                "UPDATE shop_documents SET status = 'invoiced', updated_at = (strftime('%s','now')) WHERE id = ?1 AND profile_id = ?2",
+                crate::turso_params![so_id.clone(), profile_id_for_ledger.clone()],
+            ).await;
         }
     }
 
@@ -857,7 +902,7 @@ pub async fn shop_get_invoice(
          LEFT JOIN shop_customers c ON c.id = d.customer_id AND c.profile_id = d.profile_id \
          LEFT JOIN users uc ON uc.id = d.user_id \
          LEFT JOIN users uu ON uu.id = d.updated_by \
-         WHERE d.id = ? AND d.profile_id = ? AND d.doc_type = 'invoice'",
+         WHERE d.id = ? AND d.profile_id = ? AND d.doc_type IN ('invoice', 'sales_order', 'estimate', 'proforma', 'job_order')",
             crate::turso_params![invoice_id.clone(), profile_id.clone()],
         )
         .await
@@ -959,10 +1004,10 @@ pub async fn shop_get_invoice(
                     }
                 }
             }
-            if let Some(hsn) = resolved_hsn {
+            if let Some(ref hsn) = resolved_hsn {
                 if !hsn.trim().is_empty() && (obj.get("hsn_sac_code").is_none() || obj["hsn_sac_code"].as_str().map_or(true, |s| s.is_empty())) {
                     obj["hsn_sac_code"] = serde_json::Value::String(hsn.clone());
-                    obj["hsn"] = serde_json::Value::String(hsn);
+                    obj["hsn"] = serde_json::Value::String(hsn.clone());
                 }
             }
             if let Some(brand_mfg) = resolved_brand_name {
@@ -993,6 +1038,7 @@ pub async fn shop_get_invoice(
             conversion_factor: row.get(15).ok(),
             landing_cost: row.get(16).ok(),
             mrp: row.get(17).ok(),
+            hsn_sac_code: resolved_hsn,
             scheme_on: row.get(18).ok(),
             scheme_free: row.get(19).ok(),
             pricing_snapshot: row.get(23).ok(),
@@ -1308,7 +1354,6 @@ pub async fn shop_update_invoice(
         let line_tax = lt.cgst + lt.sgst + lt.igst;
         let line_grand = lt.taxable + line_tax;
         let mrp = line.mrp.unwrap_or(0.0);
-        let hsn = line.hsn_sac_code.clone().unwrap_or_default();
         let free_qty = line.free_qty.unwrap_or(0.0);
         let scheme_on = line.scheme_on.unwrap_or(0.0);
         let scheme_free = line.scheme_free.unwrap_or(0.0);
@@ -1322,6 +1367,21 @@ pub async fn shop_update_invoice(
                     if let Ok(ps) = i_row.get::<String>(0) {
                         if !ps.trim().is_empty() {
                             pack_size = Some(ps);
+                        }
+                    }
+                }
+            }
+        }
+        let mut hsn = line.hsn_sac_code.clone().unwrap_or_default();
+        if hsn.trim().is_empty() {
+            if let Ok(mut item_rows) = conn
+                .query("SELECT hsn_sac_code FROM shop_items WHERE id = ?1", crate::turso_params![line.item_id.clone()])
+                .await
+            {
+                if let Ok(Some(i_row)) = item_rows.next().await {
+                    if let Ok(Some(code)) = i_row.get::<Option<String>>(0) {
+                        if !code.trim().is_empty() {
+                            hsn = code;
                         }
                     }
                 }
@@ -1354,6 +1414,12 @@ pub async fn shop_update_invoice(
                     meta_val["pack_size"] = serde_json::Value::String(ps.clone());
                 }
             }
+            if !hsn.trim().is_empty() {
+                if meta_val.get("hsn_sac_code").is_none() || meta_val["hsn_sac_code"].as_str().map_or(true, |s| s.is_empty()) {
+                    meta_val["hsn_sac_code"] = serde_json::Value::String(hsn.clone());
+                    meta_val["hsn"] = serde_json::Value::String(hsn.clone());
+                }
+            }
             if let Some(ed) = line.extra_discount {
                 if ed > 0.0 {
                     meta_val["extra_discount"] = serde_json::json!(ed);
@@ -1381,7 +1447,7 @@ pub async fn shop_update_invoice(
                 data.invoice_id.clone(),
                 line.item_id.clone(),
                 line.item_name.clone(),
-                hsn,
+                hsn.clone(),
                 line.qty,
                 free_qty,
                 pack_size.clone(),
@@ -1431,6 +1497,7 @@ pub async fn shop_update_invoice(
             unit_cost,
             landing_cost: Some(landing_cost),
             mrp: Some(mrp),
+            hsn_sac_code: if hsn.trim().is_empty() { None } else { Some(hsn.clone()) },
             scheme_on: Some(scheme_on),
             scheme_free: Some(scheme_free),
             discount_pct: disc_pct,
@@ -1544,24 +1611,35 @@ pub async fn shop_update_invoice(
 
         if let Some(wh_id) = default_wh {
             for line in &data.lines {
-                let mut ti_rows = conn
-                    .query(
-                        "SELECT track_inventory FROM shop_items WHERE id = ? LIMIT 1",
-                        crate::turso_params![line.item_id.clone()],
-                    )
-                    .await
-                    .ok();
-                let track = if let Some(ref mut r) = ti_rows {
-                    if let Ok(Some(row)) = r.next().await {
-                        row.get::<i64>(0).unwrap_or(0)
+                let track = {
+                    let mut ti_rows = conn
+                        .query(
+                            "SELECT COALESCE( \
+                                (SELECT track_inventory FROM shop_items WHERE id = ?1 LIMIT 1), \
+                                (SELECT track_inventory FROM shop_item_variants WHERE id = ?1 LIMIT 1), \
+                                0 \
+                            )",
+                            crate::turso_params![line.item_id.clone()],
+                        )
+                        .await
+                        .ok();
+                    if let Some(ref mut r) = ti_rows {
+                        if let Ok(Some(row)) = r.next().await {
+                            row.get::<i64>(0).unwrap_or(0)
+                        } else {
+                            0
+                        }
                     } else {
                         0
                     }
-                } else {
-                    0
                 };
 
                 if track == 1 {
+                    // Decrement variant stock_qty if this item is in shop_item_variants
+                    let _ = conn.execute(
+                        "UPDATE shop_item_variants SET stock_qty = MAX(0, stock_qty - ?1) WHERE id = ?2 AND profile_id = ?3",
+                        crate::turso_params![line.qty, line.item_id.clone(), profile_id.clone()],
+                    ).await;
                     let mut bal_rows = conn
                         .query(
                             "SELECT COALESCE(SUM(qty_in) - SUM(qty_out), 0) \
@@ -1624,7 +1702,7 @@ pub async fn shop_update_invoice(
          LEFT JOIN users uc ON uc.id = d.user_id \
          LEFT JOIN users uu ON uu.id = d.updated_by \
          WHERE d.id = ? AND d.profile_id = ?",
-            crate::turso_params![data.invoice_id.clone(), profile_id],
+            crate::turso_params![data.invoice_id.clone(), profile_id.clone()],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -1668,6 +1746,16 @@ pub async fn shop_update_invoice(
     } else {
         return Err("Invoice not found after update".to_string());
     };
+
+    // If linked to a sales order, mark the sales order as invoiced
+    if let Some(ref so_id) = data.sales_order_id {
+        if !so_id.trim().is_empty() {
+            let _ = conn.execute(
+                "UPDATE shop_documents SET status = 'invoiced', updated_at = (strftime('%s','now')) WHERE id = ?1 AND profile_id = ?2",
+                crate::turso_params![so_id.clone(), profile_id.clone()],
+            ).await;
+        }
+    }
 
     Ok(InvoiceWithLines {
         invoice,
@@ -1828,6 +1916,216 @@ pub async fn shop_download_pdf(file_name: String, base64_data: String) -> Result
 #[tauri::command]
 pub async fn shop_open_url(url: String) -> Result<(), String> {
     open::that(&url).map_err(|e| format!("Failed to open URL: {}", e))
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// B2B WHOLESALE & SALES ORDERS
+// ══════════════════════════════════════════════════════════════════════════════
+
+#[tauri::command]
+pub async fn shop_list_sales_orders(
+    status_filter: Option<String>,
+    limit: Option<i64>,
+    offset: Option<i64>,
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<Invoice>, String> {
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let lim = limit.unwrap_or(30);
+    let off = offset.unwrap_or(0);
+
+    let filter_active = status_filter
+        .as_ref()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty() && *s != "all");
+
+    let mut rows = match filter_active {
+        Some(st) => {
+            conn.query(
+                "SELECT d.id, d.profile_id, d.user_id, d.updated_by, d.doc_number, d.doc_date, d.status, d.channel, \
+                 COALESCE(d.service_mode, 'delivery') as service_mode, \
+                 d.subtotal, d.discount_amt, d.tax_amount, d.grand_total, d.amount_paid, d.amount_due, \
+                 d.profit, d.notes, d.created_at, d.updated_at, \
+                 c.name as customer_name, \
+                 (SELECT payment_mode FROM shop_document_payments \
+                  WHERE document_id = d.id ORDER BY created_at DESC LIMIT 1) as payment_mode, \
+                 c.phone as customer_phone, c.email as customer_email, c.gstin as customer_gstin, \
+                 c.pan as customer_pan, c.billing_addr as customer_address, c.city as customer_city, \
+                 c.state as customer_state, c.dl_no as customer_dl_no, \
+                 COALESCE(c.gst_supply_type, 'regular') as customer_gst_supply_type, \
+                 c.country as customer_country, \
+                 COALESCE(NULLIF(TRIM(COALESCE(uc.first_name, '') || ' ' || COALESCE(uc.last_name, '')), ''), uc.username, uc.email) as creator_name, \
+                 COALESCE(NULLIF(TRIM(COALESCE(uu.first_name, '') || ' ' || COALESCE(uu.last_name, '')), ''), uu.username, uu.email) as updater_name \
+                 FROM shop_documents d \
+                 LEFT JOIN shop_customers c ON c.id = d.customer_id AND c.profile_id = d.profile_id \
+                 LEFT JOIN users uc ON uc.id = d.user_id \
+                 LEFT JOIN users uu ON uu.id = d.updated_by \
+                 WHERE d.profile_id = ?1 AND (d.doc_type IN ('sales_order', 'order') OR (d.channel = 'online' AND d.doc_type != 'invoice')) AND d.status = ?2 \
+                 ORDER BY d.created_at DESC LIMIT ?3 OFFSET ?4",
+                crate::turso_params![profile_id, st.to_string(), lim, off],
+            )
+            .await
+            .map_err(|e| e.to_string())?
+        }
+        None => {
+            conn.query(
+                "SELECT d.id, d.profile_id, d.user_id, d.updated_by, d.doc_number, d.doc_date, d.status, d.channel, \
+                 COALESCE(d.service_mode, 'delivery') as service_mode, \
+                 d.subtotal, d.discount_amt, d.tax_amount, d.grand_total, d.amount_paid, d.amount_due, \
+                 d.profit, d.notes, d.created_at, d.updated_at, \
+                 c.name as customer_name, \
+                 (SELECT payment_mode FROM shop_document_payments \
+                  WHERE document_id = d.id ORDER BY created_at DESC LIMIT 1) as payment_mode, \
+                 c.phone as customer_phone, c.email as customer_email, c.gstin as customer_gstin, \
+                 c.pan as customer_pan, c.billing_addr as customer_address, c.city as customer_city, \
+                 c.state as customer_state, c.dl_no as customer_dl_no, \
+                 COALESCE(c.gst_supply_type, 'regular') as customer_gst_supply_type, \
+                 c.country as customer_country, \
+                 COALESCE(NULLIF(TRIM(COALESCE(uc.first_name, '') || ' ' || COALESCE(uc.last_name, '')), ''), uc.username, uc.email) as creator_name, \
+                 COALESCE(NULLIF(TRIM(COALESCE(uu.first_name, '') || ' ' || COALESCE(uu.last_name, '')), ''), uu.username, uu.email) as updater_name \
+                 FROM shop_documents d \
+                 LEFT JOIN shop_customers c ON c.id = d.customer_id AND c.profile_id = d.profile_id \
+                 LEFT JOIN users uc ON uc.id = d.user_id \
+                 LEFT JOIN users uu ON uu.id = d.updated_by \
+                 WHERE d.profile_id = ?1 AND (d.doc_type IN ('sales_order', 'order') OR (d.channel = 'online' AND d.doc_type != 'invoice')) \
+                 ORDER BY d.created_at DESC LIMIT ?2 OFFSET ?3",
+                crate::turso_params![profile_id, lim, off],
+            )
+            .await
+            .map_err(|e| e.to_string())?
+        }
+    };
+
+    let mut orders = Vec::new();
+    while let Ok(Some(row)) = rows.next().await {
+        orders.push(Invoice {
+            id: row.get(0).unwrap_or_default(),
+            profile_id: row.get(1).unwrap_or_default(),
+            user_id: row.get(2).ok(),
+            updated_by: row.get(3).ok(),
+            doc_number: row.get(4).unwrap_or_default(),
+            doc_date: row.get(5).unwrap_or(0),
+            status: row.get(6).unwrap_or_else(|_| "pending_approval".to_string()),
+            channel: row.get(7).unwrap_or_else(|_| "online".to_string()),
+            service_mode: row.get(8).ok(),
+            subtotal: row.get(9).unwrap_or(0.0),
+            discount_amt: row.get(10).unwrap_or(0.0),
+            tax_amount: row.get(11).unwrap_or(0.0),
+            grand_total: row.get(12).unwrap_or(0.0),
+            amount_paid: row.get(13).unwrap_or(0.0),
+            amount_due: row.get(14).unwrap_or(0.0),
+            profit: row.get(15).unwrap_or(0.0),
+            notes: row.get(16).ok(),
+            created_at: row.get(17).unwrap_or(0),
+            updated_at: row.get(18).unwrap_or(0),
+            customer_name: row.get(19).ok(),
+            payment_mode: row.get(20).ok(),
+            customer_phone: row.get(21).ok(),
+            customer_email: row.get(22).ok(),
+            customer_gstin: row.get(23).ok(),
+            customer_pan: row.get(24).ok(),
+            customer_address: row.get(25).ok(),
+            customer_city: row.get(26).ok(),
+            customer_state: row.get(27).ok(),
+            customer_dl_no: row.get(28).ok(),
+            customer_gst_supply_type: row.get(29).ok(),
+            customer_country: row.get(30).ok(),
+            creator_name: row.get(31).ok(),
+            updater_name: row.get(32).ok(),
+        });
+    }
+
+    Ok(orders)
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ConvertSalesOrderData {
+    pub order_id: String,
+    pub lines: Vec<BillLine>,
+    pub notes: Option<String>,
+    pub bill_discount_pct: Option<f64>,
+    pub bill_discount_amt: Option<f64>,
+}
+
+#[tauri::command]
+pub async fn shop_convert_sales_order_to_invoice(
+    data: ConvertSalesOrderData,
+    state: State<'_, Arc<AppState>>,
+) -> Result<InvoiceWithLines, String> {
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    // Verify order exists
+    let mut order_row = conn
+        .query(
+            "SELECT customer_id, notes FROM shop_documents WHERE id = ? AND profile_id = ? AND doc_type IN ('sales_order', 'order') LIMIT 1",
+            crate::turso_params![data.order_id.clone(), profile_id.clone()],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let (cust_id, existing_notes) = if let Ok(Some(row)) = order_row.next().await {
+        let cid: Option<String> = row.get(0).ok();
+        let n: Option<String> = row.get(1).ok();
+        (cid, n)
+    } else {
+        return Err("Sales order not found".to_string());
+    };
+
+    // Create confirmed tax invoice
+    let create_inv_data = CreateInvoiceData {
+        customer_id: cust_id,
+        vendor_id: None,
+        channel: Some("wholesale".to_string()),
+        service_mode: Some("delivery".to_string()),
+        notes: data.notes.or(existing_notes),
+        lines: data.lines,
+        status: Some("confirmed".to_string()),
+        doc_type: Some("invoice".to_string()),
+        bill_discount_pct: data.bill_discount_pct,
+        bill_discount_amt: data.bill_discount_amt,
+        user_id: None,
+        updated_by: None,
+        sales_order_id: Some(data.order_id.clone()),
+    };
+
+    let invoice_res = shop_create_invoice(create_inv_data, state.clone()).await?;
+
+    // Mark sales order as invoiced
+    let _ = conn.execute(
+        "UPDATE shop_documents SET status = 'invoiced', updated_at = (strftime('%s','now')) WHERE id = ? AND profile_id = ?",
+        crate::turso_params![data.order_id.clone(), profile_id.clone()],
+    ).await;
+
+    Ok(invoice_res)
+}
+
+#[tauri::command]
+pub async fn shop_reject_sales_order(
+    order_id: String,
+    reason: Option<String>,
+    state: State<'_, Arc<AppState>>,
+) -> Result<(), String> {
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let note_append = match reason {
+        Some(r) => format!(" [Rejected: {}]", r),
+        None => " [Rejected by Wholesaler]".to_string(),
+    };
+
+    conn.execute(
+        "UPDATE shop_documents SET status = 'rejected', notes = COALESCE(notes, '') || ?, updated_at = (strftime('%s','now')) WHERE id = ? AND profile_id = ? AND doc_type IN ('sales_order', 'order')",
+        crate::turso_params![note_append, order_id, profile_id],
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+
+    Ok(())
 }
 
 

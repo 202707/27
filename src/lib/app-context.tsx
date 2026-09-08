@@ -24,6 +24,8 @@ export interface AppContextState {
   loading: Signal<boolean>;
   viewMode: Signal<"grid" | "list">;
   sidebarMode: Signal<"expanded" | "collapsed" | "hidden">;
+  agentChatOpen: Signal<boolean>;
+  agentChatWidth: Signal<number>;
 }
 
 export const AppContext = createContextId<AppContextState>("bk.app-context");

@@ -14,15 +14,91 @@ import {
   LuChevronDown,
   LuSearch,
   LuInfo,
+  LuSparkles,
+  LuCheck,
+  LuRefreshCw,
 } from "@qwikest/icons/lucide";
 import { SlideOver } from "~/components/SlideOver";
 import { invoke } from "@tauri-apps/api/core";
 import composioLogoUrl from "~/assets/composio.svg?url";
 
+export interface ModelOption {
+  id: string;
+  name: string;
+  badge?: string;
+  price?: string;
+  isRecent?: boolean;
+}
+
+export const PROVIDER_MODELS: Record<string, ModelOption[]> = {
+  gemini: [
+    { id: "gemini-3.1-flash-lite", name: "Gemini 3.1 Flash Lite", badge: "Default" },
+    { id: "gemini-3.1-flash", name: "Gemini 3.1 Flash", badge: "Fast" },
+    { id: "gemini-3.1-pro", name: "Gemini 3.1 Pro", badge: "Pro Reasoning" },
+    { id: "gemini-3.5-flash", name: "Gemini 3.5 Flash", badge: "Next-Gen" },
+    { id: "gemini-3.5-flash-lite", name: "Gemini 3.5 Flash Lite", badge: "Sub-Second" },
+    { id: "gemini-3.8-flash", name: "Gemini 3.8 Flash", badge: "Flagship Speed" },
+    { id: "gemini-2.5-flash", name: "Gemini 2.5 Flash", badge: "Stable" },
+    { id: "gemini-2.5-pro", name: "Gemini 2.5 Pro", badge: "Reasoning" },
+  ],
+  openrouter: [
+    { id: "google/gemini-3.5-flash-lite", name: "Gemini 3.5 Flash Lite", badge: "Default" },
+    { id: "anthropic/claude-5-sonnet", name: "Claude Sonnet 5", badge: "Flagship" },
+    { id: "openai/gpt-5.4-nano", name: "GPT-5.4 Nano", badge: "Ultra Fast" },
+    { id: "openai/gpt-5.4-mini", name: "GPT-5.4 Mini", badge: "Fast & Smart" },
+    { id: "anthropic/claude-3.7-sonnet", name: "Claude 3.7 Sonnet", badge: "Hybrid Reasoning" },
+    { id: "anthropic/claude-3.5-sonnet", name: "Claude 3.5 Sonnet", badge: "Most Popular" },
+    { id: "google/gemini-3.1-pro", name: "Gemini 3.1 Pro", badge: "Google Pro" },
+    { id: "google/gemini-3.1-flash", name: "Gemini 3.1 Flash", badge: "Google Fast" },
+    { id: "openai/gpt-4o", name: "GPT-4o", badge: "Omnimodel" },
+    { id: "openai/o3-mini", name: "o3-mini", badge: "Reasoning" },
+    { id: "deepseek/deepseek-r1", name: "DeepSeek R1", badge: "Open Reasoning" },
+    { id: "deepseek/deepseek-chat", name: "DeepSeek V3", badge: "High Speed" },
+    { id: "meta-llama/llama-3.3-70b-instruct", name: "Llama 3.3 70B", badge: "Meta AI" },
+    { id: "qwen/qwen-2.5-72b-instruct", name: "Qwen 2.5 72B", badge: "Top Coding" },
+  ],
+  anthropic: [
+    { id: "claude-5-sonnet", name: "Sonnet 5", badge: "Default" },
+    { id: "claude-3-7-sonnet-20250219", name: "Claude 3.7 Sonnet", badge: "Hybrid Reasoning" },
+    { id: "claude-3-5-sonnet-20241022", name: "Claude 3.5 Sonnet (v2)", badge: "Flagship" },
+    { id: "claude-3-5-haiku-20241022", name: "Claude 3.5 Haiku", badge: "Fast & Affordable" },
+    { id: "claude-3-opus-20240229", name: "Claude 3 Opus", badge: "Deep Analysis" },
+  ],
+  openai: [
+    { id: "gpt-5.4-nano", name: "GPT-5.4 Nano", badge: "Default" },
+    { id: "gpt-5.4-mini", name: "GPT-5.4 Mini", badge: "Fast & Smart" },
+    { id: "gpt-5.4", name: "GPT-5.4", badge: "Flagship" },
+    { id: "gpt-4o", name: "GPT-4o", badge: "Omnimodel" },
+    { id: "gpt-4o-mini", name: "GPT-4o Mini", badge: "Affordable" },
+    { id: "o3-mini", name: "o3-mini", badge: "Reasoning" },
+    { id: "o1", name: "o1", badge: "Deep Reasoning" },
+  ],
+  deepseek: [
+    { id: "deepseek-chat", name: "DeepSeek-V3", badge: "Flagship" },
+    { id: "deepseek-reasoner", name: "DeepSeek-R1", badge: "Reasoning" },
+  ],
+  groq: [
+    { id: "llama-3.3-70b-versatile", name: "Llama 3.3 70B", badge: "Ultra Fast" },
+    { id: "llama-3.1-8b-instant", name: "Llama 3.1 8B", badge: "Instant" },
+    { id: "deepseek-r1-distill-llama-70b", name: "DeepSeek R1 Distill 70B", badge: "Fast Reasoning" },
+  ],
+  mistral: [
+    { id: "mistral-large-latest", name: "Mistral Large", badge: "Flagship" },
+    { id: "mistral-small-latest", name: "Mistral Small", badge: "Fast" },
+    { id: "codestral-latest", name: "Codestral", badge: "Coding" },
+  ],
+  xai: [
+    { id: "grok-2-latest", name: "Grok 2", badge: "Flagship" },
+    { id: "grok-2-vision-1212", name: "Grok 2 Vision", badge: "Vision" },
+  ],
+};
+
 const COMMON_SERVICES = [
-  "zernio", "webflow", "composio", "gst_einvoice", "razorpay", "payu", "cashfree", "stripe", "paddle", "twilio", "sendgrid", "mailchimp", "openai",
-  "anthropic", "google", "slack", "notion", "airtable", "hubspot", "salesforce",
-  "zapier", "shopify", "github", "twitter", "instagram", "linkedin", "mcp"
+  "openrouter", "gemini", "anthropic", "openai", "deepseek", "groq", "mistral", "xai",
+  "zernio", "webflow", "composio", "gst_einvoice", "razorpay", "payu", "cashfree",
+  "stripe", "paddle", "twilio", "sendgrid", "mailchimp", "google", "slack",
+  "notion", "airtable", "hubspot", "salesforce", "zapier", "shopify", "github",
+  "twitter", "instagram", "linkedin", "mcp"
 ];
 
 const LOGO_TOKEN = "pk_IDWh7HGRQeK9H368zgbzTw";
@@ -30,6 +106,14 @@ const SERVICE_DOMAINS: Record<string, string> = {
   zernio:        "zernio.com",
   webflow:       "webflow.com",
   composio:      "composio.dev",
+  openrouter:    "openrouter.ai",
+  gemini:        "google.com",
+  anthropic:     "anthropic.com",
+  openai:        "openai.com",
+  deepseek:      "deepseek.com",
+  groq:          "groq.com",
+  mistral:       "mistral.ai",
+  xai:           "x.ai",
   gst_einvoice:  "gst.gov.in",
   razorpay:      "razorpay.com",
   payu:          "payu.in",
@@ -39,8 +123,6 @@ const SERVICE_DOMAINS: Record<string, string> = {
   twilio:        "twilio.com",
   sendgrid:      "sendgrid.com",
   mailchimp:     "mailchimp.com",
-  openai:        "openai.com",
-  anthropic:     "anthropic.com",
   google:        "google.com",
   slack:         "slack.com",
   notion:        "notion.so",
@@ -70,6 +152,41 @@ const getFieldConfig = (service: string) => {
     case "zernio":
       return [
         { id: "client_id", label: "Zernio API Key", type: "password", placeholder: "sk_..." }
+      ];
+    case "gemini":
+      return [
+        { id: "access_token", label: "Google Gemini API Key", type: "password", placeholder: "AIzaSy..." }
+      ];
+    case "openrouter":
+      return [
+        { id: "access_token", label: "OpenRouter API Key", type: "password", placeholder: "sk-or-v1-..." },
+        { id: "url", label: "Custom Base URL (Optional)", type: "url", placeholder: "https://openrouter.ai/api/v1" }
+      ];
+    case "anthropic":
+      return [
+        { id: "access_token", label: "Anthropic API Key", type: "password", placeholder: "sk-ant-api03-..." }
+      ];
+    case "openai":
+      return [
+        { id: "access_token", label: "OpenAI API Key", type: "password", placeholder: "sk-proj-..." },
+        { id: "url", label: "Custom Base URL (Optional)", type: "url", placeholder: "https://api.openai.com/v1" }
+      ];
+    case "deepseek":
+      return [
+        { id: "access_token", label: "DeepSeek API Key", type: "password", placeholder: "sk-..." },
+        { id: "url", label: "Custom Base URL (Optional)", type: "url", placeholder: "https://api.deepseek.com/v1" }
+      ];
+    case "groq":
+      return [
+        { id: "access_token", label: "Groq API Key", type: "password", placeholder: "gsk_..." }
+      ];
+    case "mistral":
+      return [
+        { id: "access_token", label: "Mistral API Key", type: "password", placeholder: "Paste your Mistral API key" }
+      ];
+    case "xai":
+      return [
+        { id: "access_token", label: "xAI API Key", type: "password", placeholder: "xai-..." }
       ];
     case "gst_einvoice":
       return [
@@ -164,12 +281,13 @@ interface FormState {
   password: string;
   mcp_server_url: string;
   external_profile_id: string;
+  extra: string;
 }
 
 const EMPTY_FORM: FormState = {
   name: "",
   label: "",
-  service: "zernio",
+  service: "openrouter",
   client_id: "",
   client_secret: "",
   access_token: "",
@@ -178,6 +296,7 @@ const EMPTY_FORM: FormState = {
   password: "",
   mcp_server_url: "",
   external_profile_id: "",
+  extra: "{}",
 };
 
 const inputStyle = {
@@ -216,6 +335,18 @@ export const ConnectionsModal = component$<ConnectionsModalProps>(({ open, editi
   const serviceDropdownOpen = useSignal(false);
   const serviceSearch = useSignal("");
 
+  // Model Selection Signals
+  const selectedModel = useSignal<string>("");
+  const modelDropdownOpen = useSignal(false);
+  const modelSearch = useSignal("");
+  const customModelInput = useSignal("");
+  const isCustomModel = useSignal(false);
+
+  // Live OpenRouter models
+  const liveOpenRouterModels = useSignal<any[]>([]);
+  const fetchingLiveModels = useSignal(false);
+  const onlyLast6Months = useSignal(true);
+
   const filteredServices = useComputed$(() => {
     const query = serviceSearch.value.toLowerCase().trim();
     const services = [...COMMON_SERVICES, "other"];
@@ -223,7 +354,84 @@ export const ConnectionsModal = component$<ConnectionsModalProps>(({ open, editi
     return services.filter(s => s.toLowerCase().includes(query));
   });
 
-  // Sync form when panel opens/closes
+  const fetchLiveOpenRouterModels$ = $(async () => {
+    fetchingLiveModels.value = true;
+    try {
+      const key = form.access_token || form.client_id;
+      const res = await invoke<any[]>("fetch_openrouter_models", {
+        apiKey: key.trim() || null,
+      });
+      if (Array.isArray(res) && res.length > 0) {
+        liveOpenRouterModels.value = res;
+      }
+    } catch (e) {
+      console.warn("Could not fetch live OpenRouter models:", e);
+    } finally {
+      fetchingLiveModels.value = false;
+    }
+  });
+
+  // Cross-provider pricing map from OpenRouter live data
+  const pricingMap = useComputed$(() => {
+    const map: Record<string, string> = {};
+    for (const m of liveOpenRouterModels.value) {
+      if (m.price_formatted) {
+        const idLower = m.id.toLowerCase();
+        map[idLower] = m.price_formatted;
+        // Also map without provider prefix (e.g. "gemini-2.5-flash", "gpt-4o", "claude-3-7-sonnet")
+        const slashIdx = idLower.indexOf("/");
+        if (slashIdx >= 0) {
+          const shortId = idLower.substring(slashIdx + 1);
+          if (!map[shortId]) {
+            map[shortId] = m.price_formatted;
+          }
+        }
+      }
+    }
+    return map;
+  });
+
+  const availableModels = useComputed$(() => {
+    const prices = pricingMap.value;
+
+    if (form.service === "openrouter" && liveOpenRouterModels.value.length > 0) {
+      const liveList = liveOpenRouterModels.value;
+      const filtered = onlyLast6Months.value 
+        ? liveList.filter(m => m.is_recent || m.id.includes("gemini") || m.id.includes("claude") || m.id.includes("gpt") || m.id.includes("deepseek"))
+        : liveList;
+
+      return filtered.map(m => ({
+        id: m.id,
+        name: m.name,
+        badge: m.badge || (m.is_recent ? "Recent" : undefined),
+        price: m.price_formatted || prices[m.id.toLowerCase()],
+        isRecent: m.is_recent,
+      }));
+    }
+
+    const presetList = PROVIDER_MODELS[form.service] || [];
+    return presetList.map(m => {
+      const matchedPrice = prices[m.id.toLowerCase()] || prices[`${form.service}/${m.id}`.toLowerCase()];
+      return {
+        ...m,
+        price: matchedPrice || m.price,
+      };
+    });
+  });
+
+  const filteredModels = useComputed$(() => {
+    const query = modelSearch.value.toLowerCase().trim();
+    const models = availableModels.value;
+    if (!query) return models;
+    return models.filter(m => 
+      m.name.toLowerCase().includes(query) || 
+      m.id.toLowerCase().includes(query) || 
+      (m.badge && m.badge.toLowerCase().includes(query)) ||
+      (m.price && m.price.toLowerCase().includes(query))
+    );
+  });
+
+  // Sync form when panel opens/closes or editing connection changes
   useTask$(({ track }) => {
     const conn = track(() => editingConnection.value);
     const isOpen = track(() => open.value);
@@ -236,14 +444,19 @@ export const ConnectionsModal = component$<ConnectionsModalProps>(({ open, editi
       availableProfiles.value = null;
       serviceDropdownOpen.value = false;
       serviceSearch.value = "";
+      modelDropdownOpen.value = false;
+      modelSearch.value = "";
+      selectedModel.value = "";
+      customModelInput.value = "";
+      isCustomModel.value = false;
       return;
     }
 
     if (conn) {
-      isEditMode.value = true;
+      isEditMode.value = !!conn.id;
       form.name = conn.name ?? "";
       form.label = conn.label ?? "";
-      form.service = conn.service ?? "zernio";
+      form.service = conn.service ?? "openrouter";
       form.client_id = conn.client_id ?? "";
       form.client_secret = conn.client_secret ?? "";
       form.access_token = conn.access_token ?? "";
@@ -252,12 +465,84 @@ export const ConnectionsModal = component$<ConnectionsModalProps>(({ open, editi
       form.password = conn.password ?? "";
       form.mcp_server_url = conn.mcp_server_url ?? "";
       form.external_profile_id = conn.external_profile_id ?? "";
+      form.extra = conn.extra ?? "{}";
+
+      // Parse default model if available
+      let model = "";
+      try {
+        const parsed = JSON.parse(conn.extra || "{}");
+        if (parsed.default_model) {
+          model = parsed.default_model;
+        }
+      } catch (_) {}
+
+      if (!model && conn.label) {
+        model = conn.label;
+      }
+
+      if (!model && PROVIDER_MODELS[form.service]?.length) {
+        model = PROVIDER_MODELS[form.service][0].id;
+      }
+
+      selectedModel.value = model;
+      const matchingPreset = PROVIDER_MODELS[form.service]?.find(m => m.id === model);
+      if (!matchingPreset && model) {
+        isCustomModel.value = true;
+        customModelInput.value = model;
+      } else {
+        isCustomModel.value = false;
+        customModelInput.value = "";
+      }
     } else {
       isEditMode.value = false;
       Object.assign(form, EMPTY_FORM);
       availableProfiles.value = null;
+      if (PROVIDER_MODELS[form.service]?.length) {
+        selectedModel.value = PROVIDER_MODELS[form.service][0].id;
+      }
     }
+
+    // Always fetch OpenRouter models in background for live pricing
+    if (liveOpenRouterModels.value.length === 0) {
+      fetchLiveOpenRouterModels$();
+    }
+
     error.value = null;
+  });
+
+  const handleSelectService$ = $((s: string) => {
+    form.service = s;
+    serviceDropdownOpen.value = false;
+    serviceSearch.value = "";
+    if (PROVIDER_MODELS[s]?.length) {
+      selectedModel.value = PROVIDER_MODELS[s][0].id;
+      isCustomModel.value = false;
+      customModelInput.value = "";
+    } else {
+      selectedModel.value = "";
+    }
+  });
+
+  const handleSelectModel$ = $((modelId: string) => {
+    selectedModel.value = modelId;
+    isCustomModel.value = false;
+    modelDropdownOpen.value = false;
+    modelSearch.value = "";
+    if (!form.label.trim()) {
+      form.label = modelId;
+    }
+  });
+
+  const handleApplyCustomModel$ = $(() => {
+    const custom = customModelInput.value.trim();
+    if (custom) {
+      selectedModel.value = custom;
+      isCustomModel.value = true;
+      modelDropdownOpen.value = false;
+      if (!form.label.trim()) {
+        form.label = custom;
+      }
+    }
   });
 
   const handleSave$ = $(async () => {
@@ -291,28 +576,46 @@ export const ConnectionsModal = component$<ConnectionsModalProps>(({ open, editi
       }
     }
 
+    // Build extra JSON
+    let extraObj: Record<string, any> = {};
     try {
+      extraObj = JSON.parse(form.extra || "{}");
+    } catch (_) {}
+    if (selectedModel.value) {
+      extraObj.default_model = selectedModel.value;
+    }
+    const extraJson = JSON.stringify(extraObj);
+
+    // If label is not explicitly set for AI service, give it the model ID
+    let finalLabel = form.label.trim();
+    if (!finalLabel && selectedModel.value) {
+      finalLabel = selectedModel.value;
+    }
+
+    try {
+      const payload = {
+        name: form.name.trim(),
+        label: finalLabel || null,
+        service: form.service.trim(),
+        client_id: form.client_id.trim() || null,
+        client_secret: form.client_secret.trim() || null,
+        access_token: form.access_token.trim() || null,
+        url: form.url.trim() || null,
+        username: form.username.trim() || null,
+        password: form.password.trim() || null,
+        mcp_server_url: form.mcp_server_url.trim() || null,
+        external_profile_id: form.external_profile_id.trim() || null,
+        extra: extraJson,
+      };
+
       if (isEditMode.value && editingConnection.value?.id) {
-        // await invoke("update_connection", { id: editingConnection.value.id, data: { ... } });
-        // NOTE: update_connection command might not exist yet, we only have create_connection
-        error.value = "Update not implemented yet.";
-        saving.value = false;
-        return;
+        await invoke("update_connection", {
+          id: editingConnection.value.id,
+          data: payload,
+        });
       } else {
         await invoke("create_connection", {
-          data: {
-            name: form.name.trim(),
-            label: form.label.trim() || null,
-            service: form.service.trim(),
-            client_id: form.client_id.trim() || null,
-            client_secret: form.client_secret.trim() || null,
-            access_token: form.access_token.trim() || null,
-            url: form.url.trim() || null,
-            username: form.username.trim() || null,
-            password: form.password.trim() || null,
-            mcp_server_url: form.mcp_server_url.trim() || null,
-            external_profile_id: form.external_profile_id.trim() || null,
-          }
+          data: payload,
         });
       }
 
@@ -326,7 +629,6 @@ export const ConnectionsModal = component$<ConnectionsModalProps>(({ open, editi
   });
 
   const handleFetchProfiles$ = $(async () => {
-    // Requires an API key or Client ID to fetch
     const key = form.client_id || form.access_token;
     if (!key.trim()) {
       error.value = "Please enter an API Key first to fetch profiles.";
@@ -353,11 +655,24 @@ export const ConnectionsModal = component$<ConnectionsModalProps>(({ open, editi
     }
   });
 
+  const currentModelDetails = useComputed$(() => {
+    if (!selectedModel.value) return null;
+    const list = availableModels.value;
+    const found = list.find(m => m.id === selectedModel.value);
+    if (found) return found;
+    return {
+      id: selectedModel.value,
+      name: selectedModel.value,
+      badge: "Custom Model",
+      price: pricingMap.value[selectedModel.value.toLowerCase()],
+    };
+  });
+
   return (
     <SlideOver
       open={open}
       title={isEditMode.value ? "Edit Connection" : "Add Connection"}
-      subtitle={isEditMode.value ? "Update connection details." : "Add a new API connection or integration."}
+      subtitle={isEditMode.value ? "Update connection details and API configuration." : "Add a new AI provider, API connection, or payment gateway."}
       width="480px"
     >
       <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem", minHeight: "100%" }}>
@@ -380,8 +695,9 @@ export const ConnectionsModal = component$<ConnectionsModalProps>(({ open, editi
         <div>
           <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
             
+            {/* Service Selector */}
             <div style={{ position: "relative" }}>
-              <label style={labelStyle}>Service <span style="color:var(--error);">*</span></label>
+              <label style={labelStyle}>Service / Provider <span style="color:var(--error);">*</span></label>
               
               <div
                 onClick$={() => { if (!isEditMode.value) serviceDropdownOpen.value = !serviceDropdownOpen.value; }}
@@ -407,7 +723,12 @@ export const ConnectionsModal = component$<ConnectionsModalProps>(({ open, editi
                   ) : (
                     <div style="width:1.25rem;height:1.25rem;border-radius:0.25rem;background:var(--surface-3);display:flex;align-items:center;justify-content:center;font-size:0.7rem;">🔌</div>
                   )}
-                  <span style="text-transform:capitalize;">{form.service}</span>
+                  <span style="text-transform:capitalize;font-weight:600;">{form.service}</span>
+                  {PROVIDER_MODELS[form.service] && (
+                    <span style="padding:0.1rem 0.4rem;border-radius:0.25rem;font-size:0.65rem;font-weight:600;background:var(--accent-soft, rgba(99,102,241,0.12));color:var(--accent);">
+                      AI Provider
+                    </span>
+                  )}
                 </div>
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style={{ transform: serviceDropdownOpen.value ? "rotate(180deg)" : "none", transition: "transform 150ms" }}>
                   <path d="M6 9l6 6 6-6"/>
@@ -425,7 +746,7 @@ export const ConnectionsModal = component$<ConnectionsModalProps>(({ open, editi
                     background: "var(--surface-2)",
                     border: "1px solid var(--border)",
                     borderRadius: "0.5rem",
-                    boxShadow: "0 10px 15px -3px rgba(0,0,0,0.1), 0 4px 6px -2px rgba(0,0,0,0.05)",
+                    boxShadow: "0 10px 15px -3px rgba(0,0,0,0.2), 0 4px 6px -2px rgba(0,0,0,0.1)",
                     zIndex: 50,
                     display: "flex",
                     flexDirection: "column",
@@ -434,7 +755,7 @@ export const ConnectionsModal = component$<ConnectionsModalProps>(({ open, editi
                   <div style="padding:0.5rem;border-bottom:1px solid var(--border);">
                     <input
                       type="text"
-                      placeholder="Search services..."
+                      placeholder="Search providers & services..."
                       value={serviceSearch.value}
                       onInput$={(e) => { serviceSearch.value = (e.target as HTMLInputElement).value; }}
                       style={{
@@ -451,22 +772,18 @@ export const ConnectionsModal = component$<ConnectionsModalProps>(({ open, editi
                       autoFocus
                     />
                   </div>
-                  <div style={{ maxHeight: "200px", overflowY: "auto", padding: "0.25rem" }}>
+                  <div style={{ maxHeight: "220px", overflowY: "auto", padding: "0.25rem" }}>
                     {filteredServices.value.length === 0 ? (
                       <div style="padding:1rem;text-align:center;color:var(--text-secondary);font-size:0.8rem;">No services found.</div>
                     ) : (
                       filteredServices.value.map(s => (
                         <div
                           key={s}
-                          onClick$={() => {
-                            form.service = s;
-                            serviceDropdownOpen.value = false;
-                            serviceSearch.value = "";
-                          }}
+                          onClick$={() => handleSelectService$(s)}
                           style={{
                             display: "flex",
                             alignItems: "center",
-                            gap: "0.75rem",
+                            justifyContent: "space-between",
                             padding: "0.5rem 0.75rem",
                             cursor: "pointer",
                             borderRadius: "0.25rem",
@@ -476,18 +793,23 @@ export const ConnectionsModal = component$<ConnectionsModalProps>(({ open, editi
                           onMouseOver$={(e) => { if (form.service !== s) (e.currentTarget as HTMLElement).style.background = "var(--surface-3)"; }}
                           onMouseOut$={(e) => { if (form.service !== s) (e.currentTarget as HTMLElement).style.background = "transparent"; }}
                         >
-                          {s !== "other" ? (
-                            <img 
-                              src={logoUrl(s)} 
-                              width={20} 
-                              height={20} 
-                              style="width:1.25rem;height:1.25rem;border-radius:0.25rem;object-fit:cover;background:white;" 
-                              alt={s}
-                            />
-                          ) : (
-                            <div style="width:1.25rem;height:1.25rem;border-radius:0.25rem;background:var(--surface-1);display:flex;align-items:center;justify-content:center;font-size:0.7rem;">🔌</div>
+                          <div style="display:flex;align-items:center;gap:0.75rem;">
+                            {s !== "other" ? (
+                              <img 
+                                src={logoUrl(s)} 
+                                width={20} 
+                                height={20} 
+                                style="width:1.25rem;height:1.25rem;border-radius:0.25rem;object-fit:cover;background:white;" 
+                                alt={s}
+                              />
+                            ) : (
+                              <div style="width:1.25rem;height:1.25rem;border-radius:0.25rem;background:var(--surface-1);display:flex;align-items:center;justify-content:center;font-size:0.7rem;">🔌</div>
+                            )}
+                            <span style="font-size:0.85rem;color:var(--text-primary);text-transform:capitalize;">{s}</span>
+                          </div>
+                          {PROVIDER_MODELS[s] && (
+                            <span style="font-size:0.65rem;color:var(--accent);font-weight:600;">AI</span>
                           )}
-                          <span style="font-size:0.85rem;color:var(--text-primary);text-transform:capitalize;">{s}</span>
                         </div>
                       ))
                     )}
@@ -496,13 +818,196 @@ export const ConnectionsModal = component$<ConnectionsModalProps>(({ open, editi
               )}
             </div>
 
+            {/* Default Model Selector for AI Providers */}
+            {PROVIDER_MODELS[form.service] && (
+              <div style={{ position: "relative" }}>
+                <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.375rem;">
+                  <label style={{ ...labelStyle, marginBottom: 0, display: "flex", alignItems: "center", gap: "0.35rem" }}>
+                    <LuSparkles style="width:0.875rem;height:0.875rem;color:var(--accent);" />
+                    <span>Default Model Selection</span>
+                  </label>
+                  
+                  <button
+                    type="button"
+                    onClick$={fetchLiveOpenRouterModels$}
+                    title="Refresh live prices across all providers"
+                    style="background:none;border:none;color:var(--accent);font-size:0.7rem;font-weight:600;cursor:pointer;display:flex;align-items:center;gap:0.25rem;"
+                  >
+                    <LuRefreshCw style={`width:0.75rem;height:0.75rem;${fetchingLiveModels.value ? "animation:spin 1s linear infinite;" : ""}`} />
+                    <span>Live Pricing</span>
+                  </button>
+                </div>
+
+                <div
+                  onClick$={() => modelDropdownOpen.value = !modelDropdownOpen.value}
+                  style={{
+                    ...inputStyle,
+                    padding: "0.6rem 0.75rem",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    cursor: "pointer",
+                    userSelect: "none",
+                    borderColor: modelDropdownOpen.value ? "var(--accent)" : "var(--border)",
+                  }}
+                >
+                  <div style="display:flex;align-items:center;gap:0.5rem;min-width:0;">
+                    <span style="font-family:monospace;font-size:0.78rem;font-weight:600;color:var(--text-primary);background:var(--surface-1);padding:0.1rem 0.4rem;border-radius:0.25rem;border:1px solid var(--border);">
+                      {selectedModel.value || "default"}
+                    </span>
+                    <span style="font-weight:600;font-size:0.875rem;color:var(--text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+                      {currentModelDetails.value?.name || selectedModel.value}
+                    </span>
+                    {currentModelDetails.value?.price && (
+                      <span style="padding:0.1rem 0.4rem;border-radius:0.25rem;font-size:0.68rem;font-weight:700;background:rgba(16,185,129,0.08);color:var(--success);border:1px solid rgba(16,185,129,0.2);flex-shrink:0;">
+                        {currentModelDetails.value.price}
+                      </span>
+                    )}
+                  </div>
+                  <LuChevronDown style={{ width: "1rem", height: "1rem", color: "var(--text-secondary)", transform: modelDropdownOpen.value ? "rotate(180deg)" : "none", transition: "transform 150ms", flexShrink: 0 }} />
+                </div>
+
+                {modelDropdownOpen.value && (
+                  <div
+                    style={{
+                      position: "absolute",
+                      top: "100%",
+                      left: 0,
+                      right: 0,
+                      marginTop: "0.25rem",
+                      background: "var(--surface-2)",
+                      border: "1px solid var(--border)",
+                      borderRadius: "0.5rem",
+                      boxShadow: "0 10px 24px -3px rgba(0,0,0,0.3)",
+                      zIndex: 60,
+                      display: "flex",
+                      flexDirection: "column",
+                      maxHeight: "340px",
+                    }}
+                  >
+                    <div style="padding:0.5rem;border-bottom:1px solid var(--border);display:flex;flex-direction:column;gap:0.4rem;">
+                      <div style="display:flex;align-items:center;gap:0.4rem;background:var(--surface-3);padding:0.35rem 0.5rem;border-radius:0.375rem;border:1px solid var(--border);">
+                        <LuSearch style="width:0.875rem;height:0.875rem;color:var(--text-secondary);flex-shrink:0;" />
+                        <input
+                          type="text"
+                          placeholder="Filter models or search by model ID..."
+                          value={modelSearch.value}
+                          onInput$={(e) => { modelSearch.value = (e.target as HTMLInputElement).value; }}
+                          style="background:transparent;border:none;outline:none;font-size:0.8rem;color:var(--text-primary);width:100%;"
+                          autoFocus
+                        />
+                      </div>
+
+                      {form.service === "openrouter" && liveOpenRouterModels.value.length > 0 && (
+                        <div style="display:flex;align-items:center;justify-content:space-between;padding:0 0.25rem;">
+                          <label style="display:flex;align-items:center;gap:0.35rem;font-size:0.7rem;color:var(--text-secondary);cursor:pointer;">
+                            <input
+                              type="checkbox"
+                              checked={onlyLast6Months.value}
+                              onChange$={(e) => { onlyLast6Months.value = (e.target as HTMLInputElement).checked; }}
+                              style="cursor:pointer;"
+                            />
+                            <span>Last 6 months models only</span>
+                          </label>
+                          <span style="font-size:0.68rem;color:var(--text-secondary);">
+                            {filteredModels.value.length} models
+                          </span>
+                        </div>
+                      )}
+                    </div>
+
+                    <div style="overflow-y:auto;padding:0.35rem;display:flex;flex-direction:column;gap:0.25rem;">
+                      {filteredModels.value.map((m) => {
+                        const isSelected = selectedModel.value === m.id;
+                        return (
+                          <div
+                            key={m.id}
+                            onClick$={() => handleSelectModel$(m.id)}
+                            style={{
+                              padding: "0.5rem 0.65rem",
+                              borderRadius: "0.375rem",
+                              cursor: "pointer",
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "space-between",
+                              gap: "0.75rem",
+                              background: isSelected ? "var(--surface-3)" : "transparent",
+                              border: isSelected ? "1px solid var(--border)" : "1px solid transparent",
+                              transition: "background 150ms",
+                            }}
+                            onMouseOver$={(e) => { if (!isSelected) (e.currentTarget as HTMLElement).style.background = "var(--surface-3)"; }}
+                            onMouseOut$={(e) => { if (!isSelected) (e.currentTarget as HTMLElement).style.background = "transparent"; }}
+                          >
+                            {/* Model ID prominently on left end */}
+                            <div style="display:flex;align-items:center;gap:0.5rem;min-width:0;flex:1;">
+                              <span style="font-family:monospace;font-size:0.75rem;font-weight:600;color:var(--text-primary);background:var(--surface-1);padding:0.15rem 0.45rem;border-radius:0.25rem;border:1px solid var(--border);flex-shrink:0;">
+                                {m.id}
+                              </span>
+                              <span style="font-size:0.8125rem;font-weight:500;color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                                {m.name}
+                              </span>
+                            </div>
+
+                            {/* Price & Badges on right end */}
+                            <div style="display:flex;align-items:center;gap:0.35rem;flex-shrink:0;">
+                              {m.price && (
+                                <span style="font-size:0.68rem;font-weight:600;color:var(--success);background:rgba(16,185,129,0.08);padding:0.1rem 0.35rem;border-radius:0.25rem;border:1px solid rgba(16,185,129,0.2);">
+                                  {m.price}
+                                </span>
+                              )}
+                              {m.badge && (
+                                <span style="font-size:0.65rem;font-weight:600;color:var(--accent);background:var(--accent-soft, rgba(99,102,241,0.12));padding:0.1rem 0.35rem;border-radius:0.25rem;">
+                                  {m.badge}
+                                </span>
+                              )}
+                              {isSelected && (
+                                <LuCheck style="width:0.875rem;height:0.875rem;color:var(--accent);" />
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+
+                      {/* Custom Model Input Option */}
+                      <div style="margin-top:0.4rem;padding:0.5rem;border-top:1px solid var(--border);">
+                        <div style="font-size:0.72rem;font-weight:600;color:var(--text-secondary);margin-bottom:0.35rem;">
+                          Or enter custom model ID:
+                        </div>
+                        <div style="display:flex;gap:0.4rem;">
+                          <input
+                            type="text"
+                            placeholder="e.g. google/gemini-3.5-flash-lite"
+                            value={customModelInput.value}
+                            onInput$={(e) => { customModelInput.value = (e.target as HTMLInputElement).value; }}
+                            style={{
+                              ...inputStyle,
+                              padding: "0.35rem 0.5rem",
+                              fontSize: "0.78rem",
+                              flex: 1,
+                            }}
+                          />
+                          <button
+                            type="button"
+                            onClick$={handleApplyCustomModel$}
+                            style="padding:0.35rem 0.65rem;background:var(--accent);color:var(--surface-1);border:none;border-radius:0.375rem;font-size:0.75rem;font-weight:600;cursor:pointer;"
+                          >
+                            Set
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
             <div>
               <label style={labelStyle}>Connection Name <span style="color:var(--error);">*</span></label>
               <input
                 type="text"
                 value={form.name}
                 onInput$={(e) => { form.name = (e.target as HTMLInputElement).value; }}
-                placeholder="e.g. Production Stripe"
+                placeholder="e.g. Google Gemini 3.1 Flash Lite or OpenRouter Gateway"
                 style={inputStyle}
                 onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
                 onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
@@ -510,12 +1015,12 @@ export const ConnectionsModal = component$<ConnectionsModalProps>(({ open, editi
             </div>
             
             <div>
-              <label style={labelStyle}>Label (Optional)</label>
+              <label style={labelStyle}>Label / Model Tag (Optional)</label>
               <input
                 type="text"
                 value={form.label}
                 onInput$={(e) => { form.label = (e.target as HTMLInputElement).value; }}
-                placeholder="e.g. Main Workspace"
+                placeholder="e.g. Default Reasoning Model or gemini-3.1-flash-lite"
                 style={inputStyle}
                 onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
                 onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
@@ -641,15 +1146,52 @@ export const ConnectionsModal = component$<ConnectionsModalProps>(({ open, editi
               </div>
             ) : null}
 
-            {form.username && !fields.value.some(f => f.id === 'username') && (
-              <div>
-                <label style={labelStyle}>Username</label>
-                <input
-                  type="text"
-                  value={form.username}
-                  readOnly
-                  style={{...inputStyle, opacity: 0.6, cursor: "not-allowed"}}
-                />
+            {/* Provider Helper / Documentation Cards */}
+            {form.service === "gemini" && (
+              <div style={{ marginTop: "0.5rem", padding: "0.875rem 1rem", borderRadius: "0.5rem", background: "rgba(99, 102, 241, 0.08)", border: "1px solid rgba(99, 102, 241, 0.25)", fontSize: "0.8125rem", color: "var(--text-primary)" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontWeight: "600", marginBottom: "0.375rem", color: "var(--accent)" }}>
+                  <LuSparkles style={{ width: "1.125rem", height: "1.125rem", flexShrink: 0 }} />
+                  <span>Google Gemini API Key (Google AI Studio)</span>
+                </div>
+                <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", lineHeight: "1.4" }}>
+                  Obtain your API Key from: <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer" style={{ color: "var(--accent)", textDecoration: "underline", fontWeight: "600" }}><strong>Google AI Studio (aistudio.google.com)</strong></a>. Supports Gemini 3.1 Flash Lite, 3.1 Flash, 3.1 Pro, 3.5 Flash, 3.5 Flash Lite, and 3.8 Flash.
+                </div>
+              </div>
+            )}
+
+            {form.service === "openrouter" && (
+              <div style={{ marginTop: "0.5rem", padding: "0.875rem 1rem", borderRadius: "0.5rem", background: "rgba(99, 102, 241, 0.08)", border: "1px solid rgba(99, 102, 241, 0.25)", fontSize: "0.8125rem", color: "var(--text-primary)" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontWeight: "600", marginBottom: "0.375rem", color: "var(--accent)" }}>
+                  <LuSparkles style={{ width: "1.125rem", height: "1.125rem", flexShrink: 0 }} />
+                  <span>OpenRouter Unified AI Gateway</span>
+                </div>
+                <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", lineHeight: "1.4" }}>
+                  Access frontier models with live pricing from <a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer" style={{ color: "var(--accent)", textDecoration: "underline", fontWeight: "600" }}><strong>OpenRouter (openrouter.ai/keys)</strong></a>. Default set to <strong>Gemini 3.5 Flash Lite</strong>.
+                </div>
+              </div>
+            )}
+
+            {form.service === "anthropic" && (
+              <div style={{ marginTop: "0.5rem", padding: "0.875rem 1rem", borderRadius: "0.5rem", background: "rgba(217, 119, 6, 0.08)", border: "1px solid rgba(217, 119, 6, 0.25)", fontSize: "0.8125rem", color: "var(--text-primary)" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontWeight: "600", marginBottom: "0.375rem", color: "var(--warning, #d97706)" }}>
+                  <LuInfo style={{ width: "1.125rem", height: "1.125rem", flexShrink: 0 }} />
+                  <span>Anthropic API Credentials</span>
+                </div>
+                <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", lineHeight: "1.4" }}>
+                  Generate your API Key from: <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener noreferrer" style={{ color: "var(--accent)", textDecoration: "underline", fontWeight: "600" }}><strong>Anthropic Console (console.anthropic.com)</strong></a>. Default set to <strong>Sonnet 5</strong>.
+                </div>
+              </div>
+            )}
+
+            {form.service === "openai" && (
+              <div style={{ marginTop: "0.5rem", padding: "0.875rem 1rem", borderRadius: "0.5rem", background: "rgba(16, 185, 129, 0.08)", border: "1px solid rgba(16, 185, 129, 0.25)", fontSize: "0.8125rem", color: "var(--text-primary)" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontWeight: "600", marginBottom: "0.375rem", color: "var(--success, #10b981)" }}>
+                  <LuInfo style={{ width: "1.125rem", height: "1.125rem", flexShrink: 0 }} />
+                  <span>OpenAI API Credentials</span>
+                </div>
+                <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", lineHeight: "1.4" }}>
+                  Generate your API Key from: <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer" style={{ color: "var(--accent)", textDecoration: "underline", fontWeight: "600" }}><strong>OpenAI Platform (platform.openai.com/api-keys)</strong></a>. Default set to <strong>GPT-5.4 Nano</strong> with <strong>GPT-5.4 Mini</strong>.
+                </div>
               </div>
             )}
 
@@ -742,6 +1284,7 @@ export const ConnectionsModal = component$<ConnectionsModalProps>(({ open, editi
           </div>
         </div>
 
+        {/* Action Button Footer */}
         <div
           style={{
             position: "sticky",
@@ -783,7 +1326,7 @@ export const ConnectionsModal = component$<ConnectionsModalProps>(({ open, editi
             ) : (
               <>
                 <LuSave style="width:1rem;height:1rem;" stroke-width="1" />
-                {isEditMode.value ? "Save Changes" : "Test & Save"}
+                {isEditMode.value ? "Save Changes" : "Save Connection"}
               </>
             )}
           </button>

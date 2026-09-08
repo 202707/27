@@ -1,4 +1,4 @@
-// src/components/shop/FalseBillGenerator.tsx
+// src/components/shop/CustomBillgenerator.tsx
 //
 // WHAT: Interactive Custom Bill Generator & Live Invoice Editor.
 //       Allows user to modify any invoice line, discount, rate, tax, customer, or totals
@@ -33,7 +33,7 @@ import type { InvoiceDetail } from "./InvoiceDetailSlideOver";
 import { WhatsAppIcon, openWhatsAppInvoice, type PrintFormat } from "./InvoicePrintModal";
 import { fmtMoney } from "~/lib/fin-format";
 
-export interface FalseBillGeneratorProps {
+export interface CustomBillgeneratorProps {
   open: Signal<boolean>;
   invoiceDetail: InvoiceDetail | null;
   storeName?: string;
@@ -46,6 +46,8 @@ export interface FalseBillGeneratorProps {
   storePan?: string;
   terms?: string;
 }
+
+export type FalseBillGeneratorProps = CustomBillgeneratorProps;
 
 export interface EditableBillLine {
   id: string;
@@ -116,7 +118,7 @@ const STYLES = `
     flex-direction: column;
     box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.6);
     overflow: hidden;
-    margin: auto 0;
+    margin: auto;
   }
   .fb-topbar {
     padding: 0.5rem 0.875rem;
@@ -371,15 +373,17 @@ const STYLES = `
   }
   @media (max-width: 640px) {
     .fb-overlay {
-      padding: 0.25rem;
+      padding: 0 0.25rem;
     }
     .fb-modal {
       border-radius: 0.5rem;
-      margin: 0;
+      margin: 2rem auto;
       max-width: 100vw;
       width: 100%;
-      height: 96vh;
-      max-height: 96vh;
+      height: calc(100vh - 4rem);
+      height: calc(100dvh - 4rem);
+      max-height: calc(100vh - 4rem);
+      max-height: calc(100dvh - 4rem);
     }
     .fb-topbar {
       padding: 0.45rem 0.6rem;
@@ -480,7 +484,7 @@ const STYLES = `
   }
 `;
 
-export const FalseBillGenerator = component$<FalseBillGeneratorProps>(({
+export const CustomBillgenerator = component$<CustomBillgeneratorProps>(({
   open,
   invoiceDetail,
   storeName,
@@ -633,7 +637,7 @@ export const FalseBillGenerator = component$<FalseBillGeneratorProps>(({
       const exp = meta.expiry_date || "";
       const mfg = meta.mfg_by || meta.brand_name || (l as any).brand_name || "";
       const shelf = meta.shelf_id || meta.shelf_location || "";
-      const hsn = (l as any).hsn_sac_code || meta.hsn_sac_code || meta.hsn || "";
+      const hsn = (l as any).hsn_sac_code || (l as any).resolved_hsn || (l as any).hsn || meta.hsn_sac_code || meta.hsn || meta.resolved_hsn || "";
       const mrp = l.mrp || meta.mrp || l.unit_price || 0;
 
       let taxPct = 0;
@@ -835,7 +839,7 @@ export const FalseBillGenerator = component$<FalseBillGeneratorProps>(({
       const exp = meta.expiry_date || "";
       const mfg = meta.mfg_by || meta.brand_name || (l as any).brand_name || "";
       const shelf = meta.shelf_id || meta.shelf_location || "";
-      const hsn = (l as any).hsn_sac_code || meta.hsn_sac_code || meta.hsn || "";
+      const hsn = (l as any).hsn_sac_code || (l as any).resolved_hsn || (l as any).hsn || meta.hsn_sac_code || meta.hsn || meta.resolved_hsn || "";
       const mrp = l.mrp || meta.mrp || l.unit_price || 0;
 
       let taxPct = 0;
@@ -948,7 +952,7 @@ export const FalseBillGenerator = component$<FalseBillGeneratorProps>(({
           return;
         }
       } catch (tauriErr) {
-        console.warn("[FalseBillGenerator] shop_download_pdf fallback:", tauriErr);
+        console.warn("[CustomBillgenerator] shop_download_pdf fallback:", tauriErr);
       }
 
       // 2. Mobile (Android / iOS): Save via Web Share Sheet file export
@@ -965,7 +969,7 @@ export const FalseBillGenerator = component$<FalseBillGeneratorProps>(({
             return;
           }
         } catch (shareErr) {
-          console.warn("[FalseBillGenerator] Mobile download/share sheet fallback:", shareErr);
+          console.warn("[CustomBillgenerator] Mobile download/share sheet fallback:", shareErr);
         }
       }
 
@@ -980,7 +984,7 @@ export const FalseBillGenerator = component$<FalseBillGeneratorProps>(({
       downloadToast.value = `✓ Downloaded ${fileName}`;
       setTimeout(() => { downloadToast.value = null; }, 4500);
     } catch (err) {
-      console.error("[FalseBillGenerator] PDF download error:", err);
+      console.error("[CustomBillgenerator] PDF download error:", err);
     } finally {
       isDownloadingPdf.value = false;
     }
@@ -1013,7 +1017,7 @@ export const FalseBillGenerator = component$<FalseBillGeneratorProps>(({
             return;
           }
         } catch (shareErr) {
-          console.warn("[FalseBillGenerator] Mobile print/share sheet fallback:", shareErr);
+          console.warn("[CustomBillgenerator] Mobile print/share sheet fallback:", shareErr);
         }
       }
 
@@ -1025,13 +1029,13 @@ export const FalseBillGenerator = component$<FalseBillGeneratorProps>(({
         });
         return;
       } catch (tauriErr) {
-        console.warn("[FalseBillGenerator] Tauri shop_open_pdf fallback:", tauriErr);
+        console.warn("[CustomBillgenerator] Tauri shop_open_pdf fallback:", tauriErr);
       }
 
       // 3. Desktop Web fallback
       window.print();
     } catch (err) {
-      console.error("[FalseBillGenerator] Native print error:", err);
+      console.error("[CustomBillgenerator] Native print error:", err);
       window.print();
     } finally {
       isPrinting.value = false;
@@ -1063,7 +1067,7 @@ export const FalseBillGenerator = component$<FalseBillGeneratorProps>(({
       };
       await openWhatsAppInvoice(fakeInv, customerPhone.value, storeInfo.value.name);
     } catch (e) {
-      console.error("[FalseBillGenerator] WhatsApp error:", e);
+      console.error("[CustomBillgenerator] WhatsApp error:", e);
     } finally {
       isOpeningWhatsApp.value = false;
     }
@@ -1670,7 +1674,7 @@ export const FalseBillGenerator = component$<FalseBillGeneratorProps>(({
                   margin: "0 auto",
                   display: activeFormat.value === "thermal" ? "flex" : "block",
                   justifyContent: activeFormat.value === "thermal" ? "center" : undefined,
-                  minWidth: activeFormat.value === "thermal" ? undefined : "max-content",
+                  minWidth: activeFormat.value === "thermal" ? "240px" : "max-content",
                 }}
               >
               {/* ────────────────────────────────────────────────────────── */}
@@ -1801,14 +1805,14 @@ export const FalseBillGenerator = component$<FalseBillGeneratorProps>(({
                             <td style={{ padding: "5px 2px", borderLeft: "1px dashed #888", verticalAlign: "middle", whiteSpace: "nowrap" }}>{l.hsn_sac_code || "—"}</td>
                             <td style={{ padding: "5px 2px", borderLeft: "1px dashed #888", verticalAlign: "middle", whiteSpace: "nowrap" }}>{l.mfg_by || "—"}</td>
                             <td style={{ padding: "5px 2px", borderLeft: "1px dashed #888", verticalAlign: "middle", whiteSpace: "nowrap" }}>{l.batch_no || "—"}</td>
-                            <td style={{ padding: "5px 2px", borderLeft: "1px dashed #888", textAlign: "right", verticalAlign: "middle" }}>{l.qty}</td>
-                            <td style={{ padding: "5px 2px", borderLeft: "1px dashed #888", textAlign: "right", verticalAlign: "middle" }}>{l.free_qty > 0 ? l.free_qty : "—"}</td>
-                            <td style={{ padding: "5px 2px", borderLeft: "1px dashed #888", textAlign: "right", verticalAlign: "middle", fontVariantNumeric: "tabular-nums" }}>{l.unit_price.toFixed(2)}</td>
-                            <td style={{ padding: "5px 2px", borderLeft: "1px dashed #888", textAlign: "right", verticalAlign: "middle", fontVariantNumeric: "tabular-nums" }}>{l.gross.toFixed(2)}</td>
-                            <td style={{ padding: "5px 2px", borderLeft: "1px dashed #888", textAlign: "right", verticalAlign: "middle", color: l.discount_pct > 0 ? "#0066cc" : "inherit" }}>{discStr}</td>
-                            <td style={{ padding: "5px 2px", borderLeft: "1px dashed #888", textAlign: "right", verticalAlign: "middle" }}>{dis2Str}</td>
-                            <td style={{ padding: "5px 2px", borderLeft: "1px dashed #888", textAlign: "right", verticalAlign: "middle", fontVariantNumeric: "tabular-nums" }}>{l.rateAD.toFixed(2)}</td>
-                            <td style={{ padding: "5px 2px", borderLeft: "1px dashed #888", textAlign: "right", verticalAlign: "middle", fontVariantNumeric: "tabular-nums" }}>{l.taxable.toFixed(2)}</td>
+                            <td style={{ padding: "5px 2px", borderLeft: "1px dashed #888", textAlign: "right", fontWeight: "bold", verticalAlign: "middle", fontVariantNumeric: "tabular-nums" }}>{l.qty}</td>
+                            <td style={{ padding: "5px 2px", borderLeft: "1px dashed #888", textAlign: "right", fontWeight: "bold", verticalAlign: "middle", fontVariantNumeric: "tabular-nums" }}>{l.free_qty > 0 ? l.free_qty : "—"}</td>
+                            <td style={{ padding: "5px 2px", borderLeft: "1px dashed #888", textAlign: "right", fontWeight: "bold", verticalAlign: "middle", fontVariantNumeric: "tabular-nums" }}>{l.unit_price.toFixed(2)}</td>
+                            <td style={{ padding: "5px 2px", borderLeft: "1px dashed #888", textAlign: "right", fontWeight: "bold", verticalAlign: "middle", fontVariantNumeric: "tabular-nums" }}>{l.gross.toFixed(2)}</td>
+                            <td style={{ padding: "5px 2px", borderLeft: "1px dashed #888", textAlign: "right", fontWeight: "bold", verticalAlign: "middle", fontVariantNumeric: "tabular-nums" }}>{discStr}</td>
+                            <td style={{ padding: "5px 2px", borderLeft: "1px dashed #888", textAlign: "right", verticalAlign: "middle", fontVariantNumeric: "tabular-nums" }}>{dis2Str}</td>
+                            <td style={{ padding: "5px 2px", borderLeft: "1px dashed #888", textAlign: "right", fontWeight: "bold", verticalAlign: "middle", fontVariantNumeric: "tabular-nums" }}>{l.rateAD.toFixed(2)}</td>
+                            <td style={{ padding: "5px 2px", borderLeft: "1px dashed #888", textAlign: "right", fontWeight: "bold", verticalAlign: "middle", fontVariantNumeric: "tabular-nums" }}>{l.taxable.toFixed(2)}</td>
                             {!isTaxExempt && (
                               <>
                                 <td style={{ padding: "5px 2px", borderLeft: "1px dashed #888", textAlign: "right", verticalAlign: "middle" }}>{lineCgst}</td>
@@ -2042,9 +2046,9 @@ export const FalseBillGenerator = component$<FalseBillGeneratorProps>(({
                             <td style={{ padding: "10px 10px", color: "#6b7280", verticalAlign: "middle", lineHeight: "1.2" }}>{idx + 1}</td>
                             <td style={{ padding: "10px 10px", fontWeight: "600", color: "#111827", verticalAlign: "middle", lineHeight: "1.2" }}>
                               <div>{l.description}</div>
-                              {l.pack_size && (
+                              {(l.pack_size || l.hsn_sac_code) && (
                                 <div style={{ fontSize: "9.5px", color: "#6b7280", fontWeight: "normal", marginTop: "2px" }}>
-                                  Pack: {l.pack_size}
+                                  {[l.pack_size ? `Pack: ${l.pack_size}` : null, l.hsn_sac_code ? `HSN: ${l.hsn_sac_code}` : null].filter(Boolean).join("  •  ")}
                                 </div>
                               )}
                             </td>
@@ -2289,3 +2293,8 @@ export const FalseBillGenerator = component$<FalseBillGeneratorProps>(({
   </div>
 );
 });
+
+export const DemoBillGenerator = CustomBillgenerator;
+export const CustomBillGenerator = CustomBillgenerator;
+export const FalseBillGenerator = CustomBillgenerator;
+export type DemoBillGeneratorProps = CustomBillgeneratorProps;

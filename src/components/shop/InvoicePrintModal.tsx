@@ -241,6 +241,7 @@ interface ParsedLineMeta {
   pack_size?: string;
   hsn_sac_code?: string;
   hsn?: string;
+  resolved_hsn?: string;
   mfg_by?: string;
   brand_name?: string;
   batch_no?: string;
@@ -291,11 +292,12 @@ const STYLES = `
     border-radius: 0.75rem;
     width: 95vw;
     max-width: 1140px;
+    height: 92vh;
     max-height: 92vh;
     display: flex;
     flex-direction: column;
     box-shadow: 0 20px 40px rgba(0, 0, 0, 0.5);
-    margin: auto 0;
+    margin: auto;
     overflow: hidden;
   }
 
@@ -442,8 +444,8 @@ const STYLES = `
     overflow-x: auto;
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
-    flex: 1 1 0;
-    min-height: 0;
+    flex: 1 1 auto;
+    min-height: 420px;
     width: 100%;
     box-sizing: border-box;
   }
@@ -474,14 +476,16 @@ const STYLES = `
 
   @media (max-width: 640px) {
     .print-overlay {
-      padding: 0.375rem;
+      padding: 0 0.375rem;
     }
     .print-modal {
       border-radius: 0.5rem;
-      margin: 0;
+      margin: 2rem auto;
       max-width: 100vw;
-      height: 96vh;
-      max-height: 96vh;
+      height: calc(100vh - 4rem);
+      height: calc(100dvh - 4rem);
+      max-height: calc(100vh - 4rem);
+      max-height: calc(100dvh - 4rem);
     }
     .modal-topbar {
       padding: 0.625rem 0.75rem;
@@ -522,7 +526,7 @@ const STYLES = `
       display: block;
       overflow-x: auto;
       overflow-y: auto;
-      flex: 1 1 0;
+      flex: 1 1 auto;
       min-height: 0;
     }
   }
@@ -1130,7 +1134,7 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
               margin: "0 auto",
               display: activeFormat.value === "thermal" ? "flex" : "block",
               justifyContent: activeFormat.value === "thermal" ? "center" : undefined,
-              minWidth: activeFormat.value === "thermal" ? undefined : "max-content",
+              minWidth: activeFormat.value === "thermal" ? "240px" : "max-content",
             }}
           >
 
@@ -1260,7 +1264,7 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
                         const meta = parseLineMeta(line.line_meta);
                         const shelf = meta.shelf_id || meta.shelf_location || meta.shelf || (line as any).shelf_location || (line as any).shelf_id || "—";
                         const pack = meta.pack || meta.pack_size || line.pack_size || (line as any).pack || "—";
-                        const hsn = meta.hsn_sac_code || (line as any).hsn_sac_code || (line as any).hsn || "—";
+                        const hsn = (line as any).hsn_sac_code || (line as any).resolved_hsn || (line as any).hsn || meta.hsn_sac_code || meta.hsn || meta.resolved_hsn || "—";
                         const mfg = meta.mfg_by || meta.brand_name || (line as any).brand_name || (line as any).mfg_by || "—";
                         const batch = meta.batch_no || "—";
                         const exp = meta.expiry_date || "—";
@@ -1787,15 +1791,17 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
                             : (line.discount_pct > 0 ? `${line.discount_pct}%` : "—")));
 
                       const packStr = line.pack_size || meta.pack_size || meta.pack;
+                      const hsnStr = (line as any).hsn_sac_code || (line as any).resolved_hsn || (line as any).hsn || meta.hsn_sac_code || meta.hsn || meta.resolved_hsn;
+                      const subDetails = [packStr ? `Pack: ${packStr}` : null, hsnStr ? `HSN: ${hsnStr}` : null].filter(Boolean).join("  •  ");
 
                       return (
                         <tr key={line.id || idx} style={{ borderBottom: "1px solid #f3f4f6" }}>
                           <td style={{ padding: "10px 10px", color: "#6b7280", verticalAlign: "middle", lineHeight: "1.2" }}>{idx + 1}</td>
                           <td style={{ padding: "10px 10px", fontWeight: "600", color: "#111827", verticalAlign: "middle", lineHeight: "1.2" }}>
                             <div>{line.description || line.item_id}</div>
-                            {packStr && (
+                            {subDetails && (
                               <div style={{ fontSize: "9.5px", color: "#6b7280", fontWeight: "normal", marginTop: "2px" }}>
-                                Pack: {packStr}
+                                {subDetails}
                               </div>
                             )}
                           </td>

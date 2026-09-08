@@ -111,13 +111,18 @@ export default component$(() => {
     }
   };
 
-  // If status is not active/grace/trial, fallback to FREE effective plan
-  const effectivePlan = (!ctx.license.value || !["active", "grace", "trial"].includes(ctx.license.value.status))
-    ? "FREE"
-    : (ctx.license.value.plan || "FREE");
+  // If status is not active/grace/trial, fallback to FREE effective plan unless profile is allocated PRO
+  const licStatus = (ctx.license.value?.status || "").toLowerCase();
+  const isLicActive = licStatus === "active" || licStatus === "grace" || licStatus === "trial";
+  const globalPlan = (ctx.license.value?.plan || "FREE").trim().toUpperCase();
+  const activeProfile = ctx.profiles.value.find(p => p.id === ctx.activeProfileId.value);
+  const profileAllocatedPlan = (activeProfile?.allocated_plan || "FREE").trim().toUpperCase();
+
+  const isPro = (profileAllocatedPlan !== "FREE") || (isLicActive && globalPlan !== "FREE");
+  const effectivePlan = isPro ? (globalPlan !== "FREE" ? globalPlan : profileAllocatedPlan) : "FREE";
 
   const planDetails = getPlanDetails(effectivePlan);
-  const isTrial = ctx.license.value?.status === "trial";
+  const isTrial = licStatus === "trial";
 
   const formatDate = (timestamp: number) => {
     if (!timestamp) return "N/A";

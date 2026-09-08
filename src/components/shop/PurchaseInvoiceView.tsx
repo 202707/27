@@ -168,11 +168,12 @@ const STYLES = `
     border-radius: 0.75rem;
     width: 95vw;
     max-width: 1140px;
+    height: 92vh;
     max-height: 92vh;
     display: flex;
     flex-direction: column;
     box-shadow: 0 20px 40px rgba(0, 0, 0, 0.5);
-    margin: auto 0;
+    margin: auto;
     overflow: hidden;
     animation: modalSlideUp 0.25s ease-out;
   }
@@ -319,8 +320,10 @@ const STYLES = `
     background: var(--surface-2, #18181b);
     display: block;
     overflow-x: auto;
+    overflow-y: auto;
     -webkit-overflow-scrolling: touch;
-    min-height: 420px;
+    flex: 1 1 auto;
+    min-height: 0;
     width: 100%;
     box-sizing: border-box;
   }
@@ -328,8 +331,6 @@ const STYLES = `
   #purchase-invoice-print-canvas {
     width: 100%;
     margin: 0 auto;
-    display: flex;
-    justify-content: center;
   }
 
   .bottom-action-bar {
@@ -369,12 +370,16 @@ const STYLES = `
 
   @media (max-width: 640px) {
     .print-overlay {
-      padding: 0.375rem;
+      padding: 0 0.375rem;
     }
     .print-modal {
       border-radius: 0.5rem;
-      margin: 0;
+      margin: 2rem auto;
       max-width: 100vw;
+      height: calc(100vh - 4rem);
+      height: calc(100dvh - 4rem);
+      max-height: calc(100vh - 4rem);
+      max-height: calc(100dvh - 4rem);
     }
     .modal-topbar {
       padding: 0.625rem 0.75rem;
@@ -411,10 +416,15 @@ const STYLES = `
     }
     .preview-container {
       padding: 0.75rem 0.375rem;
-      min-height: 300px;
+      min-height: 0;
       display: block;
       overflow-x: auto;
+      overflow-y: auto;
       -webkit-overflow-scrolling: touch;
+      flex: 1 1 auto;
+    }
+    .bottom-action-bar {
+      border-top: none;
     }
   }
 
@@ -532,6 +542,7 @@ export const PurchaseInvoiceView = component$<PurchaseInvoiceViewProps>((props) 
     phone: props.storePhone || "",
     email: props.storeEmail || "",
     pan: props.storePan || "",
+    regime: "",
     headerTopText: "", // Empty: no unwanted top text
     invoiceTitleText: "PURCHASE INVOICE / GOODS RECEIPT",
     terms: props.terms || "Goods received in good condition.",
@@ -552,19 +563,20 @@ export const PurchaseInvoiceView = component$<PurchaseInvoiceViewProps>((props) 
 
       if (settings || taxCfg) {
         storeInfo.value = {
-          name: settings?.store_name || taxCfg?.registered_name || props.storeName || "MY STORE",
+          name: settings?.store_name || taxCfg?.registered_name || taxCfg?.legal_name || props.storeName || "MY STORE",
           address: settings?.store_address || taxCfg?.address || props.storeAddress || "",
           city: settings?.store_city || taxCfg?.city || props.storeCity || "",
           state: settings?.store_state || taxCfg?.state || props.storeState || "",
-          dlNo: settings?.dl_no || settings?.drug_license_no || props.storeDlNo || "",
+          dlNo: settings?.dl_no || settings?.drug_license_no || taxCfg?.dl_no || props.storeDlNo || "",
           gstin: settings?.gstin || taxCfg?.gstin || props.storeGstin || "",
-          phone: settings?.store_phone || props.storePhone || "",
-          email: settings?.store_email || props.storeEmail || "",
+          phone: settings?.store_phone || taxCfg?.phone || props.storePhone || "",
+          email: settings?.store_email || taxCfg?.email || props.storeEmail || "",
           pan: settings?.pan || taxCfg?.pan || props.storePan || "",
+          regime: taxCfg?.regime || "",
           headerTopText: "",
           invoiceTitleText: "PURCHASE INVOICE / GOODS RECEIPT",
-          terms: settings?.terms_and_conditions || props.terms || "Goods received in good condition.",
-          signatoryName: settings?.signatory_name || "",
+          terms: settings?.terms_and_conditions || taxCfg?.invoice_terms || props.terms || "Goods received in good condition.",
+          signatoryName: settings?.signatory_name || taxCfg?.signatory_name || "",
         };
       }
     } catch (e) {
@@ -638,6 +650,22 @@ export const PurchaseInvoiceView = component$<PurchaseInvoiceViewProps>((props) 
   const vendorGstin = receipt.vendor_gstin || "";
   const vendorPan = receipt.vendor_pan || "";
   const vendorPhone = receipt.vendor_phone || "";
+  const isTaxExempt = (storeInfo.value.regime || "").toLowerCase() === "none" || (storeInfo.value.regime || "").toLowerCase() === "exempt";
+
+  const totalTax = receipt.lines.reduce((sum, l) => {
+    let snap: any = null;
+    if (l.pricing_snapshot) {
+      try { snap = typeof l.pricing_snapshot === "string" ? JSON.parse(l.pricing_snapshot) : l.pricing_snapshot; } catch { /* noop */ }
+    }
+    const r = Number(snap?.rate ?? l.cost ?? l.unit_price ?? 0);
+    const d1 = Number(snap?.discount ?? 0);
+    const d2 = Number(snap?.discount2 ?? 0);
+    const t = Number(snap?.tax ?? 0);
+    const g = r * l.qty;
+    const disc = (d1 + d2) > 0 ? (g * (d1 + d2) / 100) : 0;
+    const net = Math.max(0, g - disc);
+    return sum + (t > 0 ? (net * t / 100) : 0);
+  }, 0);
 
   // ── Native PDF Generation Helper ──────────────────────────────────────────
   const generatePdfBlobAndDataUri = $(async (printElement: HTMLElement) => {
@@ -968,7 +996,16 @@ export const PurchaseInvoiceView = component$<PurchaseInvoiceViewProps>((props) 
 
         {/* ── Preview Canvas Container ── */}
         <div class="preview-container">
-          <div id="purchase-invoice-print-canvas">
+          <div
+            id="purchase-invoice-print-canvas"
+            style={{
+              width: "100%",
+              margin: "0 auto",
+              display: activeFormat.value === "thermal" ? "flex" : "block",
+              justifyContent: activeFormat.value === "thermal" ? "center" : undefined,
+              minWidth: activeFormat.value === "thermal" ? "240px" : "max-content",
+            }}
+          >
             {/* ══════════════════════════════════════════════════════════════════════ */}
             {/* FORMAT 1: DOT MATRIX / CONTINUOUS PAPER GST BILL                    */}
             {/* ══════════════════════════════════════════════════════════════════════ */}
@@ -977,6 +1014,7 @@ export const PurchaseInvoiceView = component$<PurchaseInvoiceViewProps>((props) 
                 class="print-canvas"
                 style={{
                   width: "100%",
+                  minWidth: "760px",
                   background: "var(--surface-2)",
                   color: "var(--text-primary)",
                   fontFamily: '"Courier New", Courier, monospace, monospace',
@@ -1010,9 +1048,9 @@ export const PurchaseInvoiceView = component$<PurchaseInvoiceViewProps>((props) 
                         <div style={{ fontWeight: "bold", fontSize: "10px", color: "var(--text-secondary)" }}>SUPPLIER / BILLED BY:</div>
                         <div style={{ fontWeight: "bold", fontSize: "11px", color: "var(--text-primary)" }}>{vendorName}</div>
                         {vendorAddr && <div style={{ color: "var(--text-primary)" }}>{vendorAddr}</div>}
-                        {vendorGstin && <div style={{ color: "var(--text-primary)" }}>GSTIN: <strong>{vendorGstin}</strong></div>}
-                        {vendorPan && <div style={{ color: "var(--text-primary)" }}>PAN: {vendorPan}</div>}
-                        {vendorDlNo && <div style={{ color: "var(--text-primary)" }}>DL No: {vendorDlNo}</div>}
+                        {!isTaxExempt && vendorGstin && <div style={{ color: "var(--text-primary)" }}>GSTIN: <strong>{vendorGstin}</strong></div>}
+                        {!isTaxExempt && vendorPan && <div style={{ color: "var(--text-primary)" }}>PAN: {vendorPan}</div>}
+                        {!isTaxExempt && vendorDlNo && <div style={{ color: "var(--text-primary)" }}>DL No: {vendorDlNo}</div>}
                         {vendorPhone && <div style={{ color: "var(--text-primary)" }}>Phone: {vendorPhone}</div>}
                       </div>
 
@@ -1022,8 +1060,8 @@ export const PurchaseInvoiceView = component$<PurchaseInvoiceViewProps>((props) 
                         <div style={{ fontWeight: "bold", fontSize: "11px", color: "var(--text-primary)" }}>{storeInfo.value.name.toUpperCase()}</div>
                         {storeInfo.value.address && <div style={{ color: "var(--text-primary)" }}>{storeInfo.value.address}</div>}
                         {storeInfo.value.city && <div style={{ color: "var(--text-primary)" }}>{storeInfo.value.city}{storeInfo.value.state ? `, ${storeInfo.value.state}` : ""}</div>}
-                        {storeInfo.value.gstin && <div style={{ color: "var(--text-primary)" }}>GSTIN: <strong>{storeInfo.value.gstin}</strong></div>}
-                        {storeInfo.value.dlNo && <div style={{ color: "var(--text-primary)" }}>DL No: {storeInfo.value.dlNo}</div>}
+                        {!isTaxExempt && storeInfo.value.gstin && <div style={{ color: "var(--text-primary)" }}>GSTIN: <strong>{storeInfo.value.gstin}</strong></div>}
+                        {!isTaxExempt && storeInfo.value.dlNo && <div style={{ color: "var(--text-primary)" }}>DL No: {storeInfo.value.dlNo}</div>}
                         {storeInfo.value.phone && <div style={{ color: "var(--text-primary)" }}>Phone: {storeInfo.value.phone}</div>}
                       </div>
                     </div>
@@ -1055,13 +1093,17 @@ export const PurchaseInvoiceView = component$<PurchaseInvoiceViewProps>((props) 
                           <th style={{ padding: "6px 3px", fontWeight: "bold", verticalAlign: "middle", textAlign: "right", width: "4.5%", borderLeft: "1px dashed var(--border)", color: "var(--text-primary)" }}>Dis2</th>
                           <th style={{ padding: "6px 3px", fontWeight: "bold", verticalAlign: "middle", textAlign: "right", width: "6.5%", whiteSpace: "nowrap", borderLeft: "1px dashed var(--border)", color: "var(--text-primary)" }}>Rate AD</th>
                           <th style={{ padding: "6px 3px", fontWeight: "bold", verticalAlign: "middle", textAlign: "right", width: "7.5%", whiteSpace: "nowrap", borderLeft: "1px dashed var(--border)", color: "var(--text-primary)" }}>Amount AD</th>
-                          <th style={{ padding: "6px 3px", fontWeight: "bold", verticalAlign: "middle", textAlign: "right", width: "4.5%", borderLeft: "1px dashed var(--border)", color: "var(--text-primary)" }}>CGST%</th>
-                          <th style={{ padding: "6px 3px", fontWeight: "bold", verticalAlign: "middle", textAlign: "right", width: "4.5%", borderLeft: "1px dashed var(--border)", color: "var(--text-primary)" }}>SGST%</th>
+                          {!isTaxExempt && (
+                            <>
+                              <th style={{ padding: "6px 3px", fontWeight: "bold", verticalAlign: "middle", textAlign: "right", width: "4.5%", borderLeft: "1px dashed var(--border)", color: "var(--text-primary)" }}>CGST%</th>
+                              <th style={{ padding: "6px 3px", fontWeight: "bold", verticalAlign: "middle", textAlign: "right", width: "4.5%", borderLeft: "1px dashed var(--border)", color: "var(--text-primary)" }}>SGST%</th>
+                            </>
+                          )}
                           <th style={{ padding: "6px 3px", fontWeight: "bold", verticalAlign: "middle", textAlign: "right", width: "6.5%", borderLeft: "1px dashed var(--border)", color: "var(--text-primary)" }}>M.R.P.</th>
                           <th style={{ padding: "6px 3px", fontWeight: "bold", verticalAlign: "middle", textAlign: "right", width: "5%", borderLeft: "1px dashed var(--border)", color: "var(--text-primary)" }}>Exp.</th>
                         </tr>
                         <tr>
-                          <td colSpan={18} style={{ padding: "0" }}>
+                          <td colSpan={isTaxExempt ? 16 : 18} style={{ padding: "0" }}>
                             <div style={{ borderTop: "1px solid var(--border-strong)", margin: "3px 0 5px 0" }} />
                           </td>
                         </tr>
@@ -1121,8 +1163,12 @@ export const PurchaseInvoiceView = component$<PurchaseInvoiceViewProps>((props) 
                               <td style={{ padding: "5px 3px", textAlign: "right", borderLeft: "1px dashed var(--border)", verticalAlign: "middle", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", color: "var(--text-primary)" }}>{dis2Str}</td>
                               <td style={{ padding: "5px 3px", textAlign: "right", fontWeight: "bold", borderLeft: "1px dashed var(--border)", verticalAlign: "middle", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", color: "var(--text-primary)" }}>{rateAD.toFixed(2)}</td>
                               <td style={{ padding: "5px 3px", textAlign: "right", fontWeight: "bold", borderLeft: "1px dashed var(--border)", verticalAlign: "middle", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", color: "var(--text-primary)" }}>{lineNet.toFixed(2)}</td>
-                              <td style={{ padding: "5px 3px", textAlign: "right", borderLeft: "1px dashed var(--border)", verticalAlign: "middle", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", color: "var(--text-primary)" }}>{halfTaxPct}</td>
-                              <td style={{ padding: "5px 3px", textAlign: "right", borderLeft: "1px dashed var(--border)", verticalAlign: "middle", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", color: "var(--text-primary)" }}>{halfTaxPct}</td>
+                              {!isTaxExempt && (
+                                <>
+                                  <td style={{ padding: "5px 3px", textAlign: "right", borderLeft: "1px dashed var(--border)", verticalAlign: "middle", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", color: "var(--text-primary)" }}>{halfTaxPct}</td>
+                                  <td style={{ padding: "5px 3px", textAlign: "right", borderLeft: "1px dashed var(--border)", verticalAlign: "middle", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", color: "var(--text-primary)" }}>{halfTaxPct}</td>
+                                </>
+                              )}
                               <td style={{ padding: "5px 3px", textAlign: "right", borderLeft: "1px dashed var(--border)", verticalAlign: "middle", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", color: "var(--text-primary)" }}>{mrpStr}</td>
                               <td style={{ padding: "5px 3px", textAlign: "right", borderLeft: "1px dashed var(--border)", verticalAlign: "middle", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", color: "var(--text-primary)" }}>{expStr}</td>
                             </tr>
@@ -1153,46 +1199,48 @@ export const PurchaseInvoiceView = component$<PurchaseInvoiceViewProps>((props) 
                         </div>
 
                         {/* GST Summary Split */}
-                        <div style={{ marginTop: "8px", border: "1px dashed var(--border)", background: "var(--surface-3)", borderRadius: "0.25rem", padding: "4px 6px" }}>
-                          <div style={{ fontWeight: "bold", marginBottom: "2px", color: "var(--text-primary)" }}>GST TAX BREAKDOWN:</div>
-                          <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", fontSize: "8.5px", borderBottom: "1px dashed var(--border)", paddingBottom: "2px", color: "var(--text-secondary)" }}>
-                            <span>GST%</span>
-                            <span style={{ textAlign: "right" }}>Taxable</span>
-                            <span style={{ textAlign: "right" }}>CGST</span>
-                            <span style={{ textAlign: "right" }}>SGST</span>
+                        {!isTaxExempt && totalTax > 0 && (
+                          <div style={{ marginTop: "8px", border: "1px dashed var(--border)", background: "var(--surface-3)", borderRadius: "0.25rem", padding: "4px 6px" }}>
+                            <div style={{ fontWeight: "bold", marginBottom: "2px", color: "var(--text-primary)" }}>GST TAX BREAKDOWN:</div>
+                            <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", fontSize: "8.5px", borderBottom: "1px dashed var(--border)", paddingBottom: "2px", color: "var(--text-secondary)" }}>
+                              <span>GST%</span>
+                              <span style={{ textAlign: "right" }}>Taxable</span>
+                              <span style={{ textAlign: "right" }}>CGST</span>
+                              <span style={{ textAlign: "right" }}>SGST</span>
+                            </div>
+                            {[0, 5, 12, 18, 28].map((ratePct) => {
+                              const matchingLines = receipt.lines.filter(l => {
+                                let snap: any = null;
+                                if (l.pricing_snapshot) {
+                                  try { snap = typeof l.pricing_snapshot === "string" ? JSON.parse(l.pricing_snapshot) : l.pricing_snapshot; } catch { /* noop */ }
+                                }
+                                return Math.round(Number(snap?.tax ?? 0)) === ratePct;
+                              });
+                              if (matchingLines.length === 0) return null;
+                              const taxVal = matchingLines.reduce((acc, l) => {
+                                let snap: any = null;
+                                if (l.pricing_snapshot) {
+                                  try { snap = typeof l.pricing_snapshot === "string" ? JSON.parse(l.pricing_snapshot) : l.pricing_snapshot; } catch { /* noop */ }
+                                }
+                                const r = Number(snap?.rate ?? l.cost ?? l.unit_price ?? 0);
+                                const d1 = Number(snap?.discount ?? 0);
+                                const d2 = Number(snap?.discount2 ?? 0);
+                                const g = r * l.qty;
+                                const disc = (d1 + d2) > 0 ? (g * (d1 + d2) / 100) : 0;
+                                return acc + Math.max(0, g - disc);
+                              }, 0);
+                              const halfTax = taxVal * (ratePct / 2) / 100;
+                              return (
+                                <div key={ratePct} style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", fontSize: "8.5px", marginTop: "2px", color: "var(--text-primary)" }}>
+                                  <span>{ratePct}%</span>
+                                  <span style={{ textAlign: "right" }}>{taxVal.toFixed(2)}</span>
+                                  <span style={{ textAlign: "right" }}>{halfTax.toFixed(2)}</span>
+                                  <span style={{ textAlign: "right" }}>{halfTax.toFixed(2)}</span>
+                                </div>
+                              );
+                            })}
                           </div>
-                          {[0, 5, 12, 18, 28].map((ratePct) => {
-                            const matchingLines = receipt.lines.filter(l => {
-                              let snap: any = null;
-                              if (l.pricing_snapshot) {
-                                try { snap = typeof l.pricing_snapshot === "string" ? JSON.parse(l.pricing_snapshot) : l.pricing_snapshot; } catch { /* noop */ }
-                              }
-                              return Math.round(Number(snap?.tax ?? 0)) === ratePct;
-                            });
-                            if (matchingLines.length === 0) return null;
-                            const taxVal = matchingLines.reduce((acc, l) => {
-                              let snap: any = null;
-                              if (l.pricing_snapshot) {
-                                try { snap = typeof l.pricing_snapshot === "string" ? JSON.parse(l.pricing_snapshot) : l.pricing_snapshot; } catch { /* noop */ }
-                              }
-                              const r = Number(snap?.rate ?? l.cost ?? l.unit_price ?? 0);
-                              const d1 = Number(snap?.discount ?? 0);
-                              const d2 = Number(snap?.discount2 ?? 0);
-                              const g = r * l.qty;
-                              const disc = (d1 + d2) > 0 ? (g * (d1 + d2) / 100) : 0;
-                              return acc + Math.max(0, g - disc);
-                            }, 0);
-                            const halfTax = taxVal * (ratePct / 2) / 100;
-                            return (
-                              <div key={ratePct} style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", fontSize: "8.5px", marginTop: "2px", color: "var(--text-primary)" }}>
-                                <span>{ratePct}%</span>
-                                <span style={{ textAlign: "right" }}>{taxVal.toFixed(2)}</span>
-                                <span style={{ textAlign: "right" }}>{halfTax.toFixed(2)}</span>
-                                <span style={{ textAlign: "right" }}>{halfTax.toFixed(2)}</span>
-                              </div>
-                            );
-                          })}
-                        </div>
+                        )}
                       </div>
 
                       {/* Right Bottom: Numerical Totals */}
@@ -1286,8 +1334,8 @@ export const PurchaseInvoiceView = component$<PurchaseInvoiceViewProps>((props) 
                     <div style={{ color: "var(--text-secondary)" }}>{storeInfo.value.city}{storeInfo.value.state ? `, ${storeInfo.value.state}` : ""}</div>
                   )}
                   {storeInfo.value.phone && <div style={{ color: "var(--text-secondary)" }}>Ph: {storeInfo.value.phone}</div>}
-                  {storeInfo.value.gstin && <div style={{ color: "var(--text-secondary)" }}>GSTIN: {storeInfo.value.gstin}</div>}
-                  {storeInfo.value.dlNo && <div style={{ color: "var(--text-secondary)" }}>D.L.No: {storeInfo.value.dlNo}</div>}
+                  {!isTaxExempt && storeInfo.value.gstin && <div style={{ color: "var(--text-secondary)" }}>GSTIN: {storeInfo.value.gstin}</div>}
+                  {!isTaxExempt && storeInfo.value.dlNo && <div style={{ color: "var(--text-secondary)" }}>D.L.No: {storeInfo.value.dlNo}</div>}
                   <div style={{ fontWeight: "bold", marginTop: "4px", fontSize: "11px", borderTop: "1px dashed var(--border)", borderBottom: "1px dashed var(--border)", padding: "3px 0", color: "var(--text-primary)" }}>
                     PURCHASE INVOICE / RECEIPT
                   </div>
@@ -1307,7 +1355,7 @@ export const PurchaseInvoiceView = component$<PurchaseInvoiceViewProps>((props) 
                   <div style={{ borderTop: "1px dashed var(--border)", marginTop: "3px", paddingTop: "3px", color: "var(--text-secondary)" }}>
                     <span>Supplier: <strong style={{ color: "var(--text-primary)" }}>{vendorName}</strong></span>
                   </div>
-                  {vendorGstin && <div style={{ color: "var(--text-secondary)" }}>Vendor GSTIN: {vendorGstin}</div>}
+                  {!isTaxExempt && vendorGstin && <div style={{ color: "var(--text-secondary)" }}>Vendor GSTIN: {vendorGstin}</div>}
                 </div>
 
                 {/* Items Table */}
@@ -1401,6 +1449,7 @@ export const PurchaseInvoiceView = component$<PurchaseInvoiceViewProps>((props) 
                 class="print-canvas"
                 style={{
                   width: "100%",
+                  minWidth: "720px",
                   background: "var(--surface-2)",
                   color: "var(--text-primary)",
                   fontFamily: 'var(--font-family, "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif)',
@@ -1427,8 +1476,8 @@ export const PurchaseInvoiceView = component$<PurchaseInvoiceViewProps>((props) 
                       {storeInfo.value.address && <div style={{ color: "var(--text-secondary)", fontSize: "11px", marginTop: "2px" }}>{storeInfo.value.address}</div>}
                       {storeInfo.value.city && <div style={{ color: "var(--text-secondary)", fontSize: "11px" }}>{storeInfo.value.city}{storeInfo.value.state ? `, ${storeInfo.value.state}` : ""}</div>}
                       <div style={{ display: "flex", gap: "12px", marginTop: "4px", fontSize: "10.5px", color: "var(--text-secondary)" }}>
-                        {storeInfo.value.gstin && <span><strong style={{ color: "var(--text-primary)" }}>GSTIN:</strong> {storeInfo.value.gstin}</span>}
-                        {storeInfo.value.dlNo && <span><strong style={{ color: "var(--text-primary)" }}>DL No:</strong> {storeInfo.value.dlNo}</span>}
+                        {!isTaxExempt && storeInfo.value.gstin && <span><strong style={{ color: "var(--text-primary)" }}>GSTIN:</strong> {storeInfo.value.gstin}</span>}
+                        {!isTaxExempt && storeInfo.value.dlNo && <span><strong style={{ color: "var(--text-primary)" }}>DL No:</strong> {storeInfo.value.dlNo}</span>}
                         {storeInfo.value.phone && <span><strong style={{ color: "var(--text-primary)" }}>Ph:</strong> {storeInfo.value.phone}</span>}
                       </div>
                     </div>
@@ -1458,8 +1507,8 @@ export const PurchaseInvoiceView = component$<PurchaseInvoiceViewProps>((props) 
                       <div style={{ fontWeight: "700", fontSize: "12px", color: "var(--text-primary)", marginTop: "2px" }}>{vendorName}</div>
                       {vendorAddr && <div style={{ color: "var(--text-secondary)" }}>{vendorAddr}</div>}
                       <div style={{ marginTop: "3px", fontSize: "10.5px", color: "var(--text-secondary)" }}>
-                        {vendorGstin && <span><strong style={{ color: "var(--text-primary)" }}>GSTIN:</strong> {vendorGstin} &nbsp;</span>}
-                        {vendorPan && <span><strong style={{ color: "var(--text-primary)" }}>PAN:</strong> {vendorPan}</span>}
+                        {!isTaxExempt && vendorGstin && <span><strong style={{ color: "var(--text-primary)" }}>GSTIN:</strong> {vendorGstin} &nbsp;</span>}
+                        {!isTaxExempt && vendorPan && <span><strong style={{ color: "var(--text-primary)" }}>PAN:</strong> {vendorPan}</span>}
                       </div>
                     </div>
 
@@ -1487,7 +1536,7 @@ export const PurchaseInvoiceView = component$<PurchaseInvoiceViewProps>((props) 
                         <th style={{ padding: "7px 8px", textAlign: "right", width: "50px" }}>Free</th>
                         <th style={{ padding: "7px 8px", textAlign: "right", width: "75px" }}>Rate</th>
                         <th style={{ padding: "7px 8px", textAlign: "right", width: "60px" }}>Disc%</th>
-                        <th style={{ padding: "7px 8px", textAlign: "right", width: "60px" }}>Tax%</th>
+                        {!isTaxExempt && <th style={{ padding: "7px 8px", textAlign: "right", width: "60px" }}>Tax%</th>}
                         <th style={{ padding: "7px 8px", textAlign: "right", width: "90px" }}>Amount</th>
                       </tr>
                     </thead>
@@ -1529,7 +1578,7 @@ export const PurchaseInvoiceView = component$<PurchaseInvoiceViewProps>((props) 
                             <td style={{ padding: "6px 8px", textAlign: "right", color: line.free_qty ? "var(--success)" : "var(--text-secondary)" }}>{line.free_qty || "—"}</td>
                             <td style={{ padding: "6px 8px", textAlign: "right", color: "var(--text-primary)" }}>₹{rate.toFixed(2)}</td>
                             <td style={{ padding: "6px 8px", textAlign: "right", color: totalDisc > 0 ? "var(--success)" : "var(--text-secondary)" }}>{totalDisc > 0 ? `${totalDisc}%` : "—"}</td>
-                            <td style={{ padding: "6px 8px", textAlign: "right", color: "var(--text-primary)" }}>{taxVal > 0 ? `${taxVal}%` : "0%"}</td>
+                            {!isTaxExempt && <td style={{ padding: "6px 8px", textAlign: "right", color: "var(--text-primary)" }}>{taxVal > 0 ? `${taxVal}%` : "0%"}</td>}
                             <td style={{ padding: "6px 8px", textAlign: "right", fontWeight: "700", color: "var(--text-primary)" }}>₹{lineTotal.toFixed(2)}</td>
                           </tr>
                         );
@@ -1683,24 +1732,7 @@ export const PurchaseInvoiceView = component$<PurchaseInvoiceViewProps>((props) 
               }}
             >
               {isDownloadingPdf.value ? <LuLoader2 style={{ width: "1rem", height: "1rem", animation: "spin 1s linear infinite" }} /> : <LuDownload style={{ width: "1rem", height: "1rem" }} />}
-              Download Invoice PDF
-            </button>
-            <button
-              type="button"
-              onClick$={handleClose}
-              style={{
-                height: "2.25rem",
-                padding: "0 1rem",
-                background: "var(--surface-3)",
-                border: "1px solid var(--border)",
-                borderRadius: "0.375rem",
-                color: "var(--text-secondary)",
-                fontSize: "0.8125rem",
-                fontWeight: "600",
-                cursor: "pointer",
-              }}
-            >
-              Close
+              {isDownloadingPdf.value ? "Saving…" : "PDF"}
             </button>
           </div>
         </div>

@@ -331,22 +331,32 @@ impl CentralDb {
         let conn = self.conn()?;
         let now = chrono::Utc::now().timestamp();
 
+        // 1. Query subscriptions matching user_id OR any profile owned by the user,
+        // prioritizing active/trial/grace statuses and most recently updated.
         let mut rows = conn
             .query(
                 "SELECT s.status, s.current_period_end, p.name, s.id, s.plan_id 
                  FROM subscriptions s
                  LEFT JOIN plans p ON s.plan_id = p.id
-                 WHERE s.user_id = ?1 LIMIT 1",
+                 WHERE s.user_id = ?1 OR s.profile_id IN (SELECT id FROM profiles WHERE user_id = ?1)
+                 ORDER BY 
+                   CASE 
+                     WHEN LOWER(COALESCE(s.status, '')) IN ('active', 'trial', 'grace') THEN 0 
+                     ELSE 1 
+                   END,
+                   COALESCE(s.updated_at, 0) DESC,
+                   COALESCE(s.created_at, 0) DESC
+                 LIMIT 1",
                 crate::turso_params![user_id],
             )
             .await?;
 
-        let (mut sub_status, mut current_period_end, mut plan_name, sub_id) =
+        let (mut sub_status, current_period_end, mut plan_name, sub_id) =
             if let Some(row) = rows.next().await? {
-                let s: String = row.get(0)?;
+                let s: String = row.get::<String>(0).unwrap_or_else(|_| "active".to_string());
                 let end: Option<i64> = row.get(1).ok().flatten();
                 let p_name: Option<String> = row.get(2).ok().flatten();
-                let sid: String = row.get(3)?;
+                let sid: String = row.get::<String>(3).unwrap_or_default();
                 let plan_id_col: Option<String> = row.get(4).ok().flatten();
 
                 let resolved_plan = if let Some(name) = p_name {
@@ -365,7 +375,7 @@ impl CentralDb {
                     } else {
                         pid.to_uppercase()
                     }
-                } else if s == "trial" {
+                } else if s.to_lowercase() == "trial" {
                     "PRO".to_string()
                 } else {
                     "FREE".to_string()
@@ -373,6 +383,31 @@ impl CentralDb {
 
                 (s, end, resolved_plan, sid)
             } else {
+                // Check if user has any profile with allocated_plan = 'PRO' or 'BUSINESS'
+                if let Ok(mut prof_rows) = conn
+                    .query(
+                        "SELECT allocated_plan FROM profiles 
+                         WHERE user_id = ?1 AND allocated_plan IS NOT NULL AND allocated_plan != 'FREE' 
+                         LIMIT 1",
+                        crate::turso_params![user_id],
+                    )
+                    .await
+                {
+                    if let Ok(Some(p_row)) = prof_rows.next().await {
+                        if let Ok(alloc) = p_row.get::<String>(0) {
+                            if !alloc.trim().is_empty() && alloc.to_uppercase() != "FREE" {
+                                return Ok(LicenseStatus {
+                                    status: "active".to_string(),
+                                    plan: alloc.to_uppercase(),
+                                    expires_at: None,
+                                    checked_at: now,
+                                    grace_until: None,
+                                });
+                            }
+                        }
+                    }
+                }
+
                 // Default to FREE if no subscription found
                 return Ok(LicenseStatus {
                     status: "active".to_string(),
@@ -383,9 +418,40 @@ impl CentralDb {
                 });
             };
 
+        // Normalize millisecond timestamps to seconds if > 100_000_000_000
+        let norm_current_period_end = current_period_end.map(|exp| {
+            if exp > 100_000_000_000 {
+                exp / 1000
+            } else {
+                exp
+            }
+        });
+
+        // If plan is FREE or inactive, check if any profile has allocated_plan = 'PRO'
+        if plan_name == "FREE" || sub_status.to_lowercase() == "inactive" {
+            if let Ok(mut prof_rows) = conn
+                .query(
+                    "SELECT allocated_plan FROM profiles 
+                     WHERE user_id = ?1 AND allocated_plan IS NOT NULL AND allocated_plan != 'FREE' 
+                     LIMIT 1",
+                    crate::turso_params![user_id],
+                )
+                .await
+            {
+                if let Ok(Some(p_row)) = prof_rows.next().await {
+                    if let Ok(alloc) = p_row.get::<String>(0) {
+                        if !alloc.trim().is_empty() && alloc.to_uppercase() != "FREE" {
+                            plan_name = alloc.to_uppercase();
+                            sub_status = "active".to_string();
+                        }
+                    }
+                }
+            }
+        }
+
         // 7-Day Trial Fallback Engine
-        if sub_status == "trial" {
-            if let Some(exp) = current_period_end {
+        if sub_status.to_lowercase() == "trial" {
+            if let Some(exp) = norm_current_period_end {
                 if exp < now {
                     // Trial expired -> Fallback to FREE
                     let _ = conn.execute(
@@ -398,15 +464,15 @@ impl CentralDb {
                     ).await;
                     plan_name = "FREE".to_string();
                     sub_status = "active".to_string();
-                    current_period_end = None;
                 }
             }
         }
 
-        let status = match sub_status.as_str() {
+        let status = match sub_status.to_lowercase().as_str() {
             "active" => {
-                if let Some(exp) = current_period_end {
-                    if exp < now {
+                // If marked active in DB, keep active unless expired > 7 days ago
+                if let Some(exp) = norm_current_period_end {
+                    if exp > 0 && exp < (now - 7 * 86400) {
                         "inactive".to_string()
                     } else {
                         "active".to_string()
@@ -417,7 +483,7 @@ impl CentralDb {
             }
             "trial" => "trial".to_string(), // Active during trial period
             "cancelled" => {
-                if let Some(exp) = current_period_end {
+                if let Some(exp) = norm_current_period_end {
                     if exp >= now {
                         "grace".to_string()
                     } else {
@@ -427,16 +493,23 @@ impl CentralDb {
                     "cancelled".to_string()
                 }
             }
-            _ => sub_status.clone(),
+            "grace" => "grace".to_string(),
+            other => {
+                if plan_name != "FREE" && (other.is_empty() || other == "active") {
+                    "active".to_string()
+                } else {
+                    other.to_string()
+                }
+            }
         };
 
         Ok(LicenseStatus {
             status,
             plan: plan_name,
-            expires_at: current_period_end,
+            expires_at: norm_current_period_end,
             checked_at: now,
-            grace_until: if sub_status == "cancelled" {
-                current_period_end
+            grace_until: if sub_status.to_lowercase() == "cancelled" {
+                norm_current_period_end
             } else {
                 None
             },

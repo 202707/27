@@ -101,6 +101,7 @@ export interface ProductsCtxState {
   lowStockItems:   LowStockItem[];
   warehouses:      Warehouse[];
   invoices:        InvoiceBasic[];
+  salesOrders:     InvoiceBasic[];
   customers:       CustomerBasic[];
   todayProfit:     number | null;
   loading:         boolean;
@@ -122,6 +123,7 @@ export default component$(() => {
     lowStockItems:   [],
     warehouses:      [],
     invoices:        [],
+    salesOrders:     [],
     customers:       [],
     todayProfit:     null,
     loading:         true,
@@ -133,7 +135,7 @@ export default component$(() => {
   const fetchData = $(async () => {
     try {
       // Step 1: Fetch primary catalog, inventory positions, warehouses, and invoices
-      const [itemsRes, catsRes, unitsRes, colsRes, posRes, whsRes, invsRes, profitRes] = await Promise.all([
+      const [itemsRes, catsRes, unitsRes, colsRes, posRes, whsRes, invsRes, ordersRes, profitRes] = await Promise.all([
         invoke<ShopItem[]>("shop_list_items", {}).catch(() => []),
         invoke<ShopCategory[]>("shop_list_categories", {}).catch(() => []),
         invoke<ShopUnit[]>("shop_list_units", {}).catch(() => []),
@@ -141,6 +143,7 @@ export default component$(() => {
         invoke<StockPosition[]>("shop_get_stock_position", {}).catch(() => []),
         invoke<Warehouse[]>("shop_list_warehouses", {}).catch(() => []),
         invoke<InvoiceBasic[]>("shop_list_invoices", { limit: 30, offset: 0 }).catch(() => []),
+        invoke<InvoiceBasic[]>("shop_list_sales_orders", { limit: 30, offset: 0 }).catch(() => []),
         invoke<number>("shop_today_profit", {}).catch(() => null),
       ]);
 
@@ -151,6 +154,7 @@ export default component$(() => {
       state.positions   = Array.isArray(posRes) ? posRes : [];
       state.warehouses  = Array.isArray(whsRes) ? whsRes : [];
       state.invoices    = Array.isArray(invsRes) ? invsRes : [];
+      state.salesOrders = Array.isArray(ordersRes) ? ordersRes : [];
       state.todayProfit = profitRes;
       state.loading     = false;
 

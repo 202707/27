@@ -44,6 +44,7 @@ import {
   LuTag,
   LuCheck,
   LuSparkles,
+  LuLock,
 } from "@qwikest/icons/lucide";
 import { SlideOver } from "~/components/SlideOver";
 import { invoke } from "@tauri-apps/api/core";
@@ -132,6 +133,8 @@ export interface ShopItem {
   scheme_on?: number;
   scheme_free?: number;
   tax_rate_id?: string;
+  track_inventory?: number;
+  stock_qty?: number;
 }
 
 export function calcItemTaxRate(
@@ -209,6 +212,14 @@ export interface PrefillBillLine {
   name: string;
   qty: number;
   price?: number;
+  free_qty?: number;
+  discount_pct?: number;
+  extra_discount?: number;
+  batch?: ItemBatch | null;
+  pack_size?: string | null;
+  conversion_factor?: number;
+  scheme_on?: number;
+  scheme_free?: number;
 }
 
 export function calcFreeQty(qty: number, item: ShopItem): number {
@@ -227,6 +238,9 @@ export interface NewBillModalProps {
   filterCategoryId?: string;
   prefillLines?: Signal<PrefillBillLine[]>;
   prefillCustomerName?: Signal<string>;
+  prefillCustomerId?: Signal<string | null>;
+  prefillCustomer?: Signal<CustomerBasic | null>;
+  salesOrderId?: Signal<string | null>;
 }
 
 const STYLES = `
@@ -280,7 +294,7 @@ const STYLES = `
   }
   .bill-item-thumb {
     width: 100%;
-    height: 4.5rem;
+    aspect-ratio: 1 / 1;
     overflow: hidden;
     background: var(--surface-3);
     border-bottom: 1px solid var(--border);
@@ -290,7 +304,7 @@ const STYLES = `
     padding: 0.5rem 0.625rem;
     display: flex;
     flex-direction: column;
-    flex: 1;
+    flex-shrink: 0;
     gap: 0.25rem;
   }
   .bill-item-title {
@@ -501,7 +515,7 @@ const STYLES = `
       width: 100% !important;
       min-width: 0 !important;
       max-width: none !important;
-      min-height: 105px !important;
+      min-height: 0 !important;
       height: auto !important;
       flex-shrink: 0 !important;
     }
@@ -516,18 +530,20 @@ const STYLES = `
       justify-content: space-between !important;
     }
     .bill-step1-layout.cart-many-items .bill-item-thumb {
-      height: 2.75rem !important;
-      min-height: 2.75rem !important;
-      max-height: 2.75rem !important;
+      aspect-ratio: 1 / 1 !important;
+      height: auto !important;
+      min-height: unset !important;
+      max-height: unset !important;
       flex-shrink: 0 !important;
     }
     .bill-item-thumb {
-      height: 3.25rem !important;
+      aspect-ratio: 1 / 1 !important;
+      height: auto !important;
     }
     .bill-item-info {
       padding: 0.35rem 0.45rem !important;
       gap: 0.15rem !important;
-      flex: 1 !important;
+      flex-shrink: 0 !important;
       display: flex !important;
       flex-direction: column !important;
     }
@@ -553,6 +569,12 @@ const STYLES = `
     .add-cust-btn-text-mobile {
       display: inline !important;
     }
+    .stock-limit-text-full {
+      display: none !important;
+    }
+    .stock-limit-text-mobile {
+      display: inline !important;
+    }
     .pos-charge-actions {
       padding-bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px)) !important;
     }
@@ -572,6 +594,35 @@ const STYLES = `
   }
   .add-cust-btn-text-mobile {
     display: none;
+  }
+  .stock-limit-text-full {
+    display: inline;
+  }
+  .stock-limit-text-mobile {
+    display: none;
+  }
+  .stock-limit-toggle-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0 0.65rem;
+    height: 2.25rem;
+    border-radius: 0.375rem;
+    border: 1px solid var(--border);
+    font-size: 0.75rem;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    flex-shrink: 0;
+    transition: all 0.15s ease;
+    box-sizing: border-box;
+  }
+  @media (max-width: 640px) {
+    .stock-limit-toggle-btn {
+      padding: 0 0.45rem !important;
+      gap: 0.25rem !important;
+      font-size: 0.7125rem !important;
+    }
   }
 
   /* POS Charge 2-Column Shopify Style Layout */
@@ -749,6 +800,9 @@ export const NewBillModal = component$<NewBillModalProps>(({
   filterCategoryId,
   prefillLines,
   prefillCustomerName,
+  prefillCustomerId,
+  prefillCustomer,
+  salesOrderId,
 }) => {
   useStylesScoped$(STYLES);
 
@@ -761,6 +815,12 @@ export const NewBillModal = component$<NewBillModalProps>(({
   const loaded = useSignal(false);
   // item_id → qty_on_hand (for stock badge)
   const stockMap = useSignal<Record<string, number>>({});
+  // In-memory cache: item_id → ItemBatch[] for instant 0ms cart additions
+  const batchMap = useSignal<Record<string, ItemBatch[]>>({});
+  // Toggle for enforcing strict stock limits vs allowing negative/overdraft billing in POS
+  const enforceStockLimit = useSignal(true);
+  // Whether customer cannot be removed or changed (e.g. converting a B2B online sales order)
+  const isCustomerLocked = useComputed$(() => Boolean(salesOrderId?.value));
 
   interface OutstandingInvoiceSummary {
     document_id: string;
@@ -838,6 +898,7 @@ export const NewBillModal = component$<NewBillModalProps>(({
 
   // Pagination / Display limit for product catalog
   const displayLimit = useSignal(25);
+  const hasPrefilled = useSignal(false);
 
   // Load products when panel first opens
   useTask$(({ track }) => {
@@ -847,6 +908,7 @@ export const NewBillModal = component$<NewBillModalProps>(({
       bill.value = [];
       query.value = "";
       displayLimit.value = 25;
+      hasPrefilled.value = false;
       payStep.value = false;
       payMode.value = "cash";
       customerName.value = "";
@@ -879,13 +941,45 @@ export const NewBillModal = component$<NewBillModalProps>(({
     const isOpen = track(() => open.value);
     const prefill = track(() => prefillLines?.value);
     const custPrefill = track(() => prefillCustomerName?.value);
+    const custIdPrefill = track(() => prefillCustomerId?.value);
+    const custObjPrefill = track(() => prefillCustomer?.value);
     const items = track(() => allItems.value);
+    const custList = track(() => customers.value);
+
+    if (!isOpen) {
+      hasPrefilled.value = false;
+      return;
+    }
 
     if (isOpen) {
-      if (custPrefill) {
+      if (custObjPrefill) {
+        pickedCustomer.value = custObjPrefill;
+        customerName.value = custObjPrefill.name;
+        if (custObjPrefill.id && !custObjPrefill.id.startsWith("order-cust-")) {
+          invoke<CustomerBillingContext>("shop_get_customer_billing_context", { customerId: custObjPrefill.id })
+            .then((ctx) => { creditContext.value = ctx; })
+            .catch(() => { creditContext.value = null; });
+        }
+        if (custObjPrefill.billing_addr && !selectedShippingAddress.value) {
+          selectedShippingAddress.value = {
+            id: "order-ship",
+            address1: custObjPrefill.billing_addr,
+            city: custObjPrefill.city || "",
+            state: custObjPrefill.state || "",
+            zip: custObjPrefill.pincode || "",
+            country: "India",
+          };
+        }
+      } else if (custPrefill) {
         customerName.value = custPrefill;
+        if (custIdPrefill && custList && custList.length > 0) {
+          const matchedCust = custList.find((c) => c.id === custIdPrefill);
+          if (matchedCust) {
+            pickedCustomer.value = matchedCust;
+          }
+        }
       }
-      if (prefill && prefill.length > 0) {
+      if (prefill && prefill.length > 0 && !hasPrefilled.value) {
         const initialBill: BillLine[] = [];
         for (const pl of prefill) {
           let matched = items.find((i) => i.id === pl.itemId);
@@ -894,10 +988,19 @@ export const NewBillModal = component$<NewBillModalProps>(({
           }
           if (matched) {
             initialBill.push({
-              item: matched,
+              item: {
+                ...matched,
+                price: pl.price !== undefined ? pl.price : matched.price,
+                pack_size: pl.pack_size || matched.pack_size,
+                conversion_factor: pl.conversion_factor || matched.conversion_factor,
+                scheme_on: pl.scheme_on ?? matched.scheme_on,
+                scheme_free: pl.scheme_free ?? matched.scheme_free,
+              },
               qty: pl.qty,
-              discount_pct: matched.discount_pct || 0,
-              extra_discount: matched.extra_discount || 0,
+              free_qty: pl.free_qty !== undefined ? pl.free_qty : calcFreeQty(pl.qty, matched),
+              discount_pct: pl.discount_pct !== undefined ? pl.discount_pct : (matched.discount_pct || 0),
+              extra_discount: pl.extra_discount !== undefined ? pl.extra_discount : (matched.extra_discount || 0),
+              batch: pl.batch || null,
             });
           } else {
             initialBill.push({
@@ -908,16 +1011,25 @@ export const NewBillModal = component$<NewBillModalProps>(({
                 item_type: "physical",
                 category_id: "cat_29",
                 default_mrp: pl.price || 0,
-                discount_pct: 0,
-                extra_discount: 0,
+                discount_pct: pl.discount_pct || 0,
+                extra_discount: pl.extra_discount || 0,
+                pack_size: pl.pack_size || undefined,
+                conversion_factor: pl.conversion_factor || 1,
+                scheme_on: pl.scheme_on || 0,
+                scheme_free: pl.scheme_free || 0,
               },
               qty: pl.qty,
-              discount_pct: 0,
-              extra_discount: 0,
+              free_qty: pl.free_qty || 0,
+              discount_pct: pl.discount_pct || 0,
+              extra_discount: pl.extra_discount || 0,
+              batch: pl.batch || null,
             });
           }
         }
         bill.value = initialBill;
+        if (items.length > 0) {
+          hasPrefilled.value = true;
+        }
       }
     }
   });
@@ -928,7 +1040,7 @@ export const NewBillModal = component$<NewBillModalProps>(({
     if (!isOpen || loaded.value) return;
     loading.value = true;
     try {
-      const [items, variants, positions, rates, tConfig, discounts] = await Promise.all([
+      const [items, variants, positions, rates, tConfig, discounts, allBatches] = await Promise.all([
         invoke<ShopItem[]>("shop_list_items", {}),
         invoke<Array<{
           id: string;
@@ -945,16 +1057,27 @@ export const NewBillModal = component$<NewBillModalProps>(({
           tax_rate_id?: string;
           is_taxable?: number;
           tax_inclusive?: number;
+          track_inventory?: number;
         }>>("shop_list_all_active_variants", {}).catch(() => []),
         invoke<Array<{ item_id: string; qty_on_hand: number }>>("shop_get_stock_position", {}).catch(() => []),
         invoke<TaxRate[]>("fin_list_tax_rates", {}).catch(() => []),
         invoke<TaxConfig | null>("fin_get_tax_config", {}).catch(() => null),
         invoke<ShopDiscountCode[]>("shop_list_discount_codes", {}).catch(() => []),
+        invoke<ItemBatch[]>("shop_list_all_active_batches", {}).catch(() => []),
       ]);
 
       taxRates.value = Array.isArray(rates) ? rates : [];
       taxConfig.value = tConfig;
       savedDiscounts.value = Array.isArray(discounts) ? discounts : [];
+
+      const bMap: Record<string, ItemBatch[]> = {};
+      if (Array.isArray(allBatches)) {
+        for (const b of allBatches) {
+          if (!bMap[b.item_id]) bMap[b.item_id] = [];
+          bMap[b.item_id].push(b);
+        }
+      }
+      batchMap.value = bMap;
 
       const expandedItems: ShopItem[] = [];
       for (const item of items) {
@@ -972,6 +1095,8 @@ export const NewBillModal = component$<NewBillModalProps>(({
               sku: v.sku || item.sku,
               media_url: v.media_url || item.media_url,
               seo_og_image: v.seo_og_image || v.media_url || item.seo_og_image,
+              stock_qty: v.stock_qty ?? 0,
+              track_inventory: v.track_inventory !== undefined ? v.track_inventory : item.track_inventory,
               discount_pct: v.discount_pct || item.discount_pct || 0,
               extra_discount: (v as any).extra_discount || item.extra_discount || 0,
               pack_size: (v as any).pack_size || item.pack_size,
@@ -992,6 +1117,11 @@ export const NewBillModal = component$<NewBillModalProps>(({
       const map: Record<string, number> = {};
       for (const p of positions) {
         map[p.item_id] = (map[p.item_id] ?? 0) + p.qty_on_hand;
+      }
+      for (const v of variants) {
+        if (map[v.id] === undefined && v.stock_qty !== undefined) {
+          map[v.id] = v.stock_qty;
+        }
       }
       stockMap.value = map;
       loaded.value = true;
@@ -1166,14 +1296,31 @@ export const NewBillModal = component$<NewBillModalProps>(({
   const selectBatchForBill = $((batch: ItemBatch) => {
     if (batchPickerTargetLineIndex.value !== null) {
       const idx = batchPickerTargetLineIndex.value;
-      bill.value = bill.value.map((l, i) => i === idx ? { ...l, batch } : l);
+      const line = bill.value[idx];
+      const trackInv = enforceStockLimit.value && line.item.track_inventory === 1;
+      const nextQty = trackInv ? Math.min(line.qty, batch.qty_remaining) : line.qty;
+      bill.value = bill.value.map((l, i) => i === idx ? { ...l, batch, qty: nextQty, free_qty: calcFreeQty(nextQty, l.item) } : l);
     } else if (batchPickerItem.value) {
       const item = batchPickerItem.value;
+      const trackInv = enforceStockLimit.value && item.track_inventory === 1;
+      if (trackInv && batch.qty_remaining <= 0) {
+        batchPickerOpen.value = false;
+        batchPickerItem.value = null;
+        batchPickerTargetLineIndex.value = null;
+        return;
+      }
       const existing = bill.value.findIndex(l => l.item.id === item.id && l.batch?.id === batch.id);
       if (existing >= 0) {
+        const currentQty = bill.value[existing].qty;
+        if (trackInv && currentQty >= batch.qty_remaining) {
+          batchPickerOpen.value = false;
+          batchPickerItem.value = null;
+          batchPickerTargetLineIndex.value = null;
+          return;
+        }
+        const nextQty = trackInv ? Math.min(currentQty + 1, batch.qty_remaining) : currentQty + 1;
         bill.value = bill.value.map((l, i) => {
           if (i === existing) {
-            const nextQty = l.qty + 1;
             return { ...l, qty: nextQty, free_qty: calcFreeQty(nextQty, l.item) };
           }
           return l;
@@ -1201,7 +1348,11 @@ export const NewBillModal = component$<NewBillModalProps>(({
     const line = bill.value[lineIdx];
     if (!line) return;
     try {
-      const batches = await invoke<ItemBatch[]>("shop_list_item_batches", { itemId: line.item.id }).catch(() => []);
+      let batches = batchMap.value[line.item.id];
+      if (batches === undefined) {
+        batches = await invoke<ItemBatch[]>("shop_list_item_batches", { itemId: line.item.id }).catch(() => []);
+        batchMap.value = { ...batchMap.value, [line.item.id]: batches };
+      }
       if (batches && batches.length > 0) {
         batchPickerItem.value = line.item;
         batchPickerList.value = batches;
@@ -1215,7 +1366,13 @@ export const NewBillModal = component$<NewBillModalProps>(({
 
   const addItem = $(async (item: ShopItem) => {
     try {
-      const batches = await invoke<ItemBatch[]>("shop_list_item_batches", { itemId: item.id }).catch(() => []);
+      // Instant in-memory batch lookup; fallback to IPC only if not loaded yet
+      let batches = batchMap.value[item.id];
+      if (batches === undefined) {
+        batches = await invoke<ItemBatch[]>("shop_list_item_batches", { itemId: item.id }).catch(() => []);
+        batchMap.value = { ...batchMap.value, [item.id]: batches };
+      }
+
       if (batches && batches.length > 1) {
         // Multiple active batches -> prompt user to pick
         batchPickerItem.value = item;
@@ -1225,11 +1382,24 @@ export const NewBillModal = component$<NewBillModalProps>(({
         return;
       }
       const singleBatch = batches && batches.length === 1 ? batches[0] : null;
+      const trackInv = enforceStockLimit.value && item.track_inventory === 1;
+      const stockInMap = stockMap.value[item.id];
+      const fallbackStock = (item as any).stock_qty !== undefined ? (item as any).stock_qty : 0;
+      const availableStock = singleBatch ? singleBatch.qty_remaining : (stockInMap !== undefined ? stockInMap : fallbackStock);
+
+      if (trackInv && availableStock <= 0) {
+        return; // Out of stock
+      }
+
       const existing = bill.value.findIndex(l => l.item.id === item.id && (!singleBatch || l.batch?.id === singleBatch.id));
       if (existing >= 0) {
+        const currentQty = bill.value[existing].qty;
+        if (trackInv && currentQty >= availableStock) {
+          return; // Cannot exceed available stock
+        }
+        const nextQty = trackInv ? Math.min(currentQty + 1, availableStock) : currentQty + 1;
         bill.value = bill.value.map((l, i) => {
           if (i === existing) {
-            const nextQty = l.qty + 1;
             return { ...l, qty: nextQty, free_qty: calcFreeQty(nextQty, l.item) };
           }
           return l;
@@ -1248,6 +1418,13 @@ export const NewBillModal = component$<NewBillModalProps>(({
         ];
       }
     } catch {
+      const trackInv = enforceStockLimit.value && item.track_inventory === 1;
+      const stockInMap = stockMap.value[item.id];
+      const fallbackStock = (item as any).stock_qty !== undefined ? (item as any).stock_qty : 0;
+      const availableStock = stockInMap !== undefined ? stockInMap : fallbackStock;
+      if (trackInv && availableStock <= 0) {
+        return;
+      }
       bill.value = [
         ...bill.value,
         {
@@ -1264,6 +1441,17 @@ export const NewBillModal = component$<NewBillModalProps>(({
 
   const changeQty = $((idx: number, delta: number) => {
     const next = [...bill.value];
+    const line = next[idx];
+    if (!line) return;
+    const trackInv = enforceStockLimit.value && line.item.track_inventory === 1;
+    const stockInMap = stockMap.value[line.item.id];
+    const fallbackStock = (line.item as any).stock_qty !== undefined ? (line.item as any).stock_qty : 0;
+    const availableStock = line.batch ? line.batch.qty_remaining : (stockInMap !== undefined ? stockInMap : fallbackStock);
+
+    if (delta > 0 && trackInv && line.qty + delta > availableStock) {
+      return; // Cannot exceed available stock
+    }
+
     const newQty = next[idx].qty + delta;
     if (newQty <= 0) {
       next.splice(idx, 1);
@@ -1486,6 +1674,8 @@ export const NewBillModal = component$<NewBillModalProps>(({
         shelf_id: l.batch?.shelf_location || (l.item as any).shelf_location || null,
         shelf_location: l.batch?.shelf_location || (l.item as any).shelf_location || null,
         pack: l.batch?.pack_size || l.item.pack_size || null,
+        hsn_sac_code: l.item.hsn_sac_code || null,
+        hsn: l.item.hsn_sac_code || null,
         batch_no: l.batch?.batch_no || null,
         expiry_date: l.batch?.expiry_date ? new Date(l.batch.expiry_date).toLocaleDateString("en-IN", { month: "2-digit", year: "2-digit" }) : null,
         mrp: l.batch?.mrp || l.item.default_mrp || 0,
@@ -1513,10 +1703,11 @@ export const NewBillModal = component$<NewBillModalProps>(({
             data: {
               invoice_id: editInvoice.value.id,
               lines: await buildBillLinesPayload(),
-              channel: "pos",
+              channel: salesOrderId?.value ? "wholesale" : "pos",
               service_mode: serviceMode.value,
               status: isDraftEdit ? "confirmed" : undefined,
               customer_id: pickedCustomer.value?.id ?? null,
+              sales_order_id: salesOrderId?.value || undefined,
               bill_discount_pct: appliedCoupon.value
                 ? (appliedCoupon.value.discount_type === "percent" ? appliedCoupon.value.value : undefined)
                 : (billDiscountMode.value === "pct" && billDiscountPct.value > 0 ? billDiscountPct.value : undefined),
@@ -1581,6 +1772,7 @@ export const NewBillModal = component$<NewBillModalProps>(({
         }
 
         open.value = false;
+        if (salesOrderId) salesOrderId.value = null;
         await onBilled$({
           invoiceId: updated.id,
           docNumber: updated.doc_number,
@@ -1598,9 +1790,10 @@ export const NewBillModal = component$<NewBillModalProps>(({
           {
             data: {
               lines: await buildBillLinesPayload(),
-              channel: "pos",
+              channel: salesOrderId?.value ? "wholesale" : "pos",
               service_mode: serviceMode.value,
               customer_id: pickedCustomer.value?.id ?? null,
+              sales_order_id: salesOrderId?.value || undefined,
               bill_discount_pct: appliedCoupon.value
                 ? (appliedCoupon.value.discount_type === "percent" ? appliedCoupon.value.value : undefined)
                 : (billDiscountMode.value === "pct" && billDiscountPct.value > 0 ? billDiscountPct.value : undefined),
@@ -1664,6 +1857,7 @@ export const NewBillModal = component$<NewBillModalProps>(({
         }
 
         open.value = false;
+        if (salesOrderId) salesOrderId.value = null;
         await onBilled$({
           invoiceId: inv.id,
           docNumber: inv.doc_number,
@@ -1698,10 +1892,11 @@ export const NewBillModal = component$<NewBillModalProps>(({
             data: {
               invoice_id: editInvoice.value.id,
               lines: await buildBillLinesPayload(),
-              channel: "pos",
+              channel: salesOrderId?.value ? "wholesale" : "pos",
               service_mode: serviceMode.value,
               status: "confirmed",
               customer_id: pickedCustomer.value?.id ?? null,
+              sales_order_id: salesOrderId?.value || undefined,
               bill_discount_pct: appliedCoupon.value
                 ? (appliedCoupon.value.discount_type === "percent" ? appliedCoupon.value.value : undefined)
                 : (billDiscountMode.value === "pct" && billDiscountPct.value > 0 ? billDiscountPct.value : undefined),
@@ -1730,10 +1925,11 @@ export const NewBillModal = component$<NewBillModalProps>(({
           {
             data: {
               lines: await buildBillLinesPayload(),
-              channel: "pos",
+              channel: salesOrderId?.value ? "wholesale" : "pos",
               service_mode: serviceMode.value,
               status: "confirmed",
               customer_id: pickedCustomer.value?.id ?? null,
+              sales_order_id: salesOrderId?.value || undefined,
               bill_discount_pct: appliedCoupon.value
                 ? (appliedCoupon.value.discount_type === "percent" ? appliedCoupon.value.value : undefined)
                 : (billDiscountMode.value === "pct" && billDiscountPct.value > 0 ? billDiscountPct.value : undefined),
@@ -1776,6 +1972,7 @@ export const NewBillModal = component$<NewBillModalProps>(({
       }
 
       open.value = false;
+      if (salesOrderId) salesOrderId.value = null;
       await onBilled$({
         invoiceId: invId,
         docNumber: invDocNumber,
@@ -1809,10 +2006,11 @@ export const NewBillModal = component$<NewBillModalProps>(({
             data: {
               invoice_id: editInvoice.value.id,
               lines: await buildBillLinesPayload(),
-              channel: "pos",
+              channel: salesOrderId?.value ? "wholesale" : "pos",
               service_mode: serviceMode.value,
               status: "confirmed",
               customer_id: pickedCustomer.value?.id ?? null,
+              sales_order_id: salesOrderId?.value || undefined,
               bill_discount_pct: appliedCoupon.value
                 ? (appliedCoupon.value.discount_type === "percent" ? appliedCoupon.value.value : undefined)
                 : (billDiscountMode.value === "pct" && billDiscountPct.value > 0 ? billDiscountPct.value : undefined),
@@ -1841,10 +2039,11 @@ export const NewBillModal = component$<NewBillModalProps>(({
           {
             data: {
               lines: await buildBillLinesPayload(),
-              channel: "pos",
+              channel: salesOrderId?.value ? "wholesale" : "pos",
               service_mode: serviceMode.value,
               status: "confirmed",
               customer_id: pickedCustomer.value?.id ?? null,
+              sales_order_id: salesOrderId?.value || undefined,
               bill_discount_pct: appliedCoupon.value
                 ? (appliedCoupon.value.discount_type === "percent" ? appliedCoupon.value.value : undefined)
                 : (billDiscountMode.value === "pct" && billDiscountPct.value > 0 ? billDiscountPct.value : undefined),
@@ -1900,6 +2099,7 @@ export const NewBillModal = component$<NewBillModalProps>(({
       }
 
       open.value = false;
+      if (salesOrderId) salesOrderId.value = null;
       await onBilled$({
         invoiceId: invId,
         docNumber: invDocNumber,
@@ -1928,10 +2128,20 @@ export const NewBillModal = component$<NewBillModalProps>(({
             data: {
               invoice_id: editInvoice.value.id,
               lines: await buildBillLinesPayload(),
-              channel: "pos",
+              channel: salesOrderId?.value ? "wholesale" : "pos",
               service_mode: serviceMode.value,
               customer_id: pickedCustomer.value?.id ?? null,
-              notes: customerName.value.trim() || undefined,
+              sales_order_id: salesOrderId?.value || undefined,
+              bill_discount_pct: appliedCoupon.value
+                ? (appliedCoupon.value.discount_type === "percent" ? appliedCoupon.value.value : undefined)
+                : (billDiscountMode.value === "pct" && billDiscountPct.value > 0 ? billDiscountPct.value : undefined),
+              bill_discount_amt: billDiscount.value > 0 ? billDiscount.value : undefined,
+              notes: [
+                pickedCustomer.value
+                  ? `${pickedCustomer.value.name}${selectedShippingAddress.value ? ` | Ship to: ${selectedShippingAddress.value.address1}, ${selectedShippingAddress.value.city}` : ""}`
+                  : customerName.value.trim() || undefined,
+                appliedCoupon.value ? `[Coupon: ${appliedCoupon.value.code}]` : undefined,
+              ].filter(Boolean).join(" • ") || undefined,
               status: "draft",
             },
           }
@@ -1945,10 +2155,20 @@ export const NewBillModal = component$<NewBillModalProps>(({
           {
             data: {
               lines: await buildBillLinesPayload(),
-              channel: "pos",
+              channel: salesOrderId?.value ? "wholesale" : "pos",
               service_mode: serviceMode.value,
               customer_id: pickedCustomer.value?.id ?? null,
-              notes: customerName.value.trim() || undefined,
+              sales_order_id: salesOrderId?.value || undefined,
+              bill_discount_pct: appliedCoupon.value
+                ? (appliedCoupon.value.discount_type === "percent" ? appliedCoupon.value.value : undefined)
+                : (billDiscountMode.value === "pct" && billDiscountPct.value > 0 ? billDiscountPct.value : undefined),
+              bill_discount_amt: billDiscount.value > 0 ? billDiscount.value : undefined,
+              notes: [
+                pickedCustomer.value
+                  ? `${pickedCustomer.value.name}${selectedShippingAddress.value ? ` | Ship to: ${selectedShippingAddress.value.address1}, ${selectedShippingAddress.value.city}` : ""}`
+                  : customerName.value.trim() || undefined,
+                appliedCoupon.value ? `[Coupon: ${appliedCoupon.value.code}]` : undefined,
+              ].filter(Boolean).join(" • ") || undefined,
               status: "draft",
             },
           }
@@ -1959,6 +2179,7 @@ export const NewBillModal = component$<NewBillModalProps>(({
       }
 
       open.value = false;
+      if (salesOrderId) salesOrderId.value = null;
       await onBilled$({
         invoiceId: invId,
         docNumber: invDocNumber,
@@ -2022,51 +2243,91 @@ export const NewBillModal = component$<NewBillModalProps>(({
             {/* Left — product grid */}
             <div class="bill-left-panel">
 
-              {/* Search */}
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "0.5rem",
-                  background: "var(--field-fill)",
-                  border: "1px solid var(--border)",
-                  borderRadius: "0.375rem",
-                  padding: "0 0.75rem",
-                  height: "2.25rem",
-                  flexShrink: 0,
-                }}
-              >
-                <LuSearch style="width:0.875rem;height:0.875rem;color:var(--text-secondary);flex-shrink:0;" />
-                <input
-                  type="text"
-                  placeholder="Search or scan barcode…"
-                  value={query.value}
-                  onInput$={(e) => { query.value = (e.target as HTMLInputElement).value; }}
-                  onKeyDown$={$(async (e: KeyboardEvent) => {
-                    if (e.key !== "Enter") return;
-                    const bc = query.value.trim();
-                    if (!bc) return;
-                    try {
-                      const found = await invoke<{ id: string; name: string; price: number; sku?: string } | null>(
-                        "shop_find_item_by_barcode", { barcode: bc }
-                      );
-                      if (found) {
-                        addItem(found as unknown as ShopItem);
-                        query.value = "";
-                      }
-                    } catch (err) {
-                      console.warn("[NewBillModal] barcode lookup failed:", err);
-                    }
-                  })}
+              {/* Search & Stock Limit Toggle */}
+              <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexShrink: 0, width: "100%", minWidth: 0, boxSizing: "border-box" }}>
+                <div
                   style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "0.5rem",
+                    background: "var(--field-fill)",
+                    border: "1px solid var(--border)",
+                    borderRadius: "0.375rem",
+                    padding: "0 0.75rem",
+                    height: "2.25rem",
                     flex: 1,
-                    background: "transparent",
-                    border: "none",
-                    outline: "none",
-                    color: "var(--text-primary)",
-                    fontSize: "0.875rem",
+                    minWidth: 0,
+                    boxSizing: "border-box",
                   }}
-                />
+                >
+                  <LuSearch style="width:0.875rem;height:0.875rem;color:var(--text-secondary);flex-shrink:0;" />
+                  <input
+                    type="text"
+                    placeholder="Search or scan barcode…"
+                    value={query.value}
+                    onInput$={(e) => { query.value = (e.target as HTMLInputElement).value; }}
+                    onKeyDown$={$(async (e: KeyboardEvent) => {
+                      if (e.key !== "Enter") return;
+                      const bc = query.value.trim();
+                      if (!bc) return;
+                      try {
+                        const found = await invoke<{ id: string; name: string; price: number; sku?: string } | null>(
+                          "shop_find_item_by_barcode", { barcode: bc }
+                        );
+                        if (found) {
+                          addItem(found as unknown as ShopItem);
+                          query.value = "";
+                        }
+                      } catch (err) {
+                        console.warn("[NewBillModal] barcode lookup failed:", err);
+                      }
+                    })}
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      width: "100%",
+                      background: "transparent",
+                      border: "none",
+                      outline: "none",
+                      color: "var(--text-primary)",
+                      fontSize: "0.875rem",
+                    }}
+                  />
+                </div>
+
+                {/* Stock limit toggle button */}
+                <button
+                  type="button"
+                  class="stock-limit-toggle-btn"
+                  onClick$={() => { enforceStockLimit.value = !enforceStockLimit.value; }}
+                  title={enforceStockLimit.value ? "Stock Limit Active: Block adding items above available stock" : "Stock Limit Off: Allow negative / overdraft billing"}
+                  style={{
+                    background: enforceStockLimit.value ? "rgba(16,185,129,0.12)" : "var(--surface-3)",
+                    color: enforceStockLimit.value ? "#10b981" : "var(--text-secondary)",
+                  }}
+                >
+                  <span
+                    style={{
+                      width: "0.45rem",
+                      height: "0.45rem",
+                      borderRadius: "50%",
+                      background: enforceStockLimit.value ? "#10b981" : "#94a3b8",
+                      display: "inline-block",
+                      flexShrink: 0,
+                    }}
+                  />
+                  {enforceStockLimit.value ? (
+                    <>
+                      <span class="stock-limit-text-full">Stock Limit</span>
+                      <span class="stock-limit-text-mobile">Stock</span>
+                    </>
+                  ) : (
+                    <>
+                      <span class="stock-limit-text-full">No Limit</span>
+                      <span class="stock-limit-text-mobile">No Cap</span>
+                    </>
+                  )}
+                </button>
               </div>
 
               {/* Grid */}
@@ -2085,24 +2346,29 @@ export const NewBillModal = component$<NewBillModalProps>(({
                 </div>
               ) : (
                 <div class="bill-item-grid">
-                  {filtered.value.slice(0, displayLimit.value).map(item => (
-                    <div
-                      key={item.id}
-                      onClick$={$(() => addItem(item))}
-                      class="bill-item-card"
-                    >
-                      {/* Low stock badge */}
-                      {(() => {
-                        const qty = stockMap.value[item.id];
-                        if (qty === undefined) return null;
-                        if (qty <= 0) return (
-                          <span style={{ position: "absolute", top: "0.35rem", right: "0.35rem", background: "rgba(239,68,68,0.9)", color: "#fff", fontSize: "0.6rem", fontWeight: "700", borderRadius: "0.2rem", padding: "0.1rem 0.35rem", zIndex: 2 }}>OUT</span>
-                        );
-                        if (qty <= 5) return (
-                          <span style={{ position: "absolute", top: "0.35rem", right: "0.35rem", background: "rgba(245,158,11,0.9)", color: "#fff", fontSize: "0.6rem", fontWeight: "700", borderRadius: "0.2rem", padding: "0.1rem 0.35rem", zIndex: 2 }}>{qty} left</span>
-                        );
-                        return null;
-                      })()}
+                  {filtered.value.slice(0, displayLimit.value).map(item => {
+                    const isTracked = item.track_inventory === 1;
+                    const stock = stockMap.value[item.id];
+                    const isOut = enforceStockLimit.value && isTracked && stock !== undefined && stock <= 0;
+
+                    return (
+                      <div
+                        key={item.id}
+                        onClick$={$(() => addItem(item))}
+                        class="bill-item-card"
+                        style={isOut ? { opacity: 0.55, cursor: "not-allowed" } : undefined}
+                      >
+                        {/* Low stock / Out of stock badge (shown even when stock limit is off) */}
+                        {(() => {
+                          if (!isTracked || stock === undefined) return null;
+                          if (stock <= 0) return (
+                            <span style={{ position: "absolute", top: "0.35rem", right: "0.35rem", background: "rgba(239,68,68,0.9)", color: "#fff", fontSize: "0.6rem", fontWeight: "700", borderRadius: "0.2rem", padding: "0.1rem 0.35rem", zIndex: 2 }}>OUT</span>
+                          );
+                          if (stock <= 10) return (
+                            <span style={{ position: "absolute", top: "0.35rem", right: "0.35rem", background: "rgba(245,158,11,0.9)", color: "#fff", fontSize: "0.6rem", fontWeight: "700", borderRadius: "0.2rem", padding: "0.1rem 0.35rem", zIndex: 2 }}>{stock} left</span>
+                          );
+                          return null;
+                        })()}
                       {/* Product Thumbnail (Edge to edge, zero padding) */}
                       {(item.seo_og_image || item.media_url) && (
                         <div class="bill-item-thumb">
@@ -2110,8 +2376,8 @@ export const NewBillModal = component$<NewBillModalProps>(({
                             src={item.seo_og_image || item.media_url}
                             alt={item.name}
                             width="120"
-                            height="72"
-                            style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                            height="120"
+                            style={{ width: "100%", height: "100%", objectFit: "cover", aspectRatio: "1 / 1" }}
                             onError$={(e) => {
                               (e.target as HTMLElement).style.display = "none";
                             }}
@@ -2174,7 +2440,8 @@ export const NewBillModal = component$<NewBillModalProps>(({
                         </div>
                       </div>
                     </div>
-                  ))}
+                  );
+                })}
 
                   {/* Show more button when catalog has more than 25 items */}
                   {filtered.value.length > displayLimit.value && (
@@ -2293,27 +2560,48 @@ export const NewBillModal = component$<NewBillModalProps>(({
                   <div style={{ fontSize: "0.8125rem", fontWeight: "600", color: "var(--text-primary)" }}>
                     Cart {bill.value.length > 0 && `(${bill.value.length})`}
                   </div>
-                  <button
-                    type="button"
-                    onClick$={() => { showCustPicker.value = true; }}
-                    style={{
-                      padding: "0.25rem 0.6rem",
-                      background: "var(--surface-2)",
-                      border: "1px solid var(--border)",
-                      borderRadius: "0.375rem",
-                      color: "var(--text-primary)",
-                      fontSize: "0.75rem",
-                      fontWeight: "600",
-                      cursor: "pointer",
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: "0.25rem",
-                    }}
-                  >
-                    <LuPlus style={{ width: "0.75rem", height: "0.75rem", flexShrink: 0 }} />
-                    <span class="add-cust-btn-text-full">Add customer</span>
-                    <span class="add-cust-btn-text-mobile">Add</span>
-                  </button>
+                  {isCustomerLocked.value ? (
+                    <div
+                      style={{
+                        padding: "0.2rem 0.5rem",
+                        background: "var(--surface-3)",
+                        border: "1px solid var(--border)",
+                        borderRadius: "0.375rem",
+                        color: "var(--text-secondary)",
+                        fontSize: "0.72rem",
+                        fontWeight: "600",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "0.25rem",
+                      }}
+                      title="Customer locked to online B2B order"
+                    >
+                      <LuLock style={{ width: "0.75rem", height: "0.75rem" }} />
+                      <span>B2B Order</span>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick$={() => { showCustPicker.value = true; }}
+                      style={{
+                        padding: "0.25rem 0.6rem",
+                        background: "var(--surface-2)",
+                        border: "1px solid var(--border)",
+                        borderRadius: "0.375rem",
+                        color: "var(--text-primary)",
+                        fontSize: "0.75rem",
+                        fontWeight: "600",
+                        cursor: "pointer",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "0.25rem",
+                      }}
+                    >
+                      <LuPlus style={{ width: "0.75rem", height: "0.75rem", flexShrink: 0 }} />
+                      <span class="add-cust-btn-text-full">Add customer</span>
+                      <span class="add-cust-btn-text-mobile">Add</span>
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -2466,21 +2754,32 @@ export const NewBillModal = component$<NewBillModalProps>(({
                             >
                               {line.qty}
                             </span>
-                            <button
-                              type="button"
-                              onClick$={$(() => changeQty(idx, 1))}
-                              style={{
-                                width: "1.375rem", height: "1.375rem",
-                                borderRadius: "50%",
-                                border: "1px solid var(--border)",
-                                background: "var(--surface-3)",
-                                color: "var(--text-primary)",
-                                cursor: "pointer",
-                                display: "flex", alignItems: "center", justifyContent: "center",
-                              }}
-                            >
-                              <LuPlus style="width:0.55rem;height:0.55rem;" />
-                            </button>
+                            {(() => {
+                              const isTracked = enforceStockLimit.value && line.item.track_inventory === 1;
+                              const maxStock = line.batch ? line.batch.qty_remaining : (stockMap.value[line.item.id] ?? 0);
+                              const isAtMax = isTracked && line.qty >= maxStock;
+
+                              return (
+                                <button
+                                  type="button"
+                                  onClick$={$(() => changeQty(idx, 1))}
+                                  disabled={isAtMax}
+                                  title={isAtMax ? "Maximum available stock reached" : "Increase quantity"}
+                                  style={{
+                                    width: "1.375rem", height: "1.375rem",
+                                    borderRadius: "50%",
+                                    border: "1px solid var(--border)",
+                                    background: "var(--surface-3)",
+                                    color: "var(--text-primary)",
+                                    cursor: isAtMax ? "not-allowed" : "pointer",
+                                    opacity: isAtMax ? 0.35 : 1,
+                                    display: "flex", alignItems: "center", justifyContent: "center",
+                                  }}
+                                >
+                                  <LuPlus style="width:0.55rem;height:0.55rem;" />
+                                </button>
+                              );
+                            })()}
                           </div>
 
                           {/* Line total Amount (1rem, single straight line with +/- and trash icon) */}
@@ -2911,13 +3210,23 @@ export const NewBillModal = component$<NewBillModalProps>(({
                           </div>
                           <LuChevronRight style={{ width: "1rem", height: "1rem", color: "var(--text-secondary)", flexShrink: 0 }} />
                         </div>
-                        <button
-                          type="button"
-                          onClick$={() => { pickedCustomer.value = null; creditContext.value = null; showOutstanding.value = false; applyStoreCredit.value = false; selectedShippingAddress.value = null; }}
-                          style={{ background: "transparent", border: "1px solid var(--border)", borderRadius: "0.375rem", width: "2.25rem", height: "2.25rem", cursor: "pointer", color: "var(--text-secondary)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}
-                        >
-                          ✕
-                        </button>
+                        {!isCustomerLocked.value ? (
+                          <button
+                            type="button"
+                            onClick$={() => { pickedCustomer.value = null; creditContext.value = null; showOutstanding.value = false; applyStoreCredit.value = false; selectedShippingAddress.value = null; }}
+                            style={{ background: "transparent", border: "1px solid var(--border)", borderRadius: "0.375rem", width: "2.25rem", height: "2.25rem", cursor: "pointer", color: "var(--text-secondary)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}
+                            title="Remove customer"
+                          >
+                            ✕
+                          </button>
+                        ) : (
+                          <div
+                            style={{ background: "var(--surface-3)", border: "1px solid var(--border)", borderRadius: "0.375rem", width: "2.25rem", height: "2.25rem", color: "var(--text-secondary)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, opacity: 0.85 }}
+                            title="Customer is locked for this online order"
+                          >
+                            <LuLock style={{ width: "0.95rem", height: "0.95rem" }} />
+                          </div>
+                        )}
                       </div>
 
                       {/* Customer credit line & prior dues (shown if credit_limit > 0) */}
@@ -3843,8 +4152,8 @@ export const NewBillModal = component$<NewBillModalProps>(({
                       )}
                     </button>
 
-                    {/* Save as Draft */}
-                    {!isEditMode.value && (
+                    {/* Save as Draft / Update as Draft */}
+                    {(!isEditMode.value || editInvoice?.value?.status === "draft") && (
                       <button
                         type="button"
                         disabled={processing.value}
@@ -3865,7 +4174,9 @@ export const NewBillModal = component$<NewBillModalProps>(({
                           gap: "0.4rem",
                         }}
                       >
-                        Save as Draft
+                        {isEditMode.value && editInvoice?.value?.status === "draft"
+                          ? "Update as Draft"
+                          : "Save as Draft"}
                       </button>
                     )}
                   </>
@@ -3990,7 +4301,9 @@ export const NewBillModal = component$<NewBillModalProps>(({
         open={showCustomerDetail}
         customer={pickedCustomer}
         zIndex={500}
+        disableRemoveFromCart={isCustomerLocked.value}
         onRemoveFromCart$={$(() => {
+          if (isCustomerLocked.value) return;
           pickedCustomer.value = null;
           creditContext.value = null;
           showOutstanding.value = false;

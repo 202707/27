@@ -20,6 +20,7 @@ pub fn get_core_schema_sql() -> Vec<&'static str> {
         crate::db::schema::pages::SCHEMA_SQL,
         crate::db::schema::products::SCHEMA_SQL,
         crate::db::schema::product_triggers::SCHEMA_SQL,
+        crate::db::schema::agents::SCHEMA_SQL,
     ]
     .concat()
 }

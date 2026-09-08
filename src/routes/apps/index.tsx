@@ -362,18 +362,31 @@ const LIVE_LABELS = ["LIVE NOW", "TRY NOW", "NEW EVENT"] as const;
 const PAGE_STYLE = `
   .apps-grid {
     display: grid;
-    grid-template-columns: repeat(1, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
     gap: 1rem;
-    justify-items: center;
+    width: 100%;
+    box-sizing: border-box;
   }
 
-  @media (min-width: 640px) {
+  @container app-content (max-width: 560px) {
+    .apps-grid {
+      grid-template-columns: repeat(1, minmax(0, 1fr));
+    }
+  }
+
+  @container app-content (min-width: 561px) and (max-width: 860px) {
     .apps-grid {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
 
-  @media (min-width: 1024px) {
+  @container app-content (min-width: 861px) and (max-width: 1180px) {
+    .apps-grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+
+  @container app-content (min-width: 1181px) {
     .apps-grid {
       grid-template-columns: repeat(4, minmax(0, 1fr));
     }
@@ -473,17 +486,24 @@ export default component$(() => {
     });
 
   const activeProfile = ctx.profiles.value.find(p => p.id === ctx.activeProfileId.value);
-  const profileAllocatedPlan = activeProfile?.allocated_plan || "FREE";
+  const profileAllocatedPlan = (activeProfile?.allocated_plan || "").trim().toUpperCase();
 
-  const effectivePlan = (!ctx.license.value || !["active", "grace", "trial"].includes(ctx.license.value.status))
-    ? "FREE"
-    : profileAllocatedPlan;
+  const licStatus = (ctx.license.value?.status || "").toLowerCase();
+  const isLicActive = licStatus === "active" || licStatus === "grace" || licStatus === "trial";
+  const globalPlan = (ctx.license.value?.plan || "").trim().toUpperCase();
+
+  const isPro = (profileAllocatedPlan !== "" && profileAllocatedPlan !== "FREE") ||
+                (isLicActive && globalPlan !== "" && globalPlan !== "FREE");
+
+  const effectivePlan = isPro
+    ? (profileAllocatedPlan !== "" && profileAllocatedPlan !== "FREE" ? profileAllocatedPlan : globalPlan)
+    : "FREE";
 
   const renderAppCard = (app: AppItem, index: number, layout: "grid" | "list") => {
     if (app.id) {
       const isInstalled = installedAppsList.value.includes(app.id) || (app.id === "chat-agent" && installedAppsList.value.includes("chat"));
       const isInstalling = installingApp.value === app.id;
-      const showUpgrade = effectivePlan.toUpperCase() === "FREE";
+      const showUpgrade = !isPro;
       return (
         <AppsDashboardCard
           key={app.id}

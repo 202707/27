@@ -178,11 +178,17 @@ export default component$(() => {
       {(() => {
         const installedAppsList = ctx.installedApps.value || [];
         const activeProfile = ctx.profiles.value.find(p => p.id === ctx.activeProfileId.value);
-        const profileAllocatedPlan = activeProfile?.allocated_plan || "FREE";
-        const effectivePlan = (!ctx.license.value || !["active", "grace", "trial"].includes(ctx.license.value.status))
-          ? "FREE"
-          : profileAllocatedPlan;
-        const showUpgrade = effectivePlan.toUpperCase() === "FREE";
+        const profileAllocatedPlan = (activeProfile?.allocated_plan || "").trim().toUpperCase();
+        const licStatus = (ctx.license.value?.status || "").toLowerCase();
+        const isLicActive = licStatus === "active" || licStatus === "grace" || licStatus === "trial";
+        const globalPlan = (ctx.license.value?.plan || "").trim().toUpperCase();
+
+        const isPro = (profileAllocatedPlan !== "" && profileAllocatedPlan !== "FREE") ||
+                      (isLicActive && globalPlan !== "" && globalPlan !== "FREE");
+        const effectivePlan = isPro
+          ? (profileAllocatedPlan !== "" && profileAllocatedPlan !== "FREE" ? profileAllocatedPlan : globalPlan)
+          : "FREE";
+        const showUpgrade = !isPro;
 
         // Map of installable apps definitions
         const installableAppsMap: Record<string, {

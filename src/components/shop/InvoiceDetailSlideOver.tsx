@@ -5,6 +5,7 @@
 import {
   component$,
   useSignal,
+  useStylesScoped$,
   $,
   type Signal,
   type PropFunction,
@@ -14,7 +15,7 @@ import { WhatsAppIcon } from "./InvoicePrintModal";
 import { SlideOver } from "~/components/SlideOver";
 import { fmtMoney } from "~/lib/fin-format";
 import { invoke } from "@tauri-apps/api/core";
-import { FalseBillGenerator } from "./FalseBillGenerator";
+import { DemoBillGenerator } from "./DemoBillGenerator";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -52,6 +53,9 @@ export interface InvoiceLine {
   unit_cost: number;
   landing_cost?: number | null;
   mrp?: number | null;
+  hsn_sac_code?: string | null;
+  hsn?: string | null;
+  resolved_hsn?: string | null;
   scheme_on?: number | null;
   scheme_free?: number | null;
   discount_pct: number;
@@ -59,6 +63,8 @@ export interface InvoiceLine {
   tax_amount:   number;
   line_meta?:   string | null;
   line_total: number;
+  sort_order?: number;
+  pricing_snapshot?: string | null;
 }
 
 export interface DocumentPayment {
@@ -92,6 +98,7 @@ export interface InvoiceDetail {
   notes: string | null;
   created_at: number;
   updated_at?: number;
+  customer_id?: string | null;
   customer_name: string | null;
   payment_mode:  string | null;
   customer_phone?: string | null;
@@ -146,10 +153,87 @@ const inpStyle = {
   fontSize: "0.875rem", outline: "none", boxSizing: "border-box" as const,
 };
 
+const STYLES = `
+  .invoice-slideover-btn {
+    height: 1.5rem;
+    padding: 0 0.5rem;
+    border-radius: 0.375rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.3rem;
+    box-sizing: border-box;
+    line-height: 1;
+    transition: all 0.15s ease;
+    flex-shrink: 0;
+  }
+
+  .invoice-slideover-btn:hover {
+    filter: brightness(1.08);
+  }
+
+  .invoice-slideover-btn-collect {
+    background: var(--button-primary-bg);
+    color: var(--button-primary-text);
+    border: none;
+  }
+
+  .invoice-slideover-btn-edit {
+    background: var(--surface-3);
+    border: 1px solid var(--border);
+    color: var(--text-secondary);
+  }
+
+  .invoice-slideover-btn-custom {
+    background: rgba(245, 158, 11, 0.12);
+    color: #f59e0b;
+    border: 1px solid rgba(245, 158, 11, 0.35);
+  }
+
+  .invoice-slideover-btn-wa {
+    background: #25D366;
+    color: #ffffff;
+    border: none;
+  }
+
+  .invoice-slideover-btn-pdf,
+  .invoice-slideover-btn-print {
+    background: var(--surface-3);
+    color: var(--text-primary);
+    border: 1px solid var(--border);
+  }
+
+  .btn-text-mobile {
+    display: none;
+  }
+
+  @media (max-width: 640px) {
+    .btn-text {
+      display: none !important;
+    }
+    .btn-text-mobile {
+      display: inline !important;
+    }
+    .invoice-slideover-btn {
+      height: 1.5rem;
+      padding: 0 0.4rem;
+      gap: 0;
+    }
+    .invoice-slideover-btn-collect {
+      padding: 0 0.45rem;
+      gap: 0.25rem;
+    }
+  }
+`;
+
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export const InvoiceDetailSlideOver = component$<InvoiceDetailSlideOverProps>(
   ({ open, invoice, detail, loading, error, onEdit$, onPrint$, onDownload$, onWhatsApp$, onPaymentRecorded$ }) => {
+    useStylesScoped$(STYLES);
     const inv = invoice.value;
 
     // False bill / custom generator modal state
@@ -296,25 +380,14 @@ export const InvoiceDetailSlideOver = component$<InvoiceDetailSlideOverProps>(
                 </span>
               )}
               
-              <div style={{ marginLeft: "auto", display: "flex", gap: "0.375rem" }}>
-                {/* Collect Payment button — shown for confirmed/partial with outstanding dues */}
-                {inv.status !== "draft" && inv.amount_due > 0.005 && (
-                  <button
-                    type="button"
-                    onClick$={handleOpenCollect}
-                    style={{ padding: "0.25rem 0.75rem", background: "var(--button-primary-bg)", color: "var(--button-primary-text)", border: "none", borderRadius: "0.375rem", fontSize: "0.75rem", fontWeight: "600", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "0.3rem" }}
-                  >
-                    <LuCreditCard style={{ width: "0.75rem", height: "0.75rem" }} />
-                    Collect Payment
-                  </button>
-                )}
-
+              <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: "0.35rem" }}>
                 {/* Edit button — only for draft invoices */}
                 {inv.status === "draft" && detail.value && onEdit$ && (
                   <button
                     type="button"
                     onClick$={() => onEdit$!(detail.value!)}
-                    style={{ padding: "0.25rem 0.75rem", background: "var(--surface-3)", border: "1px solid var(--border)", borderRadius: "0.375rem", fontSize: "0.75rem", fontWeight: "600", color: "var(--text-secondary)", cursor: "pointer" }}
+                    class="invoice-slideover-btn invoice-slideover-btn-edit"
+                    title="Edit draft invoice"
                   >
                     Edit
                   </button>
@@ -326,22 +399,10 @@ export const InvoiceDetailSlideOver = component$<InvoiceDetailSlideOverProps>(
                     type="button"
                     onClick$={() => { showFalseBillModal.value = true; }}
                     title="Customize discounts, rates, or items & download without saving to DB"
-                    style={{
-                      padding: "0.25rem 0.75rem",
-                      background: "rgba(245, 158, 11, 0.12)",
-                      color: "#f59e0b",
-                      border: "1px solid rgba(245, 158, 11, 0.35)",
-                      borderRadius: "0.375rem",
-                      fontSize: "0.75rem",
-                      fontWeight: "600",
-                      cursor: "pointer",
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: "0.3rem",
-                    }}
+                    class="invoice-slideover-btn invoice-slideover-btn-custom"
                   >
                     <LuSparkles style={{ width: "0.75rem", height: "0.75rem" }} />
-                    Custom
+                    <span class="btn-text">Custom</span>
                   </button>
                 )}
 
@@ -350,10 +411,11 @@ export const InvoiceDetailSlideOver = component$<InvoiceDetailSlideOverProps>(
                   <button
                     type="button"
                     onClick$={() => onWhatsApp$!(detail.value!)}
-                    style={{ padding: "0.25rem 0.75rem", background: "#25D366", color: "#ffffff", border: "none", borderRadius: "0.375rem", fontSize: "0.75rem", fontWeight: "600", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "0.3rem" }}
+                    class="invoice-slideover-btn invoice-slideover-btn-wa"
+                    title="Share on WhatsApp"
                   >
                     <WhatsAppIcon style={{ width: "0.75rem", height: "0.75rem" }} />
-                    WhatsApp
+                    <span class="btn-text">WhatsApp</span>
                   </button>
                 )}
 
@@ -362,10 +424,11 @@ export const InvoiceDetailSlideOver = component$<InvoiceDetailSlideOverProps>(
                   <button
                     type="button"
                     onClick$={() => onDownload$!(detail.value!)}
-                    style={{ padding: "0.25rem 0.75rem", background: "var(--surface-3)", color: "var(--text-primary)", border: "1px solid var(--border)", borderRadius: "0.375rem", fontSize: "0.75rem", fontWeight: "600", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "0.3rem" }}
+                    class="invoice-slideover-btn invoice-slideover-btn-pdf"
+                    title="Download PDF"
                   >
                     <LuDownload style="width:0.75rem;height:0.75rem;" />
-                    PDF
+                    <span class="btn-text">PDF</span>
                   </button>
                 )}
 
@@ -374,14 +437,43 @@ export const InvoiceDetailSlideOver = component$<InvoiceDetailSlideOverProps>(
                   <button
                     type="button"
                     onClick$={() => onPrint$!(detail.value!)}
-                    style={{ padding: "0.25rem 0.75rem", background: "var(--surface-3)", color: "var(--text-primary)", border: "1px solid var(--border)", borderRadius: "0.375rem", fontSize: "0.75rem", fontWeight: "600", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "0.3rem" }}
+                    class="invoice-slideover-btn invoice-slideover-btn-print"
+                    title="Print Invoice"
                   >
                     <LuPrinter style="width:0.75rem;height:0.75rem;" />
-                    Print
+                    <span class="btn-text">Print</span>
                   </button>
                 )}
               </div>
             </div>
+
+            {/* ── Collect Payment CTA Button (when unpaid / partial / due) ── */}
+            {inv.status !== "draft" && inv.amount_due > 0.005 && !showCollect.value && (
+              <button
+                type="button"
+                onClick$={handleOpenCollect}
+                style={{
+                  width: "100%",
+                  height: "2.35rem",
+                  background: "var(--button-primary-bg)",
+                  color: "var(--button-primary-text)",
+                  border: "none",
+                  borderRadius: "0.5rem",
+                  fontSize: "0.875rem",
+                  fontWeight: "600",
+                  cursor: "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: "0.5rem",
+                  boxShadow: "0 2px 8px rgba(0,0,0,0.08)",
+                  transition: "all 0.15s ease",
+                }}
+              >
+                <LuCreditCard style={{ width: "1rem", height: "1rem" }} />
+                <span>Collect Payment (Due: {fmt(inv.amount_due)})</span>
+              </button>
+            )}
 
             {/* ── Collect Payment Form (Collapsible) ───────────────────── */}
             {showCollect.value && (
@@ -607,8 +699,8 @@ export const InvoiceDetailSlideOver = component$<InvoiceDetailSlideOverProps>(
         )}
       </SlideOver>
 
-      {/* False / Custom Bill Generator Modal (No DB changes) */}
-      <FalseBillGenerator
+      {/* Demo Bill Generator Modal (No DB changes) */}
+      <DemoBillGenerator
         open={showFalseBillModal}
         invoiceDetail={detail.value}
       />

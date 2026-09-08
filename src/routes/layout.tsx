@@ -40,6 +40,7 @@ import { invoke } from "@tauri-apps/api/core";
 import AppSidebar from "~/components/app/AppSidebar";
 import AppTopbar from "~/components/app/AppTopbar";
 import TitleBar from "~/components/app/TitleBar";
+import { AgentChatSidebar } from "~/components/app/AgentChatSidebar";
 import { PendingInvitesModal } from "~/components/PendingInvitesModal";
 import type { LicenseStatus, Organization, Profile } from "~/lib/types";
 import type { SettingsRow } from "~/lib/types";
@@ -99,6 +100,8 @@ export default component$(() => {
   const loading = useSignal(true);
   const viewMode = useSignal<"grid" | "list">("list");
   const sidebarMode = useSignal<"expanded" | "collapsed" | "hidden">("expanded");
+  const agentChatOpen = useSignal(false);
+  const agentChatWidth = useSignal(420);
   const bootStep = useSignal("Initializing...");
 
   // eslint-disable-next-line qwik/no-use-visible-task
@@ -107,11 +110,15 @@ export default component$(() => {
     if (saved && ["expanded", "collapsed", "hidden"].includes(saved)) {
       sidebarMode.value = saved;
     }
+    const savedChatOpen = localStorage.getItem("bk-agent-chat-open");
+    if (savedChatOpen === "true") {
+      agentChatOpen.value = true;
+    }
   });
 
   // Provide AppContext to all children
   useContextProvider(AppContext, {
-    license, org, organizations, profiles, activeProfileId, installedApps, theme, loading, viewMode, sidebarMode,
+    license, org, organizations, profiles, activeProfileId, installedApps, theme, loading, viewMode, sidebarMode, agentChatOpen, agentChatWidth,
   } satisfies AppContextState);
 
   // ── CategoryCtx — shared between category pages and AppTopbar ────────────
@@ -551,16 +558,25 @@ export default component$(() => {
       ? "var(--sidebar-collapsed-width, 3.6rem)"
       : "14rem";
 
+  const agentPanelWidthVal = agentChatOpen.value ? `${agentChatWidth.value}px` : "0px";
+
   return (
-    <div class="app-layout" style={`--sidebar-width: ${sidebarWidthVal};`}>
+    <div
+      class={["app-layout", agentChatOpen.value ? "agent-open" : ""]}
+      style={`--sidebar-width: ${sidebarWidthVal}; --agent-panel-width: ${agentPanelWidthVal};`}
+    >
       <TitleBar title={pageTitle} />
       <AppSidebar />
-      <div class="app-main" style={`padding-left: ${catWidth}; transition: padding-left 0.2s ease, margin-left 0.2s ease;`}>
+      <div
+        class={["app-main", agentChatOpen.value ? "agent-open" : ""]}
+        style={`padding-left: ${catWidth}; margin-right: ${agentPanelWidthVal}; transition: padding-left 0.2s ease, margin-left 0.2s ease, margin-right 0.2s ease;`}
+      >
         <AppTopbar title={pageTitle} />
         <main class="app-content">
           <Slot />
         </main>
       </div>
+      <AgentChatSidebar />
       <SeoSettingsModal
         open={catSeoOpen}
         profileTitle={catProfTitle.value}

@@ -478,20 +478,43 @@ pub async fn shop_get_stock_position(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
+    // Resolve default warehouse first for any unledgred items
+    let (def_wh_id, def_wh_name) = {
+        let mut wh_rows = conn.query(
+            "SELECT id, name FROM shop_warehouses WHERE profile_id = ? ORDER BY is_default DESC, name ASC LIMIT 1",
+            crate::turso_params![profile_id.clone()],
+        ).await.ok();
+        if let Some(ref mut r) = wh_rows {
+            if let Ok(Some(row)) = r.next().await {
+                (row.get::<String>(0).unwrap_or_else(|_| "default".into()), row.get::<String>(1).unwrap_or_else(|_| "Main Warehouse".into()))
+            } else {
+                ("default".to_string(), "Main Warehouse".to_string())
+            }
+        } else {
+            ("default".to_string(), "Main Warehouse".to_string())
+        }
+    };
+
     // First query: items with ledger rows (scoped so Rows drops before next query)
     let mut positions: Vec<StockPosition> = {
         let mut rows = conn.query(
-            "SELECT l.item_id, COALESCE(i.name, l.item_id), i.sku, l.warehouse_id, \
+            "SELECT l.item_id, \
+                    COALESCE(CASE WHEN v.id IS NOT NULL THEN (pi.name || ' - ' || v.name) ELSE NULL END, i.name, v.name, l.item_id), \
+                    COALESCE(v.sku, i.sku), \
+                    l.warehouse_id, \
                     COALESCE(w.name, l.warehouse_id), \
-                    (COALESCE(SUM(l.qty_in), 0.0) - COALESCE(SUM(l.qty_out), 0.0)) as qty_on_hand, \
-                    r.min_qty \
+                    CASE WHEN v.id IS NOT NULL AND COALESCE(SUM(l.qty_in), 0.0) = 0.0 THEN v.stock_qty ELSE (COALESCE(SUM(l.qty_in), 0.0) - COALESCE(SUM(l.qty_out), 0.0)) END as qty_on_hand, \
+                    COALESCE(r.min_qty, rv.min_qty) \
              FROM shop_stock_ledger l \
              LEFT JOIN shop_items i ON i.id = l.item_id \
+             LEFT JOIN shop_item_variants v ON v.id = l.item_id \
+             LEFT JOIN shop_items pi ON pi.id = v.item_id \
              LEFT JOIN shop_warehouses w ON w.id = l.warehouse_id \
              LEFT JOIN shop_reorder_rules r ON r.item_id = l.item_id AND (r.warehouse_id = l.warehouse_id OR r.warehouse_id = '' OR r.warehouse_id IS NULL) AND r.is_active = 1 \
+             LEFT JOIN shop_reorder_rules rv ON rv.item_id = v.id AND (rv.warehouse_id = l.warehouse_id OR rv.warehouse_id = '' OR rv.warehouse_id IS NULL) AND rv.is_active = 1 \
              WHERE l.profile_id = ? \
              GROUP BY l.item_id, l.warehouse_id \
-             ORDER BY COALESCE(i.name, l.item_id) ASC",
+             ORDER BY COALESCE(CASE WHEN v.id IS NOT NULL THEN (pi.name || ' - ' || v.name) ELSE NULL END, i.name, v.name, l.item_id) ASC",
             crate::turso_params![profile_id.clone()],
         ).await.map_err(|e| e.to_string())?;
 
@@ -514,49 +537,46 @@ pub async fn shop_get_stock_position(
         v
     }; // first Rows dropped here
 
-    // Second query: items with track_inventory=1 (or with reorder rule) but NO ledger rows yet.
-    // LEFT JOIN shop_warehouses so items still show even if no warehouse seeded.
-    // We use a subquery to get the most relevant warehouse (default first).
+    // Second query: items & variants with track_inventory=1 (or with reorder rule) but NO ledger rows yet.
     {
         let mut zero_rows = conn.query(
-            "SELECT i.id, i.name, i.sku, \
-                    COALESCE( \
-                      (SELECT w2.id FROM shop_warehouses w2 WHERE w2.profile_id = ? AND w2.is_default = 1 LIMIT 1), \
-                      (SELECT w2.id FROM shop_warehouses w2 WHERE w2.profile_id = ? LIMIT 1), \
-                      'default' \
-                    ) as wh_id, \
-                    COALESCE( \
-                      (SELECT w2.name FROM shop_warehouses w2 WHERE w2.profile_id = ? AND w2.is_default = 1 LIMIT 1), \
-                      (SELECT w2.name FROM shop_warehouses w2 WHERE w2.profile_id = ? LIMIT 1), \
-                      'Main Warehouse' \
-                    ) as wh_name, \
-                    r.min_qty \
+            "SELECT i.id, i.name, i.sku, 0.0 as qty, r.min_qty \
              FROM shop_items i \
              LEFT JOIN shop_reorder_rules r ON r.item_id = i.id AND r.is_active = 1 \
              WHERE i.profile_id = ? AND (i.track_inventory = 1 OR r.id IS NOT NULL) AND (i.archived = 0 OR i.archived IS NULL) \
+             AND (i.has_variants = 0 OR i.has_variants IS NULL) \
              AND NOT EXISTS ( \
                  SELECT 1 FROM shop_stock_ledger l \
                  WHERE l.item_id = i.id AND l.profile_id = i.profile_id \
              ) \
              GROUP BY i.id \
-             ORDER BY i.name ASC",
-            crate::turso_params![
-                profile_id.clone(), profile_id.clone(),
-                profile_id.clone(), profile_id.clone(),
-                profile_id.clone()
-            ],
+             UNION ALL \
+             SELECT v.id, (pi.name || ' - ' || v.name) as name, COALESCE(v.sku, pi.sku) as sku, COALESCE(v.stock_qty, 0.0) as qty, r.min_qty \
+             FROM shop_item_variants v \
+             JOIN shop_items pi ON pi.id = v.item_id \
+             LEFT JOIN shop_reorder_rules r ON r.item_id = v.id AND r.is_active = 1 \
+             WHERE v.profile_id = ? AND (v.track_inventory = 1 OR r.id IS NOT NULL) AND v.is_active = 1 \
+             AND (pi.archived = 0 OR pi.archived IS NULL) \
+             AND NOT EXISTS ( \
+                 SELECT 1 FROM shop_stock_ledger l \
+                 WHERE l.item_id = v.id AND l.profile_id = v.profile_id \
+             ) \
+             GROUP BY v.id \
+             ORDER BY name ASC",
+            crate::turso_params![profile_id.clone(), profile_id.clone()],
         ).await.map_err(|e| e.to_string())?;
 
         while let Ok(Some(row)) = zero_rows.next().await {
-            let min_qty: Option<f64> = row.get(5).ok();
-            let is_low = min_qty.map(|m| 0.0 <= m).unwrap_or(false);
+            let qty: f64 = row.get(3).unwrap_or(0.0);
+            let min_qty: Option<f64> = row.get(4).ok();
+            let is_low = min_qty.map(|m| qty <= m).unwrap_or(false);
             positions.push(StockPosition {
                 item_id: row.get(0).unwrap_or_default(),
                 item_name: row.get(1).unwrap_or_default(),
                 sku: row.get(2).ok(),
-                warehouse_id: row.get(3).unwrap_or_else(|_| "default".into()),
-                warehouse_name: row.get(4).unwrap_or_else(|_| "Main Warehouse".into()),
-                qty_on_hand: 0.0,
+                warehouse_id: def_wh_id.clone(),
+                warehouse_name: def_wh_name.clone(),
+                qty_on_hand: qty,
                 reorder_min: min_qty,
                 is_low,
             });
@@ -732,6 +752,12 @@ pub async fn shop_receive_stock(
         )
         .await
         .map_err(|e| format!("insert ledger: {}", e))?;
+
+        // If this item is a variant, update shop_item_variants.stock_qty
+        let _ = conn.execute(
+            "UPDATE shop_item_variants SET stock_qty = stock_qty + ?1 WHERE id = ?2 AND profile_id = ?3",
+            crate::turso_params![total_in, line.item_id.clone(), profile_id.clone()],
+        ).await;
 
         // Step 4b: insert/track batch record in shop_item_batches if batch_no is provided
         let mut batch_id_opt: Option<String> = None;
@@ -911,8 +937,8 @@ pub async fn shop_adjust_stock(
          VALUES (?, ?, ?, ?, 'adjustment', ?, ?, ?, 0, ?)",
         crate::turso_params![
             ledger_id,
-            profile_id,
-            data.item_id,
+            profile_id.clone(),
+            data.item_id.clone(),
             warehouse_id,
             qty_in,
             qty_out,
@@ -922,6 +948,12 @@ pub async fn shop_adjust_stock(
     )
     .await
     .map_err(|e| e.to_string())?;
+
+    // If this item is a variant, update shop_item_variants.stock_qty
+    let _ = conn.execute(
+        "UPDATE shop_item_variants SET stock_qty = MAX(0, stock_qty + ?1) WHERE id = ?2 AND profile_id = ?3",
+        crate::turso_params![data.qty_change, data.item_id, profile_id],
+    ).await;
 
     Ok(adj_id)
 }
@@ -1336,12 +1368,17 @@ pub async fn shop_get_stock_ledger(
     };
 
     let sql = format!(
-        "SELECT l.id, l.item_id, COALESCE(i.name, l.item_id), i.sku, l.warehouse_id, \
+        "SELECT l.id, l.item_id, \
+                COALESCE(CASE WHEN v.id IS NOT NULL THEN (pi.name || ' - ' || v.name) ELSE NULL END, i.name, v.name, l.item_id), \
+                COALESCE(v.sku, i.sku), \
+                l.warehouse_id, \
                 COALESCE(w.name, l.warehouse_id), \
                 l.movement_type, l.qty_in, l.qty_out, l.unit_cost, l.balance_after, \
                 l.notes, l.document_id, l.created_at \
          FROM shop_stock_ledger l \
          LEFT JOIN shop_items i ON i.id = l.item_id \
+         LEFT JOIN shop_item_variants v ON v.id = l.item_id \
+         LEFT JOIN shop_items pi ON pi.id = v.item_id \
          LEFT JOIN shop_warehouses w ON w.id = l.warehouse_id \
          WHERE l.profile_id = ?{} \
          ORDER BY l.created_at DESC \
@@ -1944,4 +1981,54 @@ pub async fn shop_update_receive_stock(
     }
 
     Ok(doc_id)
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct B2BHoldStats {
+    pub units_on_hold: f64,
+    pub pending_orders_count: i64,
+    pub total_hold_value: f64,
+}
+
+/// Get aggregated B2B stock reservation stats (units on hold across pending online sales orders)
+#[tauri::command]
+pub async fn shop_get_b2b_hold_stats(
+    state: State<'_, Arc<AppState>>,
+) -> Result<B2BHoldStats, String> {
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let mut rows = conn
+        .query(
+            "SELECT \
+                COUNT(DISTINCT d.id) as pending_orders, \
+                COALESCE(SUM(l.qty + COALESCE(l.free_qty, 0.0)), 0.0) as units_on_hold, \
+                COALESCE((SELECT SUM(d2.grand_total) FROM shop_documents d2 \
+                          WHERE d2.profile_id = ?1 \
+                            AND (d2.doc_type IN ('sales_order', 'order') OR (d2.channel = 'online' AND d2.doc_type != 'invoice')) \
+                            AND d2.status NOT IN ('invoiced', 'rejected', 'cancelled')), 0.0) as total_hold_value \
+             FROM shop_documents d \
+             LEFT JOIN shop_document_lines l ON l.document_id = d.id \
+             WHERE d.profile_id = ?1 \
+               AND (d.doc_type IN ('sales_order', 'order') OR (d.channel = 'online' AND d.doc_type != 'invoice')) \
+               AND d.status NOT IN ('invoiced', 'rejected', 'cancelled')",
+            crate::turso_params![profile_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+
+    if let Ok(Some(row)) = rows.next().await {
+        Ok(B2BHoldStats {
+            pending_orders_count: row.get(0).unwrap_or(0),
+            units_on_hold: row.get(1).unwrap_or(0.0),
+            total_hold_value: row.get(2).unwrap_or(0.0),
+        })
+    } else {
+        Ok(B2BHoldStats {
+            pending_orders_count: 0,
+            units_on_hold: 0.0,
+            total_hold_value: 0.0,
+        })
+    }
 }

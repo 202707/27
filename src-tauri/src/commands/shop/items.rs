@@ -817,6 +817,52 @@ pub async fn shop_list_item_batches(
     Ok(list)
 }
 
+/// List all active batches with qty_remaining > 0 across all items for fast in-memory POS billing.
+#[tauri::command]
+pub async fn shop_list_all_active_batches(
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<ItemBatch>, String> {
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let mut rows = conn
+        .query(
+            "SELECT id, profile_id, item_id, batch_no, mfg_date, expiry_date, \
+             qty_received, qty_remaining, purchase_price, mrp, landing_cost, \
+             pack_size, conversion_factor, shelf_location, is_active, created_at \
+             FROM shop_item_batches \
+             WHERE profile_id = ?1 AND is_active = 1 AND qty_remaining > 0 \
+             ORDER BY expiry_date ASC, created_at ASC",
+            crate::turso_params![profile_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let mut list = Vec::new();
+    while let Ok(Some(row)) = rows.next().await {
+        list.push(ItemBatch {
+            id: row.get(0).unwrap_or_default(),
+            profile_id: row.get(1).unwrap_or_default(),
+            item_id: row.get(2).unwrap_or_default(),
+            batch_no: row.get(3).unwrap_or_default(),
+            mfg_date: row.get(4).ok(),
+            expiry_date: row.get(5).ok(),
+            qty_received: row.get(6).unwrap_or(0.0),
+            qty_remaining: row.get(7).unwrap_or(0.0),
+            purchase_price: row.get(8).unwrap_or(0.0),
+            mrp: row.get(9).unwrap_or(0.0),
+            landing_cost: row.get(10).unwrap_or(0.0),
+            pack_size: row.get(11).ok(),
+            conversion_factor: row.get(12).unwrap_or(1.0),
+            shelf_location: row.get(13).ok(),
+            is_active: row.get(14).unwrap_or(1),
+            created_at: row.get(15).unwrap_or(0),
+        });
+    }
+    Ok(list)
+}
+
 /// Soft-delete / archive (set archived = 1) a shop item.
 #[tauri::command]
 pub async fn shop_delete_item(

@@ -100,7 +100,7 @@ pub struct LicenseStatus {
 
 impl LicenseStatus {
     pub fn is_active(&self) -> bool {
-        matches!(self.status.as_str(), "active" | "grace" | "trial")
+        matches!(self.status.to_lowercase().as_str(), "active" | "grace" | "trial") || self.plan.to_uppercase() != "FREE"
     }
 }
 
@@ -147,6 +147,7 @@ pub struct AppState {
     pub setup_error: Arc<RwLock<Option<String>>>,
     /// Cached auth session in RAM to avoid expensive disk/keychain reads on every call
     pub auth_session: Arc<RwLock<Option<crate::commands::auth::AuthInfo>>>,
+    pub chat_cancels: Arc<crate::commands::agents::ChatCancelState>,
 }
 
 impl AppState {
@@ -168,17 +169,55 @@ impl AppState {
             schema_cache: Arc::new(RwLock::new(std::collections::HashMap::new())),
             setup_error: Arc::new(RwLock::new(None)),
             auth_session: Arc::new(RwLock::new(None)),
+            chat_cancels: Arc::new(crate::commands::agents::ChatCancelState::default()),
         }
     }
 
     /// Returns Err if license is not active
     pub async fn require_license(&self) -> std::result::Result<(), String> {
         let lic = self.license.read().await;
-        if matches!(lic.status.as_str(), "active" | "grace" | "trial") || lic.plan.to_uppercase() == "FREE" {
-            Ok(())
-        } else {
-            Err("License inactive. Please check your subscription.".to_string())
+        if matches!(lic.status.to_lowercase().as_str(), "active" | "grace" | "trial") || lic.plan.to_uppercase() == "FREE" {
+            return Ok(());
         }
+
+        // Self-healing fallback 1: check if active profile has an allocated PRO plan
+        let active_prof = self.active_profile_id.read().await.clone();
+        if let Some(prof_id) = active_prof {
+            if let Ok(cdb) = self.cdb().await {
+                if let Ok(profile) = cdb.get_profile_by_id(&prof_id).await {
+                    if let Some(ref plan) = profile.allocated_plan {
+                        let p = plan.trim().to_uppercase();
+                        if p == "PRO" || p == "BASIC" || p == "BUSINESS" || p == "ENTERPRISE" {
+                            drop(lic);
+                            *self.license.write().await = LicenseStatus {
+                                status: "active".to_string(),
+                                plan: p,
+                                expires_at: None,
+                                checked_at: chrono::Utc::now().timestamp(),
+                                grace_until: None,
+                            };
+                            return Ok(());
+                        }
+                    }
+                }
+            }
+        }
+
+        // Self-healing fallback 2: if user has a valid cached session or user_id, re-check Central DB
+        let user_id = self.get_current_user_id().await;
+        if user_id != "owner" && !user_id.is_empty() {
+            if let Ok(cdb) = self.cdb().await {
+                if let Ok(fresh) = cdb.get_license_status(&user_id).await {
+                    if matches!(fresh.status.to_lowercase().as_str(), "active" | "grace" | "trial") || fresh.plan.to_uppercase() != "FREE" {
+                        drop(lic);
+                        *self.license.write().await = fresh;
+                        return Ok(());
+                    }
+                }
+            }
+        }
+
+        Err("License inactive. Please check your subscription.".to_string())
     }
 
     /// Returns active profile id or Err
@@ -497,8 +536,10 @@ pub fn run() {
             // Phase 2 - Connections
             commands::connections::list_connections,
             commands::connections::create_connection,
+            commands::connections::update_connection,
             commands::connections::delete_connection,
             commands::connections::fetch_external_profiles,
+            commands::connections::fetch_openrouter_models,
             // Phase 2 — Links
             commands::links::get_links,
             commands::links::create_link,
@@ -688,7 +729,7 @@ pub fn run() {
             commands::affiliate::reject_commission,
             commands::affiliate::list_payouts,
             commands::affiliate::create_payout,
-            // Phase 6 — AI Agents
+            // Phase 6 — AI Agents & In-App Chat
             commands::agents::list_agents,
             commands::agents::create_agent,
             commands::agents::list_agent_tasks,
@@ -696,6 +737,13 @@ pub fn run() {
             commands::agents::update_task_result,
             commands::agents::get_agent_memory,
             commands::agents::list_agent_kb,
+            commands::agents::start_chat_session,
+            commands::agents::list_chat_sessions,
+            commands::agents::get_chat_history,
+            commands::agents::send_chat_message,
+            commands::agents::stop_chat_session,
+            commands::agents::get_brand_foundation,
+            commands::agents::save_brand_foundation,
             // Phase 6 — Ads
             commands::ads::list_ad_accounts,
             commands::ads::upsert_ad_account,
@@ -767,6 +815,7 @@ pub fn run() {
             commands::shop::items::shop_update_item,
             commands::shop::items::shop_delete_item,
             commands::shop::items::shop_list_item_batches,
+            commands::shop::items::shop_list_all_active_batches,
             // Shop — Phase 1: Affiliates
             commands::shop::affiliates::shop_list_affiliates,
             commands::shop::affiliates::shop_create_affiliate,
@@ -809,6 +858,9 @@ pub fn run() {
             commands::shop::billing::shop_update_invoice,
             commands::shop::billing::shop_get_invoice,
             commands::shop::billing::shop_list_invoices,
+            commands::shop::billing::shop_list_sales_orders,
+            commands::shop::billing::shop_convert_sales_order_to_invoice,
+            commands::shop::billing::shop_reject_sales_order,
             commands::shop::billing::shop_today_profit,
             commands::shop::billing::shop_delete_invoice,
             commands::shop::billing::shop_open_pdf,
@@ -831,6 +883,7 @@ pub fn run() {
             commands::shop::stock::shop_update_warehouse,
             commands::shop::stock::shop_delete_warehouse,
             commands::shop::stock::shop_get_stock_position,
+            commands::shop::stock::shop_get_b2b_hold_stats,
             commands::shop::stock::shop_receive_stock,
             commands::shop::stock::shop_list_goods_receipts,
             commands::shop::stock::shop_get_goods_receipt,

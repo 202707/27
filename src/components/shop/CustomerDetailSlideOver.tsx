@@ -122,6 +122,7 @@ export interface CustomerDetailSlideOverProps {
   open: Signal<boolean>;
   customer: Signal<CustomerBasic | null>;
   zIndex?: number;
+  disableRemoveFromCart?: boolean;
   onRemoveFromCart$?: PropFunction<() => void>;
   onCustomerUpdated$?: PropFunction<(updated: CustomerBasic) => void>;
   onSelectShippingAddress$?: PropFunction<(addr: CustomerAddress) => void>;
@@ -188,7 +189,7 @@ export const CustomCheckbox = component$<{
 });
 
 export const CustomerDetailSlideOver = component$<CustomerDetailSlideOverProps>(
-  ({ open, customer, zIndex = 500, onRemoveFromCart$, onCustomerUpdated$, onSelectShippingAddress$ }) => {
+  ({ open, customer, zIndex = 500, disableRemoveFromCart = false, onRemoveFromCart$, onCustomerUpdated$, onSelectShippingAddress$ }) => {
     const c = customer.value;
 
     // Contact & Identity info edit state
@@ -624,19 +625,23 @@ export const CustomerDetailSlideOver = component$<CustomerDetailSlideOverProps>(
               {onRemoveFromCart$ && (
                 <button
                   type="button"
+                  disabled={disableRemoveFromCart}
                   onClick$={$(async () => {
+                    if (disableRemoveFromCart) return;
                     if (onRemoveFromCart$) await onRemoveFromCart$();
                     open.value = false;
                   })}
+                  title={disableRemoveFromCart ? "Customer is locked for this online order" : undefined}
                   style={{
                     padding: "0.4rem 0.875rem",
-                    background: "rgba(239,68,68,0.1)",
-                    color: "var(--error, #ef4444)",
-                    border: "1px solid rgba(239,68,68,0.25)",
+                    background: disableRemoveFromCart ? "var(--surface-3)" : "rgba(239,68,68,0.1)",
+                    color: disableRemoveFromCart ? "var(--text-secondary)" : "var(--error, #ef4444)",
+                    border: `1px solid ${disableRemoveFromCart ? "var(--border)" : "rgba(239,68,68,0.25)"}`,
                     borderRadius: "0.375rem",
                     fontSize: "0.8125rem",
                     fontWeight: "600",
-                    cursor: "pointer",
+                    cursor: disableRemoveFromCart ? "not-allowed" : "pointer",
+                    opacity: disableRemoveFromCart ? 0.45 : 1,
                   }}
                 >
                   Remove from cart

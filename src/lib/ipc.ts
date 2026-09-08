@@ -397,3 +397,31 @@ export const createCommunityCategory = (communityId: string, name: string, slug:
 
 export const listCommunityCategories = (communityId: string) =>
   invoke<import("./types").CommunityCategoryRow[]>("list_community_categories", { communityId });
+
+// ── In-App Agent Chat & Brand Foundation ─────────────────────────────────────
+export const startChatSession = (title?: string) =>
+  invoke<import("./types").ChatSession>("start_chat_session", { title });
+
+export const listChatSessions = () =>
+  invoke<import("./types").ChatSession[]>("list_chat_sessions");
+
+export const getChatHistory = (sessionId: string) =>
+  invoke<import("./types").ChatMessage[]>("get_chat_history", { sessionId });
+
+export const sendChatMessage = (
+  sessionId: string,
+  message: string,
+  requestId: string,
+  provider?: string,
+  model?: string
+) =>
+  invoke<void>("send_chat_message", { sessionId, message, requestId, provider, model });
+
+export const stopChatSession = (requestId: string) =>
+  invoke<void>("stop_chat_session", { requestId });
+
+export const getBrandFoundation = () =>
+  invoke<import("./types").BrandFoundation>("get_brand_foundation");
+
+export const saveBrandFoundation = (data: import("./types").SaveBrandFoundationData) =>
+  invoke<import("./types").BrandFoundation>("save_brand_foundation", { data });

@@ -783,6 +783,7 @@ pub struct OutstandingInvoiceSummary {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CustomerBillingContext {
+    pub customer_id: Option<String>,
     pub customer_name: String,
     pub email: Option<String>,
     pub phone: Option<String>,
@@ -825,7 +826,17 @@ pub async fn shop_get_customer_billing_context(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    // 1. Fetch customer info
+    let raw_input = customer_id.trim().to_string();
+    let digits_only: String = raw_input.chars().filter(|c| c.is_ascii_digit()).collect();
+    let phone_10 = if digits_only.len() >= 10 {
+        digits_only[digits_only.len() - 10..].to_string()
+    } else {
+        digits_only.clone()
+    };
+    let phone_with_91 = format!("+91{}", phone_10);
+    let phone_91_nodash = format!("91{}", phone_10);
+
+    // 1. Fetch customer info by ID, exact phone, normalized 10-digit phone, or email
     let mut cust_rows = conn
         .query(
             "SELECT name, email, phone, credit_limit, COALESCE(wallet_balance, 0.0), collect_taxes, \
@@ -833,9 +844,19 @@ pub async fn shop_get_customer_billing_context(
                     total_spent, total_orders, COALESCE(gst_supply_type, 'regular'), \
                     gstin, pan, dl_no, billing_addr, city, state, \
                     COALESCE(accepts_whatsapp_marketing, 0), date_of_birth, anniversary, \
-                    media_id, image_url, pincode, price_list_id \
-             FROM shop_customers WHERE id = ? AND profile_id = ? LIMIT 1",
-            crate::turso_params![customer_id.clone(), profile_id.clone()],
+                    media_id, image_url, pincode, price_list_id, id \
+             FROM shop_customers \
+             WHERE profile_id = ?1 \
+               AND (id = ?2 OR phone = ?2 OR email = ?2 OR phone = ?3 OR phone = ?4 OR phone = ?5 OR phone LIKE ?6) \
+             LIMIT 1",
+            crate::turso_params![
+                profile_id.clone(),
+                raw_input.clone(),
+                phone_10.clone(),
+                phone_with_91,
+                phone_91_nodash,
+                format!("%{}", phone_10)
+            ],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -868,6 +889,7 @@ pub async fn shop_get_customer_billing_context(
         image_url,
         pincode,
         price_list_id,
+        resolved_customer_id,
     ) = if let Ok(Some(row)) = cust_rows.next().await {
         (
             row.get::<String>(0).unwrap_or_default(),
@@ -897,6 +919,7 @@ pub async fn shop_get_customer_billing_context(
             row.get::<String>(24).ok().filter(|s| !s.is_empty()),
             row.get::<String>(25).ok().filter(|s| !s.is_empty()),
             row.get::<String>(26).ok().filter(|s| !s.is_empty()),
+            row.get::<String>(27).unwrap_or_else(|_| raw_input.clone()),
         )
     } else {
         return Err("Customer not found".into());
@@ -910,7 +933,7 @@ pub async fn shop_get_customer_billing_context(
              WHERE customer_id = ? AND profile_id = ? AND doc_type = 'invoice' \
                AND status IN ('pending', 'partial', 'sent', 'overdue') AND amount_due > 0.005 \
              ORDER BY doc_date ASC",
-            crate::turso_params![customer_id.clone(), profile_id.clone()],
+            crate::turso_params![resolved_customer_id.clone(), profile_id.clone()],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -939,6 +962,7 @@ pub async fn shop_get_customer_billing_context(
     let is_over_limit = credit_limit > 0.0 && credit_used > credit_limit;
 
     Ok(CustomerBillingContext {
+        customer_id: Some(resolved_customer_id),
         customer_name,
         email,
         phone,

@@ -289,6 +289,32 @@ pub const SCHEMA_SQL: &[&str] = &[
     r#"CREATE TRIGGER IF NOT EXISTS trg_agent_audit_no_delete
    BEFORE DELETE ON agent_audit
    BEGIN SELECT RAISE(ABORT, 'agent_audit is append-only'); END"#,
+    r#"CREATE TABLE IF NOT EXISTS agent_chat_sessions (
+    id         TEXT PRIMARY KEY,
+    profile_id TEXT NOT NULL,
+    title      TEXT,
+    created_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+    updated_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+  )"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_agent_chat_sessions_profile ON agent_chat_sessions (profile_id, updated_at DESC)"#,
+    r#"CREATE TABLE IF NOT EXISTS agent_chat_messages (
+    id              TEXT PRIMARY KEY,
+    session_id      TEXT NOT NULL,
+    role            TEXT NOT NULL,
+    content         TEXT NOT NULL,
+    tool_calls_json TEXT,
+    created_at      INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+  )"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_agent_chat_messages_session ON agent_chat_messages (session_id, created_at ASC)"#,
+    r#"CREATE TABLE IF NOT EXISTS brand_foundation (
+    profile_id     TEXT PRIMARY KEY,
+    about_me       TEXT,
+    brand_voice    TEXT,
+    working_style  TEXT,
+    business_goals TEXT,
+    created_at     INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+    updated_at     INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+  )"#,
 ];
 
 pub const MIGRATIONS_SQL: &[Migration] = &[];

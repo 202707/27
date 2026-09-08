@@ -293,19 +293,22 @@ export default component$(() => {
   const profileInitials = activeProfile?.title?.slice(0, 2).toUpperCase() ?? userInitials.value;
 
   // Check license (Global license must be active for ANY premium plan to work)
-  const isLicensed = !!ctx.license.value && ["active", "grace", "trial"].includes(ctx.license.value.status);
+  const licStatus = (ctx.license.value?.status || "").toLowerCase();
+  const isLicensed = licStatus === "active" || licStatus === "grace" || licStatus === "trial";
 
   // Enforce per-profile soft restriction
-  const profileAllocatedPlan = activeProfile?.allocated_plan || "FREE";
-  const effectivePlan = isLicensed ? profileAllocatedPlan.toUpperCase() : "FREE";
+  const profileAllocatedPlan = (activeProfile?.allocated_plan || "FREE").trim().toUpperCase();
+  const globalPlan = (ctx.license.value?.plan || "FREE").trim().toUpperCase();
+  const isPro = (profileAllocatedPlan !== "FREE") || (isLicensed && globalPlan !== "FREE");
+  const effectivePlan = isPro ? (profileAllocatedPlan !== "FREE" ? profileAllocatedPlan : globalPlan) : "FREE";
   const isExpanded = ctx.sidebarMode.value === "expanded";
   const isHidden = ctx.sidebarMode.value === "hidden";
 
   if (isHidden) return null;
 
   // Total number of profiles is restricted by the GLOBAL license plan
-  const globalPlan = isLicensed ? (ctx.license.value?.plan || "FREE").toUpperCase() : "FREE";
-  const maxProfiles = globalPlan === "BUSINESS" ? 10 : globalPlan === "PRO" ? 2 : 1;
+  const effectiveGlobalPlan = isLicensed ? globalPlan : (profileAllocatedPlan !== "FREE" ? profileAllocatedPlan : "FREE");
+  const maxProfiles = effectiveGlobalPlan === "BUSINESS" ? 10 : effectiveGlobalPlan === "PRO" ? 2 : 1;
   const canCreateProfile = ctx.profiles.value.length < maxProfiles;
 
   // Total number of organizations uses the same global license limits

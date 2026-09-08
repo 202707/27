@@ -1121,7 +1121,23 @@ pub async fn switch_project(
     // Best-effort: verify profile exists in Central DB and synchronize organization & license.
     if let Ok(db) = state.cdb().await {
         if let Ok(profile) = db.get_profile_by_id(&profile_id).await {
-            if let Some(ref org_id) = profile.organization_id {
+            let prof_plan = profile
+                .allocated_plan
+                .as_deref()
+                .unwrap_or("FREE")
+                .trim()
+                .to_uppercase();
+
+            if prof_plan != "FREE" && !prof_plan.is_empty() {
+                let now = chrono::Utc::now().timestamp();
+                *state.license.write().await = crate::LicenseStatus {
+                    status: "active".to_string(),
+                    plan: prof_plan.clone(),
+                    expires_at: None,
+                    checked_at: now,
+                    grace_until: None,
+                };
+            } else if let Some(ref org_id) = profile.organization_id {
                 if let Ok(org) = db.get_organization_by_id(org_id).await {
                     if let Ok(license) = db.get_license_status(&org.owner_user_id).await {
                         *state.license.write().await = license;

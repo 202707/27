@@ -13,7 +13,7 @@
 
 import { component$, Slot, $, useSignal, useVisibleTask$, useContext } from "@builder.io/qwik";
 import { useLocation, useNavigate, Link } from "@builder.io/qwik-city";
-import { LuLayoutGrid, LuList, LuEye, LuRefreshCw, LuBarChart2, LuPanelLeft } from "@qwikest/icons/lucide";
+import { LuLayoutGrid, LuList, LuEye, LuRefreshCw, LuBarChart2, LuPanelLeft, LuBot, LuSparkles } from "@qwikest/icons/lucide";
 import { useAppContext } from "~/lib/app-context";
 import { useCategoryCtx } from "~/lib/category-context";
 import { CommunityCtx } from "~/lib/community-context";
@@ -107,8 +107,27 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
         dynamicBreadcrumb.value = ["Pages", e.detail.pageTitle];
       }
     };
+    const keyHandler = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "j") {
+        e.preventDefault();
+        ctx.agentChatOpen.value = !ctx.agentChatOpen.value;
+        localStorage.setItem("bk-agent-chat-open", ctx.agentChatOpen.value ? "true" : "false");
+      }
+    };
+    const openChatHandler = () => {
+      ctx.agentChatOpen.value = true;
+      localStorage.setItem("bk-agent-chat-open", "true");
+    };
+
     document.addEventListener('page-status', handler);
-    return () => document.removeEventListener('page-status', handler);
+    window.addEventListener('keydown', keyHandler);
+    window.addEventListener('open-agent-chat', openChatHandler);
+
+    return () => {
+      document.removeEventListener('page-status', handler);
+      window.removeEventListener('keydown', keyHandler);
+      window.removeEventListener('open-agent-chat', openChatHandler);
+    };
   });
 
   // eslint-disable-next-line qwik/no-use-visible-task
@@ -525,6 +544,21 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
               <AppsIcon style="width:1rem;height:1rem;flex-shrink:0;" />
             </Link>
           )}
+
+          {/* Agent Chat Launcher Button */}
+          <button
+            type="button"
+            onClick$={$(() => {
+              ctx.agentChatOpen.value = !ctx.agentChatOpen.value;
+              localStorage.setItem("bk-agent-chat-open", ctx.agentChatOpen.value ? "true" : "false");
+            })}
+            title="Autonomous Agent Chat (Cmd+J / Ctrl+J)"
+            style={`display:inline-flex;align-items:center;justify-content:center;gap:0.375rem;height:2rem;padding:0 0.625rem;border-radius:0.5rem;border:1px solid ${ctx.agentChatOpen.value ? "var(--accent, #6366f1)" : "rgba(99,102,241,0.3)"};background:${ctx.agentChatOpen.value ? "rgba(99,102,241,0.2)" : "rgba(99,102,241,0.08)"};color:#6366f1;font-size:0.75rem;font-weight:500;cursor:pointer;transition:all 0.15s ease;flex-shrink:0;`}
+          >
+            <LuBot style="width:0.875rem;height:0.875rem;" />
+            <span class="hide-on-mobile">Agent</span>
+            <span style="width:0.375rem;height:0.375rem;border-radius:9999px;background:#10b981;display:inline-block;" />
+          </button>
 
           {/* Panel Left — 3-state sidebar toggle: Open (expanded) -> Collapse (icon-only) -> Hide */}
           <button

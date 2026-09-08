@@ -11,6 +11,14 @@ const LOGO_TOKEN = "pk_IDWh7HGRQeK9H368zgbzTw";
 const SERVICE_DOMAINS: Record<string, string> = {
   zernio:        "zernio.com",
   composio:      "composio.dev",
+  openrouter:    "openrouter.ai",
+  gemini:        "google.com",
+  anthropic:     "anthropic.com",
+  openai:        "openai.com",
+  deepseek:      "deepseek.com",
+  groq:          "groq.com",
+  mistral:       "mistral.ai",
+  xai:           "x.ai",
   gst_einvoice:  "gst.gov.in",
   razorpay:      "razorpay.com",
   payu:          "payu.in",
@@ -20,8 +28,6 @@ const SERVICE_DOMAINS: Record<string, string> = {
   twilio:        "twilio.com",
   sendgrid:      "sendgrid.com",
   mailchimp:     "mailchimp.com",
-  openai:        "openai.com",
-  anthropic:     "anthropic.com",
   google:        "google.com",
   slack:         "slack.com",
   notion:        "notion.so",
@@ -30,6 +36,7 @@ const SERVICE_DOMAINS: Record<string, string> = {
   salesforce:    "salesforce.com",
   zapier:        "zapier.com",
   shopify:       "shopify.com",
+  webflow:       "webflow.com",
   github:        "github.com",
   twitter:       "twitter.com",
   instagram:     "instagram.com",
@@ -61,14 +68,16 @@ export default component$(() => {
     modalOpen.value = true;
   });
 
-  const openPresetModal = $((service: string, defaultName: string) => {
+  const openPresetModal = $((service: string, defaultName: string, defaultModel?: string) => {
     editingConnection.value = {
       name: defaultName,
       service: service,
+      label: defaultModel || "",
       client_id: "",
       client_secret: "",
       access_token: "",
       url: "",
+      extra: defaultModel ? JSON.stringify({ default_model: defaultModel }) : "{}",
     };
     modalOpen.value = true;
   });
@@ -92,7 +101,8 @@ export default component$(() => {
 
   const filteredConnections = connections.filter((c: any) => 
     c.name.toLowerCase().includes(searchQuery.value.toLowerCase()) || 
-    (c.service || "").toLowerCase().includes(searchQuery.value.toLowerCase())
+    (c.service || "").toLowerCase().includes(searchQuery.value.toLowerCase()) ||
+    (c.label || "").toLowerCase().includes(searchQuery.value.toLowerCase())
   );
 
   const totalConns = connections.length;
@@ -150,7 +160,24 @@ export default component$(() => {
           </button>
         </div>
 
+        {/* Quick Connect Presets */}
         <div style="display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 1.25rem;">
+          <button type="button" onClick$={() => openPresetModal("openrouter", "OpenRouter AI Gateway", "google/gemini-3.5-flash-lite")}
+            style="padding: 0.35rem 0.75rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 2rem; font-size: 0.75rem; font-weight: 600; color: var(--text-primary); cursor: pointer; display: flex; align-items: center; gap: 0.4rem;">
+            <span>🌐</span> Connect OpenRouter
+          </button>
+          <button type="button" onClick$={() => openPresetModal("gemini", "Google Gemini (AI Studio)", "gemini-3.1-flash-lite")}
+            style="padding: 0.35rem 0.75rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 2rem; font-size: 0.75rem; font-weight: 600; color: var(--text-primary); cursor: pointer; display: flex; align-items: center; gap: 0.4rem;">
+            <span>✨</span> Connect Gemini
+          </button>
+          <button type="button" onClick$={() => openPresetModal("anthropic", "Anthropic Claude", "claude-5-sonnet")}
+            style="padding: 0.35rem 0.75rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 2rem; font-size: 0.75rem; font-weight: 600; color: var(--text-primary); cursor: pointer; display: flex; align-items: center; gap: 0.4rem;">
+            <span>🧠</span> Connect Anthropic
+          </button>
+          <button type="button" onClick$={() => openPresetModal("openai", "OpenAI API", "gpt-5.4-nano")}
+            style="padding: 0.35rem 0.75rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 2rem; font-size: 0.75rem; font-weight: 600; color: var(--text-primary); cursor: pointer; display: flex; align-items: center; gap: 0.4rem;">
+            <span>⚡</span> Connect OpenAI
+          </button>
           <button type="button" onClick$={() => openPresetModal("gst_einvoice", "GST Portal / GSP E-Invoice")}
             style="padding: 0.35rem 0.75rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 2rem; font-size: 0.75rem; font-weight: 600; color: var(--text-primary); cursor: pointer; display: flex; align-items: center; gap: 0.4rem;">
             <span>🇮🇳</span> Connect GST / E-Invoice

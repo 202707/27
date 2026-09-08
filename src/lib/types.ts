@@ -1987,3 +1987,67 @@ export interface DailyServiceModeAnalytics {
   segments: ServiceModeSegment[];
 }
 
+// ── In-App Agent Chat & Brand Foundation ─────────────────────────────────────
+export interface ChatSession {
+  id: string;
+  profile_id: string;
+  title: string;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface ChatMessage {
+  id: string;
+  session_id: string;
+  role: "user" | "assistant" | "system";
+  content: string;
+  tool_calls_json: string | null;
+  created_at: number;
+}
+
+export interface BrandFoundation {
+  profile_id: string;
+  about_me: string | null;
+  brand_voice: string | null;
+  working_style: string | null;
+  business_goals: string | null;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface SaveBrandFoundationData {
+  about_me?: string;
+  brand_voice?: string;
+  working_style?: string;
+  business_goals?: string;
+}
+
+export interface ChatTokenPayload {
+  request_id: string;
+  session_id: string;
+  token: string;
+}
+
+export interface ChatToolCallPayload {
+  request_id: string;
+  session_id: string;
+  tool_name: string;
+  tool_id: string;
+  args: Record<string, unknown>;
+  result?: Record<string, unknown>;
+  status: "executing" | "completed" | "failed";
+}
+
+export interface ChatDonePayload {
+  request_id: string;
+  session_id: string;
+  content: string;
+  tool_results: Array<{ tool: string; id: string; result: unknown }>;
+}
+
+export interface ChatErrorPayload {
+  request_id: string;
+  session_id: string;
+  error: string;
+}
+
