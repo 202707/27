@@ -861,6 +861,7 @@ pub fn run() {
             commands::shop::billing::shop_list_sales_orders,
             commands::shop::billing::shop_convert_sales_order_to_invoice,
             commands::shop::billing::shop_reject_sales_order,
+            commands::shop::billing::shop_get_item_rate_history,
             commands::shop::billing::shop_today_profit,
             commands::shop::billing::shop_delete_invoice,
             commands::shop::billing::shop_open_pdf,
@@ -876,6 +877,11 @@ pub fn run() {
             // Shop — Phase 1: Payments
             commands::shop::payments::shop_record_payment,
             commands::shop::payments::shop_get_payment_status,
+            // Shop — POS Shift Register & Z-Report
+            commands::shop::shift::shop_get_active_shift,
+            commands::shop::shift::shop_open_shift,
+            commands::shop::shift::shop_close_shift,
+            commands::shop::shift::shop_list_shifts,
             // Shop — Phase 2: Stock / Inventory
             commands::shop::stock::shop_list_warehouses,
             commands::shop::stock::shop_seed_warehouses,

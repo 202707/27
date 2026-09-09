@@ -111,6 +111,7 @@ export default component$(() => {
   const showDetail = useSignal(false);
   const pickedInvoice = useSignal<InvoiceBasic | null>(null);
   const pickedDetail = useSignal<InvoiceDetail | null>(null);
+  const detailCache = useSignal<Record<string, InvoiceDetail>>({});
   const detailLoading = useSignal(false);
   const detailError = useSignal<string | null>(null);
 
@@ -528,14 +529,24 @@ export default component$(() => {
           loading={ctx.loading}
           onSelectInvoice$={$((inv) => {
             pickedInvoice.value = inv;
-            pickedDetail.value = null;
-            detailError.value = null;
-            detailLoading.value = true;
             showDetail.value = true;
-            invoke<InvoiceDetail>("shop_get_invoice", { invoiceId: inv.id })
-              .then((d) => { pickedDetail.value = d; })
-              .catch((e) => { detailError.value = String(e); })
-              .finally(() => { detailLoading.value = false; });
+            detailError.value = null;
+
+            const cached = detailCache.value[inv.id];
+            if (cached) {
+              pickedDetail.value = cached;
+              detailLoading.value = false;
+            } else {
+              pickedDetail.value = null;
+              detailLoading.value = true;
+              invoke<InvoiceDetail>("shop_get_invoice", { invoiceId: inv.id })
+                .then((d) => {
+                  pickedDetail.value = d;
+                  detailCache.value = { ...detailCache.value, [inv.id]: d };
+                })
+                .catch((e) => { detailError.value = String(e); })
+                .finally(() => { detailLoading.value = false; });
+            }
           })}
           onDeleteInvoice$={$(async (inv) => {
             if (!confirm(`Delete draft ${inv.doc_number}? This cannot be undone.`)) return;
@@ -563,10 +574,25 @@ export default component$(() => {
           showDetail.value = false;
           showBillModal.value = true;
         })}
+        onEditInPos$={$(() => {
+          showDetail.value = false;
+          showBillModal.value = true;
+        })}
+        onEditInCustom$={$(() => {
+          showDetail.value = false;
+          showBillModal.value = true;
+        })}
         onPrint$={handlePrintInvoice}
         onDownload$={handlePrintInvoice}
         onWhatsApp$={handleWhatsAppInvoice}
         onPaymentRecorded$={$(async () => {
+          if (pickedInvoice.value) {
+            try {
+              const refreshed = await invoke<InvoiceDetail>("shop_get_invoice", { invoiceId: pickedInvoice.value.id });
+              pickedDetail.value = refreshed;
+              detailCache.value = { ...detailCache.value, [pickedInvoice.value.id]: refreshed };
+            } catch { /* noop */ }
+          }
           await ctx.loadData();
         })}
       />

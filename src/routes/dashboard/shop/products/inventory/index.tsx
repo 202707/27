@@ -170,13 +170,15 @@ const fmtDate = (ts: number) => {
 };
 
 const MV: Record<string, { label: string; color: string; bg: string }> = {
-  purchase:     { label: "Purchase",     color: "#22c55e", bg: "rgba(34,197,94,0.1)"   },
-  opening:      { label: "Opening",      color: "#6366f1", bg: "rgba(99,102,241,0.1)"  },
-  sale:         { label: "Sale",         color: "#f59e0b", bg: "rgba(245,158,11,0.1)"  },
-  adjustment:   { label: "Adjustment",   color: "#64748b", bg: "rgba(100,116,139,0.1)" },
-  transfer_in:  { label: "Transfer In",  color: "#06b6d4", bg: "rgba(6,182,212,0.1)"   },
-  transfer_out: { label: "Transfer Out", color: "#f97316", bg: "rgba(249,115,22,0.1)"  },
-  return:       { label: "Return",       color: "#a855f7", bg: "rgba(168,85,247,0.1)"  },
+  purchase:       { label: "Purchase",     color: "#22c55e", bg: "rgba(34,197,94,0.1)"   },
+  opening:        { label: "Opening",      color: "#6366f1", bg: "rgba(99,102,241,0.1)"  },
+  sale:           { label: "Sale",         color: "#f59e0b", bg: "rgba(245,158,11,0.1)"  },
+  adjustment:     { label: "Adjustment",   color: "#64748b", bg: "rgba(100,116,139,0.1)" },
+  adjustment_in:  { label: "Adjustment",   color: "#64748b", bg: "rgba(100,116,139,0.1)" },
+  adjustment_out: { label: "Adjustment",   color: "#64748b", bg: "rgba(100,116,139,0.1)" },
+  transfer_in:    { label: "Transfer In",  color: "#06b6d4", bg: "rgba(6,182,212,0.1)"   },
+  transfer_out:   { label: "Transfer Out", color: "#f97316", bg: "rgba(249,115,22,0.1)"  },
+  return:         { label: "Return",       color: "#a855f7", bg: "rgba(168,85,247,0.1)"  },
 };
 const mv = (type: string) => MV[type] ?? { label: type, color: "var(--text-secondary)", bg: "var(--surface-3)" };
 
@@ -205,6 +207,16 @@ export interface GoodsReceiptSummary {
   total_qty: number;
   notes?: string;
   created_at: number;
+  updated_at?: number | null;
+  user_id?: string | null;
+  updated_by?: string | null;
+  staff_id?: string | null;
+  creator_name?: string | null;
+  updater_name?: string | null;
+  staff_name?: string | null;
+  is_modified?: boolean | null;
+  modified_at?: number | null;
+  modified_by?: string | null;
 }
 
 export default component$(() => {
@@ -764,16 +776,52 @@ export default component$(() => {
                 <tbody>
                   {filteredLed.value.map(entry => {
                     const m = mv(entry.movement_type);
+                    const isModBill = !!(entry.notes && (
+                      entry.notes.includes("Modified Bill") ||
+                      entry.notes.includes("Modified invoice") ||
+                      entry.notes.toLowerCase().includes("modified")
+                    ));
                     return (
                       <tr key={entry.id} style={{ borderBottom: "1px solid var(--border)" }}>
                         <td style={{ padding: "0.5rem 0.75rem", whiteSpace: "nowrap", color: "var(--text-secondary)", fontSize: "0.8rem" }}>{fmtDate(entry.created_at)}</td>
-                        <td style={{ padding: "0.5rem 0.75rem" }}>
-                          <div style={{ fontWeight: "500", color: "var(--text-primary)", whiteSpace: "nowrap" }}>{entry.item_name}</div>
-                          {entry.sku && <div style={{ fontSize: "0.72rem", color: "var(--text-secondary)", fontFamily: "monospace" }}>{entry.sku}</div>}
+                        <td style={{ padding: "0.5rem 0.75rem", whiteSpace: "nowrap" }}>
+                          <div style={{ display: "inline-flex", alignItems: "center", gap: "0.4rem" }}>
+                            <span style={{ fontWeight: "500", color: "var(--text-primary)" }}>{entry.item_name}</span>
+                            {entry.sku && (
+                              <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
+                                {entry.sku}
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td style={{ padding: "0.5rem 0.75rem", color: "var(--text-secondary)", whiteSpace: "nowrap", fontSize: "0.8125rem" }}>{entry.warehouse_name}</td>
                         <td style={{ padding: "0.5rem 0.75rem" }}>
-                          <span style={{ background: m.bg, color: m.color, border: `1px solid ${m.color}33`, borderRadius: "0.25rem", padding: "0.15rem 0.45rem", fontSize: "0.72rem", fontWeight: "700", whiteSpace: "nowrap" }}>{m.label}</span>
+                          <div style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem" }}>
+                            <span style={{ background: m.bg, color: m.color, border: `1px solid ${m.color}33`, borderRadius: "0.25rem", padding: "0.15rem 0.45rem", fontSize: "0.72rem", fontWeight: "700", whiteSpace: "nowrap" }}>{m.label}</span>
+                            {isModBill && (
+                              <span
+                                style={{
+                                  background: "transparent",
+                                  color: "var(--text-secondary)",
+                                  border: "1px solid var(--border)",
+                                  borderRadius: "0.25rem",
+                                  padding: "0.1rem 0.35rem",
+                                  fontSize: "0.625rem",
+                                  fontWeight: "700",
+                                  whiteSpace: "nowrap",
+                                  letterSpacing: "0.03em",
+                                }}
+                                title={entry.notes || "Stock movement via Modified Bill"}
+                              >
+                                MOD
+                              </span>
+                            )}
+                          </div>
+                          {entry.notes && (
+                            <div style={{ fontSize: "0.7rem", color: "var(--text-secondary)", marginTop: "0.15rem", maxWidth: "240px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={entry.notes}>
+                              {entry.notes}
+                            </div>
+                          )}
                         </td>
                         <td style={{ padding: "0.5rem 0.75rem", fontVariantNumeric: "tabular-nums", fontWeight: "600", color: entry.qty_in > 0 ? "#22c55e" : "var(--text-secondary)", textAlign: "right" }}>
                           {entry.qty_in > 0 ? `+${fmt(entry.qty_in)}` : "—"}
@@ -868,7 +916,26 @@ export default component$(() => {
                     onClick$={() => openEditReceipt(r)}
                   >
                     <td style={{ padding: "0.625rem 0.875rem", whiteSpace: "nowrap" }}>
-                      <div style={{ fontWeight: "600", color: "var(--text-primary)", fontFamily: "monospace", fontSize: "0.8125rem", whiteSpace: "nowrap" }}>{r.doc_number}</div>
+                      <div style={{ display: "flex", alignItems: "center", gap: "0.35rem" }}>
+                        <span style={{ fontWeight: "600", color: "var(--text-primary)", fontFamily: "monospace", fontSize: "0.8125rem", whiteSpace: "nowrap" }}>{r.doc_number}</span>
+                        {r.status !== "draft" && r.status !== "cancelled" && (r.is_modified ?? (r.updated_at && r.created_at && r.updated_at > r.created_at + 10)) ? (
+                          <span
+                            style={{
+                              fontSize: "0.625rem",
+                              fontWeight: 700,
+                              padding: "0.1rem 0.35rem",
+                              borderRadius: "0.25rem",
+                              background: "transparent",
+                              color: "var(--text-secondary)",
+                              border: "1px solid var(--border)",
+                              letterSpacing: "0.02em",
+                            }}
+                            title="Modified Receipt"
+                          >
+                            MOD
+                          </span>
+                        ) : null}
+                      </div>
                       {r.ref_number && (
                         <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", whiteSpace: "nowrap" }}>
                           Bill: {r.ref_number}

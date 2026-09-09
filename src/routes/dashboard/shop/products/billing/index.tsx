@@ -3,9 +3,10 @@ import {
 } from "@builder.io/qwik";
 import { useNavigate, useLocation, type DocumentHead } from "@builder.io/qwik-city";
 import { invoke } from "@tauri-apps/api/core";
-import { LuPlus, LuCheckCircle2, LuBarChart2, LuPrinter, LuChevronDown, LuFileText, LuSlidersHorizontal, LuRefreshCw } from "@qwikest/icons/lucide";
+import { LuPlus, LuCheckCircle2, LuBarChart2, LuPrinter, LuChevronDown, LuFileText, LuSlidersHorizontal, LuRefreshCw, LuDollarSign } from "@qwikest/icons/lucide";
 import { NewBillModal, type BilledResult, type PrefillBillLine } from "~/components/shop/NewBillModal";
 import { CustomNewBill } from "~/components/shop/CustomNewBill";
+import { ShiftRegisterModal } from "~/components/shop/ShiftRegisterModal";
 import type { CustomerBasic } from "~/components/shop/CustomerLookupSlideOver";
 import { InvoiceDetailSlideOver, type InvoiceBasic, type InvoiceDetail } from "~/components/shop/InvoiceDetailSlideOver";
 import { BillingTable } from "~/components/shop/BillingTable";
@@ -187,6 +188,9 @@ export default component$(() => {
   const hasMore = useSignal(store.invoices.length >= PAGE);
   const loadingMore = useSignal(false);
   const todayProfit = useSignal<number | null>(store.todayProfit);
+  const tableDensity = useSignal<"relaxed" | "compact">(
+    typeof localStorage !== "undefined" && localStorage.getItem("bk-billing-density") === "relaxed" ? "relaxed" : "compact"
+  );
 
   const loadSalesOrders = $(async (force = false) => {
     if (!force && salesOrders.value.length > 0) return;
@@ -229,7 +233,7 @@ export default component$(() => {
     if (isRefreshing.value) return;
     isRefreshing.value = true;
     try {
-      const [freshOrders, freshInvs, freshCusts, profit] = await Promise.all([
+      const [freshOrders, freshInvs, freshCusts, profit, freshShift] = await Promise.all([
         invoke<Invoice[]>("shop_list_sales_orders", {
           statusFilter: null,
           limit: PAGE,
@@ -244,8 +248,10 @@ export default component$(() => {
         }),
         invoke<CustomerBasic[]>("shop_list_customers", {}).catch(() => [] as CustomerBasic[]),
         invoke<number>("shop_today_profit", {}).catch(() => null),
+        invoke<any | null>("shop_get_active_shift", {}).catch(() => null),
       ]);
 
+      activeShift.value = freshShift;
       salesOrders.value = freshOrders;
       store.salesOrders = freshOrders;
       hasMoreOrders.value = freshOrders.length === PAGE;
@@ -306,8 +312,13 @@ export default component$(() => {
   const showDetail = useSignal(false);
   const pickedInvoice = useSignal<InvoiceBasic | null>(null);
   const pickedDetail = useSignal<InvoiceDetail | null>(null);
+  const detailCache = useSignal<Record<string, InvoiceDetail>>({});
   const detailLoading = useSignal(false);
   const detailError = useSignal<string | null>(null);
+
+  // Shift Register modal
+  const showShiftModal = useSignal(false);
+  const activeShift = useSignal<any | null>(null);
 
   // Print modal
   const showPrintModal = useSignal(false);
@@ -317,8 +328,11 @@ export default component$(() => {
     try {
       if ("lines" in inv && inv.lines && inv.lines.length > 0) {
         printInvoiceDetail.value = inv as InvoiceDetail;
+      } else if (detailCache.value[inv.id]) {
+        printInvoiceDetail.value = detailCache.value[inv.id];
       } else {
         const detail = await invoke<InvoiceDetail>("shop_get_invoice", { invoiceId: inv.id });
+        detailCache.value = { ...detailCache.value, [inv.id]: detail };
         printInvoiceDetail.value = detail;
       }
     } catch (err) {
@@ -352,7 +366,10 @@ export default component$(() => {
     let customerPhone = (inv as any).customer_phone || "";
     if (!customerPhone) {
       try {
-        const detail = await invoke<InvoiceDetail>("shop_get_invoice", { invoiceId: inv.id });
+        const detail = detailCache.value[inv.id] || await invoke<InvoiceDetail>("shop_get_invoice", { invoiceId: inv.id });
+        if (!detailCache.value[inv.id]) {
+          detailCache.value = { ...detailCache.value, [inv.id]: detail };
+        }
         customerPhone = detail.customer_phone || "";
       } catch { /* noop */ }
     }
@@ -370,6 +387,10 @@ export default component$(() => {
 
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async () => {
+    invoke<any | null>("shop_get_active_shift", {})
+      .then(s => { activeShift.value = s; })
+      .catch(() => {});
+
     if (activeTab.value === "orders" || salesOrders.value.length === 0) {
       loadSalesOrders(true);
     }
@@ -415,6 +436,17 @@ export default component$(() => {
     prefillCustomerIdForModal.value = null;
     prefillCustomerForModal.value = null;
     salesOrderIdForModal.value = null;
+
+    if (result?.invoiceId) {
+      try {
+        const freshDetail = await invoke<InvoiceDetail>("shop_get_invoice", { invoiceId: result.invoiceId });
+        detailCache.value = { ...detailCache.value, [result.invoiceId]: freshDetail };
+        if (pickedInvoice.value?.id === result.invoiceId) {
+          pickedDetail.value = freshDetail;
+        }
+      } catch { /* ignore */ }
+    }
+
     // Refresh first page + profit + sales orders
     try {
       const [fresh, profit] = await Promise.all([
@@ -464,6 +496,7 @@ export default component$(() => {
         customers={allCustomers}
         filterCategoryId="cat_6"
         onBilled$={handleBilled}
+        editInvoice={editInvoiceForModal}
         prefillLines={prefillLinesForModal}
         prefillCustomer={prefillCustomerForModal}
         prefillCustomerName={prefillCustomerNameForModal}
@@ -478,13 +511,37 @@ export default component$(() => {
         loading={detailLoading}
         error={detailError}
         onEdit$={$((detail: InvoiceDetail) => {
+          showDetail.value = false;
           editInvoiceForModal.value = detail;
+          prefillCustomerNameForModal.value = detail.customer_name || "";
+          prefillCustomerIdForModal.value = detail.customer_id || null;
+          showCustomBillModal.value = true;
+        })}
+        onEditInPos$={$((detail: InvoiceDetail) => {
+          showDetail.value = false;
+          editInvoiceForModal.value = detail;
+          prefillCustomerNameForModal.value = detail.customer_name || "";
+          prefillCustomerIdForModal.value = detail.customer_id || null;
           showBillModal.value = true;
+        })}
+        onEditInCustom$={$((detail: InvoiceDetail) => {
+          showDetail.value = false;
+          editInvoiceForModal.value = detail;
+          prefillCustomerNameForModal.value = detail.customer_name || "";
+          prefillCustomerIdForModal.value = detail.customer_id || null;
+          showCustomBillModal.value = true;
         })}
         onPrint$={handlePrintInvoice}
         onDownload$={handlePrintInvoice}
         onWhatsApp$={handleWhatsAppInvoice}
         onPaymentRecorded$={$(async () => {
+          if (pickedInvoice.value) {
+            try {
+              const refreshed = await invoke<InvoiceDetail>("shop_get_invoice", { invoiceId: pickedInvoice.value.id });
+              pickedDetail.value = refreshed;
+              detailCache.value = { ...detailCache.value, [pickedInvoice.value.id]: refreshed };
+            } catch { /* noop */ }
+          }
           try {
             const [fresh, profit] = await Promise.all([
               invoke<Invoice[]>("shop_list_invoices", { limit: PAGE, offset: 0 }),
@@ -503,6 +560,11 @@ export default component$(() => {
           invoice={printInvoiceDetail}
         />
       )}
+
+      <ShiftRegisterModal
+        open={showShiftModal}
+        onShiftChanged$={handleRefreshData}
+      />
 
       <OnlineOrderReviewSlideOver
         open={showOrderReview}
@@ -625,7 +687,25 @@ export default component$(() => {
             <LuBarChart2 style="width:1rem;height:1rem;" />
             Analytics
           </button>
-          <button type="button" onClick$={$(() => { showCustomBillModal.value = true; })} class="pb-btn pb-btn-secondary" title="Create bill with live inline discount and price editing">
+          <button
+            type="button"
+            onClick$={$(() => { showShiftModal.value = true; })}
+            class="pb-btn pb-btn-secondary"
+            style={activeShift.value ? { borderColor: "rgba(16, 185, 129, 0.4)", color: "var(--text-primary)" } : undefined}
+            title={activeShift.value ? `Active Shift #${activeShift.value.id.slice(-8)} (Opened by ${activeShift.value.opened_by_name || activeShift.value.opened_by})` : "POS Register Drawer & Daily Shift Reconciliation (Z-Report)"}
+          >
+            <LuDollarSign style="width:1rem;height:1rem;color:#10b981;" />
+            {activeShift.value ? "Close Shift" : "Register Shift"}
+          </button>
+          <button type="button" onClick$={$(() => {
+            editInvoiceForModal.value = null;
+            prefillLinesForModal.value = [];
+            prefillCustomerNameForModal.value = "";
+            prefillCustomerIdForModal.value = null;
+            prefillCustomerForModal.value = null;
+            salesOrderIdForModal.value = null;
+            showCustomBillModal.value = true;
+          })} class="pb-btn pb-btn-secondary" title="Create bill with live inline discount and price editing">
             <LuSlidersHorizontal style="width:1rem;height:1rem;" />
             Custom Bill
           </button>
@@ -754,6 +834,40 @@ export default component$(() => {
             class={isRefreshing.value ? "pb-refresh-spinning" : ""}
           />
         </button>
+
+        {/* Table Density Toggle: Relaxed | Compact at right end */}
+        <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: "0.35rem" }}>
+          <div class="pb-toggle-container">
+            <button
+              type="button"
+              class={["pb-tab-btn", tableDensity.value === "relaxed" ? "active" : ""].join(" ")}
+              onClick$={() => {
+                tableDensity.value = "relaxed";
+                if (typeof localStorage !== "undefined") {
+                  localStorage.setItem("bk-billing-density", "relaxed");
+                }
+              }}
+              style={{ fontSize: "0.75rem", padding: "0.25rem 0.65rem" }}
+              title="Show all columns including Profit and %"
+            >
+              Relaxed
+            </button>
+            <button
+              type="button"
+              class={["pb-tab-btn", tableDensity.value === "compact" ? "active" : ""].join(" ")}
+              onClick$={() => {
+                tableDensity.value = "compact";
+                if (typeof localStorage !== "undefined") {
+                  localStorage.setItem("bk-billing-density", "compact");
+                }
+              }}
+              style={{ fontSize: "0.75rem", padding: "0.25rem 0.65rem" }}
+              title="Compact view (hide Profit and % columns)"
+            >
+              Compact
+            </button>
+          </div>
+        </div>
       </div>
 
       {activeTab.value === "orders" ? (
@@ -988,18 +1102,29 @@ export default component$(() => {
           loading={loading.value}
           hasMore={hasMore.value}
           loadingMore={loadingMore.value}
+          showProfitColumns={tableDensity.value === "relaxed"}
           pageSize={PAGE}
           onLoadMore$={loadMore}
           onSelectInvoice$={$((inv) => {
             pickedInvoice.value = inv;
-            pickedDetail.value = null;
-            detailError.value = null;
-            detailLoading.value = true;
             showDetail.value = true;
-            invoke<InvoiceDetail>("shop_get_invoice", { invoiceId: inv.id })
-              .then((d) => { pickedDetail.value = d; })
-              .catch((e) => { detailError.value = String(e); })
-              .finally(() => { detailLoading.value = false; });
+            detailError.value = null;
+
+            const cached = detailCache.value[inv.id];
+            if (cached) {
+              pickedDetail.value = cached;
+              detailLoading.value = false;
+            } else {
+              pickedDetail.value = null;
+              detailLoading.value = true;
+              invoke<InvoiceDetail>("shop_get_invoice", { invoiceId: inv.id })
+                .then((d) => {
+                  pickedDetail.value = d;
+                  detailCache.value = { ...detailCache.value, [inv.id]: d };
+                })
+                .catch((e) => { detailError.value = String(e); })
+                .finally(() => { detailLoading.value = false; });
+            }
           })}
           onEditInvoice$={$((inv) => {
             editInvoiceForModal.value = {

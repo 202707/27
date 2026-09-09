@@ -87,8 +87,13 @@ export interface InvoiceBasic {
   customer_name?: string | null;
   customer_phone?: string | null;
   payment_mode?:  string | null;
+  staff_id?:     string | null;
+  staff_name?:   string | null;
   created_at?:  number;
   updated_at?:  number;
+  is_modified?: boolean | null;
+  modified_at?: number | null;
+  modified_by?: string | null;
 }
 
 export interface ProductsCtxState {

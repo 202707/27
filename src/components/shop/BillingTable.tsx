@@ -239,10 +239,16 @@ export const BillingTable = component$<BillingTableProps>(({
           </thead>
           <tbody>
             {invoices.map((inv) => {
-              const dateStr = new Date(inv.doc_date * 1000).toLocaleDateString("en-IN", {
+              const d = new Date(inv.doc_date * 1000);
+              const dateStr = d.toLocaleDateString("en-IN", {
                 day: "2-digit",
                 month: "short",
                 year: "numeric",
+              });
+              const timeStr = d.toLocaleTimeString("en-IN", {
+                hour: "2-digit",
+                minute: "2-digit",
+                hour12: true,
               });
               const sc = statusColors[inv.status] ?? statusColors.draft;
               const netExclTax = inv.subtotal > 0 ? inv.subtotal : inv.grand_total - inv.tax_amount;
@@ -261,10 +267,30 @@ export const BillingTable = component$<BillingTableProps>(({
                   }}
                 >
                   <td style={{ padding: "0.6875rem 0.875rem", fontSize: "0.875rem", fontWeight: 600, color: "var(--text-primary)", whiteSpace: "nowrap" }}>
-                    {inv.doc_number}
+                    <div style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
+                      <span>{inv.doc_number}</span>
+                      {inv.status !== "draft" && inv.status !== "cancelled" && (inv.is_modified ?? (inv.updated_at && inv.created_at && inv.updated_at > inv.created_at + 10)) ? (
+                        <span
+                          style={{
+                            fontSize: "0.625rem",
+                            fontWeight: 700,
+                            padding: "0.1rem 0.35rem",
+                            borderRadius: "0.25rem",
+                            background: "transparent",
+                            color: "var(--text-secondary)",
+                            border: "1px solid var(--border)",
+                            letterSpacing: "0.02em",
+                          }}
+                          title="Modified Bill"
+                        >
+                          MOD
+                        </span>
+                      ) : null}
+                    </div>
                   </td>
                   <td style={{ padding: "0.6875rem 0.875rem", fontSize: "0.8125rem", color: "var(--text-secondary)", whiteSpace: "nowrap" }}>
-                    {dateStr}
+                    <span style={{ fontWeight: 500, color: "var(--text-primary)" }}>{dateStr}</span>
+                    <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginLeft: "0.4rem", opacity: 0.85 }}>{timeStr}</span>
                   </td>
                   <td style={{ padding: "0.6875rem 0.875rem", fontSize: "0.8125rem", color: "var(--text-primary)", maxWidth: "12rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                     {inv.customer_name ?? <span style={{ color: "var(--text-secondary)" }}>Walk-in</span>}

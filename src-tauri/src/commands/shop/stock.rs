@@ -44,6 +44,7 @@ pub struct StockPosition {
 #[derive(Debug, Deserialize)]
 pub struct ReceiveStockData {
     pub warehouse_id: Option<String>,
+    pub staff_id: Option<String>,
     pub vendor_id: Option<String>, // actual FK to crm_contacts/shop_vendors
     pub vendor_name: Option<String>, // kept for notes display
     pub lines: Vec<ReceiveStockLine>,
@@ -659,18 +660,24 @@ pub async fn shop_receive_stock(
         "confirmed"
     };
 
+    let active_uid = state.get_current_user_id().await;
+    let staff_id = data.staff_id.clone();
+
     // Step 3: insert goods_receipt document
     conn.execute(
         "INSERT INTO shop_documents \
-         (id, profile_id, doc_type, doc_number, ref_number, vendor_bill_date, transaction_id, payment_method, media_id, \
+         (id, profile_id, user_id, updated_by, staff_id, doc_type, doc_number, ref_number, vendor_bill_date, transaction_id, payment_method, media_id, \
           warehouse_id, channel, status, vendor_id, \
           subtotal, discount_amt, cash_discount_pct, cash_discount_amt, inward_expense, \
           taxable_amt, tax_amount, grand_total, amount_paid, amount_due, \
           transporter_name, lr_number, vehicle_number, notes) \
-         VALUES (?, ?, 'goods_receipt', ?, ?, ?, ?, ?, ?, ?, 'dashboard', ?, ?, ?, 0, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)",
+         VALUES (?, ?, ?, ?, ?, 'goods_receipt', ?, ?, ?, ?, ?, ?, ?, 'dashboard', ?, ?, ?, 0, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)",
         crate::turso_params![
             doc_id.clone(),
             profile_id.clone(),
+            active_uid.clone(),
+            active_uid.clone(),
+            staff_id,
             doc_number,
             data.ref_number,
             data.vendor_bill_date,
@@ -1427,6 +1434,12 @@ pub async fn shop_get_stock_ledger(
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GoodsReceiptSummary {
     pub id: String,
+    pub user_id: Option<String>,
+    pub updated_by: Option<String>,
+    pub creator_name: Option<String>,
+    pub updater_name: Option<String>,
+    pub staff_id: Option<String>,
+    pub staff_name: Option<String>,
     pub doc_number: String,
     pub ref_number: Option<String>,
     pub doc_date: i64,
@@ -1457,6 +1470,10 @@ pub struct GoodsReceiptSummary {
     pub total_qty: f64,
     pub notes: Option<String>,
     pub created_at: i64,
+    pub updated_at: Option<i64>,
+    pub is_modified: Option<bool>,
+    pub modified_at: Option<i64>,
+    pub modified_by: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1492,6 +1509,7 @@ pub struct GoodsReceiptLineDetail {
     pub line_total: f64,
     pub hsn_sac_code: Option<String>,
     pub brand_name: Option<String>,
+    pub line_meta: Option<String>,
 }
 
 /// List goods receipt / purchase entry documents.
@@ -1521,10 +1539,19 @@ pub async fn shop_list_goods_receipts(
              v.address as vendor_address, v.city as vendor_city, v.state as vendor_state, v.country as vendor_country, v.dl_no as vendor_dl_no, \
              (SELECT COUNT(*) FROM shop_document_lines WHERE document_id = d.id) as line_count, \
              (SELECT COALESCE(SUM(qty + COALESCE(free_qty, 0)), 0.0) FROM shop_document_lines WHERE document_id = d.id) as total_qty, \
-             d.notes, d.created_at \
+             d.notes, d.created_at, d.updated_at, d.user_id, d.updated_by, d.staff_id, \
+             COALESCE((SELECT name FROM shop_staff WHERE id = d.staff_id), NULLIF(TRIM(COALESCE(uc.first_name, '') || ' ' || COALESCE(uc.last_name, '')), ''), uc.username, uc.email, (SELECT name FROM shop_staff WHERE id = d.user_id)) as creator_name, \
+             COALESCE((SELECT name FROM shop_staff WHERE id = d.modified_by), NULLIF(TRIM(COALESCE(um.first_name, '') || ' ' || COALESCE(um.last_name, '')), ''), um.username, um.email, (SELECT name FROM shop_staff WHERE id = d.updated_by), NULLIF(TRIM(COALESCE(uu.first_name, '') || ' ' || COALESCE(uu.last_name, '')), ''), uu.username, uu.email, (SELECT name FROM shop_staff WHERE id = d.staff_id)) as updater_name, \
+             (SELECT name FROM shop_staff WHERE id = d.staff_id) as staff_name, \
+             CASE WHEN COALESCE(d.is_modified, 0) = 1 OR json_extract(d.meta, '$.is_modified') = 1 OR d.notes LIKE '%Modified%' THEN 1 ELSE 0 END as is_modified, \
+             COALESCE(d.modified_at, json_extract(d.meta, '$.modified_at')) as modified_at, \
+             d.modified_by \
              FROM shop_documents d \
              LEFT JOIN shop_warehouses w ON w.id = d.warehouse_id \
              LEFT JOIN shop_vendors v ON v.id = d.vendor_id \
+             LEFT JOIN users uc ON uc.id = d.user_id \
+             LEFT JOIN users uu ON uu.id = d.updated_by \
+             LEFT JOIN users um ON um.id = d.modified_by \
              WHERE d.profile_id = ? AND d.doc_type = 'goods_receipt' \
              ORDER BY d.created_at DESC LIMIT ? OFFSET ?",
             crate::turso_params![profile_id, lim, off],
@@ -1566,6 +1593,16 @@ pub async fn shop_list_goods_receipts(
             total_qty: row.get(28).unwrap_or(0.0),
             notes: row.get(29).ok(),
             created_at: row.get(30).unwrap_or(0),
+            updated_at: row.get(31).ok(),
+            user_id: row.get(32).ok(),
+            updated_by: row.get(33).ok(),
+            staff_id: row.get(34).ok(),
+            creator_name: row.get(35).ok(),
+            updater_name: row.get(36).ok(),
+            staff_name: row.get(37).ok(),
+            is_modified: row.get::<i64>(38).map(|v| v == 1).ok(),
+            modified_at: row.get::<i64>(39).ok(),
+            modified_by: row.get::<String>(40).ok(),
         });
     }
 
@@ -1595,11 +1632,20 @@ pub async fn shop_get_goods_receipt(
              v.address as vendor_address, v.city as vendor_city, v.state as vendor_state, v.country as vendor_country, v.dl_no as vendor_dl_no, \
              (SELECT COUNT(*) FROM shop_document_lines WHERE document_id = d.id) as line_count, \
              (SELECT COALESCE(SUM(qty + COALESCE(free_qty, 0)), 0.0) FROM shop_document_lines WHERE document_id = d.id) as total_qty, \
-             d.notes, d.created_at, \
+             d.notes, d.created_at, d.updated_at, d.user_id, d.updated_by, d.staff_id, \
+             COALESCE((SELECT name FROM shop_staff WHERE id = d.staff_id), NULLIF(TRIM(COALESCE(uc.first_name, '') || ' ' || COALESCE(uc.last_name, '')), ''), uc.username, uc.email, (SELECT name FROM shop_staff WHERE id = d.user_id)) as creator_name, \
+             COALESCE((SELECT name FROM shop_staff WHERE id = d.modified_by), NULLIF(TRIM(COALESCE(um.first_name, '') || ' ' || COALESCE(um.last_name, '')), ''), um.username, um.email, (SELECT name FROM shop_staff WHERE id = d.updated_by), NULLIF(TRIM(COALESCE(uu.first_name, '') || ' ' || COALESCE(uu.last_name, '')), ''), uu.username, uu.email, (SELECT name FROM shop_staff WHERE id = d.staff_id)) as updater_name, \
+             (SELECT name FROM shop_staff WHERE id = d.staff_id) as staff_name, \
+             CASE WHEN COALESCE(d.is_modified, 0) = 1 OR json_extract(d.meta, '$.is_modified') = 1 OR d.notes LIKE '%Modified%' THEN 1 ELSE 0 END as is_modified, \
+             COALESCE(d.modified_at, json_extract(d.meta, '$.modified_at')) as modified_at, \
+             d.modified_by, \
              d.transaction_id, d.transporter_name, d.lr_number, d.vehicle_number, d.media_id \
              FROM shop_documents d \
              LEFT JOIN shop_warehouses w ON w.id = d.warehouse_id \
              LEFT JOIN shop_vendors v ON v.id = d.vendor_id \
+             LEFT JOIN users uc ON uc.id = d.user_id \
+             LEFT JOIN users uu ON uu.id = d.updated_by \
+             LEFT JOIN users um ON um.id = d.modified_by \
              WHERE d.id = ? AND d.profile_id = ? AND d.doc_type = 'goods_receipt'",
             crate::turso_params![doc_id.clone(), profile_id.clone()],
         )
@@ -1640,12 +1686,22 @@ pub async fn shop_get_goods_receipt(
                 total_qty: row.get(28).unwrap_or(0.0),
                 notes: row.get(29).ok(),
                 created_at: row.get(30).unwrap_or(0),
+                updated_at: row.get(31).ok(),
+                user_id: row.get(32).ok(),
+                updated_by: row.get(33).ok(),
+                staff_id: row.get(34).ok(),
+                creator_name: row.get(35).ok(),
+                updater_name: row.get(36).ok(),
+                staff_name: row.get(37).ok(),
+                is_modified: row.get::<i64>(38).map(|v| v == 1).ok(),
+                modified_at: row.get::<i64>(39).ok(),
+                modified_by: row.get::<String>(40).ok(),
             },
-            transaction_id: row.get(31).ok(),
-            transporter_name: row.get(32).ok(),
-            lr_number: row.get(33).ok(),
-            vehicle_number: row.get(34).ok(),
-            media_id: row.get(35).ok(),
+            transaction_id: row.get(41).ok(),
+            transporter_name: row.get(42).ok(),
+            lr_number: row.get(43).ok(),
+            vehicle_number: row.get(44).ok(),
+            media_id: row.get(45).ok(),
             lines: Vec::new(),
         }
     } else {
@@ -1659,7 +1715,8 @@ pub async fn shop_get_goods_receipt(
              l.pack_size, l.conversion_factor, l.scheme_on, l.scheme_free, \
              b.batch_no, b.expiry_date, b.shelf_location, l.pricing_snapshot, l.line_total, \
              COALESCE(l.hsn_sac_code, i.hsn_sac_code) as resolved_hsn, \
-             sb.name as resolved_brand_name \
+             sb.name as resolved_brand_name, \
+             l.line_meta \
              FROM shop_document_lines l \
              LEFT JOIN shop_items i ON i.id = l.item_id \
              LEFT JOIN shop_item_batches b ON b.id = l.batch_id \
@@ -1693,6 +1750,7 @@ pub async fn shop_get_goods_receipt(
             line_total: row.get(16).unwrap_or(0.0),
             hsn_sac_code: row.get(17).ok(),
             brand_name: row.get(18).ok(),
+            line_meta: row.get(19).ok(),
         });
     }
 
@@ -1746,7 +1804,53 @@ pub async fn shop_update_receive_stock(
         warehouse_id
     };
 
-    // Step 2: Delete old ledger entries for this doc_id
+    // Step 2: Capture previous lines for audit delta tracking
+    #[derive(Clone, Default)]
+    struct PrevGrLineSnapshot {
+        qty: f64,
+        free_qty: f64,
+        cost: f64,
+        batch_no: Option<String>,
+    }
+
+    let mut prev_gr_lines: std::collections::HashMap<String, PrevGrLineSnapshot> = std::collections::HashMap::new();
+    let mut prev_grand_total: f64 = 0.0;
+    if let Ok(mut doc_r) = conn
+        .query(
+            "SELECT grand_total FROM shop_documents WHERE id = ? AND profile_id = ?",
+            crate::turso_params![doc_id.clone(), profile_id.clone()],
+        )
+        .await
+    {
+        if let Ok(Some(row)) = doc_r.next().await {
+            prev_grand_total = row.get(0).unwrap_or(0.0);
+        }
+    }
+    if let Ok(mut prev_rows) = conn
+        .query(
+            "SELECT l.item_id, l.qty, COALESCE(l.free_qty, 0.0), COALESCE(l.unit_cost, 0.0), \
+                    (SELECT batch_no FROM shop_item_batches WHERE id = l.batch_id LIMIT 1) \
+             FROM shop_document_lines l WHERE l.document_id = ? AND l.profile_id = ?",
+            crate::turso_params![doc_id.clone(), profile_id.clone()],
+        )
+        .await
+    {
+        while let Ok(Some(row)) = prev_rows.next().await {
+            let i_id: String = row.get(0).unwrap_or_default();
+            let q: f64 = row.get(1).unwrap_or(0.0);
+            let f: f64 = row.get(2).unwrap_or(0.0);
+            let c: f64 = row.get(3).unwrap_or(0.0);
+            let b: Option<String> = row.get(4).ok();
+            prev_gr_lines.insert(i_id, PrevGrLineSnapshot {
+                qty: q,
+                free_qty: f,
+                cost: c,
+                batch_no: b,
+            });
+        }
+    }
+
+    // Step 2.5: Delete old ledger entries for this doc_id
     let _ = conn
         .execute(
             "DELETE FROM shop_stock_ledger WHERE profile_id = ? AND document_id = ?",
@@ -1809,14 +1913,62 @@ pub async fn shop_update_receive_stock(
         .map(|v| format!("Vendor: {}", v))
         .or_else(|| data.notes.clone());
 
+    let active_uid = state.get_current_user_id().await;
+    let staff_id = data.staff_id.clone();
+
     // Step 4: Update document header
+    let active_uid_opt = if active_uid.trim().is_empty() { None } else { Some(active_uid.clone()) };
+    let modifier_uid = staff_id.clone().or_else(|| active_uid_opt.clone());
+    let updated_by = modifier_uid.clone().unwrap_or_else(|| active_uid.clone());
+    let mut has_gr_changes = false;
+    if !prev_gr_lines.is_empty() {
+        if (grand_total - prev_grand_total).abs() > 0.005 {
+            has_gr_changes = true;
+        } else if data.lines.len() != prev_gr_lines.len() {
+            has_gr_changes = true;
+        } else {
+            for l in &data.lines {
+                let cost = l.cost.unwrap_or(0.0);
+                let free = l.free_qty.unwrap_or(0.0);
+                if let Some(prev) = prev_gr_lines.get(&l.item_id) {
+                    if (l.qty - prev.qty).abs() > 0.001
+                        || (free - prev.free_qty).abs() > 0.001
+                        || (cost - prev.cost).abs() > 0.005
+                    {
+                        has_gr_changes = true;
+                        break;
+                    }
+                    if let Some(ref prev_b) = prev.batch_no {
+                        if let Some(ref new_b) = l.batch_no {
+                            if prev_b.trim() != new_b.trim() && !prev_b.trim().is_empty() {
+                                has_gr_changes = true;
+                                break;
+                            }
+                        }
+                    }
+                } else {
+                    has_gr_changes = true;
+                    break;
+                }
+            }
+        }
+    }
+
+    let is_mod_val = if has_gr_changes { 1 } else { 0 };
+
     conn.execute(
         "UPDATE shop_documents SET \
          ref_number = ?, vendor_bill_date = ?, transaction_id = ?, payment_method = ?, media_id = ?, \
          warehouse_id = ?, status = ?, vendor_id = ?, \
          subtotal = ?, discount_amt = 0, cash_discount_pct = ?, cash_discount_amt = ?, inward_expense = ?, \
          taxable_amt = ?, grand_total = ?, amount_paid = ?, amount_due = ?, \
-         transporter_name = ?, lr_number = ?, vehicle_number = ?, notes = ?, updated_at = strftime('%s','now') \
+         transporter_name = ?, lr_number = ?, vehicle_number = ?, notes = ?, \
+         updated_by = ?, staff_id = ?, \
+         is_modified = CASE WHEN ? = 1 THEN 1 ELSE is_modified END, \
+         modified_at = CASE WHEN ? = 1 THEN strftime('%s','now') ELSE modified_at END, \
+         modified_by = CASE WHEN ? = 1 THEN ? ELSE modified_by END, \
+         meta = CASE WHEN ? = 1 THEN json_set(COALESCE(NULLIF(meta, ''), '{}'), '$.is_modified', 1, '$.modified_at', strftime('%s','now'), '$.modified_by', ?) ELSE meta END, \
+         updated_at = strftime('%s','now') \
          WHERE id = ? AND profile_id = ?",
         crate::turso_params![
             data.ref_number,
@@ -1839,6 +1991,14 @@ pub async fn shop_update_receive_stock(
             data.lr_number,
             data.vehicle_number,
             notes.unwrap_or_default(),
+            updated_by,
+            staff_id,
+            is_mod_val,
+            is_mod_val,
+            is_mod_val,
+            modifier_uid.clone(),
+            is_mod_val,
+            modifier_uid.unwrap_or_default(),
             doc_id.clone(),
             profile_id.clone()
         ],
@@ -1936,11 +2096,53 @@ pub async fn shop_update_receive_stock(
 
         let doc_line_id = new_id("docl");
         let line_total = line.qty * cost;
+
+        let line_meta_str = {
+            let mut meta_val = serde_json::json!({});
+            if let Some(prev) = prev_gr_lines.get(&line.item_id) {
+                meta_val["original_qty"] = serde_json::json!(prev.qty);
+                if (line.qty - prev.qty).abs() > 0.001 {
+                    meta_val["new_qty"] = serde_json::json!(line.qty);
+                    meta_val["qty_diff"] = serde_json::json!(line.qty - prev.qty);
+                    if line.qty > prev.qty {
+                        meta_val["increased_qty"] = serde_json::json!(line.qty - prev.qty);
+                    } else if line.qty < prev.qty {
+                        meta_val["reduced_qty"] = serde_json::json!(prev.qty - line.qty);
+                    }
+                }
+                if (cost - prev.cost).abs() > 0.005 {
+                    meta_val["original_cost"] = serde_json::json!(prev.cost);
+                    meta_val["new_cost"] = serde_json::json!(cost);
+                    meta_val["cost_diff"] = serde_json::json!(cost - prev.cost);
+                }
+                if (free - prev.free_qty).abs() > 0.001 {
+                    meta_val["original_free_qty"] = serde_json::json!(prev.free_qty);
+                    meta_val["new_free_qty"] = serde_json::json!(free);
+                }
+                if let Some(ref prev_b) = prev.batch_no {
+                    if let Some(ref new_b) = line.batch_no {
+                        if prev_b.trim() != new_b.trim() && !prev_b.trim().is_empty() {
+                            meta_val["original_batch_no"] = serde_json::json!(prev_b);
+                            meta_val["new_batch_no"] = serde_json::json!(new_b);
+                        }
+                    }
+                }
+            } else if !prev_gr_lines.is_empty() {
+                meta_val["is_added"] = serde_json::json!(true);
+                meta_val["original_qty"] = serde_json::json!(0.0);
+            }
+            if meta_val.as_object().map_or(false, |o| !o.is_empty()) {
+                Some(serde_json::to_string(&meta_val).unwrap_or_default())
+            } else {
+                None
+            }
+        };
+
         let _ = conn.execute(
             "INSERT INTO shop_document_lines \
              (id, profile_id, document_id, item_id, description, batch_id, qty, free_qty, unit_cost, landing_cost, mrp, \
-              pack_size, conversion_factor, scheme_on, scheme_free, line_total, pricing_snapshot) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+              pack_size, conversion_factor, scheme_on, scheme_free, line_total, pricing_snapshot, line_meta) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             crate::turso_params![
                 doc_line_id,
                 profile_id.clone(),
@@ -1958,7 +2160,8 @@ pub async fn shop_update_receive_stock(
                 line.scheme_on.unwrap_or(0.0),
                 line.scheme_free.unwrap_or(0.0),
                 line_total,
-                line.pricing_snapshot.clone()
+                line.pricing_snapshot.clone(),
+                line_meta_str
             ],
         ).await;
 

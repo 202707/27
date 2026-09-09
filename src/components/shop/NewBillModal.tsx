@@ -35,6 +35,7 @@ import {
   LuPlus,
   LuMinus,
   LuTrash2,
+  LuRotateCcw,
   LuSave,
   LuLoader,
   LuChevronLeft,
@@ -45,10 +46,12 @@ import {
   LuCheck,
   LuSparkles,
   LuLock,
+  LuUser,
 } from "@qwikest/icons/lucide";
 import { SlideOver } from "~/components/SlideOver";
 import { invoke } from "@tauri-apps/api/core";
 import { fmtMoney } from "~/lib/fin-format";
+import { ShopStaffSelector } from "~/components/shop/ShopStaffSelector";
 import type { ShopDiscountCode } from "~/routes/dashboard/shop/settings/discounts/index";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -195,6 +198,7 @@ export function calcItemTaxRate(
 interface BillLine {
   item: ShopItem;
   qty: number;
+  original_qty?: number; // Option B: original confirmed quantity
   free_qty?: number;   // free bonus units from scheme
   discount_pct: number;   // per-line discount %
   extra_discount: number;   // per-line extra discount %
@@ -866,6 +870,8 @@ export const NewBillModal = component$<NewBillModalProps>(({
   const applyStoreCredit = useSignal(false);
   const selectedShippingAddress = useSignal<CustomerAddress | null>(null);
   const serviceMode = useSignal<"dine_in" | "takeaway" | "delivery">("dine_in");
+  const staffList = useSignal<Array<{ id: string; name: string; display_name?: string; role?: string }>>([]);
+  const selectedStaffId = useSignal<string | null>(null);
   const processing = useSignal(false);
   const error = useSignal<string | null>(null);
 
@@ -1035,12 +1041,12 @@ export const NewBillModal = component$<NewBillModalProps>(({
   });
 
   // eslint-disable-next-line qwik/no-use-visible-task
-  useVisibleTask$(async ({ track }) => {
+  useVisibleTask$(async ({ track, cleanup }) => {
     const isOpen = track(() => open.value);
     if (!isOpen || loaded.value) return;
     loading.value = true;
     try {
-      const [items, variants, positions, rates, tConfig, discounts, allBatches] = await Promise.all([
+      const [items, variants, positions, rates, tConfig, discounts, allBatches, staff] = await Promise.all([
         invoke<ShopItem[]>("shop_list_items", {}),
         invoke<Array<{
           id: string;
@@ -1064,11 +1070,32 @@ export const NewBillModal = component$<NewBillModalProps>(({
         invoke<TaxConfig | null>("fin_get_tax_config", {}).catch(() => null),
         invoke<ShopDiscountCode[]>("shop_list_discount_codes", {}).catch(() => []),
         invoke<ItemBatch[]>("shop_list_all_active_batches", {}).catch(() => []),
+        invoke<any[]>("shop_list_staff", {}).catch(() => []),
       ]);
 
       taxRates.value = Array.isArray(rates) ? rates : [];
       taxConfig.value = tConfig;
       savedDiscounts.value = Array.isArray(discounts) ? discounts : [];
+      staffList.value = Array.isArray(staff) ? staff : [];
+
+      if (!editInvoice?.value) {
+        const savedStaffId = typeof localStorage !== "undefined" ? localStorage.getItem("bk-active-staff-id") : null;
+        if (savedStaffId) {
+          selectedStaffId.value = savedStaffId;
+        }
+      }
+
+      const handleStaffChange = (e: any) => {
+        if (!editInvoice?.value) {
+          selectedStaffId.value = e.detail || null;
+        }
+      };
+      if (typeof window !== "undefined") {
+        window.addEventListener("bk-staff-changed", handleStaffChange);
+        cleanup(() => {
+          window.removeEventListener("bk-staff-changed", handleStaffChange);
+        });
+      }
 
       const bMap: Record<string, ItemBatch[]> = {};
       if (Array.isArray(allBatches)) {
@@ -1439,6 +1466,8 @@ export const NewBillModal = component$<NewBillModalProps>(({
     }
   });
 
+  const isEditMode = useComputed$(() => !!(editInvoice?.value));
+
   const changeQty = $((idx: number, delta: number) => {
     const next = [...bill.value];
     const line = next[idx];
@@ -1452,9 +1481,14 @@ export const NewBillModal = component$<NewBillModalProps>(({
       return; // Cannot exceed available stock
     }
 
+    const isConfirmedEdit = isEditMode.value && editInvoice?.value?.status !== "draft";
     const newQty = next[idx].qty + delta;
     if (newQty <= 0) {
-      next.splice(idx, 1);
+      if (isConfirmedEdit) {
+        next[idx] = { ...next[idx], qty: 0, free_qty: 0 };
+      } else {
+        next.splice(idx, 1);
+      }
     } else {
       const freeQty = calcFreeQty(newQty, next[idx].item);
       next[idx] = { ...next[idx], qty: newQty, free_qty: freeQty };
@@ -1463,7 +1497,23 @@ export const NewBillModal = component$<NewBillModalProps>(({
   });
 
   const removeLine = $((idx: number) => {
-    bill.value = bill.value.filter((_, i) => i !== idx);
+    const line = bill.value[idx];
+    if (!line) return;
+    const isConfirmedEdit = isEditMode.value && editInvoice?.value?.status !== "draft";
+    if (isConfirmedEdit) {
+      // Confirmed bill modification: If not already 0, set to 0 (return all units). If already 0, restore to original_qty.
+      const copy = [...bill.value];
+      if (copy[idx].qty > 0) {
+        copy[idx].qty = 0;
+        copy[idx].free_qty = 0;
+      } else {
+        copy[idx].qty = copy[idx].original_qty || 1;
+        copy[idx].free_qty = calcFreeQty(copy[idx].qty, copy[idx].item);
+      }
+      bill.value = copy;
+    } else {
+      bill.value = bill.value.filter((_, i) => i !== idx);
+    }
   });
 
   // Pre-fill from editInvoice when opened in edit mode.
@@ -1474,13 +1524,54 @@ export const NewBillModal = component$<NewBillModalProps>(({
     const isOpen = track(() => open.value);
     if (!inv || !isOpen) return;
 
-    // Pre-fill customer immediately (already in stub)
+    // Pre-fill customer properly
     if (inv.customer_name) {
       customerName.value = inv.customer_name;
+      if (inv.customer_id && customers.value && customers.value.length > 0) {
+        const matched = customers.value.find((c) => c.id === inv.customer_id);
+        if (matched) {
+          pickedCustomer.value = matched;
+        } else {
+          pickedCustomer.value = {
+            id: inv.customer_id,
+            name: inv.customer_name,
+            phone: (inv as any).customer_phone || null,
+            email: (inv as any).customer_email || null,
+            city: (inv as any).customer_city || null,
+            state: (inv as any).customer_state || null,
+            gstin: (inv as any).customer_gstin || null,
+          };
+        }
+      } else {
+        pickedCustomer.value = {
+          id: inv.customer_id || "temp-cust",
+          name: inv.customer_name,
+          phone: (inv as any).customer_phone || null,
+          email: (inv as any).customer_email || null,
+          city: (inv as any).customer_city || null,
+          state: (inv as any).customer_state || null,
+          gstin: (inv as any).customer_gstin || null,
+        };
+      }
+      if (pickedCustomer.value?.id && !pickedCustomer.value.id.startsWith("temp-") && !pickedCustomer.value.id.startsWith("order-cust-")) {
+        invoke<CustomerBillingContext>("shop_get_customer_billing_context", { customerId: pickedCustomer.value.id })
+          .then((ctx) => { creditContext.value = ctx; })
+          .catch(() => { creditContext.value = null; });
+      }
+    }
+    if (inv.payment_mode) {
+      payMode.value = inv.payment_mode.toLowerCase() as any;
     }
     if ((inv as any).service_mode) {
       serviceMode.value = (inv as any).service_mode;
     }
+    if ((inv as any).staff_id) {
+      selectedStaffId.value = (inv as any).staff_id;
+    }
+
+    invoke<any[]>("shop_list_staff", {})
+      .then((res) => { staffList.value = res || []; })
+      .catch(() => {});
 
     const parseLineDiscounts = (l: any) => {
       let d1 = l.discount_pct ?? 0;
@@ -1516,6 +1607,7 @@ export const NewBillModal = component$<NewBillModalProps>(({
             conversion_factor: l.conversion_factor ?? undefined,
           },
           qty: l.qty,
+          original_qty: l.qty, // Option B: remember original confirmed quantity
           discount_pct: d1,
           extra_discount: d2,
         };
@@ -1545,6 +1637,7 @@ export const NewBillModal = component$<NewBillModalProps>(({
               conversion_factor: l.conversion_factor ?? undefined,
             },
             qty: l.qty,
+            original_qty: l.qty, // Option B: remember original confirmed quantity
             discount_pct: d1,
             extra_discount: d2,
           };
@@ -1558,8 +1651,6 @@ export const NewBillModal = component$<NewBillModalProps>(({
       }
     }
   });
-
-  const isEditMode = useComputed$(() => !!(editInvoice?.value));
 
   const applyCouponByCode = $(async (codeToApply: string) => {
     const trimmed = codeToApply.trim().toUpperCase();
@@ -1684,6 +1775,9 @@ export const NewBillModal = component$<NewBillModalProps>(({
         dis2: l.extra_discount || 0,
         discount_pct: l.discount_pct || 0,
         dis1: l.discount_pct || 0,
+        original_qty: l.original_qty !== undefined ? l.original_qty : l.qty,
+        return_qty: l.original_qty !== undefined ? Math.max(0, l.original_qty - l.qty) : 0,
+        billed_qty: l.qty,
       }),
     }))
   );
@@ -1707,6 +1801,7 @@ export const NewBillModal = component$<NewBillModalProps>(({
               service_mode: serviceMode.value,
               status: isDraftEdit ? "confirmed" : undefined,
               customer_id: pickedCustomer.value?.id ?? null,
+              staff_id: selectedStaffId.value || undefined,
               sales_order_id: salesOrderId?.value || undefined,
               bill_discount_pct: appliedCoupon.value
                 ? (appliedCoupon.value.discount_type === "percent" ? appliedCoupon.value.value : undefined)
@@ -1793,6 +1888,7 @@ export const NewBillModal = component$<NewBillModalProps>(({
               channel: salesOrderId?.value ? "wholesale" : "pos",
               service_mode: serviceMode.value,
               customer_id: pickedCustomer.value?.id ?? null,
+              staff_id: selectedStaffId.value || undefined,
               sales_order_id: salesOrderId?.value || undefined,
               bill_discount_pct: appliedCoupon.value
                 ? (appliedCoupon.value.discount_type === "percent" ? appliedCoupon.value.value : undefined)
@@ -1896,6 +1992,7 @@ export const NewBillModal = component$<NewBillModalProps>(({
               service_mode: serviceMode.value,
               status: "confirmed",
               customer_id: pickedCustomer.value?.id ?? null,
+              staff_id: selectedStaffId.value || undefined,
               sales_order_id: salesOrderId?.value || undefined,
               bill_discount_pct: appliedCoupon.value
                 ? (appliedCoupon.value.discount_type === "percent" ? appliedCoupon.value.value : undefined)
@@ -1929,6 +2026,7 @@ export const NewBillModal = component$<NewBillModalProps>(({
               service_mode: serviceMode.value,
               status: "confirmed",
               customer_id: pickedCustomer.value?.id ?? null,
+              staff_id: selectedStaffId.value || undefined,
               sales_order_id: salesOrderId?.value || undefined,
               bill_discount_pct: appliedCoupon.value
                 ? (appliedCoupon.value.discount_type === "percent" ? appliedCoupon.value.value : undefined)
@@ -2010,6 +2108,7 @@ export const NewBillModal = component$<NewBillModalProps>(({
               service_mode: serviceMode.value,
               status: "confirmed",
               customer_id: pickedCustomer.value?.id ?? null,
+              staff_id: selectedStaffId.value || undefined,
               sales_order_id: salesOrderId?.value || undefined,
               bill_discount_pct: appliedCoupon.value
                 ? (appliedCoupon.value.discount_type === "percent" ? appliedCoupon.value.value : undefined)
@@ -2043,6 +2142,7 @@ export const NewBillModal = component$<NewBillModalProps>(({
               service_mode: serviceMode.value,
               status: "confirmed",
               customer_id: pickedCustomer.value?.id ?? null,
+              staff_id: selectedStaffId.value || undefined,
               sales_order_id: salesOrderId?.value || undefined,
               bill_discount_pct: appliedCoupon.value
                 ? (appliedCoupon.value.discount_type === "percent" ? appliedCoupon.value.value : undefined)
@@ -2131,6 +2231,7 @@ export const NewBillModal = component$<NewBillModalProps>(({
               channel: salesOrderId?.value ? "wholesale" : "pos",
               service_mode: serviceMode.value,
               customer_id: pickedCustomer.value?.id ?? null,
+              staff_id: selectedStaffId.value || undefined,
               sales_order_id: salesOrderId?.value || undefined,
               bill_discount_pct: appliedCoupon.value
                 ? (appliedCoupon.value.discount_type === "percent" ? appliedCoupon.value.value : undefined)
@@ -2158,6 +2259,7 @@ export const NewBillModal = component$<NewBillModalProps>(({
               channel: salesOrderId?.value ? "wholesale" : "pos",
               service_mode: serviceMode.value,
               customer_id: pickedCustomer.value?.id ?? null,
+              staff_id: selectedStaffId.value || undefined,
               sales_order_id: salesOrderId?.value || undefined,
               bill_discount_pct: appliedCoupon.value
                 ? (appliedCoupon.value.discount_type === "percent" ? appliedCoupon.value.value : undefined)
@@ -2219,6 +2321,11 @@ export const NewBillModal = component$<NewBillModalProps>(({
           open.value = false;
         })}
       >
+        {/* ── Top Bar Staff Selector (before close cross icon) ── */}
+        <div q:slot="header-actions">
+          <ShopStaffSelector selectedStaffId={selectedStaffId} />
+        </div>
+
         {/* ── Error banner ──────────────────────────────────────────────── */}
         {error.value && (
           <div
@@ -2705,16 +2812,19 @@ export const NewBillModal = component$<NewBillModalProps>(({
                         padding: "0.45rem 0.75rem",
                         borderBottom: "1px solid var(--border)",
                         flexShrink: 0,
+                        background: line.qty === 0 ? "rgba(239,68,68,0.03)" : undefined,
+                        opacity: line.qty === 0 ? 0.75 : 1,
                       }}
                     >
-                      {/* Top row: Name on left, Qty +|- and Price and Delete on right */}
+                      {/* Top row: Name on left, Qty +|- and Price and Delete/Restore on right */}
                       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem" }}>
                         <div
                           style={{
                             flex: 1,
                             fontSize: "0.8125rem",
                             fontWeight: "500",
-                            color: "var(--text-primary)",
+                            color: line.qty === 0 ? "var(--text-secondary)" : "var(--text-primary)",
+                            textDecoration: line.qty === 0 ? "line-through" : "none",
                             overflow: "hidden",
                             textOverflow: "ellipsis",
                             whiteSpace: "nowrap",
@@ -2731,13 +2841,15 @@ export const NewBillModal = component$<NewBillModalProps>(({
                             <button
                               type="button"
                               onClick$={$(() => changeQty(idx, -1))}
+                              disabled={line.qty <= 0}
                               style={{
                                 width: "1.375rem", height: "1.375rem",
                                 borderRadius: "50%",
                                 border: "1px solid var(--border)",
                                 background: "var(--surface-3)",
                                 color: "var(--text-primary)",
-                                cursor: "pointer",
+                                cursor: line.qty <= 0 ? "not-allowed" : "pointer",
+                                opacity: line.qty <= 0 ? 0.35 : 1,
                                 display: "flex", alignItems: "center", justifyContent: "center",
                               }}
                             >
@@ -2749,7 +2861,8 @@ export const NewBillModal = component$<NewBillModalProps>(({
                                 textAlign: "center",
                                 fontSize: "0.8125rem",
                                 fontWeight: "600",
-                                color: "var(--text-primary)",
+                                color: line.qty === 0 ? "#ef4444" : "var(--text-primary)",
+                                textDecoration: line.qty === 0 ? "line-through" : "none",
                               }}
                             >
                               {line.qty}
@@ -2782,7 +2895,7 @@ export const NewBillModal = component$<NewBillModalProps>(({
                             })()}
                           </div>
 
-                          {/* Line total Amount (1rem, single straight line with +/- and trash icon) */}
+                          {/* Line total Amount */}
                           {(() => {
                             const lineSubtotal = line.item.price * line.qty;
                             const lineDiscPct = (line.discount_pct || 0) + (line.extra_discount || 0);
@@ -2792,7 +2905,8 @@ export const NewBillModal = component$<NewBillModalProps>(({
                                 style={{
                                   fontSize: "0.825rem",
                                   fontWeight: "600",
-                                  color: "var(--text-primary)",
+                                  color: line.qty === 0 ? "var(--text-secondary)" : "var(--text-primary)",
+                                  textDecoration: line.qty === 0 ? "line-through" : "none",
                                   minWidth: "3.5rem",
                                   textAlign: "right",
                                   fontVariantNumeric: "tabular-nums",
@@ -2804,26 +2918,51 @@ export const NewBillModal = component$<NewBillModalProps>(({
                             );
                           })()}
 
-                          <button
-                            type="button"
-                            onClick$={$(() => removeLine(idx))}
-                            style={{
-                              background: "transparent",
-                              border: "none",
-                              color: "var(--text-secondary)",
-                              cursor: "pointer",
-                              padding: "0.1rem",
-                              display: "flex",
-                              alignItems: "center",
-                              opacity: 0.7,
-                            }}
-                          >
-                            <LuTrash2 style="width:0.8125rem;height:0.8125rem;" />
-                          </button>
+                          {line.qty === 0 ? (
+                            <button
+                              type="button"
+                              onClick$={$(() => removeLine(idx))}
+                              title="Restore line item"
+                              style={{
+                                background: "rgba(59,130,246,0.1)",
+                                border: "1px solid rgba(59,130,246,0.25)",
+                                borderRadius: "0.25rem",
+                                color: "#3b82f6",
+                                cursor: "pointer",
+                                padding: "0.15rem 0.35rem",
+                                display: "flex",
+                                alignItems: "center",
+                                gap: "0.2rem",
+                                fontSize: "0.6875rem",
+                                fontWeight: "600",
+                              }}
+                            >
+                              <LuRotateCcw style="width:0.75rem;height:0.75rem;" />
+                              Restore
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick$={$(() => removeLine(idx))}
+                              title={isEditMode.value && editInvoice?.value?.status !== "draft" ? "Mark line as returned (0 qty)" : "Remove item"}
+                              style={{
+                                background: "transparent",
+                                border: "none",
+                                color: "var(--text-secondary)",
+                                cursor: "pointer",
+                                padding: "0.1rem",
+                                display: "flex",
+                                alignItems: "center",
+                                opacity: 0.7,
+                              }}
+                            >
+                              <LuTrash2 style="width:0.8125rem;height:0.8125rem;" />
+                            </button>
+                          )}
                         </div>
                       </div>
 
-                      {/* Bottom row: Full-width horizontal badges row + struck-through text on right end */}
+                      {/* Bottom row: Badges row */}
                       {(() => {
                         const lineSubtotal = line.item.price * line.qty;
                         const lineDiscPct = (line.discount_pct || 0) + (line.extra_discount || 0);
@@ -2850,6 +2989,16 @@ export const NewBillModal = component$<NewBillModalProps>(({
                                 minWidth: 0,
                               }}
                             >
+                              {line.qty === 0 && (
+                                <span style={{ fontSize: "0.6875rem", color: "#ef4444", fontWeight: "700", background: "rgba(239,68,68,0.12)", border: "1px solid rgba(239,68,68,0.25)", borderRadius: "0.25rem", padding: "0.08rem 0.35rem", whiteSpace: "nowrap", lineHeight: "1.2", flexShrink: 0 }}>
+                                  RETURNED ({line.original_qty ?? 0} UNITS)
+                                </span>
+                              )}
+                              {line.original_qty !== undefined && line.qty > 0 && line.qty < line.original_qty && (
+                                <span style={{ fontSize: "0.6875rem", color: "#d97706", fontWeight: "600", background: "rgba(217,119,6,0.12)", border: "1px solid rgba(217,119,6,0.25)", borderRadius: "0.25rem", padding: "0.08rem 0.35rem", whiteSpace: "nowrap", lineHeight: "1.2", flexShrink: 0 }}>
+                                  ORIG: {line.original_qty} (RET: {line.original_qty - line.qty})
+                                </span>
+                              )}
                               {line.batch ? (
                                 <button
                                   type="button"

@@ -420,11 +420,16 @@ pub const SHOP_OPS_SCHEMA: &[&str] = &[
     notes         TEXT,
     terms         TEXT,
     meta          TEXT NOT NULL DEFAULT '{}',
+    is_modified   INTEGER NOT NULL DEFAULT 0,
+    modified_at   INTEGER,
+    modified_by   TEXT,
     created_at    INTEGER NOT NULL DEFAULT (strftime('%s','now')),
     updated_at    INTEGER NOT NULL DEFAULT (strftime('%s','now'))
   )"#,
     r#"CREATE INDEX IF NOT EXISTS idx_shop_documents_profile
      ON shop_documents (profile_id, doc_type)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_shop_documents_modified
+     ON shop_documents (profile_id, is_modified, modified_at DESC)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_shop_documents_user
      ON shop_documents (profile_id, user_id)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_shop_documents_updated_by
@@ -1243,6 +1248,29 @@ pub const SHOP_OPS_SCHEMA: &[&str] = &[
      ON shop_item_billing_analytics (profile_id)"#,
     r#"CREATE INDEX IF NOT EXISTS idx_shop_item_billing_analytics_item
      ON shop_item_billing_analytics (item_id)"#,
+    r#"CREATE TABLE IF NOT EXISTS shop_shifts (
+    id             TEXT PRIMARY KEY,
+    profile_id     TEXT NOT NULL,
+    staff_id       TEXT,
+    opened_by      TEXT NOT NULL DEFAULT 'owner',
+    closed_by      TEXT,
+    opened_at      INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+    closed_at      INTEGER,
+    opening_float  REAL NOT NULL DEFAULT 0,
+    cash_sales     REAL NOT NULL DEFAULT 0,
+    cash_refunds   REAL NOT NULL DEFAULT 0,
+    cash_payouts   REAL NOT NULL DEFAULT 0,
+    expected_cash  REAL NOT NULL DEFAULT 0,
+    counted_cash   REAL,
+    variance       REAL NOT NULL DEFAULT 0,
+    status         TEXT NOT NULL DEFAULT 'open',
+    notes          TEXT,
+    summary_json   TEXT NOT NULL DEFAULT '{}',
+    created_at     INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+    updated_at     INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+  )"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_shop_shifts_profile
+     ON shop_shifts (profile_id, status, opened_at DESC)"#,
 ];
 
 use super::Migration;

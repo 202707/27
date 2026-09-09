@@ -12,6 +12,7 @@
 import {
   component$,
   useSignal,
+  useStylesScoped$,
   useTask$,
   useVisibleTask$,
   $,
@@ -35,6 +36,8 @@ import { VendorLookupSlideOver, type VendorBasic } from "~/components/shop/Vendo
 import { ShopProductPickerModal } from "~/components/shop/ShopProductPickerModal";
 import { MediaPickerModal } from "~/components/media/MediaPickerModal";
 import { MediaModal } from "~/components/media/MediaModal";
+import { ShopStaffSelector } from "~/components/shop/ShopStaffSelector";
+import type { ShopStaffMember } from "~/components/shop/AddStaffSlideOver";
 
 interface Warehouse { id: string; name: string; is_default: number; }
 
@@ -72,6 +75,7 @@ export interface ReceiveLine {
   batch_no: string;
   expiry_date: string;
   shelf_location: string;
+  line_meta?: string | null;
 }
 
 export function calcLineNetCost(rate: number, discount: number, discount2: number, tax: number): number {
@@ -129,8 +133,34 @@ const labelStyle = {
 };
 
 export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ open, onSaved$, editingDocument }) => {
+  useStylesScoped$(`
+    .badge-mod-full {
+      display: inline;
+    }
+    .badge-mod-short {
+      display: none;
+    }
+    .creator-label {
+      display: inline;
+    }
+
+    @media (max-width: 640px) {
+      .creator-label {
+        display: none !important;
+      }
+      .badge-mod-full {
+        display: none !important;
+      }
+      .badge-mod-short {
+        display: inline !important;
+      }
+    }
+  `);
+
   const warehouses = useSignal<Warehouse[]>([]);
   const taxRates = useSignal<{ id: string; name: string; rate_pct: number }[]>([]);
+  const staffList = useSignal<ShopStaffMember[]>([]);
+  const staffId = useSignal("");
   const lines = useSignal<ReceiveLine[]>([createDefaultLine()]);
   const pickedVendor = useSignal<VendorBasic | null>(null);
   const showVendorPicker = useSignal(false);
@@ -159,13 +189,14 @@ export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ o
   const loaded = useSignal(false);
 
   // eslint-disable-next-line qwik/no-use-visible-task
-  useVisibleTask$(async ({ track }) => {
+  useVisibleTask$(async ({ track, cleanup }) => {
     const isOpen = track(() => open.value);
     if (!isOpen) return;
     try {
-      const [whs, rates] = await Promise.all([
+      const [whs, rates, staff] = await Promise.all([
         invoke<Warehouse[]>("shop_list_warehouses", {}).catch(() => []),
         invoke<{ id: string; name: string; rate_pct: number }[]>("fin_list_tax_rates").catch(() => []),
+        invoke<ShopStaffMember[]>("shop_list_staff", {}).catch(() => []),
       ]);
       if (whs.length) {
         warehouses.value = whs;
@@ -174,6 +205,27 @@ export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ o
         }
       }
       taxRates.value = rates;
+      staffList.value = staff.filter(s => s.is_active !== 0);
+
+      if (!editingDocument?.value) {
+        const savedStaffId = typeof localStorage !== "undefined" ? localStorage.getItem("bk-active-staff-id") : null;
+        if (savedStaffId) {
+          staffId.value = savedStaffId;
+        }
+      }
+
+      const handleStaffChange = (e: any) => {
+        if (!editingDocument?.value) {
+          staffId.value = e.detail || "";
+        }
+      };
+      if (typeof window !== "undefined") {
+        window.addEventListener("bk-staff-changed", handleStaffChange);
+        cleanup(() => {
+          window.removeEventListener("bk-staff-changed", handleStaffChange);
+        });
+      }
+
       loaded.value = true;
     } catch (e) {
       console.error("[ReceiveStock] load failed:", e);
@@ -188,32 +240,52 @@ export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ o
     if (!isOpen) return;
 
     if (doc) {
-      if (doc.warehouse_id) warehouseId.value = doc.warehouse_id;
-      if (doc.vendor_id || doc.vendor_name) {
+      const summary = doc.summary || doc;
+      if (doc.warehouse_id || summary.warehouse_id) {
+        warehouseId.value = doc.warehouse_id || summary.warehouse_id;
+      }
+      const staffVal = doc.staff_id || summary.staff_id;
+      if (staffVal) {
+        staffId.value = staffVal;
+      } else {
+        const savedStaffId = typeof localStorage !== "undefined" ? localStorage.getItem("bk-active-staff-id") : null;
+        staffId.value = savedStaffId || "";
+      }
+      const vId = doc.vendor_id || summary.vendor_id;
+      const vName = doc.vendor_name || summary.vendor_name;
+      if (vId || vName) {
         pickedVendor.value = {
-          id: doc.vendor_id || "",
-          name: doc.vendor_name || "",
-          payment_terms: doc.payment_terms || "immediate",
+          id: vId || "",
+          name: vName || "",
+          payment_terms: doc.payment_terms || summary.payment_terms || "immediate",
         };
       }
-      refNumber.value = doc.ref_number || "";
-      if (doc.doc_date) {
-        const d = new Date(doc.doc_date * 1000);
-        vendorBillDate.value = d.toISOString().split("T")[0];
+      refNumber.value = doc.ref_number || summary.ref_number || "";
+      const dateVal = doc.doc_date || summary.doc_date || doc.vendor_bill_date || summary.vendor_bill_date;
+      if (dateVal) {
+        if (typeof dateVal === "number") {
+          const d = new Date(dateVal * 1000);
+          vendorBillDate.value = d.toISOString().split("T")[0];
+        } else {
+          vendorBillDate.value = String(dateVal);
+        }
       }
-      if (doc.cash_discount_pct !== undefined && doc.cash_discount_pct !== null) cashDiscountPct.value = String(doc.cash_discount_pct);
-      if (doc.inward_expense !== undefined && doc.inward_expense !== null) inwardExpense.value = String(doc.inward_expense);
-      if (doc.transporter_name) transporterName.value = doc.transporter_name;
-      if (doc.lr_number) lrNumber.value = doc.lr_number;
-      if (doc.vehicle_number) vehicleNumber.value = doc.vehicle_number;
-      if (doc.transaction_id) transactionId.value = doc.transaction_id;
-      if (doc.payment_mode || doc.payment_method) paymentMethod.value = doc.payment_mode || doc.payment_method || "cash";
-      if (doc.amount_paid !== undefined && doc.amount_paid !== null) {
-        amountPaid.value = String(doc.amount_paid);
+      const cd = doc.cash_discount_pct !== undefined ? doc.cash_discount_pct : summary.cash_discount_pct;
+      if (cd !== undefined && cd !== null) cashDiscountPct.value = String(cd);
+      const ie = doc.inward_expense !== undefined ? doc.inward_expense : summary.inward_expense;
+      if (ie !== undefined && ie !== null) inwardExpense.value = String(ie);
+      transporterName.value = doc.transporter_name || summary.transporter_name || "";
+      lrNumber.value = doc.lr_number || summary.lr_number || "";
+      vehicleNumber.value = doc.vehicle_number || summary.vehicle_number || "";
+      transactionId.value = doc.transaction_id || summary.transaction_id || "";
+      paymentMethod.value = doc.payment_mode || doc.payment_method || summary.payment_method || summary.payment_mode || "cash";
+      const amtPaid = doc.amount_paid !== undefined ? doc.amount_paid : summary.amount_paid;
+      if (amtPaid !== undefined && amtPaid !== null) {
+        amountPaid.value = String(amtPaid);
         userCustomizedPaid.value = true;
       }
-      if (doc.media_id) mediaId.value = doc.media_id;
-      if (doc.notes) notes.value = doc.notes;
+      mediaId.value = doc.media_id || summary.media_id || "";
+      notes.value = doc.notes || summary.notes || "";
 
       if (Array.isArray(doc.lines) && doc.lines.length > 0) {
         lines.value = doc.lines.map((l: any) => {
@@ -263,6 +335,7 @@ export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ o
             batch_no: l.batch_no || "",
             expiry_date: expiryStr,
             shelf_location: l.shelf_location || "",
+            line_meta: l.line_meta || null,
           };
         });
       }
@@ -275,6 +348,8 @@ export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ o
     }
     lines.value = [createDefaultLine()];
     pickedVendor.value = null;
+    const savedStaffId = typeof localStorage !== "undefined" ? localStorage.getItem("bk-active-staff-id") : null;
+    staffId.value = savedStaffId || "";
     refNumber.value = "";
     vendorBillDate.value = "";
     cashDiscountPct.value = "";
@@ -312,9 +387,11 @@ export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ o
     saving.value = true;
     error.value = null;
     try {
-      const isEdit = Boolean(editingDocument?.value?.id);
+      const docId = editingDocument?.value?.id || editingDocument?.value?.summary?.id;
+      const isEdit = Boolean(docId);
       const dataPayload = {
         warehouse_id: warehouseId.value || null,
+        staff_id: staffId.value || undefined,
         vendor_id: pickedVendor.value?.id ?? null,
         vendor_name: pickedVendor.value?.name ?? null,
         lines: validLines.map(l => {
@@ -357,9 +434,9 @@ export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ o
         notes: notes.value.trim() || null,
       };
 
-      if (isEdit) {
+      if (isEdit && docId) {
         await invoke("shop_update_receive_stock", {
-          docId: editingDocument!.value!.id,
+          docId,
           data: dataPayload,
         });
       } else {
@@ -399,15 +476,20 @@ export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ o
     }
   });
 
-  const isEditingReceipt = editingDocument?.value?.id;
+  const isEditingReceipt = Boolean(editingDocument?.value?.id || editingDocument?.value?.summary?.id);
 
   return (
     <>
       <SlideOver
         open={open}
-        title={isEditingReceipt ? `Edit Purchase Receipt (${editingDocument?.value?.doc_number || "Receipt"})` : "Receive Stock / Purchase Entry"}
+        title={isEditingReceipt ? `Edit Purchase Receipt (${editingDocument?.value?.doc_number || editingDocument?.value?.summary?.doc_number || "Receipt"})` : "Receive Stock / Purchase Entry"}
         width="700px"
       >
+        {/* ── Top Bar Staff Selector (before close cross icon) ── */}
+        <div q:slot="header-actions">
+          <ShopStaffSelector selectedStaffId={staffId} staffList={staffList} />
+        </div>
+
         <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
           {error.value && (
             <div style={{ padding: "0.625rem 0.875rem", background: "rgba(239,68,68,0.1)", border: "1px solid rgba(239,68,68,0.3)", borderRadius: "0.375rem", color: "var(--error)", fontSize: "0.8125rem" }}>
@@ -465,6 +547,8 @@ export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ o
                 )}
               </button>
             </div>
+
+            <ShopStaffSelector selectedStaffId={staffId} staffList={staffList} variant="form-field" label="Staff Member" />
           </div>
 
           {/* Invoice / Reference & Payment Details */}
@@ -811,6 +895,68 @@ export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ o
                         </div>
                       )}
                     </div>
+
+                    {/* Audit Modification Badges (Delta tracking) */}
+                    {line.line_meta && (() => {
+                      let originalQty: number | undefined = undefined;
+                      let isAdded = false;
+                      let increasedQty: number | undefined = undefined;
+                      let reducedQty: number | undefined = undefined;
+                      let originalCost: number | undefined = undefined;
+                      let originalBatch: string | undefined = undefined;
+                      let newBatch: string | undefined = undefined;
+
+                      try {
+                        const m = typeof line.line_meta === "string" ? JSON.parse(line.line_meta) : line.line_meta;
+                        if (m.original_qty !== undefined) originalQty = Number(m.original_qty);
+                        if (m.is_added) isAdded = true;
+                        if (m.increased_qty !== undefined) increasedQty = Number(m.increased_qty);
+                        if (m.reduced_qty !== undefined) reducedQty = Number(m.reduced_qty);
+                        if (m.original_cost !== undefined && Math.abs(Number(m.original_cost) - line.cost) > 0.005) {
+                          originalCost = Number(m.original_cost);
+                        }
+                        if (m.original_batch_no) originalBatch = String(m.original_batch_no);
+                        if (m.new_batch_no) newBatch = String(m.new_batch_no);
+                      } catch { /* noop */ }
+
+                      const isNewlyAdded = isAdded || (originalQty === 0 && line.qty > 0);
+                      const isReduced = !isNewlyAdded && originalQty !== undefined && line.qty < originalQty;
+                      const isIncreased = !isNewlyAdded && ((increasedQty !== undefined && increasedQty > 0) || (originalQty !== undefined && line.qty > originalQty));
+
+                      if (!isNewlyAdded && !isReduced && !isIncreased && originalCost === undefined && !originalBatch) {
+                        return null;
+                      }
+
+                      return (
+                        <div style={{ display: "flex", alignItems: "center", gap: "0.35rem", flexWrap: "wrap" }}>
+                          {isNewlyAdded && (
+                            <span style={{ fontSize: "0.625rem", color: "#10b981", fontWeight: "700", background: "rgba(16,185,129,0.12)", border: "1px solid rgba(16,185,129,0.25)", borderRadius: "0.25rem", padding: "0.05rem 0.35rem" }}>
+                              +ADDED
+                            </span>
+                          )}
+                          {isReduced && (
+                            <span style={{ fontSize: "0.625rem", color: "#d97706", fontWeight: "600", background: "rgba(217,119,6,0.12)", border: "1px solid rgba(217,119,6,0.25)", borderRadius: "0.25rem", padding: "0.05rem 0.3rem" }}>
+                              ORIG QTY: {originalQty} (−{reducedQty ?? (originalQty! - line.qty)})
+                            </span>
+                          )}
+                          {isIncreased && (
+                            <span style={{ fontSize: "0.625rem", color: "#3b82f6", fontWeight: "600", background: "rgba(59,130,246,0.12)", border: "1px solid rgba(59,130,246,0.25)", borderRadius: "0.25rem", padding: "0.05rem 0.3rem" }}>
+                              ORIG QTY: {originalQty} (+{increasedQty ?? (line.qty - originalQty!)})
+                            </span>
+                          )}
+                          {originalCost !== undefined && (
+                            <span style={{ fontSize: "0.625rem", color: "#8b5cf6", fontWeight: "600", background: "rgba(139,92,246,0.12)", border: "1px solid rgba(139,92,246,0.25)", borderRadius: "0.25rem", padding: "0.05rem 0.3rem" }}>
+                              RATE: ₹{originalCost.toFixed(2)} → ₹{line.cost.toFixed(2)}
+                            </span>
+                          )}
+                          {originalBatch && (
+                            <span style={{ fontSize: "0.625rem", color: "#ec4899", fontWeight: "600", background: "rgba(236,72,153,0.12)", border: "1px solid rgba(236,72,153,0.25)", borderRadius: "0.25rem", padding: "0.05rem 0.3rem" }}>
+                              BATCH: {originalBatch} → {newBatch || line.batch_no}
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })()}
 
                     {/* Real-time Purchase Cost Breakdown Grid */}
                     <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(85px, 1fr))", gap: "0.4rem", alignItems: "flex-end" }}>
@@ -1318,8 +1464,92 @@ export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ o
             />
           </div>
 
+          {/* ── Audit Info: 3-column layout inside slideover body ──── */}
+          {isEditingReceipt && editingDocument?.value && (() => {
+            const rawDoc = editingDocument.value;
+            const doc = rawDoc.summary || rawDoc;
+            const isModifiedDoc = doc.status !== "draft" && doc.status !== "cancelled" && !!(doc.is_modified || doc.modified_at || (doc.updated_at && doc.created_at && doc.updated_at > doc.created_at + 10));
+            const fmtAuditDate = (ts?: number | null) => {
+              if (!ts) return "—";
+              const d = new Date(ts * 1000);
+              const dt = d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+              const tm = d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+              return `${dt} ${tm}`;
+            };
+            const creator = doc.staff_name || doc.creator_name || doc.user_id || "—";
+            const updater = doc.updater_name || doc.updated_by || creator;
+            const modifier = (doc.modified_by ? (doc.updater_name || doc.modified_by) : doc.updater_name) || "—";
+            return (
+              <div
+                style={{
+                  marginTop: "0.25rem",
+                  display: "grid",
+                  gridTemplateColumns: isModifiedDoc ? "repeat(3, minmax(0, 1fr))" : "repeat(2, minmax(0, 1fr))",
+                  gap: "0.75rem",
+                  padding: "0.75rem 0.875rem",
+                  background: "var(--surface-3)",
+                  border: "1px solid var(--border)",
+                  borderRadius: "0.5rem",
+                }}
+              >
+                {/* Col 1: Created by */}
+                <div style={{ display: "flex", flexDirection: "column", gap: "0.15rem", minWidth: 0 }}>
+                  <span style={{ fontSize: "0.6875rem", color: "var(--text-secondary)", fontWeight: 600 }}>
+                    Created by
+                  </span>
+                  <span style={{ fontSize: "0.8125rem", color: "var(--text-primary)", fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={creator}>
+                    {creator}
+                  </span>
+                  <span style={{ fontSize: "0.6875rem", color: "var(--text-secondary)", opacity: 0.85, whiteSpace: "nowrap", fontFamily: "monospace" }}>
+                    {fmtAuditDate(doc.created_at)}
+                  </span>
+                </div>
+
+                {/* Col 2: Updated by */}
+                <div style={{ display: "flex", flexDirection: "column", gap: "0.15rem", minWidth: 0 }}>
+                  <span style={{ fontSize: "0.6875rem", color: "var(--text-secondary)", fontWeight: 600 }}>
+                    Updated by
+                  </span>
+                  <span style={{ fontSize: "0.8125rem", color: "var(--text-primary)", fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={updater}>
+                    {updater}
+                  </span>
+                  <span style={{ fontSize: "0.6875rem", color: "var(--text-secondary)", opacity: 0.85, whiteSpace: "nowrap", fontFamily: "monospace" }}>
+                    {fmtAuditDate(doc.updated_at || doc.created_at)}
+                  </span>
+                </div>
+
+                {/* Col 3: Modified by (only when lines modified) */}
+                {isModifiedDoc && (
+                  <div style={{ display: "flex", flexDirection: "column", gap: "0.15rem", minWidth: 0 }}>
+                    <span style={{ fontSize: "0.6875rem", color: "var(--text-secondary)", fontWeight: 600 }}>
+                      Modified by
+                    </span>
+                    <span style={{ fontSize: "0.8125rem", color: "var(--text-primary)", fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={modifier}>
+                      {modifier}
+                    </span>
+                    <span style={{ fontSize: "0.6875rem", color: "var(--text-secondary)", opacity: 0.85, whiteSpace: "nowrap", fontFamily: "monospace" }}>
+                      {fmtAuditDate(doc.modified_at || doc.updated_at)}
+                    </span>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
           {/* Footer */}
-          <div style={{ position: "sticky", bottom: "-1.5rem", margin: "0 -1.5rem -1.5rem", padding: "1rem 1.5rem", background: "var(--surface-2)", borderTop: "1px solid var(--border)" }}>
+          <div
+            style={{
+              position: "sticky",
+              bottom: "-1.5rem",
+              margin: "0 -1.5rem -1.5rem",
+              padding: "1rem 1.5rem",
+              background: "var(--surface-2)",
+              borderTop: "1px solid var(--border)",
+              display: "flex",
+              flexDirection: "column",
+              gap: "0.45rem",
+            }}
+          >
             <button
               type="button"
               disabled={saving.value}

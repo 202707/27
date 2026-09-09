@@ -169,27 +169,6 @@ pub async fn post_journal_entry(
 ) -> Result<String, String> {
     let now = Utc::now().timestamp();
 
-    // Filter out negligible amounts (e.g. 0 debit and 0 credit)
-    let non_zero_lines: Vec<&(String, f64, f64, Option<String>)> = lines
-        .iter()
-        .filter(|(_, d, c, _)| d.abs() > 0.0001 || c.abs() > 0.0001)
-        .collect();
-
-    if non_zero_lines.is_empty() {
-        return Err("Cannot post empty journal entry".to_string());
-    }
-
-    // Validate debits == credits
-    let total_debit: f64 = non_zero_lines.iter().map(|(_, d, _, _)| d).sum();
-    let total_credit: f64 = non_zero_lines.iter().map(|(_, _, c, _)| c).sum();
-    let diff = (total_debit - total_credit).abs();
-    if diff > 0.05 {
-        return Err(format!(
-            "Journal entry unbalanced: debit={:.2} credit={:.2} (diff={:.2})",
-            total_debit, total_credit, diff
-        ));
-    }
-
     // Idempotency: delete any existing auto journal entry for this document_id
     if let Some(doc_id) = document_id {
         if let Ok(stmt) = conn
@@ -215,6 +194,28 @@ pub async fn post_journal_entry(
                 }
             }
         }
+    }
+
+    // Filter out negligible amounts (e.g. 0 debit and 0 credit)
+    let non_zero_lines: Vec<&(String, f64, f64, Option<String>)> = lines
+        .iter()
+        .filter(|(_, d, c, _)| d.abs() > 0.0001 || c.abs() > 0.0001)
+        .collect();
+
+    if non_zero_lines.is_empty() {
+        // Document has 0 amounts or no billable lines; removing old journal entries is complete.
+        return Ok("cleared".to_string());
+    }
+
+    // Validate debits == credits
+    let total_debit: f64 = non_zero_lines.iter().map(|(_, d, _, _)| d).sum();
+    let total_credit: f64 = non_zero_lines.iter().map(|(_, _, c, _)| c).sum();
+    let diff = (total_debit - total_credit).abs();
+    if diff > 0.05 {
+        return Err(format!(
+            "Journal entry unbalanced: debit={:.2} credit={:.2} (diff={:.2})",
+            total_debit, total_credit, diff
+        ));
     }
 
     let entry_id = format!(

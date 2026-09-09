@@ -1046,6 +1046,10 @@ body {
   animation: spin 0.7s linear infinite;
 }
 
+.animate-spin {
+  animation: spin 0.75s linear infinite;
+}
+
 /* ─── Error banner ───────────────────────────────────────────────────────────── */
 .error-banner {
   display: flex;
