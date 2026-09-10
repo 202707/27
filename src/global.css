@@ -319,7 +319,7 @@ body {
   overflow-x: hidden;
   min-height: 0;
   -webkit-overflow-scrolling: touch;
-  padding: 1.5rem 1.5rem 3.5rem 1.5rem;
+  padding: 1.5rem;
   background: var(--surface-1);
   box-sizing: border-box;
   container-type: inline-size;
@@ -327,7 +327,7 @@ body {
 }
 
 @media (max-width: 768px) {
-  .app-content {
+  .app-content:not(:has(> .page-full)) {
     padding: 0.75rem 0.75rem calc(4.5rem + env(safe-area-inset-bottom, 0px)) 0.75rem;
   }
 
@@ -354,8 +354,8 @@ body {
     padding-left: 0.75rem !important;
     padding-right: 0.75rem !important;
   }
-  .app-content {
-    padding: 1rem 1rem 3.5rem 1rem !important;
+  .app-content:not(:has(> .page-full)) {
+    padding: 1rem !important;
   }
   .grid-cols-2,
   .grid-cols-3,
@@ -549,8 +549,8 @@ body {
 /* Full-bleed page: removes app-content padding, fills available height.
    Apply to the root element of any route that needs edge-to-edge layout. */
 .app-content:has(> .page-full) {
-  padding: 0;
-  overflow: hidden;
+  padding: 0 !important;
+  overflow: hidden !important;
 }
 
 .app-content:has(> .page-full)::after {

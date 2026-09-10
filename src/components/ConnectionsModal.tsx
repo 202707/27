@@ -474,7 +474,9 @@ export const ConnectionsModal = component$<ConnectionsModalProps>(({ open, editi
         if (parsed.default_model) {
           model = parsed.default_model;
         }
-      } catch (_) {}
+      } catch {
+        // ignore parse error
+      }
 
       if (!model && conn.label) {
         model = conn.label;
@@ -580,7 +582,9 @@ export const ConnectionsModal = component$<ConnectionsModalProps>(({ open, editi
     let extraObj: Record<string, any> = {};
     try {
       extraObj = JSON.parse(form.extra || "{}");
-    } catch (_) {}
+    } catch {
+      // ignore parse error
+    }
     if (selectedModel.value) {
       extraObj.default_model = selectedModel.value;
     }

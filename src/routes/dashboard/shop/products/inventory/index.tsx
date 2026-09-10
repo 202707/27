@@ -344,7 +344,9 @@ export default component$(() => {
         const orders = await invoke<any[]>("shop_list_sales_orders", { statusFilter: null, limit: 100, offset: 0 });
         const openOrders = (orders || []).filter(o => o.status !== "invoiced" && o.status !== "rejected" && o.status !== "cancelled");
         holdOrdersCount.value = openOrders.length;
-      } catch {}
+      } catch {
+        // ignore fallback errors
+      }
     } finally {
       loadingHold.value = false;
     }
@@ -426,12 +428,6 @@ export default component$(() => {
 
   const todayMovements = useComputed$(() =>
     ledger.value.filter(e => e.created_at >= todayTs)
-  );
-  const todayMovementsIn = useComputed$(() =>
-    todayMovements.value.filter(e => e.qty_in > 0).reduce((s, e) => s + e.qty_in, 0)
-  );
-  const todayMovementsOut = useComputed$(() =>
-    todayMovements.value.filter(e => e.qty_out > 0).reduce((s, e) => s + e.qty_out, 0)
   );
 
   const todayPurchases = useComputed$(() =>

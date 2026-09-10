@@ -106,7 +106,7 @@ export default component$(() => {
           
           <button
             class="btn w-full btn-lg"
-            onClick$={() => window.location.href = "/dashboard"}
+            onClick$={() => nav("/dashboard")}
             disabled={loading.value}
             style="margin-top:8px; background:transparent; border:1px solid var(--border); color:var(--text-secondary);"
           >

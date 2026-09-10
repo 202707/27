@@ -48,6 +48,8 @@ const labelStyle = {
   marginBottom: "0.375rem",
 };
 
+const r2ConfigSessionCache: { current: R2Config | null } = { current: null };
+
 export default component$(() => {
   const loading = useSignal(true);
   const saving = useSignal(false);
@@ -61,16 +63,26 @@ export default component$(() => {
   const bucketName = useSignal("");
   const publicUrl = useSignal("");
 
+  const applyConfig = $((cfg: R2Config) => {
+    isConfigured.value = cfg.is_configured;
+    accountId.value = cfg.account_id || "";
+    accessKeyId.value = cfg.access_key_id || "";
+    secretAccessKey.value = cfg.secret_access_key || "";
+    bucketName.value = cfg.bucket_name || "";
+    publicUrl.value = cfg.public_url || "";
+  });
+
   const loadConfig = $(async () => {
-    loading.value = true;
+    if (r2ConfigSessionCache.current !== null) {
+      applyConfig(r2ConfigSessionCache.current);
+      loading.value = false;
+    } else {
+      loading.value = true;
+    }
     try {
       const cfg = await invoke<R2Config>("media_get_r2_config");
-      isConfigured.value = cfg.is_configured;
-      accountId.value = cfg.account_id || "";
-      accessKeyId.value = cfg.access_key_id || "";
-      secretAccessKey.value = cfg.secret_access_key || "";
-      bucketName.value = cfg.bucket_name || "";
-      publicUrl.value = cfg.public_url || "";
+      applyConfig(cfg);
+      r2ConfigSessionCache.current = cfg;
     } catch (e) {
       console.error("[R2Settings] load error:", e);
     } finally {
@@ -114,6 +126,14 @@ export default component$(() => {
 
       statusMsg.value = "Cloudflare R2 connection credentials saved successfully!";
       isConfigured.value = true;
+      r2ConfigSessionCache.current = {
+        account_id: accountId.value.trim() || null,
+        access_key_id: accessKeyId.value.trim(),
+        secret_access_key: secretAccessKey.value.trim(),
+        bucket_name: bucketName.value.trim() || null,
+        public_url: publicUrl.value.trim() || null,
+        is_configured: true,
+      };
     } catch (e) {
       errorMsg.value = String(e);
     } finally {

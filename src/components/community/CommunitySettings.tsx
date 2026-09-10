@@ -497,10 +497,6 @@ export const CommunitySettings = component$<{ open: Signal<boolean>; communityId
     linkItems.value = updated; linksJson.value = JSON.stringify(updated);
   });
 
-  if (deleteValue.value?.success) {
-    if (typeof window !== "undefined") window.location.href = "/dashboard/community";
-  }
-
   const model = pricingModel.value;
   const visibleTiers = (MODEL_TIERS as any)[model];
   const showBenefits = (MODEL_SHOW_BENEFITS as any)[model];

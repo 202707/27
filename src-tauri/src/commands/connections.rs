@@ -377,12 +377,31 @@ pub struct OpenRouterModelInfo {
 #[tauri::command]
 pub async fn fetch_openrouter_models(
     api_key: Option<String>,
-    _state: State<'_, Arc<AppState>>,
+    state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<OpenRouterModelInfo>, String> {
-    let key = api_key
-        .filter(|k| !k.trim().is_empty())
-        .or_else(|| std::env::var("OPENROUTER_API_KEY").ok())
-        .unwrap_or_default();
+    let mut key = api_key.unwrap_or_default().trim().to_string();
+
+    if key.is_empty() {
+        if let Ok(profile_id) = state.require_profile().await {
+            if let Ok(db) = state.require_user_db().await {
+                if let Ok(conn) = db.conn() {
+                    let q = "SELECT client_secret, access_token, client_id FROM connections \
+                             WHERE profile_id = ?1 AND service = 'openrouter' AND is_active = 1 \
+                             ORDER BY created_at DESC LIMIT 1";
+                    if let Ok(mut rows) = conn.query(q, crate::turso_params![profile_id]).await {
+                        if let Ok(Some(row)) = rows.next().await {
+                            let secret: Option<String> = row.get(0).unwrap_or(None);
+                            let token: Option<String> = row.get(1).unwrap_or(None);
+                            let client_id: Option<String> = row.get(2).unwrap_or(None);
+                            if let Some(s) = secret.or(token).or(client_id).filter(|s| !s.trim().is_empty()) {
+                                key = s.trim().to_string();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     let client = reqwest::Client::new();
     let mut req = client
@@ -392,7 +411,7 @@ pub async fn fetch_openrouter_models(
         .header("X-Title", "BusinessKit");
 
     if !key.is_empty() {
-        req = req.header("Authorization", format!("Bearer {}", key.trim()));
+        req = req.header("Authorization", format!("Bearer {}", key));
     }
 
     let resp = req

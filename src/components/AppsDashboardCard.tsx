@@ -242,7 +242,7 @@ export const AppsDashboardCard = component$<AppsDashboardCardProps>((props) => {
     text-decoration: none;
     color: inherit;
     transition: transform ${transitions.fast};
-    border: 1px solid var(--border-color);
+    border: 1px solid var(--border);
   `;
 
   const shellStyle = isList ? shellStyleList : shellStyleGrid;

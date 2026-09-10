@@ -96,6 +96,8 @@ const fmtDate = (ts: number) => {
   return d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
 };
 
+const crmContactsSessionCache: { current: { contacts: ContactRow[]; groups: GroupRow[] } | null } = { current: null };
+
 export default component$(() => {
   useStylesScoped$(STYLES);
   const nav = useNavigate();
@@ -112,6 +114,13 @@ export default component$(() => {
   const selectedContact = useSignal<ContactRow | null>(null);
 
   const fetchContacts = $(async () => {
+    if (crmContactsSessionCache.current) {
+      contacts.value = crmContactsSessionCache.current.contacts;
+      groups.value = crmContactsSessionCache.current.groups;
+      loading.value = false;
+    } else {
+      loading.value = true;
+    }
     try {
       const [contactsData, groupsData] = await Promise.all([
         invoke<ContactRow[]>("list_contacts", { opts: { limit: 100 } }).catch(() => []),
@@ -119,16 +128,17 @@ export default component$(() => {
       ]);
       contacts.value = contactsData || [];
       groups.value = groupsData || [];
+      crmContactsSessionCache.current = { contacts: contacts.value, groups: groups.value };
     } catch (err) {
       console.error("Failed to load contacts:", err);
+    } finally {
+      loading.value = false;
     }
   });
 
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async () => {
-    loading.value = true;
     await fetchContacts();
-    loading.value = false;
   });
 
   const filteredContacts = contacts.value.filter((c: ContactRow) => {

@@ -13,7 +13,7 @@
 // Register in WorkOS dashboard: http://localhost:4666/callback
 
 import { $, component$, useSignal, useVisibleTask$ } from "@builder.io/qwik";
-import type { DocumentHead } from "@builder.io/qwik-city";
+import { useNavigate, type DocumentHead } from "@builder.io/qwik-city";
 import { listen } from "@tauri-apps/api/event";
 import { authStatus, signIn } from "~/lib/ipc";
 import type { AuthInfo } from "~/lib/types";
@@ -21,6 +21,7 @@ import { LuLoader2 } from "@qwikest/icons/lucide";
 import { version } from "../../../package.json";
 
 export default component$(() => {
+  const nav = useNavigate();
   const loading = useSignal(true);
   const signingIn = useSignal(false);
   const error = useSignal<string | null>(null);
@@ -30,7 +31,7 @@ export default component$(() => {
       // auth_status() reads keychain — instant, no network
       const info = await authStatus();
       if (info) {
-        window.location.href = "/dashboard";
+        nav("/dashboard", { replaceState: true });
         return;
       }
     } catch {
@@ -42,7 +43,7 @@ export default component$(() => {
     // Listen for auth-changed event (Rust fires after successful login)
     const unlisten = await listen<AuthInfo>("auth-changed", () => {
       unlisten();
-      window.location.href = "/dashboard";
+      nav("/dashboard", { replaceState: true });
     });
 
     // Listen for auth errors from Rust

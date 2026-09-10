@@ -46,13 +46,13 @@ import {
   LuCheck,
   LuSparkles,
   LuLock,
-  LuUser,
 } from "@qwikest/icons/lucide";
 import { SlideOver } from "~/components/SlideOver";
 import { invoke } from "@tauri-apps/api/core";
 import { fmtMoney } from "~/lib/fin-format";
 import { ShopStaffSelector } from "~/components/shop/ShopStaffSelector";
 import type { ShopDiscountCode } from "~/routes/dashboard/shop/settings/discounts/index";
+import { AddProductModal, type ShopCategory, type ShopCollection, type ShopUnit, type ShopItem as ModalShopItem } from "~/components/shop/AddProductModal";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -826,6 +826,13 @@ export const NewBillModal = component$<NewBillModalProps>(({
   // Whether customer cannot be removed or changed (e.g. converting a B2B online sales order)
   const isCustomerLocked = useComputed$(() => Boolean(salesOrderId?.value));
 
+  // Quick Add Product Modal
+  const categories = useSignal<ShopCategory[]>([]);
+  const collections = useSignal<ShopCollection[]>([]);
+  const units = useSignal<ShopUnit[]>([]);
+  const showAddProductModal = useSignal(false);
+  const editingProduct = useSignal<ModalShopItem | null>(null);
+
   interface OutstandingInvoiceSummary {
     document_id: string;
     doc_number: string;
@@ -1046,7 +1053,7 @@ export const NewBillModal = component$<NewBillModalProps>(({
     if (!isOpen || loaded.value) return;
     loading.value = true;
     try {
-      const [items, variants, positions, rates, tConfig, discounts, allBatches, staff] = await Promise.all([
+      const [items, variants, positions, rates, tConfig, discounts, allBatches, staff, cats, colls, uns] = await Promise.all([
         invoke<ShopItem[]>("shop_list_items", {}),
         invoke<Array<{
           id: string;
@@ -1071,12 +1078,18 @@ export const NewBillModal = component$<NewBillModalProps>(({
         invoke<ShopDiscountCode[]>("shop_list_discount_codes", {}).catch(() => []),
         invoke<ItemBatch[]>("shop_list_all_active_batches", {}).catch(() => []),
         invoke<any[]>("shop_list_staff", {}).catch(() => []),
+        invoke<ShopCategory[]>("shop_list_categories", {}).catch(() => []),
+        invoke<ShopCollection[]>("shop_list_collections", {}).catch(() => []),
+        invoke<ShopUnit[]>("shop_list_units", {}).catch(() => []),
       ]);
 
       taxRates.value = Array.isArray(rates) ? rates : [];
       taxConfig.value = tConfig;
       savedDiscounts.value = Array.isArray(discounts) ? discounts : [];
       staffList.value = Array.isArray(staff) ? staff : [];
+      categories.value = Array.isArray(cats) ? cats : [];
+      collections.value = Array.isArray(colls) ? colls : [];
+      units.value = Array.isArray(uns) ? uns : [];
 
       if (!editInvoice?.value) {
         const savedStaffId = typeof localStorage !== "undefined" ? localStorage.getItem("bk-active-staff-id") : null;
@@ -1464,6 +1477,18 @@ export const NewBillModal = component$<NewBillModalProps>(({
         }
       ];
     }
+  });
+
+  const handleProductSaved = $((savedItem: ModalShopItem) => {
+    const exists = allItems.value.some((i) => i.id === savedItem.id);
+    if (!exists) {
+      allItems.value = [savedItem as unknown as ShopItem, ...allItems.value];
+    } else {
+      allItems.value = allItems.value.map((i) => (i.id === savedItem.id ? (savedItem as unknown as ShopItem) : i));
+    }
+    addItem(savedItem as unknown as ShopItem);
+    showAddProductModal.value = false;
+    editingProduct.value = null;
   });
 
   const isEditMode = useComputed$(() => !!(editInvoice?.value));
@@ -2401,6 +2426,34 @@ export const NewBillModal = component$<NewBillModalProps>(({
                     }}
                   />
                 </div>
+
+                {/* Quick Add Product [+] Button */}
+                <button
+                  type="button"
+                  onClick$={$(() => {
+                    editingProduct.value = null;
+                    showAddProductModal.value = true;
+                  })}
+                  title="Create new product & add to cart (+)"
+                  style={{
+                    height: "2.25rem",
+                    width: "2.25rem",
+                    minWidth: "2.25rem",
+                    borderRadius: "0.375rem",
+                    border: "1px solid var(--border)",
+                    background: "var(--surface-3)",
+                    color: "var(--text-primary)",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    cursor: "pointer",
+                    padding: 0,
+                    flexShrink: 0,
+                    transition: "all 0.15s ease",
+                  }}
+                >
+                  <LuPlus style={{ width: "1rem", height: "1rem" }} />
+                </button>
 
                 {/* Stock limit toggle button */}
                 <button
@@ -4627,6 +4680,16 @@ export const NewBillModal = component$<NewBillModalProps>(({
           </div>
         </div>
       )}
+
+      <AddProductModal
+        open={showAddProductModal}
+        editingItem={editingProduct}
+        categories={categories}
+        collections={collections}
+        units={units}
+        defaultCategoryId={filterCategoryId || "cat_6"}
+        onSaved$={handleProductSaved}
+      />
     </>
   );
 });

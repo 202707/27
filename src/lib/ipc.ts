@@ -413,9 +413,11 @@ export const sendChatMessage = (
   message: string,
   requestId: string,
   provider?: string,
-  model?: string
+  model?: string,
+  domain?: string,
+  attachment?: import("./types").AttachmentPayload
 ) =>
-  invoke<void>("send_chat_message", { sessionId, message, requestId, provider, model });
+  invoke<void>("send_chat_message", { sessionId, message, requestId, provider, model, domain, attachment });
 
 export const stopChatSession = (requestId: string) =>
   invoke<void>("stop_chat_session", { requestId });

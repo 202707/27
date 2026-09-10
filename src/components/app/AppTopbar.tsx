@@ -13,7 +13,7 @@
 
 import { component$, Slot, $, useSignal, useVisibleTask$, useContext } from "@builder.io/qwik";
 import { useLocation, useNavigate, Link } from "@builder.io/qwik-city";
-import { LuLayoutGrid, LuList, LuEye, LuRefreshCw, LuBarChart2, LuPanelLeft, LuBot, LuSparkles } from "@qwikest/icons/lucide";
+import { LuLayoutGrid, LuList, LuEye, LuRefreshCw, LuBarChart2, LuPanelLeft, LuBot } from "@qwikest/icons/lucide";
 import { useAppContext } from "~/lib/app-context";
 import { useCategoryCtx } from "~/lib/category-context";
 import { CommunityCtx } from "~/lib/community-context";
@@ -91,7 +91,7 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
   const isCrmDeals = loc.url.pathname === "/dashboard/crm/deals" || loc.url.pathname === "/dashboard/crm/deals/";
   const isPagesEdit = loc.url.pathname.includes("/dashboard/pages/") && loc.url.pathname.includes("/edit");
   const isAccounts = loc.url.pathname.startsWith("/dashboard/accounts");
-  const isTax = loc.url.pathname.startsWith("/dashboard/tax");
+  const isTax = loc.url.pathname.startsWith("/dashboard/tax") || loc.url.pathname.startsWith("/dashboard/shop/tax");
 
   // Safe: root layout always provides this context
   const rootBuilder = useFormsBuilderCtx();
@@ -342,14 +342,13 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
             <StaysTabs />
           ) : loc.url.pathname.startsWith("/dashboard/shop/restaurant") ? (
             <RestaurantTabs />
+          ) : isTax ? (
+            <TaxTabs />
           ) : loc.url.pathname.startsWith("/dashboard/shop") && loc.url.pathname.replace(/\/$/, "") !== "/dashboard/shop" ? (
             <ProductTabs />
           ) : null}
           {isAccounts && (
             <AccountTabs />
-          )}
-          {isTax && (
-            <TaxTabs />
           )}
           {loc.url.pathname.startsWith("/dashboard/media") && (
             <MediaTabs />

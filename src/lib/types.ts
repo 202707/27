@@ -2022,6 +2022,12 @@ export interface SaveBrandFoundationData {
   business_goals?: string;
 }
 
+export interface AttachmentPayload {
+  name: string;
+  mimeType: string;
+  dataBase64: string;
+}
+
 export interface ChatTokenPayload {
   request_id: string;
   session_id: string;

@@ -203,14 +203,15 @@ const ALL_APPS: ReadonlyArray<AppItem> = [
     category: "AI & Customer Engagement",
   },
   {
-    id: "agents",
+    category: "AI & Customer Engagement",
     name: "Agents",
     description: "Custom AI agents & automations",
     tagline: "Build custom autonomous AI agents.",
-    iconId: "chat-agent",
+    iconId: "agents",
     href: "/dashboard/agents",
     color: "#06B6D4",
-    category: "AI & Customer Engagement",
+    status: "live",
+    liveCaption: "Open Agents",
   },
   {
     id: "forms",

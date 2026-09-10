@@ -241,12 +241,12 @@ export default component$(() => {
         const ps = await getProvisionStatus();
         if (ps.has_userdb === false) {
           localStorage.removeItem(`bk-provisioned-${id}`);
-          window.location.href = "/onboarding";
+          nav("/onboarding", { replaceState: true });
           return;
         }
         if (!ps.last_provisioned_at) {
           localStorage.removeItem(`bk-provisioned-${id}`);
-          window.location.href = "/dashboard/settings/status";
+          nav("/dashboard/settings/status", { replaceState: true });
           return;
         }
         localStorage.setItem(`bk-provisioned-${id}`, String(ps.last_provisioned_at));
@@ -254,8 +254,8 @@ export default component$(() => {
         console.warn("[AppSidebar] getProvisionStatus error:", e);
       }
 
-      // Full clean navigation so all stores and tables reload for the switched profile
-      window.location.href = "/dashboard";
+      // Clean navigation replacing history entry so all stores and tables reload for the switched profile
+      window.location.replace("/dashboard");
     } catch (err) {
       console.error(err);
       switching.value = false;
@@ -273,7 +273,7 @@ export default component$(() => {
     switchingOrg.value = true;
     try {
       await switchOrganization(id);
-      window.location.href = "/dashboard";
+      window.location.replace("/dashboard");
     } catch (err) {
       console.error(err);
       switchingOrg.value = false;
@@ -283,7 +283,7 @@ export default component$(() => {
   const handleSignOut = $(async () => {
     menuOpen.value = false;
     try { await signOut(); } catch { /* ignore */ }
-    window.location.href = "/login";
+    nav("/login", { replaceState: true });
   });
 
   const p = palette.value;

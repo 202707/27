@@ -697,8 +697,6 @@ export const InvoiceDetailSlideOver = component$<InvoiceDetailSlideOverProps>(
                   <div style={{ display: "flex", flexDirection: "column" }}>
                     {detail.value.lines.map((line, i) => {
                       let originalQty: number | undefined = undefined;
-                      let returnQty: number | undefined = undefined;
-                      let billedQty: number | undefined = undefined;
                       let isAdded = false;
                       let increasedQty: number | undefined = undefined;
                       let reducedQty: number | undefined = undefined;
@@ -708,8 +706,6 @@ export const InvoiceDetailSlideOver = component$<InvoiceDetailSlideOverProps>(
                         try {
                           const m = typeof line.line_meta === "string" ? JSON.parse(line.line_meta) : line.line_meta;
                           if (m.original_qty !== undefined) originalQty = Number(m.original_qty);
-                          if (m.return_qty !== undefined) returnQty = Number(m.return_qty);
-                          if (m.billed_qty !== undefined) billedQty = Number(m.billed_qty);
                           if (m.is_added) isAdded = true;
                           if (m.increased_qty !== undefined) increasedQty = Number(m.increased_qty);
                           if (m.reduced_qty !== undefined) reducedQty = Number(m.reduced_qty);

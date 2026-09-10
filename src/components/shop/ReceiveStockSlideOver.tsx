@@ -205,6 +205,17 @@ export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ o
         }
       }
       taxRates.value = rates;
+      if (rates.length > 0 && lines.value.length > 0) {
+        lines.value = lines.value.map(l => {
+          if (l.tax > 0) {
+            const m = rates.find(r => r.id === l.tax_code || Math.abs(r.rate_pct - l.tax) < 0.01);
+            if (m && (l.tax_code !== m.id || l.tax !== m.rate_pct)) {
+              return { ...l, tax_code: m.id, tax: m.rate_pct };
+            }
+          }
+          return l;
+        });
+      }
       staffList.value = staff.filter(s => s.is_active !== 0);
 
       if (!editingDocument?.value) {
@@ -301,8 +312,15 @@ export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ o
           const rate = snapshot?.rate ?? (l.unit_cost || l.cost || l.unit_price || 0);
           const discount = snapshot?.discount ?? (l.discount_pct || 0);
           const discount2 = snapshot?.discount2 ?? 0;
-          const tax = snapshot?.tax ?? 0;
-          const tax_code = snapshot?.tax_code ?? "";
+          let tax = snapshot?.tax ?? (l.tax_rate_pct || 0);
+          let tax_code = snapshot?.tax_code ?? (l.tax_rate_id || "");
+          if (taxRates.value.length > 0) {
+            const matched = taxRates.value.find(r => (tax_code && r.id === tax_code) || (tax > 0 && Math.abs(r.rate_pct - tax) < 0.01));
+            if (matched) {
+              tax_code = matched.id;
+              tax = matched.rate_pct;
+            }
+          }
           const cost = l.unit_cost || l.cost || (snapshot ? calcLineNetCost(rate, discount, discount2, tax) : rate);
 
           let expiryStr = "";
@@ -1061,30 +1079,41 @@ export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ o
 
                       <div>
                         <span style={{ fontSize: "0.7rem", color: "var(--text-secondary)", fontWeight: "500", display: "block", marginBottom: "0.2rem" }}>Tax %</span>
-                        <select
-                          value={line.tax_code || ""}
-                          onChange$={(e) => {
-                            const code = (e.target as HTMLSelectElement).value;
-                            const matched = taxRates.value.find(r => r.id === code);
-                            const taxPct = matched ? matched.rate_pct : 0;
-                            lines.value = lines.value.map((l, i) => {
-                              if (i !== idx) return l;
-                              const newCost = calcLineNetCost(l.rate, l.discount, l.discount2, taxPct);
-                              return { ...l, tax_code: code, tax: taxPct, cost: newCost };
-                            });
-                          }}
-                          style={{ ...inputStyle, height: "2.125rem", fontSize: "0.75rem", padding: "0 0.25rem", cursor: "pointer" }}
-                        >
-                          <option value="">None (0%)</option>
-                          {!taxRates.value.some(r => r.id === "exempt" || r.id === "nil" || r.rate_pct === 0) && (
-                            <option value="exempt">Exempt (0%)</option>
-                          )}
-                          {taxRates.value.map(r => (
-                            <option key={r.id} value={r.id}>
-                              {`${r.name} (${r.rate_pct}%)`}
-                            </option>
-                          ))}
-                        </select>
+                        {(() => {
+                          const matched = taxRates.value.find(r => (line.tax_code && r.id === line.tax_code) || (line.tax > 0 && Math.abs(r.rate_pct - line.tax) < 0.01));
+                          const currentVal = matched ? matched.id : (line.tax_code || (line.tax > 0 ? `tax_${line.tax}` : ""));
+                          return (
+                            <select
+                              value={currentVal}
+                              onChange$={(e) => {
+                                const code = (e.target as HTMLSelectElement).value;
+                                const m = taxRates.value.find(r => r.id === code);
+                                const taxPct = m ? m.rate_pct : (code.startsWith("tax_") ? parseFloat(code.replace("tax_", "")) || 0 : (line.tax || 0));
+                                lines.value = lines.value.map((l, i) => {
+                                  if (i !== idx) return l;
+                                  const newCost = calcLineNetCost(l.rate, l.discount, l.discount2, taxPct);
+                                  return { ...l, tax_code: code, tax: taxPct, cost: newCost };
+                                });
+                              }}
+                              style={{ ...inputStyle, height: "2.125rem", fontSize: "0.75rem", padding: "0 0.25rem", cursor: "pointer" }}
+                            >
+                              <option value="" selected={!currentVal}>None (0%)</option>
+                              {!taxRates.value.some(r => r.id === "exempt" || r.id === "nil" || r.rate_pct === 0) && (
+                                <option value="exempt" selected={currentVal === "exempt"}>Exempt (0%)</option>
+                              )}
+                              {taxRates.value.map(r => (
+                                <option key={r.id} value={r.id} selected={r.id === currentVal}>
+                                  {`${r.name} (${r.rate_pct}%)`}
+                                </option>
+                              ))}
+                              {currentVal && !taxRates.value.some(r => r.id === currentVal) && (
+                                <option value={currentVal} selected={true}>
+                                  {`GST ${line.tax}% (${line.tax}%)`}
+                                </option>
+                              )}
+                            </select>
+                          );
+                        })()}
                       </div>
 
                       <div>

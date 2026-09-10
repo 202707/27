@@ -1510,6 +1510,11 @@ pub struct GoodsReceiptLineDetail {
     pub hsn_sac_code: Option<String>,
     pub brand_name: Option<String>,
     pub line_meta: Option<String>,
+    pub tax_rate_id: Option<String>,
+    pub tax_rate_pct: Option<f64>,
+    pub discount_pct: Option<f64>,
+    pub discount_amt: Option<f64>,
+    pub tax_amount: Option<f64>,
 }
 
 /// List goods receipt / purchase entry documents.
@@ -1716,7 +1721,8 @@ pub async fn shop_get_goods_receipt(
              b.batch_no, b.expiry_date, b.shelf_location, l.pricing_snapshot, l.line_total, \
              COALESCE(l.hsn_sac_code, i.hsn_sac_code) as resolved_hsn, \
              sb.name as resolved_brand_name, \
-             l.line_meta \
+             l.line_meta, \
+             l.tax_rate_id, l.tax_rate_pct, l.discount_pct, l.discount_amt, l.tax_amount \
              FROM shop_document_lines l \
              LEFT JOIN shop_items i ON i.id = l.item_id \
              LEFT JOIN shop_item_batches b ON b.id = l.batch_id \
@@ -1751,6 +1757,11 @@ pub async fn shop_get_goods_receipt(
             hsn_sac_code: row.get(17).ok(),
             brand_name: row.get(18).ok(),
             line_meta: row.get(19).ok(),
+            tax_rate_id: row.get(20).ok(),
+            tax_rate_pct: row.get(21).ok(),
+            discount_pct: row.get(22).ok(),
+            discount_amt: row.get(23).ok(),
+            tax_amount: row.get(24).ok(),
         });
     }
 

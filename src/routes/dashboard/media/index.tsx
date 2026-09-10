@@ -80,24 +80,35 @@ const MEDIA_TOOLBAR_STYLES = `
   }
 `;
 
+const mediaSessionCache = new Map<string, MediaItem[]>();
+const PAGE_SIZE = 30;
+
 export default component$(() => {
   useStyles$(MEDIA_TOOLBAR_STYLES);
   const mediaList = useSignal<MediaItem[]>([]);
   const loading = useSignal(true);
   const currentFilter = useSignal("all");
   const searchQuery = useSignal("");
+  const displayLimit = useSignal(PAGE_SIZE);
   const uploadModalOpen = useSignal(false);
   const copiedId = useSignal<string | null>(null);
   const deletingId = useSignal<string | null>(null);
 
   const loadMedia = $(async () => {
-    loading.value = true;
+    const cacheKey = `${currentFilter.value}:${searchQuery.value.trim()}`;
+    if (mediaSessionCache.has(cacheKey)) {
+      mediaList.value = mediaSessionCache.get(cacheKey)!;
+      loading.value = false;
+    } else {
+      loading.value = true;
+    }
     try {
       const items = await invoke<MediaItem[]>("media_list", {
         fileType: currentFilter.value === "all" ? null : currentFilter.value,
         search: searchQuery.value.trim() || null,
       });
       mediaList.value = items;
+      mediaSessionCache.set(cacheKey, items);
     } catch (e) {
       console.error("[MediaRoute] load error:", e);
     } finally {
@@ -109,6 +120,7 @@ export default component$(() => {
   useVisibleTask$(async ({ track }) => {
     track(() => currentFilter.value);
     track(() => searchQuery.value);
+    displayLimit.value = PAGE_SIZE;
     loadMedia();
   });
 
@@ -126,6 +138,9 @@ export default component$(() => {
     try {
       await invoke("media_delete", { mediaId: id });
       mediaList.value = mediaList.value.filter((m) => m.id !== id);
+      mediaSessionCache.clear();
+      const cacheKey = `${currentFilter.value}:${searchQuery.value.trim()}`;
+      mediaSessionCache.set(cacheKey, mediaList.value);
     } catch (e) {
       alert("Failed to delete media item: " + String(e));
     } finally {
@@ -139,6 +154,9 @@ export default component$(() => {
         open={uploadModalOpen}
         onUploaded$={$((item: MediaItem) => {
           mediaList.value = [item, ...mediaList.value];
+          mediaSessionCache.clear();
+          const cacheKey = `${currentFilter.value}:${searchQuery.value.trim()}`;
+          mediaSessionCache.set(cacheKey, mediaList.value);
         })}
       />
 
@@ -255,114 +273,146 @@ export default component$(() => {
             </button>
           </div>
         ) : (
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: "1rem" }}>
-            {mediaList.value.map((item) => (
-              <div
-                key={item.id}
-                style={{
-                  background: "var(--surface-2)",
-                  border: "1px solid var(--border)",
-                  borderRadius: "0.5rem",
-                  overflow: "hidden",
-                  display: "flex",
-                  flexDirection: "column",
-                  position: "relative",
-                }}
-              >
-                {/* Thumbnail */}
-                <div style={{ height: "140px", background: "var(--surface-3)", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", position: "relative" }}>
-                  {item.file_type === "image" || item.url.match(/\.(jpeg|jpg|gif|png|svg|webp|avif)/i) ? (
-                    <img
-                      src={item.local_url || item.url}
-                      alt={item.filename}
-                      width="140"
-                      height="140"
-                      onError$={(e) => { (e.target as HTMLImageElement).src = item.url; }}
-                      style={{ width: "100%", height: "100%", objectFit: "cover" }}
-                    />
-                  ) : (
-                    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "0.25rem", color: "var(--text-secondary)" }}>
-                      <LuFile style="width:2rem;height:2rem;" />
-                      <span style={{ fontSize: "0.75rem" }}>{item.file_type}</span>
-                    </div>
-                  )}
+          <>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: "1rem" }}>
+              {mediaList.value.slice(0, displayLimit.value).map((item) => (
+                <div
+                  key={item.id}
+                  style={{
+                    background: "var(--surface-2)",
+                    border: "1px solid var(--border)",
+                    borderRadius: "0.5rem",
+                    overflow: "hidden",
+                    display: "flex",
+                    flexDirection: "column",
+                    position: "relative",
+                  }}
+                >
+                  {/* Thumbnail */}
+                  <div style={{ height: "140px", background: "var(--surface-3)", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", position: "relative" }}>
+                    {item.file_type === "image" || item.url.match(/\.(jpeg|jpg|gif|png|svg|webp|avif)/i) ? (
+                      <img
+                        src={item.local_url || item.url}
+                        alt={item.filename}
+                        width="140"
+                        height="140"
+                        onError$={(e) => { (e.target as HTMLImageElement).src = item.url; }}
+                        style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                      />
+                    ) : (
+                      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "0.25rem", color: "var(--text-secondary)" }}>
+                        <LuFile style="width:2rem;height:2rem;" />
+                        <span style={{ fontSize: "0.75rem" }}>{item.file_type}</span>
+                      </div>
+                    )}
 
-                  {/* AVIF Badge */}
-                  {item.url.includes(".avif") && (
-                    <span style={{ position: "absolute", top: "0.375rem", right: "0.375rem", background: "rgba(99,102,241,0.9)", color: "#fff", fontSize: "0.625rem", fontWeight: "700", padding: "0.1rem 0.35rem", borderRadius: "0.25rem", display: "flex", alignItems: "center", gap: "0.15rem" }}>
-                      <LuZap style="width:0.625rem;height:0.625rem;" /> AVIF
-                    </span>
-                  )}
-                </div>
-
-                {/* Content info */}
-                <div style={{ padding: "0.75rem", flex: 1, display: "flex", flexDirection: "column", justifyContent: "space-between", gap: "0.5rem" }}>
-                  <div>
-                    <div style={{ fontSize: "0.8125rem", fontWeight: "600", color: "var(--text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={item.filename}>
-                      {item.filename}
-                    </div>
-                    <div style={{ fontSize: "0.7rem", color: "var(--text-secondary)", marginTop: "0.15rem", display: "flex", justifyContent: "space-between" }}>
-                      <span>{(item.size_bytes / 1024).toFixed(0)} KB</span>
-                      <span style={{ textTransform: "uppercase" }}>{item.storage_provider}</span>
-                    </div>
+                    {/* AVIF Badge */}
+                    {item.url.includes(".avif") && (
+                      <span style={{ position: "absolute", top: "0.375rem", right: "0.375rem", background: "rgba(99,102,241,0.9)", color: "#fff", fontSize: "0.625rem", fontWeight: "700", padding: "0.1rem 0.35rem", borderRadius: "0.25rem", display: "flex", alignItems: "center", gap: "0.15rem" }}>
+                        <LuZap style="width:0.625rem;height:0.625rem;" /> AVIF
+                      </span>
+                    )}
                   </div>
 
-                  {/* Actions */}
-                  <div style={{ display: "flex", gap: "0.375rem", borderTop: "1px solid var(--border)", paddingTop: "0.5rem" }}>
-                    <button
-                      type="button"
-                      onClick$={() => handleCopyUrl(item)}
-                      style={{
-                        flex: 1,
-                        height: "1.875rem",
-                        background: "var(--surface-3)",
-                        border: "1px solid var(--border)",
-                        borderRadius: "0.25rem",
-                        color: "var(--text-primary)",
-                        fontSize: "0.75rem",
-                        fontWeight: "500",
-                        cursor: "pointer",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        gap: "0.25rem",
-                      }}
-                    >
-                      {copiedId.value === item.id ? (
-                        <>
-                          <LuCheck style="width:0.75rem;height:0.75rem;color:var(--success);" /> Copied
-                        </>
-                      ) : (
-                        <>
-                          <LuCopy style="width:0.75rem;height:0.75rem;" /> Copy Link
-                        </>
-                      )}
-                    </button>
+                  {/* Content info */}
+                  <div style={{ padding: "0.75rem", flex: 1, display: "flex", flexDirection: "column", justifyContent: "space-between", gap: "0.5rem" }}>
+                    <div>
+                      <div style={{ fontSize: "0.8125rem", fontWeight: "600", color: "var(--text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={item.filename}>
+                        {item.filename}
+                      </div>
+                      <div style={{ fontSize: "0.7rem", color: "var(--text-secondary)", marginTop: "0.15rem", display: "flex", justifyContent: "space-between" }}>
+                        <span>{(item.size_bytes / 1024).toFixed(0)} KB</span>
+                        <span style={{ textTransform: "uppercase" }}>{item.storage_provider}</span>
+                      </div>
+                    </div>
 
-                    <button
-                      type="button"
-                      disabled={deletingId.value === item.id}
-                      onClick$={() => handleDelete(item.id)}
-                      style={{
-                        width: "1.875rem",
-                        height: "1.875rem",
-                        background: "rgba(239,68,68,0.08)",
-                        border: "1px solid rgba(239,68,68,0.25)",
-                        borderRadius: "0.25rem",
-                        color: "var(--error)",
-                        cursor: "pointer",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                      }}
-                    >
-                      <LuTrash2 style="width:0.75rem;height:0.75rem;" />
-                    </button>
+                    {/* Actions */}
+                    <div style={{ display: "flex", gap: "0.375rem", borderTop: "1px solid var(--border)", paddingTop: "0.5rem" }}>
+                      <button
+                        type="button"
+                        onClick$={() => handleCopyUrl(item)}
+                        style={{
+                          flex: 1,
+                          height: "1.875rem",
+                          background: "var(--surface-3)",
+                          border: "1px solid var(--border)",
+                          borderRadius: "0.25rem",
+                          color: "var(--text-primary)",
+                          fontSize: "0.75rem",
+                          fontWeight: "500",
+                          cursor: "pointer",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          gap: "0.25rem",
+                        }}
+                      >
+                        {copiedId.value === item.id ? (
+                          <>
+                            <LuCheck style="width:0.75rem;height:0.75rem;color:var(--success);" /> Copied
+                          </>
+                        ) : (
+                          <>
+                            <LuCopy style="width:0.75rem;height:0.75rem;" /> Copy Link
+                          </>
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={deletingId.value === item.id}
+                        onClick$={() => handleDelete(item.id)}
+                        style={{
+                          width: "1.875rem",
+                          height: "1.875rem",
+                          background: "rgba(239,68,68,0.08)",
+                          border: "1px solid rgba(239,68,68,0.25)",
+                          borderRadius: "0.25rem",
+                          color: "var(--error)",
+                          cursor: "pointer",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                        }}
+                      >
+                        <LuTrash2 style="width:0.75rem;height:0.75rem;" />
+                      </button>
+                    </div>
                   </div>
                 </div>
+              ))}
+            </div>
+
+            {/* Pagination footer */}
+            {mediaList.value.length > PAGE_SIZE && (
+              <div style={{ padding: "0.75rem 0.875rem", borderTop: "1px solid var(--border)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "1rem", marginTop: "1.5rem" }}>
+                <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
+                  Showing {Math.min(displayLimit.value, mediaList.value.length)} of {mediaList.value.length} files · newest first
+                </span>
+                {displayLimit.value < mediaList.value.length && (
+                  <button
+                    type="button"
+                    onClick$={() => { displayLimit.value += PAGE_SIZE; }}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "0.35rem",
+                      background: "var(--surface-3)",
+                      border: "1px solid var(--border)",
+                      borderRadius: "0.375rem",
+                      padding: "0.35rem 0.875rem",
+                      fontSize: "0.8125rem",
+                      color: "var(--text-secondary)",
+                      cursor: "pointer",
+                      fontWeight: "500",
+                    }}
+                  >
+                    Load More (+{PAGE_SIZE})
+                  </button>
+                )}
               </div>
-            ))}
-          </div>
+            )}
+          </>
         )}
       </div>
     </>

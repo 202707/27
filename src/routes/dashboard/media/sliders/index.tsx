@@ -52,22 +52,32 @@ const SLIDERS_TOOLBAR_STYLES = `
   }
 `;
 
+const slidersSessionCache: { current: Slider[] | null } = { current: null };
+const PAGE_SIZE = 30;
+
 export default component$(() => {
   useStyles$(SLIDERS_TOOLBAR_STYLES);
   const sliders = useSignal<Slider[]>([]);
   const loading = useSignal(true);
   const error = useSignal<string | null>(null);
   const search = useSignal("");
+  const displayLimit = useSignal(PAGE_SIZE);
 
   const sliderModalOpen = useSignal(false);
   const editingSlider = useSignal<Slider | null>(null);
 
   const loadSliders = $(async () => {
-    loading.value = true;
+    if (slidersSessionCache.current !== null) {
+      sliders.value = slidersSessionCache.current;
+      loading.value = false;
+    } else {
+      loading.value = true;
+    }
     error.value = null;
     try {
       const list = await invoke<Slider[]>("sliders_list");
       sliders.value = list;
+      slidersSessionCache.current = list;
     } catch (e) {
       error.value = String(e);
     } finally {
@@ -76,7 +86,9 @@ export default component$(() => {
   });
 
   // eslint-disable-next-line qwik/no-use-visible-task
-  useVisibleTask$(async () => {
+  useVisibleTask$(async ({ track }) => {
+    track(() => search.value);
+    displayLimit.value = PAGE_SIZE;
     loadSliders();
   });
 
@@ -84,7 +96,8 @@ export default component$(() => {
     if (!confirm(`Are you sure you want to delete slider "${title}"?`)) return;
     try {
       await invoke("sliders_delete", { sliderId: id });
-      await loadSliders();
+      sliders.value = sliders.value.filter((s) => s.id !== id);
+      slidersSessionCache.current = sliders.value;
     } catch (e) {
       alert(`Error deleting slider: ${e}`);
     }
@@ -184,112 +197,144 @@ export default component$(() => {
         </div>
       ) : (
         /* Grid of Sliders */
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))", gap: "1rem" }}>
-          {filteredSliders.map((slider) => (
-            <div
-              key={slider.id}
-              style={{
-                padding: "1rem",
-                background: "var(--surface-2)",
-                border: "1px solid var(--border)",
-                borderRadius: "0.5rem",
-                display: "flex",
-                flexDirection: "column",
-                gap: "0.75rem",
-              }}
-            >
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
-                <div>
-                  <h3 style={{ fontSize: "0.9375rem", fontWeight: "600", color: "var(--text-primary)", margin: 0 }}>
-                    {slider.title}
-                  </h3>
-                  <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.15rem" }}>
-                    ID: <code style={{ fontFamily: "monospace" }}>{slider.id}</code>
+        <>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))", gap: "1rem" }}>
+            {filteredSliders.slice(0, displayLimit.value).map((slider) => (
+              <div
+                key={slider.id}
+                style={{
+                  padding: "1rem",
+                  background: "var(--surface-2)",
+                  border: "1px solid var(--border)",
+                  borderRadius: "0.5rem",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "0.75rem",
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
+                  <div>
+                    <h3 style={{ fontSize: "0.9375rem", fontWeight: "600", color: "var(--text-primary)", margin: 0 }}>
+                      {slider.title}
+                    </h3>
+                    <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.15rem" }}>
+                      ID: <code style={{ fontFamily: "monospace" }}>{slider.id}</code>
+                    </div>
                   </div>
+
+                  <span style={{ padding: "0.2rem 0.5rem", borderRadius: "0.25rem", background: "var(--surface-3)", color: "var(--text-secondary)", fontSize: "0.7rem", fontWeight: "600" }}>
+                    {slider.items.length} {slider.items.length === 1 ? "slide" : "slides"}
+                  </span>
                 </div>
 
-                <span style={{ padding: "0.2rem 0.5rem", borderRadius: "0.25rem", background: "var(--surface-3)", color: "var(--text-secondary)", fontSize: "0.7rem", fontWeight: "600" }}>
-                  {slider.items.length} {slider.items.length === 1 ? "slide" : "slides"}
-                </span>
-              </div>
-
-              {/* Thumbnail Strip */}
-              <div style={{ display: "flex", gap: "0.5rem", overflowX: "auto", paddingBottom: "0.25rem", minHeight: "3.5rem" }}>
-                {slider.items.length === 0 ? (
-                  <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", fontStyle: "italic", display: "flex", alignItems: "center" }}>
-                    No images added yet
-                  </div>
-                ) : (
-                  slider.items.map((item, idx) => (
-                    <div
-                      key={item.id || idx}
-                      style={{
-                        width: "3.5rem",
-                        height: "3.5rem",
-                        borderRadius: "0.375rem",
-                        border: "1px solid var(--border)",
-                        overflow: "hidden",
-                        background: "var(--surface-3)",
-                        flexShrink: 0,
-                      }}
-                    >
-                      {item.media_url ? (
-                        <img src={item.media_url} alt="Slide preview" width="56" height="56" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-                      ) : (
-                        <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-secondary)" }}>
-                          <LuImage style={{ width: "1rem", height: "1rem" }} />
-                        </div>
-                      )}
+                {/* Thumbnail Strip */}
+                <div style={{ display: "flex", gap: "0.5rem", overflowX: "auto", paddingBottom: "0.25rem", minHeight: "3.5rem" }}>
+                  {slider.items.length === 0 ? (
+                    <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", fontStyle: "italic", display: "flex", alignItems: "center" }}>
+                      No images added yet
                     </div>
-                  ))
-                )}
-              </div>
+                  ) : (
+                    slider.items.map((item, idx) => (
+                      <div
+                        key={item.id || idx}
+                        style={{
+                          width: "3.5rem",
+                          height: "3.5rem",
+                          borderRadius: "0.375rem",
+                          border: "1px solid var(--border)",
+                          overflow: "hidden",
+                          background: "var(--surface-3)",
+                          flexShrink: 0,
+                        }}
+                      >
+                        {item.media_url ? (
+                          <img src={item.media_url} alt="Slide preview" width="56" height="56" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                        ) : (
+                          <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-secondary)" }}>
+                            <LuImage style={{ width: "1rem", height: "1rem" }} />
+                          </div>
+                        )}
+                      </div>
+                    ))
+                  )}
+                </div>
 
-              {/* Action Buttons */}
-              <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem", borderTop: "1px solid var(--border)", paddingTop: "0.625rem", marginTop: "auto" }}>
+                {/* Action Buttons */}
+                <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem", borderTop: "1px solid var(--border)", paddingTop: "0.625rem", marginTop: "auto" }}>
+                  <button
+                    type="button"
+                    onClick$={() => { editingSlider.value = slider; sliderModalOpen.value = true; }}
+                    style={{
+                      padding: "0.35rem 0.65rem",
+                      background: "var(--surface-3)",
+                      border: "1px solid var(--border)",
+                      borderRadius: "0.25rem",
+                      fontSize: "0.75rem",
+                      fontWeight: "600",
+                      color: "var(--text-primary)",
+                      cursor: "pointer",
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "0.25rem",
+                    }}
+                  >
+                    <LuPencil style={{ width: "0.75rem", height: "0.75rem" }} /> Edit
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick$={() => handleDelete(slider.id, slider.title)}
+                    style={{
+                      padding: "0.35rem 0.65rem",
+                      background: "rgba(239,68,68,0.1)",
+                      border: "1px solid rgba(239,68,68,0.2)",
+                      borderRadius: "0.25rem",
+                      fontSize: "0.75rem",
+                      fontWeight: "600",
+                      color: "#ef4444",
+                      cursor: "pointer",
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "0.25rem",
+                    }}
+                  >
+                    <LuTrash2 style={{ width: "0.75rem", height: "0.75rem" }} /> Delete
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Pagination footer */}
+          {filteredSliders.length > PAGE_SIZE && (
+            <div style={{ padding: "0.75rem 0.875rem", borderTop: "1px solid var(--border)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "1rem", marginTop: "1.5rem" }}>
+              <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
+                Showing {Math.min(displayLimit.value, filteredSliders.length)} of {filteredSliders.length} sliders · newest first
+              </span>
+              {displayLimit.value < filteredSliders.length && (
                 <button
                   type="button"
-                  onClick$={() => { editingSlider.value = slider; sliderModalOpen.value = true; }}
+                  onClick$={() => { displayLimit.value += PAGE_SIZE; }}
                   style={{
-                    padding: "0.35rem 0.65rem",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "0.35rem",
                     background: "var(--surface-3)",
                     border: "1px solid var(--border)",
-                    borderRadius: "0.25rem",
-                    fontSize: "0.75rem",
-                    fontWeight: "600",
-                    color: "var(--text-primary)",
+                    borderRadius: "0.375rem",
+                    padding: "0.35rem 0.875rem",
+                    fontSize: "0.8125rem",
+                    color: "var(--text-secondary)",
                     cursor: "pointer",
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "0.25rem",
+                    fontWeight: "500",
                   }}
                 >
-                  <LuPencil style={{ width: "0.75rem", height: "0.75rem" }} /> Edit
+                  Load More (+{PAGE_SIZE})
                 </button>
-
-                <button
-                  type="button"
-                  onClick$={() => handleDelete(slider.id, slider.title)}
-                  style={{
-                    padding: "0.35rem 0.65rem",
-                    background: "rgba(239,68,68,0.1)",
-                    border: "1px solid rgba(239,68,68,0.2)",
-                    borderRadius: "0.25rem",
-                    fontSize: "0.75rem",
-                    fontWeight: "600",
-                    color: "#ef4444",
-                    cursor: "pointer",
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "0.25rem",
-                  }}
-                >
-                  <LuTrash2 style={{ width: "0.75rem", height: "0.75rem" }} /> Delete
-                </button>
-              </div>
+              )}
             </div>
-          ))}
-        </div>
+          )}
+        </>
       )}
 
       {/* Slider Create / Edit Modal */}
@@ -297,6 +342,7 @@ export default component$(() => {
         open={sliderModalOpen}
         editingSlider={editingSlider.value}
         onSaved$={$(async () => {
+          slidersSessionCache.current = null;
           await loadSliders();
         })}
       />

@@ -445,7 +445,7 @@ pub async fn fin_list_tax_rates(state: State<'_, Arc<AppState>>) -> Result<Vec<T
         .map_err(|e| e.to_string())?;
 
     let mut rows = stmt
-        .query(crate::turso_params![profile_id])
+        .query(crate::turso_params![profile_id.clone()])
         .await
         .map_err(|e| e.to_string())?;
     let mut out = Vec::new();
@@ -460,6 +460,24 @@ pub async fn fin_list_tax_rates(state: State<'_, Arc<AppState>>) -> Result<Vec<T
             is_active: row.get::<i64>(5).unwrap_or(1),
             created_at: row.get::<i64>(6).unwrap_or(0),
         });
+    }
+
+    if out.is_empty() {
+        let now = chrono::Utc::now().timestamp();
+        let _ = seed_gst_rates_internal(&conn, &profile_id, now).await;
+        if let Ok(mut new_rows) = stmt.query(crate::turso_params![profile_id]).await {
+            while let Ok(Some(row)) = new_rows.next().await {
+                out.push(TaxRate {
+                    id: row.get::<String>(0).unwrap_or_default(),
+                    profile_id: row.get::<String>(1).unwrap_or_default(),
+                    name: row.get::<String>(2).unwrap_or_default(),
+                    rate_pct: row.get::<f64>(3).unwrap_or(0.0),
+                    components: row.get::<String>(4).unwrap_or_else(|_| "{}".into()),
+                    is_active: row.get::<i64>(5).unwrap_or(1),
+                    created_at: row.get::<i64>(6).unwrap_or(0),
+                });
+            }
+        }
     }
 
     Ok(out)

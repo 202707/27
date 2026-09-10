@@ -1660,6 +1660,7 @@ async fn connect_from_keychain(state: &Arc<AppState>, profile_id: &str) -> anyho
                     ("a1b2c3d4-0002-4000-8000-000000000002", "Gemini", "gemini@businesskit.io", "https://pbs.twimg.com/profile_images/1940093473564073984/jiafRcO0_400x400.png"),
                     ("a1b2c3d4-0003-4000-8000-000000000003", "ChatGPT", "chatgpt@businesskit.io", "https://pbs.twimg.com/profile_images/1886916133917487104/dJrir79p_400x400.png"),
                     ("a1b2c3d4-0004-4000-8000-000000000004", "Grok", "grok@businesskit.io", "https://pbs.twimg.com/profile_images/1893219113717342208/Vgg2hEPa_400x400.jpg"),
+                    ("a1b2c3d4-0005-4000-8000-000000000005", "AI Agents", "ai-agent@businesskit.io", "https://pbs.twimg.com/profile_images/1798110641414443008/XP8gyBaY_400x400.jpg"),
                 ];
                 for (ai_id, name, email, pic) in ai_users {
                     let _ = conn.execute(

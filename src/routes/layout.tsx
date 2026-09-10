@@ -268,7 +268,7 @@ export default component$(() => {
     // Listen for auth state change from Rust (e.g. after login completes)
     import("@tauri-apps/api/event").then(({ listen }) => {
       listen("auth-changed", () => {
-        window.location.href = "/dashboard";
+        nav("/dashboard", { replaceState: true });
       });
     });
 
@@ -281,7 +281,7 @@ export default component$(() => {
       const session = await authStatus();
 
       if (!session && !isPublic) {
-        window.location.href = "/login";
+        nav("/login", { replaceState: true });
         loading.value = false;
         return;
       }
@@ -497,11 +497,11 @@ export default component$(() => {
 
       // ── Step 5: Route ────────────────────────────────────────────────────────
       if (!isPublic && (path === "/" || path === "")) {
-        nav("/dashboard");
+        nav("/dashboard", { replaceState: true });
       }
     } catch (e) {
       console.error("Boot error:", e);
-      if (!isPublic) nav("/login");
+      if (!isPublic) nav("/login", { replaceState: true });
     } finally {
       loading.value = false;
     }
