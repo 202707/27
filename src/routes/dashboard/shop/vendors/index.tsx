@@ -383,7 +383,7 @@ export default component$(() => {
                     <div style={{ display: "flex", alignItems: "center", gap: "0.625rem" }}>
                       <div style={{ width: "2rem", height: "2rem", borderRadius: "0.375rem", background: "var(--surface-3)", border: "1px solid var(--border)", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", flexShrink: 0, fontWeight: "600", fontSize: "0.75rem", color: "var(--text-primary)" }}>
                         {v.image_url ? (
-                          <img src={v.image_url} alt={v.name} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                          <img src={v.image_url} alt={v.name} width={32} height={32} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
                         ) : (
                           v.name.charAt(0).toUpperCase()
                         )}
@@ -561,7 +561,7 @@ export default component$(() => {
             <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
               <div style={{ width: "3.25rem", height: "3.25rem", borderRadius: "0.375rem", background: "var(--surface-3)", border: "1px dashed var(--border)", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", flexShrink: 0 }}>
                 {addImageUrl.value ? (
-                  <img src={addImageUrl.value} alt="Vendor" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                  <img src={addImageUrl.value} alt="Vendor" width={52} height={52} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
                 ) : (
                   <LuBuilding2 style="width:1.5rem;height:1.5rem;color:var(--text-secondary);" />
                 )}
@@ -767,7 +767,7 @@ export default component$(() => {
                 <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
                   <div style={{ width: "3.25rem", height: "3.25rem", borderRadius: "0.375rem", background: "var(--surface-3)", border: "1px dashed var(--border)", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", flexShrink: 0 }}>
                     {editImageUrl.value ? (
-                      <img src={editImageUrl.value} alt="Vendor" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                      <img src={editImageUrl.value} alt="Vendor" width={52} height={52} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
                     ) : (
                       <LuBuilding2 style="width:1.5rem;height:1.5rem;color:var(--text-secondary);" />
                     )}
@@ -841,7 +841,7 @@ export default component$(() => {
                 <div style={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.5rem", padding: "0.875rem 1rem", display: "flex", alignItems: "center", gap: "1rem" }}>
                   <div style={{ width: "3.5rem", height: "3.5rem", borderRadius: "0.375rem", background: "var(--surface-3)", border: "1px solid var(--border)", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", flexShrink: 0, fontWeight: "700", fontSize: "1.25rem", color: "var(--text-primary)" }}>
                     {editImageUrl.value ? (
-                      <img src={editImageUrl.value} alt={detailBasic.value.name} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                      <img src={editImageUrl.value} alt={detailBasic.value.name} width={56} height={56} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
                     ) : (
                       detailBasic.value.name.charAt(0).toUpperCase()
                     )}

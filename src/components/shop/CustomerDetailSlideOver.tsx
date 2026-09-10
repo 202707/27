@@ -691,6 +691,8 @@ export const CustomerDetailSlideOver = component$<CustomerDetailSlideOverProps>(
                   <img
                     src={avatarUrl.value}
                     alt={c.name}
+                    width={60}
+                    height={60}
                     style={{ width: "100%", height: "100%", objectFit: "cover" }}
                   />
                 ) : (

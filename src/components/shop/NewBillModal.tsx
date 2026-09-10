@@ -3783,7 +3783,7 @@ export const NewBillModal = component$<NewBillModalProps>(({
                         }}
                       >
                         {line.item.media_url ? (
-                          <img src={line.item.media_url} alt={line.item.name} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                          <img src={line.item.media_url} alt={line.item.name} width={44} height={44} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
                         ) : (
                           <span style={{ fontSize: "1.25rem" }}>🛍️</span>
                         )}

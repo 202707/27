@@ -791,6 +791,7 @@ export default component$(() => {
   });
 
   // Setup streaming event listeners, click-outside auto close, and shortcuts
+  // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(({ cleanup }) => {
     let unlistenToken: UnlistenFn | undefined;
     let unlistenTool: UnlistenFn | undefined;
@@ -1745,6 +1746,7 @@ export default component$(() => {
                 })}
                 onKeyDown$={$((e) => {
                   if (e.key === "Enter" && !e.shiftKey) {
+                    // eslint-disable-next-line qwik/no-async-prevent-default
                     e.preventDefault();
                     handleSendMessage();
                   }

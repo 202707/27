@@ -1,6 +1,6 @@
 [package]
 name = "businesskit"
-version = "0.0.15"
+version = "0.0.16"
 description = "BusinessKit Desktop App"
 authors = ["BusinessKit"]
 license = ""

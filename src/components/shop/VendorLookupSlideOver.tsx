@@ -258,7 +258,7 @@ export const VendorLookupSlideOver = component$<VendorLookupSlideOverProps>(
                     <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
                       <div style={{ width: "2.75rem", height: "2.75rem", borderRadius: "0.375rem", background: "var(--surface-3)", border: "1px dashed var(--border)", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", flexShrink: 0 }}>
                         {fimage_url.value ? (
-                          <img src={fimage_url.value} alt="Vendor" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                          <img src={fimage_url.value} alt="Vendor" width={44} height={44} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
                         ) : (
                           <LuBuilding2 style="width:1.25rem;height:1.25rem;color:var(--text-secondary);" />
                         )}
@@ -326,7 +326,7 @@ export const VendorLookupSlideOver = component$<VendorLookupSlideOverProps>(
                     <div style={{ display: "flex", alignItems: "center", gap: "0.625rem", minWidth: 0 }}>
                       <div style={{ width: "2.25rem", height: "2.25rem", borderRadius: "0.375rem", background: "var(--surface-3)", border: "1px solid var(--border)", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", flexShrink: 0, fontWeight: "600", fontSize: "0.8125rem", color: "var(--text-primary)" }}>
                         {v.image_url ? (
-                          <img src={v.image_url} alt={v.name} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                          <img src={v.image_url} alt={v.name} width={36} height={36} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
                         ) : (
                           v.name.charAt(0).toUpperCase()
                         )}

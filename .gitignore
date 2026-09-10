@@ -10,6 +10,8 @@ node_modules
 *.local
 /node_modules
 /test-files
+/z
+/target-check
 
 # Cache
 .cache

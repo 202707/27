@@ -207,6 +207,8 @@ export default component$(() => {
                   <img
                     src={fLogoUrl.value}
                     alt="Brand logo"
+                    width={64}
+                    height={64}
                     style={{ width: "100%", height: "100%", objectFit: "contain" }}
                   />
                 ) : (
@@ -332,7 +334,7 @@ export default component$(() => {
               <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
                 <div style={{ width: "2.5rem", height: "2.5rem", borderRadius: "0.375rem", background: "var(--surface-3)", border: "1px solid var(--border)", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: "600", fontSize: "0.875rem", color: "var(--text-primary)", overflow: "hidden", flexShrink: 0 }}>
                   {brand.logo_url ? (
-                    <img src={brand.logo_url} alt={brand.name} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
+                    <img src={brand.logo_url} alt={brand.name} width={40} height={40} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
                   ) : (
                     brand.name.charAt(0).toUpperCase()
                   )}
