@@ -41,6 +41,8 @@ pub const SHOP_OPS_SCHEMA: &[&str] = &[
     ownership_type TEXT NOT NULL DEFAULT 'own',
     owner_party_id TEXT,
     address        TEXT,
+    notes          TEXT,
+    agent_notes    TEXT,
     is_default     INTEGER NOT NULL DEFAULT 0,
     is_active      INTEGER NOT NULL DEFAULT 1,
     created_at     INTEGER NOT NULL DEFAULT (strftime('%s','now'))
@@ -175,6 +177,7 @@ pub const SHOP_OPS_SCHEMA: &[&str] = &[
     total_orders            INTEGER NOT NULL DEFAULT 0,
     total_spent             REAL NOT NULL DEFAULT 0,
     notes                   TEXT,
+    agent_notes             TEXT,
     tags                    TEXT NOT NULL DEFAULT '[]',
     collect_taxes           INTEGER NOT NULL DEFAULT 1,
     accepts_email_marketing    INTEGER NOT NULL DEFAULT 0,
@@ -289,6 +292,7 @@ pub const SHOP_OPS_SCHEMA: &[&str] = &[
     defect_rate_pct   REAL NOT NULL DEFAULT 0,
     price_variance_pct REAL NOT NULL DEFAULT 0,
     notes             TEXT,
+    agent_notes       TEXT,
     dl_no             TEXT,                                      -- Drug License No. (pharma/medical invoices)
     media_id          TEXT,
     image_url         TEXT,
@@ -418,6 +422,7 @@ pub const SHOP_OPS_SCHEMA: &[&str] = &[
     state         TEXT,
     country       TEXT,
     notes         TEXT,
+    agent_notes   TEXT,
     terms         TEXT,
     meta          TEXT NOT NULL DEFAULT '{}',
     is_modified   INTEGER NOT NULL DEFAULT 0,

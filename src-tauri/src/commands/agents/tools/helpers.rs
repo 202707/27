@@ -79,13 +79,56 @@ pub async fn resolve_or_create_vendor(
     Ok((new_vid, clean_name.to_string()))
 }
 
+/// Generates a 10-character uppercase alphanumeric SKU without any prefix (e.g. "7PKFJ7I5ND").
+pub fn generate_sku() -> String {
+    use rand::Rng;
+    const CHARSET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+    let mut rng = rand::thread_rng();
+    (0..10)
+        .map(|_| {
+            let idx = rng.gen_range(0..CHARSET.len());
+            CHARSET[idx] as char
+        })
+        .collect()
+}
+
+fn is_pure_sku_code(s: &str) -> bool {
+    let trimmed = s.trim();
+    if trimmed.len() < 3 || trimmed.len() > 16 {
+        return false;
+    }
+    // Must not contain spaces and must be alphanumeric (allowing dashes)
+    trimmed.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') && !trimmed.contains(' ')
+}
+
+#[derive(Debug, Default, Clone)]
+pub struct ItemCreationParams {
+    pub explicit_sku: Option<String>,
+    pub cost_price: f64,
+    pub selling_price: Option<f64>,
+    pub markup_pct: Option<f64>,
+    pub mrp: Option<f64>,
+    pub compare_price: Option<f64>,
+    pub tax_rate_id: Option<String>,
+    pub barcode: Option<String>,
+    pub hsn_sac_code: Option<String>,
+    pub pack_size: Option<String>,
+    pub conversion_factor: Option<f64>,
+    pub scheme_on: Option<f64>,
+    pub scheme_free: Option<f64>,
+    pub category_id: Option<String>,
+    pub unit_id: Option<String>,
+    pub notes: Option<String>,
+    pub agent_notes: Option<String>,
+}
+
 /// Resolves an item from shop_items or shop_item_variants by SKU, ID, exact name, or partial name.
-/// If not found anywhere in the profile catalog, creates a new shop_items record.
-pub async fn resolve_or_create_item(
+/// If not found anywhere in the profile catalog, creates a new shop_items record with full schema parameters.
+pub async fn resolve_or_create_item_with_params(
     conn: &TursoConn,
     profile_id: &str,
     item_ref: &str,
-    default_cost: f64,
+    params: ItemCreationParams,
 ) -> Result<(String, String, String), String> {
     let query_ref = item_ref.trim();
     if query_ref.is_empty() {
@@ -126,14 +169,18 @@ pub async fn resolve_or_create_item(
         return Ok((item_id, item_name, sku_str));
     }
 
-    // 3. Auto-create item in shop_items
+    // 3. Auto-create item in shop_items with full schema
     let new_id = format!("item_{}", &Uuid::new_v4().to_string().replace('-', "")[..12]);
     let new_name = query_ref.to_string();
-    let clean_sku = if query_ref.contains(' ') || query_ref.len() > 16 {
-        format!("SKU-{}", &Uuid::new_v4().to_string().replace('-', "")[..8].to_uppercase())
-    } else {
+
+    let clean_sku = if let Some(s) = params.explicit_sku.filter(|s| !s.trim().is_empty()) {
+        s.trim().to_uppercase()
+    } else if is_pure_sku_code(query_ref) {
         query_ref.to_uppercase()
+    } else {
+        generate_sku()
     };
+
     let slug = format!(
         "item-{}",
         query_ref
@@ -142,22 +189,94 @@ pub async fn resolve_or_create_item(
             .replace(|c: char| !c.is_alphanumeric() && c != '-', "")
     );
 
+    let cost_price = params.cost_price;
+    let selling_price = if let Some(sp) = params.selling_price.filter(|&p| p > 0.0) {
+        sp
+    } else if let Some(m_pct) = params.markup_pct.filter(|&m| m > 0.0) {
+        if cost_price > 0.0 {
+            ((cost_price * (1.0 + m_pct / 100.0)) * 100.0).round() / 100.0
+        } else {
+            0.0
+        }
+    } else {
+        0.0
+    };
+
+    let default_mrp = params.mrp.unwrap_or(0.0);
+    let compare_price = params.compare_price.unwrap_or(0.0);
+    let tax_rate_id = params.tax_rate_id.unwrap_or_default();
+    let barcode = params.barcode.unwrap_or_default();
+    let hsn_sac_code = params.hsn_sac_code.unwrap_or_default();
+    let pack_size = params.pack_size.unwrap_or_default();
+    let conversion_factor = params.conversion_factor.unwrap_or(1.0);
+    let scheme_on = params.scheme_on.unwrap_or(0.0);
+    let scheme_free = params.scheme_free.unwrap_or(0.0);
+    let category_id = params.category_id.unwrap_or_else(|| "cat_6".to_string());
+    let notes = params.notes;
+    let agent_notes = params.agent_notes;
+
     conn.execute(
-        "INSERT INTO shop_items (id, profile_id, sku, name, slug, cost_price, item_type, is_active) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'physical', 1)",
+        "INSERT INTO shop_items (\
+            id, profile_id, user_id, updated_by, item_type, category_id, \
+            name, slug, sku, barcode, hsn_sac_code, cost_price, price, compare_price, \
+            default_mrp, tax_rate_id, is_taxable, pack_size, conversion_factor, \
+            scheme_on, scheme_free, track_inventory, is_active, published, \
+            notes, agent_notes, \
+            created_at, updated_at \
+         ) VALUES (\
+            ?1, ?2, 'owner', 'owner', 'physical', ?3, \
+            ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, \
+            ?12, ?13, 1, ?14, ?15, \
+            ?16, ?17, 1, 1, 1, \
+            ?18, ?19, \
+            strftime('%s','now'), strftime('%s','now')\
+         )",
         turso_params![
             new_id.clone(),
             profile_id,
-            clean_sku.clone(),
+            category_id,
             new_name.clone(),
             slug,
-            default_cost
+            clean_sku.clone(),
+            barcode,
+            hsn_sac_code,
+            cost_price,
+            selling_price,
+            compare_price,
+            default_mrp,
+            tax_rate_id,
+            pack_size,
+            conversion_factor,
+            scheme_on,
+            scheme_free,
+            notes,
+            agent_notes
         ],
     )
     .await
     .map_err(|e| e.to_string())?;
 
     Ok((new_id, new_name, clean_sku))
+}
+
+/// Resolves an item from shop_items or shop_item_variants by SKU, ID, exact name, or partial name.
+/// Backward-compatible wrapper calling resolve_or_create_item_with_params.
+pub async fn resolve_or_create_item(
+    conn: &TursoConn,
+    profile_id: &str,
+    item_ref: &str,
+    default_cost: f64,
+) -> Result<(String, String, String), String> {
+    resolve_or_create_item_with_params(
+        conn,
+        profile_id,
+        item_ref,
+        ItemCreationParams {
+            cost_price: default_cost,
+            ..Default::default()
+        },
+    )
+    .await
 }
 
 /// Computes live stock on hand for a given item in a warehouse from shop_stock_ledger.
@@ -196,4 +315,26 @@ pub fn parse_date_to_timestamp(date_str: Option<&str>) -> i64 {
         }
     }
     chrono::Utc::now().timestamp()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_generate_sku_format() {
+        let sku = generate_sku();
+        assert_eq!(sku.len(), 10);
+        assert!(sku.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit()));
+        assert!(!sku.starts_with("SKU-"));
+        assert!(!sku.starts_with("SKU_"));
+    }
+
+    #[test]
+    fn test_is_pure_sku_code() {
+        assert!(is_pure_sku_code("7PKFJ7I5ND"));
+        assert!(is_pure_sku_code("SKU12345"));
+        assert!(!is_pure_sku_code("Apple Mac Mini"));
+        assert!(!is_pure_sku_code("URISPAS TAB"));
+    }
 }

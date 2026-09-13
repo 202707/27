@@ -27,6 +27,10 @@ import { MediaModal } from "~/components/media/MediaModal";
 import type { MediaItem } from "~/components/media/MediaPickerModal";
 
 const MEDIA_TOOLBAR_STYLES = `
+  .media-wrap {
+    container-type: inline-size;
+    width: 100%;
+  }
   .media-toolbar {
     display: flex;
     justify-content: space-between;
@@ -52,7 +56,107 @@ const MEDIA_TOOLBAR_STYLES = `
     align-items: center;
     gap: 0.75rem;
   }
-  @media (max-width: 640px) {
+  .media-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+    gap: 1rem;
+    width: 100%;
+  }
+  .media-card {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    min-width: 0;
+  }
+  .media-card-thumb {
+    height: 140px;
+    background: var(--surface-3);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    position: relative;
+  }
+  .media-card-body {
+    padding: 0.75rem;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 0.5rem;
+    min-width: 0;
+  }
+  .media-card-name {
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--text-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .media-card-meta {
+    font-size: 0.7rem;
+    color: var(--text-secondary);
+    margin-top: 0.15rem;
+    display: flex;
+    justify-content: space-between;
+  }
+  .media-card-actions {
+    display: flex;
+    gap: 0.375rem;
+    border-top: 1px solid var(--border);
+    padding-top: 0.5rem;
+  }
+  .media-copy-btn {
+    flex: 1;
+    min-width: 0;
+    height: 1.875rem;
+    background: var(--surface-3);
+    border: 1px solid var(--border);
+    border-radius: 0.25rem;
+    color: var(--text-primary);
+    font-size: 0.75rem;
+    font-weight: 500;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.25rem;
+    padding: 0 0.35rem;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  .media-copy-btn span.short-text {
+    display: none;
+  }
+  .media-delete-btn {
+    width: 1.875rem;
+    height: 1.875rem;
+    background: rgba(239,68,68,0.08);
+    border: 1px solid rgba(239,68,68,0.25);
+    border-radius: 0.25rem;
+    color: var(--error);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .media-pagination {
+    padding: 0.75rem 0.875rem;
+    border-top: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-top: 1.5rem;
+  }
+
+  @container (max-width: 600px) {
     .media-toolbar {
       flex-direction: column;
       align-items: stretch;
@@ -69,13 +173,110 @@ const MEDIA_TOOLBAR_STYLES = `
     }
     .media-toolbar-right {
       width: 100%;
-      justify-content: space-between;
+      display: flex;
+      flex-direction: row;
+      gap: 0.5rem;
     }
     .media-toolbar-search {
       flex: 1;
+      width: auto !important;
     }
     .media-toolbar-search input {
       width: 100% !important;
+    }
+    .media-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+      gap: 0.5rem !important;
+    }
+    .media-card-thumb {
+      height: 110px !important;
+    }
+    .media-card-body {
+      padding: 0.5rem !important;
+    }
+    .media-card-name {
+      font-size: 0.75rem !important;
+    }
+    .media-card-meta {
+      font-size: 0.65rem !important;
+    }
+    .media-copy-btn span.full-text {
+      display: none !important;
+    }
+    .media-copy-btn span.short-text {
+      display: inline !important;
+    }
+    .media-pagination {
+      flex-direction: column;
+      align-items: stretch;
+      text-align: center;
+      gap: 0.75rem;
+    }
+    .media-pagination button {
+      width: 100%;
+      justify-content: center;
+    }
+  }
+
+  @media (max-width: 600px) {
+    .media-toolbar {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 0.75rem;
+    }
+    .media-toolbar-left {
+      width: 100%;
+      overflow-x: auto;
+      scrollbar-width: none;
+      -ms-overflow-style: none;
+    }
+    .media-toolbar-left::-webkit-scrollbar {
+      display: none;
+    }
+    .media-toolbar-right {
+      width: 100%;
+      display: flex;
+      flex-direction: row;
+      gap: 0.5rem;
+    }
+    .media-toolbar-search {
+      flex: 1;
+      width: auto !important;
+    }
+    .media-toolbar-search input {
+      width: 100% !important;
+    }
+    .media-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+      gap: 0.5rem !important;
+    }
+    .media-card-thumb {
+      height: 110px !important;
+    }
+    .media-card-body {
+      padding: 0.5rem !important;
+    }
+    .media-card-name {
+      font-size: 0.75rem !important;
+    }
+    .media-card-meta {
+      font-size: 0.65rem !important;
+    }
+    .media-copy-btn span.full-text {
+      display: none !important;
+    }
+    .media-copy-btn span.short-text {
+      display: inline !important;
+    }
+    .media-pagination {
+      flex-direction: column;
+      align-items: stretch;
+      text-align: center;
+      gap: 0.75rem;
+    }
+    .media-pagination button {
+      width: 100%;
+      justify-content: center;
     }
   }
 `;
@@ -160,7 +361,7 @@ export default component$(() => {
         })}
       />
 
-      <div>
+      <div class="media-wrap">
         {/* Responsive Toolbar Line: Left = Filter Toggle, Right = Search + Upload Button */}
         <div class="media-toolbar">
           {/* Left end: Filter Toggle */}
@@ -274,22 +475,14 @@ export default component$(() => {
           </div>
         ) : (
           <>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: "1rem" }}>
+            <div class="media-grid">
               {mediaList.value.slice(0, displayLimit.value).map((item) => (
                 <div
                   key={item.id}
-                  style={{
-                    background: "var(--surface-2)",
-                    border: "1px solid var(--border)",
-                    borderRadius: "0.5rem",
-                    overflow: "hidden",
-                    display: "flex",
-                    flexDirection: "column",
-                    position: "relative",
-                  }}
+                  class="media-card"
                 >
                   {/* Thumbnail */}
-                  <div style={{ height: "140px", background: "var(--surface-3)", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", position: "relative" }}>
+                  <div class="media-card-thumb">
                     {item.file_type === "image" || item.url.match(/\.(jpeg|jpg|gif|png|svg|webp|avif)/i) ? (
                       <img
                         src={item.local_url || item.url}
@@ -315,65 +508,45 @@ export default component$(() => {
                   </div>
 
                   {/* Content info */}
-                  <div style={{ padding: "0.75rem", flex: 1, display: "flex", flexDirection: "column", justifyContent: "space-between", gap: "0.5rem" }}>
+                  <div class="media-card-body">
                     <div>
-                      <div style={{ fontSize: "0.8125rem", fontWeight: "600", color: "var(--text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={item.filename}>
+                      <div class="media-card-name" title={item.filename}>
                         {item.filename}
                       </div>
-                      <div style={{ fontSize: "0.7rem", color: "var(--text-secondary)", marginTop: "0.15rem", display: "flex", justifyContent: "space-between" }}>
+                      <div class="media-card-meta">
                         <span>{(item.size_bytes / 1024).toFixed(0)} KB</span>
                         <span style={{ textTransform: "uppercase" }}>{item.storage_provider}</span>
                       </div>
                     </div>
 
                     {/* Actions */}
-                    <div style={{ display: "flex", gap: "0.375rem", borderTop: "1px solid var(--border)", paddingTop: "0.5rem" }}>
+                    <div class="media-card-actions">
                       <button
                         type="button"
+                        class="media-copy-btn"
                         onClick$={() => handleCopyUrl(item)}
-                        style={{
-                          flex: 1,
-                          height: "1.875rem",
-                          background: "var(--surface-3)",
-                          border: "1px solid var(--border)",
-                          borderRadius: "0.25rem",
-                          color: "var(--text-primary)",
-                          fontSize: "0.75rem",
-                          fontWeight: "500",
-                          cursor: "pointer",
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          gap: "0.25rem",
-                        }}
                       >
                         {copiedId.value === item.id ? (
                           <>
-                            <LuCheck style="width:0.75rem;height:0.75rem;color:var(--success);" /> Copied
+                            <LuCheck style="width:0.75rem;height:0.75rem;color:var(--success);flex-shrink:0;" />
+                            <span class="full-text">Copied</span>
+                            <span class="short-text">Copied</span>
                           </>
                         ) : (
                           <>
-                            <LuCopy style="width:0.75rem;height:0.75rem;" /> Copy Link
+                            <LuCopy style="width:0.75rem;height:0.75rem;flex-shrink:0;" />
+                            <span class="full-text">Copy Link</span>
+                            <span class="short-text">Copy</span>
                           </>
                         )}
                       </button>
 
                       <button
                         type="button"
+                        class="media-delete-btn"
                         disabled={deletingId.value === item.id}
                         onClick$={() => handleDelete(item.id)}
-                        style={{
-                          width: "1.875rem",
-                          height: "1.875rem",
-                          background: "rgba(239,68,68,0.08)",
-                          border: "1px solid rgba(239,68,68,0.25)",
-                          borderRadius: "0.25rem",
-                          color: "var(--error)",
-                          cursor: "pointer",
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                        }}
+                        title="Delete Media"
                       >
                         <LuTrash2 style="width:0.75rem;height:0.75rem;" />
                       </button>
@@ -385,7 +558,7 @@ export default component$(() => {
 
             {/* Pagination footer */}
             {mediaList.value.length > PAGE_SIZE && (
-              <div style={{ padding: "0.75rem 0.875rem", borderTop: "1px solid var(--border)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "1rem", marginTop: "1.5rem" }}>
+              <div class="media-pagination">
                 <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
                   Showing {Math.min(displayLimit.value, mediaList.value.length)} of {mediaList.value.length} files · newest first
                 </span>

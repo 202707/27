@@ -269,7 +269,7 @@ export const SliderModal = component$<SliderModalProps>(({ open, editingSlider, 
             <label style={{ display: "block", fontSize: "0.8125rem", fontWeight: "600", color: "var(--text-secondary)", marginBottom: "0.375rem" }}>
               Destination Storage Provider
             </label>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.5rem" }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "0.5rem" }}>
               <button
                 type="button"
                 onClick$={() => { storageProvider.value = "r2"; }}
@@ -336,7 +336,7 @@ export const SliderModal = component$<SliderModalProps>(({ open, editingSlider, 
             {/* Missing Provider Warning */}
             {((storageProvider.value === "r2" && !r2Connected.value) ||
               (storageProvider.value === "webflow" && !webflowConnected.value)) && (
-                <div style={{ marginTop: "0.5rem", padding: "0.5rem 0.75rem", background: "rgba(239,68,68,0.1)", border: "1px solid rgba(239,68,68,0.25)", borderRadius: "0.375rem", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                <div style={{ marginTop: "0.5rem", padding: "0.5rem 0.75rem", background: "rgba(239,68,68,0.1)", border: "1px solid rgba(239,68,68,0.25)", borderRadius: "0.375rem", display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "0.5rem" }}>
                   <span style={{ fontSize: "0.75rem", color: "var(--error)" }}>
                     {storageProvider.value === "r2" ? "Cloudflare R2 is not connected." : "Webflow API token & site ID are not connected."}
                   </span>
@@ -407,8 +407,8 @@ export const SliderModal = component$<SliderModalProps>(({ open, editingSlider, 
               </div>
             )}
 
-            <div style={{ display: "flex", gap: "0.5rem", justifyContent: "center" }}>
-              <label style={{ padding: "0.55rem 1rem", background: "var(--button-primary-bg)", color: "var(--button-primary-text)", borderRadius: "0.375rem", fontSize: "0.8125rem", fontWeight: "600", cursor: uploading.value ? "not-allowed" : "pointer", display: "inline-flex", alignItems: "center", gap: "0.375rem" }}>
+            <div style={{ display: "flex", gap: "0.5rem", justifyContent: "center", flexWrap: "wrap" }}>
+              <label style={{ padding: "0.55rem 1rem", background: "var(--button-primary-bg)", color: "var(--button-primary-text)", borderRadius: "0.375rem", fontSize: "0.8125rem", fontWeight: "600", cursor: uploading.value ? "not-allowed" : "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "0.375rem", flex: "1 1 180px" }}>
                 <LuUpload style={{ width: "0.875rem", height: "0.875rem" }} />
                 <span>Upload Multiple Files</span>
                 <input type="file" multiple accept="image/*" onChange$={handlePickMultipleFiles} disabled={uploading.value} style={{ display: "none" }} />
@@ -417,7 +417,7 @@ export const SliderModal = component$<SliderModalProps>(({ open, editingSlider, 
               <button
                 type="button"
                 onClick$={() => { mediaPickerOpen.value = true; }}
-                style={{ padding: "0.55rem 1rem", background: "var(--surface-3)", border: "1px solid var(--border)", borderRadius: "0.375rem", fontSize: "0.8125rem", fontWeight: "600", color: "var(--text-primary)", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "0.375rem" }}
+                style={{ padding: "0.55rem 1rem", background: "var(--surface-3)", border: "1px solid var(--border)", borderRadius: "0.375rem", fontSize: "0.8125rem", fontWeight: "600", color: "var(--text-primary)", cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "0.375rem", flex: "1 1 180px" }}
               >
                 <LuImage style={{ width: "0.875rem", height: "0.875rem" }} />
                 <span>Pick from Media Library</span>

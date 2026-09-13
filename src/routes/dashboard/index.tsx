@@ -504,11 +504,11 @@ export default component$(() => {
       border: 1px solid var(--border);
       color: var(--text-secondary);
       cursor: pointer;
-      display: flex;
+      display: inline-flex;
       align-items: center;
-      gap: 4px;
+      justify-content: center;
       font-size: 0.7rem;
-      padding: 2px 6px;
+      padding: 3px 5px;
       border-radius: 4px;
       flex-shrink: 0;
       transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
@@ -630,9 +630,15 @@ export default component$(() => {
   const billDesign = taxConfig.value?.default_bill_design || "dotmatrix";
   const taxMode = taxConfig.value?.tax_mode || "item";
 
-  // Subdomain URL format: https://{profileSlug}.businesskit.io
-  const displayDomain = profileSlug ? `${profileSlug}.businesskit.io` : "businesskit.io";
-  const publicUrl = profileSlug ? `https://${profileSlug}.businesskit.io` : "https://businesskit.io";
+  // Dynamic TLD from userDB settings.country: if "IN" use .in, otherwise .io
+  const userCountry = (settings.value?.country ?? "IN").trim().toUpperCase();
+  const domainSuffix = userCountry === "IN" ? "businesskit.in" : "businesskit.io";
+  const supportEmail = `support@${domainSuffix}`;
+  const docsUrl = `https://${domainSuffix}/docs`;
+
+  // Subdomain URL format: https://{profileSlug}.businesskit.in or .io
+  const displayDomain = profileSlug ? `${profileSlug}.${domainSuffix}` : domainSuffix;
+  const publicUrl = profileSlug ? `https://${profileSlug}.${domainSuffix}` : `https://${domainSuffix}`;
 
   const handleCopyUrl = $(async () => {
     try {
@@ -752,7 +758,7 @@ export default component$(() => {
           community: { id: "community", name: "Community", description: "Build a community around your brand", tagline: "Host discussions, events & members.", iconId: "community", href: "/dashboard/community", color: "#EC4899" },
           gsc: { id: "gsc", name: "GSC", description: "Google Search Console analytics", tagline: "Track SEO performance.", iconId: "website", href: "/dashboard/gsc", color: "#10B981" },
           feedback: { id: "feedback", name: "Feedback", description: "Collect user feedback & votes", tagline: "Feature requests & bug reports.", iconId: "form", href: "/dashboard/feedback", color: "#F59E0B" },
-          review: { id: "review", name: "Testimonials", description: "Collect and showcase reviews", tagline: "Gather customer reviews.", iconId: "testimonials", href: "/dashboard/testimonials", color: "#F43F5E" },
+          review: { id: "review", name: "Reviews", description: "Collect and showcase reviews", tagline: "Gather customer reviews.", iconId: "testimonials", href: "/dashboard/testimonials", color: "#F43F5E" },
           affiliate: { id: "affiliate", name: "Affiliate", description: "Manage affiliate programs", tagline: "Track referrals & payouts.", iconId: "link-in-bio", href: "/dashboard/affiliate", color: "#A855F7" },
           forms: { id: "forms", name: "Form", description: "Create beautiful forms and surveys", tagline: "Build forms & surveys.", iconId: "form", href: "/dashboard/forms", color: "#F97316" },
           jobs: { id: "jobs", name: "Jobs", description: "Post job listings and hire talent", tagline: "Manage job postings.", iconId: "jobs", href: "/dashboard/jobs", color: "#8B5CF6" },
@@ -958,7 +964,7 @@ export default component$(() => {
             <div class="info-list" style="gap:7px">
               {/* Email */}
               <a
-                href="mailto:support@businesskit.io"
+                href={`mailto:${supportEmail}`}
                 class="support-channel-item"
                 target="_blank"
                 rel="noreferrer"
@@ -967,7 +973,7 @@ export default component$(() => {
                   <LuMail style="width:14px;height:14px;flex-shrink:0" />
                   <div class="channel-text">
                     <div class="channel-title">Email Support</div>
-                    <div class="channel-subtitle">support@businesskit.io</div>
+                    <div class="channel-subtitle">{supportEmail}</div>
                   </div>
                 </div>
                 <LuArrowRight class="channel-arrow" style="width:12px;height:12px;flex-shrink:0" />
@@ -1010,7 +1016,7 @@ export default component$(() => {
 
             <div class="card-footer-action">
               <a
-                href="https://businesskit.io/docs"
+                href={docsUrl}
                 target="_blank"
                 rel="noreferrer"
                 class="bottom-card-btn"
@@ -1150,18 +1156,13 @@ export default component$(() => {
                     type="button"
                     class="url-copy-btn"
                     onClick$={handleCopyUrl}
-                    title="Copy public URL"
+                    title={copiedUrl.value ? "Copied" : "Copy public URL"}
+                    aria-label="Copy public URL"
                   >
                     {copiedUrl.value ? (
-                      <>
-                        <LuCheck style="width:11px;height:11px;color:var(--success)" />
-                        <span style="color:var(--success)">Copied</span>
-                      </>
+                      <LuCheck style="width:12px;height:12px;color:var(--success)" />
                     ) : (
-                      <>
-                        <LuCopy style="width:11px;height:11px" />
-                        <span>Copy</span>
-                      </>
+                      <LuCopy style="width:12px;height:12px" />
                     )}
                   </button>
                 </div>

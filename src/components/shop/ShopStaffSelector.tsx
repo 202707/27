@@ -12,11 +12,13 @@ import {
   component$,
   useSignal,
   useVisibleTask$,
+  useStylesScoped$,
   $,
   type Signal,
   type PropFunction,
 } from "@builder.io/qwik";
 import { invoke } from "@tauri-apps/api/core";
+import { LuUser, LuChevronDown } from "@qwikest/icons/lucide";
 
 export interface ShopStaffMember {
   id: string;
@@ -30,13 +32,133 @@ export interface ShopStaffSelectorProps {
   selectedStaffId: Signal<string | null | undefined>;
   staffList?: Signal<ShopStaffMember[]> | ShopStaffMember[];
   onStaffChange$?: PropFunction<(staffId: string | null) => void>;
-  variant?: "top-bar" | "form-field";
+  variant?: "top-bar" | "form-field" | "button";
   label?: string;
   allowGlobalSync?: boolean;
   disabled?: boolean;
 }
 
+const STYLES = `
+  .bk-staff-btn {
+    position: relative;
+    display: inline-flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: nowrap;
+    height: 2.25rem;
+    padding: 0 0.625rem;
+    border-radius: 0.375rem;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    cursor: pointer;
+    box-sizing: border-box;
+    white-space: nowrap;
+    transition: all 0.15s ease;
+    background: var(--surface-2);
+    color: var(--text-secondary);
+    border: 1px solid var(--border);
+    gap: 0.35rem;
+    min-width: 0;
+    width: auto;
+    overflow: hidden;
+  }
+  .bk-staff-btn:hover {
+    background: var(--surface-3);
+    color: var(--text-primary);
+    border-color: var(--border-hover, var(--border));
+  }
+  .bk-staff-topbar {
+    position: relative;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: nowrap;
+    gap: 0.375rem;
+    min-width: 0;
+  }
+  .bk-staff-label {
+    font-size: 0.8125rem;
+    color: var(--text-secondary);
+    font-weight: 500;
+    white-space: nowrap;
+    flex-shrink: 0;
+    line-height: 1;
+  }
+  .bk-staff-name-display {
+    display: inline-block;
+    font-size: 0.8125rem;
+    color: var(--text-primary);
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+    line-height: 1.2;
+  }
+  .bk-staff-chevron-wrapper {
+    margin-left: 0.15rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    color: var(--text-secondary);
+    line-height: 1;
+  }
+  .bk-staff-overlay-select {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: pointer;
+    z-index: 2;
+  }
+  .bk-staff-topbar-select {
+    height: 1.85rem;
+    padding: 0 0.5rem;
+    background: transparent;
+    border: 1px solid var(--border);
+    border-radius: 0.25rem;
+    font-size: 0.75rem;
+    color: var(--text-primary);
+    cursor: pointer;
+    outline: none;
+    font-weight: 500;
+    max-width: 140px;
+    min-width: 0;
+    white-space: nowrap;
+  }
+  @media (max-width: 640px) {
+    .bk-staff-btn {
+      padding: 0 0.35rem;
+      gap: 0.25rem;
+      font-size: 0.75rem;
+      justify-content: center;
+      width: 100%;
+    }
+    .bk-staff-label {
+      display: none !important;
+    }
+    .bk-staff-name-display {
+      display: inline-block !important;
+      font-size: 0.75rem;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .bk-staff-chevron-wrapper {
+      margin-left: 0.15rem !important;
+      flex-shrink: 0 !important;
+      display: inline-flex !important;
+    }
+  }
+`;
+
 export const ShopStaffSelector = component$<ShopStaffSelectorProps>((props) => {
+  useStylesScoped$(STYLES);
+
   const internalStaffList = useSignal<ShopStaffMember[]>([]);
   const isLoaded = useSignal(false);
   const variant = props.variant || "top-bar";
@@ -110,30 +232,56 @@ export const ShopStaffSelector = component$<ShopStaffSelectorProps>((props) => {
   })();
 
   const currentVal = props.selectedStaffId.value || "";
+  const selectedStaffMember = activeStaffList.find((s) => s.id === currentVal);
+  const selectedStaffName = selectedStaffMember
+    ? (selectedStaffMember.name || selectedStaffMember.display_name || "Staff")
+    : "You";
+
+  if (variant === "button") {
+    return (
+      <div
+        class="bk-staff-btn"
+        title={selectedStaffMember ? `Staff: ${selectedStaffName}${selectedStaffMember.role ? ` (${selectedStaffMember.role})` : ""}` : "Staff: You (None selected)"}
+      >
+        <LuUser style={{ width: "0.875rem", height: "0.875rem", flexShrink: 0, color: "var(--text-secondary)" }} />
+        <span class="bk-staff-label">
+          {props.label ?? "Staff:"}
+        </span>
+        <span class="bk-staff-name-display">
+          {selectedStaffName}
+        </span>
+        <span class="bk-staff-chevron-wrapper" style={{ marginLeft: "0.15rem", display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+          <LuChevronDown style={{ width: "0.75rem", height: "0.75rem", flexShrink: 0, color: "var(--text-secondary)" }} />
+        </span>
+        <select
+          value={currentVal}
+          onChange$={handleChange}
+          disabled={props.disabled}
+          class="bk-staff-overlay-select"
+          title="Select active staff member"
+        >
+          <option value="" selected={!currentVal}>None (You)</option>
+          {activeStaffList.map((s) => (
+            <option key={s.id} value={s.id} selected={s.id === currentVal}>
+              {`${s.name || s.display_name || "Staff"}${s.role ? ` (${s.role})` : ""}`}
+            </option>
+          ))}
+        </select>
+      </div>
+    );
+  }
 
   if (variant === "top-bar") {
     return (
-      <div style={{ display: "flex", alignItems: "center", gap: "0.375rem" }}>
-        <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)", fontWeight: "500", whiteSpace: "nowrap" }}>
+      <div class="bk-staff-topbar">
+        <span class="bk-staff-label" style="font-size: 0.75rem;">
           {props.label ?? "Staff:"}
         </span>
         <select
           value={currentVal}
           onChange$={handleChange}
           disabled={props.disabled}
-          style={{
-            height: "1.85rem",
-            padding: "0 0.5rem",
-            background: "transparent",
-            border: "1px solid var(--border)",
-            borderRadius: "0.25rem",
-            fontSize: "0.75rem",
-            color: "var(--text-primary)",
-            cursor: props.disabled ? "not-allowed" : "pointer",
-            outline: "none",
-            fontWeight: "500",
-            maxWidth: "140px",
-          }}
+          class="bk-staff-topbar-select"
           title="Select active staff member"
         >
           <option value="" selected={!currentVal}>None (You)</option>

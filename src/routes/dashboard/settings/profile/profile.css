@@ -573,6 +573,16 @@
   font-family: "DM Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
 }
 
+@container (max-width: 900px) {
+  .profile-main {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  .preview-card {
+    position: static !important;
+  }
+}
+
 @media (max-width: 1240px) {
   .profile-main {
     grid-template-columns: minmax(0, 1fr);
@@ -596,6 +606,23 @@
 
   .privacy-toggle {
     align-self: flex-start;
+  }
+}
+
+@container (max-width: 580px) {
+  .avatar-field {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+  }
+
+  .avatar-preview {
+    width: 4.75rem !important;
+    height: 4.75rem !important;
+  }
+
+  .avatar-row {
+    width: 100% !important;
+    flex-direction: column !important;
   }
 }
 

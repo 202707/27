@@ -219,6 +219,13 @@ const SLASH_COMMANDS: SlashCommandItem[] = [
     category: "shop",
   },
   {
+    id: "update-price",
+    slash: "/update-price",
+    name: "Update Price / Markup",
+    desc: "Update selling price, cost, markup %, or MRP for a product SKU",
+    category: "shop",
+  },
+  {
     id: "create-invoice",
     slash: "/create-invoice",
     name: "Create Invoice",
@@ -321,6 +328,8 @@ const STYLES = `
     background: var(--background);
     padding: 0.75rem;
     box-sizing: border-box;
+    container-type: inline-size;
+    container-name: agents-page;
   }
 
   .agents-workspace {
@@ -332,6 +341,8 @@ const STYLES = `
     gap: 0.75rem;
     box-sizing: border-box;
     position: relative;
+    container-type: inline-size;
+    container-name: agents-workspace;
   }
 
   .panel-sessions {
@@ -361,27 +372,66 @@ const STYLES = `
     min-height: 0;
     overflow: hidden;
     box-sizing: border-box;
-  }
-
-  @media (max-width: 768px) {
-    .agents-page-wrap {
-      padding: 0.5rem 0.5rem calc(4.5rem + env(safe-area-inset-bottom, 0px)) 0.5rem;
-    }
-    .panel-sessions {
-      display: none;
-    }
-    .desktop-title {
-      display: none !important;
-    }
+    container-type: inline-size;
+    container-name: panel-chat;
   }
 
   .mobile-only-trigger {
     display: none;
   }
 
-  @media (max-width: 768px) {
+  /* Left panel (chat list) hides when screen or container gets smaller / when agent sidebar opens */
+  @container agents-workspace (max-width: 860px) {
+    .panel-sessions {
+      display: none !important;
+    }
+    .desktop-title {
+      display: none !important;
+    }
     .mobile-only-trigger {
-      display: block;
+      display: block !important;
+    }
+  }
+
+  @container agents-page (max-width: 860px) {
+    .panel-sessions {
+      display: none !important;
+    }
+    .desktop-title {
+      display: none !important;
+    }
+    .mobile-only-trigger {
+      display: block !important;
+    }
+  }
+
+  @container (max-width: 860px) {
+    .panel-sessions {
+      display: none !important;
+    }
+    .desktop-title {
+      display: none !important;
+    }
+    .mobile-only-trigger {
+      display: block !important;
+    }
+  }
+
+  @media (max-width: 860px) {
+    .panel-sessions {
+      display: none !important;
+    }
+    .desktop-title {
+      display: none !important;
+    }
+    .mobile-only-trigger {
+      display: block !important;
+    }
+  }
+
+  @media (max-width: 768px) {
+    .agents-page-wrap {
+      padding: 0.5rem 0.5rem calc(4.5rem + env(safe-area-inset-bottom, 0px)) 0.5rem;
     }
   }
 
@@ -412,6 +462,19 @@ const STYLES = `
     box-sizing: border-box;
     user-select: text !important;
     -webkit-user-select: text !important;
+  }
+
+  @container panel-chat (max-width: 540px) {
+    .agent-body {
+      padding: 1rem 0.75rem !important;
+      gap: 1rem !important;
+    }
+    .agent-header {
+      padding: 0 0.75rem !important;
+    }
+    .agent-composer {
+      padding: 0.5rem 0.75rem 0.75rem 0.75rem !important;
+    }
   }
 
   @keyframes agentFadeIn {
@@ -477,15 +540,63 @@ const STYLES = `
     box-sizing: border-box;
   }
 
+  @container panel-chat (max-width: 820px) {
+    .starter-cards-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @container panel-chat (max-width: 540px) {
+    .starter-cards-grid {
+      grid-template-columns: repeat(1, minmax(0, 1fr)) !important;
+    }
+  }
+
+  @container agents-workspace (max-width: 820px) {
+    .starter-cards-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @container agents-workspace (max-width: 540px) {
+    .starter-cards-grid {
+      grid-template-columns: repeat(1, minmax(0, 1fr)) !important;
+    }
+  }
+
+  @container agents-page (max-width: 820px) {
+    .starter-cards-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @container agents-page (max-width: 540px) {
+    .starter-cards-grid {
+      grid-template-columns: repeat(1, minmax(0, 1fr)) !important;
+    }
+  }
+
+  @container (max-width: 820px) {
+    .starter-cards-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @container (max-width: 540px) {
+    .starter-cards-grid {
+      grid-template-columns: repeat(1, minmax(0, 1fr)) !important;
+    }
+  }
+
   @media (max-width: 1060px) {
     .starter-cards-grid {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
 
-  @media (max-width: 580px) {
+  @media (max-width: 640px) {
     .starter-cards-grid {
-      grid-template-columns: repeat(1, minmax(0, 1fr));
+      grid-template-columns: repeat(1, minmax(0, 1fr)) !important;
     }
   }
 
@@ -2107,6 +2218,7 @@ const ToolResultCard = component$<{ tool: UiToolAction }>(({ tool }) => {
       case "inventory_receive_purchase_invoice":
       case "inventory_add_stock":
       case "inventory_get_levels":
+      case "product_update_pricing":
         return <LuPackage style="width:0.875rem;height:0.875rem;color:var(--text-secondary);" />;
       case "invoice_create":
       case "invoice_send":
@@ -2125,6 +2237,8 @@ const ToolResultCard = component$<{ tool: UiToolAction }>(({ tool }) => {
     switch (tool.tool) {
       case "inventory_receive_purchase_invoice":
         return "Purchase Invoice Received";
+      case "product_update_pricing":
+        return "Product Pricing Updated";
       case "inventory_add_stock":
         return "Stock Inventory Updated";
       case "inventory_get_levels":
@@ -2154,8 +2268,10 @@ const ToolResultCard = component$<{ tool: UiToolAction }>(({ tool }) => {
             const name = item.item_name || item.name || item.sku || "Item";
             const qty = item.quantity_received ?? item.quantity_delta ?? item.quantity_on_hand ?? item.qty;
             const cost = item.unit_cost ?? item.unit_price;
+            const selling = item.selling_price;
             if (qty !== undefined && cost !== undefined && cost > 0) {
-              return `${name} (+${qty} @ ₹${cost})`;
+              const spStr = selling ? ` · Selling ₹${selling}` : "";
+              return `${name} (+${qty} @ ₹${cost}${spStr})`;
             } else if (qty !== undefined) {
               return `${name} (${qty >= 0 ? "+" : ""}${qty})`;
             }

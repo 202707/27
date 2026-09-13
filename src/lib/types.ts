@@ -790,6 +790,8 @@ export interface ShopItem {
   seo_og_image?: string | null;
   seo_robots?: string | null;
   seo_block_indexing?: number;
+  notes?: string | null;
+  agent_notes?: string | null;
   archived?: number;
   archived_at?: number | null;
   avg_rating?: number;
@@ -835,6 +837,8 @@ export interface CreateShopItemData {
   seo_og_image?: string;
   seo_robots?: string;
   seo_block_indexing?: number;
+  notes?: string;
+  agent_notes?: string;
 }
 
 export interface UpdateShopItemData {
@@ -877,6 +881,8 @@ export interface UpdateShopItemData {
   seo_og_image?: string;
   seo_robots?: string;
   seo_block_indexing?: number;
+  notes?: string;
+  agent_notes?: string;
 }
 
 // ── Jobs ───────────────────────────────────────────────────────────────────────
@@ -1288,6 +1294,7 @@ export interface ContactRow {
   tags: string;
   custom_fields: string;
   notes: string | null;
+  agent_notes?: string | null;
   groups: string;
   total_spent_cents: number;
   total_purchases: number;
@@ -1318,6 +1325,7 @@ export interface CreateContactData {
   source?: string | null;
   tags?: string | null;
   notes?: string | null;
+  agent_notes?: string | null;
   message?: string | null;
 }
 
@@ -1338,6 +1346,7 @@ export interface UpdateContactData {
   next_action?: string | null;
   tags?: string | null;
   notes?: string | null;
+  agent_notes?: string | null;
   lead_score?: number | null;
   icp_match?: string | null;
   urgency?: string | null;
@@ -1367,6 +1376,7 @@ export interface DealRow {
   closed_at: number | null;
   lost_reason: string | null;
   notes: string | null;
+  agent_notes?: string | null;
   product_id: string | null;
   line_items: string;
   created_at: number;
@@ -1383,6 +1393,7 @@ export interface CreateDealData {
   expected_close_at?: number | null;
   product_id?: string | null;
   notes?: string | null;
+  agent_notes?: string | null;
 }
 
 export interface ActivityRow {
@@ -1553,6 +1564,7 @@ export interface ShopCustomer {
   total_orders: number;
   total_spent: number;
   notes?: string | null;
+  agent_notes?: string | null;
   tags?: string | null;
   collect_taxes: number;
   accepts_email_marketing: number;

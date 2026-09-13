@@ -228,7 +228,6 @@ export const AppsDashboardCard = component$<AppsDashboardCardProps>((props) => {
     overflow: hidden;
     text-decoration: none;
     color: inherit;
-    transition: transform ${transitions.fast};
   `;
 
   const shellStyleList = `
@@ -241,13 +240,12 @@ export const AppsDashboardCard = component$<AppsDashboardCardProps>((props) => {
     overflow: hidden;
     text-decoration: none;
     color: inherit;
-    transition: transform ${transitions.fast};
     border: 1px solid var(--border);
   `;
 
   const shellStyle = isList ? shellStyleList : shellStyleGrid;
 
-  const interactiveClass = isDisabled ? "opacity-70 cursor-default" : "hover:-translate-y-0.5 cursor-pointer";
+  const interactiveClass = isDisabled ? "opacity-70 cursor-default" : "cursor-pointer";
 
   const content = (
     <>
@@ -360,7 +358,7 @@ export const AppsDashboardCard = component$<AppsDashboardCardProps>((props) => {
   if (isInstallable && !isInstalled) {
     return (
       <div
-        class={installing ? "cursor-default" : "hover:-translate-y-0.5 cursor-pointer"}
+        class={installing ? "cursor-default" : "cursor-pointer"}
         style={shellStyle}
         onClick$={props.onInstall$}
       >

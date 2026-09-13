@@ -12,6 +12,7 @@ import { InvoiceDetailSlideOver, type InvoiceBasic, type InvoiceDetail } from "~
 import { BillingTable } from "~/components/shop/BillingTable";
 import { InvoicePrintModal, openWhatsAppInvoice } from "~/components/shop/InvoicePrintModal";
 import { OnlineOrderReviewSlideOver } from "~/components/shop/OnlineOrderReviewSlideOver";
+import { ShopStaffSelector } from "~/components/shop/ShopStaffSelector";
 import { fmtMoney } from "~/lib/fin-format";
 import { ProductsCtx } from "../layout";
 
@@ -36,6 +37,19 @@ const STYLES = `
     display: flex;
     gap: 0.5rem;
     align-items: center;
+    flex-wrap: wrap;
+  }
+  .pb-actions-row {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+  }
+  .pb-action-col {
+    display: flex;
+    align-items: center;
+  }
+  .pb-action-col > * {
+    width: 100%;
   }
   .pb-btn {
     height: 2.25rem;
@@ -63,10 +77,11 @@ const STYLES = `
   .pb-btn-primary {
     background: var(--button-primary-bg);
     color: var(--button-primary-text);
-    border: 1px solid transparent;
+    border: 1px solid var(--border);
   }
   .pb-btn-primary:hover {
     opacity: 0.92;
+    border-color: var(--border-hover, var(--border));
   }
   .pb-toggle-container {
     display: inline-flex;
@@ -108,7 +123,17 @@ const STYLES = `
     border-bottom: 1px solid var(--border);
   }
   .billing-table-row:hover {
-    background: var(--surface-3, rgba(255, 255, 255, 0.04));
+    background: var(--surface-2);
+  }
+  .billing-table-header th {
+    padding: 0.625rem 0.875rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--text-secondary);
+    text-align: left;
+    white-space: nowrap;
+    user-select: none;
+    background: var(--surface-3);
   }
   @keyframes pb-spin {
     from { transform: rotate(0deg); }
@@ -146,12 +171,51 @@ const STYLES = `
     .pb-header {
       flex-direction: column;
       align-items: stretch;
+      gap: 0.75rem;
     }
     .pb-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 0.375rem;
       width: 100%;
     }
+    .pb-actions-row {
+      display: flex;
+      width: 100%;
+      gap: 0.375rem;
+      align-items: center;
+    }
+    .pb-action-col {
+      flex: 1 1 0;
+      min-width: 0;
+      width: 100%;
+      display: flex;
+    }
     .pb-btn {
-      flex: 1;
+      width: 100%;
+      min-width: 0;
+      padding: 0 0.35rem;
+      font-size: 0.75rem;
+      gap: 0.25rem;
+      box-sizing: border-box;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .pb-btn svg {
+      flex-shrink: 0;
+      width: 0.875rem !important;
+      height: 0.875rem !important;
+    }
+    .pb-btn span,
+    .pb-btn select {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
     }
   }
 `;
@@ -171,6 +235,7 @@ export default component$(() => {
   const prefillCustomerIdForModal = useSignal<string | null>(null);
   const prefillCustomerForModal = useSignal<CustomerBasic | null>(null);
   const salesOrderIdForModal = useSignal<string | null>(null);
+  const activeStaffId = useSignal<string | null>(null);
 
   const activeTab = useSignal<"invoices" | "orders">(
     loc.url.searchParams.get("tab") === "orders" ? "orders" : "invoices"
@@ -683,44 +748,59 @@ export default component$(() => {
       <div class="pb-header">
         <h1 style={{ fontSize: "1.125rem", fontWeight: "600", color: "var(--text-primary)", margin: 0 }}>Product Billing & Wholesale</h1>
         <div class="pb-actions">
-          <button type="button" onClick$={$(() => nav("/dashboard/shop/products/billing/analytics/"))} class="pb-btn pb-btn-secondary">
-            <LuBarChart2 style="width:1rem;height:1rem;" />
-            Analytics
-          </button>
-          <button
-            type="button"
-            onClick$={$(() => { showShiftModal.value = true; })}
-            class="pb-btn pb-btn-secondary"
-            style={activeShift.value ? { borderColor: "rgba(16, 185, 129, 0.4)", color: "var(--text-primary)" } : undefined}
-            title={activeShift.value ? `Active Shift #${activeShift.value.id.slice(-8)} (Opened by ${activeShift.value.opened_by_name || activeShift.value.opened_by})` : "POS Register Drawer & Daily Shift Reconciliation (Z-Report)"}
-          >
-            <LuDollarSign style="width:1rem;height:1rem;color:#10b981;" />
-            {activeShift.value ? "Close Shift" : "Register Shift"}
-          </button>
-          <button type="button" onClick$={$(() => {
-            editInvoiceForModal.value = null;
-            prefillLinesForModal.value = [];
-            prefillCustomerNameForModal.value = "";
-            prefillCustomerIdForModal.value = null;
-            prefillCustomerForModal.value = null;
-            salesOrderIdForModal.value = null;
-            showCustomBillModal.value = true;
-          })} class="pb-btn pb-btn-secondary" title="Create bill with live inline discount and price editing">
-            <LuSlidersHorizontal style="width:1rem;height:1rem;" />
-            Custom Bill
-          </button>
-          <button type="button" onClick$={$(() => {
-            editInvoiceForModal.value = null;  // always start fresh for New Bill
-            prefillLinesForModal.value = [];
-            prefillCustomerNameForModal.value = "";
-            prefillCustomerIdForModal.value = null;
-            prefillCustomerForModal.value = null;
-            salesOrderIdForModal.value = null;
-            showBillModal.value = true;
-          })} class="pb-btn pb-btn-primary">
-            <LuPlus style="width:1rem;height:1rem;" />
-            New Bill
-          </button>
+          <div class="pb-actions-row pb-actions-row-top">
+            <div class="pb-action-col">
+              <ShopStaffSelector selectedStaffId={activeStaffId} variant="button" />
+            </div>
+            <div class="pb-action-col">
+              <button
+                type="button"
+                onClick$={$(() => { showShiftModal.value = true; })}
+                class="pb-btn pb-btn-secondary"
+                style={activeShift.value ? { borderColor: "rgba(16, 185, 129, 0.4)", color: "var(--text-primary)" } : undefined}
+                title={activeShift.value ? `Active Shift #${activeShift.value.id.slice(-8)} (Opened by ${activeShift.value.opened_by_name || activeShift.value.opened_by})` : "POS Register Drawer & Daily Shift Reconciliation (Z-Report)"}
+              >
+                <LuDollarSign style={{ width: "0.875rem", height: "0.875rem", flexShrink: 0, color: "#10b981" }} />
+                <span>{activeShift.value ? "Close Shift" : "Register Shift"}</span>
+              </button>
+            </div>
+            <div class="pb-action-col">
+              <button type="button" onClick$={$(() => nav("/dashboard/shop/products/billing/analytics/"))} class="pb-btn pb-btn-secondary">
+                <LuBarChart2 style={{ width: "0.875rem", height: "0.875rem", flexShrink: 0 }} />
+                <span>Analytics</span>
+              </button>
+            </div>
+          </div>
+          <div class="pb-actions-row pb-actions-row-bottom">
+            <div class="pb-action-col">
+              <button type="button" onClick$={$(() => {
+                editInvoiceForModal.value = null;
+                prefillLinesForModal.value = [];
+                prefillCustomerNameForModal.value = "";
+                prefillCustomerIdForModal.value = null;
+                prefillCustomerForModal.value = null;
+                salesOrderIdForModal.value = null;
+                showCustomBillModal.value = true;
+              })} class="pb-btn pb-btn-secondary" title="Create bill with live inline discount and price editing">
+                <LuSlidersHorizontal style={{ width: "0.875rem", height: "0.875rem", flexShrink: 0 }} />
+                <span>Custom Bill</span>
+              </button>
+            </div>
+            <div class="pb-action-col">
+              <button type="button" onClick$={$(() => {
+                editInvoiceForModal.value = null;  // always start fresh for New Bill
+                prefillLinesForModal.value = [];
+                prefillCustomerNameForModal.value = "";
+                prefillCustomerIdForModal.value = null;
+                prefillCustomerForModal.value = null;
+                salesOrderIdForModal.value = null;
+                showBillModal.value = true;
+              })} class="pb-btn pb-btn-primary">
+                <LuPlus style={{ width: "0.875rem", height: "0.875rem", flexShrink: 0 }} />
+                <span>New Bill</span>
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 

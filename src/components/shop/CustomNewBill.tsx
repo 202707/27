@@ -34,6 +34,7 @@ import {
   LuChevronRight,
   LuX,
   LuInfo,
+  LuPencil,
 } from "@qwikest/icons/lucide";
 import { invoke } from "@tauri-apps/api/core";
 import { SlideOver } from "~/components/SlideOver";
@@ -50,6 +51,7 @@ import {
   type TaxConfig,
   type BilledResult,
   type PrefillBillLine,
+  type SplitPaymentEntry,
   calcItemTaxRate,
   calcFreeQty,
 } from "./NewBillModal";
@@ -93,7 +95,7 @@ const STYLES = `
   .cnb-catalog-panel {
     flex: 1;
     min-width: 260px;
-    max-width: 380px;
+    max-width: 396px;
     display: flex;
     flex-direction: column;
     gap: 0.75rem;
@@ -134,28 +136,44 @@ const STYLES = `
   }
   .cnb-item-card {
     background: var(--surface-2);
-    border: 1px solid var(--border);
+    border: 0.5px solid var(--border);
     border-radius: 0.5rem;
     overflow: hidden;
     cursor: pointer;
-    transition: border-color 150ms ease, transform 0.1s;
+    transition: border-color 150ms ease, box-shadow 150ms ease;
     user-select: none;
     position: relative;
     display: flex;
     flex-direction: column;
-    min-height: 80px;
+    min-height: 85px;
+    height: auto;
     flex-shrink: 0;
   }
   .cnb-item-card:hover {
     border-color: var(--accent, #3b82f6);
+    box-shadow: 0 0 0 0.5px var(--accent, #3b82f6);
+    transform: none;
+  }
+  .cnb-item-card.is-disabled,
+  .cnb-item-card.is-out {
+    opacity: 0.42 !important;
+    filter: grayscale(0.85) !important;
+    cursor: not-allowed !important;
+  }
+  .cnb-item-card.is-disabled:hover,
+  .cnb-item-card.is-out:hover {
+    border-color: var(--border) !important;
+    box-shadow: none !important;
+    cursor: not-allowed !important;
   }
   .cnb-item-info {
-    padding: 0.5rem 0.625rem;
+    padding: 0.45rem 0.55rem;
     display: flex;
     flex-direction: column;
     flex-shrink: 0;
-    gap: 0.25rem;
+    gap: 0.2rem;
     flex: 1;
+    overflow: visible;
   }
   .cnb-item-title {
     font-size: 0.8125rem;
@@ -170,48 +188,70 @@ const STYLES = `
     color: var(--accent, #3b82f6);
     font-variant-numeric: tabular-nums;
   }
-  .cnb-card-info-btn {
+  .cnb-card-actions {
     position: absolute;
     bottom: 0.35rem;
     right: 0.35rem;
-    width: 1.25rem;
-    height: 1.25rem;
-    background: transparent;
-    border: none;
-    color: var(--accent, #3b82f6);
     display: inline-flex;
     align-items: center;
-    justify-content: center;
-    cursor: pointer;
+    gap: 0.25rem;
     opacity: 0;
     pointer-events: none;
     z-index: 3;
-    padding: 0;
   }
-  .cnb-item-card:hover .cnb-card-info-btn {
+  .cnb-item-card:hover .cnb-card-actions {
     opacity: 1;
     pointer-events: auto;
   }
-  .cnb-card-info-btn:hover {
-    color: var(--text-primary);
+  .cnb-card-edit-btn,
+  .cnb-card-info-btn {
+    width: 1.35rem;
+    height: 1.35rem;
+    background: var(--surface-2);
+    border: 0.5px solid var(--border);
+    color: var(--text-secondary);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    border-radius: 0.25rem;
+    padding: 0;
+    transition: all 0.15s ease;
   }
+  .cnb-card-edit-btn:hover,
+  .cnb-card-info-btn:hover {
+    color: var(--accent, #3b82f6);
+    border-color: var(--accent, #3b82f6);
+    box-shadow: 0 0 0 0.5px var(--accent, #3b82f6);
+    background: var(--surface-1);
+  }
+  .cnb-row-edit-btn,
   .cnb-row-info-btn {
     background: transparent;
-    border: none;
-    color: var(--accent, #3b82f6);
+    border: 0.5px solid transparent;
+    color: var(--text-secondary);
     cursor: pointer;
-    padding: 0;
+    padding: 0.1rem 0.25rem;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     opacity: 0;
+    pointer-events: none;
     flex-shrink: 0;
+    border-radius: 0.25rem;
+    transition: color 0.15s, border-color 0.15s, box-shadow 0.15s, background-color 0.15s, opacity 0.15s;
   }
+  tr:hover .cnb-row-edit-btn,
   tr:hover .cnb-row-info-btn {
     opacity: 1;
+    pointer-events: auto;
   }
+  .cnb-row-edit-btn:hover,
   .cnb-row-info-btn:hover {
-    color: var(--text-primary);
+    color: var(--accent, #3b82f6);
+    border-color: var(--accent, #3b82f6);
+    box-shadow: 0 0 0 0.5px var(--accent, #3b82f6);
+    background: var(--surface-3);
   }
 
   /* 1-Line Items Table matching DemoBillGenerator */
@@ -224,13 +264,13 @@ const STYLES = `
   }
   .cnb-table {
     width: 100%;
-    min-width: 660px;
+    min-width: 630px;
     border-collapse: collapse;
     font-size: 0.75rem;
   }
   .cnb-table th {
     background: var(--surface-3);
-    padding: 0.4rem 0.5rem;
+    padding: 0.4rem 0.35rem;
     font-weight: 600;
     text-align: left;
     color: var(--text-secondary);
@@ -240,11 +280,17 @@ const STYLES = `
     top: 0;
     z-index: 2;
   }
+  .cnb-table th:first-child {
+    padding-left: 0.5rem;
+  }
   .cnb-table td {
-    padding: 0.3rem 0.5rem;
+    padding: 0.28rem 0.35rem;
     border-bottom: 1px solid var(--border);
     color: var(--text-primary);
     vertical-align: middle;
+  }
+  .cnb-table td:first-child {
+    padding-left: 0.5rem;
   }
   .cnb-table-input {
     width: 100%;
@@ -330,6 +376,11 @@ const STYLES = `
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
   }
 
+  .cnb-mode-label {
+    font-size: 0.72rem;
+    color: var(--text-secondary);
+  }
+
   /* Responsive Media Queries */
   @media (max-width: 900px) {
     .cnb-layout {
@@ -356,6 +407,13 @@ const STYLES = `
     .cnb-catalog-panel {
       height: 220px !important;
     }
+    .cnb-mode-label {
+      display: none !important;
+    }
+    .cnb-toggle-btn {
+      padding: 0.2rem 0.4rem;
+      font-size: 0.68rem;
+    }
   }
 `;
 
@@ -368,6 +426,10 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
   const allBatches = useSignal<ItemBatch[]>([]);
   const taxRates = useSignal<TaxRate[]>([]);
   const taxConfig = useSignal<TaxConfig | null>(null);
+  const isTaxExempt = useComputed$(() => {
+    const r = (taxConfig.value?.regime || "").toLowerCase().trim();
+    return r === "none" || r === "exempt";
+  });
   const loading = useSignal(false);
   const loaded = useSignal(false);
   const submitting = useSignal(false);
@@ -406,6 +468,11 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
   const selectedStaffId = useSignal<string | null>(null);
   const hasPrefilled = useSignal(false);
 
+  // Split / Partial Payment State
+  const showPartialPayModal = useSignal(false);
+  const splitPayments = useSignal<SplitPaymentEntry[]>([]);
+  const splitTenderAmt = useSignal<string>("");
+
   // Rate History Modal
   const showRateHistory = useSignal(false);
   const rateHistoryItemId = useSignal<string | null>(null);
@@ -439,6 +506,9 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
       showCustomerDetail.value = false;
       hasPrefilled.value = false;
       pickedCustomer.value = null;
+      showPartialPayModal.value = false;
+      splitPayments.value = [];
+      splitTenderAmt.value = "";
     } else if (props.prefillCustomer?.value) {
       pickedCustomer.value = props.prefillCustomer.value;
     }
@@ -504,7 +574,7 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
 
     invoke<any[]>("shop_list_staff", {})
       .then((res) => { staffList.value = res || []; })
-      .catch(() => {});
+      .catch(() => { });
 
     const parseLineDiscounts = (l: any) => {
       let d1 = l.discount_pct ?? 0;
@@ -542,54 +612,54 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
         const matchedItem = allItems.value.find((i) => i.id === l.item_id);
         const item: ShopItem = matchedItem
           ? {
-              ...matchedItem,
-              price: l.unit_price,
-              default_mrp: l.mrp || matchedItem.default_mrp || 0,
-              pack_size: meta.pack || matchedItem.pack_size,
-              conversion_factor: l.conversion_factor || matchedItem.conversion_factor,
-              scheme_on: l.scheme_on ?? matchedItem.scheme_on,
-              scheme_free: l.scheme_free ?? matchedItem.scheme_free,
-              hsn_sac_code: meta.hsn || matchedItem.hsn_sac_code,
-            }
+            ...matchedItem,
+            price: l.unit_price,
+            default_mrp: l.mrp || matchedItem.default_mrp || 0,
+            pack_size: meta.pack || matchedItem.pack_size,
+            conversion_factor: l.conversion_factor || matchedItem.conversion_factor,
+            scheme_on: l.scheme_on ?? matchedItem.scheme_on,
+            scheme_free: l.scheme_free ?? matchedItem.scheme_free,
+            hsn_sac_code: meta.hsn || matchedItem.hsn_sac_code,
+          }
           : {
-              id: l.item_id,
-              name: l.description || l.item_id,
-              price: l.unit_price,
-              item_type: "physical",
-              category_id: "cat_6",
-              default_mrp: l.mrp || 0,
-              discount_pct: meta.d1,
-              extra_discount: meta.d2,
-              pack_size: meta.pack || undefined,
-              conversion_factor: l.conversion_factor || 1,
-              scheme_on: l.scheme_on || 0,
-              scheme_free: l.scheme_free || 0,
-              hsn_sac_code: meta.hsn || undefined,
-            };
+            id: l.item_id,
+            name: l.description || l.item_id,
+            price: l.unit_price,
+            item_type: "physical",
+            category_id: "cat_6",
+            default_mrp: l.mrp || 0,
+            discount_pct: meta.d1,
+            extra_discount: meta.d2,
+            pack_size: meta.pack || undefined,
+            conversion_factor: l.conversion_factor || 1,
+            scheme_on: l.scheme_on || 0,
+            scheme_free: l.scheme_free || 0,
+            hsn_sac_code: meta.hsn || undefined,
+          };
 
         const batch: ItemBatch | null = (l.batch_id || meta.batchNo)
           ? allBatches.value.find(
-              (b) => b.id === l.batch_id || (meta.batchNo && b.batch_no === meta.batchNo && b.item_id === l.item_id)
-            ) || {
-              id: l.batch_id || `batch-${Math.random()}`,
-              profile_id: "",
-              item_id: l.item_id,
-              batch_no: meta.batchNo || l.batch_no || "—",
-              mrp: l.mrp || 0,
-              purchase_price: l.unit_price || 0,
-              landing_cost: l.unit_price || 0,
-              qty_received: 0,
-              qty_remaining: 0,
-              pack_size: meta.pack || null,
-              conversion_factor: l.conversion_factor || 1,
-              expiry_date: l.expiry_date
-                ? typeof l.expiry_date === "number"
-                  ? l.expiry_date
-                  : Math.floor(new Date(l.expiry_date).getTime() / 1000) || 0
-                : 0,
-              shelf_location: meta.shelf || l.shelf_location || null,
-              is_active: 1,
-            }
+            (b) => b.id === l.batch_id || (meta.batchNo && b.batch_no === meta.batchNo && b.item_id === l.item_id)
+          ) || {
+            id: l.batch_id || `batch-${Math.random()}`,
+            profile_id: "",
+            item_id: l.item_id,
+            batch_no: meta.batchNo || l.batch_no || "—",
+            mrp: l.mrp || 0,
+            purchase_price: l.unit_price || 0,
+            landing_cost: l.unit_price || 0,
+            qty_received: 0,
+            qty_remaining: 0,
+            pack_size: meta.pack || null,
+            conversion_factor: l.conversion_factor || 1,
+            expiry_date: l.expiry_date
+              ? typeof l.expiry_date === "number"
+                ? l.expiry_date
+                : Math.floor(new Date(l.expiry_date).getTime() / 1000) || 0
+              : 0,
+            shelf_location: meta.shelf || l.shelf_location || null,
+            is_active: 1,
+          }
           : null;
 
         return {
@@ -773,7 +843,12 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
         });
       }
 
-      const variantList = Array.isArray(variants) ? variants : [];
+      const activeRawItems = (Array.isArray(items) ? items : []).filter(
+        (item) => ((item as any).archived !== 1 && (item as any).archived !== true) && ((item as any).is_active === undefined || (item as any).is_active === 1 || (item as any).is_active === true)
+      );
+      const activeVariants = (Array.isArray(variants) ? variants : []).filter(
+        (v) => (v as any).is_active === undefined || (v as any).is_active === 1 || (v as any).is_active === true
+      );
 
       const bMap: Record<string, ItemBatch[]> = {};
       if (Array.isArray(batches)) {
@@ -783,48 +858,57 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
         }
       }
 
-      // Cross-link batches between parent item and its variants
-      for (const v of variantList) {
-        if ((!bMap[v.id] || bMap[v.id].length === 0) && bMap[v.item_id] && bMap[v.item_id].length > 0) {
-          bMap[v.id] = [...bMap[v.item_id]];
-        }
-        if (bMap[v.id] && bMap[v.id].length > 0) {
-          if (!bMap[v.item_id]) bMap[v.item_id] = [];
-          for (const b of bMap[v.id]) {
-            if (!bMap[v.item_id].some((existing) => existing.id === b.id)) {
-              bMap[v.item_id].push(b);
-            }
-          }
-        }
-      }
-      batchMap.value = bMap;
-
       const map: Record<string, number> = {};
       if (Array.isArray(positions)) {
         for (const p of positions) {
           if (p.item_id) {
-            map[p.item_id] = (map[p.item_id] ?? 0) + (p.quantity_on_hand ?? p.qty_on_hand ?? 0);
+            const q = (p.qty_on_hand !== undefined ? p.qty_on_hand : (p as any).quantity_on_hand) ?? 0;
+            map[p.item_id] = (map[p.item_id] ?? 0) + q;
           }
         }
       }
 
-      for (const v of variantList) {
-        if (map[v.id] === undefined && v.stock_qty !== undefined) {
-          map[v.id] = v.stock_qty;
+      for (const v of activeVariants) {
+        const vStockVal = v.stock_qty !== undefined ? v.stock_qty : 0;
+        map[v.id] = Math.max(map[v.id] ?? 0, vStockVal);
+      }
+      for (const it of activeRawItems) {
+        const itStockVal = (it as any).stock_qty !== undefined ? (it as any).stock_qty : 0;
+        map[it.id] = Math.max(map[it.id] ?? 0, itStockVal);
+      }
+      for (const [itemId, bList] of Object.entries(bMap)) {
+        const bSum = bList.reduce((sum, b) => sum + Math.max(0, b.qty_remaining || 0), 0);
+        if (bSum > 0) {
+          map[itemId] = Math.max(map[itemId] ?? 0, bSum);
         }
       }
       stockMap.value = map;
 
       // Expand variants exactly matching NewBillModal
       const expandedItems: ShopItem[] = [];
-      const rawItems = Array.isArray(items) ? items : [];
-      for (const item of rawItems) {
-        const itemVars = variantList.filter((v) => v.item_id === item.id);
+      for (const item of activeRawItems) {
+        const itemVars = activeVariants.filter((v) => v.item_id === item.id);
         if (item.has_variants === 1 && itemVars.length > 0) {
           for (const v of itemVars) {
             const vPrice = v.price !== undefined && v.price !== null && v.price !== 0
               ? v.price
               : ((v.price_delta || 0) !== 0 ? (item.price + v.price_delta) : item.price);
+
+            const hasDirectBatches = Array.isArray(bMap[v.id]) && bMap[v.id].length > 0;
+            if (!hasDirectBatches && bMap[item.id] && bMap[item.id].some(b => b.qty_remaining > 0)) {
+              bMap[v.id] = bMap[item.id];
+            }
+
+            const vPosStock = map[v.id] !== undefined ? map[v.id] : (v.stock_qty !== undefined ? v.stock_qty : 0);
+            const vDirectBatchStock = hasDirectBatches
+              ? (bMap[v.id]?.filter(b => (b.is_active === 1 || (b as any).is_active === undefined) && b.qty_remaining > 0).reduce((sum, b) => sum + b.qty_remaining, 0) ?? 0)
+              : 0;
+
+            const vStock = hasDirectBatches && vDirectBatchStock > 0
+              ? Math.max(vDirectBatchStock, vPosStock)
+              : vPosStock;
+            map[v.id] = vStock;
+
             expandedItems.push({
               ...item,
               id: v.id,
@@ -833,7 +917,7 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
               sku: v.sku || item.sku,
               media_url: v.media_url || item.media_url,
               seo_og_image: v.seo_og_image || v.media_url || item.seo_og_image,
-              stock_qty: v.stock_qty ?? 0,
+              stock_qty: vStock,
               track_inventory: v.track_inventory !== undefined ? v.track_inventory : item.track_inventory,
               discount_pct: v.discount_pct || item.discount_pct || 0,
               extra_discount: (v as any).extra_discount || item.extra_discount || 0,
@@ -845,12 +929,14 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
               is_taxable: (v as any).is_taxable ?? item.is_taxable,
               tax_inclusive: (v as any).tax_inclusive ?? item.tax_inclusive,
               parent_item_id: item.id,
+              is_active: 1,
             } as any);
           }
         } else {
           expandedItems.push(item);
         }
       }
+      batchMap.value = bMap;
       allItems.value = expandedItems;
       loaded.value = true;
     } catch (err) {
@@ -864,7 +950,9 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
   // ── Filtered Catalog ────────────────────────────────────────────────────────
   const filteredItems = useComputed$(() => {
     const targetCatId = props.filterCategoryId || "cat_6";
-    let list = allItems.value;
+    let list = allItems.value.filter(
+      (i) => ((i as any).archived !== 1 && (i as any).archived !== true) && ((i as any).is_active === undefined || (i as any).is_active === 1 || (i as any).is_active === true)
+    );
     if (targetCatId) {
       list = list.filter((i) =>
         i.category_id === targetCatId ||
@@ -920,18 +1008,46 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
       const idx = batchPickerTargetLineIndex.value;
       const copy = [...bill.value];
       if (copy[idx]) {
+        const line = copy[idx];
+        const isTracked = line.item.track_inventory === 1 || Boolean((line.item as any).track_inventory);
+        const trackInv = enforceStockLimit.value && isTracked;
+        const nextQty = trackInv ? Math.min(line.qty, batch.qty_remaining) : line.qty;
         copy[idx] = {
-          ...copy[idx],
+          ...line,
           batch,
+          qty: nextQty,
+          free_qty: calcFreeQty(nextQty, line.item),
         };
         bill.value = copy;
       }
     } else if (batchPickerItem.value) {
       const item = batchPickerItem.value;
+      const isTracked = item.track_inventory === 1 || Boolean((item as any).track_inventory);
+      const trackInv = enforceStockLimit.value && isTracked;
+      const itemStock = stockMap.value[item.id] ?? (item as any).stock_qty ?? batch.qty_remaining;
+      const effectiveLimit = trackInv ? Math.min(batch.qty_remaining, itemStock) : batch.qty_remaining;
+
+      const inCart = bill.value.filter(l => l.item.id === item.id && l.batch?.id === batch.id).reduce((s, l) => s + l.qty, 0);
+      const totalInCart = bill.value.filter(l => l.item.id === item.id).reduce((s, l) => s + l.qty, 0);
+      const batchRem = effectiveLimit - inCart;
+
+      if (trackInv && (batchRem <= 0 || totalInCart >= itemStock)) {
+        batchPickerOpen.value = false;
+        batchPickerItem.value = null;
+        batchPickerTargetLineIndex.value = null;
+        return;
+      }
       const existing = bill.value.findIndex((l) => l.item.id === item.id && l.batch?.id === batch.id);
       if (existing >= 0) {
         const copy = [...bill.value];
-        const nextQty = copy[existing].qty + 1;
+        const currentQty = copy[existing].qty;
+        if (trackInv && (currentQty >= effectiveLimit || totalInCart >= itemStock)) {
+          batchPickerOpen.value = false;
+          batchPickerItem.value = null;
+          batchPickerTargetLineIndex.value = null;
+          return;
+        }
+        const nextQty = trackInv ? Math.min(currentQty + 1, effectiveLimit) : currentQty + 1;
         copy[existing] = {
           ...copy[existing],
           qty: nextQty,
@@ -961,12 +1077,10 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
 
   const addItem = $(async (item: ShopItem) => {
     try {
-      let batches = batchMap.value[item.id];
       const parentId = (item as any).parent_item_id || (item as any).item_id;
-      if ((!batches || batches.length === 0) && parentId && batchMap.value[parentId]) {
-        batches = batchMap.value[parentId];
-      }
-      if (batches === undefined || batches.length === 0) {
+      let directBatches = batchMap.value[item.id];
+      let batches = directBatches || (parentId ? batchMap.value[parentId] : undefined);
+      if (batches === undefined) {
         batches = await invoke<ItemBatch[]>("shop_list_item_batches", { itemId: item.id }).catch(() => []);
         if ((!batches || batches.length === 0) && parentId) {
           const parentBatches = await invoke<ItemBatch[]>("shop_list_item_batches", { itemId: parentId }).catch(() => []);
@@ -978,21 +1092,96 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
           batchMap.value = { ...batchMap.value, [item.id]: batches };
         }
       }
+      directBatches = batchMap.value[item.id];
 
-      if (batches && batches.length > 1) {
-        // Multiple active batches -> prompt user to select batch
+      const isTracked = item.track_inventory === 1 || Boolean((item as any).track_inventory);
+      const trackInv = enforceStockLimit.value && isTracked;
+
+      const availableBatches = Array.isArray(batches)
+        ? batches.filter((b) => (b.is_active === 1 || (b as any).is_active === undefined) && b.qty_remaining > 0)
+        : [];
+
+      const posStock = stockMap.value[item.id] ?? (item as any).stock_qty ?? 0;
+      const hasDirectBatches = Array.isArray(directBatches) && directBatches.length > 0;
+      const directBatchStock = hasDirectBatches
+        ? directBatches.filter((b) => (b.is_active === 1 || (b as any).is_active === undefined) && b.qty_remaining > 0).reduce((s, b) => s + b.qty_remaining, 0)
+        : 0;
+
+      const totalStock = hasDirectBatches && directBatchStock > 0
+        ? Math.max(directBatchStock, posStock)
+        : posStock;
+
+      const inCartTotal = bill.value
+        .filter((l) => l.item.id === item.id)
+        .reduce((s, l) => s + l.qty, 0);
+
+      // If stock limit is active and item is tracked, check overall remaining stock
+      if (trackInv && inCartTotal >= totalStock) {
+        return; // Truly out of stock or cart reached max limit
+      }
+
+      // If multiple active positive batches exist, show batch picker so user chooses
+      if (availableBatches.length > 1) {
         batchPickerItem.value = item;
-        batchPickerList.value = batches;
+        batchPickerList.value = batches || availableBatches;
         batchPickerTargetLineIndex.value = null;
         batchPickerOpen.value = true;
         return;
       }
 
-      const singleBatch = batches && batches.length === 1 ? batches[0] : null;
-      const existingIdx = bill.value.findIndex((l) => l.item.id === item.id && (!singleBatch || l.batch?.id === singleBatch.id));
+      const basePrice = item.unit_price || item.price || 0;
+      const defaultDiscount = item.discount_pct || 0;
+      const defaultExtra = (item as any).extra_discount || 0;
+
+      // If exactly one active batch with positive stock exists, attach it
+      if (availableBatches.length === 1) {
+        const singleBatch = availableBatches[0];
+        const effectiveBatchLimit = trackInv ? Math.min(singleBatch.qty_remaining, totalStock) : singleBatch.qty_remaining;
+        const inCartForBatch = bill.value
+          .filter((l) => l.item.id === item.id && l.batch?.id === singleBatch.id)
+          .reduce((s, l) => s + l.qty, 0);
+
+        if (trackInv && (inCartForBatch >= effectiveBatchLimit || inCartTotal >= totalStock)) {
+          return;
+        }
+
+        const existingIdx = bill.value.findIndex((l) => l.item.id === item.id && (!singleBatch || l.batch?.id === singleBatch.id));
+        if (existingIdx >= 0) {
+          const copy = [...bill.value];
+          const currentQty = copy[existingIdx].qty;
+          if (trackInv && (currentQty >= effectiveBatchLimit || inCartTotal >= totalStock)) return;
+          const nextQty = trackInv ? Math.min(currentQty + 1, effectiveBatchLimit) : currentQty + 1;
+          copy[existingIdx] = {
+            ...copy[existingIdx],
+            qty: nextQty,
+            free_qty: calcFreeQty(nextQty, copy[existingIdx].item),
+          };
+          bill.value = copy;
+          return;
+        }
+
+        bill.value = [
+          ...bill.value,
+          {
+            item,
+            qty: 1,
+            free_qty: calcFreeQty(1, item),
+            unit_price: basePrice,
+            discount_pct: defaultDiscount,
+            extra_discount: defaultExtra,
+            batch: singleBatch,
+          },
+        ];
+        return;
+      }
+
+      // Non-batch item (or items where batches are 0 but warehouse positions are positive)
+      const existingIdx = bill.value.findIndex((l) => l.item.id === item.id && !l.batch);
       if (existingIdx >= 0) {
         const copy = [...bill.value];
-        const nextQty = copy[existingIdx].qty + 1;
+        const currentQty = copy[existingIdx].qty;
+        if (trackInv && inCartTotal >= totalStock) return;
+        const nextQty = trackInv ? Math.min(currentQty + 1, totalStock) : currentQty + 1;
         copy[existingIdx] = {
           ...copy[existingIdx],
           qty: nextQty,
@@ -1001,10 +1190,6 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
         bill.value = copy;
         return;
       }
-
-      const basePrice = item.unit_price || item.price || 0;
-      const defaultDiscount = item.discount_pct || 0;
-      const defaultExtra = (item as any).extra_discount || 0;
 
       bill.value = [
         ...bill.value,
@@ -1015,11 +1200,11 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
           unit_price: basePrice,
           discount_pct: defaultDiscount,
           extra_discount: defaultExtra,
-          batch: singleBatch,
+          batch: null,
         },
       ];
     } catch (err) {
-      console.warn("[CustomNewBill] addItem batch error:", err);
+      console.warn("[CustomNewBill] addItem error:", err);
     }
   });
 
@@ -1027,10 +1212,22 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
     const exists = allItems.value.some((i) => i.id === savedItem.id);
     if (!exists) {
       allItems.value = [savedItem as unknown as ShopItem, ...allItems.value];
+      addItem(savedItem as unknown as ShopItem);
     } else {
       allItems.value = allItems.value.map((i) => (i.id === savedItem.id ? (savedItem as unknown as ShopItem) : i));
+      bill.value = bill.value.map((line) => {
+        if (line.item.id === savedItem.id) {
+          const updatedItem = savedItem as unknown as ShopItem;
+          return {
+            ...line,
+            item: updatedItem,
+            unit_price: (updatedItem as any).selling_price || updatedItem.price || line.unit_price,
+            discount_pct: (updatedItem as any).discount_percent ?? updatedItem.discount_pct ?? line.discount_pct,
+          };
+        }
+        return line;
+      });
     }
-    addItem(savedItem as unknown as ShopItem);
     showAddProductModal.value = false;
     editingProduct.value = null;
   });
@@ -1053,11 +1250,72 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
     }
   });
 
+  const isItemDecimal = (item?: ShopItem | null): boolean => {
+    if (!item) return true;
+    const unitId = item.unit_id ? String(item.unit_id).trim() : "";
+    const unitSym = (item as any)?.unit || (item as any)?.unit_name || (item as any)?.unit_symbol;
+    const cleanSym = unitSym ? String(unitSym).trim() : "";
+
+    // If unit_id is NULL or empty string (and no unit symbol), allow decimal
+    if (!unitId && !cleanSym) {
+      return true;
+    }
+
+    if (unitId) {
+      const u = units.value.find((un) => un.id === unitId);
+      if (u) return u.is_decimal === 1;
+    }
+
+    if (cleanSym) {
+      const lower = cleanSym.toLowerCase();
+      const u = units.value.find((un) => un.symbol.toLowerCase() === lower || un.name.toLowerCase() === lower);
+      if (u) return u.is_decimal === 1;
+    }
+
+    return true;
+  };
+
   const updateQty = $((idx: number, qty: number) => {
     const copy = [...bill.value];
+    if (!copy[idx]) return;
+    const item = copy[idx].item;
+    let allowsDecimal = true;
+    if (item) {
+      const unitId = item.unit_id ? String(item.unit_id).trim() : "";
+      const unitSym = (item as any)?.unit || (item as any)?.unit_name || (item as any)?.unit_symbol;
+      const cleanSym = unitSym ? String(unitSym).trim() : "";
+
+      if (unitId) {
+        const u = units.value.find((un) => un.id === unitId);
+        if (u) allowsDecimal = u.is_decimal === 1;
+      } else if (cleanSym) {
+        const lower = cleanSym.toLowerCase();
+        const u = units.value.find((un) => un.symbol.toLowerCase() === lower || un.name.toLowerCase() === lower);
+        if (u) allowsDecimal = u.is_decimal === 1;
+      }
+    }
+
+    let newQty = isNaN(qty) ? 0 : qty;
+    if (!allowsDecimal) {
+      newQty = Math.round(newQty);
+    }
     const isConfirmedEdit = isEditMode.value && props.editInvoice?.value?.status !== "draft";
-    const minQty = isConfirmedEdit ? 0 : 1;
-    const newQty = Math.max(minQty, isNaN(qty) ? minQty : qty);
+    const minQty = isConfirmedEdit ? 0 : (allowsDecimal ? 0 : 1);
+    newQty = Math.max(minQty, newQty);
+
+    const isTracked = item ? (item.track_inventory === 1 || Boolean((item as any).track_inventory)) : false;
+    const trackInv = enforceStockLimit.value && isTracked;
+    if (trackInv) {
+      const line = copy[idx];
+      const itemStock = stockMap.value[item.id] ?? (item as any).stock_qty ?? 0;
+      const maxStock = line.batch
+        ? Math.min(line.batch.qty_remaining, itemStock || line.batch.qty_remaining)
+        : itemStock;
+      if (maxStock > 0) {
+        newQty = Math.min(newQty, maxStock);
+      }
+    }
+
     copy[idx].qty = newQty;
     copy[idx].free_qty = newQty === 0 ? 0 : calcFreeQty(newQty, copy[idx].item);
     bill.value = copy;
@@ -1065,7 +1323,29 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
 
   const updateFreeQty = $((idx: number, free: number) => {
     const copy = [...bill.value];
-    copy[idx].free_qty = Math.max(0, free);
+    if (!copy[idx]) return;
+    const item = copy[idx].item;
+    let allowsDecimal = true;
+    if (item) {
+      const unitId = item.unit_id ? String(item.unit_id).trim() : "";
+      const unitSym = (item as any)?.unit || (item as any)?.unit_name || (item as any)?.unit_symbol;
+      const cleanSym = unitSym ? String(unitSym).trim() : "";
+
+      if (unitId) {
+        const u = units.value.find((un) => un.id === unitId);
+        if (u) allowsDecimal = u.is_decimal === 1;
+      } else if (cleanSym) {
+        const lower = cleanSym.toLowerCase();
+        const u = units.value.find((un) => un.symbol.toLowerCase() === lower || un.name.toLowerCase() === lower);
+        if (u) allowsDecimal = u.is_decimal === 1;
+      }
+    }
+
+    let newFree = Math.max(0, isNaN(free) ? 0 : free);
+    if (!allowsDecimal) {
+      newFree = Math.round(newFree);
+    }
+    copy[idx].free_qty = newFree;
     bill.value = copy;
   });
 
@@ -1100,11 +1380,14 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
       const rateAD = line.qty > 0 ? taxable / line.qty : (totalDiscPct > 0 ? line.unit_price * (1 - totalDiscPct / 100) : line.unit_price);
 
       // Tax rate lookup
-      const tInfo = calcItemTaxRate(line.item, ratesList, cfg);
-      const ratePct = tInfo.ratePct || 0;
-      const isInclusive = cfg?.tax_mode === "global"
-        ? (cfg?.tax_inclusive === 1)
-        : (line.item.tax_inclusive === 1);
+      const isExempt = isTaxExempt.value;
+      const tInfo = isExempt ? { ratePct: 0 } : calcItemTaxRate(line.item, ratesList, cfg);
+      const ratePct = isExempt ? 0 : (tInfo.ratePct || 0);
+      const isInclusive = isExempt
+        ? true
+        : (cfg?.tax_mode === "global"
+          ? (cfg?.tax_inclusive === 1)
+          : (line.item.tax_inclusive === 1));
 
       let taxAmt = 0;
       if (ratePct > 0) {
@@ -1169,6 +1452,55 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
     };
   });
 
+  const totalFreeUnits = useComputed$(() =>
+    bill.value.reduce((s, l) => s + (l.free_qty || 0), 0)
+  );
+
+  // ── Split / Partial Payment Totals & Methods ────────────────────────────────
+  const totalSplitTendered = useComputed$(() =>
+    splitPayments.value.reduce((sum, p) => sum + p.amount, 0)
+  );
+
+  const remainingBalanceDue = useComputed$(() =>
+    Math.max(0, Math.round((summary.value.roundedTotal - totalSplitTendered.value) * 100) / 100)
+  );
+
+  const addSplitPayment = $((mode: "cash" | "card" | "upi" | "bank" | "cheque") => {
+    const inputVal = parseFloat(splitTenderAmt.value);
+    const amt = (!isNaN(inputVal) && inputVal > 0)
+      ? Math.min(inputVal, remainingBalanceDue.value)
+      : remainingBalanceDue.value;
+
+    if (amt <= 0.005) return;
+
+    const modeLabels: Record<string, string> = {
+      cash: "Cash",
+      card: "Card",
+      upi: "UPI",
+      bank: "Bank",
+      cheque: "Cheque",
+    };
+
+    splitPayments.value = [
+      ...splitPayments.value,
+      {
+        id: `split-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        mode,
+        label: modeLabels[mode] || mode,
+        amount: Math.round(amt * 100) / 100,
+      },
+    ];
+
+    splitTenderAmt.value = "";
+  });
+
+  const removeSplitPayment = $((idx: number) => {
+    const updated = [...splitPayments.value];
+    updated.splice(idx, 1);
+    splitPayments.value = updated;
+    splitTenderAmt.value = "";
+  });
+
   // ── Checkout / Invoicing Flow ───────────────────────────────────────────────
   const handleCheckout = $(async (isPaid: boolean, invoiceStatus: "paid" | "unpaid" | "draft") => {
     if (bill.value.length === 0) {
@@ -1223,6 +1555,24 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
       let invDocNumber = "";
       let invTotal = 0;
 
+      const paymentsPayload = isPaid ? (
+        splitPayments.value.length > 0 ? (
+          splitPayments.value.filter(sp => sp.amount > 0).map(sp => ({
+            amount: sp.amount,
+            payment_mode: sp.mode,
+            reference: `SPLIT-${sp.mode.toUpperCase()}`,
+            notes: `Split payment (${sp.label}) (Custom Bill)`,
+          }))
+        ) : [
+          {
+            amount: Math.max(0, summary.value.roundedTotal),
+            payment_mode: paymentMode.value,
+            reference: `CUSTOM-${paymentMode.value.toUpperCase()}`,
+            notes: `Paid via ${paymentMode.value.toUpperCase()} (Custom Bill)`,
+          }
+        ]
+      ) : undefined;
+
       if (isEditMode.value && props.editInvoice?.value) {
         const isDraftEdit = props.editInvoice.value.status === "draft";
         const updated = await invoke<{
@@ -1242,6 +1592,7 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
             sales_order_id: props.salesOrderId?.value || undefined,
             bill_discount_pct: orderDiscountPct.value > 0 ? orderDiscountPct.value : undefined,
             bill_discount_amt: orderDiscountAmt.value > 0 ? orderDiscountAmt.value : undefined,
+            payments: (isPaid && isDraftEdit) ? paymentsPayload : undefined,
             notes: [
               pickedCustomer.value ? `Customer: ${pickedCustomer.value.name}` : "Direct Counter Sale",
               billNotes.value.trim() ? billNotes.value.trim() : undefined,
@@ -1254,18 +1605,6 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
         invId = updated.id;
         invDocNumber = updated.doc_number;
         invTotal = updated.grand_total;
-
-        if (isPaid && isDraftEdit) {
-          await invoke("shop_record_payment", {
-            data: {
-              invoice_id: updated.id,
-              amount: updated.grand_total,
-              payment_mode: paymentMode.value,
-              reference: `CUSTOM-${paymentMode.value.toUpperCase()}`,
-              notes: `Paid via ${paymentMode.value.toUpperCase()} (Custom Bill)`,
-            },
-          });
-        }
       } else {
         const created = await invoke<{
           id: string;
@@ -1283,6 +1622,7 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
             sales_order_id: props.salesOrderId?.value || undefined,
             bill_discount_pct: orderDiscountPct.value > 0 ? orderDiscountPct.value : undefined,
             bill_discount_amt: orderDiscountAmt.value > 0 ? orderDiscountAmt.value : undefined,
+            payments: paymentsPayload,
             notes: [
               pickedCustomer.value ? `Customer: ${pickedCustomer.value.name}` : "Direct Counter Sale",
               billNotes.value.trim() ? billNotes.value.trim() : undefined,
@@ -1295,23 +1635,13 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
         invId = created.id;
         invDocNumber = created.doc_number;
         invTotal = created.grand_total;
-
-        if (isPaid && created?.id) {
-          await invoke("shop_record_payment", {
-            data: {
-              invoice_id: created.id,
-              amount: created.grand_total,
-              payment_mode: paymentMode.value,
-              reference: `CUSTOM-${paymentMode.value.toUpperCase()}`,
-              notes: `Paid via ${paymentMode.value.toUpperCase()} (Custom Bill)`,
-            },
-          });
-        }
       }
 
       if (props.salesOrderId) props.salesOrderId.value = null;
       if (props.prefillLines) props.prefillLines.value = [];
       if (props.editInvoice) props.editInvoice.value = null;
+      splitPayments.value = [];
+      splitTenderAmt.value = "";
 
       props.open.value = false;
       if (props.onBilled$) {
@@ -1329,6 +1659,152 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
     }
   });
 
+  // ── Mark as Partially Paid ──────────────────────────────────────────────────
+  const handleMarkPartiallyPaid = $(async () => {
+    if (bill.value.length === 0 || splitPayments.value.length === 0) return;
+    submitting.value = true;
+    errorMsg.value = null;
+    try {
+      const linesPayload = bill.value.map((l) => {
+        const origQty = l.original_qty ?? (isEditMode.value && props.editInvoice?.value?.status !== "draft" ? l.qty : undefined);
+        const retQty = origQty !== undefined ? Math.max(0, origQty - l.qty) : undefined;
+        return {
+          item_id: l.item.id,
+          item_name: l.item.name,
+          batch_id: l.batch?.id ?? null,
+          qty: l.qty,
+          free_qty: l.free_qty || 0,
+          unit_price: l.unit_price,
+          discount_pct: l.discount_pct || 0,
+          extra_discount: l.extra_discount || 0,
+          scheme_on: l.item.scheme_on ?? 0,
+          scheme_free: l.item.scheme_free ?? 0,
+          mrp: l.batch?.mrp || l.item.default_mrp || 0,
+          pack_size: l.batch?.pack_size || l.item.pack_size || null,
+          conversion_factor: l.batch?.conversion_factor || l.item.conversion_factor || 1,
+          hsn_sac_code: l.item.hsn_sac_code ?? null,
+          line_meta: JSON.stringify({
+            shelf_id: l.batch?.shelf_location || (l.item as any).shelf_location || null,
+            shelf_location: l.batch?.shelf_location || (l.item as any).shelf_location || null,
+            pack: l.batch?.pack_size || l.item.pack_size || null,
+            hsn_sac_code: l.item.hsn_sac_code || null,
+            hsn: l.item.hsn_sac_code || null,
+            batch_no: l.batch?.batch_no || null,
+            expiry_date: l.batch?.expiry_date ? new Date(l.batch.expiry_date * 1000).toLocaleDateString("en-IN", { month: "2-digit", year: "2-digit" }) : null,
+            mrp: l.batch?.mrp || l.item.default_mrp || 0,
+            extra_discount: l.extra_discount || 0,
+            discount2: l.extra_discount || 0,
+            dis2: l.extra_discount || 0,
+            discount_pct: l.discount_pct || 0,
+            dis1: l.discount_pct || 0,
+            original_qty: origQty,
+            return_qty: retQty,
+            billed_qty: l.qty,
+          }),
+        };
+      });
+
+      let invId = "";
+      let invDocNumber = "";
+      let invTotal = 0;
+      const totalTendered = splitPayments.value.reduce((s, p) => s + p.amount, 0);
+      const isFullyPaid = totalTendered >= summary.value.roundedTotal - 0.01;
+
+      const partialPaymentsPayload = splitPayments.value.filter(sp => sp.amount > 0).map(sp => ({
+        amount: sp.amount,
+        payment_mode: sp.mode,
+        reference: `SPLIT-${sp.mode.toUpperCase()}`,
+        notes: `Split payment (${sp.label}) (Custom Bill)`,
+      }));
+
+      if (isEditMode.value && props.editInvoice?.value) {
+        const isDraftEdit = props.editInvoice.value.status === "draft";
+        const updated = await invoke<{
+          id: string;
+          doc_number: string;
+          grand_total: number;
+          lines: unknown[];
+        }>("shop_update_invoice", {
+          data: {
+            invoice_id: props.editInvoice.value.id,
+            lines: linesPayload,
+            channel: "wholesale",
+            service_mode: "delivery",
+            status: isDraftEdit ? "confirmed" : undefined,
+            customer_id: pickedCustomer.value?.id ?? null,
+            staff_id: selectedStaffId.value || undefined,
+            sales_order_id: props.salesOrderId?.value || undefined,
+            bill_discount_pct: orderDiscountPct.value > 0 ? orderDiscountPct.value : undefined,
+            bill_discount_amt: orderDiscountAmt.value > 0 ? orderDiscountAmt.value : undefined,
+            payments: partialPaymentsPayload,
+            notes: [
+              pickedCustomer.value ? `Customer: ${pickedCustomer.value.name}` : "Direct Counter Sale",
+              billNotes.value.trim() ? billNotes.value.trim() : undefined,
+              props.salesOrderId?.value ? `Sales Order: ${props.salesOrderId.value}` : undefined,
+              isFullyPaid ? "[Split Payment]" : "[Partially Paid]",
+              "Custom Bill",
+            ].filter(Boolean).join(" • "),
+          },
+        });
+        invId = updated.id;
+        invDocNumber = updated.doc_number;
+        invTotal = updated.grand_total;
+      } else {
+        const created = await invoke<{
+          id: string;
+          doc_number: string;
+          grand_total: number;
+          lines: unknown[];
+        }>("shop_create_invoice", {
+          data: {
+            lines: linesPayload,
+            channel: "wholesale",
+            service_mode: "delivery",
+            status: "confirmed",
+            customer_id: pickedCustomer.value?.id ?? null,
+            staff_id: selectedStaffId.value || undefined,
+            sales_order_id: props.salesOrderId?.value || undefined,
+            bill_discount_pct: orderDiscountPct.value > 0 ? orderDiscountPct.value : undefined,
+            bill_discount_amt: orderDiscountAmt.value > 0 ? orderDiscountAmt.value : undefined,
+            payments: partialPaymentsPayload,
+            notes: [
+              pickedCustomer.value ? `Customer: ${pickedCustomer.value.name}` : "Direct Counter Sale",
+              billNotes.value.trim() ? billNotes.value.trim() : undefined,
+              props.salesOrderId?.value ? `Sales Order: ${props.salesOrderId.value}` : undefined,
+              isFullyPaid ? "[Split Payment]" : "[Partially Paid]",
+              "Custom Bill",
+            ].filter(Boolean).join(" • "),
+          },
+        });
+        invId = created.id;
+        invDocNumber = created.doc_number;
+        invTotal = created.grand_total;
+      }
+
+      showPartialPayModal.value = false;
+      splitPayments.value = [];
+      splitTenderAmt.value = "";
+
+      if (props.salesOrderId) props.salesOrderId.value = null;
+      if (props.prefillLines) props.prefillLines.value = [];
+      if (props.editInvoice) props.editInvoice.value = null;
+
+      props.open.value = false;
+      if (props.onBilled$) {
+        await props.onBilled$({
+          invoiceId: invId,
+          docNumber: invDocNumber,
+          total: invTotal,
+        });
+      }
+    } catch (err: any) {
+      console.error("[CustomNewBill] partial payment checkout failed:", err);
+      errorMsg.value = String(err?.message || err || "Payment failed");
+    } finally {
+      submitting.value = false;
+    }
+  });
+
   return (
     <>
       <SlideOver
@@ -1336,8 +1812,8 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
         title={
           isEditMode.value
             ? (props.editInvoice?.value?.status === "draft"
-                ? `Edit Draft (${props.editInvoice?.value?.doc_number || ""})`
-                : `Edit Invoice (${props.editInvoice?.value?.doc_number || ""})`)
+              ? `Edit Draft (${props.editInvoice?.value?.doc_number || ""})`
+              : `Edit Invoice (${props.editInvoice?.value?.doc_number || ""})`)
             : props.salesOrderId?.value
               ? "Custom Bill — B2B Online Order"
               : "Custom Bill"
@@ -1482,26 +1958,55 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
             ) : (
               <div class="cnb-item-grid">
                 {filteredItems.value.map((item) => {
-                  const isTracked = item.track_inventory === 1;
-                  const stock = stockMap.value[item.id];
-                  const isOut = enforceStockLimit.value && isTracked && stock !== undefined && stock <= 0;
+                  const isTracked = item.track_inventory === 1 || Boolean((item as any).track_inventory);
+                  const directBatches = batchMap.value[item.id];
+                  const parentId = (item as any).parent_item_id;
+                  const hasDirectBatches = Array.isArray(directBatches) && directBatches.length > 0;
+                  const parentBatches = parentId ? batchMap.value[parentId] : undefined;
+                  const itemBatches = hasDirectBatches
+                    ? directBatches
+                    : (Array.isArray(parentBatches) && parentBatches.length > 0 ? parentBatches : undefined);
+
+                  const directBatchStock = hasDirectBatches
+                    ? directBatches.filter(b => (b.is_active === 1 || (b as any).is_active === undefined) && b.qty_remaining > 0).reduce((sum, b) => sum + b.qty_remaining, 0)
+                    : 0;
+                  const posStock = stockMap.value[item.id] ?? (item as any).stock_qty ?? 0;
+
+                  // If variant borrows parent batches, stock is strictly posStock. Direct batches can contribute to stock.
+                  const stock = hasDirectBatches && directBatchStock > 0 ? Math.max(directBatchStock, posStock) : posStock;
+                  const inCartQty = bill.value
+                    .filter((l) => l.item.id === item.id)
+                    .reduce((sum, l) => sum + (l.qty || 0), 0);
+                  const inCartFreeQty = bill.value
+                    .filter((l) => l.item.id === item.id)
+                    .reduce((sum, l) => sum + (l.free_qty || 0), 0);
+                  const remainingStock = Math.max(0, stock - inCartQty);
+                  const isOut = isTracked && stock <= 0;
+                  const isCapReached = enforceStockLimit.value && isTracked && (stock <= 0 || remainingStock <= 0);
 
                   return (
                     <div
                       key={item.id}
-                      onClick$={$(() => addItem(item))}
-                      class="cnb-item-card"
-                      style={isOut ? { opacity: 0.5, cursor: "not-allowed" } : undefined}
+                      onClick$={$(() => {
+                        if (isCapReached) return;
+                        addItem(item);
+                      })}
+                      class={["cnb-item-card", isCapReached ? "is-disabled is-out" : ""].join(" ")}
+                      style={isCapReached ? { opacity: 0.42, filter: "grayscale(0.85)", cursor: "not-allowed" } : undefined}
                     >
-                      {/* Low Stock Badge matching NewBillModal */}
-                      {isTracked && stock !== undefined && (
+                      {/* Low Stock / Out / Max Badge */}
+                      {isTracked && (
                         <>
                           {stock <= 0 ? (
-                            <span style={{ position: "absolute", top: "0.35rem", right: "0.35rem", background: "rgba(239,68,68,0.9)", color: "#fff", fontSize: "0.6rem", fontWeight: "700", borderRadius: "0.2rem", padding: "0.1rem 0.35rem", zIndex: 2 }}>
+                            <span style={{ position: "absolute", top: "0.35rem", right: "0.35rem", background: "rgba(239,68,68,0.9)", color: "#fff", fontSize: "0.6rem", fontWeight: "700", borderRadius: "0.2rem", padding: "0.1rem 0.35rem", zIndex: 2, whiteSpace: "nowrap" }}>
                               OUT
                             </span>
+                          ) : isCapReached ? (
+                            <span style={{ position: "absolute", top: "0.35rem", right: "0.35rem", background: "rgba(239,68,68,0.9)", color: "#fff", fontSize: "0.6rem", fontWeight: "700", borderRadius: "0.2rem", padding: "0.1rem 0.35rem", zIndex: 2, whiteSpace: "nowrap" }}>
+                              MAX
+                            </span>
                           ) : stock <= 10 ? (
-                            <span style={{ position: "absolute", top: "0.35rem", right: "0.35rem", background: "rgba(245,158,11,0.9)", color: "#fff", fontSize: "0.6rem", fontWeight: "700", borderRadius: "0.2rem", padding: "0.1rem 0.35rem", zIndex: 2 }}>
+                            <span style={{ position: "absolute", top: "0.35rem", right: "0.35rem", background: "rgba(245,158,11,0.9)", color: "#fff", fontSize: "0.6rem", fontWeight: "700", borderRadius: "0.2rem", padding: "0.1rem 0.35rem", zIndex: 2, whiteSpace: "nowrap" }}>
                               {stock} left
                             </span>
                           ) : null}
@@ -1513,7 +2018,7 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
                         <div
                           class="cnb-item-title"
                           title={item.name}
-                          style={{ ...(stockMap.value[item.id] !== undefined && stockMap.value[item.id] <= 5 ? { paddingRight: "2.5rem" } : {}) }}
+                          style={{ ...(isTracked && (stock <= 10 || isCapReached) ? { paddingRight: "2.75rem" } : {}) }}
                         >
                           {item.name}
                         </div>
@@ -1525,22 +2030,22 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
                               {fmtMoney(item.price || item.unit_price || 0)}
                             </span>
                             {(item.default_mrp || 0) > (item.price || item.unit_price || 0) && (
-                              <span style={{ fontSize: "0.6875rem", color: "var(--text-secondary)", textDecoration: "line-through" }}>
+                              <span style={{ fontSize: "0.6875rem", color: "var(--text-secondary)", textDecoration: "line-through", whiteSpace: "nowrap" }}>
                                 MRP {fmtMoney(item.default_mrp || 0)}
                               </span>
                             )}
                           </div>
 
-                          {/* Discount badges below price */}
+                          {/* Discount badges below price: discount_pct and extra_discount */}
                           {((item.discount_pct || 0) > 0 || (item.extra_discount || 0) > 0) && (
                             <div style={{ display: "flex", gap: "0.2rem", flexWrap: "wrap", alignItems: "center" }}>
                               {(item.discount_pct || 0) > 0 && (
-                                <span style={{ fontSize: "0.625rem", fontWeight: "600", padding: "0.08rem 0.3rem", background: "rgba(16,185,129,0.12)", color: "#10b981", border: "1px solid rgba(16,185,129,0.25)", borderRadius: "0.25rem" }}>
+                                <span style={{ fontSize: "0.625rem", fontWeight: "600", padding: "0.08rem 0.3rem", background: "rgba(16,185,129,0.12)", color: "#10b981", border: "1px solid rgba(16,185,129,0.25)", borderRadius: "0.25rem", whiteSpace: "nowrap" }}>
                                   Dis: {item.discount_pct}%
                                 </span>
                               )}
                               {(item.extra_discount || 0) > 0 && (
-                                <span style={{ fontSize: "0.625rem", fontWeight: "600", padding: "0.08rem 0.3rem", background: "rgba(168,85,247,0.12)", color: "#a855f7", border: "1px solid rgba(168,85,247,0.25)", borderRadius: "0.25rem" }}>
+                                <span style={{ fontSize: "0.625rem", fontWeight: "600", padding: "0.08rem 0.3rem", background: "rgba(168,85,247,0.12)", color: "#a855f7", border: "1px solid rgba(168,85,247,0.25)", borderRadius: "0.25rem", whiteSpace: "nowrap" }}>
                                   +{item.extra_discount}% Extra
                                 </span>
                               )}
@@ -1550,34 +2055,60 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
                           {/* Trade Scheme badge */}
                           {(item.scheme_on || 0) > 0 && (item.scheme_free || 0) > 0 && (
                             <div style={{ display: "flex", gap: "0.2rem", flexWrap: "wrap", alignItems: "center" }}>
-                              <span style={{ fontSize: "0.625rem", fontWeight: "700", padding: "0.08rem 0.3rem", background: "rgba(139,92,246,0.14)", color: "#8b5cf6", border: "1px solid rgba(139,92,246,0.3)", borderRadius: "0.25rem" }}>
+                              <span style={{ fontSize: "0.625rem", fontWeight: "700", padding: "0.08rem 0.3rem", background: "rgba(139,92,246,0.14)", color: "#8b5cf6", border: "1px solid rgba(139,92,246,0.3)", borderRadius: "0.25rem", whiteSpace: "nowrap" }}>
                                 Scheme: {item.scheme_on}+{item.scheme_free} Free
+                              </span>
+                              {inCartFreeQty > 0 && (
+                                <span style={{ fontSize: "0.625rem", fontWeight: "700", padding: "0.08rem 0.3rem", background: "rgba(139,92,246,0.22)", color: "#8b5cf6", border: "1px solid rgba(139,92,246,0.35)", borderRadius: "0.25rem", whiteSpace: "nowrap" }}>
+                                  +{inCartFreeQty} Free
+                                </span>
+                              )}
+                            </div>
+                          )}
+                          {inCartFreeQty > 0 && !(item.scheme_on && item.scheme_free) && (
+                            <div style={{ display: "flex", gap: "0.2rem", flexWrap: "wrap", alignItems: "center" }}>
+                              <span style={{ fontSize: "0.625rem", fontWeight: "700", padding: "0.08rem 0.3rem", background: "rgba(139,92,246,0.22)", color: "#8b5cf6", border: "1px solid rgba(139,92,246,0.35)", borderRadius: "0.25rem", whiteSpace: "nowrap" }}>
+                                +{inCartFreeQty} Free
                               </span>
                             </div>
                           )}
 
                           {item.pack_size && (
-                            <div style={{ fontSize: "0.625rem", color: "var(--text-secondary)" }}>
+                            <div style={{ fontSize: "0.625rem", color: "var(--text-secondary)", whiteSpace: "nowrap" }}>
                               Pack: {item.pack_size}
                             </div>
                           )}
                         </div>
                       </div>
 
-                      {/* [i] Info button at right bottom end on hover */}
-                      <button
-                        type="button"
-                        class="cnb-card-info-btn"
-                        onClick$={(e) => {
-                          e.stopPropagation();
-                          rateHistoryItemId.value = item.id;
-                          rateHistoryItemName.value = item.name;
-                          showRateHistory.value = true;
-                        }}
-                        title="View customer billing & price history [i]"
-                      >
-                        <LuInfo style={{ width: "0.8rem", height: "0.8rem" }} />
-                      </button>
+                      {/* [Edit] & [i] buttons at right bottom end on hover */}
+                      <div class="cnb-card-actions">
+                        <button
+                          type="button"
+                          class="cnb-card-edit-btn"
+                          onClick$={(e) => {
+                            e.stopPropagation();
+                            editingProduct.value = item as unknown as ModalShopItem;
+                            showAddProductModal.value = true;
+                          }}
+                          title="Quick edit product"
+                        >
+                          <LuPencil style={{ width: "0.75rem", height: "0.75rem" }} />
+                        </button>
+                        <button
+                          type="button"
+                          class="cnb-card-info-btn"
+                          onClick$={(e) => {
+                            e.stopPropagation();
+                            rateHistoryItemId.value = item.id;
+                            rateHistoryItemName.value = item.name;
+                            showRateHistory.value = true;
+                          }}
+                          title="View customer billing & price history [i]"
+                        >
+                          <LuInfo style={{ width: "0.8rem", height: "0.8rem" }} />
+                        </button>
+                      </div>
                     </div>
                   );
                 })}
@@ -1661,22 +2192,26 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
                 <table class="cnb-table">
                   <thead>
                     <tr>
-                      <th style={{ width: "24%", textAlign: "left" }}>Item Description</th>
-                      <th style={{ width: "13%", textAlign: "left" }}>Batch</th>
-                      <th style={{ width: "7%", textAlign: "left" }}>Qty</th>
-                      <th style={{ width: "7%", textAlign: "left" }}>Free</th>
-                      <th style={{ width: "11%", textAlign: "left" }}>Rate (₹)</th>
-                      <th style={{ width: "9%", textAlign: "left" }}>Disc 1 %</th>
-                      <th style={{ width: "9%", textAlign: "left" }}>Dis 2 %</th>
-                      <th style={{ width: "9%", textAlign: "left" }}>Rate AD</th>
-                      <th style={{ width: "11%", textAlign: "left" }}>Net Total</th>
-                      <th style={{ width: "4%", textAlign: "center" }} />
+                      <th style={{ width: isTaxExempt.value ? "35%" : "27%", textAlign: "left" }}>Item Description</th>
+                      <th style={{ width: "9.5%", textAlign: "left" }}>Batch</th>
+                      <th style={{ width: "7.5%", textAlign: "left" }}>Qty</th>
+                      <th style={{ width: "6.5%", textAlign: "left" }}>Free</th>
+                      <th style={{ width: "9%", textAlign: "left" }}>Rate (₹)</th>
+                      <th style={{ width: "5.5%", textAlign: "left" }}>Disc 1 %</th>
+                      <th style={{ width: "5.5%", textAlign: "left" }}>Dis 2 %</th>
+                      <th style={{ width: "8%", textAlign: "left" }}>Rate AD</th>
+                      {!isTaxExempt.value && (
+                        <th style={{ width: "8%", textAlign: "left" }}>Tax (₹)</th>
+                      )}
+                      <th style={{ width: "10.5%", textAlign: "left" }}>Net Total</th>
+                      <th style={{ width: "3%", textAlign: "center" }} />
                     </tr>
                   </thead>
                   <tbody>
                     {bill.value.map((line, idx) => {
                       const cl = computedLines.value[idx];
                       const isConfirmedEdit = isEditMode.value && props.editInvoice?.value?.status !== "draft";
+                      const allowsDecimal = isItemDecimal(line.item);
                       return (
                         <tr
                           key={`${line.item.id}-${idx}`}
@@ -1686,37 +2221,86 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
                           }}
                         >
                           <td>
-                            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.25rem" }}>
-                              <div
-                                style={{
-                                  fontWeight: "600",
-                                  fontSize: "0.75rem",
-                                  color: line.qty === 0 ? "var(--text-secondary)" : "var(--text-primary)",
-                                  textDecoration: line.qty === 0 ? "line-through" : "none",
-                                  lineHeight: "1.2",
-                                }}
-                              >
-                                {line.item.name}
-                              </div>
-                              <button
-                                type="button"
-                                class="cnb-row-info-btn"
-                                onClick$={(e) => {
-                                  e.stopPropagation();
-                                  rateHistoryItemId.value = line.item.id;
-                                  rateHistoryItemName.value = line.item.name;
-                                  showRateHistory.value = true;
-                                }}
-                                title="View customer billing & price history [i]"
-                              >
-                                <LuInfo style={{ width: "0.75rem", height: "0.75rem" }} />
-                              </button>
+                            <div
+                              style={{
+                                fontWeight: "600",
+                                fontSize: "0.75rem",
+                                color: line.qty === 0 ? "var(--text-secondary)" : "var(--text-primary)",
+                                textDecoration: line.qty === 0 ? "line-through" : "none",
+                                lineHeight: "1.25",
+                                wordBreak: "break-word",
+                              }}
+                            >
+                              {line.item.name}
                             </div>
-                            {line.item.pack_size && (
-                              <div style={{ fontSize: "0.65rem", color: "var(--text-secondary)" }}>
-                                Pack: {line.item.pack_size}
+                            <div style={{ display: "flex", gap: "0.35rem", alignItems: "center", flexWrap: "wrap", marginTop: "0.2rem" }}>
+                              {line.item.pack_size && (
+                                <span style={{ fontSize: "0.65rem", color: "var(--text-secondary)", whiteSpace: "nowrap" }}>
+                                  Pack: {line.item.pack_size}
+                                </span>
+                              )}
+                              {(() => {
+                                const u = units.value.find(un => un.id === line.item.unit_id);
+                                if (u) {
+                                  return (
+                                    <span style={{ fontSize: "0.625rem", color: "var(--text-secondary)", background: "var(--surface-3)", padding: "0.05rem 0.25rem", borderRadius: "0.2rem", whiteSpace: "nowrap" }}>
+                                      {u.symbol || u.name}
+                                    </span>
+                                  );
+                                }
+                                return null;
+                              })()}
+                              {cl && cl.ratePct > 0 && !isTaxExempt.value && (
+                                <span
+                                  style={{
+                                    fontSize: "0.625rem",
+                                    color: "#0284c7",
+                                    fontWeight: "600",
+                                    background: "rgba(2,132,199,0.1)",
+                                    border: "1px solid rgba(2,132,199,0.25)",
+                                    borderRadius: "0.2rem",
+                                    padding: "0.05rem 0.25rem",
+                                    whiteSpace: "nowrap",
+                                  }}
+                                >
+                                  {cl.ratePct}% {cl.isInclusive ? "GST (Incl)" : "GST"}
+                                </span>
+                              )}
+                              {line.free_qty && line.free_qty > 0 ? (
+                                <span style={{ fontSize: "0.625rem", color: "#8b5cf6", fontWeight: "700", background: "rgba(139,92,246,0.12)", border: "1px solid rgba(139,92,246,0.25)", borderRadius: "0.2rem", padding: "0.05rem 0.3rem", whiteSpace: "nowrap" }}>
+                                  +{line.free_qty} FREE
+                                </span>
+                              ) : null}
+
+                              {/* Edit & Info Action buttons on right end on hover */}
+                              <div style={{ display: "inline-flex", alignItems: "center", gap: "0.2rem", flexShrink: 0, marginLeft: "auto" }}>
+                                <button
+                                  type="button"
+                                  class="cnb-row-edit-btn"
+                                  onClick$={(e) => {
+                                    e.stopPropagation();
+                                    editingProduct.value = line.item as unknown as ModalShopItem;
+                                    showAddProductModal.value = true;
+                                  }}
+                                  title="Quick edit product"
+                                >
+                                  <LuPencil style={{ width: "0.72rem", height: "0.72rem" }} />
+                                </button>
+                                <button
+                                  type="button"
+                                  class="cnb-row-info-btn"
+                                  onClick$={(e) => {
+                                    e.stopPropagation();
+                                    rateHistoryItemId.value = line.item.id;
+                                    rateHistoryItemName.value = line.item.name;
+                                    showRateHistory.value = true;
+                                  }}
+                                  title="View customer billing & price history [i]"
+                                >
+                                  <LuInfo style={{ width: "0.75rem", height: "0.75rem" }} />
+                                </button>
                               </div>
-                            )}
+                            </div>
                             {line.qty === 0 && (
                               <span style={{ fontSize: "0.625rem", color: "#ef4444", fontWeight: "700", background: "rgba(239,68,68,0.12)", border: "1px solid rgba(239,68,68,0.25)", borderRadius: "0.25rem", padding: "0.05rem 0.3rem", display: "inline-block", marginTop: "0.15rem" }}>
                                 RETURNED ({line.original_qty ?? 0} UNITS)
@@ -1737,7 +2321,7 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
                                 title="Click to switch batch"
                                 style={{ display: "inline-flex", alignItems: "center", gap: "0.2rem" }}
                               >
-                                <span>Batch: {line.batch.batch_no}</span>
+                                <span>{line.batch.batch_no}</span>
                                 {line.batch.expiry_date && (
                                   <span style={{ opacity: 0.85, fontSize: "0.65rem" }}>
                                     ({new Date(line.batch.expiry_date * 1000).toLocaleDateString("en-IN", { month: "2-digit", year: "2-digit" })})
@@ -1758,23 +2342,83 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
                           <td>
                             <input
                               type="number"
-                              min={isConfirmedEdit ? "0" : "1"}
+                              min={isConfirmedEdit ? "0" : (allowsDecimal ? "0" : "1")}
+                              step={allowsDecimal ? "any" : "1"}
                               class="cnb-table-input"
                               style={{
                                 color: line.qty === 0 ? "#ef4444" : undefined,
                                 textDecoration: line.qty === 0 ? "line-through" : "none",
                               }}
                               value={line.qty}
-                              onInput$={(e) => updateQty(idx, parseInt((e.target as HTMLInputElement).value) || 0)}
+                              onKeyDown$={(e) => {
+                                if (!allowsDecimal && (e.key === "." || e.key === "," || e.key === "e" || e.key === "E")) {
+                                  e.preventDefault();
+                                }
+                              }}
+                              onInput$={(e) => {
+                                const el = e.target as HTMLInputElement;
+                                const raw = parseFloat(el.value);
+                                if (!allowsDecimal) {
+                                  if (isNaN(raw)) {
+                                    updateQty(idx, 0);
+                                  } else {
+                                    const rounded = Math.round(raw);
+                                    if (el.value.includes(".") || el.value.includes(",") || el.value !== String(rounded)) {
+                                      el.value = String(rounded);
+                                    }
+                                    updateQty(idx, rounded);
+                                  }
+                                } else {
+                                  updateQty(idx, isNaN(raw) ? 0 : raw);
+                                }
+                              }}
+                              onBlur$={(e) => {
+                                const el = e.target as HTMLInputElement;
+                                if (!allowsDecimal) {
+                                  const val = Math.max(isConfirmedEdit ? 0 : 1, Math.round(parseFloat(el.value) || 0));
+                                  el.value = String(val);
+                                  updateQty(idx, val);
+                                }
+                              }}
                             />
                           </td>
                           <td>
                             <input
                               type="number"
                               min="0"
+                              step={allowsDecimal ? "any" : "1"}
                               class="cnb-table-input"
                               value={line.free_qty}
-                              onInput$={(e) => updateFreeQty(idx, parseInt((e.target as HTMLInputElement).value) || 0)}
+                              onKeyDown$={(e) => {
+                                if (!allowsDecimal && (e.key === "." || e.key === "," || e.key === "e" || e.key === "E")) {
+                                  e.preventDefault();
+                                }
+                              }}
+                              onInput$={(e) => {
+                                const el = e.target as HTMLInputElement;
+                                const raw = parseFloat(el.value);
+                                if (!allowsDecimal) {
+                                  if (isNaN(raw)) {
+                                    updateFreeQty(idx, 0);
+                                  } else {
+                                    const rounded = Math.round(raw);
+                                    if (el.value.includes(".") || el.value.includes(",") || el.value !== String(rounded)) {
+                                      el.value = String(rounded);
+                                    }
+                                    updateFreeQty(idx, rounded);
+                                  }
+                                } else {
+                                  updateFreeQty(idx, isNaN(raw) ? 0 : raw);
+                                }
+                              }}
+                              onBlur$={(e) => {
+                                const el = e.target as HTMLInputElement;
+                                if (!allowsDecimal) {
+                                  const val = Math.max(0, Math.round(parseFloat(el.value) || 0));
+                                  el.value = String(val);
+                                  updateFreeQty(idx, val);
+                                }
+                              }}
                             />
                           </td>
                           <td>
@@ -1814,6 +2458,11 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
                           <td style={{ color: line.qty === 0 ? "var(--text-secondary)" : "#3b82f6", fontWeight: "600", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", textDecoration: line.qty === 0 ? "line-through" : "none" }}>
                             ₹{cl ? cl.rateAD.toFixed(2) : "0.00"}
                           </td>
+                          {!isTaxExempt.value && (
+                            <td style={{ color: line.qty === 0 ? "var(--text-secondary)" : "#0284c7", fontWeight: "600", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", textDecoration: line.qty === 0 ? "line-through" : "none" }}>
+                              ₹{cl ? cl.taxAmt.toFixed(2) : "0.00"}
+                            </td>
+                          )}
                           <td style={{ fontWeight: "700", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", color: line.qty === 0 ? "var(--text-secondary)" : "var(--text-primary)", textDecoration: line.qty === 0 ? "line-through" : "none" }}>
                             ₹{cl ? cl.total.toFixed(2) : "0.00"}
                           </td>
@@ -1861,6 +2510,29 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
 
             {/* Bottom Summary & Checkout Panel */}
             <div style={{ borderTop: "1px solid var(--border)", background: "var(--surface-3)", padding: "0.75rem 1rem", display: "flex", flexDirection: "column", gap: "0.6rem" }}>
+              {/* Promotional Schemes highlight banner */}
+              {totalFreeUnits.value > 0 && (
+                <div
+                  style={{
+                    padding: "0.4rem 0.65rem",
+                    borderRadius: "0.375rem",
+                    background: "rgba(139,92,246,0.1)",
+                    border: "1px solid rgba(139,92,246,0.25)",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "0.45rem",
+                    fontSize: "0.75rem",
+                    color: "#8b5cf6",
+                    fontWeight: "600",
+                  }}
+                >
+                  <span>🎁</span>
+                  <span>
+                    Promotional Scheme Applied: <strong>+{totalFreeUnits.value} Free Units</strong> included in this order!
+                  </span>
+                </div>
+              )}
+
               {/* Extra Bill-Level Discount & Notes row */}
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1.5fr", gap: "0.75rem", alignItems: "center" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
@@ -1922,31 +2594,47 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
 
               {/* Totals Breakdown */}
               <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", flexWrap: "wrap", gap: "0.5rem", borderTop: "1px dashed var(--border)", paddingTop: "0.5rem" }}>
-                <div style={{ display: "flex", gap: "0.75rem", fontSize: "0.72rem", color: "var(--text-secondary)", flexWrap: "wrap" }}>
+                <div style={{ display: "flex", gap: "0.75rem", fontSize: "0.72rem", color: "var(--text-secondary)", flexWrap: "wrap", alignItems: "center" }}>
                   <span>Subtotal: <strong style={{ color: "var(--text-primary)" }}>{fmtMoney(summary.value.rawSubtotal)}</strong></span>
                   {summary.value.totalDiscount > 0 && (
                     <span>Discount: <strong style={{ color: "#10b981" }}>-{fmtMoney(summary.value.totalDiscount)}</strong></span>
                   )}
-                  <span>Taxable: <strong style={{ color: "var(--text-primary)" }}>{fmtMoney(summary.value.netTaxable)}</strong></span>
-                  <span>GST/Tax: <strong style={{ color: "var(--text-primary)" }}>{fmtMoney(summary.value.sumTax)}</strong></span>
+                  {!isTaxExempt.value && (
+                    <>
+                      <span>Taxable: <strong style={{ color: "var(--text-primary)" }}>{fmtMoney(summary.value.netTaxable)}</strong></span>
+                      <span>GST/Tax: <strong style={{ color: "var(--text-primary)" }}>{fmtMoney(summary.value.sumTax)}</strong></span>
+                    </>
+                  )}
                   {summary.value.roundOff !== 0 && (
                     <span>R.Off: <strong style={{ color: "var(--text-secondary)" }}>{summary.value.roundOff > 0 ? `+${summary.value.roundOff}` : summary.value.roundOff}</strong></span>
+                  )}
+                  {splitPayments.value.length > 0 && (
+                    <span style={{ color: "#10b981", fontWeight: "700" }}>
+                      Tendered: {fmtMoney(totalSplitTendered.value)}
+                    </span>
+                  )}
+                  {splitPayments.value.length > 0 && remainingBalanceDue.value > 0 && (
+                    <span style={{ color: "#f59e0b", fontWeight: "700" }}>
+                      Bal Due: {fmtMoney(remainingBalanceDue.value)}
+                    </span>
                   )}
                 </div>
 
                 <div style={{ display: "flex", alignItems: "baseline", gap: "0.4rem" }}>
-                  <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)", textTransform: "uppercase", fontWeight: "600" }}>Grand Total:</span>
-                  <span style={{ fontSize: "1.25rem", fontWeight: "800", color: "var(--text-primary)", fontVariantNumeric: "tabular-nums" }}>
-                    {fmtMoney(summary.value.roundedTotal)}
+                  <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)", textTransform: "uppercase", fontWeight: "600" }}>
+                    {splitPayments.value.length > 0 && remainingBalanceDue.value > 0 ? "Balance Due:" : "Grand Total:"}
+                  </span>
+                  <span style={{ fontSize: "1.25rem", fontWeight: "800", color: splitPayments.value.length > 0 && remainingBalanceDue.value > 0 ? "#f59e0b" : "var(--text-primary)", fontVariantNumeric: "tabular-nums" }}>
+                    {fmtMoney(splitPayments.value.length > 0 && remainingBalanceDue.value > 0 ? remainingBalanceDue.value : summary.value.roundedTotal)}
                   </span>
                 </div>
               </div>
 
               {/* Payment Mode Selector & Checkout Buttons */}
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.75rem", flexWrap: "wrap", marginTop: "0.2rem" }}>
-                {/* Segmented Toggle for Cash | UPI | Bank | Credit | Cheque */}
+                {/* Segmented Toggle for Cash | UPI | Bank | Credit | Cheque | Split */}
                 <div style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
-                  <span style={{ fontSize: "0.72rem", color: "var(--text-secondary)" }}>Mode:</span>
+                  <span class="cnb-mode-label">Mode:</span>
                   <div class="cnb-toggle-wrap">
                     {[
                       { id: "cash", label: "Cash" },
@@ -1958,12 +2646,35 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
                       <button
                         key={m.id}
                         type="button"
-                        onClick$={$(() => { paymentMode.value = m.id; })}
-                        class={["cnb-toggle-btn", paymentMode.value === m.id ? "active" : ""].join(" ")}
+                        onClick$={$(() => {
+                          paymentMode.value = m.id;
+                        })}
+                        class={["cnb-toggle-btn", paymentMode.value === m.id && splitPayments.value.length === 0 ? "active" : ""].join(" ")}
                       >
                         {m.label}
                       </button>
                     ))}
+                    <button
+                      type="button"
+                      onClick$={$(() => {
+                        showPartialPayModal.value = true;
+                      })}
+                      class={["cnb-toggle-btn", splitPayments.value.length > 0 ? "active" : ""].join(" ")}
+                      style={{
+                        color: splitPayments.value.length > 0 ? "#10b981" : undefined,
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "0.25rem",
+                      }}
+                      title="Split / Partial Payment Options"
+                    >
+                      <span>⚡ Partial</span>
+                      {splitPayments.value.length > 0 && (
+                        <span style={{ fontSize: "0.625rem", background: "rgba(16,185,129,0.2)", padding: "0.05rem 0.25rem", borderRadius: "0.2rem", fontWeight: "700" }}>
+                          {splitPayments.value.length}
+                        </span>
+                      )}
+                    </button>
                   </div>
                 </div>
 
@@ -1977,11 +2688,12 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
                       padding: "0.35rem 0.65rem",
                       borderRadius: "0.375rem",
                       border: "1px solid var(--border)",
-                      background: "var(--surface-2)",
+                      background: (submitting.value || bill.value.length === 0) ? "var(--muted)" : "var(--surface-2)",
                       color: "var(--text-secondary)",
                       fontSize: "0.75rem",
                       fontWeight: "600",
-                      cursor: bill.value.length === 0 ? "not-allowed" : "pointer",
+                      cursor: (submitting.value || bill.value.length === 0) ? "not-allowed" : "pointer",
+                      opacity: (submitting.value || bill.value.length === 0) ? 0.6 : 1,
                     }}
                   >
                     {isEditMode.value ? "Update Draft" : "Draft"}
@@ -1994,40 +2706,67 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
                     style={{
                       padding: "0.35rem 0.75rem",
                       borderRadius: "0.375rem",
-                      border: "1px solid rgba(245,158,11,0.3)",
-                      background: "rgba(245,158,11,0.12)",
-                      color: "#f59e0b",
+                      border: (submitting.value || bill.value.length === 0) ? "1px solid var(--border)" : "1px solid rgba(245,158,11,0.3)",
+                      background: (submitting.value || bill.value.length === 0) ? "var(--muted)" : "rgba(245,158,11,0.12)",
+                      color: (submitting.value || bill.value.length === 0) ? "var(--text-secondary)" : "#f59e0b",
                       fontSize: "0.75rem",
                       fontWeight: "600",
-                      cursor: bill.value.length === 0 ? "not-allowed" : "pointer",
+                      cursor: (submitting.value || bill.value.length === 0) ? "not-allowed" : "pointer",
+                      opacity: (submitting.value || bill.value.length === 0) ? 0.6 : 1,
                     }}
                   >
                     {isEditMode.value ? "Update Unpaid" : "Unpaid / Credit"}
                   </button>
 
-                  <button
-                    type="button"
-                    disabled={submitting.value || bill.value.length === 0}
-                    onClick$={$(() => handleCheckout(true, "paid"))}
-                    style={{
-                      padding: "0.35rem 0.95rem",
-                      borderRadius: "0.375rem",
-                      border: "none",
-                      background: "#10b981",
-                      color: "#ffffff",
-                      fontSize: "0.75rem",
-                      fontWeight: "700",
-                      cursor: bill.value.length === 0 ? "not-allowed" : "pointer",
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: "0.35rem",
-                    }}
-                  >
-                    {submitting.value && (
-                      <LuLoader2 style="width:0.875rem;height:0.875rem;animation:spin 1s linear infinite;" />
-                    )}
-                    {isEditMode.value ? "Update & Mark Paid" : "Mark as Paid"}
-                  </button>
+                  {splitPayments.value.length > 0 && remainingBalanceDue.value > 0 ? (
+                    <button
+                      type="button"
+                      disabled={submitting.value || bill.value.length === 0}
+                      onClick$={handleMarkPartiallyPaid}
+                      style={{
+                        padding: "0.35rem 0.95rem",
+                        borderRadius: "0.375rem",
+                        border: "none",
+                        background: (submitting.value || bill.value.length === 0) ? "var(--muted)" : "#f59e0b",
+                        color: (submitting.value || bill.value.length === 0) ? "var(--text-secondary)" : "#ffffff",
+                        fontSize: "0.75rem",
+                        fontWeight: "700",
+                        cursor: (submitting.value || bill.value.length === 0) ? "not-allowed" : "pointer",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "0.35rem",
+                      }}
+                    >
+                      {submitting.value && (
+                        <LuLoader2 style="width:0.875rem;height:0.875rem;animation:spin 1s linear infinite;" />
+                      )}
+                      Mark as Partially Paid
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={submitting.value || bill.value.length === 0}
+                      onClick$={$(() => handleCheckout(true, "paid"))}
+                      style={{
+                        padding: "0.35rem 0.95rem",
+                        borderRadius: "0.375rem",
+                        border: "none",
+                        background: (submitting.value || bill.value.length === 0) ? "var(--muted)" : "#10b981",
+                        color: (submitting.value || bill.value.length === 0) ? "var(--text-secondary)" : "#ffffff",
+                        fontSize: "0.75rem",
+                        fontWeight: "700",
+                        cursor: (submitting.value || bill.value.length === 0) ? "not-allowed" : "pointer",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "0.35rem",
+                      }}
+                    >
+                      {submitting.value && (
+                        <LuLoader2 style="width:0.875rem;height:0.875rem;animation:spin 1s linear infinite;" />
+                      )}
+                      {isEditMode.value ? "Update & Mark Paid" : "Mark as Paid"}
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
@@ -2150,17 +2889,26 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
                   const expStr = batch.expiry_date
                     ? new Date(batch.expiry_date * 1000).toLocaleDateString("en-IN", { month: "short", year: "numeric" })
                     : "No Expiry";
+                  const isTracked = batchPickerItem.value ? (batchPickerItem.value.track_inventory === 1 || Boolean((batchPickerItem.value as any).track_inventory)) : false;
+                  const batchInCart = bill.value.filter(l => l.item.id === (batchPickerItem.value?.id) && l.batch?.id === batch.id).reduce((sum, l) => sum + l.qty, 0);
+                  const batchRemaining = Math.max(0, batch.qty_remaining - batchInCart);
+                  const isBatchOut = enforceStockLimit.value && isTracked && (batch.qty_remaining <= 0 || batchRemaining <= 0);
                   const isSelected = batchPickerTargetLineIndex.value !== null && bill.value[batchPickerTargetLineIndex.value]?.batch?.id === batch.id;
                   return (
                     <div
                       key={batch.id}
-                      onClick$={$(() => selectBatchForBill(batch))}
+                      onClick$={$(() => {
+                        if (isBatchOut) return;
+                        selectBatchForBill(batch);
+                      })}
                       style={{
                         padding: "0.75rem",
                         background: isSelected ? "rgba(59,130,246,0.1)" : "var(--surface-2)",
                         border: `1px solid ${isSelected ? "var(--accent, #3b82f6)" : "var(--border)"}`,
                         borderRadius: "0.5rem",
-                        cursor: "pointer",
+                        cursor: isBatchOut ? "not-allowed" : "pointer",
+                        opacity: isBatchOut ? 0.45 : 1,
+                        filter: isBatchOut ? "grayscale(0.85)" : undefined,
                         display: "flex",
                         alignItems: "center",
                         justifyContent: "space-between",
@@ -2178,7 +2926,17 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
                           </span>
                         </div>
                         <div style={{ fontSize: "0.72rem", color: "var(--text-secondary)", marginTop: "0.25rem", display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
-                          <span>Available: <strong style={{ color: "#10b981" }}>{batch.qty_remaining}</strong></span>
+                          <span>
+                            Available:{" "}
+                            <strong style={{ color: batch.qty_remaining > 0 ? "#10b981" : "#ef4444" }}>
+                              {batch.qty_remaining}
+                            </strong>
+                            {isBatchOut && (
+                              <span style={{ marginLeft: "0.35rem", color: "#ef4444", fontWeight: "700" }}>
+                                (Out of stock)
+                              </span>
+                            )}
+                          </span>
                           {batch.mrp > 0 && <span>MRP: <strong>₹{batch.mrp.toFixed(2)}</strong></span>}
                           {batch.pack_size && <span>Pack: {batch.pack_size}</span>}
                           {batch.shelf_location && <span>Shelf: {batch.shelf_location}</span>}
@@ -2186,24 +2944,382 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
                       </div>
                       <button
                         type="button"
-                        onClick$={$(() => selectBatchForBill(batch))}
+                        disabled={isBatchOut}
+                        onClick$={$(() => {
+                          if (isBatchOut) return;
+                          selectBatchForBill(batch);
+                        })}
                         style={{
                           padding: "0.3rem 0.75rem",
-                          background: isSelected ? "rgba(59,130,246,0.15)" : "var(--button-primary-bg, #3b82f6)",
-                          color: isSelected ? "var(--accent, #3b82f6)" : "var(--button-primary-text, #ffffff)",
+                          background: isBatchOut ? "var(--surface-3)" : isSelected ? "rgba(59,130,246,0.15)" : "var(--button-primary-bg, #3b82f6)",
+                          color: isBatchOut ? "var(--text-secondary)" : isSelected ? "var(--accent, #3b82f6)" : "var(--button-primary-text, #ffffff)",
                           border: isSelected ? "1px solid var(--accent, #3b82f6)" : "none",
                           borderRadius: "0.375rem",
                           fontSize: "0.75rem",
                           fontWeight: "600",
-                          cursor: "pointer",
+                          cursor: isBatchOut ? "not-allowed" : "pointer",
                           flexShrink: 0,
                         }}
                       >
-                        {isSelected ? "Selected" : "Select"}
+                        {isBatchOut ? "Out of stock" : isSelected ? "Selected" : "Select"}
                       </button>
                     </div>
                   );
                 })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ════════ Split / Partial Payment Dialog ════════ */}
+      {showPartialPayModal.value && (
+        <div
+          style={{
+            position: "fixed",
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            background: "rgba(0,0,0,0.65)",
+            backdropFilter: "blur(4px)",
+            zIndex: 1000,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "1rem",
+          }}
+          onClick$={$(() => {
+            showPartialPayModal.value = false;
+          })}
+        >
+          <div
+            style={{
+              background: "var(--surface-1)",
+              border: "1px solid var(--border)",
+              borderRadius: "0.75rem",
+              width: "100%",
+              maxWidth: "480px",
+              maxHeight: "90vh",
+              display: "flex",
+              flexDirection: "column",
+              overflow: "hidden",
+              boxShadow: "0 25px 50px -12px rgba(0,0,0,0.5)",
+            }}
+            onClick$={$((e: Event) => e.stopPropagation())}
+          >
+            {/* Header */}
+            <div
+              style={{
+                padding: "1rem 1.25rem",
+                borderBottom: "1px solid var(--border)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                background: "var(--surface-2)",
+              }}
+            >
+              <div>
+                <div style={{ fontSize: "1rem", fontWeight: "700", color: "var(--text-primary)", display: "flex", alignItems: "center", gap: "0.4rem" }}>
+                  <span>⚡</span> Split / Partial Payment
+                </div>
+                <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.15rem" }}>
+                  Tender partial or multiple payment methods
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick$={$(() => {
+                  showPartialPayModal.value = false;
+                })}
+                style={{
+                  background: "transparent",
+                  border: "none",
+                  color: "var(--text-secondary)",
+                  cursor: "pointer",
+                  padding: "0.25rem",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  borderRadius: "0.25rem",
+                }}
+              >
+                <LuX style={{ width: "1.125rem", height: "1.125rem" }} />
+              </button>
+            </div>
+
+            {/* Content Body */}
+            <div style={{ padding: "1.25rem", overflowY: "auto", display: "flex", flexDirection: "column", gap: "1rem" }}>
+              {/* Summary Numbers */}
+              <div
+                style={{
+                  background: "var(--surface-2)",
+                  border: "1px solid var(--border)",
+                  borderRadius: "0.5rem",
+                  padding: "0.75rem 1rem",
+                  display: "grid",
+                  gridTemplateColumns: "repeat(3, 1fr)",
+                  gap: "0.5rem",
+                  textAlign: "center",
+                }}
+              >
+                <div>
+                  <div style={{ fontSize: "0.6875rem", color: "var(--text-secondary)", fontWeight: "600", textTransform: "uppercase" }}>Bill Total</div>
+                  <div style={{ fontSize: "1rem", fontWeight: "800", color: "var(--text-primary)", marginTop: "0.2rem" }}>
+                    {fmtMoney(summary.value.roundedTotal)}
+                  </div>
+                </div>
+                <div>
+                  <div style={{ fontSize: "0.6875rem", color: "var(--text-secondary)", fontWeight: "600", textTransform: "uppercase" }}>Tendered</div>
+                  <div style={{ fontSize: "1rem", fontWeight: "800", color: "#10b981", marginTop: "0.2rem" }}>
+                    {fmtMoney(totalSplitTendered.value)}
+                  </div>
+                </div>
+                <div>
+                  <div style={{ fontSize: "0.6875rem", color: "var(--text-secondary)", fontWeight: "600", textTransform: "uppercase" }}>Balance Due</div>
+                  <div style={{ fontSize: "1rem", fontWeight: "800", color: remainingBalanceDue.value > 0 ? "#f59e0b" : "#10b981", marginTop: "0.2rem" }}>
+                    {fmtMoney(remainingBalanceDue.value)}
+                  </div>
+                </div>
+              </div>
+
+              {/* Amount Input Section */}
+              {remainingBalanceDue.value > 0 && (
+                <div style={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.5rem", padding: "0.875rem" }}>
+                  <label style={{ display: "block", fontSize: "0.75rem", fontWeight: "600", color: "var(--text-secondary)", marginBottom: "0.35rem" }}>
+                    Amount for this tender:
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    max={remainingBalanceDue.value}
+                    value={splitTenderAmt.value || remainingBalanceDue.value}
+                    onInput$={$((e: any) => { splitTenderAmt.value = e.target.value; })}
+                    placeholder={remainingBalanceDue.value.toString()}
+                    style={{
+                      width: "100%",
+                      height: "2.35rem",
+                      padding: "0 0.75rem",
+                      borderRadius: "0.375rem",
+                      border: "1.5px solid var(--accent, #3b82f6)",
+                      background: "var(--surface-1)",
+                      color: "var(--text-primary)",
+                      fontSize: "1.05rem",
+                      fontWeight: "700",
+                      fontVariantNumeric: "tabular-nums",
+                      boxSizing: "border-box",
+                    }}
+                  />
+
+                  {/* Quick Chips */}
+                  <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap", marginTop: "0.45rem" }}>
+                    <button
+                      type="button"
+                      onClick$={$(() => { splitTenderAmt.value = remainingBalanceDue.value.toString(); })}
+                      style={{
+                        padding: "0.2rem 0.5rem",
+                        borderRadius: "0.25rem",
+                        border: "1px solid var(--border)",
+                        background: "var(--surface-3)",
+                        color: "var(--text-secondary)",
+                        fontSize: "0.72rem",
+                        fontWeight: "600",
+                        cursor: "pointer",
+                      }}
+                    >
+                      Full: {fmtMoney(remainingBalanceDue.value)}
+                    </button>
+                    {[500, 1000, 2000, 5000, 10000]
+                      .filter((n) => n < remainingBalanceDue.value)
+                      .map((amt) => (
+                        <button
+                          key={amt}
+                          type="button"
+                          onClick$={$(() => { splitTenderAmt.value = amt.toString(); })}
+                          style={{
+                            padding: "0.2rem 0.5rem",
+                            borderRadius: "0.25rem",
+                            border: "1px solid var(--border)",
+                            background: "var(--surface-3)",
+                            color: "var(--text-secondary)",
+                            fontSize: "0.72rem",
+                            cursor: "pointer",
+                          }}
+                        >
+                          ₹{amt}
+                        </button>
+                      ))}
+                  </div>
+
+                  {/* Payment Mode Selector Buttons */}
+                  <div style={{ fontSize: "0.75rem", fontWeight: "600", color: "var(--text-secondary)", marginTop: "0.75rem", marginBottom: "0.4rem" }}>
+                    Select mode to record tender:
+                  </div>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: "0.4rem" }}>
+                    {[
+                      { id: "cash" as const, label: "Cash", icon: "💵" },
+                      { id: "upi" as const, label: "UPI", icon: "📱" },
+                      { id: "bank" as const, label: "Bank", icon: "🏦" },
+                      { id: "card" as const, label: "Card", icon: "💳" },
+                      { id: "cheque" as const, label: "Cheque", icon: "📝" },
+                    ].map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick$={$(() => addSplitPayment(m.id))}
+                        style={{
+                          display: "flex",
+                          flexDirection: "column",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          gap: "0.2rem",
+                          padding: "0.5rem 0.25rem",
+                          borderRadius: "0.375rem",
+                          border: "1px solid var(--border)",
+                          background: "var(--surface-3)",
+                          color: "var(--text-primary)",
+                          fontSize: "0.72rem",
+                          fontWeight: "600",
+                          cursor: "pointer",
+                          transition: "all 0.15s ease",
+                        }}
+                      >
+                        <span style={{ fontSize: "1.1rem" }}>{m.icon}</span>
+                        <span>{m.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Recorded Split Payments List */}
+              {splitPayments.value.length > 0 && (
+                <div>
+                  <div style={{ fontSize: "0.78rem", fontWeight: "700", color: "var(--text-primary)", marginBottom: "0.4rem", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <span>Recorded Tenders ({splitPayments.value.length})</span>
+                    <button
+                      type="button"
+                      onClick$={$(() => {
+                        splitPayments.value = [];
+                        splitTenderAmt.value = "";
+                      })}
+                      style={{
+                        background: "transparent",
+                        border: "none",
+                        color: "#ef4444",
+                        fontSize: "0.7rem",
+                        fontWeight: "600",
+                        cursor: "pointer",
+                        padding: 0,
+                      }}
+                    >
+                      Clear All
+                    </button>
+                  </div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: "0.35rem" }}>
+                    {splitPayments.value.map((sp, idx) => (
+                      <div
+                        key={sp.id}
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          padding: "0.45rem 0.65rem",
+                          borderRadius: "0.375rem",
+                          background: "var(--surface-2)",
+                          border: "1px solid var(--border)",
+                        }}
+                      >
+                        <span style={{ fontSize: "0.8125rem", fontWeight: "600", color: "var(--text-primary)" }}>
+                          {idx + 1}. {sp.label}
+                        </span>
+                        <div style={{ display: "flex", alignItems: "center", gap: "0.6rem" }}>
+                          <span style={{ fontSize: "0.8125rem", fontWeight: "700", color: "#10b981", fontVariantNumeric: "tabular-nums" }}>
+                            {fmtMoney(sp.amount)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick$={$(() => removeSplitPayment(idx))}
+                            style={{
+                              background: "transparent",
+                              border: "none",
+                              color: "#ef4444",
+                              cursor: "pointer",
+                              padding: "0.15rem",
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              borderRadius: "0.2rem",
+                            }}
+                            title="Remove tender"
+                          >
+                            <LuTrash2 style={{ width: "0.8rem", height: "0.8rem" }} />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Modal Footer Actions */}
+            <div
+              style={{
+                padding: "0.875rem 1.25rem",
+                borderTop: "1px solid var(--border)",
+                background: "var(--surface-2)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: "0.5rem",
+              }}
+            >
+              <button
+                type="button"
+                onClick$={$(() => {
+                  showPartialPayModal.value = false;
+                })}
+                style={{
+                  padding: "0.4rem 0.75rem",
+                  borderRadius: "0.375rem",
+                  border: "1px solid var(--border)",
+                  background: "var(--surface-3)",
+                  color: "var(--text-secondary)",
+                  fontSize: "0.75rem",
+                  fontWeight: "600",
+                  cursor: "pointer",
+                }}
+              >
+                Done / Keep Open
+              </button>
+
+              {splitPayments.value.length > 0 && (
+                <button
+                  type="button"
+                  disabled={submitting.value || bill.value.length === 0}
+                  onClick$={handleMarkPartiallyPaid}
+                  style={{
+                    padding: "0.4rem 1rem",
+                    borderRadius: "0.375rem",
+                    border: "none",
+                    background: (submitting.value || bill.value.length === 0) ? "var(--muted)" : (remainingBalanceDue.value > 0 ? "#f59e0b" : "#10b981"),
+                    color: (submitting.value || bill.value.length === 0) ? "var(--text-secondary)" : "#ffffff",
+                    fontSize: "0.78rem",
+                    fontWeight: "700",
+                    cursor: (submitting.value || bill.value.length === 0) ? "not-allowed" : "pointer",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "0.35rem",
+                  }}
+                >
+                  {submitting.value && (
+                    <LuLoader2 style="width:0.875rem;height:0.875rem;animation:spin 1s linear infinite;" />
+                  )}
+                  {remainingBalanceDue.value > 0
+                    ? `Mark as Partially Paid (₹${totalSplitTendered.value} Paid)`
+                    : `Complete Full Payment (${fmtMoney(summary.value.roundedTotal)})`}
+                </button>
               )}
             </div>
           </div>

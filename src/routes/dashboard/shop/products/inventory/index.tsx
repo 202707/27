@@ -106,18 +106,99 @@ const STYLES = `
     align-items: center;
     justify-content: center;
   }
+  .inv-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    margin-bottom: 1rem;
+    flex-wrap: wrap;
+  }
+  .inv-search-wrap {
+    position: relative;
+    flex: 1;
+    min-width: 12rem;
+    max-width: 22rem;
+  }
+  .inv-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .inv-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    height: 2.25rem;
+    padding: 0 0.875rem;
+    border-radius: 0.375rem;
+    font-size: 0.875rem;
+    cursor: pointer;
+    box-sizing: border-box;
+    white-space: nowrap;
+    transition: all 0.15s ease;
+  }
+  .inv-btn-primary {
+    background: var(--button-primary-bg);
+    color: var(--button-primary-text);
+    border: none;
+    font-weight: 600;
+  }
+  .inv-btn-secondary {
+    background: var(--surface-2);
+    color: var(--text-secondary);
+    border: 1px solid var(--border);
+    font-weight: 500;
+  }
+  .inv-btn-secondary:hover {
+    background: var(--surface-3);
+    color: var(--text-primary);
+  }
   @media (max-width: 640px) {
+    .inv-toolbar {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 0.5rem;
+    }
+    .inv-search-wrap {
+      width: 100%;
+      min-width: 0;
+      max-width: 100%;
+    }
+    .inv-toggle {
+      width: 100%;
+      display: flex;
+    }
     .inv-tab {
-      padding: 0 0.5rem;
+      flex: 1 1 0;
+      justify-content: center;
+      padding: 0 0.25rem;
       font-size: 0.75rem;
       gap: 0.25rem;
+      min-width: 0;
+      text-align: center;
     }
     .inv-badge {
-      display: inline-flex;
       font-size: 0.625rem;
-      padding: 0 0.3rem;
-      min-width: 0.875rem;
-      line-height: 1.3;
+      padding: 0 0.25rem;
+      min-width: 0.75rem;
+    }
+    .inv-actions {
+      display: flex;
+      width: 100%;
+      gap: 0.375rem;
+      align-items: center;
+    }
+    .inv-actions > .inv-btn {
+      flex: 1 1 0;
+      min-width: 0;
+      padding: 0 0.35rem;
+      font-size: 0.78125rem;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .inv-actions > .pb-refresh-btn {
+      flex-shrink: 0;
     }
   }
   @keyframes pb-spin {
@@ -540,11 +621,11 @@ export default component$(() => {
         ))}
       </div>
 
-      {/* ── 2. Toolbar: [Search] ----------- [toggle | Receive | Refresh] ─── */}
-      <div style={{ display: "flex", alignItems: "center", gap: "0.625rem", marginBottom: "1rem", flexWrap: "wrap" }}>
+      {/* ── 2. Toolbar: [Search] ----------- [toggle | Receive | Adjust | Refresh] ─── */}
+      <div class="inv-toolbar">
 
         {/* Search — left */}
-        <div style={{ position: "relative", flex: 1, minWidth: "12rem", maxWidth: "22rem" }}>
+        <div class="inv-search-wrap">
           <span style={{ position: "absolute", left: "0.65rem", top: "50%", transform: "translateY(-50%)", color: "var(--text-secondary)", pointerEvents: "none", display: "flex" }}>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
           </span>
@@ -554,18 +635,18 @@ export default component$(() => {
           />
         </div>
 
-        {/* Spacer — push buttons to right */}
-        <div style={{ flex: 1 }} />
+        {/* Spacer — push buttons to right on desktop */}
+        <div style={{ flex: 1 }} class="hidden sm:block" />
 
-        {/* Pill toggle */}
+        {/* 3 Toggle buttons — full width on mobile */}
         <div class="inv-toggle">
           <button type="button" class={`inv-tab ${tab.value === "position" ? "active" : "inactive"}`} onClick$={() => { tab.value = "position"; }}>
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
-            Position
+            <span>Position</span>
           </button>
           <button type="button" class={`inv-tab ${tab.value === "movements" ? "active" : "inactive"}`} onClick$={() => { tab.value = "movements"; }}>
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="20" x2="12" y2="10"/><line x1="18" y1="20" x2="18" y2="4"/><line x1="6" y1="20" x2="6" y2="16"/></svg>
-            Movements
+            <span>Movements</span>
             <span
               class="inv-badge"
               style={{
@@ -579,7 +660,7 @@ export default component$(() => {
           </button>
           <button type="button" class={`inv-tab ${tab.value === "purchases" ? "active" : "inactive"}`} onClick$={() => { tab.value = "purchases"; }}>
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
-            Purchases
+            <span>Purchases</span>
             <span
               class="inv-badge"
               style={{
@@ -593,34 +674,32 @@ export default component$(() => {
           </button>
         </div>
 
-        {/* Receive Stock */}
-        <button type="button" onClick$={() => { editingReceipt.value = null; showReceive.value = true; }}
-          style={{ display: "flex", alignItems: "center", gap: "0.4rem", background: "var(--button-primary-bg)", color: "var(--button-primary-text)", border: "none", borderRadius: "0.375rem", padding: "0 0.875rem", height: "2.25rem", fontSize: "0.875rem", fontWeight: "600", cursor: "pointer", flexShrink: 0 }}>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-          Receive Stock
-        </button>
+        {/* 3 Action buttons: Receive Stock | Adjust | Refresh — full width on mobile */}
+        <div class="inv-actions">
+          <button type="button" onClick$={() => { editingReceipt.value = null; showReceive.value = true; }} class="inv-btn inv-btn-primary">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span>Receive Stock</span>
+          </button>
 
-        {/* Adjust Stock — standalone: opens picker so user selects item */}
-        <button type="button" onClick$={openAdjustBlank}
-          style={{ display: "flex", alignItems: "center", gap: "0.4rem", background: "var(--surface-2)", color: "var(--text-secondary)", border: "1px solid var(--border)", borderRadius: "0.375rem", padding: "0 0.875rem", height: "2.25rem", fontSize: "0.875rem", fontWeight: "500", cursor: "pointer", flexShrink: 0 }}>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-          Adjust
-        </button>
+          <button type="button" onClick$={openAdjustBlank} class="inv-btn inv-btn-secondary">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            <span>Adjust</span>
+          </button>
 
-        {/* Refresh */}
-        <button
-          type="button"
-          onClick$={reloadAll}
-          disabled={isRefreshing.value}
-          class="pb-refresh-btn"
-          title="Refresh inventory and movements"
-          aria-label="Refresh inventory"
-        >
-          <LuRefreshCw
-            style="width: 0.9375rem; height: 0.9375rem;"
-            class={isRefreshing.value ? "pb-refresh-spinning" : ""}
-          />
-        </button>
+          <button
+            type="button"
+            onClick$={reloadAll}
+            disabled={isRefreshing.value}
+            class="pb-refresh-btn"
+            title="Refresh inventory and movements"
+            aria-label="Refresh inventory"
+          >
+            <LuRefreshCw
+              style="width: 0.9375rem; height: 0.9375rem;"
+              class={isRefreshing.value ? "pb-refresh-spinning" : ""}
+            />
+          </button>
+        </div>
       </div>
 
       {/* ── 3a. POSITION tab ────────────────────────────────────────────────── */}

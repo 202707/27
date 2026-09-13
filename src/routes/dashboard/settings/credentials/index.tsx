@@ -1,3 +1,9 @@
+// src/routes/dashboard/settings/credentials/index.tsx
+//
+// WHAT:  Credentials management page — Turso DB, WorkOS Auth, Cloudflare R2 & API.
+// HOW:   Fetches / lists service credentials & handles updating / validation via Tauri IPC.
+//        Responsive grid collapsing to single column on mobile & when AgentChatSidebar expands.
+
 import { component$, useStylesScoped$, useSignal, $, useContext, useTask$ } from "@builder.io/qwik";
 import { type DocumentHead } from "@builder.io/qwik-city";
 import { invoke } from "@tauri-apps/api/core";
@@ -16,12 +22,51 @@ const STYLES = `
   .notice-banner { display:flex; flex-direction:column; align-items:center; gap:1rem; padding:2.5rem; background:var(--surface-2); border:1px solid var(--border); border-radius:0.875rem; text-align:center; }
   .notice-banner p { color:var(--text-secondary); font-size:0.9rem; margin:0; }
   
-  /* Grid Layout */
-  .cred-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 1.25rem; align-items: stretch; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; }
-  @media(max-width:768px){ .cred-grid { grid-template-columns: 1fr; gap: 1rem; } }
+  /* Grid Container & Layout with Container Query Support */
+  .cred-grid-wrap {
+    container-type: inline-size;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+  }
+  .cred-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.25rem;
+    align-items: stretch;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+  }
+  @container (max-width: 960px) {
+    .cred-grid {
+      grid-template-columns: 1fr;
+      gap: 1rem;
+    }
+  }
+  @media (max-width: 960px) {
+    .cred-grid {
+      grid-template-columns: 1fr;
+      gap: 1rem;
+    }
+  }
   
   /* Section card */
-  .cred-section { background:var(--surface-2); border:1px solid var(--border); border-radius:0.875rem; padding:1.5rem; margin-bottom:1.25rem; display: flex; flex-direction: column; min-width: 0; max-width: 100%; box-sizing: border-box; overflow: hidden; }
+  .cred-section {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 0.875rem;
+    padding: 1.5rem;
+    margin-bottom: 1.25rem;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+    overflow: hidden;
+  }
   .section-header { display:flex; align-items:center; gap:0.75rem; margin-bottom:1rem; min-width: 0; }
   .section-icon { font-size:1.25rem; flex-shrink:0; }
   .section-title { font-size:1rem; font-weight:700; color:var(--text-primary); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -34,12 +79,20 @@ const STYLES = `
   .meta-label { color:var(--text-secondary); font-size:0.875rem; min-width:6.5rem; flex-shrink:0; font-weight:normal; text-transform:none; letter-spacing:normal; }
   .meta-value { font-size:0.78rem; background:var(--surface-1); padding:0.15rem 0.4rem; border-radius:4px; font-family:monospace; color:var(--text-primary); flex:1; min-width: 0; max-width: 100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; box-sizing: border-box; }
 
+  @container (max-width: 580px) {
+    .cred-section { padding: 1rem; border-radius: 0.75rem; }
+    .meta-row { gap: 0.4rem; padding: 0.4rem 0; }
+    .meta-label { min-width: 4.5rem; font-size: 0.8rem; }
+    .meta-value { font-size: 0.72rem; }
+    .field-row { grid-template-columns: 1fr !important; }
+  }
+
   @media (max-width: 640px) {
     .cred-section { padding: 1rem; border-radius: 0.75rem; }
     .meta-row { gap: 0.4rem; padding: 0.4rem 0; }
     .meta-label { min-width: 4.5rem; font-size: 0.8rem; }
     .meta-value { font-size: 0.72rem; }
-    .field-row { grid-template-columns: 1fr; }
+    .field-row { grid-template-columns: 1fr !important; }
   }
 
   /* Divider */
@@ -59,6 +112,7 @@ const STYLES = `
   .field input { display:block; width:100%; box-sizing:border-box; padding:0.55rem 0.75rem; border:1px solid var(--border); border-radius:0.5rem; font-size:0.875rem; background:var(--surface); color:var(--text-primary); outline:none; transition:border-color 0.15s; }
   .field input:focus { border-color:var(--accent); }
   .field-row { display:grid; grid-template-columns:1fr 1fr; gap:0.75rem; }
+  @container (max-width: 520px) { .field-row { grid-template-columns:1fr; } }
   @media(max-width:520px){ .field-row { grid-template-columns:1fr; } }
 
   /* Messages */
@@ -500,8 +554,9 @@ function parseAccountId(extraVal: any): string {
         {error.value && <div class="msg-error">{error.value}</div>}
 
         {loading ? null : creds && (
-          <div class="cred-grid">
-            {/* ── Turso Database ── */}
+          <div class="cred-grid-wrap">
+            <div class="cred-grid">
+              {/* ── Turso Database ── */}
             <div class="cred-section" style="margin-bottom: 0;">
               <div class="section-header">
                 <span class="section-icon">
@@ -907,6 +962,7 @@ function parseAccountId(extraVal: any): string {
                   </details>
                 </div>
               </div>
+            </div>
         )}
       </div>
     </>

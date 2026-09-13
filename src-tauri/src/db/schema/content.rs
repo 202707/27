@@ -67,6 +67,7 @@ pub const SCHEMA_SQL: &[&str] = &[
     -- Attachments & Media
     add_product TEXT DEFAULT '[]',
     add_people TEXT DEFAULT '[]',
+    authors TEXT DEFAULT '[]',
     video_url TEXT,
     files_url TEXT DEFAULT '[]',
     file_details TEXT DEFAULT '[]',

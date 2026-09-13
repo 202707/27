@@ -351,6 +351,7 @@ body {
     display: none !important;
   }
   .app-topbar {
+    --topbar-padding-x: 0.75rem;
     padding-left: 0.75rem !important;
     padding-right: 0.75rem !important;
   }

@@ -176,7 +176,15 @@ const SLASH_COMMANDS: SlashCommandItem[] = [
     slash: "/adjust-stock",
     name: "Adjust Stock Quantity",
     desc: "Add or remove inventory units for a specific SKU",
-    prompt: "Add 25 units of SKU- to the main warehouse inventory.",
+    prompt: "Add 25 units of SKU / product to the main warehouse inventory.",
+    category: "shop",
+  },
+  {
+    id: "update-price",
+    slash: "/update-price",
+    name: "Update Price / Markup",
+    desc: "Update selling price, cost, markup %, or MRP for a product SKU",
+    prompt: "Update selling price of [SKU or Product Name] to cost + 20%.",
     category: "shop",
   },
   {
@@ -492,10 +500,22 @@ const STYLES = `
     display: none !important;
   }
 
-  /* Show close button on mobile and tablet screens */
+  /* Show close button on mobile and tablet screens / touch devices */
   @media (max-width: 1024px), (hover: none) and (pointer: coarse) {
     .agent-close-btn {
       display: flex !important;
+    }
+  }
+
+  /* Tablet / iPad (Touch devices only >= 641px): Status bar top clearance (1rem or safe area) + Composer bottom clearance */
+  @media (min-width: 641px) and (hover: none) and (pointer: coarse) {
+    .agent-header {
+      padding-top: max(1rem, env(safe-area-inset-top, 0px)) !important;
+      min-height: calc(3.4rem + max(1rem, env(safe-area-inset-top, 0px))) !important;
+      height: auto !important;
+    }
+    .agent-composer {
+      padding-bottom: max(1.25rem, env(safe-area-inset-bottom, 0px)) !important;
     }
   }
 
@@ -2032,6 +2052,7 @@ const ToolResultCard = component$<{ tool: UiToolAction }>(({ tool }) => {
       case "inventory_receive_purchase_invoice":
       case "inventory_add_stock":
       case "inventory_get_levels":
+      case "product_update_pricing":
         return <LuPackage style="width:0.875rem;height:0.875rem;color:var(--text-secondary);" />;
       case "invoice_create":
       case "invoice_send":
@@ -2050,6 +2071,8 @@ const ToolResultCard = component$<{ tool: UiToolAction }>(({ tool }) => {
     switch (tool.tool) {
       case "inventory_receive_purchase_invoice":
         return "Purchase Invoice Received";
+      case "product_update_pricing":
+        return "Product Pricing Updated";
       case "inventory_add_stock":
         return "Stock Inventory Updated";
       case "inventory_get_levels":
@@ -2079,8 +2102,10 @@ const ToolResultCard = component$<{ tool: UiToolAction }>(({ tool }) => {
             const name = item.item_name || item.name || item.sku || "Item";
             const qty = item.quantity_received ?? item.quantity_delta ?? item.quantity_on_hand ?? item.qty;
             const cost = item.unit_cost ?? item.unit_price;
+            const selling = item.selling_price;
             if (qty !== undefined && cost !== undefined && cost > 0) {
-              return `${name} (+${qty} @ ₹${cost})`;
+              const spStr = selling ? ` · Selling ₹${selling}` : "";
+              return `${name} (+${qty} @ ₹${cost}${spStr})`;
             } else if (qty !== undefined) {
               return `${name} (${qty >= 0 ? "+" : ""}${qty})`;
             }

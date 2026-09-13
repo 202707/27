@@ -1,3 +1,4 @@
+#![recursion_limit = "512"]
 // src-tauri/src/lib.rs
 // Shared types, AppState, error handling
 

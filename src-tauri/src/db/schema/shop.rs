@@ -199,6 +199,10 @@ pub const SHOP_SCHEMA: &[&str] = &[
     avg_rating         REAL NOT NULL DEFAULT 0,
     review_count       INTEGER NOT NULL DEFAULT 0,
 
+    -- ── Notes & Agent Memory ──
+    notes              TEXT,                        -- Human/user notes, care instructions & handling rules
+    agent_notes        TEXT,                        -- Dedicated agent operational memory & learned aliases/pricing nuances
+
     -- ── Timestamps ──
     created_at         INTEGER NOT NULL DEFAULT (strftime('%s','now')),
     updated_at         INTEGER NOT NULL DEFAULT (strftime('%s','now'))
@@ -307,6 +311,9 @@ pub const SHOP_SCHEMA: &[&str] = &[
     seo_description    TEXT,
     seo_robots         TEXT,
     seo_block_indexing INTEGER NOT NULL DEFAULT 0,
+
+    notes         TEXT,
+    agent_notes   TEXT,
 
     created_at    INTEGER NOT NULL DEFAULT (strftime('%s','now')),
     updated_at    INTEGER NOT NULL DEFAULT (strftime('%s','now'))

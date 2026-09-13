@@ -1,11 +1,142 @@
 // src/routes/dashboard/settings/brand/index.tsx
 // Brand Foundation — context & working style injected into AI Agent Chat turns.
 
-import { component$, useSignal, useVisibleTask$, $ } from "@builder.io/qwik";
+import { component$, useSignal, useVisibleTask$, $, useStyles$ } from "@builder.io/qwik";
 import { type DocumentHead } from "@builder.io/qwik-city";
 import { LuSparkles, LuSave, LuCheck, LuInfo, LuLoader } from "@qwikest/icons/lucide";
 import { getBrandFoundation, saveBrandFoundation } from "~/lib/ipc";
 import type { BrandFoundation } from "~/lib/types";
+
+const BRAND_STYLES = `
+  .brand-wrap {
+    container-type: inline-size;
+    width: 100%;
+    max-width: 960px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+    box-sizing: border-box;
+  }
+  .brand-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    flex-wrap: wrap;
+  }
+  .brand-header-info {
+    flex: 1;
+    min-width: 240px;
+  }
+  .brand-save-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    height: 2.25rem;
+    padding: 0 1rem;
+    border-radius: 0.5rem;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    border: none;
+    background: var(--text-primary);
+    color: var(--surface-1);
+    transition: opacity 0.15s;
+    flex-shrink: 0;
+    box-sizing: border-box;
+  }
+  .brand-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+    width: 100%;
+  }
+  .brand-card {
+    padding: 1.25rem;
+    border-radius: 0.5rem;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    box-sizing: border-box;
+    min-width: 0;
+  }
+  .brand-card-label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--text-primary);
+    margin-bottom: 0.25rem;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+  }
+  .brand-helper {
+    padding: 1rem 1.25rem;
+    border-radius: 0.5rem;
+    background: var(--surface-3);
+    border: 1px solid var(--border);
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
+    box-sizing: border-box;
+  }
+
+  @container (max-width: 640px) {
+    .brand-header {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 0.75rem;
+    }
+    .brand-header-info {
+      min-width: 0;
+      width: 100%;
+    }
+    .brand-save-btn {
+      width: 100%;
+      justify-content: center;
+    }
+    .brand-grid {
+      grid-template-columns: 1fr !important;
+      gap: 0.75rem;
+    }
+    .brand-card {
+      padding: 1rem;
+    }
+    .brand-helper {
+      padding: 0.875rem 1rem;
+    }
+  }
+
+  @media (max-width: 640px) {
+    .brand-header {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 0.75rem;
+    }
+    .brand-header-info {
+      min-width: 0;
+      width: 100%;
+    }
+    .brand-save-btn {
+      width: 100%;
+      justify-content: center;
+    }
+    .brand-grid {
+      grid-template-columns: 1fr !important;
+      gap: 0.75rem;
+    }
+    .brand-card {
+      padding: 1rem;
+    }
+    .brand-helper {
+      padding: 0.875rem 1rem;
+    }
+  }
+`;
 
 const inputStyle = {
   width: "100%",
@@ -22,17 +153,8 @@ const inputStyle = {
   fontFamily: "inherit",
 };
 
-const labelStyle = {
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  fontSize: "0.8125rem",
-  fontWeight: "600" as const,
-  color: "var(--text-primary)",
-  marginBottom: "0.25rem",
-};
-
 export default component$(() => {
+  useStyles$(BRAND_STYLES);
   const loading = useSignal(true);
   const saving = useSignal(false);
   const savedSuccessfully = useSignal(false);
@@ -89,12 +211,12 @@ export default component$(() => {
   });
 
   return (
-    <div style="display:flex;flex-direction:column;gap:1.5rem;max-width:960px;margin:0 auto;width:100%;box-sizing:border-box;">
-      {/* Header */}
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;border-bottom:1px solid var(--border);padding-bottom:1.25rem;">
-        <div>
+    <div class="brand-wrap">
+      {/* Header (No divider line) */}
+      <div class="brand-header">
+        <div class="brand-header-info">
           <div style="display:flex;align-items:center;gap:0.5rem;margin-bottom:0.25rem;">
-            <div style="width:1.75rem;height:1.75rem;border-radius:0.375rem;background:var(--surface-3);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;color:var(--text-primary);">
+            <div style="width:1.75rem;height:1.75rem;border-radius:0.375rem;background:var(--surface-3);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;color:var(--text-primary);flex-shrink:0;">
               <LuSparkles style="width:0.875rem;height:0.875rem;" />
             </div>
             <h1 style="font-size:1.125rem;font-weight:600;color:var(--text-primary);margin:0;">
@@ -108,9 +230,10 @@ export default component$(() => {
 
         <button
           type="button"
+          class="brand-save-btn"
           onClick$={handleSave}
           disabled={saving.value || loading.value}
-          style={`display:inline-flex;align-items:center;gap:0.5rem;height:2.25rem;padding:0 1rem;border-radius:0.5rem;font-size:0.8125rem;font-weight:500;border:none;cursor:${saving.value || loading.value ? 'not-allowed' : 'pointer'};background:var(--text-primary);color:var(--surface-1);transition:opacity 0.15s;opacity:${saving.value || loading.value ? '0.5' : '1'};`}
+          style={`cursor:${saving.value || loading.value ? 'not-allowed' : 'pointer'};opacity:${saving.value || loading.value ? '0.5' : '1'};`}
         >
           {saving.value ? (
             <LuLoader style="width:0.875rem;height:0.875rem;animation:spin 1s linear infinite;" />
@@ -130,19 +253,19 @@ export default component$(() => {
       )}
 
       {loading.value ? (
-        <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(320px, 1fr));gap:1rem;">
+        <div class="brand-grid">
           {[1, 2, 3, 4].map((i) => (
-            <div key={i} style="padding:1.25rem;border-radius:0.5rem;border:1px solid var(--border);background:var(--surface-2);display:flex;flex-direction:column;gap:0.75rem;">
+            <div key={i} class="brand-card">
               <div style="height:1rem;background:var(--surface-3);border-radius:0.25rem;width:40%;" />
               <div style="height:7rem;background:var(--surface-3);border-radius:0.375rem;width:100%;" />
             </div>
           ))}
         </div>
       ) : (
-        <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(320px, 1fr));gap:1rem;">
+        <div class="brand-grid">
           {/* Card 1: About Me & Business */}
-          <div style="padding:1.25rem;border-radius:0.5rem;border:1px solid var(--border);background:var(--surface-2);display:flex;flex-direction:column;gap:0.5rem;box-sizing:border-box;">
-            <div style={labelStyle}>
+          <div class="brand-card">
+            <div class="brand-card-label">
               <span>About the Business & Founder</span>
               <span style="font-size:0.6875rem;font-weight:500;padding:2px 6px;border-radius:0.25rem;background:var(--surface-3);color:var(--text-secondary);border:1px solid var(--border);">Context</span>
             </div>
@@ -161,8 +284,8 @@ export default component$(() => {
           </div>
 
           {/* Card 2: Brand Voice & Tone */}
-          <div style="padding:1.25rem;border-radius:0.5rem;border:1px solid var(--border);background:var(--surface-2);display:flex;flex-direction:column;gap:0.5rem;box-sizing:border-box;">
-            <div style={labelStyle}>
+          <div class="brand-card">
+            <div class="brand-card-label">
               <span>Brand Voice & Tone</span>
               <span style="font-size:0.6875rem;font-weight:500;padding:2px 6px;border-radius:0.25rem;background:var(--surface-3);color:var(--text-secondary);border:1px solid var(--border);">Personality</span>
             </div>
@@ -181,8 +304,8 @@ export default component$(() => {
           </div>
 
           {/* Card 3: Working Style & Rules */}
-          <div style="padding:1.25rem;border-radius:0.5rem;border:1px solid var(--border);background:var(--surface-2);display:flex;flex-direction:column;gap:0.5rem;box-sizing:border-box;">
-            <div style={labelStyle}>
+          <div class="brand-card">
+            <div class="brand-card-label">
               <span>Working Style & Operational Rules</span>
               <span style="font-size:0.6875rem;font-weight:500;padding:2px 6px;border-radius:0.25rem;background:var(--surface-3);color:var(--text-secondary);border:1px solid var(--border);">Operations</span>
             </div>
@@ -201,8 +324,8 @@ export default component$(() => {
           </div>
 
           {/* Card 4: Business Goals & Focus */}
-          <div style="padding:1.25rem;border-radius:0.5rem;border:1px solid var(--border);background:var(--surface-2);display:flex;flex-direction:column;gap:0.5rem;box-sizing:border-box;">
-            <div style={labelStyle}>
+          <div class="brand-card">
+            <div class="brand-card-label">
               <span>Business Goals & Priorities</span>
               <span style="font-size:0.6875rem;font-weight:500;padding:2px 6px;border-radius:0.25rem;background:var(--surface-3);color:var(--text-secondary);border:1px solid var(--border);">Strategy</span>
             </div>
@@ -223,7 +346,7 @@ export default component$(() => {
       )}
 
       {/* Helper Box */}
-      <div style="padding:1rem 1.25rem;border-radius:0.5rem;background:var(--surface-3);border:1px solid var(--border);display:flex;align-items:flex-start;gap:0.75rem;">
+      <div class="brand-helper">
         <LuInfo style="width:1.125rem;height:1.125rem;color:var(--text-secondary);flex-shrink:0;margin-top:2px;" />
         <p style="font-size:0.8125rem;color:var(--text-secondary);line-height:1.5;margin:0;">
           <strong style="color:var(--text-primary);font-weight:600;">How it works:</strong> Whenever you interact with the agent in the chat sidebar, the system prompt automatically loads this Brand Foundation from your cloud UserDB.

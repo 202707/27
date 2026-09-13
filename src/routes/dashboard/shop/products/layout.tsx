@@ -141,7 +141,7 @@ export default component$(() => {
     try {
       // Step 1: Fetch primary catalog, inventory positions, warehouses, and invoices
       const [itemsRes, catsRes, unitsRes, colsRes, posRes, whsRes, invsRes, ordersRes, profitRes] = await Promise.all([
-        invoke<ShopItem[]>("shop_list_items", {}).catch(() => []),
+        invoke<ShopItem[]>("shop_list_items", { includeArchived: true }).catch(() => []),
         invoke<ShopCategory[]>("shop_list_categories", {}).catch(() => []),
         invoke<ShopUnit[]>("shop_list_units", {}).catch(() => []),
         invoke<ShopCollection[]>("shop_list_collections", {}).catch(() => []),

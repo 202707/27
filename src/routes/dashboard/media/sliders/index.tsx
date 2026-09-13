@@ -24,6 +24,10 @@ import { type Slider } from "~/components/media/SliderPickerModal";
 import { invoke } from "@tauri-apps/api/core";
 
 const SLIDERS_TOOLBAR_STYLES = `
+  .sliders-wrap {
+    container-type: inline-size;
+    width: 100%;
+  }
   .sliders-toolbar {
     margin-bottom: 1.25rem;
     display: flex;
@@ -35,7 +39,150 @@ const SLIDERS_TOOLBAR_STYLES = `
   .sliders-toolbar-search {
     position: relative;
     width: 320px;
+    max-width: 100%;
   }
+  .sliders-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    gap: 1rem;
+    width: 100%;
+  }
+  .slider-card {
+    padding: 1rem;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .slider-card-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 0.5rem;
+    min-width: 0;
+  }
+  .slider-card-title-box {
+    min-width: 0;
+    flex: 1;
+  }
+  .slider-card-title {
+    font-size: 0.9375rem;
+    font-weight: 600;
+    color: var(--text-primary);
+    margin: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .slider-card-id {
+    font-size: 0.75rem;
+    color: var(--text-secondary);
+    margin-top: 0.15rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .slider-card-badge {
+    padding: 0.2rem 0.5rem;
+    border-radius: 0.25rem;
+    background: var(--surface-3);
+    color: var(--text-secondary);
+    font-size: 0.7rem;
+    font-weight: 600;
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+  .slider-card-thumbs {
+    display: flex;
+    gap: 0.5rem;
+    overflow-x: auto;
+    padding-bottom: 0.35rem;
+    min-height: 3.5rem;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin;
+  }
+  .slider-icon-btn {
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    background: transparent;
+    border: none;
+    color: var(--text-secondary);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    flex-shrink: 0;
+    transition: color 0.15s, opacity 0.15s;
+  }
+  .slider-icon-btn:hover {
+    color: var(--text-primary);
+  }
+  .slider-icon-btn-delete {
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    background: transparent;
+    border: none;
+    color: var(--text-secondary);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    flex-shrink: 0;
+    transition: color 0.15s, opacity 0.15s;
+  }
+  .slider-icon-btn-delete:hover {
+    color: var(--error);
+  }
+  .sliders-pagination {
+    padding: 0.75rem 0.875rem;
+    border-top: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-top: 1.5rem;
+  }
+
+  @container (max-width: 640px) {
+    .sliders-toolbar {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 0.75rem;
+    }
+    .sliders-toolbar-search {
+      width: 100% !important;
+    }
+    .sliders-toolbar-button {
+      width: 100% !important;
+      justify-content: center;
+    }
+    .sliders-grid {
+      grid-template-columns: 1fr !important;
+      gap: 0.75rem !important;
+    }
+    .slider-card {
+      padding: 0.875rem !important;
+    }
+    .sliders-pagination {
+      flex-direction: column;
+      align-items: stretch;
+      text-align: center;
+      gap: 0.75rem;
+    }
+    .sliders-pagination button {
+      width: 100%;
+      justify-content: center;
+    }
+  }
+
   @media (max-width: 640px) {
     .sliders-toolbar {
       flex-direction: column;
@@ -46,6 +193,23 @@ const SLIDERS_TOOLBAR_STYLES = `
       width: 100% !important;
     }
     .sliders-toolbar-button {
+      width: 100% !important;
+      justify-content: center;
+    }
+    .sliders-grid {
+      grid-template-columns: 1fr !important;
+      gap: 0.75rem !important;
+    }
+    .slider-card {
+      padding: 0.875rem !important;
+    }
+    .sliders-pagination {
+      flex-direction: column;
+      align-items: stretch;
+      text-align: center;
+      gap: 0.75rem;
+    }
+    .sliders-pagination button {
       width: 100%;
       justify-content: center;
     }
@@ -109,7 +273,7 @@ export default component$(() => {
   );
 
   return (
-    <div>
+    <div class="sliders-wrap">
       {/* Responsive Toolbar Line: Search Input + Create Slider Button */}
       <div class="sliders-toolbar">
         <div class="sliders-toolbar-search">
@@ -198,37 +362,50 @@ export default component$(() => {
       ) : (
         /* Grid of Sliders */
         <>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))", gap: "1rem" }}>
+          <div class="sliders-grid">
             {filteredSliders.slice(0, displayLimit.value).map((slider) => (
               <div
                 key={slider.id}
-                style={{
-                  padding: "1rem",
-                  background: "var(--surface-2)",
-                  border: "1px solid var(--border)",
-                  borderRadius: "0.5rem",
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "0.75rem",
-                }}
+                class="slider-card"
               >
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
-                  <div>
-                    <h3 style={{ fontSize: "0.9375rem", fontWeight: "600", color: "var(--text-primary)", margin: 0 }}>
+                <div class="slider-card-header">
+                  <div class="slider-card-title-box">
+                    <h3 class="slider-card-title">
                       {slider.title}
                     </h3>
-                    <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.15rem" }}>
-                      ID: <code style={{ fontFamily: "monospace" }}>{slider.id}</code>
+                    <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginTop: "0.25rem", flexWrap: "wrap" }}>
+                      <div class="slider-card-id" style={{ margin: 0 }}>
+                        ID: <code style={{ fontFamily: "monospace" }}>{slider.id}</code>
+                      </div>
+                      <span class="slider-card-badge">
+                        {slider.items.length} {slider.items.length === 1 ? "slide" : "slides"}
+                      </span>
                     </div>
                   </div>
 
-                  <span style={{ padding: "0.2rem 0.5rem", borderRadius: "0.25rem", background: "var(--surface-3)", color: "var(--text-secondary)", fontSize: "0.7rem", fontWeight: "600" }}>
-                    {slider.items.length} {slider.items.length === 1 ? "slide" : "slides"}
-                  </span>
+                  <div style={{ display: "flex", gap: "0.35rem", alignItems: "center", flexShrink: 0 }}>
+                    <button
+                      type="button"
+                      class="slider-icon-btn"
+                      onClick$={() => { editingSlider.value = slider; sliderModalOpen.value = true; }}
+                      title="Edit Slider"
+                    >
+                      <LuPencil style={{ width: "1rem", height: "1rem" }} />
+                    </button>
+
+                    <button
+                      type="button"
+                      class="slider-icon-btn-delete"
+                      onClick$={() => handleDelete(slider.id, slider.title)}
+                      title="Delete Slider"
+                    >
+                      <LuTrash2 style={{ width: "1rem", height: "1rem" }} />
+                    </button>
+                  </div>
                 </div>
 
                 {/* Thumbnail Strip */}
-                <div style={{ display: "flex", gap: "0.5rem", overflowX: "auto", paddingBottom: "0.25rem", minHeight: "3.5rem" }}>
+                <div class="slider-card-thumbs">
                   {slider.items.length === 0 ? (
                     <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", fontStyle: "italic", display: "flex", alignItems: "center" }}>
                       No images added yet
@@ -258,56 +435,13 @@ export default component$(() => {
                     ))
                   )}
                 </div>
-
-                {/* Action Buttons */}
-                <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem", borderTop: "1px solid var(--border)", paddingTop: "0.625rem", marginTop: "auto" }}>
-                  <button
-                    type="button"
-                    onClick$={() => { editingSlider.value = slider; sliderModalOpen.value = true; }}
-                    style={{
-                      padding: "0.35rem 0.65rem",
-                      background: "var(--surface-3)",
-                      border: "1px solid var(--border)",
-                      borderRadius: "0.25rem",
-                      fontSize: "0.75rem",
-                      fontWeight: "600",
-                      color: "var(--text-primary)",
-                      cursor: "pointer",
-                      display: "flex",
-                      alignItems: "center",
-                      gap: "0.25rem",
-                    }}
-                  >
-                    <LuPencil style={{ width: "0.75rem", height: "0.75rem" }} /> Edit
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick$={() => handleDelete(slider.id, slider.title)}
-                    style={{
-                      padding: "0.35rem 0.65rem",
-                      background: "rgba(239,68,68,0.1)",
-                      border: "1px solid rgba(239,68,68,0.2)",
-                      borderRadius: "0.25rem",
-                      fontSize: "0.75rem",
-                      fontWeight: "600",
-                      color: "#ef4444",
-                      cursor: "pointer",
-                      display: "flex",
-                      alignItems: "center",
-                      gap: "0.25rem",
-                    }}
-                  >
-                    <LuTrash2 style={{ width: "0.75rem", height: "0.75rem" }} /> Delete
-                  </button>
-                </div>
               </div>
             ))}
           </div>
 
           {/* Pagination footer */}
           {filteredSliders.length > PAGE_SIZE && (
-            <div style={{ padding: "0.75rem 0.875rem", borderTop: "1px solid var(--border)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "1rem", marginTop: "1.5rem" }}>
+            <div class="sliders-pagination">
               <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
                 Showing {Math.min(displayLimit.value, filteredSliders.length)} of {filteredSliders.length} sliders · newest first
               </span>

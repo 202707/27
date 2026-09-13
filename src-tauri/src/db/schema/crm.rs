@@ -137,6 +137,7 @@ pub const SCHEMA_SQL: &[&str] = &[
     tags TEXT NOT NULL DEFAULT '[]',
     custom_fields TEXT NOT NULL DEFAULT '{}',
     notes TEXT,
+    agent_notes TEXT,
     message TEXT,                    -- initial message from contact form
     groups TEXT NOT NULL DEFAULT '[]',
     -- JSON string[] of crm_groups.id
@@ -241,6 +242,7 @@ pub const SCHEMA_SQL: &[&str] = &[
     closed_at INTEGER,
     lost_reason TEXT,
     notes TEXT,
+    agent_notes TEXT,
 
     product_id TEXT,
     line_items TEXT DEFAULT '[]',

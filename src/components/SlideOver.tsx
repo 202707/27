@@ -14,7 +14,8 @@
 //
 // RULES: No routeLoader$, no server$, no fetch() — pure UI component.
 
-import { component$, Slot, type Signal, $, useStylesScoped$ } from "@builder.io/qwik";
+import { component$, Slot, type Signal, $, useStylesScoped$, useContext } from "@builder.io/qwik";
+import { AppContext } from "~/lib/app-context";
 import {
   LuX,
   LuBookOpen,
@@ -35,6 +36,7 @@ export interface SlideOverProps {
   width?: string; // default "480px"
   icon?: SlideOverIcon;
   zIndex?: number;
+  placement?: "left" | "right" | "auto";
   onClose$?: import("@builder.io/qwik").PropFunction<() => void>;
 }
 
@@ -42,13 +44,11 @@ const STYLES = `
   .slideover-panel {
     position: fixed;
     top: 0;
-    right: 0;
     bottom: 0;
     height: 100%;
     height: 100dvh;
     max-height: 100dvh;
     background: var(--surface-2);
-    border-left: 1px solid var(--border);
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -105,15 +105,15 @@ const STYLES = `
     z-index: 200;
   }
 
-  /* Tablet / iPad (Both Portrait & Landscape up to 1280px, and touch devices): Title bar top padding + Save button bottom padding */
-  @media (min-width: 641px) and (max-width: 1280px), (min-width: 641px) and (hover: none) and (pointer: coarse) {
+  /* Tablet / iPad (Touch devices only >= 641px): Title bar top padding + Save button bottom padding */
+  @media (min-width: 641px) and (hover: none) and (pointer: coarse) {
     .slideover-header {
-      padding-top: 1rem !important;
-      min-height: calc(3.5rem + 1rem) !important;
+      padding-top: max(1rem, env(safe-area-inset-top, 0px)) !important;
+      min-height: calc(3.5rem + max(1rem, env(safe-area-inset-top, 0px))) !important;
       height: auto !important;
     }
     .slideover-footer {
-      padding-bottom: 1.25rem !important;
+      padding-bottom: max(1.25rem, env(safe-area-inset-bottom, 0px)) !important;
     }
   }
 
@@ -124,6 +124,7 @@ const STYLES = `
       left: 0 !important;
       right: 0 !important;
       border-left: none !important;
+      border-right: none !important;
     }
     .slideover-header {
       padding: 0 1.25rem !important;
@@ -140,8 +141,24 @@ const STYLES = `
   }
 `;
 
-export const SlideOver = component$<SlideOverProps>(({ open, title, subtitle, width = "480px", icon, zIndex, onClose$ }) => {
+export const SlideOver = component$<SlideOverProps>(({ open, title, subtitle, width = "480px", icon, zIndex, placement = "auto", onClose$ }) => {
   useStylesScoped$(STYLES);
+
+  let appCtx: any = null;
+  try {
+    appCtx = useContext(AppContext);
+  } catch {
+    // AppContext might not be present in isolated views
+  }
+
+  const isAgentChatOpen = Boolean(appCtx?.agentChatOpen?.value);
+  const effectivePlacement =
+    placement && placement !== "auto"
+      ? placement
+      : isAgentChatOpen
+      ? "left"
+      : "right";
+  const isLeft = effectivePlacement === "left";
 
   const backdropZ = zIndex ? String(zIndex - 1) : "400";
   const panelZ    = zIndex ? String(zIndex) : "401";
@@ -173,10 +190,10 @@ export const SlideOver = component$<SlideOverProps>(({ open, title, subtitle, wi
         style={{
           position: "fixed",
           inset: "0",
-          background: "rgba(0,0,0,0.35)",
+          background: isAgentChatOpen ? "transparent" : "rgba(0,0,0,0.35)",
           zIndex: backdropZ,
-          opacity: open.value ? "1" : "0",
-          pointerEvents: open.value ? "auto" : "none",
+          opacity: open.value ? (isAgentChatOpen ? "0" : "1") : "0",
+          pointerEvents: isAgentChatOpen ? "none" : (open.value ? "auto" : "none"),
           display: open.value ? "block" : "none",
           transition: "opacity 180ms ease",
         }}
@@ -184,14 +201,21 @@ export const SlideOver = component$<SlideOverProps>(({ open, title, subtitle, wi
 
       {/* ── Panel ───────────────────────────────────────────────────────── */}
       <div
-        class="slideover-panel"
+        class={["slideover-panel", isLeft ? "slideover-left" : "slideover-right"].join(" ")}
         style={{
           width: width,
           maxWidth: "100vw",
           zIndex: panelZ,
-          borderLeft: open.value ? "1px solid var(--border)" : "none",
-          boxShadow: open.value ? "-18px 0 38px rgba(14,14,24,0.18)" : "none",
-          transform: open.value ? "translateX(0)" : "translateX(calc(100% + 80px))",
+          left: isLeft ? "var(--sidebar-width, 0px)" : "auto",
+          right: isLeft ? "auto" : "0",
+          borderLeft: (!isLeft && open.value) ? "1px solid var(--border)" : "none",
+          borderRight: (isLeft && open.value) ? "1px solid var(--border)" : "none",
+          boxShadow: open.value
+            ? (isLeft ? "18px 0 38px rgba(14,14,24,0.18)" : "-18px 0 38px rgba(14,14,24,0.18)")
+            : "none",
+          transform: open.value
+            ? "translateX(0)"
+            : (isLeft ? "translateX(calc(-100% - 80px))" : "translateX(calc(100% + 80px))"),
           pointerEvents: open.value ? "auto" : "none",
           display: open.value ? "flex" : "none",
         }}

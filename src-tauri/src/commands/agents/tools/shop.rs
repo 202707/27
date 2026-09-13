@@ -3,7 +3,8 @@
 
 use super::helpers::{
     get_or_create_default_warehouse, get_stock_balance, parse_date_to_timestamp,
-    resolve_or_create_item, resolve_or_create_vendor,
+    resolve_or_create_item, resolve_or_create_item_with_params, resolve_or_create_vendor,
+    ItemCreationParams,
 };
 use super::ToolCtx;
 use crate::db::turso::{TursoConn, TursoParam};
@@ -84,6 +85,7 @@ pub async fn inventory_receive_purchase_invoice(args: Value, ctx: &ToolCtx<'_>) 
         .unwrap_or("bank_transfer");
     let payment_terms = args.get("payment_terms").and_then(Value::as_str);
     let notes_arg = args.get("notes").and_then(Value::as_str);
+    let agent_notes_arg = args.get("agent_notes").and_then(Value::as_str);
 
     if raw_lines.is_empty() {
         return Err("inventory_receive_purchase_invoice requires at least one line item".into());
@@ -139,6 +141,12 @@ pub async fn inventory_receive_purchase_invoice(args: Value, ctx: &ToolCtx<'_>) 
     let doc_id = format!("doc_{}", &Uuid::new_v4().to_string().replace('-', "")[..12]);
     let vendor_bill_date = parse_date_to_timestamp(invoice_date_str);
 
+    let default_markup_pct = args
+        .get("default_markup_pct")
+        .and_then(Value::as_f64)
+        .or_else(|| args.get("markup_pct").and_then(Value::as_f64))
+        .or_else(|| args.get("markup").and_then(Value::as_f64));
+
     // 4. Process line items and ledger
     struct ReceivedItem {
         item_id: String,
@@ -146,6 +154,8 @@ pub async fn inventory_receive_purchase_invoice(args: Value, ctx: &ToolCtx<'_>) 
         sku: String,
         qty: f64,
         unit_cost: f64,
+        selling_price: Option<f64>,
+        mrp: f64,
         line_total: f64,
         new_balance: f64,
     }
@@ -223,6 +233,37 @@ pub async fn inventory_receive_purchase_invoice(args: Value, ctx: &ToolCtx<'_>) 
             .and_then(Value::as_f64)
             .unwrap_or(1.0);
 
+        let explicit_selling_price = line_val
+            .get("selling_price")
+            .and_then(Value::as_f64)
+            .or_else(|| line_val.get("price").and_then(Value::as_f64))
+            .or_else(|| line_val.get("retail_price").and_then(Value::as_f64));
+
+        let line_markup_pct = line_val
+            .get("markup_pct")
+            .and_then(Value::as_f64)
+            .or_else(|| line_val.get("markup").and_then(Value::as_f64))
+            .or(default_markup_pct);
+
+        let explicit_sku = line_val
+            .get("sku")
+            .and_then(Value::as_str)
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+
+        let hsn_code = line_val
+            .get("hsn_sac_code")
+            .and_then(Value::as_str)
+            .or_else(|| line_val.get("hsn").and_then(Value::as_str))
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+
+        let barcode_val = line_val
+            .get("barcode")
+            .and_then(Value::as_str)
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+
         // Compute net unit cost using rate/disc1/disc2/tax formula if rate provided
         let calc_net_cost = if rate > 0.0 {
             let d1 = (rate * disc1) / 100.0;
@@ -261,9 +302,7 @@ pub async fn inventory_receive_purchase_invoice(args: Value, ctx: &ToolCtx<'_>) 
             .or_else(|| line_val.get("scheme_free").and_then(Value::as_i64).map(|s| s as f64))
             .unwrap_or(0.0);
 
-        // Normalize / reduce deal slab scheme ratio:
-        // If scheme_on == 0 or not set, but free_qty > 0 and qty > 0, compute simplified ratio:
-        // e.g. 50 pcs billed + 5 pcs free -> 10 + 1 Free deal (50/5 : 5/5 = 10:1).
+        // Normalize / reduce deal slab scheme ratio
         if (scheme_on == 0.0 || scheme_free == 0.0 || (scheme_on == qty && scheme_free == free_qty)) && free_qty > 0.0 && qty > 0.0 {
             fn gcd(mut a: u64, mut b: u64) -> u64 {
                 while b != 0 {
@@ -290,6 +329,19 @@ pub async fn inventory_receive_purchase_invoice(args: Value, ctx: &ToolCtx<'_>) 
             (qty * unit_cost) / total_units
         } else {
             unit_cost
+        };
+
+        let target_selling_price = if let Some(sp) = explicit_selling_price.filter(|&p| p > 0.0) {
+            Some(sp)
+        } else if let Some(m_pct) = line_markup_pct.filter(|&m| m > 0.0) {
+            let base_c = if landing_cost > 0.0 { landing_cost } else { unit_cost };
+            if base_c > 0.0 {
+                Some(((base_c * (1.0 + m_pct / 100.0)) * 100.0).round() / 100.0)
+            } else {
+                None
+            }
+        } else {
+            None
         };
 
         // Resolve or create tax rate ID from fin_tax_rates
@@ -323,9 +375,32 @@ pub async fn inventory_receive_purchase_invoice(args: Value, ctx: &ToolCtx<'_>) 
         let line_total = qty * unit_cost;
         subtotal += line_total;
 
-        // Resolve item by SKU, ID, or Name
+        let line_notes = line_val.get("notes").and_then(Value::as_str).map(|s| s.to_string());
+        let line_agent_notes = line_val.get("agent_notes").and_then(Value::as_str).map(|s| s.to_string());
+
+        // Resolve or auto-create item with full schema and 10-char alphanumeric SKU
+        let item_params = ItemCreationParams {
+            explicit_sku: explicit_sku.clone(),
+            cost_price: if landing_cost > 0.0 { landing_cost } else { unit_cost },
+            selling_price: target_selling_price,
+            markup_pct: line_markup_pct,
+            mrp: if mrp > 0.0 { Some(mrp) } else { None },
+            compare_price: None,
+            tax_rate_id: tax_rate_id_opt.clone(),
+            barcode: barcode_val.clone(),
+            hsn_sac_code: hsn_code.clone(),
+            pack_size: pack_size.clone(),
+            conversion_factor: if conversion_factor > 0.0 { Some(conversion_factor) } else { None },
+            scheme_on: if scheme_on > 0.0 { Some(scheme_on) } else { None },
+            scheme_free: if scheme_free > 0.0 { Some(scheme_free) } else { None },
+            category_id: None,
+            unit_id: None,
+            notes: line_notes.clone(),
+            agent_notes: line_agent_notes.clone(),
+        };
+
         let (item_id, item_name, sku_str) =
-            resolve_or_create_item(conn, profile_id, item_ref, unit_cost).await?;
+            resolve_or_create_item_with_params(conn, profile_id, item_ref, item_params).await?;
 
         // Compute current balance
         let current_bal = get_stock_balance(conn, profile_id, &item_id, &warehouse_id).await?;
@@ -400,7 +475,7 @@ pub async fn inventory_receive_purchase_invoice(args: Value, ctx: &ToolCtx<'_>) 
         .await
         .map_err(|e| e.to_string())?;
 
-        // Insert into shop_document_lines with pricing_snapshot, landing_cost, mrp, batch_id, scheme_on, scheme_free, tax_rate_id, tax_rate_pct, tax_amount, taxable_amt, discount_pct, discount_amt
+        // Insert into shop_document_lines
         conn.execute(
             "INSERT INTO shop_document_lines \
              (id, profile_id, document_id, item_id, description, batch_id, qty, free_qty, scheme_on, scheme_free, \
@@ -423,12 +498,12 @@ pub async fn inventory_receive_purchase_invoice(args: Value, ctx: &ToolCtx<'_>) 
                 if rate > 0.0 { rate } else { unit_cost },
                 landing_cost,
                 mrp,
-                pack_size,
+                pack_size.clone(),
                 conversion_factor,
                 disc1,
                 d1_amt * qty,
                 taxable_amt,
-                tax_rate_id_opt,
+                tax_rate_id_opt.clone(),
                 matched_tax_rate_pct,
                 tax_amt,
                 line_total,
@@ -439,14 +514,77 @@ pub async fn inventory_receive_purchase_invoice(args: Value, ctx: &ToolCtx<'_>) 
         .await
         .map_err(|e| e.to_string())?;
 
-        // Update cost_price in shop_items if unit_cost > 0
-        if unit_cost > 0.0 {
-            let _ = conn
-                .execute(
-                    "UPDATE shop_items SET cost_price = ?1, updated_at = strftime('%s','now') WHERE id = ?2 AND profile_id = ?3",
-                    turso_params![unit_cost, item_id.clone(), profile_id],
-                )
-                .await;
+        // Update existing/created item in shop_items with full schema pricing
+        let effective_cost = if landing_cost > 0.0 { landing_cost } else { unit_cost };
+        if effective_cost > 0.0 || target_selling_price.is_some() || mrp > 0.0 || tax_rate_id_opt.is_some() || hsn_code.is_some() || pack_size.is_some() {
+            let mut sets = vec!["updated_at = strftime('%s','now')".to_string()];
+            let mut update_params: Vec<TursoParam> = Vec::new();
+            let mut p_idx = 1;
+
+            if effective_cost > 0.0 {
+                sets.push(format!("cost_price = ?{}", p_idx));
+                update_params.push(TursoParam::Float(effective_cost));
+                p_idx += 1;
+            }
+            if let Some(sp) = target_selling_price {
+                sets.push(format!("price = ?{}", p_idx));
+                update_params.push(TursoParam::Float(sp));
+                p_idx += 1;
+            }
+            if mrp > 0.0 {
+                sets.push(format!("default_mrp = ?{}", p_idx));
+                update_params.push(TursoParam::Float(mrp));
+                p_idx += 1;
+            }
+            if let Some(ref tr_id) = tax_rate_id_opt {
+                sets.push(format!("tax_rate_id = ?{}", p_idx));
+                update_params.push(TursoParam::Text(tr_id.clone()));
+                p_idx += 1;
+            }
+            if let Some(ref hsn) = hsn_code {
+                sets.push(format!("hsn_sac_code = ?{}", p_idx));
+                update_params.push(TursoParam::Text(hsn.clone()));
+                p_idx += 1;
+            }
+            if let Some(ref ps) = pack_size {
+                sets.push(format!("pack_size = ?{}", p_idx));
+                update_params.push(TursoParam::Text(ps.clone()));
+                p_idx += 1;
+            }
+            if conversion_factor > 1.0 {
+                sets.push(format!("conversion_factor = ?{}", p_idx));
+                update_params.push(TursoParam::Float(conversion_factor));
+                p_idx += 1;
+            }
+            if scheme_on > 0.0 && scheme_free > 0.0 {
+                sets.push(format!("scheme_on = ?{}", p_idx));
+                update_params.push(TursoParam::Float(scheme_on));
+                p_idx += 1;
+                sets.push(format!("scheme_free = ?{}", p_idx));
+                update_params.push(TursoParam::Float(scheme_free));
+                p_idx += 1;
+            }
+            if let Some(ref n) = line_notes {
+                sets.push(format!("notes = ?{}", p_idx));
+                update_params.push(TursoParam::Text(n.clone()));
+                p_idx += 1;
+            }
+            if let Some(ref an) = line_agent_notes {
+                sets.push(format!("agent_notes = ?{}", p_idx));
+                update_params.push(TursoParam::Text(an.clone()));
+                p_idx += 1;
+            }
+
+            update_params.push(TursoParam::Text(item_id.clone()));
+            update_params.push(TursoParam::Text(profile_id.to_string()));
+
+            let update_sql = format!(
+                "UPDATE shop_items SET {} WHERE id = ?{} AND profile_id = ?{}",
+                sets.join(", "),
+                p_idx,
+                p_idx + 1
+            );
+            let _ = conn.execute(&update_sql, update_params).await;
         }
 
         // Update variant stock if applicable
@@ -462,7 +600,9 @@ pub async fn inventory_receive_purchase_invoice(args: Value, ctx: &ToolCtx<'_>) 
             item_name,
             sku: sku_str,
             qty: total_units,
-            unit_cost,
+            unit_cost: effective_cost,
+            selling_price: target_selling_price,
+            mrp,
             line_total,
             new_balance,
         });
@@ -483,13 +623,20 @@ pub async fn inventory_receive_purchase_invoice(args: Value, ctx: &ToolCtx<'_>) 
         (None, None) => format!("Vendor: {}", clean_vendor_name),
     };
 
+    let doc_agent_notes = agent_notes_arg.map(|s| s.to_string()).unwrap_or_else(|| {
+        format!(
+            "Auto-recorded {} line items from purchase invoice. Landed cost and margins logged.",
+            received_items.len()
+        )
+    });
+
     // 5. Insert goods_receipt document into shop_documents
     conn.execute(
         "INSERT INTO shop_documents \
          (id, profile_id, user_id, updated_by, doc_type, doc_number, ref_number, vendor_bill_date, payment_method, \
           warehouse_id, channel, status, vendor_id, subtotal, discount_amt, cash_discount_pct, cash_discount_amt, \
-          inward_expense, taxable_amt, tax_amount, grand_total, amount_paid, amount_due, notes) \
-         VALUES (?1, ?2, ?3, ?4, 'goods_receipt', ?5, ?6, ?7, ?8, ?9, 'dashboard', ?10, ?11, ?12, 0, 0, 0, 0, ?12, 0, ?13, ?14, ?15, ?16)",
+          inward_expense, taxable_amt, tax_amount, grand_total, amount_paid, amount_due, notes, agent_notes) \
+         VALUES (?1, ?2, ?3, ?4, 'goods_receipt', ?5, ?6, ?7, ?8, ?9, 'dashboard', ?10, ?11, ?12, 0, 0, 0, 0, ?12, 0, ?13, ?14, ?15, ?16, ?17)",
         turso_params![
             doc_id.clone(),
             profile_id,
@@ -506,7 +653,8 @@ pub async fn inventory_receive_purchase_invoice(args: Value, ctx: &ToolCtx<'_>) 
             grand_total,
             amount_paid,
             amount_due,
-            doc_notes
+            doc_notes,
+            doc_agent_notes
         ],
     )
     .await
@@ -534,7 +682,7 @@ pub async fn inventory_receive_purchase_invoice(args: Value, ctx: &ToolCtx<'_>) 
     let summary_items: Vec<Value> = received_items
         .iter()
         .map(|item| {
-            json!({
+            let mut obj = json!({
                 "item_id": item.item_id,
                 "item_name": item.item_name,
                 "sku": item.sku,
@@ -542,7 +690,18 @@ pub async fn inventory_receive_purchase_invoice(args: Value, ctx: &ToolCtx<'_>) 
                 "unit_cost": item.unit_cost,
                 "line_total": item.line_total,
                 "new_stock_level": item.new_balance
-            })
+            });
+            if let Some(sp) = item.selling_price {
+                obj["selling_price"] = json!(sp);
+                if item.unit_cost > 0.0 && sp > 0.0 {
+                    let margin_pct = (((sp - item.unit_cost) / sp) * 10000.0).round() / 100.0;
+                    obj["margin_pct"] = json!(margin_pct);
+                }
+            }
+            if item.mrp > 0.0 {
+                obj["mrp"] = json!(item.mrp);
+            }
+            obj
         })
         .collect();
 
@@ -959,4 +1118,150 @@ pub async fn invoice_send(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, Strin
     } else {
         Err(format!("Invoice '{}' not found", invoice_id))
     }
+}
+
+/// Directly updates product pricing (selling price, cost price, markup %, MRP, discount) on shop_items.
+pub async fn product_update_pricing(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, String> {
+    let sku_or_item = args
+        .get("sku")
+        .and_then(Value::as_str)
+        .or_else(|| args.get("item").and_then(Value::as_str))
+        .or_else(|| args.get("item_id").and_then(Value::as_str))
+        .or_else(|| args.get("name").and_then(Value::as_str))
+        .ok_or("Missing required field: sku or item")?;
+
+    let conn = ctx.user_db;
+    let profile_id = &ctx.profile_id;
+
+    // 1. Resolve item
+    let mut rows = conn
+        .query(
+            "SELECT id, name, sku, cost_price, price, default_mrp FROM shop_items \
+             WHERE profile_id = ?1 AND (sku = ?2 OR id = ?2 OR LOWER(name) = LOWER(?2) OR name LIKE ?3) \
+             ORDER BY CASE WHEN sku = ?2 THEN 0 WHEN id = ?2 THEN 1 WHEN LOWER(name) = LOWER(?2) THEN 2 ELSE 3 END LIMIT 1",
+            turso_params![profile_id, sku_or_item, format!("%{}%", sku_or_item)],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let (item_id, item_name, sku_str, curr_cost, curr_price, curr_mrp) = if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
+        (
+            row.get::<String>(0).map_err(|e| e.to_string())?,
+            row.get::<String>(1).unwrap_or_else(|_| sku_or_item.to_string()),
+            row.get::<Option<String>>(2).unwrap_or(None).unwrap_or_default(),
+            row.get::<f64>(3).unwrap_or(0.0),
+            row.get::<f64>(4).unwrap_or(0.0),
+            row.get::<f64>(5).unwrap_or(0.0),
+        )
+    } else {
+        return Err(format!("Item '{}' not found in product catalog", sku_or_item));
+    };
+
+    let new_cost_price = args
+        .get("cost_price")
+        .and_then(Value::as_f64)
+        .or_else(|| args.get("cost").and_then(Value::as_f64));
+
+    let effective_cost = new_cost_price.unwrap_or(curr_cost);
+
+    let explicit_selling_price = args
+        .get("selling_price")
+        .and_then(Value::as_f64)
+        .or_else(|| args.get("price").and_then(Value::as_f64));
+
+    let markup_pct = args
+        .get("markup_pct")
+        .and_then(Value::as_f64)
+        .or_else(|| args.get("markup").and_then(Value::as_f64));
+
+    let target_selling_price = if let Some(sp) = explicit_selling_price {
+        Some(sp)
+    } else if let Some(m_pct) = markup_pct {
+        if effective_cost > 0.0 {
+            Some(((effective_cost * (1.0 + m_pct / 100.0)) * 100.0).round() / 100.0)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+
+    let mrp_opt = args
+        .get("mrp")
+        .and_then(Value::as_f64)
+        .or_else(|| args.get("default_mrp").and_then(Value::as_f64));
+
+    let discount_pct_opt = args
+        .get("discount_pct")
+        .and_then(Value::as_f64)
+        .or_else(|| args.get("discount").and_then(Value::as_f64));
+
+    let mut update_clauses = vec!["updated_at = strftime('%s','now')".to_string()];
+    let mut update_params = Vec::new();
+    let mut param_num = 1;
+
+    if let Some(cp) = new_cost_price {
+        update_clauses.push(format!("cost_price = ?{}", param_num));
+        update_params.push(TursoParam::Float(cp));
+        param_num += 1;
+    }
+    if let Some(sp) = target_selling_price {
+        update_clauses.push(format!("price = ?{}", param_num));
+        update_params.push(TursoParam::Float(sp));
+        param_num += 1;
+    }
+    if let Some(mrp) = mrp_opt {
+        update_clauses.push(format!("default_mrp = ?{}", param_num));
+        update_params.push(TursoParam::Float(mrp));
+        param_num += 1;
+    }
+    if let Some(d_pct) = discount_pct_opt {
+        update_clauses.push(format!("discount_pct = ?{}", param_num));
+        update_params.push(TursoParam::Float(d_pct));
+        param_num += 1;
+    }
+    if let Some(n) = args.get("notes").and_then(Value::as_str) {
+        update_clauses.push(format!("notes = ?{}", param_num));
+        update_params.push(TursoParam::Text(n.to_string()));
+        param_num += 1;
+    }
+    if let Some(an) = args.get("agent_notes").and_then(Value::as_str) {
+        update_clauses.push(format!("agent_notes = ?{}", param_num));
+        update_params.push(TursoParam::Text(an.to_string()));
+        param_num += 1;
+    }
+
+    update_params.push(TursoParam::Text(item_id.clone()));
+    update_params.push(TursoParam::Text(profile_id.to_string()));
+
+    let sql = format!(
+        "UPDATE shop_items SET {} WHERE id = ?{} AND profile_id = ?{}",
+        update_clauses.join(", "),
+        param_num,
+        param_num + 1
+    );
+
+    conn.execute(&sql, update_params)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let final_price = target_selling_price.unwrap_or(curr_price);
+    let final_cost = effective_cost;
+    let margin_pct = if final_price > 0.0 && final_cost > 0.0 {
+        (((final_price - final_cost) / final_price) * 10000.0).round() / 100.0
+    } else {
+        0.0
+    };
+
+    Ok(json!({
+        "status": "success",
+        "item_id": item_id,
+        "item_name": item_name,
+        "sku": sku_str,
+        "cost_price": final_cost,
+        "selling_price": final_price,
+        "mrp": mrp_opt.unwrap_or(curr_mrp),
+        "margin_pct": margin_pct,
+        "message": format!("Updated pricing for '{}' (SKU: {}): Cost ₹{}, Selling Price ₹{} (Margin: {}%)", item_name, sku_str, final_cost, final_price, margin_pct)
+    }))
 }

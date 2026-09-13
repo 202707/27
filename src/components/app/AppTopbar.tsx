@@ -202,8 +202,8 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
     min-height: calc(var(--header-box-height, 3.4rem) + env(safe-area-inset-top, 0px));
     max-height: calc(var(--header-box-height, 3.4rem) + env(safe-area-inset-top, 0px));
     padding-top: env(safe-area-inset-top, 0px);
-    padding-left: 1.5rem;
-    padding-right: 1.5rem;
+    padding-left: var(--topbar-padding-x, 1.5rem);
+    padding-right: var(--topbar-padding-x, 1.5rem);
     background: var(--surface-2);
     border-bottom: 1px solid var(--border);
     box-sizing: border-box;
@@ -301,6 +301,7 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
                               Shop
                             </Link>
                           )
+                          : loc.url.pathname.startsWith("/dashboard/agents") ? "Agents"
                           : loc.url.pathname.startsWith("/dashboard/media") ? "Media Library"
                             : loc.url.pathname.startsWith("/dashboard/pages") ? "Pages"
                             : loc.url.pathname.startsWith("/dashboard/content/subscribers") ? "Subscribers"
@@ -552,7 +553,7 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
               localStorage.setItem("bk-agent-chat-open", ctx.agentChatOpen.value ? "true" : "false");
             })}
             title="Autonomous Agent Chat (Cmd+J / Ctrl+J)"
-            style={`display:inline-flex;align-items:center;justify-content:center;gap:0.375rem;height:2rem;padding:0 0.625rem;border-radius:0.5rem;border:1px solid ${ctx.agentChatOpen.value ? "var(--accent, #6366f1)" : "rgba(99,102,241,0.3)"};background:${ctx.agentChatOpen.value ? "rgba(99,102,241,0.2)" : "rgba(99,102,241,0.08)"};color:#6366f1;font-size:0.75rem;font-weight:500;cursor:pointer;transition:all 0.15s ease;flex-shrink:0;`}
+            style={`display:inline-flex;align-items:center;justify-content:center;gap:0.375rem;height:2rem;padding:0 0.625rem;border-radius:0.5rem;border:1px solid ${ctx.agentChatOpen.value ? "var(--accent, #6366f1)" : "rgba(99,102,241,0.3)"};background:${ctx.agentChatOpen.value ? "rgba(99,102,241,0.15)" : "rgba(99,102,241,0.08)"};color:#6366f1;font-size:0.75rem;font-weight:500;cursor:pointer;outline:none;box-sizing:border-box;transition:all 0.15s ease;flex-shrink:0;`}
           >
             <LuBot style="width:0.875rem;height:0.875rem;" />
             <span class="hide-on-mobile">Agent</span>

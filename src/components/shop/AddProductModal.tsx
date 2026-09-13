@@ -26,6 +26,7 @@ import {
 } from "@builder.io/qwik";
 import { LuSave, LuLoader, LuImage, LuVideo, LuPlus, LuPackage, LuCheck, LuTrash2, LuChevronDown, LuChevronUp, LuSearch, LuPencil } from "@qwikest/icons/lucide";
 import { SlideOver } from "~/components/SlideOver";
+import { ShopStaffSelector } from "~/components/shop/ShopStaffSelector";
 import { CategorySelect } from "~/components/shop/CategorySelect";
 import { CollectionSelect } from "~/components/shop/CollectionSelect";
 import { ShopProductPickerModal } from "~/components/shop/ShopProductPickerModal";
@@ -106,7 +107,10 @@ export interface ShopUnit {
   id: string;
   name: string;
   symbol: string;
+  unit_type?: string;
+  is_decimal?: number;
   is_default?: number;
+  is_active?: number;
 }
 
 export interface AddProductModalProps {
@@ -118,6 +122,14 @@ export interface AddProductModalProps {
   defaultCategoryId?: string;
   defaultItemType?: string;
   onSaved$: PropFunction<(item: ShopItem) => void>;
+}
+
+function fmtAuditDate(ts?: number | null) {
+  if (!ts) return "—";
+  const d = new Date(ts * 1000);
+  const dt = d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  const tm = d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  return `${dt} ${tm}`;
 }
 
 // ── Form state ────────────────────────────────────────────────────────────────
@@ -164,6 +176,8 @@ interface FormState {
   tax_inclusive: boolean;
   is_active: boolean;
   track_inventory: boolean;
+  notes: string;
+  agent_notes: string;
 }
 
 const EMPTY: FormState = {
@@ -208,6 +222,8 @@ const EMPTY: FormState = {
   tax_inclusive: false,
   is_active: true,
   track_inventory: true,
+  notes: "",
+  agent_notes: "",
 };
 
 type UnitCategory = "packaging" | "weight" | "volume" | "size" | "area" | "item";
@@ -425,6 +441,7 @@ export const AddProductModal = component$<AddProductModalProps>(
     const form = useStore<FormState>({ ...EMPTY });
     const saving = useSignal(false);
     const error = useSignal<string | null>(null);
+    const activeStaffId = useSignal<string | null>(null);
     const isEdit = useComputed$(() => Boolean(editingItem.value?.id || editingItem.value));
     const taxRates = useSignal<{ id: string; name: string; rate_pct: number }[]>([]);
     const taxConfig = useSignal<any>(null);
@@ -710,6 +727,8 @@ export const AddProductModal = component$<AddProductModalProps>(
         form.barcode = item.barcode ?? "";
         form.hsn_sac_code = item.hsn_sac_code ?? "";
         form.description = item.description ?? "";
+        form.notes = item.notes ?? "";
+        form.agent_notes = item.agent_notes ?? "";
         form.media_id = item.media_id ?? "";
         form.seo_og_image = item.seo_og_image ?? "";
         form.slider_id = item.slider_id ?? "";
@@ -933,8 +952,8 @@ export const AddProductModal = component$<AddProductModalProps>(
         const sharedData = {
           name: form.name.trim(),
           price: parseFloat(form.price),
-          user_id: activeProfile?.user_id || undefined,
-          updated_by: activeProfile?.user_id || undefined,
+          user_id: activeStaffId.value || activeProfile?.user_id || undefined,
+          updated_by: activeStaffId.value || activeProfile?.user_id || undefined,
           cost_price: form.cost_price ? parseFloat(form.cost_price) : 0,
           compare_price: form.compare_price ? parseFloat(form.compare_price) : undefined,
           default_mrp: form.default_mrp ? parseFloat(form.default_mrp) : 0,
@@ -963,6 +982,8 @@ export const AddProductModal = component$<AddProductModalProps>(
           sku: form.sku.trim() || undefined,
           barcode: form.barcode.trim() || undefined,
           hsn_sac_code: form.hsn_sac_code.trim() || undefined,
+          notes: form.notes.trim() || undefined,
+          agent_notes: form.agent_notes.trim() || undefined,
           media_id: hasMedia.value ? (form.media_id || undefined) : undefined,
           media_url: hasMedia.value ? (form.media_url.trim() || undefined) : undefined,
           seo_og_image: hasMedia.value ? (form.seo_og_image.trim() || form.media_url.trim() || undefined) : undefined,
@@ -989,11 +1010,6 @@ export const AddProductModal = component$<AddProductModalProps>(
             data: { ...sharedData, item_type: defaultItemType || "physical" },
           });
         }
-
-        await invoke("fin_assign_tax_rate_to_item", {
-          itemId: saved.id,
-          rateId: (form.tax_rate_id && form.tax_rate_id !== "exempt" && form.tax_rate_id !== "nil") ? form.tax_rate_id : null,
-        }).catch((e) => console.warn("[AddProductModal] assign tax rate failed:", e));
 
         const baseSellingPrice = parseFloat(form.price) || 0;
         if (hasVariants.value && itemVariants.value.length > 0) {
@@ -1050,7 +1066,7 @@ export const AddProductModal = component$<AddProductModalProps>(
           } catch (e) {
             console.error("[AddProductModal] shop_save_item_variants failed:", e);
           }
-        } else {
+        } else if (isEdit.value && (editingItem.value?.has_variants === 1)) {
           try {
             await invoke("shop_save_item_variants", {
               itemId: saved.id,
@@ -1078,6 +1094,10 @@ export const AddProductModal = component$<AddProductModalProps>(
           subtitle="Manage product details, pricing, and tax settings."
           width="540px"
         >
+          {/* ── Top Bar Staff Selector (before close cross icon) ── */}
+          <div q:slot="header-actions">
+            <ShopStaffSelector selectedStaffId={activeStaffId} />
+          </div>
           <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
             <style>{`
               input[type=number]::-webkit-inner-spin-button,
@@ -1341,6 +1361,58 @@ export const AddProductModal = component$<AddProductModalProps>(
                     onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
                   />
                 </div>
+
+                <div>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.25rem" }}>
+                    <label style={{ ...labelStyle, marginBottom: 0 }}>Internal Notes / Instructions</label>
+                    <span style={{ fontSize: "0.6875rem", color: "var(--text-muted)" }}>Visible to staff & AI agents</span>
+                  </div>
+                  <textarea
+                    value={form.notes}
+                    onInput$={(e) => { form.notes = (e.target as HTMLTextAreaElement).value; }}
+                    placeholder="Product care instructions, handling rules, storage temperature, or special customer notes..."
+                    rows={2}
+                    style={{
+                      ...inputStyle,
+                      resize: "vertical",
+                      minHeight: "3.75rem",
+                      lineHeight: "1.5",
+                    }}
+                    onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
+                    onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
+                  />
+                </div>
+
+                {form.agent_notes && (
+                  <div
+                    style={{
+                      padding: "0.625rem 0.75rem",
+                      borderRadius: "var(--radius-sm, 6px)",
+                      backgroundColor: "var(--surface-2, rgba(255,255,255,0.03))",
+                      border: "1px solid var(--border)",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "0.25rem",
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", gap: "0.375rem" }}>
+                      <span
+                        style={{
+                          fontSize: "0.6875rem",
+                          fontWeight: 600,
+                          textTransform: "uppercase",
+                          letterSpacing: "0.05em",
+                          color: "var(--accent)",
+                        }}
+                      >
+                        🤖 Agent Operational Memory
+                      </span>
+                    </div>
+                    <p style={{ margin: 0, fontSize: "0.75rem", color: "var(--text-secondary)", lineHeight: "1.4" }}>
+                      {form.agent_notes}
+                    </p>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -1386,7 +1458,7 @@ export const AddProductModal = component$<AddProductModalProps>(
                 {/* Row 2: Selling Price */}
                 <div>
                   <label style={labelStyle}>
-                    Selling Price <span style="color:var(--error);">*</span>
+                    Selling Price (Rate) <span style="color:var(--error);">*</span>
                   </label>
                   <input
                     type="number"
@@ -3369,7 +3441,7 @@ export const AddProductModal = component$<AddProductModalProps>(
               >
                 <div>
                   <div style={{ fontSize: "0.875rem", fontWeight: "500", color: "var(--text-primary)" }}>
-                    Active
+                    Active (POS)
                   </div>
                   <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
                     Show this product in billing & storefront
@@ -3461,6 +3533,54 @@ export const AddProductModal = component$<AddProductModalProps>(
                 </button>
               </div>
             </div>
+
+            {/* ── Audit Info: Created by & Updated by (No Fill) ──── */}
+            {isEdit.value && editingItem.value && (() => {
+              const item = editingItem.value;
+              const creator = (item as any).staff_name || item.creator_name || (item.user_id && item.user_id !== "owner" && !item.user_id.startsWith("usr_") ? item.user_id : "Owner");
+              const updater = (item as any).updater_name || item.updater_name || (item.updated_by && item.updated_by !== "owner" && !item.updated_by.startsWith("usr_") ? item.updated_by : creator);
+
+              return (
+                <div
+                  style={{
+                    marginTop: "0.5rem",
+                    display: "grid",
+                    gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+                    gap: "0.75rem",
+                    padding: "0.75rem 1rem",
+                    background: "transparent",
+                    border: "1px solid var(--border)",
+                    borderRadius: "0.375rem",
+                  }}
+                >
+                  {/* Col 1: Created by */}
+                  <div style={{ display: "flex", flexDirection: "column", gap: "0.15rem", minWidth: 0 }}>
+                    <span style={{ fontSize: "0.6875rem", color: "var(--text-secondary)", fontWeight: 600 }}>
+                      Created by
+                    </span>
+                    <span style={{ fontSize: "0.8125rem", color: "var(--text-primary)", fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={creator}>
+                      {creator}
+                    </span>
+                    <span style={{ fontSize: "0.6875rem", color: "var(--text-secondary)", opacity: 0.85, whiteSpace: "nowrap", fontFamily: "monospace" }}>
+                      {fmtAuditDate(item.created_at)}
+                    </span>
+                  </div>
+
+                  {/* Col 2: Updated by */}
+                  <div style={{ display: "flex", flexDirection: "column", gap: "0.15rem", minWidth: 0 }}>
+                    <span style={{ fontSize: "0.6875rem", color: "var(--text-secondary)", fontWeight: 600 }}>
+                      Updated by
+                    </span>
+                    <span style={{ fontSize: "0.8125rem", color: "var(--text-primary)", fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={updater}>
+                      {updater}
+                    </span>
+                    <span style={{ fontSize: "0.6875rem", color: "var(--text-secondary)", opacity: 0.85, whiteSpace: "nowrap", fontFamily: "monospace" }}>
+                      {fmtAuditDate(item.updated_at || item.created_at)}
+                    </span>
+                  </div>
+                </div>
+              );
+            })()}
 
           </div>
 

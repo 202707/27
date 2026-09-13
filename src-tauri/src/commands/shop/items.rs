@@ -78,6 +78,11 @@ pub struct ShopItem {
     pub seo_og_image: Option<String>,
     pub seo_robots: Option<String>,
     pub seo_block_indexing: i64,
+    pub archived: i64,
+    pub notes: Option<String>,
+    pub agent_notes: Option<String>,
+    pub creator_name: Option<String>,
+    pub updater_name: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -138,6 +143,8 @@ pub struct CreateItemData {
     pub seo_og_image: Option<String>,
     pub seo_robots: Option<String>,
     pub seo_block_indexing: Option<i64>,
+    pub notes: Option<String>,
+    pub agent_notes: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -199,6 +206,9 @@ pub struct UpdateItemData {
     pub seo_og_image: Option<String>,
     pub seo_robots: Option<String>,
     pub seo_block_indexing: Option<i64>,
+    pub archived: Option<i64>,
+    pub notes: Option<String>,
+    pub agent_notes: Option<String>,
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -230,7 +240,7 @@ fn new_id() -> String {
 /// 31:tax_rate_id 32:is_taxable 33:tax_inclusive 34:is_active 35:published 36:sort_order
 /// 37:created_at 38:updated_at 39:track_inventory 40:sections 41:hide_default_sections 42:faq 43:additional_details 44:ai_summary 45:options 46:variant_group_by 47:has_variants
 /// 48:weight 49:weight_unit 50:dim_length 51:width 52:height 53:dimension_unit 54:pack_size 55:conversion_factor 56:scheme_on 57:scheme_free 58:country_of_origin
-/// 59:seo_title 60:seo_description 61:seo_og_image 62:seo_robots 63:seo_block_indexing
+/// 59:seo_title 60:seo_description 61:seo_og_image 62:seo_robots 63:seo_block_indexing 64:archived
 fn row_to_item(row: crate::db::turso::TursoRow) -> ShopItem {
     ShopItem {
         id: row.get(0).unwrap_or_default(),
@@ -297,50 +307,96 @@ fn row_to_item(row: crate::db::turso::TursoRow) -> ShopItem {
         seo_og_image: row.get(61).ok(),
         seo_robots: row.get(62).ok(),
         seo_block_indexing: row.get(63).unwrap_or(0),
+        archived: row.get(64).unwrap_or(0),
+        notes: row.get(65).ok(),
+        agent_notes: row.get(66).ok(),
+        creator_name: row.get(67).ok(),
+        updater_name: row.get(68).ok(),
     }
 }
 
-const SELECT_COLS: &str = "id, profile_id, user_id, updated_by, link_id, affiliate_id, item_type, category_id, shop_category_id, parent_id, collection_id, brand_id, name, slug, description, external_url, sku, \
-     unit_id, hsn_sac_code, media_id, slider_id, video_url, video_media_id, price, cost_price, compare_price, default_mrp, unit_price, discount_pct, extra_discount, currency, \
-     tax_rate_id, is_taxable, tax_inclusive, is_active, published, sort_order, created_at, updated_at, track_inventory, sections, hide_default_sections, faq, additional_details, ai_summary, \
-     options, variant_group_by, has_variants, \
-     weight, weight_unit, dim_length, width, height, dimension_unit, pack_size, conversion_factor, scheme_on, scheme_free, country_of_origin, \
-     seo_title, seo_description, seo_og_image, seo_robots, seo_block_indexing";
+const SELECT_COLS: &str = "i.id, i.profile_id, i.user_id, i.updated_by, i.link_id, i.affiliate_id, i.item_type, i.category_id, i.shop_category_id, i.parent_id, i.collection_id, i.brand_id, i.name, i.slug, i.description, i.external_url, i.sku, \
+     i.unit_id, i.hsn_sac_code, i.media_id, i.slider_id, i.video_url, i.video_media_id, i.price, i.cost_price, i.compare_price, i.default_mrp, i.unit_price, i.discount_pct, i.extra_discount, i.currency, \
+     i.tax_rate_id, i.is_taxable, i.tax_inclusive, i.is_active, i.published, i.sort_order, i.created_at, i.updated_at, i.track_inventory, i.sections, i.hide_default_sections, i.faq, i.additional_details, i.ai_summary, \
+     i.options, i.variant_group_by, i.has_variants, \
+     i.weight, i.weight_unit, i.dim_length, i.width, i.height, i.dimension_unit, i.pack_size, i.conversion_factor, i.scheme_on, i.scheme_free, i.country_of_origin, \
+     i.seo_title, i.seo_description, i.seo_og_image, i.seo_robots, i.seo_block_indexing, i.archived, \
+     i.notes, i.agent_notes, \
+     COALESCE((SELECT name FROM shop_staff WHERE id = i.user_id), NULLIF(TRIM(COALESCE(uc.first_name, '') || ' ' || COALESCE(uc.last_name, '')), ''), uc.username, uc.email) as creator_name, \
+     COALESCE((SELECT name FROM shop_staff WHERE id = i.updated_by), NULLIF(TRIM(COALESCE(uu.first_name, '') || ' ' || COALESCE(uu.last_name, '')), ''), uu.username, uu.email) as updater_name";
 
 // ── Commands ──────────────────────────────────────────────────────────────────
 
-/// List all items for the active profile. Optionally filter by item_type.
+/// List all items for the active profile. Optionally filter by item_type and include_archived.
 #[tauri::command]
 pub async fn shop_list_items(
     item_type: Option<String>,
+    include_archived: Option<bool>,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<ShopItem>, String> {
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let mut rows = if let Some(ref t) = item_type {
-        conn.query(
-            &format!(
-                "SELECT {SELECT_COLS} FROM shop_items \
-                      WHERE profile_id = ?1 AND item_type = ?2 AND (archived = 0 OR archived IS NULL) \
-                      ORDER BY sort_order ASC, name ASC"
-            ),
-            crate::turso_params![profile_id, t.clone()],
-        )
-        .await
-        .map_err(|e| e.to_string())?
-    } else {
-        conn.query(
-            &format!(
-                "SELECT {SELECT_COLS} FROM shop_items \
-                      WHERE profile_id = ?1 AND (archived = 0 OR archived IS NULL) \
-                      ORDER BY sort_order ASC, name ASC"
-            ),
-            crate::turso_params![profile_id],
-        )
-        .await
-        .map_err(|e| e.to_string())?
+    let allow_archived = include_archived.unwrap_or(false);
+
+    let mut rows = match (item_type, allow_archived) {
+        (Some(ref t), true) => {
+            conn.query(
+                &format!(
+                    "SELECT {SELECT_COLS} FROM shop_items i \
+                          LEFT JOIN users uc ON uc.id = i.user_id \
+                          LEFT JOIN users uu ON uu.id = i.updated_by \
+                          WHERE i.profile_id = ?1 AND i.item_type = ?2 \
+                          ORDER BY i.sort_order ASC, i.name ASC"
+                ),
+                crate::turso_params![profile_id, t.clone()],
+            )
+            .await
+            .map_err(|e| e.to_string())?
+        }
+        (Some(ref t), false) => {
+            conn.query(
+                &format!(
+                    "SELECT {SELECT_COLS} FROM shop_items i \
+                          LEFT JOIN users uc ON uc.id = i.user_id \
+                          LEFT JOIN users uu ON uu.id = i.updated_by \
+                          WHERE i.profile_id = ?1 AND i.item_type = ?2 AND (i.archived = 0 OR i.archived IS NULL) AND (i.is_active = 1 OR i.is_active IS NULL) \
+                          ORDER BY i.sort_order ASC, i.name ASC"
+                ),
+                crate::turso_params![profile_id, t.clone()],
+            )
+            .await
+            .map_err(|e| e.to_string())?
+        }
+        (None, true) => {
+            conn.query(
+                &format!(
+                    "SELECT {SELECT_COLS} FROM shop_items i \
+                          LEFT JOIN users uc ON uc.id = i.user_id \
+                          LEFT JOIN users uu ON uu.id = i.updated_by \
+                          WHERE i.profile_id = ?1 \
+                          ORDER BY i.sort_order ASC, i.name ASC"
+                ),
+                crate::turso_params![profile_id],
+            )
+            .await
+            .map_err(|e| e.to_string())?
+        }
+        (None, false) => {
+            conn.query(
+                &format!(
+                    "SELECT {SELECT_COLS} FROM shop_items i \
+                          LEFT JOIN users uc ON uc.id = i.user_id \
+                          LEFT JOIN users uu ON uu.id = i.updated_by \
+                          WHERE i.profile_id = ?1 AND (i.archived = 0 OR i.archived IS NULL) AND (i.is_active = 1 OR i.is_active IS NULL) \
+                          ORDER BY i.sort_order ASC, i.name ASC"
+                ),
+                crate::turso_params![profile_id],
+            )
+            .await
+            .map_err(|e| e.to_string())?
+        }
     };
 
     let mut items = Vec::new();
@@ -362,7 +418,12 @@ pub async fn shop_get_item(
 
     let mut rows = conn
         .query(
-            &format!("SELECT {SELECT_COLS} FROM shop_items WHERE id = ?1 AND profile_id = ?2"),
+            &format!(
+                "SELECT {SELECT_COLS} FROM shop_items i \
+                 LEFT JOIN users uc ON uc.id = i.user_id \
+                 LEFT JOIN users uu ON uu.id = i.updated_by \
+                 WHERE i.id = ?1 AND i.profile_id = ?2"
+            ),
             crate::turso_params![item_id, profile_id],
         )
         .await
@@ -439,8 +500,8 @@ pub async fn shop_create_item(
           currency, tax_rate_id, is_taxable, tax_inclusive, is_active, sort_order, track_inventory, sections, hide_default_sections, faq, additional_details, ai_summary, \
           options, variant_group_by, has_variants, \
           weight, weight_unit, dim_length, width, height, dimension_unit, pack_size, conversion_factor, scheme_on, scheme_free, country_of_origin, \
-          seo_title, seo_description, seo_og_image, seo_robots, seo_block_indexing) \
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31,?32,?33,?34,1,0,?35,?36,?37,?38,?39,?40,?41,?42,?43,?44,?45,?46,?47,?48,?49,?50,?51,?52,?53,?54,?55,?56,?57,?58,?59)",
+          seo_title, seo_description, seo_og_image, seo_robots, seo_block_indexing, notes, agent_notes) \
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31,?32,?33,?34,1,0,?35,?36,?37,?38,?39,?40,?41,?42,?43,?44,?45,?46,?47,?48,?49,?50,?51,?52,?53,?54,?55,?56,?57,?58,?59,?60,?61)",
         crate::turso_params![
             id.clone(),
             profile_id.clone(),
@@ -500,7 +561,9 @@ pub async fn shop_create_item(
             data.seo_description,
             data.seo_og_image,
             data.seo_robots,
-            data.seo_block_indexing.unwrap_or(0)
+            data.seo_block_indexing.unwrap_or(0),
+            data.notes,
+            data.agent_notes
         ],
     )
     .await
@@ -541,209 +604,269 @@ pub async fn shop_update_item(
         _ => state.get_current_user_id().await,
     };
 
-    // Update last modifier (updated_by)
-    conn.execute(
-        "UPDATE shop_items SET updated_by = ?1, updated_at = strftime('%s','now') WHERE id = ?2 AND profile_id = ?3",
-        crate::turso_params![active_user_id, item_id.clone(), profile_id.clone()],
-    )
-    .await
-    .map_err(|e| e.to_string())?;
+    let mut sets: Vec<&'static str> = Vec::with_capacity(60);
+    let mut params: Vec<crate::db::turso::TursoParam> = Vec::with_capacity(60);
 
-    macro_rules! update_col {
-        ($col:expr, $val:expr) => {
-            conn.execute(
-                &format!(
-                    "UPDATE shop_items SET {} = ?1, updated_at = strftime('%s','now') \
-                          WHERE id = ?2 AND profile_id = ?3",
-                    $col
-                ),
-                crate::turso_params![$val, item_id.clone(), profile_id.clone()],
-            )
-            .await
-            .map_err(|e| e.to_string())?;
-        };
-    }
+    sets.push("updated_by = ?");
+    params.push(active_user_id.into());
+
+    sets.push("updated_at = strftime('%s','now')");
 
     if let Some(ref name) = data.name {
         let slug = slugify(name);
-        conn.execute(
-            "UPDATE shop_items SET name = ?1, slug = ?2, updated_at = strftime('%s','now') \
-             WHERE id = ?3 AND profile_id = ?4",
-            crate::turso_params![name.clone(), slug, item_id.clone(), profile_id.clone()],
-        )
-        .await
-        .map_err(|e| e.to_string())?;
+        sets.push("name = ?");
+        params.push(name.clone().into());
+        sets.push("slug = ?");
+        params.push(slug.into());
     }
     if let Some(ref v) = data.link_id {
-        update_col!("link_id", v.clone());
+        sets.push("link_id = ?");
+        params.push(v.clone().into());
     }
     if let Some(ref v) = data.affiliate_id {
-        update_col!("affiliate_id", v.clone());
+        sets.push("affiliate_id = ?");
+        params.push(v.clone().into());
     }
     if let Some(ref v) = data.external_url {
-        update_col!("external_url", v.clone());
+        sets.push("external_url = ?");
+        params.push(v.clone().into());
     }
     if let Some(ref v) = data.media_id {
-        update_col!("media_id", v.clone());
+        sets.push("media_id = ?");
+        params.push(v.clone().into());
     }
     if let Some(ref v) = data.slider_id {
-        update_col!("slider_id", v.clone());
+        sets.push("slider_id = ?");
+        params.push(v.clone().into());
     }
     if let Some(ref v) = data.video_url {
-        update_col!("video_url", v.clone());
+        sets.push("video_url = ?");
+        params.push(v.clone().into());
     }
     if let Some(ref v) = data.video_media_id {
-        update_col!("video_media_id", v.clone());
+        sets.push("video_media_id = ?");
+        params.push(v.clone().into());
     }
     if let Some(v) = data.price {
-        update_col!("price", v);
+        sets.push("price = ?");
+        params.push(v.into());
     }
     if let Some(v) = data.cost_price {
-        update_col!("cost_price", v);
+        sets.push("cost_price = ?");
+        params.push(v.into());
     }
     if let Some(v) = data.compare_price {
-        update_col!("compare_price", v);
+        sets.push("compare_price = ?");
+        params.push(v.into());
     }
     if let Some(v) = data.default_mrp {
-        update_col!("default_mrp", v);
+        sets.push("default_mrp = ?");
+        params.push(v.into());
     }
     if let Some(v) = data.unit_price {
-        update_col!("unit_price", v);
+        sets.push("unit_price = ?");
+        params.push(v.into());
     }
     if let Some(v) = data.discount_pct {
-        update_col!("discount_pct", v);
+        sets.push("discount_pct = ?");
+        params.push(v.into());
     }
     if let Some(v) = data.extra_discount {
-        update_col!("extra_discount", v);
+        sets.push("extra_discount = ?");
+        params.push(v.into());
     }
     if let Some(ref v) = data.category_id {
-        update_col!("category_id", v.clone());
+        sets.push("category_id = ?");
+        params.push(v.clone().into());
     }
     if let Some(ref v) = data.shop_category_id {
-        update_col!("shop_category_id", v.clone());
+        sets.push("shop_category_id = ?");
+        params.push(v.clone().into());
     }
     if let Some(ref v) = data.parent_id {
-        update_col!("parent_id", v.clone());
+        sets.push("parent_id = ?");
+        params.push(v.clone().into());
     }
     if let Some(ref v) = data.collection_id {
-        update_col!("collection_id", v.clone());
+        sets.push("collection_id = ?");
+        params.push(v.clone().into());
     }
     if let Some(ref v) = data.brand_id {
+        sets.push("brand_id = ?");
         if v.trim().is_empty() || v == "none" {
-            update_col!("brand_id", None::<String>);
+            params.push(Option::<String>::None.into());
         } else {
-            update_col!("brand_id", Some(v.clone()));
+            params.push(Some(v.clone()).into());
         }
     }
     if let Some(ref v) = data.unit_id {
-        update_col!("unit_id", v.clone());
+        sets.push("unit_id = ?");
+        params.push(v.clone().into());
     }
     if let Some(ref v) = data.description {
-        update_col!("description", v.clone());
+        sets.push("description = ?");
+        params.push(v.clone().into());
     }
     if let Some(ref v) = data.sku {
-        update_col!("sku", v.clone());
+        sets.push("sku = ?");
+        params.push(v.clone().into());
     }
     if let Some(ref v) = data.hsn_sac_code {
-        update_col!("hsn_sac_code", v.clone());
+        sets.push("hsn_sac_code = ?");
+        params.push(v.clone().into());
     }
     if let Some(ref v) = data.currency {
-        update_col!("currency", v.clone());
+        sets.push("currency = ?");
+        params.push(v.clone().into());
     }
     if let Some(ref v) = data.tax_rate_id {
+        sets.push("tax_rate_id = ?");
         if v.trim().is_empty() || v == "none" {
-            update_col!("tax_rate_id", None::<String>);
+            params.push(Option::<String>::None.into());
         } else {
-            update_col!("tax_rate_id", Some(v.clone()));
+            params.push(Some(v.clone()).into());
         }
     }
     if let Some(v) = data.is_taxable {
-        update_col!("is_taxable", if v { 1_i64 } else { 0 });
+        sets.push("is_taxable = ?");
+        params.push((if v { 1_i64 } else { 0_i64 }).into());
     }
     if let Some(v) = data.tax_inclusive {
-        update_col!("tax_inclusive", if v { 1_i64 } else { 0 });
+        sets.push("tax_inclusive = ?");
+        params.push((if v { 1_i64 } else { 0_i64 }).into());
     }
     if let Some(v) = data.is_active {
-        update_col!("is_active", if v { 1_i64 } else { 0 });
+        sets.push("is_active = ?");
+        params.push((if v { 1_i64 } else { 0_i64 }).into());
     }
     if let Some(v) = data.track_inventory {
-        update_col!("track_inventory", v);
+        sets.push("track_inventory = ?");
+        params.push(v.into());
     }
     if let Some(v) = data.published {
-        update_col!("published", v);
+        sets.push("published = ?");
+        params.push(v.into());
     }
     if let Some(ref v) = data.sections {
-        update_col!("sections", v.clone());
+        sets.push("sections = ?");
+        params.push(v.clone().into());
     }
     if let Some(v) = data.hide_default_sections {
-        update_col!("hide_default_sections", v);
+        sets.push("hide_default_sections = ?");
+        params.push(v.into());
     }
     if let Some(ref v) = data.faq {
-        update_col!("faq", v.clone());
+        sets.push("faq = ?");
+        params.push(v.clone().into());
     }
     if let Some(ref v) = data.additional_details {
-        update_col!("additional_details", v.clone());
+        sets.push("additional_details = ?");
+        params.push(v.clone().into());
     }
     if let Some(ref v) = data.ai_summary {
-        update_col!("ai_summary", v.clone());
+        sets.push("ai_summary = ?");
+        params.push(v.clone().into());
     }
     if let Some(ref v) = data.options {
-        update_col!("options", v.clone());
+        sets.push("options = ?");
+        params.push(v.clone().into());
     }
     if let Some(ref v) = data.variant_group_by {
-        update_col!("variant_group_by", v.clone());
+        sets.push("variant_group_by = ?");
+        params.push(v.clone().into());
     }
     if let Some(v) = data.has_variants {
-        update_col!("has_variants", v);
+        sets.push("has_variants = ?");
+        params.push(v.into());
     }
     if let Some(v) = data.weight {
-        update_col!("weight", v);
+        sets.push("weight = ?");
+        params.push(v.into());
     }
     if let Some(ref v) = data.weight_unit {
-        update_col!("weight_unit", v.clone());
+        sets.push("weight_unit = ?");
+        params.push(v.clone().into());
     }
     if let Some(v) = data.dim_length {
-        update_col!("dim_length", v);
+        sets.push("dim_length = ?");
+        params.push(v.into());
     }
     if let Some(v) = data.width {
-        update_col!("width", v);
+        sets.push("width = ?");
+        params.push(v.into());
     }
     if let Some(v) = data.height {
-        update_col!("height", v);
+        sets.push("height = ?");
+        params.push(v.into());
     }
     if let Some(ref v) = data.dimension_unit {
-        update_col!("dimension_unit", v.clone());
+        sets.push("dimension_unit = ?");
+        params.push(v.clone().into());
     }
     if let Some(ref v) = data.pack_size {
-        update_col!("pack_size", v.clone());
+        sets.push("pack_size = ?");
+        params.push(v.clone().into());
     }
     if let Some(v) = data.conversion_factor {
-        update_col!("conversion_factor", v);
+        sets.push("conversion_factor = ?");
+        params.push(v.into());
     }
     if let Some(v) = data.scheme_on {
-        update_col!("scheme_on", v);
+        sets.push("scheme_on = ?");
+        params.push(v.into());
     }
     if let Some(v) = data.scheme_free {
-        update_col!("scheme_free", v);
+        sets.push("scheme_free = ?");
+        params.push(v.into());
     }
     if let Some(ref v) = data.country_of_origin {
-        update_col!("country_of_origin", v.clone());
+        sets.push("country_of_origin = ?");
+        params.push(v.clone().into());
     }
     if let Some(ref v) = data.seo_title {
-        update_col!("seo_title", v.clone());
+        sets.push("seo_title = ?");
+        params.push(v.clone().into());
     }
     if let Some(ref v) = data.seo_description {
-        update_col!("seo_description", v.clone());
+        sets.push("seo_description = ?");
+        params.push(v.clone().into());
     }
     if let Some(ref v) = data.seo_og_image {
-        update_col!("seo_og_image", v.clone());
+        sets.push("seo_og_image = ?");
+        params.push(v.clone().into());
     }
     if let Some(ref v) = data.seo_robots {
-        update_col!("seo_robots", v.clone());
+        sets.push("seo_robots = ?");
+        params.push(v.clone().into());
     }
     if let Some(v) = data.seo_block_indexing {
-        update_col!("seo_block_indexing", v);
+        sets.push("seo_block_indexing = ?");
+        params.push(v.into());
     }
+    if let Some(v) = data.archived {
+        sets.push("archived = ?");
+        params.push(v.into());
+    }
+    if let Some(ref v) = data.notes {
+        sets.push("notes = ?");
+        params.push(v.clone().into());
+    }
+    if let Some(ref v) = data.agent_notes {
+        sets.push("agent_notes = ?");
+        params.push(v.clone().into());
+    }
+
+    params.push(item_id.clone().into());
+    params.push(profile_id.clone().into());
+
+    let sql = format!(
+        "UPDATE shop_items SET {} WHERE id = ? AND profile_id = ?",
+        sets.join(", ")
+    );
+
+    conn.execute(&sql, params)
+        .await
+        .map_err(|e| e.to_string())?;
 
     shop_get_item(item_id, state).await
 }
@@ -832,7 +955,7 @@ pub async fn shop_list_all_active_batches(
              qty_received, qty_remaining, purchase_price, mrp, landing_cost, \
              pack_size, conversion_factor, shelf_location, is_active, created_at \
              FROM shop_item_batches \
-             WHERE profile_id = ?1 AND is_active = 1 AND qty_remaining > 0 \
+             WHERE profile_id = ?1 AND is_active = 1 \
              ORDER BY expiry_date ASC, created_at ASC",
             crate::turso_params![profile_id],
         )

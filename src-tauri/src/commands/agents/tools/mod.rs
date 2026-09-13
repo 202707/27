@@ -47,7 +47,7 @@ pub fn registry() -> Vec<ToolSpec> {
         ToolSpec {
             name: "inventory_receive_purchase_invoice",
             domain: "shop",
-            description: "Receive inventory items from a vendor purchase invoice, vendor bill, or restock shipment. Records a formal Goods Receipt / Purchase document (doc_type='goods_receipt'), links vendor and invoice number, updates item unit costs, and logs stock ledger movements with movement_type 'purchase' and unit costs.",
+            description: "Receive inventory items from a vendor purchase invoice, vendor bill, or restock shipment. Records a formal Goods Receipt / Purchase document (doc_type='goods_receipt'), auto-creates missing products in shop_items with clean 10-char alphanumeric SKUs (e.g. '7PKFJ7I5ND'), updates item cost prices, selling prices / markup % (shop_items.price), MRP (default_mrp), taxes, packaging, and logs stock ledger movements with movement_type 'purchase'.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -55,6 +55,7 @@ pub fn registry() -> Vec<ToolSpec> {
                     "invoice_number": { "type": "string", "description": "Vendor's invoice or bill number (e.g. 'INV-MED-44021', 'INV-APL-2026-089')" },
                     "invoice_date": { "type": "string", "description": "Invoice date (e.g. '2026-09-11' or ISO date), optional." },
                     "location": { "type": "string", "description": "Warehouse / store name, optional (defaults to Main Warehouse)." },
+                    "default_markup_pct": { "type": "number", "description": "Default markup % applied to cost_price to compute selling price for shop_items.price (e.g. 20 for cost + 20%), optional." },
                     "grand_total": { "type": "number", "description": "Total final invoice payable amount (after discounts and taxes, e.g. 5091.84), optional." },
                     "subtotal": { "type": "number", "description": "Pre-tax/discount subtotal, optional." },
                     "payment_status": { "type": "string", "enum": ["paid", "due", "partial", "confirmed"], "description": "Payment status of the invoice, optional (defaults to 'confirmed' or 'paid' if paid)." },
@@ -65,7 +66,8 @@ pub fn registry() -> Vec<ToolSpec> {
                         "items": {
                             "type": "object",
                             "properties": {
-                                "item": { "type": "string", "description": "Item SKU, ID, or product name (e.g. 'URISPAS TAB', 'Apple Mac Mini', '2B4FYFAVIO')" },
+                                "item": { "type": "string", "description": "Item SKU, ID, or product name (e.g. 'URISPAS TAB', 'Apple Mac Mini', '7PKFJ7I5ND')" },
+                                "sku": { "type": "string", "description": "Explicit product SKU code if provided on bill, optional." },
                                 "quantity": { "type": "number", "description": "Billed quantity received (e.g. 50, 10)" },
                                 "free_qty": { "type": "number", "description": "Free scheme quantity (e.g. 5 for 'buy 50 get 5 free'), optional." },
                                 "scheme_on": { "type": "number", "description": "Scheme buy criteria quantity (e.g. 10 for buy 10, or 50 for buy 50), optional." },
@@ -76,10 +78,16 @@ pub fn registry() -> Vec<ToolSpec> {
                                 "tax": { "type": "number", "description": "GST / Tax % (e.g. 18 for 18%), optional." },
                                 "tax_code": { "type": "string", "description": "Tax code label (e.g. 'GST 18%'), optional." },
                                 "unit_cost": { "type": "number", "description": "Net unit cost after discounts/taxes if directly specified, optional." },
-                                "mrp": { "type": "number", "description": "Maximum Retail Price (MRP), optional." },
+                                "selling_price": { "type": "number", "description": "Outward selling price for shop_items.price (e.g. 150.00), optional." },
+                                "price": { "type": "number", "description": "Alias for selling_price, optional." },
+                                "markup_pct": { "type": "number", "description": "Markup % on cost_price to compute selling price (e.g. 20 for cost + 20%), optional." },
+                                "mrp": { "type": "number", "description": "Maximum Retail Price (default_mrp), optional." },
                                 "batch_no": { "type": "string", "description": "Batch / Lot number (e.g. 'BATCH-SP991'), optional." },
                                 "expiry_date": { "type": "string", "description": "Expiry date, optional." },
-                                "pack_size": { "type": "string", "description": "Packaging size (e.g. '10x10'), optional." }
+                                "pack_size": { "type": "string", "description": "Packaging size (e.g. '10x10', '10 TAB'), optional." },
+                                "conversion_factor": { "type": "number", "description": "Units per pack (e.g. 10 tablets per strip), optional." },
+                                "hsn_sac_code": { "type": "string", "description": "HSN/SAC code, optional." },
+                                "barcode": { "type": "string", "description": "Barcode / EAN / UPC, optional." }
                             },
                             "required": ["item", "quantity"]
                         },
@@ -88,6 +96,24 @@ pub fn registry() -> Vec<ToolSpec> {
                     "notes": { "type": "string", "description": "Optional notes or comments." }
                 },
                 "required": ["vendor_name", "line_items"]
+            }),
+        },
+        ToolSpec {
+            name: "product_update_pricing",
+            domain: "shop",
+            description: "Directly update product pricing, selling price (shop_items.price), cost price (shop_items.cost_price), markup percentage, MRP, or discounts for an existing item by SKU, ID, or name.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "sku": { "type": "string", "description": "Item SKU, product name, or ID (e.g. '7PKFJ7I5ND', 'Apple Mac Mini', 'item_...')" },
+                    "selling_price": { "type": "number", "description": "New selling price (shop_items.price), optional." },
+                    "price": { "type": "number", "description": "Alias for selling_price, optional." },
+                    "cost_price": { "type": "number", "description": "New cost / purchase price (shop_items.cost_price), optional." },
+                    "markup_pct": { "type": "number", "description": "Markup percentage on cost_price to compute selling price (e.g. 20 for cost + 20%), optional." },
+                    "mrp": { "type": "number", "description": "Maximum Retail Price (default_mrp), optional." },
+                    "discount_pct": { "type": "number", "description": "Default discount percentage, optional." }
+                },
+                "required": ["sku"]
             }),
         },
         ToolSpec {
@@ -223,6 +249,7 @@ pub fn tools_for_slash_command(message: &str) -> Option<Vec<ToolSpec>> {
 
     let target_name = match cmd {
         "/add-inventory-from-invoice" | "/receive-stock" => Some("inventory_receive_purchase_invoice"),
+        "/update-price" | "/set-price" => Some("product_update_pricing"),
         "/check-stock" | "/inventory" => Some("inventory_get_levels"),
         "/adjust-stock" | "/stock-adjustment" => Some("inventory_add_stock"),
         "/create-invoice" | "/bill" => Some("invoice_create"),
@@ -301,6 +328,7 @@ pub fn capabilities_summary(filter_domain: Option<&str>) -> Value {
 pub async fn execute(tool_name: &str, args: Value, ctx: &ToolCtx<'_>) -> Result<Value, String> {
     match tool_name {
         "inventory_receive_purchase_invoice" => shop::inventory_receive_purchase_invoice(args, ctx).await,
+        "product_update_pricing" => shop::product_update_pricing(args, ctx).await,
         "inventory_add_stock" => shop::inventory_add_stock(args, ctx).await,
         "inventory_get_levels" => shop::inventory_get_levels(args, ctx).await,
         "invoice_create" => shop::invoice_create(args, ctx).await,
@@ -325,11 +353,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_registry_contains_all_9_tools() {
+    fn test_registry_contains_all_10_tools() {
         let tools = registry();
-        assert_eq!(tools.len(), 9);
+        assert_eq!(tools.len(), 10);
         let names: Vec<&str> = tools.iter().map(|t| t.name).collect();
         assert!(names.contains(&"inventory_receive_purchase_invoice"));
+        assert!(names.contains(&"product_update_pricing"));
         assert!(names.contains(&"inventory_add_stock"));
         assert!(names.contains(&"inventory_get_levels"));
         assert!(names.contains(&"invoice_create"));
@@ -354,8 +383,9 @@ mod tests {
     #[test]
     fn test_domain_filtering() {
         let shop_tools = registry_for_domain(Some("shop"));
-        assert_eq!(shop_tools.len(), 6); // 5 shop + 1 system
+        assert_eq!(shop_tools.len(), 7); // 6 shop + 1 system
         assert!(shop_tools.iter().any(|t| t.name == "inventory_receive_purchase_invoice"));
+        assert!(shop_tools.iter().any(|t| t.name == "product_update_pricing"));
         assert!(!shop_tools.iter().any(|t| t.name == "contact_create"));
 
         let crm_tools = registry_for_domain(Some("crm"));
@@ -366,7 +396,7 @@ mod tests {
     #[test]
     fn test_capabilities_summary() {
         let summary = capabilities_summary(None);
-        assert_eq!(summary["total_tools"], 9);
+        assert_eq!(summary["total_tools"], 10);
         assert!(summary["domains"].is_array());
     }
 }

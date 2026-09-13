@@ -1,6 +1,6 @@
 // src-tauri/src/db/schema_version.rs
 
-pub const SCHEMA_VERSION: &str = "2026-09-09c";
+pub const SCHEMA_VERSION: &str = "2026-09-13b";
 
 pub const CORE_MIGRATIONS: &[crate::db::schema::Migration] = &[
     crate::db::schema::Migration {
@@ -103,5 +103,65 @@ pub const CORE_MIGRATIONS: &[crate::db::schema::Migration] = &[
         id: "shop_documents_modified_by_v1",
         table: "shop_documents",
         sql: "ALTER TABLE shop_documents ADD COLUMN modified_by TEXT",
+    },
+    crate::db::schema::Migration {
+        id: "content_authors_v1",
+        table: "content",
+        sql: "ALTER TABLE content ADD COLUMN authors TEXT DEFAULT '[]'",
+    },
+    crate::db::schema::Migration {
+        id: "shop_items_notes_v1",
+        table: "shop_items",
+        sql: "ALTER TABLE shop_items ADD COLUMN notes TEXT",
+    },
+    crate::db::schema::Migration {
+        id: "shop_items_agent_notes_v1",
+        table: "shop_items",
+        sql: "ALTER TABLE shop_items ADD COLUMN agent_notes TEXT",
+    },
+    crate::db::schema::Migration {
+        id: "shop_documents_agent_notes_v1",
+        table: "shop_documents",
+        sql: "ALTER TABLE shop_documents ADD COLUMN agent_notes TEXT",
+    },
+    crate::db::schema::Migration {
+        id: "shop_vendors_agent_notes_v1",
+        table: "shop_vendors",
+        sql: "ALTER TABLE shop_vendors ADD COLUMN agent_notes TEXT",
+    },
+    crate::db::schema::Migration {
+        id: "shop_customers_agent_notes_v1",
+        table: "shop_customers",
+        sql: "ALTER TABLE shop_customers ADD COLUMN agent_notes TEXT",
+    },
+    crate::db::schema::Migration {
+        id: "crm_contacts_agent_notes_v1",
+        table: "crm_contacts",
+        sql: "ALTER TABLE crm_contacts ADD COLUMN agent_notes TEXT",
+    },
+    crate::db::schema::Migration {
+        id: "crm_deals_agent_notes_v1",
+        table: "crm_deals",
+        sql: "ALTER TABLE crm_deals ADD COLUMN agent_notes TEXT",
+    },
+    crate::db::schema::Migration {
+        id: "shop_item_variants_notes_v1",
+        table: "shop_item_variants",
+        sql: "ALTER TABLE shop_item_variants ADD COLUMN notes TEXT",
+    },
+    crate::db::schema::Migration {
+        id: "shop_item_variants_agent_notes_v1",
+        table: "shop_item_variants",
+        sql: "ALTER TABLE shop_item_variants ADD COLUMN agent_notes TEXT",
+    },
+    crate::db::schema::Migration {
+        id: "shop_warehouses_notes_v1",
+        table: "shop_warehouses",
+        sql: "ALTER TABLE shop_warehouses ADD COLUMN notes TEXT",
+    },
+    crate::db::schema::Migration {
+        id: "shop_warehouses_agent_notes_v1",
+        table: "shop_warehouses",
+        sql: "ALTER TABLE shop_warehouses ADD COLUMN agent_notes TEXT",
     },
 ];

@@ -28,6 +28,7 @@ import {
   LuBarChart2,
   LuChevronLeft,
   LuChevronRight,
+  LuRotateCcw,
 } from "@qwikest/icons/lucide";
 import { fmtMoney } from "~/lib/fin-format";
 
@@ -92,13 +93,23 @@ export interface ShopItem {
   options?: string;
   variant_group_by?: string;
   has_variants?: number;
+  archived?: number;
+  created_at?: number;
+  updated_at?: number;
+  notes?: string;
+  agent_notes?: string;
+  creator_name?: string;
+  updater_name?: string;
 }
 
 export interface ShopUnit {
   id: string;
   name: string;
   symbol: string;
+  unit_type?: string;
+  is_decimal?: number;
   is_default?: number;
+  is_active?: number;
 }
 
 export interface ShopCategory {
@@ -112,8 +123,11 @@ export interface ShopProductTableProps {
   units: Signal<ShopUnit[]>;
   categories: Signal<ShopCategory[]>;
   search?: Signal<string>;
+  pageSize?: number;
+  showLoadMore?: boolean;
   onEdit$: PropFunction<(item: ShopItem) => void>;
   onDelete$: PropFunction<(id: string) => void>;
+  onRestore$?: PropFunction<(id: string) => void>;
   onInsight$?: PropFunction<(item: ShopItem) => void>;
   onTogglePublished$?: PropFunction<(id: string, published: boolean) => void>;
 }
@@ -148,16 +162,19 @@ const ITEMS_PER_PAGE = 25;
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export const ShopProductTable = component$<ShopProductTableProps>((
-  { items, units, categories, search, onEdit$, onDelete$, onInsight$, onTogglePublished$ },
+  { items, units, categories, search, pageSize = 30, showLoadMore = false, onEdit$, onDelete$, onRestore$, onInsight$, onTogglePublished$ },
 ) => {
-  const query       = useSignal("");
-  const currentPage = useSignal(1);
+  const query        = useSignal("");
+  const currentPage  = useSignal(1);
+  const visibleLimit = useSignal(pageSize || 30);
 
   // If external search signal provided, keep query in sync
   useTask$(({ track }) => {
     if (search) track(() => search.value);
     track(() => query.value);
+    track(() => items.value);
     currentPage.value = 1;
+    visibleLimit.value = pageSize || 30;
   });
 
   const activeQuery = useComputed$(() => search ? search.value : query.value);
@@ -172,15 +189,19 @@ export const ShopProductTable = component$<ShopProductTableProps>((
   });
 
   const totalPages = useComputed$(() =>
-    Math.max(1, Math.ceil(filtered.value.length / ITEMS_PER_PAGE))
+    Math.max(1, Math.ceil(filtered.value.length / (pageSize || 25)))
   );
 
-  const page = useComputed$(() =>
-    filtered.value.slice(
-      (currentPage.value - 1) * ITEMS_PER_PAGE,
-      currentPage.value * ITEMS_PER_PAGE,
-    )
-  );
+  const page = useComputed$(() => {
+    if (showLoadMore) {
+      return filtered.value.slice(0, visibleLimit.value);
+    }
+    const ps = pageSize || 25;
+    return filtered.value.slice(
+      (currentPage.value - 1) * ps,
+      currentPage.value * ps,
+    );
+  });
 
   const unitSymbol = (unitId?: string) => {
     if (!unitId) return null;
@@ -372,6 +393,22 @@ export const ShopProductTable = component$<ShopProductTableProps>((
                                 {sym}
                               </span>
                             )}
+                            {(item.archived ?? 0) === 1 && (
+                              <span
+                                style={{
+                                  fontSize: "0.65rem",
+                                  background: "rgba(239,68,68,0.12)",
+                                  color: "#ef4444",
+                                  border: "1px solid rgba(239,68,68,0.25)",
+                                  borderRadius: "0.25rem",
+                                  padding: "0.05rem 0.3rem",
+                                  fontWeight: "700",
+                                  flexShrink: 0,
+                                }}
+                              >
+                                Archived
+                              </span>
+                            )}
                           </div>
                           {item.sku && (
                             <div
@@ -393,90 +430,65 @@ export const ShopProductTable = component$<ShopProductTableProps>((
                     </td>
 
                     {/* Category */}
-                    <td
-                      style={{
-                        padding: "0.75rem 0.875rem",
-                        color: "var(--text-secondary)",
-                        whiteSpace: "nowrap",
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                      }}
-                    >
+                    <td style={{ padding: "0.75rem 0.875rem", color: "var(--text-secondary)", whiteSpace: "nowrap" }}>
                       {catName(item.category_id)}
                     </td>
 
                     {/* Price */}
-                    <td
-                      style={{
-                        padding: "0.75rem 0.875rem",
-                        textAlign: "right",
-                        fontWeight: "600",
-                        color: "var(--text-primary)",
-                        fontVariantNumeric: "tabular-nums",
-                        whiteSpace: "nowrap",
-                      }}
-                    >
+                    <td style={{ padding: "0.75rem 0.875rem", textAlign: "right", fontWeight: "600", color: "var(--text-primary)", whiteSpace: "nowrap" }}>
                       {fmt(item.price, item.currency)}
                     </td>
 
                     {/* Cost */}
-                    <td
-                      style={{
-                        padding: "0.75rem 0.875rem",
-                        textAlign: "right",
-                        color: "var(--text-secondary)",
-                        fontVariantNumeric: "tabular-nums",
-                        whiteSpace: "nowrap",
-                      }}
-                    >
-                      {(item.cost_price || 0) > 0 ? fmt(item.cost_price || 0, item.currency) : "—"}
+                    <td style={{ padding: "0.75rem 0.875rem", textAlign: "right", color: "var(--text-secondary)", whiteSpace: "nowrap" }}>
+                      {item.cost_price ? fmt(item.cost_price, item.currency) : "—"}
                     </td>
 
-                    {/* Published toggle */}
+                    {/* Published Toggle */}
                     <td
                       style={{ padding: "0.75rem 0.875rem", textAlign: "center" }}
                       onClick$={(e) => e.stopPropagation()}
                     >
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={isPublished}
-                        onClick$={$(async () => {
-                          const next = !isPublished;
-                          // Optimistic update
-                          items.value = items.value.map(i =>
-                            i.id === item.id ? { ...i, published: next ? 1 : 0 } : i
-                          );
-                          if (onTogglePublished$) {
-                            await onTogglePublished$(item.id, next);
-                          }
-                        })}
-                        style={{
-                          position: "relative",
-                          width: "2.5rem",
-                          height: "1.375rem",
-                          borderRadius: "9999px",
-                          border: "none",
-                          cursor: "pointer",
-                          background: isPublished ? "var(--accent)" : "var(--border)",
-                          transition: "background 200ms ease",
-                          flexShrink: 0,
-                        }}
-                      >
-                        <span
+                      {(item.archived ?? 0) === 1 ? (
+                        <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)", opacity: 0.7 }}>Archived</span>
+                      ) : (
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={isPublished}
+                          title={isPublished ? "Click to unpublish (Draft)" : "Click to publish (Live)"}
+                          onClick$={$(() => {
+                            if (onTogglePublished$) onTogglePublished$(item.id, !isPublished);
+                          })}
                           style={{
-                            position: "absolute",
-                            top: "0.1875rem",
-                            left: isPublished ? "1.1875rem" : "0.1875rem",
-                            width: "1rem",
-                            height: "1rem",
-                            background: isPublished ? "var(--button-primary-text)" : "white",
+                            position: "relative",
+                            display: "inline-flex",
+                            alignItems: "center",
+                            width: "2.5rem",
+                            height: "1.375rem",
                             borderRadius: "9999px",
-                            transition: "left 200ms ease",
-                            boxShadow: "0 1px 3px rgba(0,0,0,0.2)",
+                            border: "none",
+                            cursor: "pointer",
+                            background: isPublished ? "var(--accent)" : "var(--border)",
+                            transition: "background 200ms ease",
+                            flexShrink: 0,
                           }}
-                        />
-                      </button>
+                        >
+                          <span
+                            style={{
+                              position: "absolute",
+                              top: "0.1875rem",
+                              left: isPublished ? "1.1875rem" : "0.1875rem",
+                              width: "1rem",
+                              height: "1rem",
+                              background: isPublished ? "var(--button-primary-text)" : "white",
+                              borderRadius: "9999px",
+                              transition: "left 200ms ease",
+                              boxShadow: "0 1px 3px rgba(0,0,0,0.2)",
+                            }}
+                          />
+                        </button>
+                      )}
                     </td>
 
                     {/* Actions */}
@@ -485,18 +497,29 @@ export const ShopProductTable = component$<ShopProductTableProps>((
                       onClick$={(e) => e.stopPropagation()}
                     >
                       <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: "0.375rem" }}>
-                          {onInsight$ && (
-                            <button
-                              type="button"
-                              class="spt-btn"
-                              title="Billing insights"
-                              onClick$={$(() => onInsight$(item))}
-                              style={{ color: "#8b5cf6" }}
-                            >
-                              <LuBarChart2 style="width:0.875rem;height:0.875rem;" />
-                            </button>
-                          )}
+                        {(item.archived ?? 0) === 1 && onRestore$ ? (
                           <button
+                            type="button"
+                            class="spt-btn"
+                            title="Restore product"
+                            onClick$={$(() => onRestore$(item.id))}
+                            style={{ color: "#10b981" }}
+                          >
+                            <LuRotateCcw style="width:0.875rem;height:0.875rem;" />
+                          </button>
+                        ) : null}
+                        {onInsight$ && (
+                          <button
+                            type="button"
+                            class="spt-btn"
+                            title="Billing insights"
+                            onClick$={$(() => onInsight$(item))}
+                            style={{ color: "#8b5cf6" }}
+                          >
+                            <LuBarChart2 style="width:0.875rem;height:0.875rem;" />
+                          </button>
+                        )}
+                        <button
                           type="button"
                           class="spt-btn"
                           title="Edit"
@@ -504,14 +527,16 @@ export const ShopProductTable = component$<ShopProductTableProps>((
                         >
                           <LuPencil style="width:0.875rem;height:0.875rem;" />
                         </button>
-                        <button
-                          type="button"
-                          class="spt-btn spt-btn-danger"
-                          title="Delete"
-                          onClick$={$(() => onDelete$(item.id))}
-                        >
-                          <LuTrash2 style="width:0.875rem;height:0.875rem;" />
-                        </button>
+                        {(item.archived ?? 0) !== 1 && (
+                          <button
+                            type="button"
+                            class="spt-btn spt-btn-danger"
+                            title="Archive product"
+                            onClick$={$(() => onDelete$(item.id))}
+                          >
+                            <LuTrash2 style="width:0.875rem;height:0.875rem;" />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -522,65 +547,108 @@ export const ShopProductTable = component$<ShopProductTableProps>((
         </table>
       </div>
 
-      {/* Pagination */}
-      {totalPages.value > 1 && (
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            fontSize: "0.8125rem",
-            color: "var(--text-secondary)",
-          }}
-        >
-          <span>
-            Showing {(currentPage.value - 1) * ITEMS_PER_PAGE + 1}–
-            {Math.min(currentPage.value * ITEMS_PER_PAGE, filtered.value.length)} of{" "}
-            {filtered.value.length}
-          </span>
-          <div style={{ display: "flex", gap: "0.5rem" }}>
-            <button
-              type="button"
-              disabled={currentPage.value === 1}
-              onClick$={() => { currentPage.value--; }}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: "0.25rem",
-                padding: "0.375rem 0.75rem",
-                borderRadius: "0.375rem",
-                border: "1px solid var(--border)",
-                background: currentPage.value === 1 ? "transparent" : "var(--surface-2)",
-                color: currentPage.value === 1 ? "var(--text-secondary)" : "var(--text-primary)",
-                cursor: currentPage.value === 1 ? "not-allowed" : "pointer",
-                opacity: currentPage.value === 1 ? "0.5" : "1",
-                fontWeight: "500",
-              }}
-            >
-              <LuChevronLeft style="width:1rem;height:1rem;" /> Prev
-            </button>
-            <button
-              type="button"
-              disabled={currentPage.value >= totalPages.value}
-              onClick$={() => { currentPage.value++; }}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: "0.25rem",
-                padding: "0.375rem 0.75rem",
-                borderRadius: "0.375rem",
-                border: "1px solid var(--border)",
-                background: currentPage.value >= totalPages.value ? "transparent" : "var(--surface-2)",
-                color: currentPage.value >= totalPages.value ? "var(--text-secondary)" : "var(--text-primary)",
-                cursor: currentPage.value >= totalPages.value ? "not-allowed" : "pointer",
-                opacity: currentPage.value >= totalPages.value ? "0.5" : "1",
-                fontWeight: "500",
-              }}
-            >
-              Next <LuChevronRight style="width:1rem;height:1rem;" />
-            </button>
+      {/* Pagination / Load More */}
+      {showLoadMore ? (
+        filtered.value.length > 0 && (
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: "0.5rem",
+              marginTop: "0.5rem",
+              padding: "0.5rem 0",
+            }}
+          >
+            {filtered.value.length > visibleLimit.value ? (
+              <button
+                type="button"
+                onClick$={() => { visibleLimit.value += (pageSize || 30); }}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "0.5rem",
+                  background: "var(--surface-2)",
+                  border: "1px solid var(--border)",
+                  borderRadius: "0.375rem",
+                  padding: "0.5rem 1.25rem",
+                  fontSize: "0.8125rem",
+                  fontWeight: "600",
+                  color: "var(--text-primary)",
+                  cursor: "pointer",
+                  transition: "all 0.15s ease",
+                }}
+              >
+                Load More ({Math.min(pageSize || 30, filtered.value.length - visibleLimit.value)} of {filtered.value.length - visibleLimit.value} remaining)
+              </button>
+            ) : null}
+            <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)", opacity: 0.85 }}>
+              Showing {Math.min(visibleLimit.value, filtered.value.length)} of {filtered.value.length} products
+            </span>
           </div>
-        </div>
+        )
+      ) : (
+        /* Classic Page Pagination */
+        totalPages.value > 1 && (
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              fontSize: "0.8125rem",
+              color: "var(--text-secondary)",
+            }}
+          >
+            <span>
+              Showing {(currentPage.value - 1) * (pageSize || 25) + 1}–
+              {Math.min(currentPage.value * (pageSize || 25), filtered.value.length)} of{" "}
+              {filtered.value.length}
+            </span>
+            <div style={{ display: "flex", gap: "0.5rem" }}>
+              <button
+                type="button"
+                disabled={currentPage.value === 1}
+                onClick$={() => { currentPage.value--; }}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "0.25rem",
+                  padding: "0.375rem 0.75rem",
+                  borderRadius: "0.375rem",
+                  border: "1px solid var(--border)",
+                  background: currentPage.value === 1 ? "transparent" : "var(--surface-2)",
+                  color: currentPage.value === 1 ? "var(--text-secondary)" : "var(--text-primary)",
+                  cursor: currentPage.value === 1 ? "not-allowed" : "pointer",
+                  opacity: currentPage.value === 1 ? "0.5" : "1",
+                  fontWeight: "500",
+                }}
+              >
+                <LuChevronLeft style="width:1rem;height:1rem;" /> Prev
+              </button>
+              <button
+                type="button"
+                disabled={currentPage.value >= totalPages.value}
+                onClick$={() => { currentPage.value++; }}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "0.25rem",
+                  padding: "0.375rem 0.75rem",
+                  borderRadius: "0.375rem",
+                  border: "1px solid var(--border)",
+                  background: currentPage.value >= totalPages.value ? "transparent" : "var(--surface-2)",
+                  color: currentPage.value >= totalPages.value ? "var(--text-secondary)" : "var(--text-primary)",
+                  cursor: currentPage.value >= totalPages.value ? "not-allowed" : "pointer",
+                  opacity: currentPage.value >= totalPages.value ? "0.5" : "1",
+                  fontWeight: "500",
+                }}
+              >
+                Next <LuChevronRight style="width:1rem;height:1rem;" />
+              </button>
+            </div>
+          </div>
+        )
       )}
     </div>
   );
