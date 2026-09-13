@@ -145,6 +145,12 @@ export function calcItemTaxRate(
   taxRatesList: TaxRate[],
   config: TaxConfig | null
 ): { ratePct: number; label: string; isExempt: boolean } {
+  // If regime is exempt/none
+  const isRegimeExempt = !config || ["none", "exempt"].includes((config.regime || "").toLowerCase().trim());
+  if (isRegimeExempt) {
+    return { ratePct: 0, label: "Exempt", isExempt: true };
+  }
+
   // Explicitly marked exempt
   const isExplicitExempt =
     item.tax_rate_id === "exempt" ||
@@ -268,7 +274,6 @@ const STYLES = `
   .bill-item-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(115px, 1fr));
-    grid-auto-rows: minmax(185px, auto);
     gap: 0.5rem;
     overflow-y: auto;
     flex: 1;
@@ -294,9 +299,14 @@ const STYLES = `
     position: relative;
     display: flex;
     flex-direction: column;
-    min-height: 185px;
     height: auto;
     flex-shrink: 0;
+  }
+  .bill-item-card.has-thumb {
+    min-height: auto;
+  }
+  .bill-item-card.no-thumb {
+    min-height: auto;
   }
   .bill-item-card:hover {
     border-color: var(--accent, #3b82f6);
@@ -336,8 +346,7 @@ const STYLES = `
     display: flex;
     flex-direction: column;
     flex: 1 1 auto;
-    min-height: 70px;
-    justify-content: space-between;
+    justify-content: flex-start;
     gap: 0.2rem;
   }
   .bill-item-title {
@@ -407,7 +416,6 @@ const STYLES = `
     .bill-step1-layout.cart-empty .bill-item-grid {
       display: grid !important;
       grid-template-columns: repeat(3, 1fr) !important;
-      grid-auto-rows: minmax(185px, auto) !important;
       gap: 0.45rem !important;
       overflow-y: auto !important;
       flex: 1 1 0% !important;
@@ -457,9 +465,9 @@ const STYLES = `
       overflow-y: hidden !important;
       flex-wrap: nowrap !important;
       gap: 0.5rem !important;
-      min-height: 205px !important;
-      max-height: 215px !important;
-      height: 210px !important;
+      min-height: 225px !important;
+      max-height: 245px !important;
+      height: 235px !important;
       flex: 0 0 auto !important;
       align-items: stretch !important;
       padding-bottom: 0.35rem !important;
@@ -476,7 +484,7 @@ const STYLES = `
       align-items: center !important;
       flex-shrink: 0 !important;
       height: 100% !important;
-      min-height: 200px !important;
+      min-height: 225px !important;
     }
     .bill-step1-layout.cart-some-items .bill-show-more-wrap button,
     .bill-step1-layout.cart-many-items .bill-show-more-wrap button {
@@ -509,7 +517,6 @@ const STYLES = `
       width: 100% !important;
       min-width: 0 !important;
       max-width: none !important;
-      min-height: 185px !important;
       height: auto !important;
       flex-shrink: 0 !important;
       display: flex !important;
@@ -519,13 +526,19 @@ const STYLES = `
       border-radius: 0.5rem !important;
       overflow: hidden !important;
     }
+    .bill-item-card.has-thumb {
+      min-height: 175px !important;
+    }
+    .bill-item-card.no-thumb {
+      min-height: 80px !important;
+    }
     .bill-step1-layout.cart-some-items .bill-item-card,
     .bill-step1-layout.cart-many-items .bill-item-card {
       width: 116px !important;
       min-width: 116px !important;
       max-width: 116px !important;
       height: 100% !important;
-      min-height: 200px !important;
+      min-height: 220px !important;
       display: flex !important;
       flex-direction: column !important;
       justify-content: flex-start !important;
@@ -558,10 +571,10 @@ const STYLES = `
       padding: 0.35rem 0.45rem !important;
       gap: 0.15rem !important;
       flex: 1 1 auto !important;
-      min-height: 70px !important;
+      min-height: auto !important;
       display: flex !important;
       flex-direction: column !important;
-      justify-content: space-between !important;
+      justify-content: flex-start !important;
       overflow: visible !important;
     }
     .bill-item-title {
@@ -2426,7 +2439,7 @@ export const NewBillModal = component$<NewBillModalProps>(({
               ? `${editInvoice?.value?.doc_number ?? ""} — tap items to adjust`
               : "Tap a product to add it to the bill."
         }
-        width="calc(85vw + 2rem)"
+        width="calc(85vw + 3rem)"
         onClose$={$(() => {
           // Block accidental close if bill has items — user must click ✕
           if (bill.value.length > 0 && !payStep.value) return;
@@ -2596,13 +2609,7 @@ export const NewBillModal = component$<NewBillModalProps>(({
                   {filtered.value.slice(0, displayLimit.value).map(item => {
                     const isTracked = item.track_inventory === 1 || Boolean((item as any).track_inventory);
                     const directBatches = batchMap.value[item.id];
-                    const parentId = (item as any).parent_item_id;
                     const hasDirectBatches = Array.isArray(directBatches) && directBatches.length > 0;
-                    const parentBatches = parentId ? batchMap.value[parentId] : undefined;
-                    const itemBatches = hasDirectBatches
-                      ? directBatches
-                      : (Array.isArray(parentBatches) && parentBatches.length > 0 ? parentBatches : undefined);
-
                     const directBatchStock = hasDirectBatches
                       ? directBatches.filter(b => (b.is_active === 1 || (b as any).is_active === undefined) && b.qty_remaining > 0).reduce((sum, b) => sum + b.qty_remaining, 0)
                       : 0;
@@ -2615,8 +2622,9 @@ export const NewBillModal = component$<NewBillModalProps>(({
                       .filter((l) => l.item.id === item.id)
                       .reduce((sum, l) => sum + (l.qty || 0), 0);
                     const remainingStock = Math.max(0, stock - inCartQty);
-                    const isOut = isTracked && stock <= 0;
                     const isCapReached = enforceStockLimit.value && isTracked && (stock <= 0 || remainingStock <= 0);
+
+                    const hasImage = Boolean(item.seo_og_image || item.media_url);
 
                     return (
                       <div
@@ -2625,7 +2633,7 @@ export const NewBillModal = component$<NewBillModalProps>(({
                           if (isCapReached) return;
                           addItem(item);
                         })}
-                        class={["bill-item-card", isCapReached ? "is-disabled is-out" : ""].join(" ")}
+                        class={["bill-item-card", hasImage ? "has-thumb" : "no-thumb", isCapReached ? "is-disabled is-out" : ""].join(" ")}
                         style={isCapReached ? { opacity: 0.42, filter: "grayscale(0.85)", cursor: "not-allowed" } : undefined}
                       >
                         {/* Low stock / Out of stock / Max badge */}
@@ -2666,19 +2674,19 @@ export const NewBillModal = component$<NewBillModalProps>(({
                         <div
                           class="bill-item-title"
                           title={item.name}
-                          style={!(item.seo_og_image || item.media_url) && stockMap.value[item.id] !== undefined && stockMap.value[item.id] <= 5 ? { paddingRight: "2.5rem" } : undefined}
+                          style={!(item.seo_og_image || item.media_url) && isTracked && (stock <= 10 || isCapReached) ? { paddingRight: "2.75rem" } : undefined}
                         >
                           {item.name}
                         </div>
 
                         {/* Pricing & Discounts Display */}
-                        <div style={{ marginTop: "auto", display: "flex", flexDirection: "column", gap: "0.15rem" }}>
+                        <div style={{ display: "flex", flexDirection: "column", gap: "0.15rem", width: "100%" }}>
                           <div style={{ display: "flex", alignItems: "baseline", gap: "0.35rem", flexWrap: "wrap" }}>
                             <span class="bill-item-price-val">
                               {fmt(item.price)}
                             </span>
                             {item.default_mrp > item.price && (
-                              <span style={{ fontSize: "0.725rem", color: "var(--text-secondary)", textDecoration: "line-through" }}>
+                              <span style={{ fontSize: "0.725rem", color: "var(--text-secondary)", textDecoration: "line-through", whiteSpace: "nowrap" }}>
                                 MRP {fmt(item.default_mrp)}
                               </span>
                             )}
@@ -2686,14 +2694,14 @@ export const NewBillModal = component$<NewBillModalProps>(({
 
                           {/* Discount badges below price: discount_pct and extra_discount */}
                           {((item.discount_pct || 0) > 0 || (item.extra_discount || 0) > 0) && (
-                            <div style={{ display: "flex", gap: "0.2rem", flexWrap: "wrap", alignItems: "center" }}>
+                            <div style={{ display: "flex", gap: "0.2rem", flexWrap: "wrap", alignItems: "center", width: "100%" }}>
                               {(item.discount_pct || 0) > 0 && (
-                                <span style={{ fontSize: "0.625rem", fontWeight: "600", padding: "0.08rem 0.3rem", background: "rgba(16,185,129,0.12)", color: "#10b981", border: "1px solid rgba(16,185,129,0.25)", borderRadius: "0.25rem" }}>
+                                <span style={{ fontSize: "0.6rem", fontWeight: "600", padding: "0.06rem 0.25rem", background: "rgba(16,185,129,0.12)", color: "#10b981", border: "1px solid rgba(16,185,129,0.25)", borderRadius: "0.25rem", whiteSpace: "nowrap", lineHeight: "1.2", boxSizing: "border-box" as const }}>
                                   Dis: {item.discount_pct}%
                                 </span>
                               )}
                               {(item.extra_discount || 0) > 0 && (
-                                <span style={{ fontSize: "0.625rem", fontWeight: "600", padding: "0.08rem 0.3rem", background: "rgba(168,85,247,0.12)", color: "#a855f7", border: "1px solid rgba(168,85,247,0.25)", borderRadius: "0.25rem" }}>
+                                <span style={{ fontSize: "0.6rem", fontWeight: "600", padding: "0.06rem 0.25rem", background: "rgba(168,85,247,0.12)", color: "#a855f7", border: "1px solid rgba(168,85,247,0.25)", borderRadius: "0.25rem", whiteSpace: "nowrap", lineHeight: "1.2", boxSizing: "border-box" as const }}>
                                   +{item.extra_discount}% Extra
                                 </span>
                               )}
@@ -2702,15 +2710,34 @@ export const NewBillModal = component$<NewBillModalProps>(({
 
                           {/* Trade Scheme badge */}
                           {(item.scheme_on || 0) > 0 && (item.scheme_free || 0) > 0 && (
-                            <div style={{ display: "flex", gap: "0.2rem", flexWrap: "wrap", alignItems: "center" }}>
-                              <span style={{ fontSize: "0.625rem", fontWeight: "700", padding: "0.08rem 0.3rem", background: "rgba(139,92,246,0.14)", color: "#8b5cf6", border: "1px solid rgba(139,92,246,0.3)", borderRadius: "0.25rem" }}>
+                            <div style={{ display: "flex", gap: "0.2rem", flexWrap: "wrap", alignItems: "center", width: "100%" }}>
+                              <span
+                                style={{
+                                  fontSize: "0.6rem",
+                                  fontWeight: "700",
+                                  padding: "0.06rem 0.25rem",
+                                  background: "rgba(139,92,246,0.14)",
+                                  color: "#8b5cf6",
+                                  border: "1px solid rgba(139,92,246,0.3)",
+                                  borderRadius: "0.25rem",
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  maxWidth: "100%",
+                                  whiteSpace: "nowrap",
+                                  overflow: "hidden",
+                                  textOverflow: "ellipsis",
+                                  lineHeight: "1.2",
+                                  boxSizing: "border-box" as const,
+                                }}
+                                title={`Scheme: ${item.scheme_on}+${item.scheme_free} Free`}
+                              >
                                 Scheme: {item.scheme_on}+{item.scheme_free} Free
                               </span>
                             </div>
                           )}
 
                           {item.pack_size && (
-                            <div style={{ fontSize: "0.625rem", color: "var(--text-secondary)" }}>
+                            <div style={{ fontSize: "0.6rem", color: "var(--text-secondary)", lineHeight: "1.2" }}>
                               Pack: {item.pack_size}
                             </div>
                           )}
@@ -3191,7 +3218,7 @@ export const NewBillModal = component$<NewBillModalProps>(({
                                     flexShrink: 0,
                                   }}
                                 >
-                                  Batch: {line.batch.batch_no}
+                                  <span>{line.batch.batch_no}</span>
                                   {line.batch.expiry_date && (
                                     <span style={{ opacity: 0.85 }}>
                                       ({new Date(line.batch.expiry_date * 1000).toLocaleDateString("en-IN", { month: "2-digit", year: "2-digit" })})
@@ -3225,7 +3252,10 @@ export const NewBillModal = component$<NewBillModalProps>(({
                               )}
                               {/* Tax Slab Badge */}
                               {(() => {
+                                const isTaxExempt = !taxConfig.value || ["none", "exempt"].includes((taxConfig.value?.regime || "").toLowerCase().trim());
+                                if (isTaxExempt) return null;
                                 const tInfo = calcItemTaxRate(line.item, taxRates.value, taxConfig.value);
+                                if (tInfo.ratePct === 0 && (tInfo.isExempt || !line.item.tax_rate_id)) return null;
                                 const isInclusive = taxConfig.value?.tax_mode === "global"
                                   ? (taxConfig.value?.tax_inclusive === 1)
                                   : (line.item.tax_inclusive === 1);

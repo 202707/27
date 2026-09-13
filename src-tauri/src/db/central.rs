@@ -843,7 +843,7 @@ impl CentralDb {
         Ok(profiles)
     }
 
-    /// Get profiles for an org plus any team-member profiles the user has access to.
+    /// Get profiles for an org plus any team-member profiles the user has access to within that org.
     /// org_id = organizations.id, user_id = users.id (internal UUID, NOT workos_id).
     pub async fn get_profiles_for_org_and_invites(&self, org_id: &str, user_id: &str) -> Result<Vec<crate::Profile>> {
         let conn = self.conn()?;
@@ -852,10 +852,10 @@ impl CentralDb {
                 "SELECT DISTINCT p.id, p.user_id, p.slug, p.title, p.bio, p.avatar_url, p.organization_id,
                         p.created_at, p.updated_at, p.allocated_plan, p.plan_allocated_at
                  FROM profiles p
-                 JOIN organizations o ON o.id = p.organization_id
+                 LEFT JOIN organizations o ON o.id = p.organization_id
                  LEFT JOIN team_members tm ON tm.team_id = p.id
-                 WHERE (o.id = ?1 AND o.owner_user_id = ?2)
-                    OR (tm.user_id = ?2 AND tm.status = 'accepted')
+                 WHERE (p.organization_id = ?1 AND (o.owner_user_id = ?2 OR (tm.user_id = ?2 AND tm.status = 'accepted')))
+                    OR (p.organization_id IS NULL AND p.user_id = ?2)
                  ORDER BY p.created_at ASC",
                 crate::turso_params![org_id, user_id],
             )

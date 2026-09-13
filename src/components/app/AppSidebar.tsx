@@ -127,17 +127,23 @@ export default component$(() => {
   const menuRef = useSignal<Element>();
   const profileRef = useSignal<Element>();
   const orgMenuRef = useSignal<Element>();
+  const teamMenuRef = useSignal<Element>();
+  const myProfilesMenuRef = useSignal<Element>();
 
   const userEmail = useSignal<string | null>(null);
   const userId = useSignal<string | null>(null);
   const userInitials = useSignal("BK");
   const profileOpen = useSignal(false);
   const orgMenuOpen = useSignal(false);
+  const teamMenuOpen = useSignal(false);
+  const myProfilesMenuOpen = useSignal(false);
   const switching = useSignal(false);
   const switchingOrg = useSignal(false);
   const showUserSettings = useSignal(false);
 
   const userAccess = useSignal<{ role: string; app_access: string[] } | null>(null);
+  const teamProjects = useSignal<any[]>([]);
+  const myProfiles = useSignal<any[]>([]);
 
   // Sync theme on first paint
   // eslint-disable-next-line qwik/no-use-visible-task
@@ -164,6 +170,14 @@ export default component$(() => {
       // Load RBAC
       const access: { role: string; app_access: string[] } = await invoke("get_my_access");
       userAccess.value = access;
+
+      // Load invited team projects & owned personal profiles
+      const [invited, owned] = await Promise.all([
+        invoke<any[]>("get_my_invited_profiles").catch(() => []),
+        invoke<any[]>("get_my_owned_profiles").catch(() => []),
+      ]);
+      teamProjects.value = invited || [];
+      myProfiles.value = owned || [];
     } catch { /* ignore */ }
   });
 
@@ -187,10 +201,14 @@ export default component$(() => {
         profileRef.value &&
         !profileRef.value.contains(target) &&
         !profileBtnRef.value?.contains(target) &&
-        (!orgMenuRef.value || !orgMenuRef.value.contains(target))
+        (!orgMenuRef.value || !orgMenuRef.value.contains(target)) &&
+        (!teamMenuRef.value || !teamMenuRef.value.contains(target)) &&
+        (!myProfilesMenuRef.value || !myProfilesMenuRef.value.contains(target))
       ) {
         profileOpen.value = false;
         orgMenuOpen.value = false;
+        teamMenuOpen.value = false;
+        myProfilesMenuOpen.value = false;
       }
     })
   );
@@ -214,6 +232,7 @@ export default component$(() => {
     triggerHaptic("medium");
     profileOpen.value = false;
     orgMenuOpen.value = false;
+    teamMenuOpen.value = false;
 
     if (ctx.activeProfileId.value === id) {
       return;
@@ -255,7 +274,7 @@ export default component$(() => {
       }
 
       // Clean navigation replacing history entry so all stores and tables reload for the switched profile
-      window.location.replace("/dashboard");
+      window.location.replace(`/dashboard?switch=${id}`);
     } catch (err) {
       console.error(err);
       switching.value = false;
@@ -266,6 +285,7 @@ export default component$(() => {
     triggerHaptic("medium");
     profileOpen.value = false;
     orgMenuOpen.value = false;
+    teamMenuOpen.value = false;
 
     if (ctx.org.value?.id === id) {
       return;
@@ -297,10 +317,12 @@ export default component$(() => {
   const isLicensed = licStatus === "active" || licStatus === "grace" || licStatus === "trial";
 
   // Enforce per-profile soft restriction
-  const profileAllocatedPlan = (activeProfile?.allocated_plan || "FREE").trim().toUpperCase();
+  const profileAllocatedPlan = (activeProfile?.allocated_plan || "").trim().toUpperCase();
   const globalPlan = (ctx.license.value?.plan || "FREE").trim().toUpperCase();
-  const isPro = (profileAllocatedPlan !== "FREE") || (isLicensed && globalPlan !== "FREE");
-  const effectivePlan = isPro ? (profileAllocatedPlan !== "FREE" ? profileAllocatedPlan : globalPlan) : "FREE";
+  const isPro = profileAllocatedPlan !== ""
+    ? (profileAllocatedPlan !== "FREE" && isLicensed)
+    : (isLicensed && globalPlan !== "" && globalPlan !== "FREE");
+  const effectivePlan = isPro ? (profileAllocatedPlan !== "FREE" && profileAllocatedPlan !== "" ? profileAllocatedPlan : globalPlan) : "FREE";
   const isExpanded = ctx.sidebarMode.value === "expanded";
   const isHidden = ctx.sidebarMode.value === "hidden";
 
@@ -353,10 +375,20 @@ export default component$(() => {
         <button
           ref={profileBtnRef}
           class="bk-profile-btn"
-          onClick$={(e) => {
+          onClick$={async (e) => {
             e.stopPropagation();
             triggerHaptic("light");
             profileOpen.value = !profileOpen.value;
+            if (profileOpen.value) {
+              try {
+                const [invited, owned] = await Promise.all([
+                  invoke<any[]>("get_my_invited_profiles").catch(() => []),
+                  invoke<any[]>("get_my_owned_profiles").catch(() => []),
+                ]);
+                teamProjects.value = invited || [];
+                myProfiles.value = owned || [];
+              } catch { /* ignore */ }
+            }
           }}
           title={activeProfile?.title ?? "Switch profile"}
           style={isExpanded
@@ -411,6 +443,11 @@ export default component$(() => {
                   <button
                     key={profile.id}
                     class="bk-profile-item"
+                    onMouseEnter$={() => {
+                      orgMenuOpen.value = false;
+                      teamMenuOpen.value = false;
+                      myProfilesMenuOpen.value = false;
+                    }}
                     onClick$={(e) => {
                       e.stopPropagation();
                       handleSwitchProfile(profile.id);
@@ -432,10 +469,15 @@ export default component$(() => {
                 ))}
             </div>
 
-            {/* Add project */}
+            {/* Create New Profile */}
             <div style="border-top:1px solid var(--border);">
               <button
                 class="bk-profile-item"
+                onMouseEnter$={() => {
+                  orgMenuOpen.value = false;
+                  teamMenuOpen.value = false;
+                  myProfilesMenuOpen.value = false;
+                }}
                 onClick$={() => {
                   profileOpen.value = false;
                   if (canCreateProfile) {
@@ -452,12 +494,182 @@ export default component$(() => {
               </button>
             </div>
 
+            {/* My Profiles trigger (Nested sub-menu) - shown when user has personal profiles outside the active organization */}
+            {myProfiles.value.filter(p => p.organization_id !== ctx.org.value?.id).length > 0 && (
+              <div style="border-top:1px solid var(--border); position:relative;">
+                <button
+                  class="bk-profile-item"
+                  onClick$={() => {
+                    myProfilesMenuOpen.value = !myProfilesMenuOpen.value;
+                    if (myProfilesMenuOpen.value) {
+                      teamMenuOpen.value = false;
+                      orgMenuOpen.value = false;
+                    }
+                  }}
+                  onMouseEnter$={() => {
+                    myProfilesMenuOpen.value = true;
+                    teamMenuOpen.value = false;
+                    orgMenuOpen.value = false;
+                  }}
+                  style="display:flex;align-items:center;justify-content:space-between;gap:0.75rem;padding:0.75rem 1rem;color:var(--text-primary);font-size:0.875rem;font-weight:500;text-decoration:none;border:none;background:none;width:100%;cursor:pointer;font-family:inherit;text-align:left;"
+                >
+                  <div style="display:flex;align-items:center;gap:0.5rem;">
+                    <span>My Profiles</span>
+                    <span style="font-size:0.7rem;padding:0.1rem 0.4rem;border-radius:1rem;background:var(--muted);color:var(--text-secondary);font-weight:600;">
+                      {myProfiles.value.filter(p => p.organization_id !== ctx.org.value?.id).length}
+                    </span>
+                  </div>
+                  <LuArrowRight style="width:1rem;height:1rem;flex-shrink:0;" />
+                </button>
+
+                {/* Nested My Profiles Menu */}
+                {myProfilesMenuOpen.value && (
+                  <div
+                    ref={myProfilesMenuRef}
+                    class="bk-dropdown-menu"
+                    style="position:absolute;top:0;left:100%;margin-left:0.5rem;min-width:14rem;background-color:var(--surface-2);border:1px solid var(--border);border-radius:0.5rem;box-shadow:var(--shadow-lg);display:flex;flex-direction:column;z-index:60;"
+                  >
+                    {/* Header */}
+                    <div style="padding:0.625rem 1rem;border-bottom:1px solid var(--border);">
+                      <div style="font-size:0.75rem;font-weight:600;color:var(--text-secondary);text-transform:uppercase;letter-spacing:0.05em;">
+                        Personal Workspaces
+                      </div>
+                    </div>
+
+                    {/* My Profiles List */}
+                    <div style="max-height:15rem; overflow-y:auto; padding:0.25rem 0;">
+                      {myProfiles.value
+                        .filter(p => p.organization_id !== ctx.org.value?.id)
+                        .map(profile => {
+                          const orgName = profile.organization_name || "Personal";
+                          return (
+                            <button
+                              key={profile.id}
+                              class="bk-profile-item"
+                              onClick$={(e) => {
+                                e.stopPropagation();
+                                handleSwitchProfile(profile.id);
+                              }}
+                              style={`display:flex;align-items:center;gap:0.75rem;padding:0.5rem 1rem;color:var(--text-primary);font-size:0.875rem;text-decoration:none;border:none;background:none;width:100%;cursor:pointer;font-family:inherit;text-align:left;${ctx.activeProfileId.value === profile.id ? 'background-color:var(--muted);' : ''}`}
+                            >
+                              <div class="bk-profile-avatar" style={`width:1.5rem;height:1.5rem;border-radius:1.5rem;background:${p.iconActive};color:${p.surface};display:flex;align-items:center;justify-content:center;font-size:0.6rem;font-weight:700;flex-shrink:0;overflow:hidden;`}>
+                                {profile.avatar_url ? <img src={profile.avatar_url} width="24" height="24" style="width:100%;height:100%;object-fit:cover;" /> : (profile.title?.slice(0, 2).toUpperCase() ?? "PR")}
+                              </div>
+                              <div style="flex:1;overflow:hidden;display:flex;flex-direction:column;">
+                                <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;">
+                                  {profile.title}
+                                </span>
+                                <span style="font-size:0.7rem;color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                                  {orgName}
+                                </span>
+                              </div>
+                              {ctx.activeProfileId.value === profile.id && (
+                                <LuCheck style="width:1rem;height:1rem;color:var(--success);flex-shrink:0;" />
+                              )}
+                            </button>
+                          );
+                        })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Team Projects trigger (Nested sub-menu) */}
+            {teamProjects.value.length > 0 && (
+              <div style="border-top:1px solid var(--border); position:relative;">
+                <button
+                  class="bk-profile-item"
+                  onClick$={() => {
+                    teamMenuOpen.value = !teamMenuOpen.value;
+                    if (teamMenuOpen.value) {
+                      orgMenuOpen.value = false;
+                      myProfilesMenuOpen.value = false;
+                    }
+                  }}
+                  onMouseEnter$={() => {
+                    teamMenuOpen.value = true;
+                    orgMenuOpen.value = false;
+                    myProfilesMenuOpen.value = false;
+                  }}
+                  style="display:flex;align-items:center;justify-content:space-between;gap:0.75rem;padding:0.75rem 1rem;color:var(--text-primary);font-size:0.875rem;font-weight:500;text-decoration:none;border:none;background:none;width:100%;cursor:pointer;font-family:inherit;text-align:left;"
+                >
+                  <div style="display:flex;align-items:center;gap:0.5rem;">
+                    <span>Team Projects</span>
+                    <span style="font-size:0.7rem;padding:0.1rem 0.4rem;border-radius:1rem;background:var(--muted);color:var(--text-secondary);font-weight:600;">
+                      {teamProjects.value.length}
+                    </span>
+                  </div>
+                  <LuArrowRight style="width:1rem;height:1rem;flex-shrink:0;" />
+                </button>
+
+                {/* Nested Team Projects Menu */}
+                {teamMenuOpen.value && (
+                  <div
+                    ref={teamMenuRef}
+                    class="bk-dropdown-menu"
+                    style="position:absolute;top:0;left:100%;margin-left:0.5rem;min-width:14rem;background-color:var(--surface-2);border:1px solid var(--border);border-radius:0.5rem;box-shadow:var(--shadow-lg);display:flex;flex-direction:column;z-index:60;"
+                  >
+                    {/* Header */}
+                    <div style="padding:0.625rem 1rem;border-bottom:1px solid var(--border);">
+                      <div style="font-size:0.75rem;font-weight:600;color:var(--text-secondary);text-transform:uppercase;letter-spacing:0.05em;">
+                        Team Projects
+                      </div>
+                    </div>
+
+                    {/* Team Projects List */}
+                    <div style="max-height:15rem; overflow-y:auto; padding:0.25rem 0;">
+                      {teamProjects.value.map(profile => {
+                        const orgName = profile.organization_name || "Team Workspace";
+                        return (
+                          <button
+                            key={profile.id}
+                            class="bk-profile-item"
+                            onClick$={(e) => {
+                              e.stopPropagation();
+                              handleSwitchProfile(profile.id);
+                            }}
+                            style={`display:flex;align-items:center;gap:0.75rem;padding:0.5rem 1rem;color:var(--text-primary);font-size:0.875rem;text-decoration:none;border:none;background:none;width:100%;cursor:pointer;font-family:inherit;text-align:left;${ctx.activeProfileId.value === profile.id ? 'background-color:var(--muted);' : ''}`}
+                          >
+                            <div class="bk-profile-avatar" style={`width:1.5rem;height:1.5rem;border-radius:1.5rem;background:${p.iconActive};color:${p.surface};display:flex;align-items:center;justify-content:center;font-size:0.6rem;font-weight:700;flex-shrink:0;overflow:hidden;`}>
+                              {profile.avatar_url ? <img src={profile.avatar_url} width="24" height="24" style="width:100%;height:100%;object-fit:cover;" /> : (profile.title?.slice(0, 2).toUpperCase() ?? "PR")}
+                            </div>
+                            <div style="flex:1;overflow:hidden;display:flex;flex-direction:column;">
+                              <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;">
+                                {profile.title}
+                              </span>
+                              <span style="font-size:0.7rem;color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                                {orgName}
+                              </span>
+                            </div>
+                            {ctx.activeProfileId.value === profile.id && (
+                              <LuCheck style="width:1rem;height:1rem;color:var(--success);flex-shrink:0;" />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* Switch org trigger */}
             <div style="border-top:1px solid var(--border); position:relative;">
               <button
                 class="bk-profile-item"
-                onClick$={() => { orgMenuOpen.value = !orgMenuOpen.value; }}
-                onMouseEnter$={() => { orgMenuOpen.value = true; }}
+                onClick$={() => {
+                  orgMenuOpen.value = !orgMenuOpen.value;
+                  if (orgMenuOpen.value) {
+                    teamMenuOpen.value = false;
+                    myProfilesMenuOpen.value = false;
+                  }
+                }}
+                onMouseEnter$={() => {
+                  orgMenuOpen.value = true;
+                  teamMenuOpen.value = false;
+                  myProfilesMenuOpen.value = false;
+                }}
                 style="display:flex;align-items:center;justify-content:space-between;gap:0.75rem;padding:0.75rem 1rem;color:var(--text-primary);font-size:0.875rem;font-weight:500;text-decoration:none;border:none;background:none;width:100%;cursor:pointer;font-family:inherit;text-align:left;"
               >
                 <span>Switch organization</span>
@@ -572,50 +784,6 @@ export default component$(() => {
                 </div>
               )}
             </div>
-
-            {/* Team Projects (Profiles from other orgs) */}
-            {ctx.profiles.value.some(p => p.organization_id !== ctx.org.value?.id) && (
-              <div style="border-top:1px solid var(--border);">
-                <div style="padding:0.75rem 1rem 0.25rem 1rem;font-size:0.75rem;font-weight:600;color:var(--text-secondary);text-transform:uppercase;letter-spacing:0.05em;margin-top:0.25rem;">
-                  Team Projects
-                </div>
-                <div style="max-height:10rem; overflow-y:auto; padding:0.25rem 0;">
-                  {ctx.profiles.value
-                    .filter(p => p.organization_id !== ctx.org.value?.id)
-                    .map(profile => {
-                      const orgName = ctx.organizations.value.find(o => o.id === profile.organization_id)?.name || "Unknown Organization";
-                      return (
-                        <button
-                          key={profile.id}
-                          class="bk-profile-item"
-                          onClick$={(e) => {
-                            e.stopPropagation();
-                            handleSwitchProfile(profile.id);
-                          }}
-                          style={`display:flex;align-items:center;gap:0.75rem;padding:0.5rem 1rem;color:var(--text-primary);font-size:0.875rem;text-decoration:none;border:none;background:none;width:100%;cursor:pointer;font-family:inherit;text-align:left;${ctx.activeProfileId.value === profile.id ? 'background-color:var(--muted);' : ''}`}
-                        >
-                          <div class="bk-profile-avatar" style={`width:1.5rem;height:1.5rem;border-radius:1.5rem;background:${p.iconActive};color:${p.surface};display:flex;align-items:center;justify-content:center;font-size:0.6rem;font-weight:700;flex-shrink:0;overflow:hidden;`}>
-                            {profile.avatar_url ? <img src={profile.avatar_url} width="24" height="24" style="width:100%;height:100%;object-fit:cover;" /> : (profile.title?.slice(0, 2).toUpperCase() ?? "PR")}
-                          </div>
-                          <div style="flex:1;overflow:hidden;display:flex;flex-direction:column;">
-                            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;">
-                              {profile.title}
-                            </span>
-                            <span style="font-size:0.7rem;color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
-                              {orgName}
-                            </span>
-                          </div>
-                          {ctx.activeProfileId.value === profile.id && (
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--success)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;">
-                              <polyline points="20 6 9 17 4 12" />
-                            </svg>
-                          )}
-                        </button>
-                      );
-                    })}
-                </div>
-              </div>
-            )}
           </div>
         )}
       </div>

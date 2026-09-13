@@ -193,7 +193,7 @@ function hexToRgba(hex: string, alpha: number) {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
-const { borderRadius, typography, transitions } = designSystem;
+const { borderRadius, typography } = designSystem;
 
 export const AppsDashboardCard = component$<AppsDashboardCardProps>((props) => {
   const isDisabled = props.disabled ?? false;

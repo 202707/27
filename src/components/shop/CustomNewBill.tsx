@@ -95,7 +95,7 @@ const STYLES = `
   .cnb-catalog-panel {
     flex: 1;
     min-width: 260px;
-    max-width: 396px;
+    max-width: 412px;
     display: flex;
     flex-direction: column;
     gap: 0.75rem;
@@ -1825,7 +1825,7 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
               ? `Customer: ${pickedCustomer.value.name} — tap to view details`
               : "Wholesale custom billing with inline rates & discounts"
         }
-        width="92vw"
+        width="calc(92vw + 1rem)"
         onClose$={$(() => {
           if (bill.value.length > 0 && !confirm(isEditMode.value ? "Discard unsaved invoice changes?" : "Discard current custom bill?")) return;
           props.open.value = false;
@@ -1960,13 +1960,7 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
                 {filteredItems.value.map((item) => {
                   const isTracked = item.track_inventory === 1 || Boolean((item as any).track_inventory);
                   const directBatches = batchMap.value[item.id];
-                  const parentId = (item as any).parent_item_id;
                   const hasDirectBatches = Array.isArray(directBatches) && directBatches.length > 0;
-                  const parentBatches = parentId ? batchMap.value[parentId] : undefined;
-                  const itemBatches = hasDirectBatches
-                    ? directBatches
-                    : (Array.isArray(parentBatches) && parentBatches.length > 0 ? parentBatches : undefined);
-
                   const directBatchStock = hasDirectBatches
                     ? directBatches.filter(b => (b.is_active === 1 || (b as any).is_active === undefined) && b.qty_remaining > 0).reduce((sum, b) => sum + b.qty_remaining, 0)
                     : 0;
@@ -1981,7 +1975,6 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
                     .filter((l) => l.item.id === item.id)
                     .reduce((sum, l) => sum + (l.free_qty || 0), 0);
                   const remainingStock = Math.max(0, stock - inCartQty);
-                  const isOut = isTracked && stock <= 0;
                   const isCapReached = enforceStockLimit.value && isTracked && (stock <= 0 || remainingStock <= 0);
 
                   return (

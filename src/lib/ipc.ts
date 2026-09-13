@@ -398,12 +398,26 @@ export const createCommunityCategory = (communityId: string, name: string, slug:
 export const listCommunityCategories = (communityId: string) =>
   invoke<import("./types").CommunityCategoryRow[]>("list_community_categories", { communityId });
 
-// ── In-App Agent Chat & Brand Foundation ─────────────────────────────────────
-export const startChatSession = (title?: string) =>
-  invoke<import("./types").ChatSession>("start_chat_session", { title });
+export const startChatSession = (
+  title?: string,
+  userId?: string,
+  staffId?: string,
+  model?: string,
+  provider?: string
+) =>
+  invoke<import("./types").ChatSession>("start_chat_session", {
+    title,
+    userId,
+    staffId,
+    model,
+    provider,
+  });
 
 export const listChatSessions = () =>
   invoke<import("./types").ChatSession[]>("list_chat_sessions");
+
+export const getAgentAnalytics = () =>
+  invoke<import("./types").AgentAnalytics | null>("get_agent_analytics");
 
 export const getChatHistory = (sessionId: string) =>
   invoke<import("./types").ChatMessage[]>("get_chat_history", { sessionId });
@@ -427,3 +441,27 @@ export const getBrandFoundation = () =>
 
 export const saveBrandFoundation = (data: import("./types").SaveBrandFoundationData) =>
   invoke<import("./types").BrandFoundation>("save_brand_foundation", { data });
+
+export interface OpenRouterPriceInfo {
+  id: string;
+  name: string;
+  prompt_price_1m: number;
+  completion_price_1m: number;
+  formatted: string;
+}
+
+export const renameChatSession = (sessionId: string, title: string) =>
+  invoke<void>("rename_chat_session", { sessionId, title });
+
+export const togglePinChatSession = (sessionId: string, isPinned: boolean) =>
+  invoke<boolean>("toggle_pin_chat_session", { sessionId, isPinned });
+
+export const toggleSaveChatSession = (sessionId: string, isSaved: boolean) =>
+  invoke<boolean>("toggle_save_chat_session", { sessionId, isSaved });
+
+export const deleteChatSession = (sessionId: string) =>
+  invoke<void>("delete_chat_session", { sessionId });
+
+export const getOpenRouterPricing = () =>
+  invoke<Record<string, OpenRouterPriceInfo>>("get_openrouter_pricing");
+

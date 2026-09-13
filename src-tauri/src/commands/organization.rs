@@ -1025,7 +1025,7 @@ pub async fn get_projects(state: State<'_, Arc<AppState>>) -> Result<Vec<Profile
         }
     }
 
-    if profiles.is_empty() {
+    if profiles.is_empty() && org_id.is_empty() {
         if let Ok(user_p_list) = db.get_profiles_for_user(&users_id).await {
             profiles = user_p_list;
         }
@@ -1121,6 +1121,28 @@ pub async fn switch_project(
     // Best-effort: verify profile exists in Central DB and synchronize organization & license.
     if let Ok(db) = state.cdb().await {
         if let Ok(profile) = db.get_profile_by_id(&profile_id).await {
+            // 1. Always synchronize active organization if profile has organization_id
+            if let Some(ref org_id) = profile.organization_id {
+                if let Ok(org) = db.get_organization_by_id(org_id).await {
+                    if let Ok(license) = db.get_license_status(&org.owner_user_id).await {
+                        *state.license.write().await = license;
+                    }
+                    *state.organization.write().await = Some(org.clone());
+                    log::info!(
+                        "Synchronized active organization to {} ({}) for profile {}",
+                        org_id,
+                        org.name,
+                        profile_id
+                    );
+                }
+            } else {
+                let user_id = state.get_current_user_id().await;
+                if let Ok(license) = db.get_license_status(&user_id).await {
+                    *state.license.write().await = license;
+                }
+            }
+
+            // 2. If profile has a custom allocated plan (e.g. PRO/BUSINESS), override license status
             let prof_plan = profile
                 .allocated_plan
                 .as_deref()
@@ -1137,18 +1159,6 @@ pub async fn switch_project(
                     checked_at: now,
                     grace_until: None,
                 };
-            } else if let Some(ref org_id) = profile.organization_id {
-                if let Ok(org) = db.get_organization_by_id(org_id).await {
-                    if let Ok(license) = db.get_license_status(&org.owner_user_id).await {
-                        *state.license.write().await = license;
-                    }
-                    *state.organization.write().await = Some(org);
-                    log::info!(
-                        "Synchronized active organization to {} for profile {}",
-                        org_id,
-                        profile_id
-                    );
-                }
             }
         } else {
             log::warn!(

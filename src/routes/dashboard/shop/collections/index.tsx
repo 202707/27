@@ -21,6 +21,7 @@ interface ShopCollection {
   parent_id?: string | null;
   description?: string;
   sort_order: number;
+  is_default?: number;
   is_active: number;
   item_ids: string;
 }
@@ -57,12 +58,11 @@ export default component$(() => {
   const error     = useSignal<string | null>(null);
 
   // form
-  const fName    = useSignal("");
-  const fSlug    = useSignal("");
-  const fParent  = useSignal("");
-  const fDesc    = useSignal("");
-
-
+  const fName       = useSignal("");
+  const fSlug       = useSignal("");
+  const fParent     = useSignal("");
+  const fDesc       = useSignal("");
+  const fIsDefault  = useSignal(false);
 
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async () => {
@@ -78,6 +78,7 @@ export default component$(() => {
   const openAdd = $(() => {
     editing.value = null;
     fName.value = ""; fSlug.value = ""; fParent.value = ""; fDesc.value = "";
+    fIsDefault.value = false;
     error.value  = null;
     panelOpen.value = true;
   });
@@ -88,6 +89,7 @@ export default component$(() => {
     fSlug.value   = col.slug;
     fParent.value = col.parent_id ?? "";
     fDesc.value   = col.description ?? "";
+    fIsDefault.value = (col.is_default ?? 0) === 1;
     error.value   = null;
     panelOpen.value = true;
   });
@@ -101,15 +103,24 @@ export default component$(() => {
         slug:        fSlug.value.trim() || fName.value.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""),
         parent_id:   fParent.value || null,
         description: fDesc.value.trim() || null,
+        is_default:  fIsDefault.value ? 1 : 0,
       };
       if (editing.value) {
         const updated = await invoke<ShopCollection>("shop_update_collection", {
           collectionId: editing.value.id, data,
         });
-        cols.value = cols.value.map(c => c.id === updated.id ? updated : c);
+        if (fIsDefault.value) {
+          cols.value = cols.value.map(c => c.id === updated.id ? updated : { ...c, is_default: 0 });
+        } else {
+          cols.value = cols.value.map(c => c.id === updated.id ? updated : c);
+        }
       } else {
         const created = await invoke<ShopCollection>("shop_create_collection", { data });
-        cols.value = [...cols.value, created];
+        if (fIsDefault.value) {
+          cols.value = [...cols.value.map(c => ({ ...c, is_default: 0 })), created];
+        } else {
+          cols.value = [...cols.value, created];
+        }
       }
       panelOpen.value = false;
     } catch (e) {
@@ -205,6 +216,20 @@ export default component$(() => {
             />
           </div>
 
+          <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", padding: "0.75rem 1rem", background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.375rem" }}>
+            <input
+              type="checkbox"
+              id="col-default-toggle"
+              checked={fIsDefault.value}
+              onChange$={(e) => { fIsDefault.value = (e.target as HTMLInputElement).checked; }}
+              style={{ width: "1.125rem", height: "1.125rem", cursor: "pointer", accentColor: "var(--accent)" }}
+            />
+            <label for="col-default-toggle" style={{ fontSize: "0.8125rem", color: "var(--text-primary)", cursor: "pointer", userSelect: "none" }}>
+              <span style={{ fontWeight: "600", display: "block" }}>Default Collection</span>
+              <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>Featured primary collection on the storefront and fallback for new items.</span>
+            </label>
+          </div>
+
           {/* Sticky footer */}
           <div style={{ position: "sticky", bottom: "-1.5rem", margin: "0.5rem -1.5rem -1.5rem", padding: "1rem 1.5rem", background: "var(--surface-2)", borderTop: "1px solid var(--border)", display: "flex", gap: "0.75rem" }}>
             <button
@@ -260,7 +285,14 @@ export default component$(() => {
                     <LuLayoutGrid style="width:1rem;height:1rem;color:var(--accent);" />
                   </div>
                   <div>
-                    <div style={{ fontWeight: "600", fontSize: "0.875rem", color: "var(--text-primary)" }}>{root.name}</div>
+                    <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                      <div style={{ fontWeight: "600", fontSize: "0.875rem", color: "var(--text-primary)" }}>{root.name}</div>
+                      {root.is_default === 1 && (
+                        <span style={{ fontSize: "0.6875rem", fontWeight: "600", padding: "0.125rem 0.4rem", borderRadius: "0.25rem", background: "var(--accent-soft, rgba(59,130,246,0.12))", color: "var(--accent, #3b82f6)" }}>
+                          Default
+                        </span>
+                      )}
+                    </div>
                     <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
                       {itemCount(root)} items · <span style={{ fontFamily: "monospace" }}>{root.slug}</span>
                     </div>
@@ -275,7 +307,14 @@ export default component$(() => {
               {children(root.id).map(child => (
                 <div key={child.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0.625rem 1rem 0.625rem 3rem", background: "var(--surface-3)", border: "1px solid var(--border)", borderTop: "none", borderRadius: "0 0 0.375rem 0.375rem", gap: "0.75rem" }}>
                   <div>
-                    <div style={{ fontWeight: "500", fontSize: "0.875rem", color: "var(--text-primary)" }}>{child.name}</div>
+                    <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                      <div style={{ fontWeight: "500", fontSize: "0.875rem", color: "var(--text-primary)" }}>{child.name}</div>
+                      {child.is_default === 1 && (
+                        <span style={{ fontSize: "0.6875rem", fontWeight: "600", padding: "0.125rem 0.4rem", borderRadius: "0.25rem", background: "var(--accent-soft, rgba(59,130,246,0.12))", color: "var(--accent, #3b82f6)" }}>
+                          Default
+                        </span>
+                      )}
+                    </div>
                     <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>{itemCount(child)} items</div>
                   </div>
                   <div style={{ display: "flex", gap: "0.375rem" }}>

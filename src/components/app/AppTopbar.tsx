@@ -18,6 +18,7 @@ import { useAppContext } from "~/lib/app-context";
 import { useCategoryCtx } from "~/lib/category-context";
 import { CommunityCtx } from "~/lib/community-context";
 import { StoreTabs } from "~/components/StoreTabs";
+import { AgentTabs } from "~/components/AgentTabs";
 import { ContentTabs } from "~/components/ContentTabs";
 import { JobTabs } from "~/components/JobTabs";
 import { FormTabs } from "~/components/FormTabs";
@@ -315,6 +316,9 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
         {/* Center — tabs per section */}
         <div style="display:flex;justify-content:center;">
           <Slot />
+          {loc.url.pathname.startsWith("/dashboard/agents") && (
+            <AgentTabs />
+          )}
           {loc.url.pathname.startsWith("/dashboard/store") && (
             <StoreTabs />
           )}

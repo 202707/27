@@ -2003,9 +2003,55 @@ export interface DailyServiceModeAnalytics {
 export interface ChatSession {
   id: string;
   profile_id: string;
+  user_id?: string | null;
+  staff_id?: string | null;
   title: string;
+  model?: string | null;
+  provider?: string | null;
+  total_tokens?: number;
+  prompt_tokens?: number;
+  completion_tokens?: number;
+  total_cost?: number;
+  message_count?: number;
+  tool_call_count?: number;
+  last_message_preview?: string | null;
+  is_pinned?: boolean | number;
+  is_saved?: boolean | number;
   created_at: number;
   updated_at: number;
+}
+
+export interface AgentAnalytics {
+  id: string;
+  profileId: string;
+  totalSessions: number;
+  totalMessages: number;
+  totalUserMessages: number;
+  totalAssistantMessages: number;
+  totalToolCalls: number;
+  totalPromptTokens: number;
+  totalCompletionTokens: number;
+  totalTokens: number;
+  totalCost: number;
+  sessions7d: number[];
+  sessions30d: number[];
+  sessions12m: number[];
+  sessionsLifetime: Record<string, number>;
+  cost7d: number[];
+  cost30d: number[];
+  cost12m: number[];
+  costLifetime: Record<string, number>;
+  tokens7d: number[];
+  tokens30d: number[];
+  tokens12m: number[];
+  tokensLifetime: Record<string, number>;
+  modelBreakdown: Record<string, { sessions: number; tokens: number; cost: number }>;
+  providerBreakdown: Record<string, { sessions: number; tokens: number; cost: number }>;
+  toolBreakdown: Record<string, number>;
+  staffBreakdown: Record<string, { sessions: number; messages: number; tokens: number; cost: number }>;
+  lastAggregatedAt: number;
+  createdAt: number;
+  updatedAt: number;
 }
 
 export interface ChatMessage {

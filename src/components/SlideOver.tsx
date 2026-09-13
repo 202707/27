@@ -144,12 +144,7 @@ const STYLES = `
 export const SlideOver = component$<SlideOverProps>(({ open, title, subtitle, width = "480px", icon, zIndex, placement = "auto", onClose$ }) => {
   useStylesScoped$(STYLES);
 
-  let appCtx: any = null;
-  try {
-    appCtx = useContext(AppContext);
-  } catch {
-    // AppContext might not be present in isolated views
-  }
+  const appCtx = useContext(AppContext, null as any);
 
   const isAgentChatOpen = Boolean(appCtx?.agentChatOpen?.value);
   const effectivePlacement =

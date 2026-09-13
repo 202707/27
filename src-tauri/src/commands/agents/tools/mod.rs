@@ -29,6 +29,8 @@ pub struct ToolCtx<'a> {
     pub profile_id: String,
     pub agent_user_id: String,
     pub agent_name: String,
+    pub media_attachment_id: Option<String>,
+    pub media_attachment_url: Option<String>,
 }
 
 /// One tool the LLM (or an external CLI over MCP) can discover and call.
@@ -55,6 +57,7 @@ pub fn registry() -> Vec<ToolSpec> {
                     "invoice_number": { "type": "string", "description": "Vendor's invoice or bill number (e.g. 'INV-MED-44021', 'INV-APL-2026-089')" },
                     "invoice_date": { "type": "string", "description": "Invoice date (e.g. '2026-09-11' or ISO date), optional." },
                     "location": { "type": "string", "description": "Warehouse / store name, optional (defaults to Main Warehouse)." },
+                    "media_id": { "type": "string", "description": "Associated media/attachment ID from uploaded invoice document, optional (automatically linked if user uploaded an invoice file)." },
                     "default_markup_pct": { "type": "number", "description": "Default markup % applied to cost_price to compute selling price for shop_items.price (e.g. 20 for cost + 20%), optional." },
                     "grand_total": { "type": "number", "description": "Total final invoice payable amount (after discounts and taxes, e.g. 5091.84), optional." },
                     "subtotal": { "type": "number", "description": "Pre-tax/discount subtotal, optional." },

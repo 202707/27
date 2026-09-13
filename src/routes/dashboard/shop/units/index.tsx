@@ -74,6 +74,7 @@ export default component$(() => {
   const fSymbol     = useSignal("");
   const fUnitType   = useSignal("count");
   const fIsDecimal  = useSignal(false);
+  const fIsDefault  = useSignal(false);
 
   const fetchUnits = $(async () => {
     try {
@@ -96,6 +97,7 @@ export default component$(() => {
     fSymbol.value = "";
     fUnitType.value = activeTab.value !== "all" ? activeTab.value : "count";
     fIsDecimal.value = fUnitType.value === "weight" || fUnitType.value === "volume" || fUnitType.value === "length";
+    fIsDefault.value = false;
     error.value = null;
     panelOpen.value = true;
   });
@@ -106,6 +108,7 @@ export default component$(() => {
     fSymbol.value = unit.symbol;
     fUnitType.value = unit.unit_type;
     fIsDecimal.value = unit.is_decimal === 1;
+    fIsDefault.value = (unit.is_default ?? 0) === 1;
     error.value = null;
     panelOpen.value = true;
   });
@@ -121,6 +124,7 @@ export default component$(() => {
         symbol: fSymbol.value.trim(),
         unit_type: fUnitType.value,
         is_decimal: fIsDecimal.value ? 1 : 0,
+        is_default: fIsDefault.value ? 1 : 0,
       };
 
       if (editing.value) {
@@ -128,10 +132,18 @@ export default component$(() => {
           unitId: editing.value.id,
           data,
         });
-        units.value = units.value.map(u => u.id === updated.id ? updated : u);
+        if (fIsDefault.value) {
+          units.value = units.value.map(u => u.id === updated.id ? updated : { ...u, is_default: 0 });
+        } else {
+          units.value = units.value.map(u => u.id === updated.id ? updated : u);
+        }
       } else {
         const created = await invoke<ShopUnit>("shop_create_unit", { data });
-        units.value = [...units.value, created];
+        if (fIsDefault.value) {
+          units.value = [...units.value.map(u => ({ ...u, is_default: 0 })), created];
+        } else {
+          units.value = [...units.value, created];
+        }
       }
       panelOpen.value = false;
     } catch (e) {
@@ -260,6 +272,20 @@ export default component$(() => {
             <label for="unit-decimal-toggle" style={{ fontSize: "0.8125rem", color: "var(--text-primary)", cursor: "pointer", userSelect: "none" }}>
               <span style={{ fontWeight: "600", display: "block" }}>Allow Decimal Quantities</span>
               <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>Allows fractions e.g. 2.5 kg or 1.5 hr. Untick for whole numbers (e.g. 1 Piece).</span>
+            </label>
+          </div>
+
+          <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", padding: "0.75rem 1rem", background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.375rem" }}>
+            <input
+              type="checkbox"
+              id="unit-default-toggle"
+              checked={fIsDefault.value}
+              onChange$={(e) => { fIsDefault.value = (e.target as HTMLInputElement).checked; }}
+              style={{ width: "1.125rem", height: "1.125rem", cursor: "pointer", accentColor: "var(--accent)" }}
+            />
+            <label for="unit-default-toggle" style={{ fontSize: "0.8125rem", color: "var(--text-primary)", cursor: "pointer", userSelect: "none" }}>
+              <span style={{ fontWeight: "600", display: "block" }}>Default Unit of Measurement</span>
+              <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>Used as the default measurement unit for newly created items (e.g. Piece).</span>
             </label>
           </div>
 
@@ -464,8 +490,15 @@ export default component$(() => {
                           {unit.symbol}
                         </span>
                         <div style={{ minWidth: 0 }}>
-                          <div style={{ fontWeight: "600", fontSize: "0.875rem", color: "var(--text-primary)", textOverflow: "ellipsis", overflow: "hidden", whiteSpace: "nowrap" }}>
-                            {unit.name}
+                          <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                            <div style={{ fontWeight: "600", fontSize: "0.875rem", color: "var(--text-primary)", textOverflow: "ellipsis", overflow: "hidden", whiteSpace: "nowrap" }}>
+                              {unit.name}
+                            </div>
+                            {unit.is_default === 1 && (
+                              <span style={{ fontSize: "0.6875rem", fontWeight: "600", padding: "0.125rem 0.4rem", borderRadius: "0.25rem", background: "var(--accent-soft, rgba(59,130,246,0.12))", color: "var(--accent, #3b82f6)" }}>
+                                Default
+                              </span>
+                            )}
                           </div>
                           <div style={{ fontSize: "0.6875rem", color: "var(--text-secondary)" }}>
                             {unit.is_decimal ? "Decimal fraction (2.5)" : "Whole number only"}

@@ -732,7 +732,7 @@ pub async fn create_social_post(
             .clone()
             .ok_or_else(|| format!("Account {} is not synced with Zernio", acc_id))?;
 
-        let client = reqwest::Client::new();
+        let client = crate::db::turso::create_shared_http_client();
         let mut media_items = Vec::new();
 
         // Handle Media Upload if local path is provided
@@ -1013,7 +1013,7 @@ pub async fn sync_social_posts(
     };
 
     let mut updated_count = 0;
-    let client = reqwest::Client::new();
+    let client = crate::db::turso::create_shared_http_client();
 
     if post_count == 0 {
         // ONE-TIME HISTORICAL FETCH
@@ -1137,7 +1137,7 @@ pub async fn sync_social_posts(
     }
     drop(rows); // release the read lock!
 
-    let client = reqwest::Client::new();
+    let client = crate::db::turso::create_shared_http_client();
 
     for (post_id, external_post_id, platform, api_key) in pending_syncs {
         if let Some(key) = api_key {
@@ -1246,7 +1246,7 @@ pub async fn delete_social_post(
         let external_post_id: Option<String> = row.get(0).ok().unwrap_or(None);
         if let Some(z_id) = external_post_id {
             if let Ok(api_key) = std::env::var("ZERNIO_API_KEY") {
-                let client = reqwest::Client::new();
+                let client = crate::db::turso::create_shared_http_client();
                 let _ = client
                     .delete(&format!("https://api.zernio.com/v1/posts/{}", z_id))
                     .bearer_auth(api_key)
@@ -1278,7 +1278,7 @@ pub async fn zernio_list_inbox_conversations(
     // Find all Zernio connections
     let mut rows = conn.query("SELECT id, name, COALESCE(access_token, client_id) FROM connections WHERE service LIKE '%zernio%' AND profile_id = ?1", crate::turso_params![profile_id.clone()]).await.map_err(|e| e.to_string())?;
 
-    let client = reqwest::Client::new();
+    let client = crate::db::turso::create_shared_http_client();
     let mut all_fetched_convs = Vec::new();
 
     println!("ZERNIO INBOX SYNC: Starting for profile {}", profile_id);
@@ -1584,7 +1584,7 @@ pub async fn zernio_sync_inbox_messages(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    let client = reqwest::Client::new();
+    let client = crate::db::turso::create_shared_http_client();
     let mut zernio_conv_id = String::new();
     let mut platform_val = String::new();
     let mut rows = conn.query("SELECT external_conversation_id, platform FROM social_conversations WHERE id = ?1 AND profile_id = ?2", crate::turso_params![conversation_id.clone(), profile_id.clone()]).await.map_err(|e| e.to_string())?;
@@ -1774,7 +1774,7 @@ pub async fn zernio_send_inbox_message(
         }
     }
 
-    let client = reqwest::Client::new();
+    let client = crate::db::turso::create_shared_http_client();
     let url = format!(
         "https://api.zernio.com/v1/inbox/conversations/{}/messages",
         zernio_conv_id

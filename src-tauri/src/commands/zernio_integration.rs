@@ -108,7 +108,7 @@ pub async fn create_social_post_impl(
         }
         let z_acc_id = external_account_id.clone().ok_or_else(|| format!("Account {} is not synced with Zernio", acc_id))?;
 
-        let client = reqwest::Client::new();
+        let client = crate::db::turso::create_shared_http_client();
         let mut media_items = Vec::new();
 
         // Handle Media Upload if local path is provided

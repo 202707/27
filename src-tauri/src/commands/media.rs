@@ -97,17 +97,22 @@ fn new_id(prefix: &str) -> String {
 }
 
 /// Helper to lookup Cloudflare API Token from connections table if not passed directly
+pub async fn get_stored_cf_token_from_conn(conn: &crate::db::turso::TursoConn) -> Option<String> {
+    if let Ok(mut rows) = conn.query(
+        "SELECT access_token FROM connections WHERE (LOWER(service) = 'cloudflare' OR LOWER(name) LIKE '%cloudflare%') AND is_active = 1 LIMIT 1",
+        crate::turso_params![],
+    ).await {
+        if let Ok(Some(row)) = rows.next().await {
+            return row.get(0).ok();
+        }
+    }
+    None
+}
+
 async fn get_stored_cf_token(state: &State<'_, Arc<AppState>>) -> Option<String> {
     if let Ok(db) = state.require_user_db().await {
         if let Ok(conn) = db.conn() {
-            if let Ok(mut rows) = conn.query(
-                "SELECT access_token FROM connections WHERE (LOWER(service) = 'cloudflare' OR LOWER(name) LIKE '%cloudflare%') AND is_active = 1 LIMIT 1",
-                crate::turso_params![],
-            ).await {
-                if let Ok(Some(row)) = rows.next().await {
-                    return row.get(0).ok();
-                }
-            }
+            return get_stored_cf_token_from_conn(&conn).await;
         }
     }
     None
@@ -576,16 +581,12 @@ async fn process_media_upload(
     Ok((raw_url.to_string(), None, 0, "r2".to_string(), None))
 }
 
-/// Get Cloudflare R2 config from the `connections` table for active profile.
-#[tauri::command]
-pub async fn media_get_r2_config(
-    state: State<'_, Arc<AppState>>,
-) -> Result<R2Config, String> {
-    let profile_id = state.require_profile().await.unwrap_or_default();
-    let db = state.require_user_db().await?;
-    let conn = db.conn().map_err(|e| e.to_string())?;
-
-    let mut rows = conn
+/// Get Cloudflare R2 config directly from database connection for given profile.
+pub async fn get_r2_config_from_conn(
+    conn: &crate::db::turso::TursoConn,
+    profile_id: &str,
+) -> R2Config {
+    let mut rows = match conn
         .query(
             "SELECT id, client_id, client_secret, access_token, refresh_token, url, extra FROM connections \
              WHERE (profile_id = ?1 OR profile_id = '' OR profile_id IS NULL) \
@@ -594,10 +595,21 @@ pub async fn media_get_r2_config(
             crate::turso_params![profile_id],
         )
         .await
-        .map_err(|e| e.to_string())?;
+    {
+        Ok(r) => r,
+        Err(_) => {
+            return R2Config {
+                account_id: None,
+                access_key_id: None,
+                secret_access_key: None,
+                bucket_name: None,
+                public_url: None,
+                is_configured: false,
+            };
+        }
+    };
 
     if let Ok(Some(row)) = rows.next().await {
-        let conn_id: String = row.get(0).unwrap_or_default();
         let client_id: Option<String> = row.get(1).ok();
         let client_secret: Option<String> = row.get(2).ok();
         let access_token: Option<String> = row.get(3).ok();
@@ -634,46 +646,254 @@ pub async fn media_get_r2_config(
             }
         }
 
-        if custom_domain.as_deref().unwrap_or("").trim().is_empty() || custom_domain.as_deref() == Some("null") {
-            if let (Some(ref acc), Some(ref bkt)) = (&account_id, &bucket_name) {
-                let api_tok = get_stored_cf_token(&state).await;
-                if let Ok(domains) = fetch_r2_bucket_domains(acc.clone(), bkt.clone(), api_tok, state.clone()).await {
-                    if let Some(first_domain) = domains.first() {
-                        custom_domain = Some(first_domain.clone());
-                        let new_extra = serde_json::json!({
-                            "account_id": acc,
-                            "bucket_name": bkt,
-                            "public_url": first_domain
-                        }).to_string();
-                        let _ = conn.execute(
-                            "UPDATE connections SET url = ?1, extra = ?2 WHERE id = ?3",
-                            crate::turso_params![first_domain.clone(), new_extra, conn_id],
-                        ).await;
-                    }
-                }
-            }
-        }
-
         let is_configured = access_key.is_some() || secret_key.is_some() || account_id.is_some();
 
-        Ok(R2Config {
+        R2Config {
             account_id,
             access_key_id: access_key,
             secret_access_key: secret_key,
             bucket_name,
             public_url: custom_domain,
             is_configured,
-        })
+        }
     } else {
-        Ok(R2Config {
+        R2Config {
             account_id: None,
             access_key_id: None,
             secret_access_key: None,
             bucket_name: None,
             public_url: None,
             is_configured: false,
-        })
+        }
     }
+}
+
+/// Get Webflow connection config directly from database connection for given profile.
+pub async fn get_webflow_config_from_conn(
+    conn: &crate::db::turso::TursoConn,
+    profile_id: &str,
+) -> WebflowConfig {
+    let mut rows = match conn
+        .query(
+            "SELECT access_token, client_id, external_profile_id FROM connections \
+             WHERE (profile_id = ?1 OR profile_id = '' OR profile_id IS NULL) \
+               AND LOWER(service) = 'webflow' \
+               AND is_active = 1 ORDER BY created_at DESC LIMIT 1",
+            crate::turso_params![profile_id],
+        )
+        .await
+    {
+        Ok(r) => r,
+        Err(_) => {
+            return WebflowConfig {
+                api_token: None,
+                site_id: None,
+                is_configured: false,
+            };
+        }
+    };
+
+    if let Ok(Some(row)) = rows.next().await {
+        let token: Option<String> = row.get(0).ok();
+        let client_id: Option<String> = row.get(1).ok();
+        let ext_profile: Option<String> = row.get(2).ok();
+
+        let site_id = client_id.or(ext_profile);
+        let is_configured = token.as_deref().map(|t| !t.trim().is_empty()).unwrap_or(false)
+            && site_id.as_deref().map(|s| !s.trim().is_empty()).unwrap_or(false);
+
+        WebflowConfig {
+            api_token: token,
+            site_id,
+            is_configured,
+        }
+    } else {
+        WebflowConfig {
+            api_token: None,
+            site_id: None,
+            is_configured: false,
+        }
+    }
+}
+
+/// Uploads an invoice document (image or PDF) prioritizing Webflow Assets first, then Cloudflare R2.
+/// Saves the file in local desktop storage (~/.businesskit/media), creates a record in `media` table,
+/// and returns the created `MediaRow` (containing id, url, storage_provider, etc.).
+pub async fn upload_invoice_attachment(
+    conn: &crate::db::turso::TursoConn,
+    profile_id: &str,
+    filename: &str,
+    mime_type: &str,
+    data_base64: &str,
+) -> Result<MediaRow, String> {
+    let raw_data = data_base64.trim();
+    let clean_b64 = if let Some(idx) = raw_data.find(";base64,") {
+        &raw_data[idx + 8..]
+    } else {
+        raw_data
+    };
+
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(clean_b64)
+        .map_err(|e| format!("Failed to decode invoice attachment base64: {}", e))?;
+
+    let size = bytes.len() as i64;
+    let id = new_id("media");
+    let safe_name = if filename.trim().is_empty() {
+        format!("{}_invoice.pdf", id)
+    } else {
+        format!("{}_{}", id, filename.trim())
+    };
+
+    // Save local desktop cache for instant local access/rendering
+    let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
+    let media_dir = home.join(".businesskit").join("media");
+    let _ = fs::create_dir_all(&media_dir);
+    let target_file = media_dir.join(&safe_name);
+    let local_path = if fs::write(&target_file, &bytes).is_ok() {
+        Some(format!("file://{}", target_file.to_string_lossy()))
+    } else {
+        None
+    };
+
+    let is_pdf = mime_type.contains("pdf") || filename.to_lowercase().ends_with(".pdf");
+    let is_image = mime_type.starts_with("image/")
+        || filename.to_lowercase().ends_with(".png")
+        || filename.to_lowercase().ends_with(".jpg")
+        || filename.to_lowercase().ends_with(".jpeg")
+        || filename.to_lowercase().ends_with(".webp")
+        || filename.to_lowercase().ends_with(".avif");
+    let file_type = if is_image { "image" } else { "document" };
+    let final_mime = if !mime_type.trim().is_empty() {
+        mime_type.to_string()
+    } else if is_pdf {
+        "application/pdf".to_string()
+    } else {
+        "image/png".to_string()
+    };
+
+    // Check storage providers with Webflow priority (Priority 1: Webflow, Priority 2: R2)
+    let webflow_cfg = get_webflow_config_from_conn(conn, profile_id).await;
+    let r2_cfg = get_r2_config_from_conn(conn, profile_id).await;
+    let cf_token = get_stored_cf_token_from_conn(conn).await;
+
+    let (hosted_url, provider, asset_id) = if webflow_cfg.is_configured {
+        // Priority 1: Webflow Assets
+        match upload_bytes_to_webflow(&webflow_cfg, filename, &bytes, &final_mime).await {
+            Ok((w_url, a_id)) => (w_url, "webflow".to_string(), Some(a_id)),
+            Err(e) => {
+                // If Webflow upload fails and R2 is configured, fallback to R2
+                if r2_cfg.is_configured {
+                    if let Some(pub_domain) = r2_cfg.public_url.as_deref().filter(|d| !d.trim().is_empty() && d.trim() != "null") {
+                        if upload_bytes_to_r2(&r2_cfg, &safe_name, &bytes, &final_mime, cf_token.as_deref()).await.is_ok() {
+                            let clean_domain = pub_domain.trim_end_matches('/');
+                            let r2_url = format!("{}/{}", clean_domain, safe_name);
+                            (r2_url, "r2".to_string(), None)
+                        } else {
+                            (local_path.clone().unwrap_or_default(), "local".to_string(), None)
+                        }
+                    } else {
+                        (local_path.clone().unwrap_or_default(), "local".to_string(), None)
+                    }
+                } else {
+                    return Err(format!("Webflow upload failed: {}", e));
+                }
+            }
+        }
+    } else if r2_cfg.is_configured {
+        // Priority 2: Cloudflare R2
+        if let Some(pub_domain) = r2_cfg.public_url.as_deref().filter(|d| !d.trim().is_empty() && d.trim() != "null") {
+            upload_bytes_to_r2(&r2_cfg, &safe_name, &bytes, &final_mime, cf_token.as_deref()).await?;
+            let clean_domain = pub_domain.trim_end_matches('/');
+            let r2_url = format!("{}/{}", clean_domain, safe_name);
+            (r2_url, "r2".to_string(), None)
+        } else {
+            (local_path.clone().unwrap_or_default(), "local".to_string(), None)
+        }
+    } else {
+        // Neither connected: store in local desktop storage
+        let local_url_str = local_path.clone().unwrap_or_default();
+        (local_url_str, "local".to_string(), None)
+    };
+
+    let final_filename = if filename.trim().is_empty() {
+        format!("{}.pdf", id)
+    } else {
+        filename.to_string()
+    };
+
+    conn.execute(
+        "INSERT INTO media \
+         (id, profile_id, user_id, filename, name, url, local_url, file_type, media_type, mime_type, size_bytes, width, height, alt_text, storage_provider, asset_id) \
+         VALUES (?1,?2,'owner',?3,?4,?5,?6,?7,?8,?9,?10,NULL,NULL,'Purchase Invoice Attachment',?11,?12)",
+        crate::turso_params![
+            id.clone(),
+            profile_id.to_string(),
+            final_filename.clone(),
+            final_filename.clone(),
+            hosted_url.clone(),
+            local_path.clone(),
+            file_type.to_string(),
+            file_type.to_string(),
+            Some(final_mime.clone()),
+            size,
+            provider.clone(),
+            asset_id.clone()
+        ],
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+
+    Ok(MediaRow {
+        id,
+        profile_id: profile_id.to_string(),
+        user_id: "owner".to_string(),
+        filename: final_filename,
+        url: hosted_url,
+        local_url: local_path,
+        file_type: file_type.to_string(),
+        mime_type: Some(final_mime),
+        size_bytes: size,
+        width: None,
+        height: None,
+        alt_text: Some("Purchase Invoice Attachment".to_string()),
+        storage_provider: provider,
+        asset_id,
+        created_at: 0,
+        updated_at: 0,
+    })
+}
+
+/// Get Cloudflare R2 config from the `connections` table for active profile.
+#[tauri::command]
+pub async fn media_get_r2_config(
+    state: State<'_, Arc<AppState>>,
+) -> Result<R2Config, String> {
+    let profile_id = state.require_profile().await.unwrap_or_default();
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let mut cfg = get_r2_config_from_conn(&conn, &profile_id).await;
+    if (cfg.public_url.as_deref().unwrap_or("").trim().is_empty() || cfg.public_url.as_deref() == Some("null")) && cfg.is_configured {
+        if let (Some(ref acc), Some(ref bkt)) = (&cfg.account_id, &cfg.bucket_name) {
+            let api_tok = get_stored_cf_token(&state).await;
+            if let Ok(domains) = fetch_r2_bucket_domains(acc.clone(), bkt.clone(), api_tok, state.clone()).await {
+                if let Some(first_domain) = domains.first() {
+                    cfg.public_url = Some(first_domain.clone());
+                    let new_extra = serde_json::json!({
+                        "account_id": acc,
+                        "bucket_name": bkt,
+                        "public_url": first_domain
+                    }).to_string();
+                    let _ = conn.execute(
+                        "UPDATE connections SET url = ?1, extra = ?2 WHERE (profile_id = ?3 OR profile_id = '' OR profile_id IS NULL) AND (LOWER(service) LIKE '%r2%' OR LOWER(name) LIKE '%r2%')",
+                        crate::turso_params![first_domain.clone(), new_extra, profile_id],
+                    ).await;
+                }
+            }
+        }
+    }
+    Ok(cfg)
 }
 
 /// Get Webflow connection config from the `connections` table for active profile.
@@ -684,38 +904,7 @@ pub async fn media_get_webflow_config(
     let profile_id = state.require_profile().await.unwrap_or_default();
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
-
-    let mut rows = conn
-        .query(
-            "SELECT access_token, client_id, external_profile_id FROM connections \
-             WHERE (profile_id = ?1 OR profile_id = '' OR profile_id IS NULL) \
-               AND LOWER(service) = 'webflow' \
-               AND is_active = 1 ORDER BY created_at DESC LIMIT 1",
-            crate::turso_params![profile_id],
-        )
-        .await
-        .map_err(|e| e.to_string())?;
-
-    if let Ok(Some(row)) = rows.next().await {
-        let token: Option<String> = row.get(0).ok();
-        let client_id: Option<String> = row.get(1).ok();
-        let ext_profile: Option<String> = row.get(2).ok();
-
-        let site_id = client_id.or(ext_profile);
-        let is_configured = token.is_some() && site_id.is_some();
-
-        Ok(WebflowConfig {
-            api_token: token,
-            site_id,
-            is_configured,
-        })
-    } else {
-        Ok(WebflowConfig {
-            api_token: None,
-            site_id: None,
-            is_configured: false,
-        })
-    }
+    Ok(get_webflow_config_from_conn(&conn, &profile_id).await)
 }
 
 /// Validates Cloudflare R2 credentials.

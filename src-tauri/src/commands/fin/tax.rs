@@ -48,6 +48,7 @@ pub struct TaxConfig {
     pub legal_name: Option<String>,
     pub dl_no: Option<String>,
     pub address: Option<String>,
+    pub postal_code: Option<String>,
     pub invoice_terms: Option<String>,
     pub phone: Option<String>,
     pub state_code: Option<String>,
@@ -103,7 +104,8 @@ pub async fn fin_get_tax_config(
                     invoice_title_text, digital_sign_url, signatory_name, jurisdiction_city,
                     auto_print_enabled, pos_printer_type, pos_printer_ip,
                     lut_number, lut_valid_until,
-                    tax_mode, global_tax_rate, global_tax_rate_id, tax_inclusive, watermark
+                    tax_mode, global_tax_rate, global_tax_rate_id, tax_inclusive, watermark,
+                    postal_code
              FROM fin_tax_configs WHERE profile_id = ?1 LIMIT 1",
         )
         .await
@@ -125,6 +127,7 @@ pub async fn fin_get_tax_config(
             legal_name: row.get::<String>(6).ok(),
             dl_no: row.get::<String>(7).ok(),
             address: row.get::<String>(8).ok(),
+            postal_code: row.get::<String>(32).ok().filter(|s| !s.trim().is_empty()),
             invoice_terms: row.get::<String>(9).ok(),
             einvoice_enabled: row.get::<i64>(10).unwrap_or(0),
             eway_enabled: row.get::<i64>(11).unwrap_or(0),
@@ -164,6 +167,7 @@ pub struct SetTaxRegimeArgs {
     pub legal_name: Option<String>,
     pub dl_no: Option<String>,
     pub address: Option<String>,
+    pub postal_code: Option<String>,
     pub invoice_terms: Option<String>,
     pub phone: Option<String>,
     pub state_code: Option<String>,
@@ -204,17 +208,17 @@ pub async fn fin_set_tax_regime(
     conn.execute(
         "INSERT INTO fin_tax_configs
              (id, profile_id, regime, country, currency, gstin, legal_name,
-              dl_no, address, invoice_terms,
+              dl_no, address, postal_code, invoice_terms,
               phone, state_code, default_bill_design, header_top_text,
               invoice_title_text, digital_sign_url, signatory_name, jurisdiction_city,
               auto_print_enabled, pos_printer_type, pos_printer_ip,
               lut_number, lut_valid_until,
               einvoice_enabled, eway_enabled, tax_mode, global_tax_rate, global_tax_rate_id, tax_inclusive, watermark, created_at, updated_at)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31,?31)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31,?32,?32)
          ON CONFLICT(profile_id) DO UPDATE SET
            regime=excluded.regime, country=excluded.country, currency=excluded.currency,
            gstin=excluded.gstin, legal_name=excluded.legal_name,
-           dl_no=excluded.dl_no, address=excluded.address,
+           dl_no=excluded.dl_no, address=excluded.address, postal_code=excluded.postal_code,
            invoice_terms=excluded.invoice_terms,
            phone=excluded.phone, state_code=excluded.state_code,
            default_bill_design=excluded.default_bill_design,
@@ -243,6 +247,7 @@ pub async fn fin_set_tax_regime(
             args.legal_name.clone(),
             args.dl_no.clone(),
             args.address.clone(),
+            args.postal_code.clone(),
             args.invoice_terms.clone(),
             args.phone.clone(),
             args.state_code.clone(),
@@ -295,6 +300,7 @@ pub async fn fin_set_tax_regime(
         legal_name: args.legal_name,
         dl_no: args.dl_no,
         address: args.address,
+        postal_code: args.postal_code,
         invoice_terms: args.invoice_terms,
         phone: args.phone,
         state_code: args.state_code,

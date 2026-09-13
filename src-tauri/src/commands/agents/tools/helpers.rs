@@ -117,6 +117,8 @@ pub struct ItemCreationParams {
     pub scheme_on: Option<f64>,
     pub scheme_free: Option<f64>,
     pub category_id: Option<String>,
+    pub shop_category_id: Option<String>,
+    pub collection_id: Option<String>,
     pub unit_id: Option<String>,
     pub notes: Option<String>,
     pub agent_notes: Option<String>,
@@ -215,9 +217,46 @@ pub async fn resolve_or_create_item_with_params(
     let notes = params.notes;
     let agent_notes = params.agent_notes;
 
+    // Resolve shop_category_id (custom or fallback to default shop_categories where is_default = 1)
+    let shop_category_id = if let Some(sc_id) = params.shop_category_id.filter(|s| !s.trim().is_empty()) {
+        Some(sc_id)
+    } else if let Ok(mut cat_rows) = conn.query(
+        "SELECT id FROM shop_categories WHERE profile_id = ?1 AND is_active = 1 ORDER BY is_default DESC, sort_order ASC LIMIT 1",
+        turso_params![profile_id],
+    ).await {
+        cat_rows.next().await.ok().flatten().and_then(|r| r.get::<String>(0).ok())
+    } else {
+        None
+    };
+
+    // Resolve collection_id (custom or fallback to default collections where is_default = 1)
+    let collection_id = if let Some(c_id) = params.collection_id.filter(|s| !s.trim().is_empty()) {
+        Some(c_id)
+    } else if let Ok(mut col_rows) = conn.query(
+        "SELECT id FROM collections WHERE profile_id = ?1 AND is_active = 1 AND archived = 0 ORDER BY is_default DESC, sort_order ASC LIMIT 1",
+        turso_params![profile_id],
+    ).await {
+        col_rows.next().await.ok().flatten().and_then(|r| r.get::<String>(0).ok())
+    } else {
+        None
+    };
+
+    // Resolve unit_id (custom or fallback to default shop_units where is_default = 1)
+    let unit_id = if let Some(u_id) = params.unit_id.filter(|s| !s.trim().is_empty()) {
+        Some(u_id)
+    } else if let Ok(mut unit_rows) = conn.query(
+        "SELECT id FROM shop_units WHERE profile_id = ?1 AND is_active = 1 ORDER BY is_default DESC LIMIT 1",
+        turso_params![profile_id],
+    ).await {
+        unit_rows.next().await.ok().flatten().and_then(|r| r.get::<String>(0).ok())
+    } else {
+        None
+    };
+
     conn.execute(
         "INSERT INTO shop_items (\
             id, profile_id, user_id, updated_by, item_type, category_id, \
+            shop_category_id, collection_id, unit_id, \
             name, slug, sku, barcode, hsn_sac_code, cost_price, price, compare_price, \
             default_mrp, tax_rate_id, is_taxable, pack_size, conversion_factor, \
             scheme_on, scheme_free, track_inventory, is_active, published, \
@@ -225,16 +264,20 @@ pub async fn resolve_or_create_item_with_params(
             created_at, updated_at \
          ) VALUES (\
             ?1, ?2, 'owner', 'owner', 'physical', ?3, \
-            ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, \
-            ?12, ?13, 1, ?14, ?15, \
-            ?16, ?17, 1, 1, 1, \
-            ?18, ?19, \
+            ?4, ?5, ?6, \
+            ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, \
+            ?15, ?16, 1, ?17, ?18, \
+            ?19, ?20, 1, 1, 1, \
+            ?21, ?22, \
             strftime('%s','now'), strftime('%s','now')\
          )",
         turso_params![
             new_id.clone(),
             profile_id,
             category_id,
+            shop_category_id,
+            collection_id,
+            unit_id,
             new_name.clone(),
             slug,
             clean_sku.clone(),

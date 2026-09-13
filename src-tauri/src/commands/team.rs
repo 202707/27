@@ -561,3 +561,155 @@ pub async fn accept_my_invite(
 
     Ok(())
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InvitedProfile {
+    pub id: String,
+    pub user_id: String,
+    pub slug: String,
+    pub title: String,
+    pub bio: Option<String>,
+    pub avatar_url: Option<String>,
+    pub organization_id: Option<String>,
+    pub organization_name: String,
+    pub role: String,
+    pub allocated_plan: Option<String>,
+}
+
+#[tauri::command]
+pub async fn get_my_invited_profiles(
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<InvitedProfile>, String> {
+    let auth_info = crate::commands::auth::auth_status_native(&state).await.ok().flatten();
+    let cached_uid = crate::license::load_cached_user_id();
+
+    let db = state.cdb().await?;
+
+    let mut users_id = String::new();
+    if let Some(ref auth) = auth_info {
+        if !auth.user.id.is_empty() && !auth.user.id.starts_with("user_") {
+            users_id = auth.user.id.clone();
+        } else if let Ok(res_id) = db.get_user_id_by_workos_id(&auth.user.workos_id).await {
+            users_id = res_id;
+        }
+    }
+
+    if users_id.is_empty() {
+        if let Some(ref c_id) = cached_uid {
+            if c_id.starts_with("user_") {
+                if let Ok(res_id) = db.get_user_id_by_workos_id(c_id).await {
+                    users_id = res_id;
+                }
+            } else {
+                users_id = c_id.clone();
+            }
+        }
+    }
+
+    if users_id.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let conn = db.conn().map_err(|e| e.to_string())?;
+    let mut rows = conn
+        .query(
+            "SELECT DISTINCT p.id, p.user_id, p.slug, p.title, p.bio, p.avatar_url, p.organization_id,
+                    COALESCE(o.name, 'Team Workspace') as org_name, tm.role, p.allocated_plan
+             FROM team_members tm
+             JOIN profiles p ON p.id = tm.team_id
+             LEFT JOIN organizations o ON o.id = p.organization_id
+             WHERE tm.user_id = ?1
+               AND tm.status = 'accepted'
+               AND p.user_id != ?1
+             ORDER BY p.created_at ASC",
+            crate::turso_params![users_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let mut list = Vec::new();
+    while let Ok(Some(row)) = rows.next().await {
+        list.push(InvitedProfile {
+            id: row.get(0).unwrap_or_default(),
+            user_id: row.get(1).unwrap_or_default(),
+            slug: row.get(2).unwrap_or_default(),
+            title: row.get(3).unwrap_or_default(),
+            bio: row.get(4).ok().flatten(),
+            avatar_url: row.get(5).ok().flatten(),
+            organization_id: row.get(6).ok().flatten(),
+            organization_name: row.get(7).unwrap_or_else(|_| "Team Workspace".to_string()),
+            role: row.get(8).unwrap_or_else(|_| "member".to_string()),
+            allocated_plan: row.get(9).ok().flatten(),
+        });
+    }
+
+    Ok(list)
+}
+
+#[tauri::command]
+pub async fn get_my_owned_profiles(
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<InvitedProfile>, String> {
+    let auth_info = crate::commands::auth::auth_status_native(&state).await.ok().flatten();
+    let cached_uid = crate::license::load_cached_user_id();
+
+    let db = state.cdb().await?;
+
+    let mut users_id = String::new();
+    if let Some(ref auth) = auth_info {
+        if !auth.user.id.is_empty() && !auth.user.id.starts_with("user_") {
+            users_id = auth.user.id.clone();
+        } else if let Ok(res_id) = db.get_user_id_by_workos_id(&auth.user.workos_id).await {
+            users_id = res_id;
+        }
+    }
+
+    if users_id.is_empty() {
+        if let Some(ref c_id) = cached_uid {
+            if c_id.starts_with("user_") {
+                if let Ok(res_id) = db.get_user_id_by_workos_id(c_id).await {
+                    users_id = res_id;
+                }
+            } else {
+                users_id = c_id.clone();
+            }
+        }
+    }
+
+    if users_id.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let conn = db.conn().map_err(|e| e.to_string())?;
+    let mut rows = conn
+        .query(
+            "SELECT DISTINCT p.id, p.user_id, p.slug, p.title, p.bio, p.avatar_url, p.organization_id,
+                    COALESCE(o.name, 'Personal') as org_name, 'owner' as role, p.allocated_plan
+             FROM profiles p
+             LEFT JOIN organizations o ON o.id = p.organization_id
+             WHERE p.user_id = ?1
+             ORDER BY p.created_at ASC",
+            crate::turso_params![users_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let mut list = Vec::new();
+    while let Ok(Some(row)) = rows.next().await {
+        list.push(InvitedProfile {
+            id: row.get(0).unwrap_or_default(),
+            user_id: row.get(1).unwrap_or_default(),
+            slug: row.get(2).unwrap_or_default(),
+            title: row.get(3).unwrap_or_default(),
+            bio: row.get(4).ok().flatten(),
+            avatar_url: row.get(5).ok().flatten(),
+            organization_id: row.get(6).ok().flatten(),
+            organization_name: row.get(7).unwrap_or_else(|_| "Personal".to_string()),
+            role: row.get(8).unwrap_or_else(|_| "owner".to_string()),
+            allocated_plan: row.get(9).ok().flatten(),
+        });
+    }
+
+    Ok(list)
+}
+

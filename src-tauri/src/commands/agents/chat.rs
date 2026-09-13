@@ -11,6 +11,7 @@
 // - Tool calls dispatch via `super::tools::execute`.
 
 use crate::AppState;
+use super::analytics::{aggregate_agent_analytics, estimate_cost, estimate_tokens};
 use super::tools::{self, ToolCtx};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -22,7 +23,7 @@ use tokio::sync::Mutex;
 use uuid::Uuid;
 
 const MAX_TOOL_ITERS: usize = 8;
-const DEFAULT_ANTHROPIC_MODEL: &str = "claude-3-5-sonnet-20241022";
+const DEFAULT_ANTHROPIC_MODEL: &str = "claude-5-sonnet";
 const DEFAULT_OPENROUTER_MODEL: &str = "google/gemini-3.5-flash-lite";
 
 // ── Shared cancellation state ──────────────────────────────────────────────────
@@ -66,7 +67,20 @@ pub struct AttachmentPayload {
 pub struct ChatSession {
     pub id: String,
     pub profile_id: String,
+    pub user_id: Option<String>,
+    pub staff_id: Option<String>,
     pub title: String,
+    pub model: Option<String>,
+    pub provider: Option<String>,
+    pub total_tokens: i64,
+    pub prompt_tokens: i64,
+    pub completion_tokens: i64,
+    pub total_cost: f64,
+    pub message_count: i64,
+    pub tool_call_count: i64,
+    pub last_message_preview: Option<String>,
+    pub is_pinned: bool,
+    pub is_saved: bool,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -136,10 +150,10 @@ async fn get_connection_secret(
     services: &[&str],
 ) -> Option<String> {
     for service in services {
-        let q = "SELECT client_secret, access_token, client_id FROM connections \
+        let q = "SELECT client_secret, access_token, client_id, extra FROM connections \
                  WHERE (profile_id = ?1 OR profile_id = '' OR profile_id IS NULL) \
                    AND LOWER(service) = LOWER(?2) AND is_active = 1 \
-                 ORDER BY created_at DESC LIMIT 1";
+                 ORDER BY CASE WHEN extra LIKE '%\"is_primary\":true%' OR extra LIKE '%\"primary\":true%' THEN 0 ELSE 1 END, created_at DESC LIMIT 1";
         if let Ok(mut rows) = conn.query(q, crate::turso_params![profile_id, *service]).await {
             if let Ok(Some(row)) = rows.next().await {
                 let secret: Option<String> = row.get(0).unwrap_or(None);
@@ -193,7 +207,7 @@ async fn resolve_provider(
     // 2. Google Gemini
     if req_p == "gemini" || req_p == "google" || req_p == "google_ai" {
         if let Some(key) = get_connection_secret(conn, profile_id, &["gemini", "google", "google_ai", "googleai"]).await {
-            let raw_model = if !req_m.is_empty() { req_m } else { "gemini-2.5-flash" };
+            let raw_model = if !req_m.is_empty() { req_m } else { "gemini-3.1-flash-lite" };
             let model = raw_model.strip_prefix("google/").unwrap_or(raw_model).to_string();
             return Ok(ResolvedProvider::OpenAICompatible {
                 api_key: key,
@@ -263,8 +277,20 @@ async fn resolve_provider(
         return Err("OpenRouter connection not found. Please add your OpenRouter API Key in Settings → Connections.".into());
     }
 
-    // 5. Auto / fallback: check all possible AI provider connections in the database
-    // 5a. OpenRouter
+    // 5. Auto / fallback: check Gemini connection first, then OpenRouter, Anthropic, OpenAI
+    // 5a. Google Gemini (Primary / Default)
+    if let Some(key) = get_connection_secret(conn, profile_id, &["gemini", "google", "google_ai", "googleai"]).await {
+        let raw_model = if !req_m.is_empty() { req_m } else { "gemini-3.1-flash-lite" };
+        let model = raw_model.strip_prefix("google/").unwrap_or(raw_model).to_string();
+        return Ok(ResolvedProvider::OpenAICompatible {
+            api_key: key,
+            base_url: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions".into(),
+            model,
+            is_openrouter: false,
+        });
+    }
+
+    // 5b. OpenRouter
     if let Some(key) = get_connection_secret(conn, profile_id, &["openrouter"]).await {
         let mut model = if !req_m.is_empty() { req_m.to_string() } else { DEFAULT_OPENROUTER_MODEL.to_string() };
         if !model.contains('/') && !model.starts_with("openai/") && !model.starts_with("anthropic/") && !model.starts_with("google/") {
@@ -281,18 +307,6 @@ async fn resolve_provider(
             base_url: "https://openrouter.ai/api/v1/chat/completions".into(),
             model,
             is_openrouter: true,
-        });
-    }
-
-    // 5b. Google Gemini
-    if let Some(key) = get_connection_secret(conn, profile_id, &["gemini", "google", "google_ai", "googleai"]).await {
-        let raw_model = if !req_m.is_empty() { req_m } else { "gemini-2.5-flash" };
-        let model = raw_model.strip_prefix("google/").unwrap_or(raw_model).to_string();
-        return Ok(ResolvedProvider::OpenAICompatible {
-            api_key: key,
-            base_url: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions".into(),
-            model,
-            is_openrouter: false,
         });
     }
 
@@ -344,17 +358,191 @@ async fn resolve_provider(
 // ── System Prompt Builder ──────────────────────────────────────────────────────
 
 async fn build_system_prompt(conn: &crate::db::turso::TursoConn, profile_id: &str) -> String {
-    let mut prompt = String::from(
-        "You are the BusinessKit Autonomous Assistant. You have direct access to execute business operations on behalf of the user using available tools.\n\
-         - When the user provides a purchase invoice, bill, receipt, restock shipment, or vendor invoice (e.g. from Apple, distributors, suppliers), ALWAYS call `inventory_receive_purchase_invoice` so that it is properly recorded as a Purchase (Goods Receipt) with the vendor name, invoice number, unit costs, trade discounts (`discount`, `discount2`), schemes (`scheme_on`, `scheme_free`, `free_qty`), taxes, batches, and logged in the stock ledger with movement_type 'purchase'.\n\
-         - Missing products are automatically created in `shop_items` with full schema awareness and clean 10-character uppercase alphanumeric SKUs (e.g. '7PKFJ7I5ND', without any 'SKU-' prefix).\n\
-         - PRICING & SCHEMA AWARENESS:\n\
+    // 1. Pull Active Logged-in User (Owner / Operator)
+    let mut active_user_display: Option<String> = None;
+    if let Ok(mut rows) = conn
+        .query(
+            "SELECT first_name, last_name, username, email FROM users WHERE is_active = 1 ORDER BY created_at ASC LIMIT 1",
+            crate::turso_params![],
+        )
+        .await
+    {
+        if let Ok(Some(row)) = rows.next().await {
+            let fn_opt: Option<String> = row.get(0).unwrap_or(None);
+            let ln_opt: Option<String> = row.get(1).unwrap_or(None);
+            let un_opt: Option<String> = row.get(2).unwrap_or(None);
+            let em_opt: Option<String> = row.get(3).unwrap_or(None);
+
+            let full_name = match (fn_opt, ln_opt) {
+                (Some(f), Some(l)) if !f.trim().is_empty() && !l.trim().is_empty() => format!("{} {}", f.trim(), l.trim()),
+                (Some(f), _) if !f.trim().is_empty() => f.trim().to_string(),
+                (_, Some(l)) if !l.trim().is_empty() => l.trim().to_string(),
+                _ => un_opt.unwrap_or_else(|| em_opt.unwrap_or_default()),
+            };
+            if !full_name.trim().is_empty() {
+                active_user_display = Some(full_name.trim().to_string());
+            }
+        }
+    }
+
+    // 2. Pull Live Settings & Business Context
+    let mut settings_title: Option<String> = None;
+    let mut settings_industry: Option<String> = None;
+    let mut settings_country: Option<String> = None;
+    let mut settings_currency: Option<String> = None;
+    let mut settings_location: Option<String> = None;
+
+    if let Ok(mut rows) = conn
+        .query(
+            "SELECT site_title, industry, country, currency, location FROM settings WHERE profile_id = ?1 LIMIT 1",
+            crate::turso_params![profile_id],
+        )
+        .await
+    {
+        if let Ok(Some(row)) = rows.next().await {
+            settings_title = row.get(0).unwrap_or(None);
+            settings_industry = row.get(1).unwrap_or(None);
+            settings_country = row.get(2).unwrap_or(None);
+            settings_currency = row.get(3).unwrap_or(None);
+            settings_location = row.get(4).unwrap_or(None);
+        }
+    }
+
+    // 3. Pull Live Tax & Compliance Configuration
+    let mut tax_regime: Option<String> = None;
+    let mut tax_country: Option<String> = None;
+    let mut tax_currency: Option<String> = None;
+    let mut tax_legal_name: Option<String> = None;
+    let mut tax_gstin: Option<String> = None;
+    let mut tax_state_code: Option<String> = None;
+    let mut tax_postal_code: Option<String> = None;
+    let mut tax_mode: Option<String> = None;
+    let mut tax_inclusive: Option<i64> = None;
+
+    if let Ok(mut rows) = conn
+        .query(
+            "SELECT regime, country, currency, legal_name, gstin, state_code, postal_code, tax_mode, tax_inclusive FROM fin_tax_configs WHERE profile_id = ?1 LIMIT 1",
+            crate::turso_params![profile_id],
+        )
+        .await
+    {
+        if let Ok(Some(row)) = rows.next().await {
+            tax_regime = row.get(0).unwrap_or(None);
+            tax_country = row.get(1).unwrap_or(None);
+            tax_currency = row.get(2).unwrap_or(None);
+            tax_legal_name = row.get(3).unwrap_or(None);
+            tax_gstin = row.get(4).unwrap_or(None);
+            tax_state_code = row.get(5).unwrap_or(None);
+            tax_postal_code = row.get(6).unwrap_or(None);
+            tax_mode = row.get(7).unwrap_or(None);
+            tax_inclusive = row.get(8).unwrap_or(None);
+        }
+    }
+
+    // 4. Pull Active Staff Members
+    let mut staff_list = Vec::new();
+    let mut active_staff_display: Option<String> = None;
+    if let Ok(mut rows) = conn
+        .query(
+            "SELECT first_name, last_name, display_name, name, role FROM shop_staff WHERE profile_id = ?1 AND is_active = 1 ORDER BY created_at ASC LIMIT 10",
+            crate::turso_params![profile_id],
+        )
+        .await
+    {
+        while let Ok(Some(row)) = rows.next().await {
+            let fn_opt: Option<String> = row.get(0).unwrap_or(None);
+            let ln_opt: Option<String> = row.get(1).unwrap_or(None);
+            let dn_opt: Option<String> = row.get(2).unwrap_or(None);
+            let name_str: String = row.get(3).unwrap_or_default();
+            let role: String = row.get(4).unwrap_or_else(|_| "staff".to_string());
+
+            let full_staff_name = match (fn_opt, ln_opt) {
+                (Some(f), Some(l)) if !f.trim().is_empty() && !l.trim().is_empty() => format!("{} {}", f.trim(), l.trim()),
+                (Some(f), _) if !f.trim().is_empty() => f.trim().to_string(),
+                (_, Some(l)) if !l.trim().is_empty() => l.trim().to_string(),
+                _ => dn_opt.filter(|s| !s.trim().is_empty()).unwrap_or(name_str),
+            };
+
+            if !full_staff_name.trim().is_empty() {
+                if active_staff_display.is_none() {
+                    active_staff_display = Some(format!("{} ({})", full_staff_name.trim(), role));
+                }
+                staff_list.push(format!("{} ({})", full_staff_name.trim(), role));
+            }
+        }
+    }
+
+    // 5. Pull Default Catalog References
+    let mut default_cat: Option<String> = None;
+    if let Ok(mut rows) = conn
+        .query(
+            "SELECT name FROM shop_categories WHERE profile_id = ?1 AND is_active = 1 ORDER BY is_default DESC, sort_order ASC LIMIT 1",
+            crate::turso_params![profile_id],
+        )
+        .await
+    {
+        if let Ok(Some(row)) = rows.next().await {
+            default_cat = row.get(0).unwrap_or(None);
+        }
+    }
+
+    let mut default_col: Option<String> = None;
+    if let Ok(mut rows) = conn
+        .query(
+            "SELECT title FROM collections WHERE profile_id = ?1 AND is_active = 1 AND archived = 0 ORDER BY is_default DESC, sort_order ASC LIMIT 1",
+            crate::turso_params![profile_id],
+        )
+        .await
+    {
+        if let Ok(Some(row)) = rows.next().await {
+            default_col = row.get(0).unwrap_or(None);
+        }
+    }
+
+    let mut default_unit: Option<String> = None;
+    if let Ok(mut rows) = conn
+        .query(
+            "SELECT name, symbol FROM shop_units WHERE profile_id = ?1 AND is_active = 1 ORDER BY is_default DESC LIMIT 1",
+            crate::turso_params![profile_id],
+        )
+        .await
+    {
+        if let Ok(Some(row)) = rows.next().await {
+            let u_name: Option<String> = row.get(0).unwrap_or(None);
+            let u_sym: Option<String> = row.get(1).unwrap_or(None);
+            default_unit = match (u_name, u_sym) {
+                (Some(n), Some(s)) => Some(format!("{} ({})", n, s)),
+                (Some(n), None) => Some(n),
+                (None, Some(s)) => Some(s),
+                (None, None) => None,
+            };
+        }
+    }
+
+    let user_name_str = active_user_display.as_deref().unwrap_or("the Business Owner");
+    let business_name_str = settings_title.as_deref().or(tax_legal_name.as_deref()).unwrap_or("the Business");
+
+    let mut prompt = format!(
+        "You are the BusinessKit Autonomous Assistant, dedicated specifically to assisting {user_name_str} in managing {business_name_str}. You have direct access to execute business operations, catalog management, inventory restocks, invoices, CRM, and content on their behalf.\n\
+         - PERSONAL RECOGNITION & IDENTITY:\n\
+           * You know {user_name_str} personally as the owner/operator of {business_name_str}.\n\
+           * When the user greets you or asks 'who am I?', 'do you know me?', or 'what is my shop?', warmly recognize them directly by name ({user_name_str}), acknowledge their store ({business_name_str}), their industry, and active location.\n\
+           * NEVER give generic AI privacy disclaimers like 'I don't have access to your personal identity or browsing history' or 'As an AI I don't know who you are'. You ARE their dedicated in-app business copilot with direct access to this workspace.\n\
+         - INVOICE RESTOCKING & PURCHASE PROCESSING:\n\
+           * When the user provides a purchase invoice, bill, receipt, restock shipment, or vendor invoice (e.g. from Apple, distributors, pharmaceutical suppliers), ALWAYS call `inventory_receive_purchase_invoice` so that it is properly recorded as a Purchase (Goods Receipt) with the vendor name, invoice number, unit costs, trade discounts (`discount`, `discount2`), schemes (`scheme_on`, `scheme_free`, `free_qty`), taxes, batches, and logged in the stock ledger with movement_type 'purchase'.\n\
+           * Missing products are automatically created in `shop_items` with full schema awareness and clean 10-character uppercase alphanumeric SKUs (e.g. '7PKFJ7I5ND', without any 'SKU-' prefix).\n\
+         - PRICING, MARKUP & DISCOUNT TEMPLATES:\n\
            * `shop_items.cost_price`: Inward purchase/landing cost per unit.\n\
            * `shop_items.price`: Outward selling price in storefront and POS billing.\n\
-           * When user specifies markup or selling price (e.g., 'selling price = cost + 20%', 'add 20% margin', 'selling_price = 150'): pass `default_markup_pct`, `markup_pct`, or `selling_price` to `inventory_receive_purchase_invoice` or use `product_update_pricing`.\n\
-           * `shop_items.default_mrp`: Maximum Retail Price ceiling.\n\
-           * `shop_items.pack_size` & `conversion_factor`: Packaging spec (e.g. '10 TAB', '100ml') and units per pack.\n\
-           * `shop_items.scheme_on` & `scheme_free`: Promotional deal criteria (e.g. Buy 10 Get 1 Free).\n\
+           * When the user specifies markup or discounts in `/add-inventory-from-invoice` (e.g. 'Selling Price (Rate) = Cost + 20%', 'Discount = 5%'):\n\
+             - If a markup % is filled in (e.g. 'Cost + 20%'), calculate the selling price for new products using `default_markup_pct = 20`.\n\
+             - If a customer discount is filled in (e.g. 'Discount = 5%'), apply customer discount to created products.\n\
+             - If the user leaves placeholder template lines like 'Selling Price (Rate) = Cost + % ?' or 'Discount = % ?' unfilled, ignore the placeholder lines gracefully and proceed with standard invoice calculations without errors or extra questions.\n\
+         - INVENTORY TRACKING & STOCK INTEGRITY:\n\
+           * `shop_items.track_inventory = 1` is always set for physical goods, purchase invoices, and restocks so stock ledger balances and warehouse levels remain accurate.\n\
+         - CATEGORY, COLLECTION & UNIT INTELLIGENCE:\n\
+           * Use intelligence to assign the most fitting category (`shop_category_id`), collection (`collection_id`), and unit of measurement (`unit_id` e.g. PCS, KG, BOX, STRIP, BTL, PACK) based on item title, description, and packaging.\n\
+           * If no specific category/collection/unit is detected or specified, fall back to the user's default category (`shop_categories.is_default`), default collection (`collections.is_default`), and default unit (`shop_units.is_default`).\n\
          - DUAL-LAYER NOTES & AGENT SELF-LEARNING MEMORY:\n\
            * `notes`: User-facing instructions and notes created by the human user (e.g. storage rules, handling constraints, customer requests). Always read and respect `notes`.\n\
            * `agent_notes`: Internal agent operational memory (written/updated by agents). Use `agent_notes` to record, retain, and build upon learnings:\n\
@@ -384,6 +572,56 @@ async fn build_system_prompt(conn: &crate::db::turso::TursoConn, profile_id: &st
          - `/draft-post [title and brief]` or `/publish-page`: Execute `blog_post_create`.\n\
          ==============================\n\n"
     );
+
+    // Inject Business Profile Context Block
+    prompt.push_str("=== LIVE BUSINESS PROFILE & CONFIGURATION ===\n");
+    if let Some(name) = settings_title.as_deref().or(tax_legal_name.as_deref()).filter(|s| !s.trim().is_empty()) {
+        prompt.push_str(&format!("- Business / Store Name: {}\n", name));
+    }
+    if let Some(ind) = settings_industry.as_deref().filter(|s| !s.trim().is_empty()) {
+        prompt.push_str(&format!("- Industry: {}\n", ind));
+    }
+    if let Some(cntry) = tax_country.as_deref().or(settings_country.as_deref()).filter(|s| !s.trim().is_empty()) {
+        prompt.push_str(&format!("- Country: {}\n", cntry));
+    }
+    let effective_currency = tax_currency.as_deref().or(settings_currency.as_deref()).unwrap_or("USD");
+    prompt.push_str(&format!("- Base Currency: {}\n", effective_currency));
+
+    if let Some(reg) = tax_regime.as_deref().filter(|s| !s.trim().is_empty()) {
+        let mut tax_desc = format!("- Tax Regime: {}", reg);
+        if let Some(gst) = tax_gstin.as_deref().filter(|s| !s.trim().is_empty()) {
+            tax_desc.push_str(&format!(" | Tax/GSTIN ID: {}", gst));
+        }
+        if let Some(sc) = tax_state_code.as_deref().filter(|s| !s.trim().is_empty()) {
+            tax_desc.push_str(&format!(" | State: {}", sc));
+        }
+        if let Some(pc) = tax_postal_code.as_deref().filter(|s| !s.trim().is_empty()) {
+            tax_desc.push_str(&format!(" | PIN/ZIP: {}", pc));
+        }
+        tax_desc.push('\n');
+        prompt.push_str(&tax_desc);
+    }
+    if let Some(tm) = tax_mode.as_deref() {
+        let inc_str = if tax_inclusive.unwrap_or(0) == 1 { "Prices are Tax-Inclusive (MRP)" } else { "Tax added at checkout" };
+        prompt.push_str(&format!("- Tax Calculation Mode: {} ({})\n", tm, inc_str));
+    }
+    if let Some(loc) = settings_location.as_deref().filter(|s| !s.trim().is_empty()) {
+        prompt.push_str(&format!("- Location: {}\n", loc));
+    }
+    if let Some(user) = active_user_display.as_deref() {
+        prompt.push_str(&format!("- Logged-in User / Owner: {}\n", user));
+    }
+    if let Some(staff) = active_staff_display.as_deref() {
+        prompt.push_str(&format!("- Active Staff / Operator: {}\n", staff));
+    }
+    if !staff_list.is_empty() {
+        prompt.push_str(&format!("- Team / Staff: {}\n", staff_list.join(", ")));
+    }
+    let cat_str = default_cat.unwrap_or_else(|| "General".to_string());
+    let col_str = default_col.unwrap_or_else(|| "All Products".to_string());
+    let unit_str = default_unit.unwrap_or_else(|| "Units (pcs)".to_string());
+    prompt.push_str(&format!("- Catalog Defaults: Default Category = '{}', Default Collection = '{}', Default Unit = '{}'\n", cat_str, col_str, unit_str));
+    prompt.push_str("=============================================\n\n");
 
     // Pull brand foundation from UserDB
     if let Ok(mut rows) = conn
@@ -512,6 +750,10 @@ async fn run_openai_compatible_turn(
         .post(base_url)
         .header("Authorization", format!("Bearer {}", api_key))
         .header("Content-Type", "application/json");
+
+    if base_url.contains("generativelanguage.googleapis.com") {
+        req = req.header("x-goog-api-key", api_key);
+    }
 
     if is_openrouter {
         req = req
@@ -787,6 +1029,10 @@ async fn run_anthropic_turn(
 #[tauri::command]
 pub async fn start_chat_session(
     title: Option<String>,
+    user_id: Option<String>,
+    staff_id: Option<String>,
+    model: Option<String>,
+    provider: Option<String>,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ChatSession, String> {
     state.require_license().await?;
@@ -797,10 +1043,49 @@ pub async fn start_chat_session(
     let session_id = format!("sess_{}", &Uuid::new_v4().to_string().replace('-', "")[..12]);
     let session_title = title.unwrap_or_else(|| "New Conversation".to_string());
 
+    let mut eff_staff_id = staff_id;
+    let mut eff_user_id = user_id;
+
+    if eff_staff_id.is_none() && eff_user_id.is_none() {
+        if let Ok(mut rows) = conn
+            .query(
+                "SELECT id FROM shop_staff WHERE profile_id = ?1 AND is_active = 1 ORDER BY created_at ASC LIMIT 1",
+                crate::turso_params![profile_id.clone()],
+            )
+            .await
+        {
+            if let Ok(Some(row)) = rows.next().await {
+                eff_staff_id = row.get(0).unwrap_or(None);
+                eff_user_id = eff_staff_id.clone();
+            }
+        }
+        if eff_user_id.is_none() {
+            if let Ok(mut rows) = conn
+                .query(
+                    "SELECT id FROM users WHERE is_active = 1 ORDER BY created_at ASC LIMIT 1",
+                    crate::turso_params![],
+                )
+                .await
+            {
+                if let Ok(Some(row)) = rows.next().await {
+                    eff_user_id = row.get(0).unwrap_or(None);
+                }
+            }
+        }
+    }
+
     conn.execute(
-        "INSERT INTO agent_chat_sessions (id, profile_id, title, created_at, updated_at) \
-         VALUES (?1, ?2, ?3, strftime('%s','now'), strftime('%s','now'))",
-        crate::turso_params![session_id.clone(), profile_id.clone(), session_title.clone()],
+        "INSERT INTO agent_chat_sessions (id, profile_id, user_id, staff_id, title, model, provider, total_tokens, prompt_tokens, completion_tokens, total_cost, message_count, tool_call_count, last_message_preview, created_at, updated_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, 0, 0, 0.0, 0, 0, NULL, strftime('%s','now'), strftime('%s','now'))",
+        crate::turso_params![
+            session_id.clone(),
+            profile_id.clone(),
+            eff_user_id.clone(),
+            eff_staff_id.clone(),
+            session_title.clone(),
+            model.clone(),
+            provider.clone(),
+        ],
     )
     .await
     .map_err(|e| e.to_string())?;
@@ -808,7 +1093,20 @@ pub async fn start_chat_session(
     Ok(ChatSession {
         id: session_id,
         profile_id,
+        user_id: eff_user_id,
+        staff_id: eff_staff_id,
         title: session_title,
+        model,
+        provider,
+        total_tokens: 0,
+        prompt_tokens: 0,
+        completion_tokens: 0,
+        total_cost: 0.0,
+        message_count: 0,
+        tool_call_count: 0,
+        last_message_preview: None,
+        is_pinned: false,
+        is_saved: false,
         created_at: chrono::Utc::now().timestamp(),
         updated_at: chrono::Utc::now().timestamp(),
     })
@@ -825,8 +1123,8 @@ pub async fn list_chat_sessions(
 
     let mut rows = conn
         .query(
-            "SELECT id, profile_id, title, created_at, updated_at \
-             FROM agent_chat_sessions WHERE profile_id = ?1 ORDER BY updated_at DESC LIMIT 50",
+            "SELECT id, profile_id, user_id, staff_id, title, model, provider, total_tokens, prompt_tokens, completion_tokens, total_cost, message_count, tool_call_count, last_message_preview, COALESCE(is_pinned, 0), COALESCE(is_saved, 0), created_at, updated_at \
+             FROM agent_chat_sessions WHERE profile_id = ?1 ORDER BY is_pinned DESC, updated_at DESC LIMIT 100",
             crate::turso_params![profile_id],
         )
         .await
@@ -837,13 +1135,118 @@ pub async fn list_chat_sessions(
         sessions.push(ChatSession {
             id: row.get(0).map_err(|e| e.to_string())?,
             profile_id: row.get(1).map_err(|e| e.to_string())?,
-            title: row.get(2).unwrap_or_else(|_| "Conversation".into()),
-            created_at: row.get::<i64>(3).unwrap_or(0),
-            updated_at: row.get::<i64>(4).unwrap_or(0),
+            user_id: row.get(2).unwrap_or(None),
+            staff_id: row.get(3).unwrap_or(None),
+            title: row.get(4).unwrap_or_else(|_| "Conversation".into()),
+            model: row.get(5).unwrap_or(None),
+            provider: row.get(6).unwrap_or(None),
+            total_tokens: row.get::<i64>(7).unwrap_or(0),
+            prompt_tokens: row.get::<i64>(8).unwrap_or(0),
+            completion_tokens: row.get::<i64>(9).unwrap_or(0),
+            total_cost: row.get::<f64>(10).unwrap_or(0.0),
+            message_count: row.get::<i64>(11).unwrap_or(0),
+            tool_call_count: row.get::<i64>(12).unwrap_or(0),
+            last_message_preview: row.get(13).unwrap_or(None),
+            is_pinned: row.get::<i64>(14).unwrap_or(0) == 1,
+            is_saved: row.get::<i64>(15).unwrap_or(0) == 1,
+            created_at: row.get::<i64>(16).unwrap_or(0),
+            updated_at: row.get::<i64>(17).unwrap_or(0),
         });
     }
 
     Ok(sessions)
+}
+
+#[tauri::command]
+pub async fn rename_chat_session(
+    session_id: String,
+    title: String,
+    state: State<'_, Arc<AppState>>,
+) -> Result<(), String> {
+    state.require_license().await?;
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    conn.execute(
+        "UPDATE agent_chat_sessions SET title = ?1, updated_at = strftime('%s','now') WHERE id = ?2 AND profile_id = ?3",
+        crate::turso_params![title.trim(), session_id, profile_id],
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn toggle_pin_chat_session(
+    session_id: String,
+    is_pinned: bool,
+    state: State<'_, Arc<AppState>>,
+) -> Result<bool, String> {
+    state.require_license().await?;
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let val: i64 = if is_pinned { 1 } else { 0 };
+    conn.execute(
+        "UPDATE agent_chat_sessions SET is_pinned = ?1, updated_at = strftime('%s','now') WHERE id = ?2 AND profile_id = ?3",
+        crate::turso_params![val, session_id, profile_id],
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+
+    Ok(is_pinned)
+}
+
+#[tauri::command]
+pub async fn toggle_save_chat_session(
+    session_id: String,
+    is_saved: bool,
+    state: State<'_, Arc<AppState>>,
+) -> Result<bool, String> {
+    state.require_license().await?;
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let val: i64 = if is_saved { 1 } else { 0 };
+    conn.execute(
+        "UPDATE agent_chat_sessions SET is_saved = ?1, updated_at = strftime('%s','now') WHERE id = ?2 AND profile_id = ?3",
+        crate::turso_params![val, session_id, profile_id],
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+
+    Ok(is_saved)
+}
+
+#[tauri::command]
+pub async fn delete_chat_session(
+    session_id: String,
+    state: State<'_, Arc<AppState>>,
+) -> Result<(), String> {
+    state.require_license().await?;
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    conn.execute(
+        "DELETE FROM agent_chat_messages WHERE session_id = ?1",
+        crate::turso_params![session_id.clone()],
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+
+    conn.execute(
+        "DELETE FROM agent_chat_sessions WHERE id = ?1 AND profile_id = ?2",
+        crate::turso_params![session_id, profile_id],
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+
+    Ok(())
 }
 
 #[tauri::command]
@@ -965,6 +1368,27 @@ pub async fn send_chat_message(
     // 3. Build system prompt & load message history
     let system_prompt = build_system_prompt(&conn, &profile_id).await;
 
+    // 3b. If an attachment is provided, upload it to configured storage (Webflow priority 1, R2 priority 2)
+    let mut uploaded_media_info: Option<crate::commands::media::MediaRow> = None;
+    if let Some(ref att) = attachment {
+        match crate::commands::media::upload_invoice_attachment(
+            &conn,
+            &profile_id,
+            &att.name,
+            &att.mime_type,
+            &att.data_base64,
+        )
+        .await
+        {
+            Ok(m_row) => {
+                uploaded_media_info = Some(m_row);
+            }
+            Err(e) => {
+                eprintln!("[Agents] Warning: attachment upload error: {}", e);
+            }
+        }
+    }
+
     let mut history_rows = conn
         .query(
             "SELECT role, content, tool_calls_json FROM agent_chat_messages \
@@ -1010,6 +1434,14 @@ pub async fn send_chat_message(
                 };
 
                 let is_pdf = extracted_mime.contains("pdf") || att.name.to_lowercase().ends_with(".pdf");
+                let effective_text = if let Some(ref m) = uploaded_media_info {
+                    format!(
+                        "{}\n\n[Attached Invoice Document: \"{}\" | media_id: \"{}\" | storage: \"{}\" | url: \"{}\"]",
+                        content, m.filename, m.id, m.storage_provider, m.url
+                    )
+                } else {
+                    content
+                };
 
                 if is_anthropic {
                     let source_block = if is_pdf {
@@ -1038,7 +1470,7 @@ pub async fn send_chat_message(
                             source_block,
                             {
                                 "type": "text",
-                                "text": content
+                                "text": effective_text
                             }
                         ]
                     }));
@@ -1048,7 +1480,7 @@ pub async fn send_chat_message(
                         "content": [
                             {
                                 "type": "text",
-                                "text": content
+                                "text": effective_text
                             },
                             {
                                 "type": "image_url",
@@ -1079,7 +1511,7 @@ pub async fn send_chat_message(
     };
 
     let cancel_flag = state.chat_cancels.register(&request_id).await;
-    let client = reqwest::Client::new();
+    let client = crate::db::turso::create_shared_http_client();
 
     let (agent_user_id, agent_name) = match &resolved_provider {
         ResolvedProvider::Anthropic { .. } => {
@@ -1106,6 +1538,8 @@ pub async fn send_chat_message(
         profile_id: profile_id.clone(),
         agent_user_id: agent_user_id.to_string(),
         agent_name: agent_name.to_string(),
+        media_attachment_id: uploaded_media_info.as_ref().map(|m| m.id.clone()),
+        media_attachment_url: uploaded_media_info.as_ref().map(|m| m.url.clone()),
     };
 
     let mut total_assistant_text = String::new();
@@ -1373,18 +1807,71 @@ pub async fn send_chat_message(
             assistant_msg_id,
             session_id.clone(),
             total_assistant_text.clone(),
-            tool_calls_json
+            tool_calls_json.clone()
         ],
     )
     .await
     .map_err(|e| e.to_string())?;
 
-    conn.execute(
-        "UPDATE agent_chat_sessions SET updated_at = strftime('%s','now') WHERE id = ?1",
-        crate::turso_params![session_id.clone()],
-    )
-    .await
-    .map_err(|e| e.to_string())?;
+    // Calculate tokens & cost
+    let (eff_model, eff_provider) = match &resolved_provider {
+        ResolvedProvider::OpenAICompatible { model, is_openrouter, base_url, .. } => {
+            let p = if *is_openrouter {
+                "openrouter"
+            } else if base_url.contains("googleapis") {
+                "gemini"
+            } else if base_url.contains("deepseek") {
+                "deepseek"
+            } else if base_url.contains("groq") {
+                "groq"
+            } else {
+                "openai"
+            };
+            (model.clone(), p.to_string())
+        }
+        ResolvedProvider::Anthropic { model, .. } => (model.clone(), "anthropic".to_string()),
+    };
+
+    let prompt_tokens = estimate_tokens(&system_prompt) + estimate_tokens(&message);
+    let completion_tokens = estimate_tokens(&total_assistant_text)
+        + if let Some(ref tj) = tool_calls_json { estimate_tokens(tj) } else { 0 };
+    let total_turn_tokens = prompt_tokens + completion_tokens;
+    let turn_cost = estimate_cost(&eff_model, &eff_provider, prompt_tokens, completion_tokens);
+    let preview = if total_assistant_text.chars().count() > 120 {
+        format!("{}...", total_assistant_text.chars().take(117).collect::<String>())
+    } else {
+        total_assistant_text.clone()
+    };
+    let tool_count = all_tool_results.len() as i64;
+
+    let _ = conn.execute(
+        "UPDATE agent_chat_sessions SET \
+            model = COALESCE(?2, model), \
+            provider = COALESCE(?3, provider), \
+            prompt_tokens = prompt_tokens + ?4, \
+            completion_tokens = completion_tokens + ?5, \
+            total_tokens = total_tokens + ?6, \
+            total_cost = total_cost + ?7, \
+            message_count = message_count + 2, \
+            tool_call_count = tool_call_count + ?8, \
+            last_message_preview = ?9, \
+            updated_at = strftime('%s','now') \
+         WHERE id = ?1",
+        crate::turso_params![
+            session_id.clone(),
+            eff_model.clone(),
+            eff_provider.clone(),
+            prompt_tokens,
+            completion_tokens,
+            total_turn_tokens,
+            turn_cost,
+            tool_count,
+            preview,
+        ],
+    ).await;
+
+    // Aggregate into agent_analytics
+    let _ = aggregate_agent_analytics(&conn, &profile_id).await;
 
     // 5. Emit done event
     let _ = app.emit(
@@ -1399,4 +1886,63 @@ pub async fn send_chat_message(
 
     state.chat_cancels.remove(&request_id).await;
     Ok(())
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ModelPriceInfo {
+    pub id: String,
+    pub name: String,
+    pub prompt_price_1m: f64,
+    pub completion_price_1m: f64,
+    pub formatted: String,
+}
+
+#[tauri::command]
+pub async fn get_openrouter_pricing() -> Result<HashMap<String, ModelPriceInfo>, String> {
+    let api_key = std::env::var("OPENROUTER_API_KEY").unwrap_or_default();
+    let client = crate::db::turso::create_shared_http_client();
+
+    let mut req = client.get("https://openrouter.ai/api/v1/models");
+    if !api_key.trim().is_empty() {
+        req = req.header("Authorization", format!("Bearer {}", api_key.trim()));
+    }
+
+    let resp = req.send().await.map_err(|e| e.to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!("OpenRouter models API returned status {}", resp.status()));
+    }
+
+    let body: Value = resp.json().await.map_err(|e| e.to_string())?;
+    let mut map = HashMap::new();
+
+    if let Some(arr) = body.get("data").and_then(|d| d.as_array()) {
+        for m in arr {
+            if let (Some(id), Some(pricing)) = (m.get("id").and_then(|v| v.as_str()), m.get("pricing")) {
+                let p_str = pricing.get("prompt").and_then(|v| v.as_str()).unwrap_or("0");
+                let c_str = pricing.get("completion").and_then(|v| v.as_str()).unwrap_or("0");
+                let p_val: f64 = p_str.parse().unwrap_or(0.0) * 1_000_000.0;
+                let c_val: f64 = c_str.parse().unwrap_or(0.0) * 1_000_000.0;
+                let name = m.get("name").and_then(|v| v.as_str()).unwrap_or(id).to_string();
+                let formatted = format!("${:.2} / ${:.2}", p_val, c_val);
+
+                let info = ModelPriceInfo {
+                    id: id.to_string(),
+                    name,
+                    prompt_price_1m: p_val,
+                    completion_price_1m: c_val,
+                    formatted,
+                };
+
+                // Insert exact id
+                map.insert(id.to_string(), info.clone());
+
+                // Also insert short alias if prefixed (e.g. "google/gemini-3.1-flash-lite" -> "gemini-3.1-flash-lite")
+                if let Some(stripped) = id.strip_prefix("google/").or_else(|| id.strip_prefix("anthropic/")).or_else(|| id.strip_prefix("openai/")).or_else(|| id.strip_prefix("deepseek/")) {
+                    map.entry(stripped.to_string()).or_insert_with(|| info.clone());
+                }
+            }
+        }
+    }
+
+    Ok(map)
 }

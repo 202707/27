@@ -24,6 +24,7 @@ export default component$(() => {
 
   const org = useSignal<any>(null);
   const settings = useSignal<any>(null);
+  const currentUserId = useSignal<string | null>(null);
   const isSaving = useSignal(false);
   const planAllocations = useSignal<{ total_slots: number; used_slots: number; available_slots: number; current_plan: string } | null>(null);
   const assigningProfile = useSignal<string | null>(null);
@@ -50,13 +51,21 @@ export default component$(() => {
     track(() => settingsCtx.profile);
     try {
       fetchError.value = null;
-      const fetchedOrg: any = await invoke("get_organization");
-      const fetchedSettings: any = await invoke("get_settings");
-      const fetchedAllocations: any = await invoke("get_plan_allocations").catch(() => null);
+      const [fetchedOrg, fetchedSettings, fetchedAllocations, auth]: [any, any, any, any] = await Promise.all([
+        invoke("get_organization").catch(() => null),
+        invoke("get_settings").catch(() => null),
+        invoke("get_plan_allocations").catch(() => null),
+        invoke("auth_status").catch(() => null),
+      ]);
 
       org.value = fetchedOrg;
       settings.value = fetchedSettings;
       planAllocations.value = fetchedAllocations;
+      if (auth?.user?.id) {
+        currentUserId.value = auth.user.id;
+      } else if (auth?.user_id) {
+        currentUserId.value = auth.user_id;
+      }
 
       if (fetchedSettings) {
         const s = fetchedSettings as any;
@@ -111,18 +120,27 @@ export default component$(() => {
     }
   };
 
-  // If status is not active/grace/trial, fallback to FREE effective plan unless profile is allocated PRO
+  // Active workspace plan determination:
+  // If the profile's allocated_plan is explicitly FREE, it is FREE.
+  // If allocated_plan is a paid tier (PRO, BUSINESS, BASIC), it is that tier if license is active.
+  // If allocated_plan is empty, fallback to global plan if active, else FREE.
   const licStatus = (ctx.license.value?.status || "").toLowerCase();
   const isLicActive = licStatus === "active" || licStatus === "grace" || licStatus === "trial";
   const globalPlan = (ctx.license.value?.plan || "FREE").trim().toUpperCase();
   const activeProfile = ctx.profiles.value.find(p => p.id === ctx.activeProfileId.value);
-  const profileAllocatedPlan = (activeProfile?.allocated_plan || "FREE").trim().toUpperCase();
+  const profileAllocatedPlan = (activeProfile?.allocated_plan || "").trim().toUpperCase();
 
-  const isPro = (profileAllocatedPlan !== "FREE") || (isLicActive && globalPlan !== "FREE");
-  const effectivePlan = isPro ? (globalPlan !== "FREE" ? globalPlan : profileAllocatedPlan) : "FREE";
+  const effectivePlan = profileAllocatedPlan !== ""
+    ? (profileAllocatedPlan === "FREE" ? "FREE" : (isLicActive ? profileAllocatedPlan : "FREE"))
+    : (isLicActive && globalPlan !== "" && globalPlan !== "FREE" ? globalPlan : "FREE");
 
   const planDetails = getPlanDetails(effectivePlan);
   const isTrial = licStatus === "trial";
+
+  const nowSec = Date.now() / 1000;
+  const subExpiresAt = org.value?.subscription_expires_at;
+  const hasFutureSub = subExpiresAt && subExpiresAt > nowSec;
+  const isOrgOwner = !currentUserId.value || !org.value?.owner_user_id || org.value.owner_user_id === currentUserId.value;
 
   const formatDate = (timestamp: number) => {
     if (!timestamp) return "N/A";
@@ -220,15 +238,15 @@ export default component$(() => {
                       <div style="text-align: right; background: rgba(0,0,0,0.2); padding: 0.75rem 1rem; border-radius: 0.75rem; backdrop-filter: blur(4px);">
                         <div style="font-size:0.75rem; text-transform:uppercase; letter-spacing:0.05em; opacity:0.8; margin-bottom:0.25rem; display:flex; align-items:center; justify-content:flex-end; gap:0.375rem;">
                           <LuCalendarClock class="w-3.5 h-3.5" />
-                          {isTrial ? "Trial Expires" : "Next Billing Date"}
+                          {isTrial && hasFutureSub ? "Trial Expires" : hasFutureSub ? "Next Billing Date" : "Billing Status"}
                         </div>
                         <div style="font-size:1.125rem; font-weight:600;">
-                          {formatDate(org.value?.subscription_expires_at)}
+                          {hasFutureSub ? formatDate(subExpiresAt!) : (effectivePlan === "FREE" ? "Free Tier" : "Active")}
                         </div>
                       </div>
                     </div>
 
-                    {isTrial && org.value?.subscription_expires_at && (
+                    {isTrial && hasFutureSub && (
                       <div style="margin-top: 2rem; padding:1rem 1.25rem; background:rgba(255,255,255,0.15); border:1px solid rgba(255,255,255,0.2); border-radius:0.75rem; backdrop-filter: blur(8px); display:flex; align-items:center; gap:0.75rem; z-index: 10; position:relative;">
                         <LuAlertCircle class="w-5 h-5 flex-shrink-0" />
                         <div style="font-size:0.9375rem; font-weight:500;">
@@ -250,8 +268,10 @@ export default component$(() => {
                     </div>
                     
                     <div style="background:var(--bg-card); border:1px solid var(--border-color); border-radius:0.75rem; overflow:hidden;">
-                      {ctx.profiles.value.map(p => {
-                        const isPro = (p.allocated_plan || "FREE").toUpperCase() !== "FREE";
+                      {ctx.profiles.value
+                        .filter(p => !org.value?.id || !p.organization_id || p.organization_id === org.value.id)
+                        .map(p => {
+                        const isProfPro = (p.allocated_plan || "FREE").toUpperCase() !== "FREE";
                         const now = Date.now() / 1000;
                         const locked = p.plan_allocated_at && (now - p.plan_allocated_at < 2592000);
                         const daysLeft = locked ? Math.ceil((2592000 - (now - p.plan_allocated_at!)) / 86400) : 0;
@@ -274,19 +294,21 @@ export default component$(() => {
                                   {isActive && <span style="font-size:0.65rem; background:var(--muted); padding:0.125rem 0.375rem; border-radius:1rem; text-transform:uppercase;">Active</span>}
                                 </div>
                                 <div style="font-size:0.75rem; color:var(--text-secondary); margin-top:0.125rem;">
-                                  Currently: <span style={{ fontWeight: 600, color: isPro ? planDetails.color : "var(--text-secondary)" }}>{(p.allocated_plan || "FREE").toUpperCase()}</span>
+                                  Currently: <span style={{ fontWeight: 600, color: isProfPro ? (getPlanDetails(p.allocated_plan || "PRO").color) : "var(--text-secondary)" }}>{(p.allocated_plan || "FREE").toUpperCase()}</span>
                                 </div>
                               </div>
                             </div>
                             <div>
-                              {!isActive ? (
+                              {!isOrgOwner ? (
+                                <div style="font-size:0.75rem; color:var(--text-secondary);">Managed by organization owner</div>
+                              ) : !isActive ? (
                                 <div style="font-size:0.75rem; color:var(--text-secondary);">Switch workspace to manage plan</div>
                               ) : locked ? (
                                 <div style="font-size:0.75rem; color:var(--text-secondary); display:flex; align-items:center; gap:0.375rem;" title="Plan was changed recently.">
                                   <LuCalendarClock class="w-3.5 h-3.5" />
                                   Locked ({daysLeft}d)
                                 </div>
-                              ) : isPro ? (
+                              ) : isProfPro ? (
                                 <button
                                   type="button"
                                   onClick$={() => handleAssignPlan(p.id, "FREE")}

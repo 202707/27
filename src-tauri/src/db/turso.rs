@@ -49,10 +49,11 @@ impl DynamicDnsResolver {
 impl Resolve for DynamicDnsResolver {
     fn resolve(&self, name: Name) -> reqwest::dns::Resolving {
         let clean_domain = name.as_str().trim_end_matches('.').to_string();
+        let host = clean_domain.split(':').next().unwrap_or(&clean_domain).to_string();
         let resolver = self.resolver.clone();
         Box::pin(async move {
             // 1. Try system DNS first (Android Bionic netd / OS native DNS)
-            if let Ok(std_addrs) = tokio::net::lookup_host(format!("{}:443", clean_domain)).await {
+            if let Ok(std_addrs) = tokio::net::lookup_host(format!("{}:443", host)).await {
                 let addrs: Vec<SocketAddr> = std_addrs.collect();
                 if !addrs.is_empty() {
                     return Ok(Box::new(addrs.into_iter()) as Addrs);
@@ -60,7 +61,7 @@ impl Resolve for DynamicDnsResolver {
             }
 
             // 2. Fallback to hickory multi-provider public DNS (Google, Cloudflare, Quad9)
-            if let Ok(lookup) = resolver.lookup_ip(&clean_domain).await {
+            if let Ok(lookup) = resolver.lookup_ip(&host).await {
                 let addrs: Vec<SocketAddr> = lookup.into_iter().map(|ip| SocketAddr::new(ip, 443)).collect();
                 if !addrs.is_empty() {
                     return Ok(Box::new(addrs.into_iter()) as Addrs);
@@ -69,7 +70,7 @@ impl Resolve for DynamicDnsResolver {
 
             Err(Box::new(std::io::Error::new(
                 std::io::ErrorKind::NotFound,
-                format!("Failed to resolve DNS for {}", clean_domain),
+                format!("Failed to resolve DNS for {}", host),
             )) as Box<dyn std::error::Error + Send + Sync>)
         })
     }
@@ -80,7 +81,8 @@ pub fn create_shared_http_client() -> reqwest::Client {
     reqwest::Client::builder()
         .user_agent("BusinessKit/1.0")
         .dns_resolver(resolver)
-        .timeout(std::time::Duration::from_secs(45))
+        .connect_timeout(std::time::Duration::from_secs(15))
+        .timeout(std::time::Duration::from_secs(180))
         .build()
         .unwrap_or_else(|_| reqwest::Client::new())
 }

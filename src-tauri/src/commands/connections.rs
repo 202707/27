@@ -259,7 +259,7 @@ pub async fn fetch_external_profiles(
     _state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<ExternalProfile>, String> {
     if service == "zernio" {
-        let client = reqwest::Client::new();
+        let client = crate::db::turso::create_shared_http_client();
         let resp = client
             .get("https://api.zernio.com/v1/profiles")
             .header("Authorization", format!("Bearer {}", api_key))
@@ -319,7 +319,7 @@ pub async fn fetch_external_profiles(
     }
 
     if service == "webflow" {
-        let client = reqwest::Client::new();
+        let client = crate::db::turso::create_shared_http_client();
         let resp = client
             .get("https://api.webflow.com/v2/sites")
             .header("Authorization", format!("Bearer {}", api_key.trim()))
@@ -403,7 +403,7 @@ pub async fn fetch_openrouter_models(
         }
     }
 
-    let client = reqwest::Client::new();
+    let client = crate::db::turso::create_shared_http_client();
     let mut req = client
         .get("https://openrouter.ai/api/v1/models")
         .header("User-Agent", "BusinessKitApp/1.0")

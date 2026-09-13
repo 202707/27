@@ -1,6 +1,6 @@
 [package]
 name = "businesskit"
-version = "0.0.16"
+version = "0.0.17"
 description = "BusinessKit Desktop App"
 authors = ["BusinessKit"]
 license = ""
@@ -49,7 +49,7 @@ rgb = "0.8"
 md5 = "0.7"
 
 # HTTP client — CF API, GitHub releases, WorkOS
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-webpki-roots", "stream", "multipart", "hickory-dns"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-webpki-roots", "stream", "multipart"] }
 hickory-resolver = "0.24"
 urlencoding = "2"
 

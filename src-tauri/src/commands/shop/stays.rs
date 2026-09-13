@@ -1749,7 +1749,7 @@ pub async fn shop_sync_ota_ical(
     let raw_ics = if let Some(ref content) = data.ical_content {
         content.clone()
     } else if let Some(ref url) = data.ical_url {
-        let client = reqwest::Client::new();
+        let client = crate::db::turso::create_shared_http_client();
         let res = client
             .get(url)
             .send()

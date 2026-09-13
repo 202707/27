@@ -1,5 +1,6 @@
 // src/components/app/AgentChatModal.tsx
 // In-app Agent Chat UI with real-time token streaming and visual tool action cards.
+// Supports multi-provider AI model selection with @lobehub/icons logos.
 
 import {
   component$,
@@ -24,8 +25,15 @@ import {
   LuCheckCircle2,
   LuChevronDown,
   LuCheck,
+  LuCopy,
+  LuRotateCcw,
+  LuZap,
+  LuShield,
+  LuMessageSquare,
 } from "@qwikest/icons/lucide";
+import { invoke } from "@tauri-apps/api/core";
 import { listen, UnlistenFn } from "@tauri-apps/api/event";
+import { ProviderIcon } from "~/components/common/ProviderIcon";
 import {
   startChatSession,
   listChatSessions,
@@ -63,6 +71,15 @@ interface UiMessage {
   created_at: number;
 }
 
+import {
+  AGENT_PROVIDER_OPTIONS as MODAL_PROVIDER_OPTIONS,
+  AGENT_MODEL_OPTIONS as MODAL_MODEL_OPTIONS,
+  getModelDisplayName,
+  findProviderForModel,
+  detectDefaultAiConnection,
+  fetchAndApplyLivePricing,
+} from "~/lib/agent-config";
+
 const MODAL_DOMAIN_OPTIONS = [
   { id: "all", name: "All Domains", shortName: "All" },
   { id: "shop", name: "Shop & Stock", shortName: "Shop" },
@@ -75,6 +92,13 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
   const currentSessionId = useSignal<string | null>(null);
   const selectedDomain = useSignal<string>("all");
   const domainDropdownOpen = useSignal(false);
+  const selectedProvider = useSignal<string>("gemini");
+  const selectedModel = useSignal<string>("gemini-3.1-flash-lite");
+  const providerTab = useSignal<string>("gemini");
+  const modelSwitcherOpen = useSignal(false);
+  const autoMode = useSignal<"auto" | "ask" | "off">("auto");
+  const autoMenuOpen = useSignal(false);
+  const copiedMsgId = useSignal<string | null>(null);
   const messages = useSignal<UiMessage[]>([]);
   const inputValue = useSignal("");
   const isStreaming = useSignal(false);
@@ -83,6 +107,7 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
   const activeToolActions = useSignal<UiToolAction[]>([]);
   const errorBanner = useSignal("");
   const messagesEndRef = useSignal<HTMLDivElement>();
+  const inputRef = useSignal<HTMLInputElement>();
 
   const scrollToBottom = $(() => {
     if (messagesEndRef.value) {
@@ -143,6 +168,20 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
 
   const handleNewChat = $(async () => {
     try {
+      try {
+        const conns: any = await invoke("list_connections");
+        if (Array.isArray(conns) && conns.length > 0) {
+          const def = detectDefaultAiConnection(conns);
+          selectedProvider.value = def.provider;
+          selectedModel.value = def.model;
+          providerTab.value = def.provider;
+          localStorage.setItem("bk-agent-provider", def.provider);
+          localStorage.setItem("bk-agent-model", def.model);
+        }
+      } catch (e) {
+        console.warn("Could not load connection defaults for new chat:", e);
+      }
+
       const newSession = await startChatSession();
       sessions.value = [newSession, ...sessions.value];
       currentSessionId.value = newSession.id;
@@ -151,6 +190,33 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
     } catch (err: any) {
       console.error("Failed to start new chat session:", err);
       errorBanner.value = typeof err === "string" ? err : err.message || "Failed to start new session";
+    }
+  });
+
+  const handleSelectModel = $((providerId: string, modelId: string) => {
+    selectedProvider.value = providerId;
+    selectedModel.value = modelId;
+    localStorage.setItem("bk-agent-provider", providerId);
+    localStorage.setItem("bk-agent-model", modelId);
+    modelSwitcherOpen.value = false;
+  });
+
+  const handleCopy = $((msgId: string, text: string) => {
+    if (typeof navigator !== "undefined" && navigator.clipboard) {
+      navigator.clipboard.writeText(text);
+      copiedMsgId.value = msgId;
+      setTimeout(() => {
+        if (copiedMsgId.value === msgId) {
+          copiedMsgId.value = null;
+        }
+      }, 1500);
+    }
+  });
+
+  const handleRetry = $((text: string) => {
+    inputValue.value = text;
+    if (inputRef.value) {
+      inputRef.value.focus();
     }
   });
 
@@ -239,10 +305,34 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
     });
   });
 
+  // Load preferences and sessions on open
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(({ track }) => {
     track(() => isOpen);
     if (isOpen) {
+      const savedModel = localStorage.getItem("bk-agent-model");
+      const savedProvider = localStorage.getItem("bk-agent-provider");
+      const savedDomain = localStorage.getItem("bk-agent-domain");
+      if (savedModel) {
+        selectedModel.value = savedModel;
+        selectedProvider.value = savedProvider || findProviderForModel(savedModel);
+        providerTab.value = selectedProvider.value;
+      } else {
+        invoke<any[]>("list_connections")
+          .then((conns) => {
+            if (Array.isArray(conns) && conns.length > 0) {
+              const def = detectDefaultAiConnection(conns);
+              selectedProvider.value = def.provider;
+              selectedModel.value = def.model;
+              providerTab.value = def.provider;
+            }
+          })
+          .catch(() => {});
+      }
+      if (savedDomain) {
+        selectedDomain.value = savedDomain;
+      }
+      fetchAndApplyLivePricing().catch(() => {});
       loadSessions();
     }
   });
@@ -276,8 +366,8 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
         currentSessionId.value,
         text,
         reqId,
-        undefined,
-        undefined,
+        selectedProvider.value,
+        selectedModel.value,
         selectedDomain.value
       );
     } catch (err: any) {
@@ -301,6 +391,8 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
   });
 
   if (!isOpen) return null;
+
+  const currentModelsList = MODAL_MODEL_OPTIONS[providerTab.value] || MODAL_MODEL_OPTIONS["openrouter"];
 
   return (
     <div class="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 md:p-6 bg-black/60 backdrop-blur-sm animate-fadeIn">
@@ -346,17 +438,23 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
             })}
           </div>
 
+          {/* Sidebar Footer with Active Provider Logo */}
           <div class="pt-3 border-t border-[var(--border)] flex items-center justify-between text-[11px] text-[var(--text-tertiary)]">
-            <span class="flex items-center gap-1">
+            <div class="flex items-center gap-1.5 overflow-hidden">
+              <ProviderIcon provider={selectedProvider.value} size="0.95rem" />
+              <span class="truncate text-[var(--text-secondary)] font-medium">
+                {getModelDisplayName(selectedModel.value)}
+              </span>
+            </div>
+            <span class="flex items-center gap-1 shrink-0">
               <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block animate-pulse" />
-              Anthropic Sonnet
+              BYODB
             </span>
-            <span>BYODB Active</span>
           </div>
         </div>
 
         {/* Main Chat Area */}
-        <div class="flex-1 flex flex-col h-full bg-[var(--surface-1)]">
+        <div class="flex-1 flex flex-col h-full bg-[var(--surface-1)] relative">
           {/* Top Bar */}
           <div class="flex items-center justify-between px-4 py-3 border-b border-[var(--border)] bg-[var(--surface-1)]">
             <div class="flex items-center gap-3">
@@ -386,9 +484,10 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
                   type="button"
                   onClick$={() => {
                     domainDropdownOpen.value = !domainDropdownOpen.value;
+                    modelSwitcherOpen.value = false;
                   }}
                   class="h-7 px-2.5 rounded-lg bg-transparent border border-[var(--border)] hover:border-indigo-500/50 text-[var(--text-primary)] inline-flex items-center gap-1.5 text-xs font-medium cursor-pointer transition-colors"
-                  title="Filter agent domain (stroke-only)"
+                  title="Filter agent domain"
                 >
                   <LuLayers class="w-3.5 h-3.5 text-[var(--text-secondary)]" />
                   <span>
@@ -483,95 +582,321 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
             {messages.value.map((msg) => (
               <div
                 key={msg.id}
-                class={`flex flex-col ${msg.role === "user" ? "items-end" : "items-start"}`}
+                class={`flex flex-col group ${msg.role === "user" ? "items-end" : "items-start w-full"}`}
               >
-                <div
-                  class={`max-w-[85%] rounded-2xl p-3.5 text-xs sm:text-sm leading-relaxed ${
-                    msg.role === "user"
-                      ? "bg-indigo-600 text-white rounded-tr-sm shadow-sm"
-                      : "bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text-primary)] rounded-tl-sm"
-                  }`}
-                >
-                  {msg.role === "user" ? (
-                    <div class="whitespace-pre-wrap">{msg.content}</div>
-                  ) : (
-                    <MarkdownRenderer content={msg.content} />
-                  )}
-
-                  {/* Render executed tool actions */}
-                  {msg.toolActions && msg.toolActions.length > 0 && (
-                    <div class="mt-3 space-y-2 pt-2 border-t border-[var(--border)]/50">
-                      {msg.toolActions.map((tool) => (
-                        <ToolResultCard key={tool.id} tool={tool} />
-                      ))}
+                {msg.role === "user" ? (
+                  <div class="flex flex-col items-end max-w-[80%]">
+                    <div
+                      class="rounded-xl px-4 py-2.5 text-xs sm:text-sm leading-relaxed border border-[var(--border)] text-[var(--text-primary)] shadow-sm whitespace-pre-wrap"
+                      style="background: var(--surface-1); color: var(--text-primary);"
+                    >
+                      {msg.content}
                     </div>
-                  )}
-                </div>
+
+                    {/* User Action Buttons: Copy + Retry */}
+                    <div class="flex items-center gap-1 mt-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                      <button
+                        type="button"
+                        onClick$={() => handleCopy(msg.id, msg.content)}
+                        title={copiedMsgId.value === msg.id ? "Copied!" : "Copy message"}
+                        class="p-1 rounded text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-3)] transition-colors cursor-pointer"
+                      >
+                        {copiedMsgId.value === msg.id ? (
+                          <LuCheck class="w-3 h-3 text-emerald-500" />
+                        ) : (
+                          <LuCopy class="w-3 h-3" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick$={() => handleRetry(msg.content)}
+                        title="Retry message"
+                        class="p-1 rounded text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-3)] transition-colors cursor-pointer"
+                      >
+                        <LuRotateCcw class="w-3 h-3" />
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div class="w-full bg-transparent border-none shadow-none text-xs sm:text-sm leading-relaxed text-[var(--text-primary)]">
+                    <MarkdownRenderer content={msg.content} />
+
+                    {/* Render executed tool actions */}
+                    {msg.toolActions && msg.toolActions.length > 0 && (
+                      <div class="mt-2.5 space-y-2">
+                        {msg.toolActions.map((tool) => (
+                          <ToolResultCard key={tool.id} tool={tool} />
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             ))}
 
             {/* In-flight streaming message */}
             {isStreaming.value && (
-              <div class="flex flex-col items-start space-y-2">
-                <div class="max-w-[85%] rounded-2xl rounded-tl-sm p-3.5 text-xs sm:text-sm bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text-primary)] shadow-sm">
-                  {streamingText.value ? (
-                    <MarkdownRenderer content={streamingText.value} />
-                  ) : (
-                    <div class="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
-                      <span class="inline-block animate-spin w-3.5 h-3.5 border-2 border-indigo-500 border-t-transparent rounded-full" />
-                      <span>Thinking & evaluating tools...</span>
-                    </div>
-                  )}
+              <div class="w-full bg-transparent border-none shadow-none text-xs sm:text-sm leading-relaxed text-[var(--text-primary)]">
+                {streamingText.value ? (
+                  <MarkdownRenderer content={streamingText.value} />
+                ) : (
+                  <div class="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
+                    <span class="inline-block animate-spin w-3.5 h-3.5 border-2 border-indigo-500 border-t-transparent rounded-full" />
+                    <span>Thinking & evaluating tools...</span>
+                  </div>
+                )}
 
-                  {activeToolActions.value.length > 0 && (
-                    <div class="mt-3 space-y-2 pt-2 border-t border-[var(--border)]/50">
-                      {activeToolActions.value.map((tool) => (
-                        <ToolResultCard key={tool.id} tool={tool} />
-                      ))}
-                    </div>
-                  )}
-                </div>
+                {activeToolActions.value.length > 0 && (
+                  <div class="mt-2.5 space-y-2">
+                    {activeToolActions.value.map((tool) => (
+                      <ToolResultCard key={tool.id} tool={tool} />
+                    ))}
+                  </div>
+                )}
               </div>
             )}
 
             <div ref={messagesEndRef} />
           </div>
 
-          {/* Input Box */}
-          <div class="p-3 sm:p-4 border-t border-[var(--border)] bg-[var(--surface-1)]">
-            <form
-              preventdefault:submit
-              onSubmit$={handleSendMessage}
-              class="relative flex items-center bg-[var(--surface-2)] border border-[var(--border)] rounded-xl focus-within:ring-2 focus-within:ring-indigo-500/50 p-1.5 transition-all"
+          {/* Model Switcher Popover (Opens Bottom-Up Above Model Pill) */}
+          {modelSwitcherOpen.value && (
+            <div
+              class="absolute left-4 bottom-[72px] w-80 bg-[var(--surface-2)] border border-[var(--border)] rounded-xl shadow-2xl z-50 overflow-hidden flex flex-col animate-fadeIn"
             >
-              <input
-                type="text"
-                value={inputValue.value}
-                onInput$={(e) => (inputValue.value = (e.target as HTMLInputElement).value)}
-                placeholder="Message your agent (e.g. 'Add 20 units of SKU-1042 and invoice Acme')..."
-                disabled={isStreaming.value}
-                class="flex-1 bg-transparent border-none px-3 py-1.5 text-xs sm:text-sm text-[var(--text-primary)] placeholder-[var(--text-tertiary)] focus:outline-none"
-              />
+              {/* Provider Selection Tabs with @lobehub/icons Logos */}
+              <div class="flex p-2 gap-2 bg-[var(--surface-1)] border-b border-[var(--border)] overflow-x-auto custom-scrollbar items-center">
+                {MODAL_PROVIDER_OPTIONS.map((p) => {
+                  const isActive = providerTab.value === p.id;
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick$={() => (providerTab.value = p.id)}
+                      class={`px-2.5 py-1.5 rounded-lg text-xs font-medium border-none cursor-pointer transition-all flex items-center gap-1.5 shrink-0 whitespace-nowrap ${
+                        isActive
+                          ? "bg-[var(--surface-3)] text-[var(--text-primary)] shadow-sm font-semibold"
+                          : "bg-transparent text-[var(--text-secondary)] hover:bg-[var(--surface-3)]/60 hover:text-[var(--text-primary)]"
+                      }`}
+                    >
+                      <ProviderIcon provider={p.id} size="0.875rem" />
+                      <span>{p.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
 
-              {isStreaming.value ? (
-                <button
-                  type="button"
-                  onClick$={handleStop}
-                  class="p-2 rounded-lg bg-red-500 hover:bg-red-600 text-white font-medium text-xs flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
-                >
-                  <LuSquare class="w-3.5 h-3.5 fill-white" />
-                  <span>Stop</span>
-                </button>
-              ) : (
-                <button
-                  type="submit"
-                  disabled={!inputValue.value.trim()}
-                  class="p-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white transition-all cursor-pointer shrink-0"
-                >
-                  <LuSend class="w-4 h-4" />
-                </button>
-              )}
-            </form>
+              {/* Models List for Selected Provider */}
+              <div class="overflow-y-auto p-1.5 flex flex-col gap-1 max-h-60 custom-scrollbar">
+                {currentModelsList.map((m) => {
+                  const isSelected = selectedModel.value === m.id;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick$={() => handleSelectModel(providerTab.value, m.id)}
+                      class={`w-full text-left p-2 rounded-lg border cursor-pointer flex items-center justify-between gap-2 transition-all ${
+                        isSelected
+                          ? "border-transparent bg-[var(--surface-3)] text-[var(--text-primary)] font-medium"
+                          : "border-transparent bg-transparent text-[var(--text-secondary)] hover:bg-[var(--surface-3)]/60 hover:text-[var(--text-primary)]"
+                      }`}
+                    >
+                      <div class="flex items-center gap-2 min-w-0 flex-1">
+                        <ProviderIcon provider={m.provider || providerTab.value} size="1.125rem" />
+                        <div class="flex flex-col min-w-0 flex-1">
+                          <div class="flex items-center gap-1.5">
+                            <span class="text-xs font-medium text-[var(--text-primary)] truncate">
+                              {m.name}
+                            </span>
+                            {m.badge && (
+                              <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-[var(--surface-1)] border border-[var(--border)] text-[var(--text-secondary)]">
+                                {m.badge}
+                              </span>
+                            )}
+                          </div>
+                          <span class="font-mono text-[10px] text-[var(--text-tertiary)] truncate">
+                            {m.id}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div class="flex items-center gap-1.5 shrink-0">
+                        {m.price && (
+                          <span class="text-[10px] text-[var(--text-tertiary)] font-mono">
+                            {m.price}
+                          </span>
+                        )}
+                        {isSelected && (
+                          <LuCheck class="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                        )}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Auto Mode Tool Selector Popover */}
+          {autoMenuOpen.value && (
+            <div
+              class="absolute left-40 bottom-[72px] w-52 bg-[var(--surface-2)] border border-[var(--border)] rounded-xl shadow-2xl z-50 p-1 flex flex-col gap-0.5 animate-fadeIn"
+            >
+              <div class="px-2 py-1 text-[10px] font-semibold text-[var(--text-tertiary)] uppercase tracking-wider">
+                Tool Execution Mode
+              </div>
+              <button
+                type="button"
+                onClick$={() => {
+                  autoMode.value = "auto";
+                  autoMenuOpen.value = false;
+                }}
+                class={`w-full text-left px-2.5 py-1.5 rounded-md text-xs border-none cursor-pointer flex items-center justify-between gap-2 transition-colors ${
+                  autoMode.value === "auto"
+                    ? "bg-[var(--surface-3)] font-semibold text-emerald-500"
+                    : "bg-transparent text-[var(--text-primary)] hover:bg-[var(--surface-3)]/60"
+                }`}
+              >
+                <div class="flex items-center gap-2">
+                  <LuZap class="w-3.5 h-3.5 text-emerald-500" />
+                  <span>Auto Execute</span>
+                </div>
+                {autoMode.value === "auto" && <LuCheck class="w-3 h-3" />}
+              </button>
+              <button
+                type="button"
+                onClick$={() => {
+                  autoMode.value = "ask";
+                  autoMenuOpen.value = false;
+                }}
+                class={`w-full text-left px-2.5 py-1.5 rounded-md text-xs border-none cursor-pointer flex items-center justify-between gap-2 transition-colors ${
+                  autoMode.value === "ask"
+                    ? "bg-[var(--surface-3)] font-semibold text-amber-500"
+                    : "bg-transparent text-[var(--text-primary)] hover:bg-[var(--surface-3)]/60"
+                }`}
+              >
+                <div class="flex items-center gap-2">
+                  <LuShield class="w-3.5 h-3.5 text-amber-500" />
+                  <span>Ask Before Run</span>
+                </div>
+                {autoMode.value === "ask" && <LuCheck class="w-3 h-3" />}
+              </button>
+              <button
+                type="button"
+                onClick$={() => {
+                  autoMode.value = "off";
+                  autoMenuOpen.value = false;
+                }}
+                class={`w-full text-left px-2.5 py-1.5 rounded-md text-xs border-none cursor-pointer flex items-center justify-between gap-2 transition-colors ${
+                  autoMode.value === "off"
+                    ? "bg-[var(--surface-3)] font-semibold text-[var(--text-primary)]"
+                    : "bg-transparent text-[var(--text-secondary)] hover:bg-[var(--surface-3)]/60 hover:text-[var(--text-primary)]"
+                }`}
+              >
+                <div class="flex items-center gap-2">
+                  <LuMessageSquare class="w-3.5 h-3.5" />
+                  <span>Chat Only</span>
+                </div>
+                {autoMode.value === "off" && <LuCheck class="w-3 h-3" />}
+              </button>
+            </div>
+          )}
+
+          {/* Input Box & Toolbar */}
+          <div class="p-3 sm:p-4 border-t border-[var(--border)] bg-[var(--surface-1)]">
+            <div class="bg-[var(--surface-2)] border border-[var(--border)] rounded-xl focus-within:ring-2 focus-within:ring-indigo-500/50 p-2 transition-all flex flex-col gap-2">
+              <form
+                preventdefault:submit
+                onSubmit$={handleSendMessage}
+                class="relative flex items-center"
+              >
+                <input
+                  ref={inputRef}
+                  type="text"
+                  value={inputValue.value}
+                  onInput$={(e) => (inputValue.value = (e.target as HTMLInputElement).value)}
+                  placeholder="Message your agent (e.g. 'Add 20 units of SKU-1042 and invoice Acme')..."
+                  disabled={isStreaming.value}
+                  class="flex-1 bg-transparent border-none px-2 py-1 text-xs sm:text-sm text-[var(--text-primary)] placeholder-[var(--text-tertiary)] focus:outline-none"
+                />
+
+                {isStreaming.value ? (
+                  <button
+                    type="button"
+                    onClick$={handleStop}
+                    class="p-2 rounded-lg bg-red-500 hover:bg-red-600 text-white font-medium text-xs flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+                  >
+                    <LuSquare class="w-3.5 h-3.5 fill-white" />
+                    <span>Stop</span>
+                  </button>
+                ) : (
+                  <button
+                    type="submit"
+                    disabled={!inputValue.value.trim()}
+                    class="p-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white transition-all cursor-pointer shrink-0"
+                  >
+                    <LuSend class="w-4 h-4" />
+                  </button>
+                )}
+              </form>
+
+              {/* Bottom Toolbar Pills */}
+              <div class="flex items-center justify-between pt-1 border-t border-[var(--border)]/60 text-xs">
+                <div class="flex items-center gap-2">
+                  {/* Model Selector Pill with Crisp Provider Icon */}
+                  <button
+                    type="button"
+                    onClick$={() => {
+                      modelSwitcherOpen.value = !modelSwitcherOpen.value;
+                      autoMenuOpen.value = false;
+                      domainDropdownOpen.value = false;
+                    }}
+                    title="Switch AI Model & Provider"
+                    class="h-6 px-2 rounded-md bg-[var(--surface-3)] border border-[var(--border)] hover:border-indigo-500/50 text-[var(--text-primary)] inline-flex items-center gap-1.5 text-[11px] font-medium cursor-pointer transition-colors"
+                  >
+                    <ProviderIcon provider={selectedProvider.value} size="0.875rem" />
+                    <span class="max-w-[130px] truncate">
+                      {getModelDisplayName(selectedModel.value)}
+                    </span>
+                    <LuChevronDown class="w-3 h-3 text-[var(--text-secondary)] opacity-60" />
+                  </button>
+
+                  {/* Auto Tools Dropdown */}
+                  <button
+                    type="button"
+                    onClick$={() => {
+                      autoMenuOpen.value = !autoMenuOpen.value;
+                      modelSwitcherOpen.value = false;
+                      domainDropdownOpen.value = false;
+                    }}
+                    title="Switch tool execution mode"
+                    class={`h-6 px-2 rounded-md border text-[11px] font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                      autoMode.value === "auto"
+                        ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-500"
+                        : autoMode.value === "ask"
+                        ? "bg-amber-500/10 border-amber-500/30 text-amber-500"
+                        : "bg-[var(--surface-3)] border-[var(--border)] text-[var(--text-secondary)]"
+                    }`}
+                  >
+                    {autoMode.value === "auto" ? (
+                      <LuZap class="w-3 h-3" />
+                    ) : autoMode.value === "ask" ? (
+                      <LuShield class="w-3 h-3" />
+                    ) : (
+                      <LuMessageSquare class="w-3 h-3" />
+                    )}
+                    <span>
+                      {autoMode.value === "auto" ? "Auto" : autoMode.value === "ask" ? "Ask First" : "Chat Only"}
+                    </span>
+                    <LuChevronDown class="w-3 h-3 opacity-60" />
+                  </button>
+                </div>
+
+                <div class="text-[10px] text-[var(--text-tertiary)] font-mono hidden sm:block">
+                  Press Enter to send
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -659,8 +984,8 @@ const ToolResultCard = component$<{ tool: UiToolAction }>(({ tool }) => {
   };
 
   return (
-    <div class="rounded-xl border border-[var(--border)] bg-[var(--surface-1)] p-3 text-xs space-y-1.5 shadow-sm">
-      <div class="flex items-center justify-between">
+    <div class="rounded-xl border border-[var(--border)] bg-[var(--surface-2)] overflow-hidden shadow-sm flex flex-col text-xs">
+      <div class="flex items-center justify-between px-3 py-2 bg-[var(--surface-3)] border-b border-[var(--border)] select-none">
         <div class="flex items-center gap-2 font-medium text-[var(--text-primary)]">
           {getToolIcon()}
           <span>{getTitle()}</span>
@@ -689,7 +1014,7 @@ const ToolResultCard = component$<{ tool: UiToolAction }>(({ tool }) => {
       </div>
 
       {tool.result && (
-        <div class="p-2 rounded-lg bg-[var(--surface-2)] text-[11px] font-mono text-[var(--text-secondary)] overflow-x-auto">
+        <div class="p-3 text-[11px] font-mono text-[var(--text-secondary)] overflow-x-auto leading-relaxed">
           {typeof tool.result === "object" ? (
             <div class="space-y-0.5">
               {Object.entries(tool.result).map(([k, v]) => (
@@ -747,12 +1072,12 @@ const MarkdownRenderer = component$<{ content: string }>(({ content }) => {
     if (line.includes("|") && i + 1 < lines.length && /^\s*\|?\s*[-:]+[-| :]*\|?\s*$/.test(lines[i + 1])) {
       const parseCells = (r: string) => {
         const trimmed = r.trim().replace(/^\|/, "").replace(/\|$/, "");
-        return trimmed.split("|").map(c => c.trim());
+        return trimmed.split("|").map((c) => c.trim());
       };
 
       const headers = parseCells(line);
       const alignLine = parseCells(lines[i + 1]);
-      const alignments = alignLine.map(a => {
+      const alignments = alignLine.map((a) => {
         const trimmed = a.trim();
         if (trimmed.startsWith(":") && trimmed.endsWith(":")) return "center";
         if (trimmed.endsWith(":")) return "right";
@@ -806,14 +1131,14 @@ const MarkdownRenderer = component$<{ content: string }>(({ content }) => {
     return tokens.map((token, pIdx) => {
       if (token.startsWith("**") && token.endsWith("**") && token.length >= 4) {
         return (
-          <strong key={pIdx} style="font-weight:600;color:var(--text-primary);user-select:text;-webkit-user-select:text;">
+          <strong key={pIdx} class="font-semibold text-[var(--text-primary)] select-text">
             {token.slice(2, -2)}
           </strong>
         );
       }
       if (token.startsWith("*") && token.endsWith("*") && token.length >= 2) {
         return (
-          <em key={pIdx} style="font-style:italic;color:var(--text-primary);user-select:text;-webkit-user-select:text;">
+          <em key={pIdx} class="italic text-[var(--text-primary)] select-text">
             {token.slice(1, -1)}
           </em>
         );
@@ -822,7 +1147,7 @@ const MarkdownRenderer = component$<{ content: string }>(({ content }) => {
         return (
           <code
             key={pIdx}
-            style="padding:1px 4px;border-radius:0.25rem;background:var(--surface-3);border:1px solid var(--border);font-family:monospace;font-size:0.75rem;user-select:text;-webkit-user-select:text;"
+            class="px-1 py-0.5 rounded bg-[var(--surface-3)] border border-[var(--border)] font-mono text-[11px] select-text"
           >
             {token.slice(1, -1)}
           </code>
@@ -835,7 +1160,7 @@ const MarkdownRenderer = component$<{ content: string }>(({ content }) => {
   const renderContentWithBreaks = (text: string) => {
     const segments = text.split(/<br\s*\/?>/gi);
     return segments.map((seg, sIdx) => (
-      <span key={sIdx} style="display:inline;">
+      <span key={sIdx} class="inline">
         {sIdx > 0 && <br />}
         {formatInline(seg)}
       </span>
@@ -843,43 +1168,43 @@ const MarkdownRenderer = component$<{ content: string }>(({ content }) => {
   };
 
   return (
-    <div style="display:flex;flex-direction:column;gap:0.375rem;user-select:text;-webkit-user-select:text;">
+    <div class="flex flex-col gap-1.5 select-text">
       {elements.map((el, idx) => {
         if (el.type === "h1") {
-          return <h1 key={idx} style="font-size:0.9375rem;font-weight:600;margin:0.375rem 0 0.125rem;color:var(--text-primary);user-select:text;-webkit-user-select:text;">{renderContentWithBreaks(el.content)}</h1>;
+          return <h1 key={idx} class="text-sm font-semibold mt-1.5 mb-0.5 text-[var(--text-primary)] select-text">{renderContentWithBreaks(el.content)}</h1>;
         }
         if (el.type === "h2") {
-          return <h2 key={idx} style="font-size:0.875rem;font-weight:600;margin:0.25rem 0 0.125rem;color:var(--text-primary);user-select:text;-webkit-user-select:text;">{renderContentWithBreaks(el.content)}</h2>;
+          return <h2 key={idx} class="text-xs font-semibold mt-1 mb-0.5 text-[var(--text-primary)] select-text">{renderContentWithBreaks(el.content)}</h2>;
         }
         if (el.type === "h3") {
-          return <h3 key={idx} style="font-size:0.8125rem;font-weight:600;margin:0.25rem 0 0.125rem;color:var(--text-primary);user-select:text;-webkit-user-select:text;">{renderContentWithBreaks(el.content)}</h3>;
+          return <h3 key={idx} class="text-xs font-semibold mt-1 mb-0.5 text-[var(--text-primary)] select-text">{renderContentWithBreaks(el.content)}</h3>;
         }
         if (el.type === "li") {
           return (
-            <div key={idx} style="display:flex;align-items:flex-start;gap:0.375rem;padding-left:0.25rem;user-select:text;-webkit-user-select:text;">
-              <span style="color:var(--text-secondary);line-height:1.6;">•</span>
-              <span style="flex:1;user-select:text;-webkit-user-select:text;">{renderContentWithBreaks(el.content)}</span>
+            <div key={idx} class="flex items-start gap-1.5 pl-1 select-text">
+              <span class="text-[var(--text-secondary)] leading-relaxed">•</span>
+              <span class="flex-1 select-text">{renderContentWithBreaks(el.content)}</span>
             </div>
           );
         }
         if (el.type === "oli") {
           return (
-            <div key={idx} style="display:flex;align-items:flex-start;gap:0.375rem;padding-left:0.25rem;user-select:text;-webkit-user-select:text;">
-              <span style="font-size:0.75rem;color:var(--text-secondary);font-family:monospace;line-height:1.6;">{idx + 1}.</span>
-              <span style="flex:1;user-select:text;-webkit-user-select:text;">{renderContentWithBreaks(el.content)}</span>
+            <div key={idx} class="flex items-start gap-1.5 pl-1 select-text">
+              <span class="text-xs text-[var(--text-secondary)] font-mono leading-relaxed">{idx + 1}.</span>
+              <span class="flex-1 select-text">{renderContentWithBreaks(el.content)}</span>
             </div>
           );
         }
         if (el.type === "code") {
           return (
-            <div key={idx} style="margin:0.375rem 0;border-radius:0.375rem;background:var(--surface-1);border:1px solid var(--border);overflow:hidden;user-select:text;-webkit-user-select:text;">
+            <div key={idx} class="my-1.5 rounded-lg bg-[var(--surface-1)] border border-[var(--border)] overflow-hidden select-text">
               {el.lang && (
-                <div style="padding:0.25rem 0.5rem;background:var(--surface-3);font-size:0.6875rem;font-family:monospace;color:var(--text-secondary);border-bottom:1px solid var(--border);user-select:none;">
+                <div class="px-2 py-1 bg-[var(--surface-3)] text-[10px] font-mono text-[var(--text-secondary)] border-b border-[var(--border)] select-none">
                   {el.lang}
                 </div>
               )}
-              <pre style="margin:0;padding:0.5rem 0.75rem;font-size:0.75rem;font-family:monospace;overflow-x:auto;color:var(--text-primary);line-height:1.5;user-select:text;-webkit-user-select:text;">
-                <code style="user-select:text;-webkit-user-select:text;">{el.content}</code>
+              <pre class="m-0 p-2.5 text-xs font-mono overflow-x-auto text-[var(--text-primary)] leading-relaxed select-text">
+                <code class="select-text">{el.content}</code>
               </pre>
             </div>
           );
@@ -888,15 +1213,16 @@ const MarkdownRenderer = component$<{ content: string }>(({ content }) => {
           return (
             <div
               key={idx}
-              style="margin:0.5rem 0;border-radius:0.375rem;border:1px solid var(--border);overflow-x:auto;background:var(--surface-1);max-width:100%;user-select:text;-webkit-user-select:text;"
+              class="my-2 rounded-lg border border-[var(--border)] overflow-x-auto bg-[var(--surface-1)] max-w-full select-text"
             >
-              <table style="width:100%;border-collapse:collapse;font-size:0.75rem;text-align:left;line-height:1.45;">
+              <table class="w-full border-collapse text-xs text-left leading-relaxed">
                 <thead>
-                  <tr style="background:var(--surface-3);border-bottom:1px solid var(--border);">
+                  <tr class="bg-[var(--surface-3)] border-b border-[var(--border)]">
                     {el.headers.map((h: string, hIdx: number) => (
                       <th
                         key={hIdx}
-                        style={`padding:0.375rem 0.625rem;font-weight:600;color:var(--text-primary);text-align:${el.alignments[hIdx] || "left"};white-space:nowrap;border-right:${hIdx === el.headers.length - 1 ? "none" : "1px solid var(--border)"};`}
+                        class={`px-2.5 py-1.5 font-semibold text-[var(--text-primary)] whitespace-nowrap ${hIdx === el.headers.length - 1 ? "" : "border-r border-[var(--border)]"}`}
+                        style={{ textAlign: el.alignments[hIdx] || "left" }}
                       >
                         {renderContentWithBreaks(h)}
                       </th>
@@ -907,12 +1233,13 @@ const MarkdownRenderer = component$<{ content: string }>(({ content }) => {
                   {el.rows.map((row: string[], rIdx: number) => (
                     <tr
                       key={rIdx}
-                      style={`border-bottom:${rIdx === el.rows.length - 1 ? "none" : "1px solid var(--border)"};background:${rIdx % 2 === 1 ? "var(--surface-2)" : "transparent"};`}
+                      class={`border-b border-[var(--border)] last:border-b-0 ${rIdx % 2 === 1 ? "bg-[var(--surface-2)]" : "bg-transparent"}`}
                     >
                       {row.map((cell: string, cIdx: number) => (
                         <td
                           key={cIdx}
-                          style={`padding:0.375rem 0.625rem;color:var(--text-primary);text-align:${el.alignments[cIdx] || "left"};vertical-align:top;border-right:${cIdx === row.length - 1 ? "none" : "1px solid var(--border)"};`}
+                          class={`px-2.5 py-1.5 text-[var(--text-primary)] align-top ${cIdx === row.length - 1 ? "" : "border-r border-[var(--border)]"}`}
+                          style={{ textAlign: el.alignments[cIdx] || "left" }}
                         >
                           {renderContentWithBreaks(cell)}
                         </td>
@@ -925,9 +1252,9 @@ const MarkdownRenderer = component$<{ content: string }>(({ content }) => {
           );
         }
         if (el.type === "spacer") {
-          return <div key={idx} style="height:0.25rem;" />;
+          return <div key={idx} class="h-1" />;
         }
-        return <p key={idx} style="margin:0;color:var(--text-primary);user-select:text;-webkit-user-select:text;">{renderContentWithBreaks(el.content)}</p>;
+        return <p key={idx} class="m-0 text-[var(--text-primary)] select-text">{renderContentWithBreaks(el.content)}</p>;
       })}
     </div>
   );

@@ -17,7 +17,7 @@ struct ComposioToolReq {
 
 /// Helper function to make an HTTP request to Composio
 async fn composio_post(api_key: &str, path: &str, body: &impl Serialize) -> Result<Value, String> {
-    let client = reqwest::Client::new();
+    let client = crate::db::turso::create_shared_http_client();
     let url = format!("https://backend.composio.dev/api/v3{}", path); // Note: proxy uses v3.1 in docs, we'll handle that in path
 
     let res = client

@@ -157,8 +157,6 @@ const TABLE_STYLES = `
   .spt-btn-danger:hover { background: rgba(239,68,68,0.08); border-color: rgba(239,68,68,0.25); }
 `;
 
-const ITEMS_PER_PAGE = 25;
-
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export const ShopProductTable = component$<ShopProductTableProps>((

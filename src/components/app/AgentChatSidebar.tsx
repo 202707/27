@@ -26,7 +26,6 @@ import {
   LuCheck,
   LuChevronDown,
   LuZap,
-  LuCpu,
   LuCopy,
   LuArrowRight,
   LuLoader,
@@ -35,9 +34,19 @@ import {
   LuImage,
   LuSettings,
   LuUsers,
+  LuRotateCcw,
 } from "@qwikest/icons/lucide";
+import { invoke } from "@tauri-apps/api/core";
 import { listen, UnlistenFn } from "@tauri-apps/api/event";
+import { ProviderIcon } from "~/components/common/ProviderIcon";
 import { useAppContext } from "~/lib/app-context";
+import {
+  AGENT_PROVIDER_OPTIONS as PROVIDER_OPTIONS,
+  AGENT_MODEL_OPTIONS as MODEL_OPTIONS,
+  getModelDisplayName,
+  detectDefaultAiConnection,
+  fetchAndApplyLivePricing,
+} from "~/lib/agent-config";
 import {
   startChatSession,
   listChatSessions,
@@ -69,60 +78,6 @@ interface UiMessage {
   toolActions?: UiToolAction[];
   attachmentName?: string;
   created_at: number;
-}
-
-interface AgentModelOption {
-  id: string;
-  name: string;
-  provider: string;
-  price?: string;
-  badge?: string;
-}
-
-const PROVIDER_OPTIONS: { id: string; name: string }[] = [
-  { id: "openrouter", name: "OpenRouter" },
-  { id: "gemini", name: "Gemini" },
-  { id: "anthropic", name: "Anthropic" },
-  { id: "openai", name: "OpenAI" },
-];
-
-const MODEL_OPTIONS: Record<string, AgentModelOption[]> = {
-  openrouter: [
-    { id: "google/gemini-3.5-flash-lite", name: "Gemini 3.5 Flash Lite", provider: "openrouter", price: "$0.075 / $0.30", badge: "Default" },
-    { id: "anthropic/claude-3.7-sonnet", name: "Claude 3.7 Sonnet", provider: "openrouter", price: "$3.00 / $15.00" },
-    { id: "anthropic/claude-3.5-sonnet", name: "Claude 3.5 Sonnet", provider: "openrouter", price: "$3.00 / $15.00" },
-    { id: "google/gemini-2.5-pro", name: "Gemini 2.5 Pro", provider: "openrouter", price: "$1.25 / $5.00" },
-    { id: "deepseek/deepseek-r1", name: "DeepSeek R1", provider: "openrouter", price: "$0.55 / $2.19" },
-    { id: "meta-llama/llama-3.3-70b-instruct", name: "Llama 3.3 70B", provider: "openrouter", price: "$0.12 / $0.30" },
-  ],
-  gemini: [
-    { id: "gemini-3.1-flash-lite", name: "Gemini 3.1 Flash Lite", provider: "gemini", price: "Free / $0.075", badge: "Default" },
-    { id: "gemini-3.1-flash", name: "Gemini 3.1 Flash", provider: "gemini", price: "$0.075 / $0.30" },
-    { id: "gemini-3.1-pro", name: "Gemini 3.1 Pro", provider: "gemini", price: "$1.25 / $5.00" },
-    { id: "gemini-3.5-flash", name: "Gemini 3.5 Flash", provider: "gemini", price: "$0.10 / $0.40" },
-    { id: "gemini-3.5-flash-lite", name: "Gemini 3.5 Flash Lite", provider: "gemini", price: "Free / $0.075" },
-    { id: "gemini-3.8-flash", name: "Gemini 3.8 Flash", provider: "gemini", price: "$0.15 / $0.60" },
-  ],
-  anthropic: [
-    { id: "claude-5-sonnet", name: "Sonnet 5", provider: "anthropic", price: "$3.00 / $15.00", badge: "Default" },
-    { id: "claude-3-7-sonnet-20250219", name: "Claude 3.7 Sonnet", provider: "anthropic", price: "$3.00 / $15.00" },
-    { id: "claude-3-5-sonnet-20241022", name: "Claude 3.5 Sonnet", provider: "anthropic", price: "$3.00 / $15.00" },
-    { id: "claude-3-5-haiku-20241022", name: "Claude 3.5 Haiku", provider: "anthropic", price: "$0.80 / $4.00" },
-  ],
-  openai: [
-    { id: "gpt-5.4-nano", name: "GPT-5.4 Nano", provider: "openai", price: "$0.05 / $0.20", badge: "Default" },
-    { id: "gpt-5.4-mini", name: "GPT-5.4 Mini", provider: "openai", price: "$0.15 / $0.60" },
-    { id: "gpt-4o", name: "GPT-4o", provider: "openai", price: "$2.50 / $10.00" },
-    { id: "gpt-4o-mini", name: "GPT-4o Mini", provider: "openai", price: "$0.15 / $0.60" },
-  ],
-};
-
-function getModelDisplayName(modelId: string): string {
-  for (const list of Object.values(MODEL_OPTIONS)) {
-    const found = list.find((m) => m.id === modelId);
-    if (found) return found.name;
-  }
-  return modelId.split("/").pop() || modelId;
 }
 
 interface DomainOption {
@@ -298,11 +253,20 @@ const STARTER_ACTIONS = [
   },
 ];
 
+export const INVOICE_RESTOCK_TEMPLATE = `/add-inventory-from-invoice \n\nFor New Products:\nSelling Price (Rate) = Cost + % ?\nDiscount = % ?`;
+
+export function getCommandInputText(cmdStr: string): string {
+  if (cmdStr.startsWith("/add-inventory-from-invoice") || cmdStr.includes("purchase invoice")) {
+    return INVOICE_RESTOCK_TEMPLATE;
+  }
+  return cmdStr.endsWith(" ") ? cmdStr : `${cmdStr} `;
+}
+
 const FOLLOWUP_CHIPS = [
-  { label: "Restock from invoice", text: "Parse purchase invoice and update stock levels for listed shop items." },
+  { label: "Restock from invoice", text: INVOICE_RESTOCK_TEMPLATE },
   { label: "Summarize decisions", text: "Summarize this conversation into key decisions and current state." },
   { label: "Next steps checklist", text: "List the concrete next steps and open action items as a checklist." },
-  { label: "Check inventory", text: "Look up current stock levels for all inventory items." },
+  { label: "Check inventory", text: "/check-stock " },
 ];
 
 function fmtWhen(timestamp: number): string {
@@ -594,6 +558,30 @@ export const AgentChatSidebar = component$(() => {
     }
   });
 
+  const setComposerText = $((text: string) => {
+    inputValue.value = text;
+    if (textareaRef.value) {
+      textareaRef.value.value = text;
+      textareaRef.value.focus();
+      textareaRef.value.style.height = "auto";
+      textareaRef.value.style.height = `${Math.min(Math.max(textareaRef.value.scrollHeight, 36), 220)}px`;
+    }
+  });
+
+  // Auto-resize textarea whenever inputValue changes
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(({ track }) => {
+    track(() => inputValue.value);
+    const textarea = textareaRef.value;
+    if (textarea) {
+      if (textarea.value !== inputValue.value) {
+        textarea.value = inputValue.value;
+      }
+      textarea.style.height = "auto";
+      textarea.style.height = `${Math.min(Math.max(textarea.scrollHeight, 36), 220)}px`;
+    }
+  });
+
   const loadSessions = $(async () => {
     try {
       const list = await listChatSessions();
@@ -664,6 +652,20 @@ export const AgentChatSidebar = component$(() => {
     errorBanner.value = "";
     attachedFile.value = null;
     try {
+      try {
+        const conns: any = await invoke("list_connections");
+        if (Array.isArray(conns) && conns.length > 0) {
+          const def = detectDefaultAiConnection(conns);
+          selectedProvider.value = def.provider;
+          selectedModel.value = def.model;
+          providerTab.value = def.provider;
+          localStorage.setItem("bk-agent-provider", def.provider);
+          localStorage.setItem("bk-agent-model", def.model);
+        }
+      } catch (e) {
+        console.warn("Could not load connection defaults for new chat:", e);
+      }
+
       const newSession = await startChatSession();
       sessions.value = [newSession, ...sessions.value];
       currentSessionId.value = newSession.id;
@@ -747,6 +749,17 @@ export const AgentChatSidebar = component$(() => {
     }
     if (savedModel) {
       selectedModel.value = savedModel;
+    } else {
+      invoke<any[]>("list_connections")
+        .then((conns) => {
+          if (Array.isArray(conns) && conns.length > 0) {
+            const def = detectDefaultAiConnection(conns);
+            selectedProvider.value = def.provider;
+            selectedModel.value = def.model;
+            providerTab.value = def.provider;
+          }
+        })
+        .catch(() => {});
     }
     if (savedDomain) {
       selectedDomain.value = savedDomain;
@@ -769,6 +782,7 @@ export const AgentChatSidebar = component$(() => {
     if (savedAuto) {
       autoMode.value = savedAuto;
     }
+    fetchAndApplyLivePricing().catch(() => {});
 
     // Auto-close open dropdowns when clicking outside
     const handleDocumentPointerDown = (e: MouseEvent) => {
@@ -1242,12 +1256,7 @@ export const AgentChatSidebar = component$(() => {
                     key={item.title}
                     type="button"
                     onClick$={$(() => {
-                      inputValue.value = `${item.cmd} `;
-                      if (textareaRef.value) {
-                        textareaRef.value.focus();
-                        textareaRef.value.style.height = "auto";
-                        textareaRef.value.style.height = `${Math.min(Math.max(textareaRef.value.scrollHeight, 36), 220)}px`;
-                      }
+                      setComposerText(getCommandInputText(item.cmd));
                     })}
                     class="agent-card-hover"
                     style="display:flex;align-items:center;justify-content:space-between;gap:0.75rem;padding:0.625rem 0.875rem;border-radius:0.5rem;background:transparent !important;border:1px solid var(--border);cursor:pointer;text-align:left;width:100%;box-sizing:border-box;"
@@ -1283,18 +1292,18 @@ export const AgentChatSidebar = component$(() => {
         {messages.value.map((msg, idx) => (
           <div
             key={msg.id}
-            style={`display:flex;flex-direction:column;${msg.role === 'user' ? 'align-items:flex-end;' : 'align-items:flex-start;'}`}
+            style={`display:flex;flex-direction:column;${msg.role === 'user' ? 'align-items:flex-end;' : 'align-items:flex-start;width:100%;'}`}
           >
             <div
               class="agent-selectable-text"
               style={
                 msg.role === "user"
-                  ? "background:var(--text-primary);color:var(--surface-1);border-radius:0.75rem;padding:0.625rem 0.875rem;font-size:0.8125rem;max-width:85%;line-height:1.5;word-break:break-word;user-select:text;-webkit-user-select:text;"
-                  : "background:var(--surface-1);border:1px solid var(--border);border-radius:0.75rem;padding:0.875rem 1rem;font-size:0.8125rem;color:var(--text-primary);max-width:92%;line-height:1.6;word-break:break-word;position:relative;box-shadow:0 1px 3px rgba(0,0,0,0.03);user-select:text;-webkit-user-select:text;"
+                  ? "background:var(--surface-1);color:var(--text-primary);border:1px solid var(--border);border-radius:0.75rem;padding:0.625rem 0.875rem;font-size:0.8125rem;max-width:80%;line-height:1.5;word-break:break-word;user-select:text;-webkit-user-select:text;box-shadow:0 1px 3px rgba(0,0,0,0.03);"
+                  : "background:transparent;border:none;border-radius:0;padding:0.25rem 0;font-size:0.8125rem;color:var(--text-primary);width:100%;max-width:100%;line-height:1.6;word-break:break-word;position:relative;box-shadow:none;user-select:text;-webkit-user-select:text;"
               }
             >
               {msg.attachmentName && (
-                <div style="display:inline-flex;align-items:center;gap:0.25rem;padding:2px 6px;margin-bottom:0.375rem;border-radius:0.25rem;background:rgba(255,255,255,0.15);font-size:0.6875rem;font-family:monospace;">
+                <div style="display:inline-flex;align-items:center;gap:0.25rem;padding:2px 6px;margin-bottom:0.375rem;border-radius:0.25rem;background:var(--surface-2);border:1px solid var(--border);font-size:0.6875rem;font-family:monospace;">
                   <LuImage style="width:0.6875rem;height:0.6875rem;" />
                   <span>{msg.attachmentName}</span>
                 </div>
@@ -1308,7 +1317,7 @@ export const AgentChatSidebar = component$(() => {
 
               {/* Render executed tool actions */}
               {msg.toolActions && msg.toolActions.length > 0 && (
-                <div style="margin-top:0.75rem;padding-top:0.625rem;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:0.5rem;">
+                <div style="margin-top:0.625rem;display:flex;flex-direction:column;gap:0.5rem;width:100%;">
                   {msg.toolActions.map((tool) => (
                     <ToolResultCard key={tool.id} tool={tool} />
                   ))}
@@ -1316,29 +1325,43 @@ export const AgentChatSidebar = component$(() => {
               )}
             </div>
 
-            {/* Footer metadata under bubble: Timestamp + Copy Icon */}
-            <div style="display:flex;align-items:center;gap:0.5rem;padding:3px 6px 0;font-size:0.6875rem;color:var(--text-secondary);user-select:none;">
+            {/* Footer metadata under bubble: Timestamp + Copy Icon + Retry Icon (for user) */}
+            <div style={`display:flex;align-items:center;gap:0.5rem;padding:3px 6px 0;font-size:0.6875rem;color:var(--text-secondary);user-select:none;${msg.role === 'user' ? 'justify-content:flex-end;' : 'justify-content:flex-start;'}`}>
               <span>{fmtWhen(msg.created_at)}</span>
-              {msg.role === "assistant" && (
+              <button
+                type="button"
+                onClick$={$(() => copyToClipboard(msg.content, idx))}
+                title="Copy message"
+                style="background:none;border:none;color:var(--text-secondary);display:inline-flex;align-items:center;gap:0.25rem;cursor:pointer;padding:0 2px;opacity:0.75;font-size:0.6875rem;transition:opacity 0.15s;"
+                onMouseOver$={$((_, el) => { el.style.opacity = "1"; })}
+                onMouseOut$={$((_, el) => { el.style.opacity = "0.75"; })}
+              >
+                {copiedIndex.value === idx ? (
+                  <>
+                    <LuCheck style="width:0.6875rem;height:0.6875rem;color:var(--success);" />
+                    <span style="color:var(--success);">Copied</span>
+                  </>
+                ) : (
+                  <>
+                    <LuCopy style="width:0.6875rem;height:0.6875rem;" />
+                    <span>Copy</span>
+                  </>
+                )}
+              </button>
+
+              {msg.role === "user" && (
                 <button
                   type="button"
-                  onClick$={$(() => copyToClipboard(msg.content, idx))}
-                  title="Copy response"
+                  onClick$={$(() => {
+                    setComposerText(msg.content);
+                  })}
+                  title="Retry / Edit prompt"
                   style="background:none;border:none;color:var(--text-secondary);display:inline-flex;align-items:center;gap:0.25rem;cursor:pointer;padding:0 2px;opacity:0.75;font-size:0.6875rem;transition:opacity 0.15s;"
                   onMouseOver$={$((_, el) => { el.style.opacity = "1"; })}
                   onMouseOut$={$((_, el) => { el.style.opacity = "0.75"; })}
                 >
-                  {copiedIndex.value === idx ? (
-                    <>
-                      <LuCheck style="width:0.6875rem;height:0.6875rem;color:var(--success);" />
-                      <span style="color:var(--success);">Copied</span>
-                    </>
-                  ) : (
-                    <>
-                      <LuCopy style="width:0.6875rem;height:0.6875rem;" />
-                      <span>Copy</span>
-                    </>
-                  )}
+                  <LuRotateCcw style="width:0.6875rem;height:0.6875rem;" />
+                  <span>Retry</span>
                 </button>
               )}
             </div>
@@ -1347,8 +1370,8 @@ export const AgentChatSidebar = component$(() => {
 
         {/* In-flight streaming message */}
         {isStreaming.value && (
-          <div style="display:flex;flex-direction:column;align-items:flex-start;">
-            <div class="agent-selectable-text" style="background:var(--surface-1);border:1px solid var(--border);border-radius:0.75rem;padding:0.875rem 1rem;font-size:0.8125rem;color:var(--text-primary);max-width:92%;line-height:1.6;word-break:break-word;box-shadow:0 1px 3px rgba(0,0,0,0.03);user-select:text;-webkit-user-select:text;">
+          <div style="display:flex;flex-direction:column;align-items:flex-start;width:100%;">
+            <div class="agent-selectable-text" style="background:transparent;border:none;border-radius:0;padding:0.25rem 0;font-size:0.8125rem;color:var(--text-primary);width:100%;max-width:100%;line-height:1.6;word-break:break-word;box-shadow:none;user-select:text;-webkit-user-select:text;">
               {streamingText.value ? (
                 <div>
                   <MarkdownRenderer content={streamingText.value} />
@@ -1362,7 +1385,7 @@ export const AgentChatSidebar = component$(() => {
               )}
 
               {activeToolActions.value.length > 0 && (
-                <div style="margin-top:0.75rem;padding-top:0.625rem;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:0.5rem;">
+                <div style="margin-top:0.625rem;display:flex;flex-direction:column;gap:0.5rem;width:100%;">
                   {activeToolActions.value.map((tool) => (
                     <ToolResultCard key={tool.id} tool={tool} />
                   ))}
@@ -1431,8 +1454,7 @@ export const AgentChatSidebar = component$(() => {
               key={p.label}
               type="button"
               onClick$={$(() => {
-                inputValue.value = p.text;
-                textareaRef.value?.focus();
+                setComposerText(getCommandInputText(p.text));
               })}
               style="padding:0.25rem 0.625rem;border-radius:0.375rem;background:var(--surface-1);border:1px solid var(--border);font-size:0.75rem;font-weight:500;color:var(--text-secondary);cursor:pointer;white-space:nowrap;transition:all 0.15s;box-shadow:0 1px 2px rgba(0,0,0,0.03);"
             >
@@ -1482,13 +1504,8 @@ export const AgentChatSidebar = component$(() => {
                     key={cmd.id}
                     type="button"
                     onClick$={$(() => {
-                      inputValue.value = `${cmd.slash} `;
                       slashMenuOpen.value = false;
-                      if (textareaRef.value) {
-                        textareaRef.value.focus();
-                        textareaRef.value.style.height = "auto";
-                        textareaRef.value.style.height = `${Math.min(Math.max(textareaRef.value.scrollHeight, 36), 220)}px`;
-                      }
+                      setComposerText(getCommandInputText(cmd.slash));
                     })}
                     style="width:100%;text-align:left;padding:0.5rem 0.625rem;border-radius:0.375rem;border:1px solid transparent;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:0.75rem;transition:all 0.15s;background:transparent;color:var(--text-secondary);box-sizing:border-box;"
                     class="agent-cmd-item"
@@ -1539,7 +1556,7 @@ export const AgentChatSidebar = component$(() => {
             style="position:absolute;left:0.875rem;bottom:calc(100% + 8px);width:310px;background:var(--surface-2);border:1px solid var(--border);border-radius:0.625rem;box-shadow:0 12px 32px rgba(0,0,0,0.22);z-index:100;overflow:hidden;display:flex;flex-direction:column;"
           >
             {/* Provider Selection Tabs */}
-            <div style="display:flex;padding:0.375rem;gap:0.25rem;background:var(--surface-1);border-bottom:1px solid var(--border);">
+            <div style="display:flex;padding:0.5rem;gap:0.5rem;background:var(--surface-1);border-bottom:1px solid var(--border);overflow-x:auto;-webkit-overflow-scrolling:touch;align-items:center;">
               {PROVIDER_OPTIONS.map((p) => {
                 const isActive = providerTab.value === p.id;
                 return (
@@ -1547,9 +1564,10 @@ export const AgentChatSidebar = component$(() => {
                     key={p.id}
                     type="button"
                     onClick$={$(() => (providerTab.value = p.id))}
-                    style={`flex:1;padding:0.35rem 0.25rem;border-radius:0.375rem;font-size:0.75rem;font-weight:600;border:none;cursor:pointer;transition:all 0.15s;text-align:center;${isActive ? 'background:var(--surface-3);color:var(--text-primary);box-shadow:0 1px 2px rgba(0,0,0,0.08);' : 'background:transparent;color:var(--text-secondary);'}`}
+                    style={`flex-shrink:0;min-width:max-content;padding:0.375rem 0.625rem;border-radius:0.375rem;font-size:0.75rem;font-weight:600;border:none;cursor:pointer;transition:all 0.15s;display:flex;align-items:center;justify-content:center;gap:0.375rem;white-space:nowrap;${isActive ? 'background:var(--surface-3);color:var(--text-primary);box-shadow:0 1px 2px rgba(0,0,0,0.08);' : 'background:transparent;color:var(--text-secondary);'}`}
                   >
-                    {p.name}
+                    <ProviderIcon provider={p.id} size="0.875rem" />
+                    <span>{p.name}</span>
                   </button>
                 );
               })}
@@ -1564,22 +1582,25 @@ export const AgentChatSidebar = component$(() => {
                     key={m.id}
                     type="button"
                     onClick$={$(() => handleSelectModel(providerTab.value, m.id))}
-                    style={`width:100%;text-align:left;padding:0.5rem 0.625rem;border-radius:0.375rem;border:1px solid ${isSelected ? 'var(--accent)' : 'transparent'};cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:0.5rem;transition:all 0.15s;${isSelected ? 'background:var(--surface-3);color:var(--text-primary);' : 'background:transparent;color:var(--text-secondary);'}`}
+                    style={`width:100%;text-align:left;padding:0.5rem 0.625rem;border-radius:0.375rem;border:1px solid transparent;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:0.5rem;transition:all 0.15s;${isSelected ? 'background:var(--surface-3);color:var(--text-primary);font-weight:500;' : 'background:transparent;color:var(--text-secondary);'}`}
                   >
-                    <div style="display:flex;flex-direction:column;min-width:0;flex:1;">
-                      <div style="display:flex;align-items:center;gap:0.375rem;">
-                        <span style="font-size:0.8125rem;font-weight:500;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
-                          {m.name}
-                        </span>
-                        {m.badge && (
-                          <span style="font-size:0.625rem;font-weight:600;padding:1px 5px;border-radius:9999px;background:var(--surface-1);border:1px solid var(--border);color:var(--text-secondary);">
-                            {m.badge}
+                    <div style="display:flex;align-items:center;gap:0.5rem;min-width:0;flex:1;">
+                      <ProviderIcon provider={m.provider || providerTab.value} size="1.125rem" />
+                      <div style="display:flex;flex-direction:column;min-width:0;flex:1;">
+                        <div style="display:flex;align-items:center;gap:0.375rem;">
+                          <span style="font-size:0.8125rem;font-weight:500;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                            {m.name}
                           </span>
-                        )}
+                          {m.badge && (
+                            <span style="font-size:0.625rem;font-weight:600;padding:1px 5px;border-radius:9999px;background:var(--surface-1);border:1px solid var(--border);color:var(--text-secondary);">
+                              {m.badge}
+                            </span>
+                          )}
+                        </div>
+                        <span style="font-family:monospace;font-size:0.6875rem;color:var(--text-secondary);opacity:0.8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                          {m.id}
+                        </span>
                       </div>
-                      <span style="font-family:monospace;font-size:0.6875rem;color:var(--text-secondary);opacity:0.8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
-                        {m.id}
-                      </span>
                     </div>
 
                     <div style="display:flex;align-items:center;gap:0.375rem;flex-shrink:0;">
@@ -1745,9 +1766,9 @@ export const AgentChatSidebar = component$(() => {
                   autoMenuOpen.value = false;
                 })}
                 title="Click to switch AI Model"
-                style="height:21px;min-height:21px;max-height:21px;display:inline-flex;align-items:center;gap:0.25rem;padding:0 6px;border-radius:0.25rem;background:var(--surface-3);border:1px solid var(--border);font-size:0.6875rem;font-weight:500;color:var(--text-primary);cursor:pointer;box-sizing:border-box;line-height:1;"
+                style="height:21px;min-height:21px;max-height:21px;display:inline-flex;align-items:center;gap:0.3rem;padding:0 6px;border-radius:0.25rem;background:var(--surface-3);border:1px solid var(--border);font-size:0.6875rem;font-weight:500;color:var(--text-primary);cursor:pointer;box-sizing:border-box;line-height:1;"
               >
-                <LuCpu style="width:0.6875rem;height:0.6875rem;color:var(--text-secondary);flex-shrink:0;" />
+                <ProviderIcon provider={selectedProvider.value} size="0.75rem" />
                 <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:130px;">
                   {getModelDisplayName(selectedModel.value)}
                 </span>
@@ -2120,9 +2141,20 @@ const ToolResultCard = component$<{ tool: UiToolAction }>(({ tool }) => {
   };
 
   return (
-    <div style="border-radius:0.375rem;border:1px solid var(--border);background:var(--surface-3);padding:0.5rem 0.625rem;display:flex;flex-direction:column;gap:0.375rem;user-select:text;-webkit-user-select:text;">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;user-select:none;">
-        <div style="display:flex;align-items:center;gap:0.375rem;font-size:0.75rem;font-weight:600;color:var(--text-primary);">
+    <div style="border-radius:0.5rem;border:1px solid var(--border);background:var(--surface-2);overflow:hidden;display:flex;flex-direction:column;user-select:text;-webkit-user-select:text;box-shadow:0 1px 3px rgba(0,0,0,0.04);">
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: "0.5rem",
+          padding: "0.5rem 0.75rem",
+          background: "var(--surface-3)",
+          borderBottom: tool.result ? "1px solid var(--border)" : "none",
+          userSelect: "none",
+        }}
+      >
+        <div style="display:flex;align-items:center;gap:0.4rem;font-size:0.75rem;font-weight:600;color:var(--text-primary);">
           {getToolIcon()}
           <span>{getTitle()}</span>
         </div>
@@ -2148,11 +2180,11 @@ const ToolResultCard = component$<{ tool: UiToolAction }>(({ tool }) => {
       </div>
 
       {tool.result && (
-        <div style="padding:0.375rem 0.5rem;border-radius:0.25rem;background:var(--surface-2);border:1px solid var(--border);font-family:monospace;font-size:0.6875rem;color:var(--text-secondary);overflow-x:auto;user-select:text;-webkit-user-select:text;">
+        <div style="padding:0.5rem 0.75rem;font-family:monospace;font-size:0.6875rem;color:var(--text-secondary);overflow-x:auto;user-select:text;-webkit-user-select:text;line-height:1.55;">
           {typeof tool.result === "object" ? (
-            <div style="display:flex;flex-direction:column;gap:2px;">
+            <div style="display:flex;flex-direction:column;gap:3px;">
               {Object.entries(tool.result).map(([k, v]) => (
-                <div key={k} style="display:flex;align-items:baseline;gap:0.375rem;">
+                <div key={k} style="display:flex;align-items:baseline;gap:0.5rem;">
                   <span style="color:var(--text-secondary);flex-shrink:0;">{k}:</span>
                   <span style="color:var(--text-primary);font-weight:500;word-break:break-word;">{formatValue(v)}</span>
                 </div>

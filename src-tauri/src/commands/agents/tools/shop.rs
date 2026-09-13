@@ -75,6 +75,11 @@ pub async fn inventory_receive_purchase_invoice(args: Value, ctx: &ToolCtx<'_>) 
     let invoice_number = args.get("invoice_number").and_then(Value::as_str);
     let invoice_date_str = args.get("invoice_date").and_then(Value::as_str);
     let location = args.get("location").and_then(Value::as_str);
+    let media_id = args
+        .get("media_id")
+        .and_then(Value::as_str)
+        .map(|s| s.to_string())
+        .or_else(|| ctx.media_attachment_id.clone());
     let payment_status = args
         .get("payment_status")
         .and_then(Value::as_str)
@@ -378,6 +383,29 @@ pub async fn inventory_receive_purchase_invoice(args: Value, ctx: &ToolCtx<'_>) 
         let line_notes = line_val.get("notes").and_then(Value::as_str).map(|s| s.to_string());
         let line_agent_notes = line_val.get("agent_notes").and_then(Value::as_str).map(|s| s.to_string());
 
+        let explicit_category_id = line_val
+            .get("category_id")
+            .or_else(|| line_val.get("category"))
+            .and_then(Value::as_str)
+            .map(|s| s.to_string());
+
+        let explicit_shop_category_id = line_val
+            .get("shop_category_id")
+            .and_then(Value::as_str)
+            .map(|s| s.to_string());
+
+        let explicit_collection_id = line_val
+            .get("collection_id")
+            .or_else(|| line_val.get("collection"))
+            .and_then(Value::as_str)
+            .map(|s| s.to_string());
+
+        let explicit_unit_id = line_val
+            .get("unit_id")
+            .or_else(|| line_val.get("unit"))
+            .and_then(Value::as_str)
+            .map(|s| s.to_string());
+
         // Resolve or auto-create item with full schema and 10-char alphanumeric SKU
         let item_params = ItemCreationParams {
             explicit_sku: explicit_sku.clone(),
@@ -393,8 +421,10 @@ pub async fn inventory_receive_purchase_invoice(args: Value, ctx: &ToolCtx<'_>) 
             conversion_factor: if conversion_factor > 0.0 { Some(conversion_factor) } else { None },
             scheme_on: if scheme_on > 0.0 { Some(scheme_on) } else { None },
             scheme_free: if scheme_free > 0.0 { Some(scheme_free) } else { None },
-            category_id: None,
-            unit_id: None,
+            category_id: explicit_category_id,
+            shop_category_id: explicit_shop_category_id,
+            collection_id: explicit_collection_id,
+            unit_id: explicit_unit_id,
             notes: line_notes.clone(),
             agent_notes: line_agent_notes.clone(),
         };
@@ -517,7 +547,10 @@ pub async fn inventory_receive_purchase_invoice(args: Value, ctx: &ToolCtx<'_>) 
         // Update existing/created item in shop_items with full schema pricing
         let effective_cost = if landing_cost > 0.0 { landing_cost } else { unit_cost };
         if effective_cost > 0.0 || target_selling_price.is_some() || mrp > 0.0 || tax_rate_id_opt.is_some() || hsn_code.is_some() || pack_size.is_some() {
-            let mut sets = vec!["updated_at = strftime('%s','now')".to_string()];
+            let mut sets = vec![
+                "updated_at = strftime('%s','now')".to_string(),
+                "track_inventory = 1".to_string(),
+            ];
             let mut update_params: Vec<TursoParam> = Vec::new();
             let mut p_idx = 1;
 
@@ -630,13 +663,22 @@ pub async fn inventory_receive_purchase_invoice(args: Value, ctx: &ToolCtx<'_>) 
         )
     });
 
-    // 5. Insert goods_receipt document into shop_documents
+    let mut meta_map = serde_json::Map::new();
+    if let Some(ref mid) = media_id {
+        meta_map.insert("media_id".to_string(), json!(mid));
+    }
+    if let Some(ref murl) = ctx.media_attachment_url {
+        meta_map.insert("invoice_url".to_string(), json!(murl));
+    }
+    let doc_meta = serde_json::to_string(&meta_map).unwrap_or_else(|_| "{}".to_string());
+
+    // 5. Insert goods_receipt document into shop_documents (with media_id attachment reference)
     conn.execute(
         "INSERT INTO shop_documents \
          (id, profile_id, user_id, updated_by, doc_type, doc_number, ref_number, vendor_bill_date, payment_method, \
-          warehouse_id, channel, status, vendor_id, subtotal, discount_amt, cash_discount_pct, cash_discount_amt, \
-          inward_expense, taxable_amt, tax_amount, grand_total, amount_paid, amount_due, notes, agent_notes) \
-         VALUES (?1, ?2, ?3, ?4, 'goods_receipt', ?5, ?6, ?7, ?8, ?9, 'dashboard', ?10, ?11, ?12, 0, 0, 0, 0, ?12, 0, ?13, ?14, ?15, ?16, ?17)",
+          warehouse_id, channel, status, vendor_id, media_id, subtotal, discount_amt, cash_discount_pct, cash_discount_amt, \
+          inward_expense, taxable_amt, tax_amount, grand_total, amount_paid, amount_due, notes, agent_notes, meta) \
+         VALUES (?1, ?2, ?3, ?4, 'goods_receipt', ?5, ?6, ?7, ?8, ?9, 'dashboard', ?10, ?11, ?12, ?13, 0, 0, 0, 0, ?13, 0, ?14, ?15, ?16, ?17, ?18, ?19)",
         turso_params![
             doc_id.clone(),
             profile_id,
@@ -649,12 +691,14 @@ pub async fn inventory_receive_purchase_invoice(args: Value, ctx: &ToolCtx<'_>) 
             warehouse_id.clone(),
             status_str,
             vendor_id.clone(),
+            media_id.clone(),
             subtotal_val,
             grand_total,
             amount_paid,
             amount_due,
             doc_notes,
-            doc_agent_notes
+            doc_agent_notes,
+            doc_meta
         ],
     )
     .await
@@ -705,7 +749,7 @@ pub async fn inventory_receive_purchase_invoice(args: Value, ctx: &ToolCtx<'_>) 
         })
         .collect();
 
-    Ok(json!({
+    let mut res_obj = json!({
         "document_id": doc_id,
         "doc_number": doc_number,
         "invoice_number": invoice_number.unwrap_or(""),
@@ -718,7 +762,16 @@ pub async fn inventory_receive_purchase_invoice(args: Value, ctx: &ToolCtx<'_>) 
         "status": status_str,
         "lines_count": summary_items.len(),
         "items_received": summary_items
-    }))
+    });
+
+    if let Some(ref mid) = media_id {
+        res_obj["media_id"] = json!(mid);
+    }
+    if let Some(ref murl) = ctx.media_attachment_url {
+        res_obj["invoice_url"] = json!(murl);
+    }
+
+    Ok(res_obj)
 }
 
 pub async fn inventory_add_stock(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, String> {

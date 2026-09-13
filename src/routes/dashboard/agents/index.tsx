@@ -36,14 +36,35 @@ import {
   LuUsers,
   LuSearch,
   LuX,
+  LuRotateCcw,
+  LuBarChart3,
+  LuPin,
+  LuBookmark,
+  LuPencil,
+  LuTrash2,
+  LuMoreVertical,
 } from "@qwikest/icons/lucide";
+import { invoke } from "@tauri-apps/api/core";
 import { listen, UnlistenFn } from "@tauri-apps/api/event";
+import { ProviderIcon } from "~/components/common/ProviderIcon";
+import {
+  AGENT_PROVIDER_OPTIONS as PROVIDER_OPTIONS,
+  AGENT_MODEL_OPTIONS as MODEL_OPTIONS,
+  getModelDisplayName,
+  detectDefaultAiConnection,
+  fetchAndApplyLivePricing,
+} from "~/lib/agent-config";
 import {
   startChatSession,
   listChatSessions,
   getChatHistory,
   sendChatMessage,
   stopChatSession,
+  getAgentAnalytics,
+  renameChatSession,
+  togglePinChatSession,
+  toggleSaveChatSession,
+  deleteChatSession,
 } from "~/lib/ipc";
 import type {
   ChatSession,
@@ -70,60 +91,6 @@ interface UiMessage {
   toolActions?: UiToolAction[];
   attachmentName?: string;
   created_at: number;
-}
-
-interface AgentModelOption {
-  id: string;
-  name: string;
-  provider: string;
-  price?: string;
-  badge?: string;
-}
-
-const PROVIDER_OPTIONS: { id: string; name: string }[] = [
-  { id: "openrouter", name: "OpenRouter" },
-  { id: "gemini", name: "Gemini" },
-  { id: "anthropic", name: "Anthropic" },
-  { id: "openai", name: "OpenAI" },
-];
-
-const MODEL_OPTIONS: Record<string, AgentModelOption[]> = {
-  openrouter: [
-    { id: "google/gemini-3.5-flash-lite", name: "Gemini 3.5 Flash Lite", provider: "openrouter", price: "$0.075 / $0.30", badge: "Default" },
-    { id: "anthropic/claude-3.7-sonnet", name: "Claude 3.7 Sonnet", provider: "openrouter", price: "$3.00 / $15.00" },
-    { id: "anthropic/claude-3.5-sonnet", name: "Claude 3.5 Sonnet", provider: "openrouter", price: "$3.00 / $15.00" },
-    { id: "google/gemini-2.5-pro", name: "Gemini 2.5 Pro", provider: "openrouter", price: "$1.25 / $5.00" },
-    { id: "deepseek/deepseek-r1", name: "DeepSeek R1", provider: "openrouter", price: "$0.55 / $2.19" },
-    { id: "meta-llama/llama-3.3-70b-instruct", name: "Llama 3.3 70B", provider: "openrouter", price: "$0.12 / $0.30" },
-  ],
-  gemini: [
-    { id: "gemini-3.1-flash-lite", name: "Gemini 3.1 Flash Lite", provider: "gemini", price: "Free / $0.075", badge: "Default" },
-    { id: "gemini-3.1-flash", name: "Gemini 3.1 Flash", provider: "gemini", price: "$0.075 / $0.30" },
-    { id: "gemini-3.1-pro", name: "Gemini 3.1 Pro", provider: "gemini", price: "$1.25 / $5.00" },
-    { id: "gemini-3.5-flash", name: "Gemini 3.5 Flash", provider: "gemini", price: "$0.10 / $0.40" },
-    { id: "gemini-3.5-flash-lite", name: "Gemini 3.5 Flash Lite", provider: "gemini", price: "Free / $0.075" },
-    { id: "gemini-3.8-flash", name: "Gemini 3.8 Flash", provider: "gemini", price: "$0.15 / $0.60" },
-  ],
-  anthropic: [
-    { id: "claude-5-sonnet", name: "Sonnet 5", provider: "anthropic", price: "$3.00 / $15.00", badge: "Default" },
-    { id: "claude-3-7-sonnet-20250219", name: "Claude 3.7 Sonnet", provider: "anthropic", price: "$3.00 / $15.00" },
-    { id: "claude-3-5-sonnet-20241022", name: "Claude 3.5 Sonnet", provider: "anthropic", price: "$3.00 / $15.00" },
-    { id: "claude-3-5-haiku-20241022", name: "Claude 3.5 Haiku", provider: "anthropic", price: "$0.80 / $4.00" },
-  ],
-  openai: [
-    { id: "gpt-5.4-nano", name: "GPT-5.4 Nano", provider: "openai", price: "$0.05 / $0.20", badge: "Default" },
-    { id: "gpt-5.4-mini", name: "GPT-5.4 Mini", provider: "openai", price: "$0.15 / $0.60" },
-    { id: "gpt-4o", name: "GPT-4o", provider: "openai", price: "$2.50 / $10.00" },
-    { id: "gpt-4o-mini", name: "GPT-4o Mini", provider: "openai", price: "$0.15 / $0.60" },
-  ],
-};
-
-function getModelDisplayName(modelId: string): string {
-  for (const list of Object.values(MODEL_OPTIONS)) {
-    const found = list.find((m) => m.id === modelId);
-    if (found) return found.name;
-  }
-  return modelId.split("/").pop() || modelId;
 }
 
 interface DomainOption {
@@ -294,8 +261,17 @@ const SLASH_COMMANDS: SlashCommandItem[] = [
   },
 ];
 
+export const INVOICE_RESTOCK_TEMPLATE = `/add-inventory-from-invoice \n\nFor New Products:\nSelling Price (Rate) = Cost + % ?\nDiscount = % ?`;
+
+export function getCommandInputText(cmdStr: string): string {
+  if (cmdStr.startsWith("/add-inventory-from-invoice")) {
+    return INVOICE_RESTOCK_TEMPLATE;
+  }
+  return cmdStr.endsWith(" ") ? cmdStr : `${cmdStr} `;
+}
+
 const FOLLOWUP_CHIPS = [
-  { label: "Restock from invoice", text: "/add-inventory-from-invoice " },
+  { label: "Restock from invoice", text: INVOICE_RESTOCK_TEMPLATE },
   { label: "Check inventory", text: "/check-stock " },
   { label: "Create invoice", text: "/create-invoice " },
   { label: "Add contact", text: "/add-contact " },
@@ -498,10 +474,28 @@ const STYLES = `
     cursor: text;
   }
 
+  .session-item-row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    border-radius: 0.375rem;
+    transition: background 0.12s ease;
+    box-sizing: border-box;
+  }
+
+  .session-item-row:hover {
+    background: var(--surface-3);
+  }
+
+  .session-item-row.is-active {
+    background: var(--surface-3);
+  }
+
   .session-item-btn {
-    width: 100%;
+    flex: 1;
+    min-width: 0;
     text-align: left;
-    padding: 0.5rem 0.625rem;
+    padding: 0.5rem 0.375rem 0.5rem 0.625rem;
     border-radius: 0.375rem;
     font-size: 0.8125rem;
     border: none !important;
@@ -518,17 +512,46 @@ const STYLES = `
   }
 
   .session-item-btn:hover {
-    background: var(--surface-3) !important;
+    background: transparent !important;
     border: none !important;
-    border-color: transparent !important;
     color: var(--text-primary) !important;
   }
 
   .session-item-btn.is-active {
-    background: var(--surface-3) !important;
     font-weight: 600 !important;
     color: var(--text-primary) !important;
     border: none !important;
+  }
+
+  .session-more-btn {
+    opacity: 0;
+    transition: opacity 0.12s ease, background-color 0.12s ease, color 0.12s ease;
+    width: 1.5rem;
+    height: 1.5rem;
+    border-radius: 0.25rem;
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-right: 0.25rem;
+    flex-shrink: 0;
+  }
+
+  .session-item-row:hover .session-more-btn,
+  .session-more-btn.is-open {
+    opacity: 1;
+  }
+
+  .session-more-btn:hover {
+    background: var(--surface-2);
+    color: var(--text-primary);
+  }
+
+  .session-menu-item:hover {
+    background: var(--surface-3) !important;
   }
 
   .starter-cards-grid {
@@ -744,6 +767,9 @@ export default component$(() => {
   const slashTab = useSignal<"shop" | "content" | "crm">("shop");
   const domainDropdownOpen = useSignal(false);
   const mobileSessionsOpen = useSignal(false);
+  const sessionMenuOpenId = useSignal<string | null>(null);
+  const renamingSessionId = useSignal<string | null>(null);
+  const renamingTitle = useSignal<string>("");
 
   // Selected Provider, Model & Domain Signals (persisted in localStorage)
   const selectedProvider = useSignal<string>("openrouter");
@@ -832,6 +858,30 @@ export default component$(() => {
     });
   });
 
+  const setComposerText = $((text: string) => {
+    inputValue.value = text;
+    if (textareaRef.value) {
+      textareaRef.value.value = text;
+      textareaRef.value.focus();
+      textareaRef.value.style.height = "auto";
+      textareaRef.value.style.height = `${Math.min(Math.max(textareaRef.value.scrollHeight, 36), 220)}px`;
+    }
+  });
+
+  // Auto-resize textarea whenever inputValue changes
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(({ track }) => {
+    track(() => inputValue.value);
+    const textarea = textareaRef.value;
+    if (textarea) {
+      if (textarea.value !== inputValue.value) {
+        textarea.value = inputValue.value;
+      }
+      textarea.style.height = "auto";
+      textarea.style.height = `${Math.min(Math.max(textarea.scrollHeight, 36), 220)}px`;
+    }
+  });
+
   const handleNewChat = $(() => {
     // Instant UI reset
     modelSwitcherOpen.value = false;
@@ -847,6 +897,24 @@ export default component$(() => {
     currentSessionTitle.value = "New Conversation";
     setTimeout(() => textareaRef.value?.focus(), 40);
 
+    // Fetch default AI connection if configured
+    try {
+      invoke<any[]>("list_connections").then((conns) => {
+        if (Array.isArray(conns) && conns.length > 0) {
+          const def = detectDefaultAiConnection(conns);
+          selectedProvider.value = def.provider;
+          selectedModel.value = def.model;
+          providerTab.value = def.provider;
+          localStorage.setItem("bk-agent-provider", def.provider);
+          localStorage.setItem("bk-agent-model", def.model);
+        }
+      }).catch((e) => {
+        console.debug("Failed to list connections:", e);
+      });
+    } catch (e) {
+      console.debug("Connection init error:", e);
+    }
+
     // Create session asynchronously in background
     startChatSession().then((newSession) => {
       sessions.value = [newSession, ...sessions.value];
@@ -856,6 +924,78 @@ export default component$(() => {
       console.error("Failed to start new chat session:", err);
       errorBanner.value = typeof err === "string" ? err : err.message || "Failed to start new session";
     });
+  });
+
+  const handleTogglePin = $(async (sessionId: string, currentVal: boolean) => {
+    sessionMenuOpenId.value = null;
+    const newVal = !currentVal;
+    try {
+      await togglePinChatSession(sessionId, newVal);
+      sessions.value = sessions.value
+        .map((s) => (s.id === sessionId ? { ...s, is_pinned: newVal } : s))
+        .sort((a, b) => {
+          const pinA = a.is_pinned ? 1 : 0;
+          const pinB = b.is_pinned ? 1 : 0;
+          if (pinB !== pinA) return pinB - pinA;
+          return (b.updated_at || 0) - (a.updated_at || 0);
+        });
+    } catch (err) {
+      console.error("Failed to toggle pin on session:", err);
+    }
+  });
+
+  const handleToggleSave = $(async (sessionId: string, currentVal: boolean) => {
+    sessionMenuOpenId.value = null;
+    const newVal = !currentVal;
+    try {
+      await toggleSaveChatSession(sessionId, newVal);
+      sessions.value = sessions.value.map((s) =>
+        s.id === sessionId ? { ...s, is_saved: newVal } : s
+      );
+    } catch (err) {
+      console.error("Failed to toggle save on session:", err);
+    }
+  });
+
+  const handleStartRename = $((sessionId: string, currentTitle: string) => {
+    sessionMenuOpenId.value = null;
+    renamingSessionId.value = sessionId;
+    renamingTitle.value = currentTitle;
+  });
+
+  const handleSaveRename = $(async (sessionId: string) => {
+    const title = renamingTitle.value.trim();
+    renamingSessionId.value = null;
+    if (!title) return;
+    try {
+      await renameChatSession(sessionId, title);
+      sessions.value = sessions.value.map((s) =>
+        s.id === sessionId ? { ...s, title } : s
+      );
+      if (currentSessionId.value === sessionId) {
+        currentSessionTitle.value = title;
+      }
+    } catch (err) {
+      console.error("Failed to rename session:", err);
+    }
+  });
+
+  const handleDeleteSession = $(async (sessionId: string) => {
+    sessionMenuOpenId.value = null;
+    try {
+      await deleteChatSession(sessionId);
+      const remaining = sessions.value.filter((s) => s.id !== sessionId);
+      sessions.value = remaining;
+      if (currentSessionId.value === sessionId) {
+        if (remaining.length > 0) {
+          selectSession(remaining[0].id);
+        } else {
+          handleNewChat();
+        }
+      }
+    } catch (err) {
+      console.error("Failed to delete session:", err);
+    }
   });
 
   const handleSelectModel = $((providerId: string, modelId: string) => {
@@ -920,6 +1060,17 @@ export default component$(() => {
     }
     if (savedModel) {
       selectedModel.value = savedModel;
+    } else {
+      invoke<any[]>("list_connections")
+        .then((conns) => {
+          if (Array.isArray(conns) && conns.length > 0) {
+            const def = detectDefaultAiConnection(conns);
+            selectedProvider.value = def.provider;
+            selectedModel.value = def.model;
+            providerTab.value = def.provider;
+          }
+        })
+        .catch(() => {});
     }
     if (savedDomain) {
       selectedDomain.value = savedDomain;
@@ -930,6 +1081,8 @@ export default component$(() => {
     if (savedAuto) {
       autoMode.value = savedAuto;
     }
+    fetchAndApplyLivePricing().catch(() => {});
+    getAgentAnalytics().catch(() => {});
 
     // Auto-close open dropdowns when clicking outside
     const handleDocumentPointerDown = (e: MouseEvent) => {
@@ -942,6 +1095,7 @@ export default component$(() => {
       autoMenuOpen.value = false;
       slashMenuOpen.value = false;
       mobileSessionsOpen.value = false;
+      sessionMenuOpenId.value = null;
     };
 
     window.addEventListener("pointerdown", handleDocumentPointerDown);
@@ -1194,7 +1348,7 @@ export default component$(() => {
             </div>
           </div>
 
-          {/* Sessions List (No stroke on hover / active) */}
+          {/* Sessions List */}
           <div style="flex:1;min-height:0;overflow-y:auto;padding:0.375rem;display:flex;flex-direction:column;gap:2px;">
             {loadingSessions.value ? (
               <div style="display:flex;align-items:center;justify-content:center;padding:2rem;color:var(--text-secondary);font-size:0.75rem;gap:0.5rem;">
@@ -1208,29 +1362,128 @@ export default component$(() => {
             ) : (
               filteredSessions.map((s) => {
                 const isActive = s.id === currentSessionId.value;
+                const isPinned = Boolean(s.is_pinned);
+                const isSaved = Boolean(s.is_saved);
+                const isMenuOpen = sessionMenuOpenId.value === s.id;
+                const isRenaming = renamingSessionId.value === s.id;
+
                 return (
-                  <button
+                  <div
                     key={s.id}
-                    type="button"
-                    onClick$={() => selectSession(s.id)}
-                    class={`session-item-btn ${isActive ? "is-active" : ""}`}
+                    class={`session-item-row ${isActive ? "is-active" : ""}`}
                   >
-                    <div style="display:flex;align-items:center;gap:0.5rem;min-width:0;flex:1;">
-                      <LuMessageSquare style={`width:0.8125rem;height:0.8125rem;flex-shrink:0;${isActive ? "color:var(--text-primary);" : "color:var(--text-secondary);opacity:0.7;"}`} />
-                      <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;">
-                        {s.title || "Conversation"}
-                      </span>
+                    {isRenaming ? (
+                      <div style="flex:1;padding:0.25rem 0.5rem;display:flex;align-items:center;">
+                        <input
+                          type="text"
+                          value={renamingTitle.value}
+                          autoFocus
+                          onInput$={(e) => {
+                            renamingTitle.value = (e.target as HTMLInputElement).value;
+                          }}
+                          onKeyDown$={(e) => {
+                            if (e.key === "Enter") {
+                              handleSaveRename(s.id);
+                            } else if (e.key === "Escape") {
+                              renamingSessionId.value = null;
+                            }
+                          }}
+                          onBlur$={() => handleSaveRename(s.id)}
+                          style="width:100%;height:1.75rem;padding:0 0.375rem;font-size:0.8125rem;background:var(--surface-1);border:1px solid var(--accent);border-radius:0.25rem;color:var(--text-primary);outline:none;box-sizing:border-box;"
+                        />
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick$={() => selectSession(s.id)}
+                        class={`session-item-btn ${isActive ? "is-active" : ""}`}
+                      >
+                        <div style="display:flex;align-items:center;gap:0.4rem;min-width:0;flex:1;">
+                          {isPinned ? (
+                            <LuPin style="width:0.75rem;height:0.75rem;flex-shrink:0;color:var(--accent);transform:rotate(45deg);" />
+                          ) : isSaved ? (
+                            <LuBookmark style="width:0.75rem;height:0.75rem;flex-shrink:0;color:#10b981;" />
+                          ) : (
+                            <LuMessageSquare style={`width:0.75rem;height:0.75rem;flex-shrink:0;${isActive ? "color:var(--text-primary);" : "color:var(--text-secondary);opacity:0.7;"}`} />
+                          )}
+                          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;">
+                            {s.title || "Conversation"}
+                          </span>
+                        </div>
+                        <span style="font-size:0.6875rem;color:var(--text-secondary);opacity:0.8;flex-shrink:0;">
+                          {fmtWhen(s.updated_at)}
+                        </span>
+                      </button>
+                    )}
+
+                    {/* Three-Dot Menu Trigger */}
+                    <div style="position:relative;display:flex;align-items:center;">
+                      <button
+                        type="button"
+                        data-agent-trigger="true"
+                        onClick$={(e) => {
+                          e.stopPropagation();
+                          sessionMenuOpenId.value = isMenuOpen ? null : s.id;
+                        }}
+                        class={`session-more-btn ${isMenuOpen ? "is-open" : ""}`}
+                        title="Conversation options"
+                      >
+                        <LuMoreVertical style="width:0.8125rem;height:0.8125rem;" />
+                      </button>
+
+                      {/* Popover Menu */}
+                      {isMenuOpen && (
+                        <div
+                          data-agent-popover="true"
+                          style="position:absolute;right:0;top:calc(100% + 4px);width:150px;background:var(--surface-2);border:1px solid var(--border);border-radius:0.5rem;box-shadow:0 10px 25px rgba(0,0,0,0.25);z-index:200;padding:0.25rem;display:flex;flex-direction:column;gap:1px;"
+                        >
+                          <button
+                            type="button"
+                            onClick$={() => handleTogglePin(s.id, isPinned)}
+                            style="width:100%;text-align:left;padding:0.375rem 0.5rem;border-radius:0.375rem;font-size:0.75rem;border:none;background:transparent;color:var(--text-primary);cursor:pointer;display:flex;align-items:center;gap:0.5rem;transition:background 0.12s;"
+                            class="session-menu-item"
+                          >
+                            <LuPin style="width:0.8125rem;height:0.8125rem;color:var(--text-secondary);" />
+                            <span>{isPinned ? "Unpin chat" : "Pin chat"}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick$={() => handleToggleSave(s.id, isSaved)}
+                            style="width:100%;text-align:left;padding:0.375rem 0.5rem;border-radius:0.375rem;font-size:0.75rem;border:none;background:transparent;color:var(--text-primary);cursor:pointer;display:flex;align-items:center;gap:0.5rem;transition:background 0.12s;"
+                            class="session-menu-item"
+                          >
+                            <LuBookmark style="width:0.8125rem;height:0.8125rem;color:var(--text-secondary);" />
+                            <span>{isSaved ? "Unsave chat" : "Save chat"}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick$={() => handleStartRename(s.id, s.title || "Conversation")}
+                            style="width:100%;text-align:left;padding:0.375rem 0.5rem;border-radius:0.375rem;font-size:0.75rem;border:none;background:transparent;color:var(--text-primary);cursor:pointer;display:flex;align-items:center;gap:0.5rem;transition:background 0.12s;"
+                            class="session-menu-item"
+                          >
+                            <LuPencil style="width:0.8125rem;height:0.8125rem;color:var(--text-secondary);" />
+                            <span>Rename</span>
+                          </button>
+                          <div style="height:1px;background:var(--border);margin:0.25rem 0;" />
+                          <button
+                            type="button"
+                            onClick$={() => handleDeleteSession(s.id)}
+                            style="width:100%;text-align:left;padding:0.375rem 0.5rem;border-radius:0.375rem;font-size:0.75rem;border:none;background:transparent;color:#ef4444;cursor:pointer;display:flex;align-items:center;gap:0.5rem;transition:background 0.12s;"
+                            class="session-menu-item"
+                          >
+                            <LuTrash2 style="width:0.8125rem;height:0.8125rem;" />
+                            <span>Delete</span>
+                          </button>
+                        </div>
+                      )}
                     </div>
-                    <span style="font-size:0.6875rem;color:var(--text-secondary);opacity:0.8;flex-shrink:0;">
-                      {fmtWhen(s.updated_at)}
-                    </span>
-                  </button>
+                  </div>
                 );
               })
             )}
           </div>
 
-          {/* Footer: Model indicator & Connections link */}
+          {/* Footer: Model indicator & Analytics / Connections links */}
           <div style="padding:0.625rem 0.875rem;border-top:1px solid var(--border);background:var(--surface-2);display:flex;align-items:center;justify-content:space-between;font-size:0.6875rem;color:var(--text-secondary);">
             <div style="display:flex;align-items:center;gap:0.375rem;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
               <LuCpu style="width:0.75rem;height:0.75rem;color:var(--text-secondary);flex-shrink:0;" />
@@ -1238,13 +1491,22 @@ export default component$(() => {
                 {getModelDisplayName(selectedModel.value)}
               </span>
             </div>
-            <Link
-              href="/dashboard/settings/connections"
-              style="color:var(--text-secondary);display:flex;align-items:center;padding:2px;text-decoration:none;"
-              title="Configure AI API Keys in Settings"
-            >
-              <LuSettings style="width:0.8125rem;height:0.8125rem;" />
-            </Link>
+            <div style="display:flex;align-items:center;gap:0.375rem;">
+              <Link
+                href="/dashboard/agents/analytics"
+                style="color:var(--text-secondary);display:flex;align-items:center;padding:2px;text-decoration:none;"
+                title="Agent Analytics & Spend"
+              >
+                <LuBarChart3 style="width:0.8125rem;height:0.8125rem;" />
+              </Link>
+              <Link
+                href="/dashboard/settings/connections"
+                style="color:var(--text-secondary);display:flex;align-items:center;padding:2px;text-decoration:none;"
+                title="Configure AI API Keys in Settings"
+              >
+                <LuSettings style="width:0.8125rem;height:0.8125rem;" />
+              </Link>
+            </div>
           </div>
         </div>
 
@@ -1308,8 +1570,15 @@ export default component$(() => {
                         })}
                         style={`width:100%;text-align:left;padding:0.5rem 0.625rem;border-radius:0.375rem;font-size:0.8125rem;border:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:0.5rem;${s.id === currentSessionId.value ? "background:var(--surface-3);font-weight:600;color:var(--text-primary);" : "background:transparent;color:var(--text-secondary);"}`}
                       >
-                        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;">{s.title || "Conversation"}</span>
-                        <span style="font-size:0.6875rem;color:var(--text-secondary);opacity:0.8;">{fmtWhen(s.updated_at)}</span>
+                        <div style="display:flex;align-items:center;gap:0.375rem;overflow:hidden;flex:1;">
+                          {s.is_pinned ? (
+                            <LuPin style="width:0.6875rem;height:0.6875rem;flex-shrink:0;color:var(--accent);transform:rotate(45deg);" />
+                          ) : s.is_saved ? (
+                            <LuBookmark style="width:0.6875rem;height:0.6875rem;flex-shrink:0;color:#10b981;" />
+                          ) : null}
+                          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;">{s.title || "Conversation"}</span>
+                        </div>
+                        <span style="font-size:0.6875rem;color:var(--text-secondary);opacity:0.8;flex-shrink:0;">{fmtWhen(s.updated_at)}</span>
                       </button>
                     ))}
                   </div>
@@ -1317,8 +1586,18 @@ export default component$(() => {
               </div>
             </div>
 
-            {/* Right Header Toolbar: Domain Selector + [+ New] Button (No Fill) */}
+            {/* Right Header Toolbar: Analytics + Domain Selector + [+ New] Button (No Fill) */}
             <div style="display:flex;align-items:center;gap:0.375rem;flex-shrink:0;">
+              {/* Analytics Link Button */}
+              <Link
+                href="/dashboard/agents/analytics"
+                style="height:1.875rem;padding:0 0.5rem;border-radius:0.375rem;background:transparent;border:1px solid var(--border);color:var(--text-primary);display:inline-flex;align-items:center;gap:0.3rem;font-size:0.75rem;font-weight:500;text-decoration:none;transition:border-color 0.15s ease;"
+                title="View Agent Analytics & Spend"
+              >
+                <LuBarChart3 style="width:0.75rem;height:0.75rem;color:var(--text-secondary);flex-shrink:0;" />
+                <span style="white-space:nowrap;">Analytics</span>
+              </Link>
+
               {/* Domain Selector Dropdown (Transparent Background, Stroke Border Only) */}
               <div style="position:relative;">
                 <button
@@ -1406,12 +1685,7 @@ export default component$(() => {
                       key={item.cmd + item.name}
                       type="button"
                       onClick$={$(() => {
-                        inputValue.value = `${item.cmd} `;
-                        if (textareaRef.value) {
-                          textareaRef.value.focus();
-                          textareaRef.value.style.height = "auto";
-                          textareaRef.value.style.height = `${Math.min(Math.max(textareaRef.value.scrollHeight, 36), 220)}px`;
-                        }
+                        setComposerText(getCommandInputText(item.cmd));
                       })}
                       class="starter-card-item"
                     >
@@ -1449,18 +1723,18 @@ export default component$(() => {
               <div
                 key={msg.id}
                 class="agent-msg-fade"
-                style={`display:flex;flex-direction:column;${msg.role === 'user' ? 'align-items:flex-end;' : 'align-items:flex-start;'}`}
+                style={`display:flex;flex-direction:column;${msg.role === 'user' ? 'align-items:flex-end;' : 'align-items:flex-start;width:100%;'}`}
               >
                 <div
                   class="agent-selectable-text"
                   style={
                     msg.role === "user"
-                      ? "background:var(--text-primary);color:var(--surface-1);border-radius:0.75rem;padding:0.625rem 0.875rem;font-size:0.8125rem;max-width:80%;line-height:1.5;word-break:break-word;user-select:text;-webkit-user-select:text;"
-                      : "background:var(--surface-1);border:1px solid var(--border);border-radius:0.75rem;padding:0.875rem 1rem;font-size:0.8125rem;color:var(--text-primary);max-width:85%;line-height:1.6;word-break:break-word;position:relative;box-shadow:0 1px 3px rgba(0,0,0,0.03);user-select:text;-webkit-user-select:text;"
+                      ? "background:var(--surface-1);color:var(--text-primary);border:1px solid var(--border);border-radius:0.75rem;padding:0.625rem 0.875rem;font-size:0.8125rem;max-width:80%;line-height:1.5;word-break:break-word;user-select:text;-webkit-user-select:text;box-shadow:0 1px 3px rgba(0,0,0,0.03);"
+                      : "background:transparent;border:none;border-radius:0;padding:0.25rem 0;font-size:0.8125rem;color:var(--text-primary);width:100%;max-width:100%;line-height:1.6;word-break:break-word;position:relative;box-shadow:none;user-select:text;-webkit-user-select:text;"
                   }
                 >
                   {msg.attachmentName && (
-                    <div style="display:inline-flex;align-items:center;gap:0.25rem;padding:2px 6px;margin-bottom:0.375rem;border-radius:0.25rem;background:rgba(255,255,255,0.15);font-size:0.6875rem;font-family:monospace;">
+                    <div style="display:inline-flex;align-items:center;gap:0.25rem;padding:2px 6px;margin-bottom:0.375rem;border-radius:0.25rem;background:var(--surface-2);border:1px solid var(--border);font-size:0.6875rem;font-family:monospace;">
                       <LuImage style="width:0.6875rem;height:0.6875rem;" />
                       <span>{msg.attachmentName}</span>
                     </div>
@@ -1474,7 +1748,7 @@ export default component$(() => {
 
                   {/* Render executed tool actions */}
                   {msg.toolActions && msg.toolActions.length > 0 && (
-                    <div style="margin-top:0.75rem;padding-top:0.625rem;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:0.5rem;">
+                    <div style="margin-top:0.625rem;display:flex;flex-direction:column;gap:0.5rem;width:100%;">
                       {msg.toolActions.map((tool) => (
                         <ToolResultCard key={tool.id} tool={tool} />
                       ))}
@@ -1482,27 +1756,43 @@ export default component$(() => {
                   )}
                 </div>
 
-                {/* Footer metadata under bubble: Timestamp + Copy Icon */}
-                <div style="display:flex;align-items:center;gap:0.5rem;padding:3px 6px 0;font-size:0.6875rem;color:var(--text-secondary);user-select:none;">
+                {/* Footer metadata under bubble: Timestamp + Copy Icon + Retry Icon (for user) */}
+                <div style={`display:flex;align-items:center;gap:0.5rem;padding:3px 6px 0;font-size:0.6875rem;color:var(--text-secondary);user-select:none;${msg.role === 'user' ? 'justify-content:flex-end;' : 'justify-content:flex-start;'}`}>
                   <span>{fmtWhen(msg.created_at)}</span>
-                  {msg.role === "assistant" && (
+                  <button
+                    type="button"
+                    onClick$={$(() => copyToClipboard(msg.content, idx))}
+                    title="Copy message"
+                    style="background:none;border:none;color:var(--text-secondary);display:inline-flex;align-items:center;gap:0.25rem;cursor:pointer;padding:0 2px;opacity:0.75;font-size:0.6875rem;transition:opacity 0.15s;"
+                    onMouseOver$={$((_, el) => { el.style.opacity = "1"; })}
+                    onMouseOut$={$((_, el) => { el.style.opacity = "0.75"; })}
+                  >
+                    {copiedIndex.value === idx ? (
+                      <>
+                        <LuCheck style="width:0.6875rem;height:0.6875rem;color:var(--success);" />
+                        <span style="color:var(--success);">Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <LuCopy style="width:0.6875rem;height:0.6875rem;" />
+                        <span>Copy</span>
+                      </>
+                    )}
+                  </button>
+
+                  {msg.role === "user" && (
                     <button
                       type="button"
-                      onClick$={$(() => copyToClipboard(msg.content, idx))}
-                      title="Copy response"
+                      onClick$={$(() => {
+                        setComposerText(msg.content);
+                      })}
+                      title="Retry / Edit prompt"
                       style="background:none;border:none;color:var(--text-secondary);display:inline-flex;align-items:center;gap:0.25rem;cursor:pointer;padding:0 2px;opacity:0.75;font-size:0.6875rem;transition:opacity 0.15s;"
+                      onMouseOver$={$((_, el) => { el.style.opacity = "1"; })}
+                      onMouseOut$={$((_, el) => { el.style.opacity = "0.75"; })}
                     >
-                      {copiedIndex.value === idx ? (
-                        <>
-                          <LuCheck style="width:0.6875rem;height:0.6875rem;color:var(--success);" />
-                          <span style="color:var(--success);">Copied</span>
-                        </>
-                      ) : (
-                        <>
-                          <LuCopy style="width:0.6875rem;height:0.6875rem;" />
-                          <span>Copy</span>
-                        </>
-                      )}
+                      <LuRotateCcw style="width:0.6875rem;height:0.6875rem;" />
+                      <span>Retry</span>
                     </button>
                   )}
                 </div>
@@ -1511,8 +1801,8 @@ export default component$(() => {
 
             {/* In-flight streaming message */}
             {isStreaming.value && (
-              <div class="agent-msg-fade" style="display:flex;flex-direction:column;align-items:flex-start;">
-                <div class="agent-selectable-text" style="background:var(--surface-1);border:1px solid var(--border);border-radius:0.75rem;padding:0.875rem 1rem;font-size:0.8125rem;color:var(--text-primary);max-width:85%;line-height:1.6;word-break:break-word;box-shadow:0 1px 3px rgba(0,0,0,0.03);user-select:text;-webkit-user-select:text;">
+              <div class="agent-msg-fade" style="display:flex;flex-direction:column;align-items:flex-start;width:100%;">
+                <div class="agent-selectable-text" style="background:transparent;border:none;border-radius:0;padding:0.25rem 0;font-size:0.8125rem;color:var(--text-primary);width:100%;max-width:100%;line-height:1.6;word-break:break-word;box-shadow:none;user-select:text;-webkit-user-select:text;">
                   {streamingText.value ? (
                     <div>
                       <MarkdownRenderer content={streamingText.value} />
@@ -1526,7 +1816,7 @@ export default component$(() => {
                   )}
 
                   {activeToolActions.value.length > 0 && (
-                    <div style="margin-top:0.75rem;padding-top:0.625rem;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:0.5rem;">
+                    <div style="margin-top:0.625rem;display:flex;flex-direction:column;gap:0.5rem;width:100%;">
                       {activeToolActions.value.map((tool) => (
                         <ToolResultCard key={tool.id} tool={tool} />
                       ))}
@@ -1595,8 +1885,7 @@ export default component$(() => {
                   key={p.label}
                   type="button"
                   onClick$={$(() => {
-                    inputValue.value = p.text;
-                    textareaRef.value?.focus();
+                    setComposerText(getCommandInputText(p.text));
                   })}
                   style="padding:0.25rem 0.625rem;border-radius:0.375rem;background:var(--surface-1);border:1px solid var(--border);font-size:0.75rem;font-weight:500;color:var(--text-secondary);cursor:pointer;white-space:nowrap;transition:all 0.15s;box-shadow:0 1px 2px rgba(0,0,0,0.03);"
                 >
@@ -1646,13 +1935,8 @@ export default component$(() => {
                         key={cmd.id}
                         type="button"
                         onClick$={$(() => {
-                          inputValue.value = `${cmd.slash} `;
                           slashMenuOpen.value = false;
-                          if (textareaRef.value) {
-                            textareaRef.value.focus();
-                            textareaRef.value.style.height = "auto";
-                            textareaRef.value.style.height = `${Math.min(Math.max(textareaRef.value.scrollHeight, 36), 220)}px`;
-                          }
+                          setComposerText(getCommandInputText(cmd.slash));
                         })}
                         style="width:100%;text-align:left;padding:0.5rem 0.625rem;border-radius:0.375rem;border:1px solid transparent;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:0.75rem;transition:all 0.15s;background:transparent;color:var(--text-secondary);box-sizing:border-box;"
                         class="agent-cmd-item"
@@ -1703,7 +1987,7 @@ export default component$(() => {
                 style="position:absolute;left:1rem;bottom:calc(100% + 8px);width:310px;background:var(--surface-2);border:1px solid var(--border);border-radius:0.625rem;box-shadow:0 12px 32px rgba(0,0,0,0.22);z-index:100;overflow:hidden;display:flex;flex-direction:column;"
               >
                 {/* Provider Selection Tabs */}
-                <div style="display:flex;padding:0.375rem;gap:0.25rem;background:var(--surface-1);border-bottom:1px solid var(--border);">
+                <div style="display:flex;padding:0.5rem;gap:0.5rem;background:var(--surface-1);border-bottom:1px solid var(--border);overflow-x:auto;-webkit-overflow-scrolling:touch;align-items:center;">
                   {PROVIDER_OPTIONS.map((p) => {
                     const isActive = providerTab.value === p.id;
                     return (
@@ -1711,9 +1995,10 @@ export default component$(() => {
                         key={p.id}
                         type="button"
                         onClick$={$(() => (providerTab.value = p.id))}
-                        style={`flex:1;padding:0.35rem 0.25rem;border-radius:0.375rem;font-size:0.75rem;font-weight:600;border:none;cursor:pointer;transition:all 0.15s;text-align:center;${isActive ? 'background:var(--surface-3);color:var(--text-primary);box-shadow:0 1px 2px rgba(0,0,0,0.08);' : 'background:transparent;color:var(--text-secondary);'}`}
+                        style={`flex-shrink:0;min-width:max-content;padding:0.375rem 0.625rem;border-radius:0.375rem;font-size:0.75rem;font-weight:600;border:none;cursor:pointer;transition:all 0.15s;display:flex;align-items:center;justify-content:center;gap:0.375rem;white-space:nowrap;${isActive ? 'background:var(--surface-3);color:var(--text-primary);box-shadow:0 1px 2px rgba(0,0,0,0.08);' : 'background:transparent;color:var(--text-secondary);'}`}
                       >
-                        {p.name}
+                        <ProviderIcon provider={p.id} size="0.875rem" />
+                        <span>{p.name}</span>
                       </button>
                     );
                   })}
@@ -1728,22 +2013,25 @@ export default component$(() => {
                         key={m.id}
                         type="button"
                         onClick$={$(() => handleSelectModel(providerTab.value, m.id))}
-                        style={`width:100%;text-align:left;padding:0.5rem 0.625rem;border-radius:0.375rem;border:1px solid ${isSelected ? 'var(--accent)' : 'transparent'};cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:0.5rem;transition:all 0.15s;${isSelected ? 'background:var(--surface-3);color:var(--text-primary);' : 'background:transparent;color:var(--text-secondary);'}`}
+                        style={`width:100%;text-align:left;padding:0.5rem 0.625rem;border-radius:0.375rem;border:1px solid transparent;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:0.5rem;transition:all 0.15s;${isSelected ? 'background:var(--surface-3);color:var(--text-primary);font-weight:500;' : 'background:transparent;color:var(--text-secondary);'}`}
                       >
-                        <div style="display:flex;flex-direction:column;min-width:0;flex:1;">
-                          <div style="display:flex;align-items:center;gap:0.375rem;">
-                            <span style="font-size:0.8125rem;font-weight:500;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
-                              {m.name}
-                            </span>
-                            {m.badge && (
-                              <span style="font-size:0.625rem;font-weight:600;padding:1px 5px;border-radius:9999px;background:var(--surface-1);border:1px solid var(--border);color:var(--text-secondary);">
-                                {m.badge}
+                        <div style="display:flex;align-items:center;gap:0.5rem;min-width:0;flex:1;">
+                          <ProviderIcon provider={m.provider || providerTab.value} size="1.125rem" />
+                          <div style="display:flex;flex-direction:column;min-width:0;flex:1;">
+                            <div style="display:flex;align-items:center;gap:0.375rem;">
+                              <span style="font-size:0.8125rem;font-weight:500;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                                {m.name}
                               </span>
-                            )}
+                              {m.badge && (
+                                <span style="font-size:0.625rem;font-weight:600;padding:1px 5px;border-radius:9999px;background:var(--surface-1);border:1px solid var(--border);color:var(--text-secondary);">
+                                  {m.badge}
+                                </span>
+                              )}
+                            </div>
+                            <span style="font-family:monospace;font-size:0.6875rem;color:var(--text-secondary);opacity:0.8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                              {m.id}
+                            </span>
                           </div>
-                          <span style="font-family:monospace;font-size:0.6875rem;color:var(--text-secondary);opacity:0.8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
-                            {m.id}
-                          </span>
                         </div>
 
                         <div style="display:flex;align-items:center;gap:0.375rem;flex-shrink:0;">
@@ -1910,9 +2198,9 @@ export default component$(() => {
                       autoMenuOpen.value = false;
                     })}
                     title="Click to switch AI Model"
-                    style="height:21px;min-height:21px;max-height:21px;display:inline-flex;align-items:center;gap:0.25rem;padding:0 6px;border-radius:0.25rem;background:var(--surface-3);border:1px solid var(--border);font-size:0.6875rem;font-weight:500;color:var(--text-primary);cursor:pointer;box-sizing:border-box;line-height:1;"
+                    style="height:21px;min-height:21px;max-height:21px;display:inline-flex;align-items:center;gap:0.3rem;padding:0 6px;border-radius:0.25rem;background:var(--surface-3);border:1px solid var(--border);font-size:0.6875rem;font-weight:500;color:var(--text-primary);cursor:pointer;box-sizing:border-box;line-height:1;"
                   >
-                    <LuCpu style="width:0.6875rem;height:0.6875rem;color:var(--text-secondary);flex-shrink:0;" />
+                    <ProviderIcon provider={selectedProvider.value} size="0.75rem" />
                     <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:130px;">
                       {getModelDisplayName(selectedModel.value)}
                     </span>
@@ -2286,9 +2574,20 @@ const ToolResultCard = component$<{ tool: UiToolAction }>(({ tool }) => {
   };
 
   return (
-    <div style="border-radius:0.375rem;border:1px solid var(--border);background:var(--surface-3);padding:0.5rem 0.625rem;display:flex;flex-direction:column;gap:0.375rem;user-select:text;-webkit-user-select:text;">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;user-select:none;">
-        <div style="display:flex;align-items:center;gap:0.375rem;font-size:0.75rem;font-weight:600;color:var(--text-primary);">
+    <div style="border-radius:0.5rem;border:1px solid var(--border);background:var(--surface-2);overflow:hidden;display:flex;flex-direction:column;user-select:text;-webkit-user-select:text;box-shadow:0 1px 3px rgba(0,0,0,0.04);">
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: "0.5rem",
+          padding: "0.5rem 0.75rem",
+          background: "var(--surface-3)",
+          borderBottom: tool.result ? "1px solid var(--border)" : "none",
+          userSelect: "none",
+        }}
+      >
+        <div style="display:flex;align-items:center;gap:0.4rem;font-size:0.75rem;font-weight:600;color:var(--text-primary);">
           {getToolIcon()}
           <span>{getTitle()}</span>
         </div>
@@ -2314,11 +2613,11 @@ const ToolResultCard = component$<{ tool: UiToolAction }>(({ tool }) => {
       </div>
 
       {tool.result && (
-        <div style="padding:0.375rem 0.5rem;border-radius:0.25rem;background:var(--surface-2);border:1px solid var(--border);font-family:monospace;font-size:0.6875rem;color:var(--text-secondary);overflow-x:auto;user-select:text;-webkit-user-select:text;">
+        <div style="padding:0.5rem 0.75rem;font-family:monospace;font-size:0.6875rem;color:var(--text-secondary);overflow-x:auto;user-select:text;-webkit-user-select:text;line-height:1.55;">
           {typeof tool.result === "object" ? (
-            <div style="display:flex;flex-direction:column;gap:2px;">
+            <div style="display:flex;flex-direction:column;gap:3px;">
               {Object.entries(tool.result).map(([k, v]) => (
-                <div key={k} style="display:flex;align-items:baseline;gap:0.375rem;">
+                <div key={k} style="display:flex;align-items:baseline;gap:0.5rem;">
                   <span style="color:var(--text-secondary);flex-shrink:0;">{k}:</span>
                   <span style="color:var(--text-primary);font-weight:500;word-break:break-word;">{formatValue(v)}</span>
                 </div>

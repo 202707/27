@@ -56,6 +56,7 @@ pub const TAX_SCHEMA: &[&str] = &[
     tax_id              TEXT,
     dl_no               TEXT,                              -- Drug License No. (pharma/medical businesses)
     address             TEXT,                              -- Full business address printed on invoices
+    postal_code         TEXT,                              -- Postal / PIN / ZIP code for tax invoices & e-way logistics
     invoice_terms       TEXT,                              -- Payment/delivery terms printed at invoice footer
     phone               TEXT,                              -- Business contact number printed on invoices
     state_code          TEXT,                              -- e.g. "BIHAR[10]"

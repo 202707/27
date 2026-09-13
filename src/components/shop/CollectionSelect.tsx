@@ -30,6 +30,7 @@ export interface ShopCollection {
   parent_id?: string | null;
   description?: string;
   sort_order: number;
+  is_default?: number;
   is_active: number;
   item_ids: string;
 }

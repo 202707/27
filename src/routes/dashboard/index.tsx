@@ -735,8 +735,9 @@ export default component$(() => {
         const isLicActive = licStatus === "active" || licStatus === "grace" || licStatus === "trial";
         const globalPlan = (ctx.license.value?.plan || "").trim().toUpperCase();
 
-        const isPro = (profileAllocatedPlan !== "" && profileAllocatedPlan !== "FREE") ||
-          (isLicActive && globalPlan !== "" && globalPlan !== "FREE");
+        const isPro = profileAllocatedPlan !== ""
+          ? (profileAllocatedPlan !== "FREE" && isLicActive)
+          : (isLicActive && globalPlan !== "" && globalPlan !== "FREE");
         const effectivePlan = isPro
           ? (profileAllocatedPlan !== "" && profileAllocatedPlan !== "FREE" ? profileAllocatedPlan : globalPlan)
           : "FREE";
