@@ -143,14 +143,15 @@ jobs:
           PADDLE_API_KEY: ${{ secrets.PADDLE_API_KEY }}
           PADDLE_CHECKOUT_URL: ${{ secrets.PADDLE_CHECKOUT_URL }}
         run: |
-          npx tauri android build --apk
+          npx tauri android build --apk --aab
 
-      - name: Upload APK to Release
+      - name: Upload Android APK and AAB to Release
         uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/')
         with:
           tag_name: ${{ github.ref_name }}
           files: |
             src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+            src-tauri/gen/android/app/build/outputs/bundle/**/*.aab
         env:
           GITHUB_TOKEN: ${{ secrets.GH_RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
