@@ -46,10 +46,10 @@ const STYLES = `
     align-items: center;
     justify-content: center;
     flex-wrap: nowrap;
-    height: 2.25rem;
+    height: 2rem;
     padding: 0 0.625rem;
-    border-radius: 0.375rem;
-    font-size: 0.8125rem;
+    border-radius: 0.5rem;
+    font-size: 0.75rem;
     font-weight: 500;
     cursor: pointer;
     box-sizing: border-box;

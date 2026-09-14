@@ -633,12 +633,12 @@ export const InvoiceDetailSlideOver = component$<InvoiceDetailSlideOverProps>(
                       </button>
                     )}
 
-                    {/* Manual Bill Generator button */}
+                    {/* Demo Bill Generator button */}
                     {detail.value && (
                       <button
                         type="button"
                         onClick$={() => { showFalseBillModal.value = true; }}
-                        title="Manual (Customize discounts, rates, or items & download without saving to DB)"
+                        title="Demo Bill Generator (Customize discounts, rates, or items & download/print demo bill without modifying live invoice)"
                         class="invoice-slideover-btn invoice-slideover-btn-custom"
                         style={{ width: "1.75rem", height: "1.75rem", padding: 0 }}
                       >

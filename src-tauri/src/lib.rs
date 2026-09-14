@@ -877,6 +877,8 @@ pub fn run() {
             commands::shop::billing::shop_open_pdf,
             commands::shop::billing::shop_download_pdf,
             commands::shop::billing::shop_open_url,
+            commands::shop::demo::shop_save_demo_bill,
+            commands::shop::demo::shop_list_demo_bills,
             commands::shop::shop_analytics::shop_get_billing_analytics,
             commands::shop::shop_analytics::shop_aggregate_billing_analytics,
             commands::shop::shop_analytics::shop_get_item_billing_analytics,

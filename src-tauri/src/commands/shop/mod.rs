@@ -18,6 +18,7 @@ pub mod brands;
 pub mod categories;
 pub mod collections;
 pub mod customers;
+pub mod demo;
 pub mod discounts;
 pub mod items;
 pub mod payments;

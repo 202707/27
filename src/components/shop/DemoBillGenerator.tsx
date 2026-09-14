@@ -22,8 +22,6 @@ import {
   LuReceipt,
   LuFileText,
   LuBuilding,
-  LuPlus,
-  LuTrash2,
   LuRotateCcw,
   LuSparkles,
   LuSettings2,
@@ -33,7 +31,7 @@ import type { InvoiceDetail } from "./InvoiceDetailSlideOver";
 import { WhatsAppIcon, openWhatsAppInvoice, type PrintFormat } from "./InvoicePrintModal";
 import { fmtMoney } from "~/lib/fin-format";
 
-export interface CustomBillgeneratorProps {
+export interface DemoBillGeneratorProps {
   open: Signal<boolean>;
   invoiceDetail: InvoiceDetail | null;
   storeName?: string;
@@ -47,7 +45,8 @@ export interface CustomBillgeneratorProps {
   terms?: string;
 }
 
-export type FalseBillGeneratorProps = CustomBillgeneratorProps;
+export type CustomBillgeneratorProps = DemoBillGeneratorProps;
+export type FalseBillGeneratorProps = DemoBillGeneratorProps;
 
 export interface EditableBillLine {
   id: string;
@@ -255,6 +254,16 @@ const STYLES = `
     outline: none;
     border-color: var(--primary, #3b82f6);
     box-shadow: 0 0 0 1px var(--primary, #3b82f6);
+  }
+  .fb-input:disabled,
+  .fb-table-input:disabled,
+  select.fb-input:disabled {
+    opacity: 1;
+    cursor: default;
+    background: var(--surface-2, #18181b) !important;
+    color: var(--text-secondary) !important;
+    border-color: var(--border) !important;
+    user-select: text;
   }
   .fb-table-container {
     overflow-x: auto;
@@ -484,7 +493,7 @@ const STYLES = `
   }
 `;
 
-export const CustomBillgenerator = component$<CustomBillgeneratorProps>(({
+export const DemoBillGenerator = component$<DemoBillGeneratorProps>(({
   open,
   invoiceDetail,
   storeName,
@@ -506,6 +515,7 @@ export const CustomBillgenerator = component$<CustomBillgeneratorProps>(({
   const isPrinting = useSignal(false);
   const isOpeningWhatsApp = useSignal(false);
   const downloadToast = useSignal<string | null>(null);
+  const activeStaffId = useSignal<string | null>(null);
 
   // Editable Header Details
   const docNumber = useSignal("");
@@ -552,10 +562,29 @@ export const CustomBillgenerator = component$<CustomBillgeneratorProps>(({
 
   // Initialize from invoiceDetail when opened or changed
   // eslint-disable-next-line qwik/no-use-visible-task
-  useVisibleTask$(async ({ track }) => {
+  useVisibleTask$(async ({ track, cleanup }) => {
     const isOpen = track(() => open.value);
     const detail = track(() => invoiceDetail);
     if (!isOpen || !detail) return;
+
+    // Hydrate active staff from global localStorage / events
+    if (typeof localStorage !== "undefined") {
+      const savedStaffId = localStorage.getItem("bk-active-staff-id");
+      if (savedStaffId) {
+        activeStaffId.value = savedStaffId;
+      }
+    }
+
+    const handleStaffChange = (e: any) => {
+      activeStaffId.value = e.detail || null;
+    };
+
+    if (typeof window !== "undefined") {
+      window.addEventListener("bk-staff-changed", handleStaffChange);
+      cleanup(() => {
+        window.removeEventListener("bk-staff-changed", handleStaffChange);
+      });
+    }
 
     // Load tax config if available
     try {
@@ -753,32 +782,7 @@ export const CustomBillgenerator = component$<CustomBillgeneratorProps>(({
     };
   });
 
-  // ── Add / Remove Line Helpers ─────────────────────────────────────────────
-  const addLine = $(() => {
-    const idx = lines.value.length + 1;
-    lines.value = [
-      ...lines.value,
-      {
-        id: `custom-line-${Date.now()}`,
-        item_id: `item-${idx}`,
-        description: `New Item ${idx}`,
-        pack_size: "1x10",
-        batch_no: "B001",
-        expiry_date: "12/28",
-        hsn_sac_code: "3004",
-        shelf_location: "",
-        mfg_by: "",
-        qty: 1,
-        free_qty: 0,
-        unit_price: 100,
-        mrp: 120,
-        discount_pct: 12,
-        extra_discount: 0,
-        tax_rate_pct: 0,
-      },
-    ];
-  });
-
+  // ── Remove Line Helper ───────────────────────────────────────────────────
   const removeLine = $((idx: number) => {
     lines.value = lines.value.filter((_, i) => i !== idx);
   });
@@ -931,14 +935,45 @@ export const CustomBillgenerator = component$<CustomBillgeneratorProps>(({
     return { pdfBase64, pdfBlob };
   });
 
-  // ── Download PDF (No DB Changes) ─────────────────────────────────────────
+  // ── Record 1 row per Demo Bill action into demo_bills ─────────────────────
+  const recordDemoBillAction = $(async (action: "download_pdf" | "print" | "whatsapp") => {
+    try {
+      const payload = {
+        original_invoice_id: invoiceDetail?.id || null,
+        doc_number: docNumber.value || "DEMO-BILL",
+        doc_date: docDate.value ? Math.floor(new Date(docDate.value).getTime() / 1000) : Math.floor(Date.now() / 1000),
+        payment_mode: paymentMode.value || "cash",
+        customer_name: customerName.value || null,
+        customer_phone: customerPhone.value || null,
+        customer_address: customerAddress.value || null,
+        customer_gstin: customerGstin.value || null,
+        customer_dl_no: customerDlNo.value || null,
+        subtotal: totals.value.grossTotal,
+        discount_amt: totals.value.totalDiscount,
+        tax_amount: totals.value.totalTax,
+        grand_total: totals.value.grandTotal,
+        notes: notes.value || null,
+        lines_snapshot: JSON.stringify(computedLines.value),
+        staff_id: activeStaffId.value || (invoiceDetail as any)?.staff_id || null,
+        action,
+      };
+      await invoke("shop_save_demo_bill", { data: payload });
+    } catch (err) {
+      console.warn("[DemoBillGenerator] shop_save_demo_bill record failed:", err);
+    }
+  });
+
+  // ── Download PDF (No DB Changes to live invoices) ─────────────────────────
   const handleDownloadPdf = $(async () => {
     const printElement = (document.querySelector("#false-bill-print-canvas .print-canvas") as HTMLElement) || document.getElementById("false-bill-print-canvas");
     if (!printElement) return;
     isDownloadingPdf.value = true;
     try {
       const { pdfBase64, pdfBlob } = await generatePdfBlobAndDataUri(printElement);
-      const fileName = `${docNumber.value || "custom-bill"}.pdf`;
+      const fileName = `${docNumber.value || "demo-bill"}.pdf`;
+
+      // Record demo bill row
+      await recordDemoBillAction("download_pdf");
 
       // 1. Try Tauri Native Download (saves to public /storage/emulated/0/Download on Android or ~/Downloads on Desktop)
       try {
@@ -952,7 +987,7 @@ export const CustomBillgenerator = component$<CustomBillgeneratorProps>(({
           return;
         }
       } catch (tauriErr) {
-        console.warn("[CustomBillgenerator] shop_download_pdf fallback:", tauriErr);
+        console.warn("[DemoBillGenerator] shop_download_pdf fallback:", tauriErr);
       }
 
       // 2. Mobile (Android / iOS): Save via Web Share Sheet file export
@@ -969,7 +1004,7 @@ export const CustomBillgenerator = component$<CustomBillgeneratorProps>(({
             return;
           }
         } catch (shareErr) {
-          console.warn("[CustomBillgenerator] Mobile download/share sheet fallback:", shareErr);
+          console.warn("[DemoBillGenerator] Mobile download/share sheet fallback:", shareErr);
         }
       }
 
@@ -984,13 +1019,13 @@ export const CustomBillgenerator = component$<CustomBillgeneratorProps>(({
       downloadToast.value = `✓ Downloaded ${fileName}`;
       setTimeout(() => { downloadToast.value = null; }, 4500);
     } catch (err) {
-      console.error("[CustomBillgenerator] PDF download error:", err);
+      console.error("[DemoBillGenerator] PDF download error:", err);
     } finally {
       isDownloadingPdf.value = false;
     }
   });
 
-  // ── Native Print (No DB Changes) ─────────────────────────────────────────
+  // ── Native Print (No DB Changes to live invoices) ─────────────────────────
   const handlePrint = $(async () => {
     const printElement = (document.querySelector("#false-bill-print-canvas .print-canvas") as HTMLElement) || document.getElementById("false-bill-print-canvas");
     if (!printElement) {
@@ -1001,7 +1036,10 @@ export const CustomBillgenerator = component$<CustomBillgeneratorProps>(({
     isPrinting.value = true;
     try {
       const { pdfBase64, pdfBlob } = await generatePdfBlobAndDataUri(printElement);
-      const fileName = `${docNumber.value || "custom-bill"}.pdf`;
+      const fileName = `${docNumber.value || "demo-bill"}.pdf`;
+
+      // Record demo bill row
+      await recordDemoBillAction("print");
 
       // 1. Mobile (Android / iOS): Open native Print / Share Sheet
       const isMobile = typeof navigator !== "undefined" && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
@@ -1017,7 +1055,7 @@ export const CustomBillgenerator = component$<CustomBillgeneratorProps>(({
             return;
           }
         } catch (shareErr) {
-          console.warn("[CustomBillgenerator] Mobile print/share sheet fallback:", shareErr);
+          console.warn("[DemoBillGenerator] Mobile print/share sheet fallback:", shareErr);
         }
       }
 
@@ -1029,20 +1067,20 @@ export const CustomBillgenerator = component$<CustomBillgeneratorProps>(({
         });
         return;
       } catch (tauriErr) {
-        console.warn("[CustomBillgenerator] Tauri shop_open_pdf fallback:", tauriErr);
+        console.warn("[DemoBillGenerator] Tauri shop_open_pdf fallback:", tauriErr);
       }
 
       // 3. Desktop Web fallback
       window.print();
     } catch (err) {
-      console.error("[CustomBillgenerator] Native print error:", err);
+      console.error("[DemoBillGenerator] Native print error:", err);
       window.print();
     } finally {
       isPrinting.value = false;
     }
   });
 
-  // ── WhatsApp Share (No DB Changes) ───────────────────────────────────────
+  // ── WhatsApp Share (No DB Changes to live invoices) ───────────────────────
   const handleWhatsApp = $(async () => {
     isOpeningWhatsApp.value = true;
     try {
@@ -1065,9 +1103,13 @@ export const CustomBillgenerator = component$<CustomBillgeneratorProps>(({
           line_total: l.total,
         })),
       };
+
+      // Record demo bill row
+      await recordDemoBillAction("whatsapp");
+
       await openWhatsAppInvoice(fakeInv, customerPhone.value, storeInfo.value.name);
     } catch (e) {
-      console.error("[CustomBillgenerator] WhatsApp error:", e);
+      console.error("[DemoBillGenerator] WhatsApp error:", e);
     } finally {
       isOpeningWhatsApp.value = false;
     }
@@ -1089,10 +1131,10 @@ export const CustomBillgenerator = component$<CustomBillgeneratorProps>(({
             <div class="fb-topbar-left">
               <div style={{ display: "flex", alignItems: "center", gap: "0.35rem", fontWeight: "700", fontSize: "0.85rem", color: "var(--text-primary)" }}>
                 <LuSparkles style={{ width: "0.95rem", height: "0.95rem", color: "#f59e0b" }} />
-                Custom Bill Generator
+                Demo Bill Generator
               </div>
               <span style={{ fontSize: "0.65rem", fontWeight: "700", background: "rgba(245,158,11,0.15)", color: "#f59e0b", border: "1px solid rgba(245,158,11,0.3)", borderRadius: "9999px", padding: "0.08rem 0.4rem" }}>
-                ⚡ Custom
+                ⚡ Demo
               </span>
             </div>
 
@@ -1184,7 +1226,7 @@ export const CustomBillgenerator = component$<CustomBillgeneratorProps>(({
           <div class="fb-card">
             <div class="fb-card-title">
               <span>Invoice & Customer Information</span>
-              <span style={{ fontSize: "0.68rem", color: "var(--text-secondary)", fontWeight: "normal" }}>Live Editable</span>
+              <span style={{ fontSize: "0.68rem", color: "var(--text-secondary)", fontWeight: "normal" }}>Invoice Details</span>
             </div>
             <div class="fb-grid">
               <div>
@@ -1193,7 +1235,7 @@ export const CustomBillgenerator = component$<CustomBillgeneratorProps>(({
                   type="text"
                   class="fb-input"
                   value={docNumber.value}
-                  onInput$={(e) => { docNumber.value = (e.target as HTMLInputElement).value; }}
+                  disabled
                 />
               </div>
               <div>
@@ -1202,7 +1244,7 @@ export const CustomBillgenerator = component$<CustomBillgeneratorProps>(({
                   type="date"
                   class="fb-input"
                   value={docDate.value}
-                  onInput$={(e) => { docDate.value = (e.target as HTMLInputElement).value; }}
+                  disabled
                 />
               </div>
               <div>
@@ -1210,7 +1252,7 @@ export const CustomBillgenerator = component$<CustomBillgeneratorProps>(({
                 <select
                   class="fb-input"
                   value={paymentMode.value}
-                  onChange$={(e) => { paymentMode.value = (e.target as HTMLSelectElement).value; }}
+                  disabled
                 >
                   <option value="cash">CASH</option>
                   <option value="card">CARD</option>
@@ -1225,8 +1267,8 @@ export const CustomBillgenerator = component$<CustomBillgeneratorProps>(({
                   type="text"
                   class="fb-input"
                   value={customerName.value}
-                  onInput$={(e) => { customerName.value = (e.target as HTMLInputElement).value; }}
                   placeholder="Walk-in Customer"
+                  disabled
                 />
               </div>
               <div>
@@ -1235,7 +1277,7 @@ export const CustomBillgenerator = component$<CustomBillgeneratorProps>(({
                   type="text"
                   class="fb-input"
                   value={customerPhone.value}
-                  onInput$={(e) => { customerPhone.value = (e.target as HTMLInputElement).value; }}
+                  disabled
                 />
               </div>
               <div>
@@ -1244,7 +1286,7 @@ export const CustomBillgenerator = component$<CustomBillgeneratorProps>(({
                   type="text"
                   class="fb-input"
                   value={customerGstin.value}
-                  onInput$={(e) => { customerGstin.value = (e.target as HTMLInputElement).value; }}
+                  disabled
                 />
               </div>
               <div>
@@ -1253,7 +1295,7 @@ export const CustomBillgenerator = component$<CustomBillgeneratorProps>(({
                   type="text"
                   class="fb-input"
                   value={customerDlNo.value}
-                  onInput$={(e) => { customerDlNo.value = (e.target as HTMLInputElement).value; }}
+                  disabled
                 />
               </div>
               <div>
@@ -1262,7 +1304,7 @@ export const CustomBillgenerator = component$<CustomBillgeneratorProps>(({
                   type="text"
                   class="fb-input"
                   value={customerAddress.value}
-                  onInput$={(e) => { customerAddress.value = (e.target as HTMLInputElement).value; }}
+                  disabled
                 />
               </div>
             </div>
@@ -1274,30 +1316,21 @@ export const CustomBillgenerator = component$<CustomBillgeneratorProps>(({
           <div class="fb-card">
             <div class="fb-card-title">
               <span>Line Items ({lines.value.length})</span>
-              <button
-                type="button"
-                onClick$={addLine}
-                class="fb-btn fb-btn-primary fb-add-line-desktop"
-                style={{ height: "1.75rem", padding: "0 0.6rem", fontSize: "0.68rem" }}
-              >
-                <LuPlus style="width:0.75rem;height:0.75rem;" /> Add Line
-              </button>
             </div>
 
             <div class="fb-table-container">
               <table class="fb-table">
                 <thead>
                   <tr>
-                    <th style={{ width: "22%", textAlign: "left" }}>Item Description</th>
-                    <th style={{ width: "10%", textAlign: "left" }}>Batch / Exp</th>
-                    <th style={{ width: "7%", textAlign: "left" }}>Qty</th>
-                    <th style={{ width: "7%", textAlign: "left" }}>Free</th>
-                    <th style={{ width: "11%", textAlign: "left" }}>Rate (₹)</th>
+                    <th style={{ width: "24%", textAlign: "left" }}>Item Description</th>
+                    <th style={{ width: "12%", textAlign: "left" }}>Batch / Exp</th>
+                    <th style={{ width: "8%", textAlign: "left" }}>Qty</th>
+                    <th style={{ width: "8%", textAlign: "left" }}>Free</th>
+                    <th style={{ width: "12%", textAlign: "left" }}>Rate (₹)</th>
                     <th style={{ width: "9%", textAlign: "left" }}>Disc 1 %</th>
                     <th style={{ width: "9%", textAlign: "left" }}>Dis 2 %</th>
-                    <th style={{ width: "10%", textAlign: "left" }}>Rate AD</th>
-                    <th style={{ width: "11%", textAlign: "left" }}>Net Total</th>
-                    <th style={{ width: "4%", textAlign: "center" }} />
+                    <th style={{ width: "9%", textAlign: "left" }}>Rate AD</th>
+                    <th style={{ width: "9%", textAlign: "left" }}>Net Total</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1310,10 +1343,7 @@ export const CustomBillgenerator = component$<CustomBillgeneratorProps>(({
                             type="text"
                             class="fb-table-input"
                             value={l.description}
-                            onInput$={(e) => {
-                              const val = (e.target as HTMLInputElement).value;
-                              lines.value = lines.value.map((item, i) => i === idx ? { ...item, description: val } : item);
-                            }}
+                            disabled
                           />
                         </td>
                         <td>
@@ -1322,10 +1352,7 @@ export const CustomBillgenerator = component$<CustomBillgeneratorProps>(({
                             class="fb-table-input"
                             value={l.batch_no}
                             placeholder="Batch"
-                            onInput$={(e) => {
-                              const val = (e.target as HTMLInputElement).value;
-                              lines.value = lines.value.map((item, i) => i === idx ? { ...item, batch_no: val } : item);
-                            }}
+                            disabled
                           />
                         </td>
                         <td>
@@ -1403,31 +1430,12 @@ export const CustomBillgenerator = component$<CustomBillgeneratorProps>(({
                         <td style={{ textAlign: "left", fontWeight: "700", fontVariantNumeric: "tabular-nums" }}>
                           ₹{cl ? cl.total.toFixed(2) : "0.00"}
                         </td>
-                        <td style={{ textAlign: "center" }}>
-                          <button
-                            type="button"
-                            onClick$={() => removeLine(idx)}
-                            style={{ background: "transparent", border: "none", color: "var(--error, #ef4444)", cursor: "pointer", padding: "0.15rem" }}
-                            title="Remove Line"
-                          >
-                            <LuTrash2 style="width:0.75rem;height:0.75rem;" />
-                          </button>
-                        </td>
                       </tr>
                     );
                   })}
                 </tbody>
               </table>
             </div>
-
-            <button
-              type="button"
-              onClick$={addLine}
-              class="fb-btn fb-btn-primary fb-add-line-mobile"
-              style={{ height: "2rem", width: "100%", fontSize: "0.75rem", justifyContent: "center" }}
-            >
-              <LuPlus style="width:0.85rem;height:0.85rem;" /> Add Line
-            </button>
           </div>
 
           {/* ══════════════════════════════════════════════════════════ */}
@@ -2291,10 +2299,11 @@ export const CustomBillgenerator = component$<CustomBillgeneratorProps>(({
       </div>
     </div>
   </div>
-);
+  );
 });
 
-export const DemoBillGenerator = CustomBillgenerator;
-export const CustomBillGenerator = CustomBillgenerator;
-export const FalseBillGenerator = CustomBillgenerator;
-export type DemoBillGeneratorProps = CustomBillgeneratorProps;
+export const CustomBillgenerator = DemoBillGenerator;
+export const CustomBillGenerator = DemoBillGenerator;
+export const FalseBillGenerator = DemoBillGenerator;
+
+

@@ -109,6 +109,7 @@ export default component$(() => {
   const sidebarMode = useSignal<"expanded" | "collapsed" | "hidden">("expanded");
   const agentChatOpen = useSignal(false);
   const agentChatWidth = useSignal(420);
+  const appsSearchQuery = useSignal("");
   const bootStep = useSignal("Initializing...");
 
   // eslint-disable-next-line qwik/no-use-visible-task
@@ -125,7 +126,7 @@ export default component$(() => {
 
   // Provide AppContext to all children
   useContextProvider(AppContext, {
-    license, org, organizations, profiles, activeProfileId, installedApps, theme, loading, viewMode, sidebarMode, agentChatOpen, agentChatWidth,
+    license, org, organizations, profiles, activeProfileId, installedApps, theme, loading, viewMode, sidebarMode, agentChatOpen, agentChatWidth, appsSearchQuery,
   } satisfies AppContextState);
 
   // ── CategoryCtx — shared between category pages and AppTopbar ────────────

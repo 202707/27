@@ -26,6 +26,7 @@ export interface AppContextState {
   sidebarMode: Signal<"expanded" | "collapsed" | "hidden">;
   agentChatOpen: Signal<boolean>;
   agentChatWidth: Signal<number>;
+  appsSearchQuery: Signal<string>;
 }
 
 export const AppContext = createContextId<AppContextState>("bk.app-context");

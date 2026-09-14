@@ -1276,6 +1276,33 @@ pub const SHOP_OPS_SCHEMA: &[&str] = &[
   )"#,
     r#"CREATE INDEX IF NOT EXISTS idx_shop_shifts_profile
      ON shop_shifts (profile_id, status, opened_at DESC)"#,
+    r#"CREATE TABLE IF NOT EXISTS demo_bills (
+    id                  TEXT PRIMARY KEY,
+    profile_id          TEXT NOT NULL DEFAULT 'default',
+    original_invoice_id TEXT,
+    doc_number          TEXT NOT NULL,
+    doc_date            INTEGER NOT NULL,
+    payment_mode        TEXT NOT NULL DEFAULT 'cash',
+    customer_name       TEXT,
+    customer_phone      TEXT,
+    customer_address    TEXT,
+    customer_gstin      TEXT,
+    customer_dl_no      TEXT,
+    subtotal            REAL NOT NULL DEFAULT 0,
+    discount_amt        REAL NOT NULL DEFAULT 0,
+    tax_amount          REAL NOT NULL DEFAULT 0,
+    grand_total         REAL NOT NULL DEFAULT 0,
+    notes               TEXT,
+    lines_snapshot      TEXT NOT NULL DEFAULT '[]',
+    user_id             TEXT,
+    staff_id            TEXT,
+    action              TEXT,
+    created_at          INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+  )"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_demo_bills_profile
+     ON demo_bills (profile_id, created_at DESC)"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_demo_bills_original_inv
+     ON demo_bills (original_invoice_id)"#,
 ];
 
 use super::Migration;

@@ -13,7 +13,7 @@
 
 import { component$, Slot, $, useSignal, useVisibleTask$, useContext } from "@builder.io/qwik";
 import { useLocation, useNavigate, Link } from "@builder.io/qwik-city";
-import { LuLayoutGrid, LuList, LuEye, LuRefreshCw, LuBarChart2, LuPanelLeft, LuBot } from "@qwikest/icons/lucide";
+import { LuLayoutGrid, LuList, LuEye, LuRefreshCw, LuBarChart2, LuPanelLeft, LuBot, LuSearch, LuX } from "@qwikest/icons/lucide";
 import { useAppContext } from "~/lib/app-context";
 import { useCategoryCtx } from "~/lib/category-context";
 import { CommunityCtx } from "~/lib/community-context";
@@ -37,6 +37,7 @@ import { StaysTabs } from "~/components/shop/stays/StaysTabs";
 import { AccountTabs } from "~/components/account/AccountTabs";
 import { TaxTabs } from "~/components/account/TaxTabs";
 import { MediaTabs } from "~/components/media/MediaTabs";
+import { ShopStaffSelector } from "~/components/shop/ShopStaffSelector";
 
 const AppsIcon = (props: { style?: string }) => (
   <svg
@@ -55,6 +56,98 @@ const AppsIcon = (props: { style?: string }) => (
 interface AppTopbarProps {
   title?: string;
   breadcrumb?: string[];
+}
+
+function isNewerVersion(latestTag: string, currentVer: string): boolean {
+  const cleanLatest = latestTag.replace(/^v/, "").trim();
+  const cleanCurrent = currentVer.replace(/^v/, "").trim();
+  if (!cleanLatest || !cleanCurrent) return false;
+  if (cleanLatest === cleanCurrent) return false;
+
+  const latestParts = cleanLatest.split(".").map((n) => parseInt(n, 10) || 0);
+  const currentParts = cleanCurrent.split(".").map((n) => parseInt(n, 10) || 0);
+
+  const len = Math.max(latestParts.length, currentParts.length);
+  for (let i = 0; i < len; i++) {
+    const l = latestParts[i] ?? 0;
+    const c = currentParts[i] ?? 0;
+    if (l > c) return true;
+    if (l < c) return false;
+  }
+  return false;
+}
+
+function getOsDownloadInfo(tag = "v0.0.17", assets: any[] = []): { osName: string; url: string; ext: string } {
+  const cleanTag = tag.startsWith("v") ? tag : `v${tag}`;
+  const version = cleanTag.replace(/^v/, "");
+
+  if (typeof navigator === "undefined") {
+    return {
+      osName: "macOS (Apple Silicon)",
+      url: `https://github.com/businesskitai/businesskit/releases/download/${cleanTag}/BusinessKit_${version}_aarch64.dmg`,
+      ext: ".dmg",
+    };
+  }
+  const ua = navigator.userAgent.toLowerCase();
+  const platform = (navigator as any).userAgentData?.platform?.toLowerCase() || navigator.platform?.toLowerCase() || "";
+
+  if (ua.includes("mac") || platform.includes("mac")) {
+    const isIntel = ua.includes("intel") || platform.includes("macintel");
+    const dmgAsset = assets.find((a: any) =>
+      typeof a.name === "string" &&
+      a.name.endsWith(".dmg") &&
+      (isIntel ? a.name.includes("x64") : a.name.includes("aarch64"))
+    ) || assets.find((a: any) => typeof a.name === "string" && a.name.endsWith(".dmg"));
+
+    const url = dmgAsset?.browser_download_url ||
+      `https://github.com/businesskitai/businesskit/releases/download/${cleanTag}/BusinessKit_${version}_${isIntel ? "x64" : "aarch64"}.dmg`;
+
+    return {
+      osName: isIntel ? "macOS (Intel)" : "macOS (Apple Silicon)",
+      url,
+      ext: ".dmg",
+    };
+  } else if (ua.includes("win") || platform.includes("win")) {
+    const exeAsset = assets.find((a: any) =>
+      typeof a.name === "string" &&
+      (a.name.endsWith(".exe") || a.name.endsWith(".msi"))
+    );
+    const url = exeAsset?.browser_download_url ||
+      `https://github.com/businesskitai/businesskit/releases/download/${cleanTag}/BusinessKit_${version}_x64-setup.exe`;
+    return {
+      osName: "Windows",
+      url,
+      ext: ".exe",
+    };
+  } else if (ua.includes("linux") || platform.includes("linux")) {
+    const linuxAsset = assets.find((a: any) =>
+      typeof a.name === "string" &&
+      (a.name.endsWith(".AppImage") || a.name.endsWith(".deb"))
+    );
+    const url = linuxAsset?.browser_download_url ||
+      `https://github.com/businesskitai/businesskit/releases/download/${cleanTag}/BusinessKit_${version}_amd64.AppImage`;
+    return {
+      osName: "Linux",
+      url,
+      ext: ".AppImage",
+    };
+  } else if (ua.includes("android")) {
+    const apkAsset = assets.find((a: any) =>
+      typeof a.name === "string" && a.name.endsWith(".apk")
+    );
+    const url = apkAsset?.browser_download_url ||
+      `https://github.com/businesskitai/businesskit/releases/download/${cleanTag}/app-universal-release.apk`;
+    return {
+      osName: "Android",
+      url,
+      ext: ".apk",
+    };
+  }
+  return {
+    osName: "Latest Release",
+    url: `https://github.com/businesskitai/businesskit/releases/tag/${cleanTag}`,
+    ext: "",
+  };
 }
 
 function categoryLabel(slug: string): string {
@@ -76,6 +169,7 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
   const loc = useLocation();
   const nav = useNavigate();
 
+  const isDashboard = loc.url.pathname === "/dashboard" || loc.url.pathname === "/dashboard/";
   const isApps = loc.url.pathname.startsWith("/apps");
   const isCatPage = loc.url.pathname.startsWith("/dashboard/c/");
   const isAnalytics = loc.url.pathname.includes("/analytics");
@@ -100,6 +194,55 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
   const lastUpdated = useSignal<string | null>(null);
   const isRefreshing = useSignal(false);
   const dynamicBreadcrumb = useSignal<string[] | null>(null);
+  const topbarStaffId = useSignal<string | null>(null);
+  const currentAppVersion = useSignal("0.0.17");
+  const latestReleaseTag = useSignal<string | null>(null);
+  const hasUpdate = useSignal(false);
+  const latestReleaseAssets = useSignal<any[]>([]);
+
+  // Fetch running app version and check latest GitHub release
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(async () => {
+    try {
+      try {
+        const { getVersion } = await import("@tauri-apps/api/app");
+        const ver = await getVersion();
+        if (ver) currentAppVersion.value = ver;
+      } catch {
+        // browser / non-tauri context
+      }
+
+      // Check updater plugin first if available
+      try {
+        const { check } = await import("@tauri-apps/plugin-updater");
+        const update = await check();
+        if (update && update.available) {
+          hasUpdate.value = true;
+          if (update.version) {
+            latestReleaseTag.value = update.version.startsWith("v") ? update.version : `v${update.version}`;
+          }
+        }
+      } catch {
+        // updater plugin check fallback
+      }
+
+      const res = await fetch("https://api.github.com/repos/businesskitai/businesskit/releases/latest");
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.tag_name) {
+          latestReleaseTag.value = data.tag_name;
+          if (isNewerVersion(data.tag_name, currentAppVersion.value)) {
+            hasUpdate.value = true;
+          }
+        }
+        if (data && Array.isArray(data.assets)) {
+          latestReleaseAssets.value = data.assets;
+        }
+      }
+    } catch (e) {
+      console.error("Failed to check for updates:", e);
+    }
+  });
 
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(() => {
@@ -218,6 +361,10 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
           from { transform: rotate(0deg); }
           to { transform: rotate(360deg); }
         }
+        @keyframes bk-pulse {
+          0% { transform: scale(0.9); opacity: 0.9; }
+          70%, 100% { transform: scale(2.4); opacity: 0; }
+        }
       `}</style>
       {/* License warning banner */}
       {licenseExpired && (
@@ -251,7 +398,36 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
               </div>
             </Link>
           )}
-          {isCatPage && !isAnalytics && categorySlug !== "all" && categorySlug !== "about" ? (
+          {isApps ? (
+            <div style="display:flex;align-items:center;gap:0.75rem;">
+              <h1 style="font-size:1rem;font-weight:600;color:var(--text-primary);margin:0;white-space:nowrap;">
+                Apps
+              </h1>
+              {/* Search bar on left end (desktop only) */}
+              <div class="hide-on-mobile" style="position:relative;display:flex;align-items:center;">
+                <LuSearch style="position:absolute;left:0.55rem;width:0.85rem;height:0.85rem;color:var(--text-secondary);pointer-events:none;" />
+                <input
+                  type="text"
+                  placeholder="Search apps..."
+                  value={ctx.appsSearchQuery.value}
+                  onInput$={(e) => { ctx.appsSearchQuery.value = (e.target as HTMLInputElement).value; }}
+                  style="height:2rem;width:180px;padding:0 1.6rem 0 1.75rem;border-radius:0.5rem;border:1px solid var(--border);background:var(--surface-1);color:var(--text-primary);font-size:0.78rem;outline:none;transition:all 0.2s ease;box-sizing:border-box;"
+                  onFocus$={(e: any) => { e.target.style.width = "230px"; e.target.style.borderColor = "var(--primary, #3b82f6)"; }}
+                  onBlur$={(e: any) => { e.target.style.width = "180px"; e.target.style.borderColor = "var(--border)"; }}
+                />
+                {ctx.appsSearchQuery.value && (
+                  <button
+                    type="button"
+                    onClick$={() => { ctx.appsSearchQuery.value = ""; }}
+                    style="position:absolute;right:0.35rem;background:transparent;border:none;color:var(--text-secondary);cursor:pointer;display:flex;align-items:center;justify-content:center;padding:2px;border-radius:9999px;"
+                    title="Clear search"
+                  >
+                    <LuX style="width:0.75rem;height:0.75rem;" />
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : isCatPage && !isAnalytics && categorySlug !== "all" && categorySlug !== "about" ? (
             <div style="display:flex;gap:0.25rem;background:var(--surface-3);padding:2px;border-radius:0.5rem;height:32px;align-items:center;box-sizing:border-box;">
               <button
                 type="button"
@@ -507,22 +683,34 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
             <FormsResultsActions />
 
           ) : isApps ? (
-            /* Grid / list toggle */
-            <div style="display:flex;gap:2px;background:var(--surface-3);padding:3px;border-radius:6px;">
-              <button
-                onClick$={() => { ctx.viewMode.value = "grid"; }}
-                title="Grid"
-                style={`padding:4px 5px;border-radius:4px;border:none;cursor:pointer;display:flex;align-items:center;transition:all 0.15s;${ctx.viewMode.value === "grid" ? "background:var(--surface-2);color:var(--text-primary);box-shadow:0 1px 2px rgba(0,0,0,0.08);" : "background:transparent;color:var(--text-secondary);"}`}
-              >
-                <LuLayoutGrid style="width:14px;height:14px;" />
-              </button>
-              <button
-                onClick$={() => { ctx.viewMode.value = "list"; }}
-                title="List"
-                style={`padding:4px 5px;border-radius:4px;border:none;cursor:pointer;display:flex;align-items:center;transition:all 0.15s;${ctx.viewMode.value === "list" ? "background:var(--surface-2);color:var(--text-primary);box-shadow:0 1px 2px rgba(0,0,0,0.08);" : "background:transparent;color:var(--text-secondary);"}`}
-              >
-                <LuList style="width:14px;height:14px;" />
-              </button>
+            <div style="display:flex;align-items:center;gap:0.5rem;">
+              {/* Staff Selector — only on desktop breakpoint if shop app is installed */}
+              {(ctx.installedApps.value || []).includes("shop") && (
+                <div class="hide-on-mobile" style="display:inline-flex;align-items:center;">
+                  <ShopStaffSelector
+                    selectedStaffId={topbarStaffId}
+                    variant="button"
+                  />
+                </div>
+              )}
+
+              {/* Grid / list toggle */}
+              <div style="display:flex;gap:2px;background:var(--surface-3);padding:3px;border-radius:6px;">
+                <button
+                  onClick$={() => { ctx.viewMode.value = "grid"; }}
+                  title="Grid"
+                  style={`padding:4px 5px;border-radius:4px;border:none;cursor:pointer;display:flex;align-items:center;transition:all 0.15s;${ctx.viewMode.value === "grid" ? "background:var(--surface-2);color:var(--text-primary);box-shadow:0 1px 2px rgba(0,0,0,0.08);" : "background:transparent;color:var(--text-secondary);"}`}
+                >
+                  <LuLayoutGrid style="width:14px;height:14px;" />
+                </button>
+                <button
+                  onClick$={() => { ctx.viewMode.value = "list"; }}
+                  title="List"
+                  style={`padding:4px 5px;border-radius:4px;border:none;cursor:pointer;display:flex;align-items:center;transition:all 0.15s;${ctx.viewMode.value === "list" ? "background:var(--surface-2);color:var(--text-primary);box-shadow:0 1px 2px rgba(0,0,0,0.08);" : "background:transparent;color:var(--text-secondary);"}`}
+                >
+                  <LuList style="width:14px;height:14px;" />
+                </button>
+              </div>
             </div>
 
           ) : isPagesEdit ? (
@@ -534,6 +722,37 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
             >
               + Add Deal
             </button>
+          ) : isDashboard ? (
+            <div style="display:flex;align-items:center;gap:0.5rem;">
+              {/* Direct OS-specific Download Update button on Desktop breakpoint (shown only when a newer version is available) */}
+              {hasUpdate.value && latestReleaseTag.value && (
+                <button
+                  type="button"
+                  class="hide-on-mobile"
+                  onClick$={$(async () => {
+                    const dl = getOsDownloadInfo(latestReleaseTag.value || "", latestReleaseAssets.value);
+                    try {
+                      const { invoke } = await import("@tauri-apps/api/core");
+                      await invoke("shop_open_url", { url: dl.url });
+                    } catch {
+                      if (typeof window !== "undefined") {
+                        window.open(dl.url, "_blank");
+                      }
+                    }
+                  })}
+                  title={`Direct download BusinessKit ${latestReleaseTag.value} for ${getOsDownloadInfo(latestReleaseTag.value || "", latestReleaseAssets.value).osName}`}
+                  style="display:inline-flex;align-items:center;gap:0.4rem;height:2rem;padding:0 0.65rem;border-radius:0.5rem;font-size:0.75rem;font-weight:600;background:rgba(245,158,11,0.12);color:#f59e0b;border:1px solid rgba(245,158,11,0.35);cursor:pointer;transition:all 0.15s ease;white-space:nowrap;"
+                >
+                  {/* Alert radio / pulsing indicator */}
+                  <span style="position:relative;display:inline-flex;align-items:center;justify-content:center;width:8px;height:8px;flex-shrink:0;">
+                    <span style="position:absolute;width:100%;height:100%;border-radius:9999px;background:#f59e0b;opacity:0.75;animation:bk-pulse 1.6s cubic-bezier(0,0,0.2,1) infinite;" />
+                    <span style="position:relative;width:5px;height:5px;border-radius:9999px;background:#f59e0b;" />
+                  </span>
+                  <span>Update {latestReleaseTag.value}</span>
+                </button>
+              )}
+              <Slot name="actions" />
+            </div>
           ) : (
             <Slot name="actions" />
           )}
