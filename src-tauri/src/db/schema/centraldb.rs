@@ -16,7 +16,7 @@ CREATE TABLE `profiles` (
 	`navigation_menu` text DEFAULT '[]',
 	`created_at` integer DEFAULT strftime('%s', 'now'),
 	`updated_at` integer DEFAULT strftime('%s', 'now'),
-	`enabled_categories` text DEFAULT '["links", "startups"]',
+	`enabled_categories` text DEFAULT '["all", "links", "about"]',
 	`home_visibility` text DEFAULT '{}',
 	`category_visibility` text DEFAULT '{}',
 	`avatar_url` text,

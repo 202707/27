@@ -55,7 +55,7 @@ const STYLES = `
     scrollbar-width: none;
     -ms-overflow-style: none;
     will-change: transform;
-    transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 200ms ease;
+    transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 200ms ease, left 150ms ease, width 150ms ease;
   }
 
   .slideover-panel::-webkit-scrollbar {
@@ -74,6 +74,11 @@ const STYLES = `
     border-bottom: 1px solid var(--border);
     flex-shrink: 0;
     box-sizing: border-box;
+  }
+
+  /* When opening on the left side on desktop macOS, provide traffic lights clearance */
+  .slideover-left .slideover-header {
+    padding-left: 5.25rem;
   }
 
   .slideover-body {
@@ -105,15 +110,19 @@ const STYLES = `
     z-index: 200;
   }
 
-  /* Tablet / iPad (Touch devices only >= 641px): Title bar top padding + Save button bottom padding */
+  /* Tablet / Touch devices (>= 641px): Top safe area clearance + footer bottom clearance */
   @media (min-width: 641px) and (hover: none) and (pointer: coarse) {
     .slideover-header {
-      padding-top: max(1rem, env(safe-area-inset-top, 0px)) !important;
-      min-height: calc(3.5rem + max(1rem, env(safe-area-inset-top, 0px))) !important;
-      height: auto !important;
+      padding-top: env(safe-area-inset-top, 0px) !important;
+      height: calc(3.5rem + env(safe-area-inset-top, 0px)) !important;
+      min-height: calc(3.5rem + env(safe-area-inset-top, 0px)) !important;
+      max-height: calc(3.5rem + env(safe-area-inset-top, 0px)) !important;
+    }
+    .slideover-left .slideover-header {
+      padding-left: 1.5rem !important;
     }
     .slideover-footer {
-      padding-bottom: max(1.25rem, env(safe-area-inset-bottom, 0px)) !important;
+      padding-bottom: max(0.875rem, env(safe-area-inset-bottom, 0px)) !important;
     }
   }
 
@@ -129,8 +138,12 @@ const STYLES = `
     .slideover-header {
       padding: 0 1.25rem !important;
       padding-top: env(safe-area-inset-top, 0px) !important;
+      height: calc(3.5rem + env(safe-area-inset-top, 0px)) !important;
       min-height: calc(3.5rem + env(safe-area-inset-top, 0px)) !important;
-      height: auto !important;
+      max-height: calc(3.5rem + env(safe-area-inset-top, 0px)) !important;
+    }
+    .slideover-left .slideover-header {
+      padding-left: 1.25rem !important;
     }
     .slideover-body {
       padding: 1.25rem !important;
@@ -185,6 +198,8 @@ export const SlideOver = component$<SlideOverProps>(({ open, title, subtitle, wi
         style={{
           position: "fixed",
           inset: "0",
+          left: "0",
+          right: isAgentChatOpen ? "var(--agent-panel-width, 0px)" : "0",
           background: isAgentChatOpen ? "transparent" : "rgba(0,0,0,0.35)",
           zIndex: backdropZ,
           opacity: open.value ? (isAgentChatOpen ? "0" : "1") : "0",
@@ -199,10 +214,10 @@ export const SlideOver = component$<SlideOverProps>(({ open, title, subtitle, wi
         class={["slideover-panel", isLeft ? "slideover-left" : "slideover-right"].join(" ")}
         style={{
           width: width,
-          maxWidth: "100vw",
+          maxWidth: isAgentChatOpen ? "calc(100vw - var(--agent-panel-width, 0px))" : "100vw",
           zIndex: panelZ,
-          left: isLeft ? "var(--sidebar-width, 0px)" : "auto",
-          right: isLeft ? "auto" : "0",
+          left: isLeft ? "0" : "auto",
+          right: isLeft ? "auto" : (isAgentChatOpen ? "var(--agent-panel-width, 0px)" : "0"),
           borderLeft: (!isLeft && open.value) ? "1px solid var(--border)" : "none",
           borderRight: (isLeft && open.value) ? "1px solid var(--border)" : "none",
           boxShadow: open.value

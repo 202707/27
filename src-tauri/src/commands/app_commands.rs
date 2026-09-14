@@ -33,7 +33,10 @@ use crate::db::schema::feedback::SCHEMA_SQL as FEEDBACK_SCHEMA;
 use crate::db::schema::forms::SCHEMA_SQL as FORMS_SCHEMA;
 use crate::db::schema::gsc::SCHEMA_SQL as GSC_SCHEMA;
 use crate::db::schema::jobs::SCHEMA_SQL as JOBS_SCHEMA;
+use crate::db::schema::links::SCHEMA_SQL as LINKS_SCHEMA;
 use crate::db::schema::payroll::PAYROLL_SCHEMA;
+use crate::db::schema::products::SCHEMA_SQL as PRODUCTS_SCHEMA;
+use crate::db::schema::product_triggers::SCHEMA_SQL as PRODUCT_TRIGGERS_SCHEMA;
 use crate::db::schema::review::SCHEMA_SQL as REVIEW_SCHEMA;
 use crate::db::schema::shop::SHOP_SCHEMA;
 use crate::db::schema::shop_ops::SHOP_OPS_SCHEMA;
@@ -84,9 +87,12 @@ pub async fn install_app(
         lic.plan.clone()
     };
 
-    let is_default_app = matches!(app_id.as_str(), "shop" | "tax" | "accounts" | "payroll");
-    if plan.to_uppercase() == "FREE" && !is_default_app {
-        return Err("Plan limit reached: The FREE plan only includes default apps. Please upgrade to install additional apps.".to_string());
+    let is_free_app = matches!(
+        app_id.as_str(),
+        "store" | "store-digital" | "store_digital" | "links" | "link-in-bio" | "link_in_bio"
+    );
+    if plan.to_uppercase() == "FREE" && !is_free_app {
+        return Err("Plan limit reached: Please upgrade your plan to install this app.".to_string());
     }
 
     // 1. Resolve schema slices for this app
@@ -106,6 +112,8 @@ pub async fn install_app(
         "affiliate" => &[AFFILIATE_SCHEMA],
         "forms" => &[FORMS_SCHEMA],
         "jobs" => &[JOBS_SCHEMA],
+        "links" | "link-in-bio" | "link_in_bio" => &[LINKS_SCHEMA],
+        "store" | "store-digital" | "store_digital" => &[PRODUCTS_SCHEMA, PRODUCT_TRIGGERS_SCHEMA],
         other => return Err(format!("Unknown app: {}", other)),
     };
 

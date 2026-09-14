@@ -29,12 +29,15 @@ import {
   LuReceipt,
   LuFileText,
   LuBuilding,
+  LuImage,
+  LuExternalLink,
 } from "@qwikest/icons/lucide";
 import { invoke } from "@tauri-apps/api/core";
 import { fmtMoney } from "~/lib/fin-format";
 import { WhatsAppIcon } from "./InvoicePrintModal";
+import type { MediaItem } from "~/components/media/MediaPickerModal";
 
-export type PurchasePrintFormat = "dotmatrix" | "thermal" | "standard";
+export type PurchasePrintFormat = "dotmatrix" | "thermal" | "standard" | "original";
 
 export interface PurchaseLineDetail {
   id: string;
@@ -328,6 +331,10 @@ const STYLES = `
     box-sizing: border-box;
   }
 
+  .preview-container.is-original {
+    padding: 1rem;
+  }
+
   #purchase-invoice-print-canvas {
     width: 100%;
     margin: 0 auto;
@@ -422,6 +429,28 @@ const STYLES = `
       overflow-y: auto;
       -webkit-overflow-scrolling: touch;
       flex: 1 1 auto;
+    }
+    .preview-container.is-original {
+      padding: 0 !important;
+      overflow-x: hidden;
+    }
+    .print-canvas.is-original {
+      padding: 0.25rem 0 1rem !important;
+      border: none !important;
+      border-radius: 0 !important;
+      box-shadow: none !important;
+      background: transparent !important;
+    }
+    .original-meta-bar {
+      padding: 0.625rem 0.875rem 0.75rem !important;
+    }
+    .standard-canvas {
+      min-width: 740px !important;
+      width: 740px !important;
+    }
+    .dotmatrix-canvas {
+      min-width: 760px !important;
+      width: 760px !important;
     }
     .bottom-action-bar {
       border-top: none;
@@ -530,6 +559,8 @@ export const PurchaseInvoiceView = component$<PurchaseInvoiceViewProps>((props) 
   const isOpeningWhatsApp = useSignal(false);
   const downloadToast = useSignal<string | null>(null);
   const fetchedReceipt = useSignal<PurchaseInvoiceData | null>(null);
+  const attachedMedia = useSignal<MediaItem | null>(null);
+  const loadingMedia = useSignal(false);
 
   // Dynamic store details initialized with prop fallbacks
   const storeInfo = useSignal({
@@ -601,6 +632,50 @@ export const PurchaseInvoiceView = component$<PurchaseInvoiceViewProps>((props) 
       } catch (e) {
         console.error("[PurchaseInvoiceView] Failed to fetch goods receipt detail:", e);
       }
+    }
+  });
+
+  // Auto-fetch attached media item when media_id exists
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(async ({ track }) => {
+    track(() => props.open.value);
+    track(() => activeFormat.value);
+    track(() => fetchedReceipt.value);
+    const currReceipt = (props.receipt && "value" in props.receipt ? props.receipt.value : props.receipt) || fetchedReceipt.value;
+    const mId = currReceipt?.media_id;
+    if (!mId) {
+      attachedMedia.value = null;
+      return;
+    }
+    if (attachedMedia.value?.id === mId || attachedMedia.value?.url === mId) return;
+
+    loadingMedia.value = true;
+    try {
+      const items = await invoke<MediaItem[]>("media_list", {
+        fileType: null,
+        search: null,
+      }).catch(() => [] as MediaItem[]);
+
+      const found = items.find(
+        (m) => m.id === mId || m.url === mId || m.local_url === mId
+      );
+      if (found) {
+        attachedMedia.value = found;
+      } else {
+        attachedMedia.value = {
+          id: mId,
+          filename: "Original Invoice",
+          url: mId,
+          file_type: "image",
+          size_bytes: 0,
+          storage_provider: "direct",
+          created_at: Math.floor(Date.now() / 1000),
+        };
+      }
+    } catch (e) {
+      console.warn("[PurchaseInvoiceView] Media fetch error:", e);
+    } finally {
+      loadingMedia.value = false;
     }
   });
 
@@ -946,6 +1021,14 @@ export const PurchaseInvoiceView = component$<PurchaseInvoiceViewProps>((props) 
                   <LuFileText style={{ width: "0.875rem", height: "0.875rem" }} />
                   Standard A4
                 </button>
+                <button
+                  type="button"
+                  class={["format-tab", activeFormat.value === "original" ? "active" : ""]}
+                  onClick$={() => { activeFormat.value = "original"; }}
+                >
+                  <LuImage style={{ width: "0.875rem", height: "0.875rem" }} />
+                  Original
+                </button>
               </div>
 
               <button type="button" class="topbar-close-btn" onClick$={handleClose} title="Close modal">
@@ -962,7 +1045,7 @@ export const PurchaseInvoiceView = component$<PurchaseInvoiceViewProps>((props) 
               onClick$={() => { activeFormat.value = "dotmatrix"; }}
             >
               <LuReceipt style={{ width: "0.875rem", height: "0.875rem" }} />
-              DOT Matrix
+              DOT
             </button>
             <button
               type="button"
@@ -978,7 +1061,15 @@ export const PurchaseInvoiceView = component$<PurchaseInvoiceViewProps>((props) 
               onClick$={() => { activeFormat.value = "standard"; }}
             >
               <LuFileText style={{ width: "0.875rem", height: "0.875rem" }} />
-              Standard
+              A4
+            </button>
+            <button
+              type="button"
+              class={["format-tab", activeFormat.value === "original" ? "active" : ""]}
+              onClick$={() => { activeFormat.value = "original"; }}
+            >
+              <LuImage style={{ width: "0.875rem", height: "0.875rem" }} />
+              Original
             </button>
             {activeFormat.value === "thermal" && (
               <select
@@ -995,15 +1086,17 @@ export const PurchaseInvoiceView = component$<PurchaseInvoiceViewProps>((props) 
         </div>
 
         {/* ── Preview Canvas Container ── */}
-        <div class="preview-container">
+        <div class={["preview-container", activeFormat.value === "original" ? "is-original" : ""]}>
           <div
             id="purchase-invoice-print-canvas"
             style={{
               width: "100%",
+              maxWidth: activeFormat.value === "thermal" ? "380px" : activeFormat.value === "dotmatrix" ? "100%" : "780px",
+              minWidth: (activeFormat.value === "standard" || activeFormat.value === "dotmatrix") ? "max-content" : undefined,
               margin: "0 auto",
               display: activeFormat.value === "thermal" ? "flex" : "block",
               justifyContent: activeFormat.value === "thermal" ? "center" : undefined,
-              minWidth: activeFormat.value === "thermal" ? "240px" : "max-content",
+              boxSizing: "border-box",
             }}
           >
             {/* ══════════════════════════════════════════════════════════════════════ */}
@@ -1011,7 +1104,7 @@ export const PurchaseInvoiceView = component$<PurchaseInvoiceViewProps>((props) 
             {/* ══════════════════════════════════════════════════════════════════════ */}
             {activeFormat.value === "dotmatrix" && (
               <div
-                class="print-canvas"
+                class="print-canvas dotmatrix-canvas"
                 style={{
                   width: "100%",
                   minWidth: "760px",
@@ -1446,16 +1539,17 @@ export const PurchaseInvoiceView = component$<PurchaseInvoiceViewProps>((props) 
             {/* ══════════════════════════════════════════════════════════════════════ */}
             {activeFormat.value === "standard" && (
               <div
-                class="print-canvas"
+                class="print-canvas standard-canvas"
                 style={{
                   width: "100%",
-                  minWidth: "720px",
+                  minWidth: "740px",
+                  maxWidth: "780px",
                   background: "var(--surface-2)",
                   color: "var(--text-primary)",
                   fontFamily: 'var(--font-family, "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif)',
                   fontSize: "11px",
                   lineHeight: "1.4",
-                  padding: "12mm 14mm",
+                  padding: "18px 22px",
                   margin: "0 auto",
                   boxShadow: "var(--shadow-lg, 0 10px 25px rgba(0,0,0,0.2))",
                   border: "1px solid var(--border)",
@@ -1470,31 +1564,32 @@ export const PurchaseInvoiceView = component$<PurchaseInvoiceViewProps>((props) 
                   {/* Top Header Card */}
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", borderBottom: "2px solid var(--border-strong)", paddingBottom: "12px", marginBottom: "14px" }}>
                     <div>
-                      <div style={{ fontSize: "20px", fontWeight: "800", color: "var(--text-primary)", letterSpacing: "-0.5px" }}>
+                      <div style={{ fontSize: "18px", fontWeight: "800", color: "var(--text-primary)", letterSpacing: "-0.5px" }}>
                         {storeInfo.value.name.toUpperCase()}
                       </div>
-                      {storeInfo.value.address && <div style={{ color: "var(--text-secondary)", fontSize: "11px", marginTop: "2px" }}>{storeInfo.value.address}</div>}
-                      {storeInfo.value.city && <div style={{ color: "var(--text-secondary)", fontSize: "11px" }}>{storeInfo.value.city}{storeInfo.value.state ? `, ${storeInfo.value.state}` : ""}</div>}
-                      <div style={{ display: "flex", gap: "12px", marginTop: "4px", fontSize: "10.5px", color: "var(--text-secondary)" }}>
-                        {!isTaxExempt && storeInfo.value.gstin && <span><strong style={{ color: "var(--text-primary)" }}>GSTIN:</strong> {storeInfo.value.gstin}</span>}
-                        {!isTaxExempt && storeInfo.value.dlNo && <span><strong style={{ color: "var(--text-primary)" }}>DL No:</strong> {storeInfo.value.dlNo}</span>}
-                        {storeInfo.value.phone && <span><strong style={{ color: "var(--text-primary)" }}>Ph:</strong> {storeInfo.value.phone}</span>}
+                      <div style={{ color: "var(--text-secondary)", fontSize: "11px", marginTop: "2px" }}>
+                        {storeInfo.value.address} {storeInfo.value.city ? `· ${storeInfo.value.city}` : ""}{storeInfo.value.state ? `, ${storeInfo.value.state}` : ""}
+                      </div>
+                      <div style={{ color: "var(--text-secondary)", fontSize: "11px", marginTop: "2px" }}>
+                        {!isTaxExempt && storeInfo.value.gstin && <span><strong>GSTIN:</strong> {storeInfo.value.gstin} &nbsp;</span>}
+                        {!isTaxExempt && storeInfo.value.dlNo && <span><strong>DL:</strong> {storeInfo.value.dlNo} &nbsp;</span>}
+                        {storeInfo.value.phone && <span><strong>Ph:</strong> {storeInfo.value.phone}</span>}
                       </div>
                     </div>
 
                     <div style={{ textAlign: "right" }}>
-                      <div style={{ display: "inline-block", background: "var(--surface-3)", color: "var(--text-primary)", padding: "4px 10px", borderRadius: "6px", fontWeight: "700", fontSize: "12px", border: "1px solid var(--border)", textTransform: "uppercase" }}>
-                        Purchase Invoice
+                      <div style={{ fontSize: "13px", fontWeight: "800", color: "var(--accent, #3b82f6)", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                        {storeInfo.value.invoiceTitleText}
                       </div>
-                      <div style={{ marginTop: "6px", fontSize: "13px", fontWeight: "700", color: "var(--text-primary)", fontFamily: "monospace" }}>
-                        {receipt.doc_number}
+                      <div style={{ fontSize: "12px", fontWeight: "700", color: "var(--text-primary)", marginTop: "4px" }}>
+                        Doc #: {receipt.doc_number}
                       </div>
                       {receipt.ref_number && (
                         <div style={{ fontSize: "11px", color: "var(--text-secondary)" }}>
-                          Vendor Bill: <strong style={{ color: "var(--text-primary)" }}>{receipt.ref_number}</strong>
+                          Vendor Bill #: <strong>{receipt.ref_number}</strong>
                         </div>
                       )}
-                      <div style={{ fontSize: "11px", color: "var(--text-secondary)", marginTop: "2px" }}>
+                      <div style={{ fontSize: "11px", color: "var(--text-secondary)" }}>
                         Date: {dateStr}
                       </div>
                     </div>
@@ -1524,20 +1619,20 @@ export const PurchaseInvoiceView = component$<PurchaseInvoiceViewProps>((props) 
                   </div>
 
                   {/* Clean A4 Table */}
-                  <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "10px", marginBottom: "14px" }}>
+                  <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "10px", marginBottom: "14px", tableLayout: "auto" }}>
                     <thead>
                       <tr style={{ background: "var(--surface-3)", color: "var(--text-primary)", borderBottom: "1px solid var(--border)" }}>
-                        <th style={{ padding: "7px 8px", textAlign: "left", width: "36px" }}>#</th>
-                        <th style={{ padding: "7px 8px", textAlign: "left", width: "26%" }}>Item Description</th>
-                        <th style={{ padding: "7px 8px", textAlign: "left", width: "70px" }}>HSN</th>
-                        <th style={{ padding: "7px 8px", textAlign: "left", width: "80px" }}>Batch</th>
-                        <th style={{ padding: "7px 8px", textAlign: "left", width: "60px" }}>Exp</th>
-                        <th style={{ padding: "7px 8px", textAlign: "right", width: "55px" }}>Qty</th>
-                        <th style={{ padding: "7px 8px", textAlign: "right", width: "50px" }}>Free</th>
-                        <th style={{ padding: "7px 8px", textAlign: "right", width: "75px" }}>Rate</th>
-                        <th style={{ padding: "7px 8px", textAlign: "right", width: "60px" }}>Disc%</th>
-                        {!isTaxExempt && <th style={{ padding: "7px 8px", textAlign: "right", width: "60px" }}>Tax%</th>}
-                        <th style={{ padding: "7px 8px", textAlign: "right", width: "90px" }}>Amount</th>
+                        <th style={{ padding: "6px 6px", textAlign: "center", width: "28px" }}>#</th>
+                        <th style={{ padding: "6px 8px", textAlign: "left" }}>Item Description</th>
+                        <th style={{ padding: "6px 6px", textAlign: "left", width: "60px" }}>HSN</th>
+                        <th style={{ padding: "6px 6px", textAlign: "left", width: "65px" }}>Batch</th>
+                        <th style={{ padding: "6px 6px", textAlign: "left", width: "50px" }}>Exp</th>
+                        <th style={{ padding: "6px 6px", textAlign: "right", width: "45px" }}>Qty</th>
+                        <th style={{ padding: "6px 6px", textAlign: "right", width: "42px" }}>Free</th>
+                        <th style={{ padding: "6px 6px", textAlign: "right", width: "65px" }}>Rate</th>
+                        <th style={{ padding: "6px 6px", textAlign: "right", width: "48px" }}>Disc%</th>
+                        {!isTaxExempt && <th style={{ padding: "6px 6px", textAlign: "right", width: "48px" }}>Tax%</th>}
+                        <th style={{ padding: "6px 8px", textAlign: "right", width: "75px" }}>Amount</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -1566,19 +1661,19 @@ export const PurchaseInvoiceView = component$<PurchaseInvoiceViewProps>((props) 
 
                         return (
                           <tr key={line.id || idx} style={{ borderBottom: "1px solid var(--border)", background: idx % 2 === 0 ? "var(--surface-1)" : "var(--surface-2)" }}>
-                            <td style={{ padding: "6px 8px", color: "var(--text-secondary)" }}>{idx + 1}</td>
-                            <td style={{ padding: "6px 8px", fontWeight: "600", color: "var(--text-primary)" }}>
+                            <td style={{ padding: "6px 6px", textAlign: "center", color: "var(--text-secondary)" }}>{idx + 1}</td>
+                            <td style={{ padding: "6px 8px", fontWeight: "600", color: "var(--text-primary)", wordBreak: "break-word" }}>
                               {line.item_name}
                               {line.pack_size && <span style={{ fontSize: "9px", color: "var(--text-secondary)", marginLeft: "4px" }}>({line.pack_size})</span>}
                             </td>
-                            <td style={{ padding: "6px 8px", color: "var(--text-secondary)" }}>{line.hsn_sac_code || "—"}</td>
-                            <td style={{ padding: "6px 8px", color: "var(--text-secondary)", fontFamily: "monospace" }}>{line.batch_no || "—"}</td>
-                            <td style={{ padding: "6px 8px", color: "var(--text-secondary)" }}>{expStr}</td>
-                            <td style={{ padding: "6px 8px", textAlign: "right", fontWeight: "600", color: "var(--text-primary)" }}>{line.qty}</td>
-                            <td style={{ padding: "6px 8px", textAlign: "right", color: line.free_qty ? "var(--success)" : "var(--text-secondary)" }}>{line.free_qty || "—"}</td>
-                            <td style={{ padding: "6px 8px", textAlign: "right", color: "var(--text-primary)" }}>₹{rate.toFixed(2)}</td>
-                            <td style={{ padding: "6px 8px", textAlign: "right", color: totalDisc > 0 ? "var(--success)" : "var(--text-secondary)" }}>{totalDisc > 0 ? `${totalDisc}%` : "—"}</td>
-                            {!isTaxExempt && <td style={{ padding: "6px 8px", textAlign: "right", color: "var(--text-primary)" }}>{taxVal > 0 ? `${taxVal}%` : "0%"}</td>}
+                            <td style={{ padding: "6px 6px", color: "var(--text-secondary)" }}>{line.hsn_sac_code || "—"}</td>
+                            <td style={{ padding: "6px 6px", color: "var(--text-secondary)", fontFamily: "monospace" }}>{line.batch_no || "—"}</td>
+                            <td style={{ padding: "6px 6px", color: "var(--text-secondary)" }}>{expStr}</td>
+                            <td style={{ padding: "6px 6px", textAlign: "right", fontWeight: "600", color: "var(--text-primary)" }}>{line.qty}</td>
+                            <td style={{ padding: "6px 6px", textAlign: "right", color: line.free_qty ? "var(--success)" : "var(--text-secondary)" }}>{line.free_qty || "—"}</td>
+                            <td style={{ padding: "6px 6px", textAlign: "right", color: "var(--text-primary)" }}>₹{rate.toFixed(2)}</td>
+                            <td style={{ padding: "6px 6px", textAlign: "right", color: totalDisc > 0 ? "var(--success)" : "var(--text-secondary)" }}>{totalDisc > 0 ? `${totalDisc}%` : "—"}</td>
+                            {!isTaxExempt && <td style={{ padding: "6px 6px", textAlign: "right", color: "var(--text-primary)" }}>{taxVal > 0 ? `${taxVal}%` : "0%"}</td>}
                             <td style={{ padding: "6px 8px", textAlign: "right", fontWeight: "700", color: "var(--text-primary)" }}>₹{lineTotal.toFixed(2)}</td>
                           </tr>
                         );
@@ -1655,6 +1750,244 @@ export const PurchaseInvoiceView = component$<PurchaseInvoiceViewProps>((props) 
                 </div>
               </div>
             )}
+
+            {/* ══════════════════════════════════════════════════════════════════════ */}
+            {/* FORMAT 4: ORIGINAL ATTACHED INVOICE (SCREENSHOT / DOCUMENT / PDF)    */}
+            {/* ══════════════════════════════════════════════════════════════════════ */}
+            {activeFormat.value === "original" && (
+              <div
+                class="print-canvas is-original"
+                style={{
+                  width: "100%",
+                  maxWidth: "780px",
+                  margin: "0 auto",
+                  background: "var(--surface-2)",
+                  borderRadius: "0.5rem",
+                  border: "1px solid var(--border)",
+                  boxShadow: "var(--shadow-lg, 0 10px 25px rgba(0,0,0,0.2))",
+                  padding: "18px 22px",
+                  boxSizing: "border-box",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "0.75rem",
+                }}
+              >
+                {/* Header Meta Bar */}
+                <div
+                  class="original-meta-bar"
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    padding: "0.5rem 0.875rem",
+                    gap: "0.875rem",
+                    flexWrap: "wrap",
+                    boxSizing: "border-box",
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: "0.625rem" }}>
+                    <div
+                      style={{
+                        width: "2.25rem",
+                        height: "2.25rem",
+                        borderRadius: "0.375rem",
+                        background: "rgba(59, 130, 246, 0.12)",
+                        border: "1px solid rgba(59, 130, 246, 0.25)",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        color: "#3b82f6",
+                        flexShrink: 0,
+                      }}
+                    >
+                      <LuImage style={{ width: "1.25rem", height: "1.25rem" }} />
+                    </div>
+                    <div>
+                      <div style={{ fontSize: "0.9375rem", fontWeight: "700", color: "var(--text-primary)" }}>
+                        Original Vendor Invoice
+                      </div>
+                      <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.1rem" }}>
+                        {receipt.media_id ? (
+                          <>
+                            Attachment ID: <span style={{ fontFamily: "monospace", color: "var(--text-primary)", fontWeight: "600" }}>{receipt.media_id}</span>
+                            {attachedMedia.value?.filename && ` · ${attachedMedia.value.filename}`}
+                            {attachedMedia.value?.size_bytes ? ` (${(attachedMedia.value.size_bytes / 1024).toFixed(1)} KB)` : ""}
+                          </>
+                        ) : (
+                          "No original document attached to this goods receipt."
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {receipt.media_id && (attachedMedia.value?.url || attachedMedia.value?.local_url || receipt.media_id.startsWith("http") || receipt.media_id.startsWith("/")) && (
+                    <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                      <button
+                        type="button"
+                        onClick$={$(async () => {
+                          const url = attachedMedia.value?.url || attachedMedia.value?.local_url || receipt.media_id || "";
+                          if (!url) return;
+                          try {
+                            await invoke("shop_open_url", { url });
+                          } catch {
+                            if (typeof window !== "undefined") window.open(url, "_blank");
+                          }
+                        })}
+                        style={{
+                          padding: "0.45rem 0.875rem",
+                          background: "var(--surface-3)",
+                          border: "1px solid var(--border)",
+                          borderRadius: "0.375rem",
+                          color: "var(--text-primary)",
+                          fontSize: "0.75rem",
+                          fontWeight: "600",
+                          cursor: "pointer",
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "0.35rem",
+                        }}
+                      >
+                        <LuExternalLink style={{ width: "0.8125rem", height: "0.8125rem" }} />
+                        Open Full
+                      </button>
+                      <button
+                        type="button"
+                        onClick$={$(() => {
+                          const url = attachedMedia.value?.url || attachedMedia.value?.local_url || receipt.media_id || "";
+                          if (!url) return;
+                          const fileName = attachedMedia.value?.filename || `Invoice_${receipt.ref_number || receipt.doc_number || "Attachment"}`;
+                          const a = document.createElement("a");
+                          a.href = url;
+                          a.download = fileName;
+                          a.target = "_blank";
+                          document.body.appendChild(a);
+                          a.click();
+                          setTimeout(() => { document.body.removeChild(a); }, 500);
+                        })}
+                        style={{
+                          padding: "0.45rem 1rem",
+                          background: "var(--button-primary-bg, #2563eb)",
+                          border: "none",
+                          borderRadius: "0.375rem",
+                          color: "var(--button-primary-text, #ffffff)",
+                          fontSize: "0.75rem",
+                          fontWeight: "600",
+                          cursor: "pointer",
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "0.35rem",
+                        }}
+                      >
+                        <LuDownload style={{ width: "0.8125rem", height: "0.8125rem" }} />
+                        Download
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Content Area */}
+                {loadingMedia.value ? (
+                  <div style={{ padding: "4rem 1rem", textAlign: "center", color: "var(--text-secondary)" }}>
+                    <LuLoader2 style={{ width: "2rem", height: "2rem", animation: "spin 1s linear infinite", margin: "0 auto 0.75rem" }} />
+                    <div style={{ fontSize: "0.875rem" }}>Loading original invoice document…</div>
+                  </div>
+                ) : receipt.media_id ? (
+                  (() => {
+                    const mediaUrl = attachedMedia.value?.url || attachedMedia.value?.local_url || receipt.media_id || "";
+                    const isPdf =
+                      mediaUrl.toLowerCase().endsWith(".pdf") ||
+                      mediaUrl.toLowerCase().includes(".pdf?") ||
+                      attachedMedia.value?.mime_type === "application/pdf" ||
+                      attachedMedia.value?.mime_type?.includes("pdf") ||
+                      attachedMedia.value?.file_type === "document" ||
+                      attachedMedia.value?.file_type === "pdf" ||
+                      mediaUrl.startsWith("data:application/pdf");
+
+                    return (
+                      <div style={{ width: "100%", display: "flex", flexDirection: "column", alignItems: "center" }}>
+                        {isPdf ? (
+                          <div style={{ width: "100%" }}>
+                            <iframe
+                              src={mediaUrl}
+                              style={{
+                                width: "100%",
+                                minHeight: "850px",
+                                height: "1000px",
+                                borderRadius: "0.375rem",
+                                border: "1px solid var(--border)",
+                                background: "#ffffff",
+                              }}
+                              title="Original Invoice PDF"
+                            />
+                          </div>
+                        ) : (
+                          <div
+                            style={{
+                              width: "100%",
+                              display: "flex",
+                              justifyContent: "center",
+                              alignItems: "center",
+                              padding: 0,
+                              margin: 0,
+                            }}
+                          >
+                            <img
+                              src={mediaUrl}
+                              alt={attachedMedia.value?.filename || "Original Invoice Attachment"}
+                              width={800}
+                              height={600}
+                              style={{
+                                width: "100%",
+                                maxWidth: "100%",
+                                height: "auto",
+                                display: "block",
+                                borderRadius: "0.25rem",
+                              }}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()
+                ) : (
+                  <div
+                    style={{
+                      padding: "4rem 2rem",
+                      textAlign: "center",
+                      background: "var(--surface-1)",
+                      borderRadius: "0.5rem",
+                      border: "1px dashed var(--border)",
+                      display: "flex",
+                      flexDirection: "column",
+                      alignItems: "center",
+                      gap: "0.75rem",
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: "3.5rem",
+                        height: "3.5rem",
+                        borderRadius: "50%",
+                        background: "var(--surface-3)",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        color: "var(--text-secondary)",
+                      }}
+                    >
+                      <LuImage style={{ width: "1.75rem", height: "1.75rem" }} />
+                    </div>
+                    <div style={{ fontSize: "1rem", fontWeight: "700", color: "var(--text-primary)" }}>
+                      No Original Document Attached
+                    </div>
+                    <div style={{ fontSize: "0.8125rem", color: "var(--text-secondary)", maxWidth: "420px", lineHeight: "1.5" }}>
+                      No vendor invoice screenshot or document was attached to Goods Receipt <strong>{receipt.doc_number}</strong>.
+                      You can attach original vendor invoices when receiving stock via the Receive Stock panel.
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
 
@@ -1662,7 +1995,7 @@ export const PurchaseInvoiceView = component$<PurchaseInvoiceViewProps>((props) 
         <div class="bottom-action-bar">
           <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
             <span style={{ fontSize: "0.8125rem", color: "var(--text-secondary)" }}>
-              Format: <strong>{activeFormat.value === "dotmatrix" ? "DOT Matrix (Continuous)" : activeFormat.value === "thermal" ? `Thermal POS (${thermalWidth.value})` : "Standard A4 (Clean)"}</strong>
+              Format: <strong>{activeFormat.value === "dotmatrix" ? "DOT Matrix (Continuous)" : activeFormat.value === "thermal" ? `Thermal POS (${thermalWidth.value})` : activeFormat.value === "standard" ? "Standard A4 (Clean)" : "Original Invoice Attachment"}</strong>
             </span>
           </div>
 

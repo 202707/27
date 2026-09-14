@@ -99,7 +99,6 @@ const PALETTE = {
 // ── Nav items ──
 const NAV_ITEMS = [
   { id: "apps", icon: "apps", href: "/apps", label: "Apps" },
-  { id: "store", icon: "store", href: "/dashboard/store", label: "Store (Digital)" },
   { id: "crm", icon: "crm", href: "/dashboard/crm", label: "CRM" },
   { id: "media", icon: "media", href: "/dashboard/media", label: "Media" },
   { id: "subscribers", icon: "mail", href: "/dashboard/content/subscribers", label: "Subscribers" },
@@ -338,7 +337,7 @@ export default component$(() => {
   const canCreateOrg = ctx.organizations.value.length < maxOrgs;
 
   return (
-    <aside style={`position:fixed;left:0;top:var(--titlebar-height, 2.1rem);bottom:0;width:var(--sidebar-width);max-width:var(--sidebar-width);display:flex;flex-direction:column;align-items:${isExpanded ? "stretch" : "center"};background-color:${p.surface};border-right:1px solid ${p.border};border-top:0px solid ${p.border};z-index:100;box-sizing:border-box;transition:width 0.2s ease;`}>
+    <aside style={`position:fixed;left:0;top:var(--titlebar-height, 2.1rem);bottom:0;width:var(--sidebar-width);max-width:var(--sidebar-width);display:flex;flex-direction:column;align-items:${isExpanded ? "stretch" : "center"};background-color:${p.surface};border-right:1px solid ${p.border};border-top:0px solid ${p.border};z-index:var(--z-sidebar, 30);box-sizing:border-box;transition:width 0.2s ease;`}>
 
       {/* ── Logo header ────────────────────────────────────────────────── */}
       <div style={`width:100%;height:calc(var(--header-box-height, 3.4rem) + env(safe-area-inset-top, 0px));min-height:calc(var(--header-box-height, 3.4rem) + env(safe-area-inset-top, 0px));max-height:calc(var(--header-box-height, 3.4rem) + env(safe-area-inset-top, 0px));padding-top:env(safe-area-inset-top, 0px);flex-shrink:0;display:flex;align-items:center;justify-content:${isExpanded ? "flex-start" : "center"};padding-left:${isExpanded ? "1rem" : "0"};padding-right:${isExpanded ? "1rem" : "0"};border-bottom:1px solid ${p.border};box-sizing:border-box;`}>

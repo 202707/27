@@ -1684,8 +1684,8 @@ async fn connect_from_keychain(state: &Arc<AppState>, profile_id: &str) -> anyho
                 // 3. Upsert Profile
                 let _ = conn
                     .execute(
-                        "INSERT INTO profiles (id, user_id, slug, title, bio, avatar_url, allocated_plan, plan_allocated_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+                        "INSERT INTO profiles (id, user_id, slug, title, bio, avatar_url, allocated_plan, plan_allocated_at, home_page, enabled_categories)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, '/home', '[\"all\", \"links\", \"about\"]')
                      ON CONFLICT(id) DO UPDATE SET 
                         user_id = excluded.user_id,
                         slug = excluded.slug,
@@ -1693,21 +1693,41 @@ async fn connect_from_keychain(state: &Arc<AppState>, profile_id: &str) -> anyho
                         bio = excluded.bio,
                         avatar_url = excluded.avatar_url,
                         allocated_plan = excluded.allocated_plan,
-                        plan_allocated_at = excluded.plan_allocated_at",
+                        plan_allocated_at = excluded.plan_allocated_at,
+                        home_page = COALESCE(profiles.home_page, '/home'),
+                        enabled_categories = COALESCE(profiles.enabled_categories, '[\"all\", \"links\", \"about\"]')",
                         crate::turso_params![
-                            p.id,
-                            p.user_id,
-                            p.slug,
-                            p.title,
-                            p.bio.unwrap_or_default(),
-                            p.avatar_url.unwrap_or_default(),
+                            p.id.clone(),
+                            p.user_id.clone(),
+                            p.slug.clone(),
+                            p.title.clone(),
+                            p.bio.clone().unwrap_or_default(),
+                            p.avatar_url.clone().unwrap_or_default(),
                             p.allocated_plan.clone().unwrap_or_else(|| "FREE".to_string()),
                             p.plan_allocated_at.unwrap_or(0),
                         ],
                     )
                     .await;
+
+                // 4. Preseed Home Page
+                let _ = conn
+                    .execute(
+                        "INSERT OR IGNORE INTO pages (
+                            id, profile_id, user_id, slug, title, excerpt,
+                            nav_active, menu_active, footer_active, published,
+                            sections, faq, created_at, updated_at
+                         ) VALUES (?1, ?2, ?3, 'home', 'Home', 'Welcome to my website', 1, 1, 1, 1, '[]', '[]', ?4, ?4)",
+                        crate::turso_params![
+                            format!("page-home-{}", p.id),
+                            p.id.clone(),
+                            p.user_id.clone(),
+                            now,
+                        ],
+                    )
+                    .await;
+
                 log::info!(
-                    "Owner user, AI agents, and Profile row synced in UserDB for {}",
+                    "Owner user, AI agents, Profile, and Home page synced in UserDB for {}",
                     profile_id
                 );
             }

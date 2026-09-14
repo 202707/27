@@ -75,14 +75,17 @@ import type {
   ChatErrorPayload,
   AttachmentPayload,
 } from "~/lib/types";
-
-interface UiToolAction {
-  id: string;
-  tool: string;
-  args?: any;
-  result?: any;
-  status: "executing" | "completed" | "failed";
-}
+import {
+  DOMAIN_STARTER_COMMANDS,
+  SLASH_CATEGORIES,
+  SLASH_COMMANDS,
+  FOLLOWUP_CHIPS,
+  getCommandInputText,
+  MarkdownRenderer,
+  ToolResultCard,
+  DomainSelector,
+  type UiToolAction,
+} from "~/components/agents";
 
 interface UiMessage {
   id: string;
@@ -93,190 +96,7 @@ interface UiMessage {
   created_at: number;
 }
 
-interface DomainOption {
-  id: string;
-  name: string;
-  shortName: string;
-}
 
-const DOMAIN_OPTIONS: DomainOption[] = [
-  { id: "all", name: "All Domains", shortName: "All" },
-  { id: "shop", name: "Shop & Stock", shortName: "Shop" },
-  { id: "crm", name: "CRM & Leads", shortName: "CRM" },
-  { id: "content", name: "Content & Blog", shortName: "CMS" },
-];
-
-interface StarterCommand {
-  cmd: string;
-  name: string;
-  desc: string;
-  iconType: "invoice" | "package" | "contact" | "post" | "sparkles";
-}
-
-const DOMAIN_STARTER_COMMANDS: Record<string, StarterCommand[]> = {
-  all: [
-    { cmd: "/add-inventory-from-invoice", name: "Receive Stock from Invoice", desc: "Scan purchase invoice or PDF to auto-restock items", iconType: "invoice" },
-    { cmd: "/check-stock", name: "Check Stock Levels", desc: "Inspect inventory levels, reorder points & batches", iconType: "package" },
-    { cmd: "/create-invoice", name: "Create Customer Invoice", desc: "Draft a new retail or wholesale billing invoice", iconType: "invoice" },
-    { cmd: "/add-contact", name: "Add CRM Contact", desc: "Register a new client, vendor, or prospect", iconType: "contact" },
-    { cmd: "/draft-post", name: "Draft Marketing Post", desc: "Write brand-aligned articles or announcements", iconType: "post" },
-    { cmd: "/crm-summary", name: "CRM Pipeline Summary", desc: "Summarize recent customer interactions and leads", iconType: "contact" },
-  ],
-  shop: [
-    { cmd: "/add-inventory-from-invoice", name: "Receive Stock from Invoice", desc: "Scan purchase invoice or PDF to auto-restock items", iconType: "invoice" },
-    { cmd: "/check-stock", name: "Check Stock Levels", desc: "Inspect inventory levels, reorder points & batches", iconType: "package" },
-    { cmd: "/adjust-stock", name: "Adjust Stock Quantity", desc: "Record damage, audit variances or stock corrections", iconType: "package" },
-    { cmd: "/create-invoice", name: "Create Customer Invoice", desc: "Draft a new retail or wholesale billing invoice", iconType: "invoice" },
-    { cmd: "/send-invoice", name: "Send Invoice", desc: "Send an existing invoice to customer via email or link", iconType: "invoice" },
-    { cmd: "/check-stock", name: "Low Stock Alerts", desc: "View items running low or nearing expiry dates", iconType: "package" },
-  ],
-  crm: [
-    { cmd: "/add-contact", name: "Add CRM Contact", desc: "Register a new client, vendor, or lead with email/phone", iconType: "contact" },
-    { cmd: "/update-contact", name: "Update Contact", desc: "Update details, tags, or company info for a contact", iconType: "contact" },
-    { cmd: "/view-customer", name: "Customer Overview", desc: "Fetch customer profile, billing history & invoices", iconType: "contact" },
-    { cmd: "/crm-summary", name: "Pipeline Summary", desc: "Summarize recent deals, interactions & prospects", iconType: "contact" },
-    { cmd: "/add-contact", name: "Add Supplier Vendor", desc: "Register a new distributor or supplier contact", iconType: "contact" },
-    { cmd: "/crm-summary", name: "Recent Lead Activity", desc: "Review upcoming follow-ups and client status", iconType: "contact" },
-  ],
-  content: [
-    { cmd: "/draft-post", name: "Draft Blog Post", desc: "Create and draft a structured article with markdown", iconType: "post" },
-    { cmd: "/publish-page", name: "Publish CMS Page", desc: "Create and publish a formatted page to the CMS", iconType: "post" },
-    { cmd: "/seo-audit", name: "SEO & Keyword Audit", desc: "Analyze title tags, meta description & keywords", iconType: "sparkles" },
-    { cmd: "/draft-post", name: "Product Announcement", desc: "Write social copy or release notes for new stock", iconType: "post" },
-    { cmd: "/publish-page", name: "Help & Docs Page", desc: "Draft documentation or FAQ page for customers", iconType: "post" },
-    { cmd: "/seo-audit", name: "Content Optimization", desc: "Improve readability, headers and CTA links", iconType: "sparkles" },
-  ],
-};
-
-interface SlashCommandItem {
-  id: string;
-  slash: string;
-  name: string;
-  desc: string;
-  category: "shop" | "content" | "crm";
-}
-
-const SLASH_CATEGORIES: { id: "shop" | "content" | "crm"; name: string }[] = [
-  { id: "shop", name: "Shop" },
-  { id: "content", name: "Content" },
-  { id: "crm", name: "CRM" },
-];
-
-const SLASH_COMMANDS: SlashCommandItem[] = [
-  // ── Shop Domain ──
-  {
-    id: "add-inventory-from-invoice",
-    slash: "/add-inventory-from-invoice",
-    name: "Add Inventory from Invoice",
-    desc: "Scan purchase invoice or PDF to auto-restock items as a Purchase",
-    category: "shop",
-  },
-  {
-    id: "check-stock",
-    slash: "/check-stock",
-    name: "Check Stock Levels",
-    desc: "Query current inventory levels across catalog and warehouses",
-    category: "shop",
-  },
-  {
-    id: "adjust-stock",
-    slash: "/adjust-stock",
-    name: "Adjust Stock Quantity",
-    desc: "Add or remove inventory units for a specific SKU",
-    category: "shop",
-  },
-  {
-    id: "update-price",
-    slash: "/update-price",
-    name: "Update Price / Markup",
-    desc: "Update selling price, cost, markup %, or MRP for a product SKU",
-    category: "shop",
-  },
-  {
-    id: "create-invoice",
-    slash: "/create-invoice",
-    name: "Create Invoice",
-    desc: "Draft a new customer invoice with line items and pricing",
-    category: "shop",
-  },
-  {
-    id: "send-invoice",
-    slash: "/send-invoice",
-    name: "Send Invoice",
-    desc: "Send an existing invoice to customer via email or link",
-    category: "shop",
-  },
-
-  // ── Content Domain ──
-  {
-    id: "draft-post",
-    slash: "/draft-post",
-    name: "Draft Blog Post",
-    desc: "Create and draft a structured article with markdown",
-    category: "content",
-  },
-  {
-    id: "publish-page",
-    slash: "/publish-page",
-    name: "Publish Page",
-    desc: "Create and publish a formatted content page to the CMS",
-    category: "content",
-  },
-  {
-    id: "seo-audit",
-    slash: "/seo-audit",
-    name: "SEO & Keyword Audit",
-    desc: "Analyze and optimize title tags, meta description, and keywords",
-    category: "content",
-  },
-
-  // ── CRM Domain ──
-  {
-    id: "add-contact",
-    slash: "/add-contact",
-    name: "Add CRM Contact",
-    desc: "Register a new lead or customer with contact details",
-    category: "crm",
-  },
-  {
-    id: "update-contact",
-    slash: "/update-contact",
-    name: "Update Contact",
-    desc: "Update details, tags, or company info for an existing contact",
-    category: "crm",
-  },
-  {
-    id: "view-customer",
-    slash: "/view-customer",
-    name: "Customer Overview",
-    desc: "Fetch customer profile, billing history, and invoices",
-    category: "crm",
-  },
-  {
-    id: "crm-summary",
-    slash: "/crm-summary",
-    name: "CRM Pipeline Summary",
-    desc: "Summarize recent customer interactions and leads",
-    category: "crm",
-  },
-];
-
-export const INVOICE_RESTOCK_TEMPLATE = `/add-inventory-from-invoice \n\nFor New Products:\nSelling Price (Rate) = Cost + % ?\nDiscount = % ?`;
-
-export function getCommandInputText(cmdStr: string): string {
-  if (cmdStr.startsWith("/add-inventory-from-invoice")) {
-    return INVOICE_RESTOCK_TEMPLATE;
-  }
-  return cmdStr.endsWith(" ") ? cmdStr : `${cmdStr} `;
-}
-
-const FOLLOWUP_CHIPS = [
-  { label: "Restock from invoice", text: INVOICE_RESTOCK_TEMPLATE },
-  { label: "Check inventory", text: "/check-stock " },
-  { label: "Create invoice", text: "/create-invoice " },
-  { label: "Add contact", text: "/add-contact " },
-  { label: "Draft post", text: "/draft-post " },
-];
 
 function fmtWhen(timestamp: number): string {
   if (!timestamp) return "";
@@ -495,7 +315,7 @@ const STYLES = `
     flex: 1;
     min-width: 0;
     text-align: left;
-    padding: 0.5rem 0.375rem 0.5rem 0.625rem;
+    padding: 0.5rem 0.625rem;
     border-radius: 0.375rem;
     font-size: 0.8125rem;
     border: none !important;
@@ -509,6 +329,7 @@ const STYLES = `
     background: transparent;
     color: var(--text-secondary);
     box-sizing: border-box;
+    width: 100%;
   }
 
   .session-item-btn:hover {
@@ -523,31 +344,44 @@ const STYLES = `
     border: none !important;
   }
 
+  .session-more-btn-wrap {
+    position: absolute;
+    right: 0.375rem;
+    top: 50%;
+    transform: translateY(-50%);
+    display: flex;
+    align-items: center;
+    z-index: 2;
+  }
+
   .session-more-btn {
     opacity: 0;
-    transition: opacity 0.12s ease, background-color 0.12s ease, color 0.12s ease;
+    pointer-events: none;
+    transition: opacity 0.12s ease, background-color 0.12s ease, color 0.12s ease, box-shadow 0.12s ease;
     width: 1.5rem;
     height: 1.5rem;
-    border-radius: 0.25rem;
+    border-radius: 0.375rem;
     border: none;
-    background: transparent;
+    background: var(--surface-3);
+    box-shadow: -10px 0 14px 2px var(--surface-3);
     color: var(--text-secondary);
     cursor: pointer;
     display: flex;
     align-items: center;
     justify-content: center;
-    margin-right: 0.25rem;
     flex-shrink: 0;
   }
 
   .session-item-row:hover .session-more-btn,
   .session-more-btn.is-open {
     opacity: 1;
+    pointer-events: auto;
   }
 
   .session-more-btn:hover {
     background: var(--surface-2);
     color: var(--text-primary);
+    box-shadow: -10px 0 14px 2px var(--surface-3);
   }
 
   .session-menu-item:hover {
@@ -750,6 +584,7 @@ export default component$(() => {
   const messages = useSignal<UiMessage[]>([]);
   const loadingSessions = useSignal(true);
   const searchQuery = useSignal("");
+  const sessionLimit = useSignal(30);
 
   // Input & Streaming State
   const inputValue = useSignal("");
@@ -1360,126 +1195,143 @@ export default component$(() => {
                 No conversations found.
               </div>
             ) : (
-              filteredSessions.map((s) => {
-                const isActive = s.id === currentSessionId.value;
-                const isPinned = Boolean(s.is_pinned);
-                const isSaved = Boolean(s.is_saved);
-                const isMenuOpen = sessionMenuOpenId.value === s.id;
-                const isRenaming = renamingSessionId.value === s.id;
+              <>
+                {filteredSessions.slice(0, sessionLimit.value).map((s) => {
+                  const isActive = s.id === currentSessionId.value;
+                  const isPinned = Boolean(s.is_pinned);
+                  const isSaved = Boolean(s.is_saved);
+                  const isMenuOpen = sessionMenuOpenId.value === s.id;
+                  const isRenaming = renamingSessionId.value === s.id;
 
-                return (
-                  <div
-                    key={s.id}
-                    class={`session-item-row ${isActive ? "is-active" : ""}`}
-                  >
-                    {isRenaming ? (
-                      <div style="flex:1;padding:0.25rem 0.5rem;display:flex;align-items:center;">
-                        <input
-                          type="text"
-                          value={renamingTitle.value}
-                          autoFocus
-                          onInput$={(e) => {
-                            renamingTitle.value = (e.target as HTMLInputElement).value;
-                          }}
-                          onKeyDown$={(e) => {
-                            if (e.key === "Enter") {
-                              handleSaveRename(s.id);
-                            } else if (e.key === "Escape") {
-                              renamingSessionId.value = null;
-                            }
-                          }}
-                          onBlur$={() => handleSaveRename(s.id)}
-                          style="width:100%;height:1.75rem;padding:0 0.375rem;font-size:0.8125rem;background:var(--surface-1);border:1px solid var(--accent);border-radius:0.25rem;color:var(--text-primary);outline:none;box-sizing:border-box;"
-                        />
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick$={() => selectSession(s.id)}
-                        class={`session-item-btn ${isActive ? "is-active" : ""}`}
-                      >
-                        <div style="display:flex;align-items:center;gap:0.4rem;min-width:0;flex:1;">
-                          {isPinned ? (
-                            <LuPin style="width:0.75rem;height:0.75rem;flex-shrink:0;color:var(--accent);transform:rotate(45deg);" />
-                          ) : isSaved ? (
-                            <LuBookmark style="width:0.75rem;height:0.75rem;flex-shrink:0;color:#10b981;" />
-                          ) : (
-                            <LuMessageSquare style={`width:0.75rem;height:0.75rem;flex-shrink:0;${isActive ? "color:var(--text-primary);" : "color:var(--text-secondary);opacity:0.7;"}`} />
-                          )}
-                          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;">
-                            {s.title || "Conversation"}
-                          </span>
+                  return (
+                    <div
+                      key={s.id}
+                      class={`session-item-row ${isActive ? "is-active" : ""}`}
+                    >
+                      {isRenaming ? (
+                        <div style="flex:1;padding:0.25rem 0.5rem;display:flex;align-items:center;">
+                          <input
+                            type="text"
+                            value={renamingTitle.value}
+                            autoFocus
+                            onInput$={(e) => {
+                              renamingTitle.value = (e.target as HTMLInputElement).value;
+                            }}
+                            onKeyDown$={(e) => {
+                              if (e.key === "Enter") {
+                                handleSaveRename(s.id);
+                              } else if (e.key === "Escape") {
+                                renamingSessionId.value = null;
+                              }
+                            }}
+                            onBlur$={() => handleSaveRename(s.id)}
+                            style="width:100%;height:1.75rem;padding:0 0.375rem;font-size:0.8125rem;background:var(--surface-1);border:1px solid var(--accent);border-radius:0.25rem;color:var(--text-primary);outline:none;box-sizing:border-box;"
+                          />
                         </div>
-                        <span style="font-size:0.6875rem;color:var(--text-secondary);opacity:0.8;flex-shrink:0;">
-                          {fmtWhen(s.updated_at)}
-                        </span>
-                      </button>
-                    )}
-
-                    {/* Three-Dot Menu Trigger */}
-                    <div style="position:relative;display:flex;align-items:center;">
-                      <button
-                        type="button"
-                        data-agent-trigger="true"
-                        onClick$={(e) => {
-                          e.stopPropagation();
-                          sessionMenuOpenId.value = isMenuOpen ? null : s.id;
-                        }}
-                        class={`session-more-btn ${isMenuOpen ? "is-open" : ""}`}
-                        title="Conversation options"
-                      >
-                        <LuMoreVertical style="width:0.8125rem;height:0.8125rem;" />
-                      </button>
-
-                      {/* Popover Menu */}
-                      {isMenuOpen && (
-                        <div
-                          data-agent-popover="true"
-                          style="position:absolute;right:0;top:calc(100% + 4px);width:150px;background:var(--surface-2);border:1px solid var(--border);border-radius:0.5rem;box-shadow:0 10px 25px rgba(0,0,0,0.25);z-index:200;padding:0.25rem;display:flex;flex-direction:column;gap:1px;"
+                      ) : (
+                        <button
+                          type="button"
+                          onClick$={() => selectSession(s.id)}
+                          class={`session-item-btn ${isActive ? "is-active" : ""}`}
                         >
-                          <button
-                            type="button"
-                            onClick$={() => handleTogglePin(s.id, isPinned)}
-                            style="width:100%;text-align:left;padding:0.375rem 0.5rem;border-radius:0.375rem;font-size:0.75rem;border:none;background:transparent;color:var(--text-primary);cursor:pointer;display:flex;align-items:center;gap:0.5rem;transition:background 0.12s;"
-                            class="session-menu-item"
-                          >
-                            <LuPin style="width:0.8125rem;height:0.8125rem;color:var(--text-secondary);" />
-                            <span>{isPinned ? "Unpin chat" : "Pin chat"}</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick$={() => handleToggleSave(s.id, isSaved)}
-                            style="width:100%;text-align:left;padding:0.375rem 0.5rem;border-radius:0.375rem;font-size:0.75rem;border:none;background:transparent;color:var(--text-primary);cursor:pointer;display:flex;align-items:center;gap:0.5rem;transition:background 0.12s;"
-                            class="session-menu-item"
-                          >
-                            <LuBookmark style="width:0.8125rem;height:0.8125rem;color:var(--text-secondary);" />
-                            <span>{isSaved ? "Unsave chat" : "Save chat"}</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick$={() => handleStartRename(s.id, s.title || "Conversation")}
-                            style="width:100%;text-align:left;padding:0.375rem 0.5rem;border-radius:0.375rem;font-size:0.75rem;border:none;background:transparent;color:var(--text-primary);cursor:pointer;display:flex;align-items:center;gap:0.5rem;transition:background 0.12s;"
-                            class="session-menu-item"
-                          >
-                            <LuPencil style="width:0.8125rem;height:0.8125rem;color:var(--text-secondary);" />
-                            <span>Rename</span>
-                          </button>
-                          <div style="height:1px;background:var(--border);margin:0.25rem 0;" />
-                          <button
-                            type="button"
-                            onClick$={() => handleDeleteSession(s.id)}
-                            style="width:100%;text-align:left;padding:0.375rem 0.5rem;border-radius:0.375rem;font-size:0.75rem;border:none;background:transparent;color:#ef4444;cursor:pointer;display:flex;align-items:center;gap:0.5rem;transition:background 0.12s;"
-                            class="session-menu-item"
-                          >
-                            <LuTrash2 style="width:0.8125rem;height:0.8125rem;" />
-                            <span>Delete</span>
-                          </button>
-                        </div>
+                          <div style="display:flex;align-items:center;gap:0.4rem;min-width:0;flex:1;">
+                            {isPinned ? (
+                              <LuPin style="width:0.75rem;height:0.75rem;flex-shrink:0;color:var(--accent);transform:rotate(45deg);" />
+                            ) : isSaved ? (
+                              <LuBookmark style="width:0.75rem;height:0.75rem;flex-shrink:0;color:#10b981;" />
+                            ) : (
+                              <LuMessageSquare style={`width:0.75rem;height:0.75rem;flex-shrink:0;${isActive ? "color:var(--text-primary);" : "color:var(--text-secondary);opacity:0.7;"}`} />
+                            )}
+                            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;">
+                              {s.title || "Conversation"}
+                            </span>
+                          </div>
+                          <span style="font-size:0.6875rem;color:var(--text-secondary);opacity:0.8;flex-shrink:0;">
+                            {fmtWhen(s.updated_at)}
+                          </span>
+                        </button>
                       )}
+
+                      {/* Three-Dot Menu Trigger */}
+                      <div class="session-more-btn-wrap">
+                        <button
+                          type="button"
+                          data-agent-trigger="true"
+                          onClick$={(e) => {
+                            e.stopPropagation();
+                            sessionMenuOpenId.value = isMenuOpen ? null : s.id;
+                          }}
+                          class={`session-more-btn ${isMenuOpen ? "is-open" : ""}`}
+                          title="Conversation options"
+                        >
+                          <LuMoreVertical style="width:0.8125rem;height:0.8125rem;" />
+                        </button>
+
+                        {/* Popover Menu */}
+                        {isMenuOpen && (
+                          <div
+                            data-agent-popover="true"
+                            style="position:absolute;right:0;top:calc(100% + 4px);width:150px;background:var(--surface-2);border:1px solid var(--border);border-radius:0.5rem;box-shadow:0 10px 25px rgba(0,0,0,0.25);z-index:200;padding:0.25rem;display:flex;flex-direction:column;gap:1px;"
+                          >
+                            <button
+                              type="button"
+                              onClick$={() => handleTogglePin(s.id, isPinned)}
+                              style="width:100%;text-align:left;padding:0.375rem 0.5rem;border-radius:0.375rem;font-size:0.75rem;border:none;background:transparent;color:var(--text-primary);cursor:pointer;display:flex;align-items:center;gap:0.5rem;transition:background 0.12s;"
+                              class="session-menu-item"
+                            >
+                              <LuPin style="width:0.8125rem;height:0.8125rem;color:var(--text-secondary);" />
+                              <span>{isPinned ? "Unpin chat" : "Pin chat"}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick$={() => handleToggleSave(s.id, isSaved)}
+                              style="width:100%;text-align:left;padding:0.375rem 0.5rem;border-radius:0.375rem;font-size:0.75rem;border:none;background:transparent;color:var(--text-primary);cursor:pointer;display:flex;align-items:center;gap:0.5rem;transition:background 0.12s;"
+                              class="session-menu-item"
+                            >
+                              <LuBookmark style="width:0.8125rem;height:0.8125rem;color:var(--text-secondary);" />
+                              <span>{isSaved ? "Unsave chat" : "Save chat"}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick$={() => handleStartRename(s.id, s.title || "Conversation")}
+                              style="width:100%;text-align:left;padding:0.375rem 0.5rem;border-radius:0.375rem;font-size:0.75rem;border:none;background:transparent;color:var(--text-primary);cursor:pointer;display:flex;align-items:center;gap:0.5rem;transition:background 0.12s;"
+                              class="session-menu-item"
+                            >
+                              <LuPencil style="width:0.8125rem;height:0.8125rem;color:var(--text-secondary);" />
+                              <span>Rename</span>
+                            </button>
+                            <div style="height:1px;background:var(--border);margin:0.25rem 0;" />
+                            <button
+                              type="button"
+                              onClick$={() => handleDeleteSession(s.id)}
+                              style="width:100%;text-align:left;padding:0.375rem 0.5rem;border-radius:0.375rem;font-size:0.75rem;border:none;background:transparent;color:#ef4444;cursor:pointer;display:flex;align-items:center;gap:0.5rem;transition:background 0.12s;"
+                              class="session-menu-item"
+                            >
+                              <LuTrash2 style="width:0.8125rem;height:0.8125rem;" />
+                              <span>Delete</span>
+                            </button>
+                          </div>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                );
-              })
+                  );
+                })}
+
+                {filteredSessions.length > sessionLimit.value && (
+                  <button
+                    type="button"
+                    onClick$={$(() => {
+                      sessionLimit.value += 30;
+                    })}
+                    style="width:100%;padding:0.45rem 0.5rem;font-size:0.75rem;font-weight:500;color:var(--text-primary);background:transparent;border:none;border-top:1px solid var(--border);cursor:pointer;display:flex;align-items:center;justify-content:center;gap:0.35rem;transition:background 0.15s;margin-top:2px;"
+                    onMouseEnter$={(e, el) => (el.style.background = "var(--surface-3)")}
+                    onMouseLeave$={(e, el) => (el.style.background = "transparent")}
+                  >
+                    <LuChevronDown style="width:0.75rem;height:0.75rem;" />
+                    <span>Load 30 more</span>
+                  </button>
+                )}
+              </>
             )}
           </div>
 
@@ -1560,7 +1412,7 @@ export default component$(() => {
                         <span>New</span>
                       </button>
                     </div>
-                    {sessions.value.map((s) => (
+                    {sessions.value.slice(0, sessionLimit.value).map((s) => (
                       <button
                         key={s.id}
                         type="button"
@@ -1581,76 +1433,33 @@ export default component$(() => {
                         <span style="font-size:0.6875rem;color:var(--text-secondary);opacity:0.8;flex-shrink:0;">{fmtWhen(s.updated_at)}</span>
                       </button>
                     ))}
+                    {sessions.value.length > sessionLimit.value && (
+                      <button
+                        type="button"
+                        onClick$={$(() => {
+                          sessionLimit.value += 30;
+                        })}
+                        style="width:100%;padding:0.45rem 0.5rem;font-size:0.75rem;font-weight:500;color:var(--text-primary);background:transparent;border:none;border-top:1px solid var(--border);cursor:pointer;display:flex;align-items:center;justify-content:center;gap:0.35rem;transition:background 0.15s;margin-top:2px;"
+                        onMouseEnter$={(e, el) => (el.style.background = "var(--surface-3)")}
+                        onMouseLeave$={(e, el) => (el.style.background = "transparent")}
+                      >
+                        <LuChevronDown style="width:0.75rem;height:0.75rem;" />
+                        <span>Load 30 more</span>
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
             </div>
 
-            {/* Right Header Toolbar: Analytics + Domain Selector + [+ New] Button (No Fill) */}
+            {/* Right Header Toolbar: Domain Selector + [+ New] Button (No Fill) */}
             <div style="display:flex;align-items:center;gap:0.375rem;flex-shrink:0;">
-              {/* Analytics Link Button */}
-              <Link
-                href="/dashboard/agents/analytics"
-                style="height:1.875rem;padding:0 0.5rem;border-radius:0.375rem;background:transparent;border:1px solid var(--border);color:var(--text-primary);display:inline-flex;align-items:center;gap:0.3rem;font-size:0.75rem;font-weight:500;text-decoration:none;transition:border-color 0.15s ease;"
-                title="View Agent Analytics & Spend"
-              >
-                <LuBarChart3 style="width:0.75rem;height:0.75rem;color:var(--text-secondary);flex-shrink:0;" />
-                <span style="white-space:nowrap;">Analytics</span>
-              </Link>
-
               {/* Domain Selector Dropdown (Transparent Background, Stroke Border Only) */}
-              <div style="position:relative;">
-                <button
-                  type="button"
-                  data-agent-trigger="true"
-                  onClick$={$(() => {
-                    domainDropdownOpen.value = !domainDropdownOpen.value;
-                    modelSwitcherOpen.value = false;
-                    autoMenuOpen.value = false;
-                    slashMenuOpen.value = false;
-                    mobileSessionsOpen.value = false;
-                  })}
-                  style="height:1.875rem;padding:0 0.5rem;border-radius:0.375rem;background:transparent;border:1px solid var(--border);color:var(--text-primary);display:inline-flex;align-items:center;gap:0.3rem;font-size:0.75rem;font-weight:500;cursor:pointer;transition:border-color 0.15s ease;"
-                  title="Filter agent tool domain (stroke-only)"
-                >
-                  <LuLayers style="width:0.75rem;height:0.75rem;color:var(--text-secondary);flex-shrink:0;" />
-                  <span style="white-space:nowrap;">
-                    {DOMAIN_OPTIONS.find((d) => d.id === selectedDomain.value)?.shortName || "All"}
-                  </span>
-                  <LuChevronDown style="width:0.6875rem;height:0.6875rem;color:var(--text-secondary);opacity:0.6;" />
-                </button>
-
-                {domainDropdownOpen.value && (
-                  <div
-                    data-agent-popover="true"
-                    style="position:absolute;right:0;top:calc(100% + 6px);width:175px;background:var(--surface-2);border:1px solid var(--border);border-radius:0.5rem;box-shadow:0 12px 32px rgba(0,0,0,0.22);z-index:100;padding:0.25rem;display:flex;flex-direction:column;gap:2px;"
-                  >
-                    <div style="padding:0.375rem 0.5rem;font-size:0.6875rem;font-weight:600;color:var(--text-secondary);text-transform:uppercase;letter-spacing:0.05em;">
-                      Tool Domain
-                    </div>
-                    {DOMAIN_OPTIONS.map((d) => {
-                      const isSelected = d.id === selectedDomain.value;
-                      return (
-                        <button
-                          key={d.id}
-                          type="button"
-                          onClick$={$(() => handleSelectDomain(d.id))}
-                          style={`width:100%;text-align:left;padding:0.375rem 0.5rem;border-radius:0.375rem;font-size:0.75rem;border:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:0.5rem;transition:background 0.15s;${
-                            isSelected
-                              ? "background:var(--surface-3);font-weight:600;color:var(--text-primary);"
-                              : "background:transparent;color:var(--text-secondary);"
-                          }`}
-                        >
-                          <span>{d.name}</span>
-                          {isSelected && (
-                            <LuCheck style="width:0.75rem;height:0.75rem;color:var(--accent, #6366f1);" />
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
+              <DomainSelector
+                selectedDomain={selectedDomain}
+                isOpen={domainDropdownOpen}
+                onSelect$={handleSelectDomain}
+              />
 
               {/* [+] Button (Stroke border only, no fill) */}
               <button
@@ -2265,369 +2074,6 @@ export default component$(() => {
           </div>
         </div>
       </div>
-    </div>
-  );
-});
-
-// ── Markdown Renderer Component ───────────────────────────────────────────────
-
-const MarkdownRenderer = component$<{ content: string }>(({ content }) => {
-  const lines = content.split("\n");
-  const elements: any[] = [];
-
-  let inCodeBlock = false;
-  let codeBlockContent: string[] = [];
-  let codeBlockLang = "";
-
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-
-    if (line.startsWith("```")) {
-      if (inCodeBlock) {
-        elements.push({
-          type: "code",
-          lang: codeBlockLang,
-          content: codeBlockContent.join("\n"),
-        });
-        inCodeBlock = false;
-        codeBlockContent = [];
-        codeBlockLang = "";
-      } else {
-        inCodeBlock = true;
-        codeBlockLang = line.slice(3).trim();
-      }
-      continue;
-    }
-
-    if (inCodeBlock) {
-      codeBlockContent.push(line);
-      continue;
-    }
-
-    // Check for Markdown Table (header row with | followed by delimiter row with | --- |)
-    if (line.includes("|") && i + 1 < lines.length && /^\s*\|?\s*[-:]+[-| :]*\|?\s*$/.test(lines[i + 1])) {
-      const parseCells = (r: string) => {
-        const trimmed = r.trim().replace(/^\|/, "").replace(/\|$/, "");
-        return trimmed.split("|").map(c => c.trim());
-      };
-
-      const headers = parseCells(line);
-      const alignLine = parseCells(lines[i + 1]);
-      const alignments = alignLine.map(a => {
-        const trimmed = a.trim();
-        if (trimmed.startsWith(":") && trimmed.endsWith(":")) return "center";
-        if (trimmed.endsWith(":")) return "right";
-        return "left";
-      });
-
-      i += 2; // Advance past header and separator
-      const rows: string[][] = [];
-      while (i < lines.length && lines[i].trim().includes("|")) {
-        rows.push(parseCells(lines[i]));
-        i++;
-      }
-      i--; // Compensate for loop increment
-
-      elements.push({
-        type: "table",
-        headers,
-        alignments,
-        rows,
-      });
-      continue;
-    }
-
-    if (line.startsWith("### ")) {
-      elements.push({ type: "h3", content: line.slice(4) });
-    } else if (line.startsWith("## ")) {
-      elements.push({ type: "h2", content: line.slice(3) });
-    } else if (line.startsWith("# ")) {
-      elements.push({ type: "h1", content: line.slice(2) });
-    } else if (line.startsWith("- ") || line.startsWith("* ") || line.startsWith("• ")) {
-      elements.push({ type: "li", content: line.replace(/^[-*•]\s+/, "") });
-    } else if (/^\d+\.\s/.test(line)) {
-      elements.push({ type: "oli", content: line.replace(/^\d+\.\s/, "") });
-    } else if (line.trim() === "") {
-      elements.push({ type: "spacer" });
-    } else {
-      elements.push({ type: "p", content: line });
-    }
-  }
-
-  if (inCodeBlock && codeBlockContent.length > 0) {
-    elements.push({
-      type: "code",
-      lang: codeBlockLang,
-      content: codeBlockContent.join("\n"),
-    });
-  }
-
-  const formatInline = (text: string) => {
-    const tokens = text.split(/(\*\*.*?\*\*|\*.*?\*|`.*?`)/g);
-    return tokens.map((token, pIdx) => {
-      if (token.startsWith("**") && token.endsWith("**") && token.length >= 4) {
-        return (
-          <strong key={pIdx} style="font-weight:600;color:var(--text-primary);user-select:text;-webkit-user-select:text;">
-            {token.slice(2, -2)}
-          </strong>
-        );
-      }
-      if (token.startsWith("*") && token.endsWith("*") && token.length >= 2) {
-        return (
-          <em key={pIdx} style="font-style:italic;color:var(--text-primary);user-select:text;-webkit-user-select:text;">
-            {token.slice(1, -1)}
-          </em>
-        );
-      }
-      if (token.startsWith("`") && token.endsWith("`") && token.length >= 2) {
-        return (
-          <code
-            key={pIdx}
-            style="padding:1px 4px;border-radius:0.25rem;background:var(--surface-3);border:1px solid var(--border);font-family:monospace;font-size:0.75rem;user-select:text;-webkit-user-select:text;"
-          >
-            {token.slice(1, -1)}
-          </code>
-        );
-      }
-      return token;
-    });
-  };
-
-  const renderContentWithBreaks = (text: string) => {
-    const segments = text.split(/<br\s*\/?>/gi);
-    return segments.map((seg, sIdx) => (
-      <span key={sIdx} style="display:inline;">
-        {sIdx > 0 && <br />}
-        {formatInline(seg)}
-      </span>
-    ));
-  };
-
-  return (
-    <div style="display:flex;flex-direction:column;gap:0.375rem;user-select:text;-webkit-user-select:text;">
-      {elements.map((el, idx) => {
-        if (el.type === "h1") {
-          return <h1 key={idx} style="font-size:0.9375rem;font-weight:600;margin:0.375rem 0 0.125rem;color:var(--text-primary);user-select:text;-webkit-user-select:text;">{renderContentWithBreaks(el.content)}</h1>;
-        }
-        if (el.type === "h2") {
-          return <h2 key={idx} style="font-size:0.875rem;font-weight:600;margin:0.25rem 0 0.125rem;color:var(--text-primary);user-select:text;-webkit-user-select:text;">{renderContentWithBreaks(el.content)}</h2>;
-        }
-        if (el.type === "h3") {
-          return <h3 key={idx} style="font-size:0.8125rem;font-weight:600;margin:0.25rem 0 0.125rem;color:var(--text-primary);user-select:text;-webkit-user-select:text;">{renderContentWithBreaks(el.content)}</h3>;
-        }
-        if (el.type === "li") {
-          return (
-            <div key={idx} style="display:flex;align-items:flex-start;gap:0.375rem;padding-left:0.25rem;user-select:text;-webkit-user-select:text;">
-              <span style="color:var(--text-secondary);line-height:1.6;">•</span>
-              <span style="flex:1;user-select:text;-webkit-user-select:text;">{renderContentWithBreaks(el.content)}</span>
-            </div>
-          );
-        }
-        if (el.type === "oli") {
-          return (
-            <div key={idx} style="display:flex;align-items:flex-start;gap:0.375rem;padding-left:0.25rem;user-select:text;-webkit-user-select:text;">
-              <span style="font-size:0.75rem;color:var(--text-secondary);font-family:monospace;line-height:1.6;">{idx + 1}.</span>
-              <span style="flex:1;user-select:text;-webkit-user-select:text;">{renderContentWithBreaks(el.content)}</span>
-            </div>
-          );
-        }
-        if (el.type === "code") {
-          return (
-            <div key={idx} style="margin:0.375rem 0;border-radius:0.375rem;background:var(--surface-1);border:1px solid var(--border);overflow:hidden;user-select:text;-webkit-user-select:text;">
-              {el.lang && (
-                <div style="padding:0.25rem 0.5rem;background:var(--surface-3);font-size:0.6875rem;font-family:monospace;color:var(--text-secondary);border-bottom:1px solid var(--border);user-select:none;">
-                  {el.lang}
-                </div>
-              )}
-              <pre style="margin:0;padding:0.5rem 0.75rem;font-size:0.75rem;font-family:monospace;overflow-x:auto;color:var(--text-primary);line-height:1.5;user-select:text;-webkit-user-select:text;">
-                <code style="user-select:text;-webkit-user-select:text;">{el.content}</code>
-              </pre>
-            </div>
-          );
-        }
-        if (el.type === "table") {
-          return (
-            <div
-              key={idx}
-              style="margin:0.5rem 0;border-radius:0.375rem;border:1px solid var(--border);overflow-x:auto;background:var(--surface-1);max-width:100%;user-select:text;-webkit-user-select:text;"
-            >
-              <table style="width:100%;border-collapse:collapse;font-size:0.75rem;text-align:left;line-height:1.45;">
-                <thead>
-                  <tr style="background:var(--surface-3);border-bottom:1px solid var(--border);">
-                    {el.headers.map((h: string, hIdx: number) => (
-                      <th
-                        key={hIdx}
-                        style={`padding:0.375rem 0.625rem;font-weight:600;color:var(--text-primary);text-align:${el.alignments[hIdx] || "left"};white-space:nowrap;border-right:${hIdx === el.headers.length - 1 ? "none" : "1px solid var(--border)"};`}
-                      >
-                        {renderContentWithBreaks(h)}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {el.rows.map((row: string[], rIdx: number) => (
-                    <tr
-                      key={rIdx}
-                      style={`border-bottom:${rIdx === el.rows.length - 1 ? "none" : "1px solid var(--border)"};background:${rIdx % 2 === 1 ? "var(--surface-2)" : "transparent"};`}
-                    >
-                      {row.map((cell: string, cIdx: number) => (
-                        <td
-                          key={cIdx}
-                          style={`padding:0.375rem 0.625rem;color:var(--text-primary);text-align:${el.alignments[cIdx] || "left"};vertical-align:top;border-right:${cIdx === row.length - 1 ? "none" : "1px solid var(--border)"};`}
-                        >
-                          {renderContentWithBreaks(cell)}
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          );
-        }
-        if (el.type === "spacer") {
-          return <div key={idx} style="height:0.25rem;" />;
-        }
-        return <p key={idx} style="margin:0;color:var(--text-primary);user-select:text;-webkit-user-select:text;">{renderContentWithBreaks(el.content)}</p>;
-      })}
-    </div>
-  );
-});
-
-// ── Tool Result Visual Card ───────────────────────────────────────────────────
-
-const ToolResultCard = component$<{ tool: UiToolAction }>(({ tool }) => {
-  const isCompleted = tool.status === "completed";
-  const isExecuting = tool.status === "executing";
-  const isFailed = tool.status === "failed";
-
-  const getToolIcon = () => {
-    switch (tool.tool) {
-      case "inventory_receive_purchase_invoice":
-      case "inventory_add_stock":
-      case "inventory_get_levels":
-      case "product_update_pricing":
-        return <LuPackage style="width:0.875rem;height:0.875rem;color:var(--text-secondary);" />;
-      case "invoice_create":
-      case "invoice_send":
-        return <LuFileText style="width:0.875rem;height:0.875rem;color:var(--text-secondary);" />;
-      case "contact_create":
-      case "contact_update":
-        return <LuUserCheck style="width:0.875rem;height:0.875rem;color:var(--text-secondary);" />;
-      case "blog_post_create":
-        return <LuPenTool style="width:0.875rem;height:0.875rem;color:var(--text-secondary);" />;
-      default:
-        return <LuLayers style="width:0.875rem;height:0.875rem;color:var(--text-secondary);" />;
-    }
-  };
-
-  const getTitle = () => {
-    switch (tool.tool) {
-      case "inventory_receive_purchase_invoice":
-        return "Purchase Invoice Received";
-      case "product_update_pricing":
-        return "Product Pricing Updated";
-      case "inventory_add_stock":
-        return "Stock Inventory Updated";
-      case "inventory_get_levels":
-        return "Stock Levels Query";
-      case "invoice_create":
-        return "Invoice Created";
-      case "invoice_send":
-        return "Invoice Sent";
-      case "contact_create":
-        return "CRM Contact Created";
-      case "contact_update":
-        return "CRM Contact Updated";
-      case "blog_post_create":
-        return "Content Published";
-      default:
-        return tool.tool;
-    }
-  };
-
-  const formatValue = (v: any): string => {
-    if (v === null || v === undefined) return "—";
-    if (Array.isArray(v)) {
-      if (v.length === 0) return "[]";
-      if (typeof v[0] === "object") {
-        return v
-          .map((item) => {
-            const name = item.item_name || item.name || item.sku || "Item";
-            const qty = item.quantity_received ?? item.quantity_delta ?? item.quantity_on_hand ?? item.qty;
-            const cost = item.unit_cost ?? item.unit_price;
-            const selling = item.selling_price;
-            if (qty !== undefined && cost !== undefined && cost > 0) {
-              const spStr = selling ? ` · Selling ₹${selling}` : "";
-              return `${name} (+${qty} @ ₹${cost}${spStr})`;
-            } else if (qty !== undefined) {
-              return `${name} (${qty >= 0 ? "+" : ""}${qty})`;
-            }
-            return name;
-          })
-          .join(", ");
-      }
-      return v.join(", ");
-    }
-    if (typeof v === "object") return JSON.stringify(v);
-    return String(v);
-  };
-
-  return (
-    <div style="border-radius:0.5rem;border:1px solid var(--border);background:var(--surface-2);overflow:hidden;display:flex;flex-direction:column;user-select:text;-webkit-user-select:text;box-shadow:0 1px 3px rgba(0,0,0,0.04);">
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: "0.5rem",
-          padding: "0.5rem 0.75rem",
-          background: "var(--surface-3)",
-          borderBottom: tool.result ? "1px solid var(--border)" : "none",
-          userSelect: "none",
-        }}
-      >
-        <div style="display:flex;align-items:center;gap:0.4rem;font-size:0.75rem;font-weight:600;color:var(--text-primary);">
-          {getToolIcon()}
-          <span>{getTitle()}</span>
-        </div>
-
-        <div>
-          {isExecuting && (
-            <span style="font-size:0.6875rem;color:var(--warning, #f59e0b);display:flex;align-items:center;gap:0.25rem;">
-              <LuLoader style="width:0.625rem;height:0.625rem;animation:spin 1s linear infinite;" />
-              Running
-            </span>
-          )}
-          {isCompleted && (
-            <span style="font-size:0.6875rem;font-weight:500;padding:1px 6px;border-radius:9999px;background:var(--success-soft, rgba(16,185,129,0.1));color:var(--success);border:1px solid rgba(16,185,129,0.2);">
-              Applied
-            </span>
-          )}
-          {isFailed && (
-            <span style="font-size:0.6875rem;font-weight:500;padding:1px 6px;border-radius:9999px;background:var(--error-soft, rgba(239,68,68,0.1));color:var(--error);border:1px solid rgba(239,68,68,0.2);">
-              Failed
-            </span>
-          )}
-        </div>
-      </div>
-
-      {tool.result && (
-        <div style="padding:0.5rem 0.75rem;font-family:monospace;font-size:0.6875rem;color:var(--text-secondary);overflow-x:auto;user-select:text;-webkit-user-select:text;line-height:1.55;">
-          {typeof tool.result === "object" ? (
-            <div style="display:flex;flex-direction:column;gap:3px;">
-              {Object.entries(tool.result).map(([k, v]) => (
-                <div key={k} style="display:flex;align-items:baseline;gap:0.5rem;">
-                  <span style="color:var(--text-secondary);flex-shrink:0;">{k}:</span>
-                  <span style="color:var(--text-primary);font-weight:500;word-break:break-word;">{formatValue(v)}</span>
-                </div>
-              ))}
-            </div>
-          ) : (
-            String(tool.result)
-          )}
-        </div>
-      )}
     </div>
   );
 });

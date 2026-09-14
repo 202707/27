@@ -30,6 +30,7 @@ import {
   LuZap,
   LuShield,
   LuMessageSquare,
+  LuUsers,
 } from "@qwikest/icons/lucide";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, UnlistenFn } from "@tauri-apps/api/event";
@@ -81,11 +82,24 @@ import {
 } from "~/lib/agent-config";
 
 const MODAL_DOMAIN_OPTIONS = [
-  { id: "all", name: "All Domains", shortName: "All" },
+  { id: "all", name: "All Apps", shortName: "All Apps" },
   { id: "shop", name: "Shop & Stock", shortName: "Shop" },
   { id: "crm", name: "CRM & Leads", shortName: "CRM" },
   { id: "content", name: "Content & Blog", shortName: "CMS" },
 ];
+
+const getModalDomainIcon = (id: string) => {
+  switch (id) {
+    case "shop":
+      return LuPackage;
+    case "crm":
+      return LuUsers;
+    case "content":
+      return LuFileText;
+    default:
+      return LuLayers;
+  }
+};
 
 export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose$ }) => {
   const sessions = useSignal<ChatSession[]>([]);
@@ -489,20 +503,24 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
                   class="h-7 px-2.5 rounded-lg bg-transparent border border-[var(--border)] hover:border-indigo-500/50 text-[var(--text-primary)] inline-flex items-center gap-1.5 text-xs font-medium cursor-pointer transition-colors"
                   title="Filter agent domain"
                 >
-                  <LuLayers class="w-3.5 h-3.5 text-[var(--text-secondary)]" />
-                  <span>
-                    {MODAL_DOMAIN_OPTIONS.find((d) => d.id === selectedDomain.value)?.shortName || "All"}
-                  </span>
+                  {(() => {
+                    const currentDomain = MODAL_DOMAIN_OPTIONS.find((d) => d.id === selectedDomain.value) || MODAL_DOMAIN_OPTIONS[0];
+                    const CurrentIcon = getModalDomainIcon(currentDomain.id);
+                    return (
+                      <>
+                        <CurrentIcon class="w-3.5 h-3.5 text-[var(--text-secondary)]" />
+                        <span>{currentDomain.shortName}</span>
+                      </>
+                    );
+                  })()}
                   <LuChevronDown class="w-3 h-3 text-[var(--text-secondary)] opacity-60" />
                 </button>
 
                 {domainDropdownOpen.value && (
                   <div class="absolute right-0 top-[calc(100%+6px)] w-44 bg-[var(--surface-2)] border border-[var(--border)] rounded-lg shadow-xl z-50 p-1 flex flex-col gap-0.5 animate-fadeIn">
-                    <div class="px-2 py-1 text-[10px] font-semibold text-[var(--text-tertiary)] uppercase tracking-wider">
-                      Tool Domain
-                    </div>
                     {MODAL_DOMAIN_OPTIONS.map((d) => {
                       const isSelected = d.id === selectedDomain.value;
+                      const Icon = getModalDomainIcon(d.id);
                       return (
                         <button
                           key={d.id}
@@ -518,8 +536,11 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
                               : "bg-transparent text-[var(--text-secondary)] hover:bg-[var(--surface-3)]/60 hover:text-[var(--text-primary)]"
                           }`}
                         >
-                          <span>{d.name}</span>
-                          {isSelected && <LuCheck class="w-3.5 h-3.5 text-indigo-500" />}
+                          <div class="flex items-center gap-2 min-w-0">
+                            <Icon class="w-3.5 h-3.5 text-[var(--text-secondary)] shrink-0" />
+                            <span class="truncate">{d.name}</span>
+                          </div>
+                          {isSelected && <LuCheck class="w-3.5 h-3.5 text-indigo-500 shrink-0" />}
                         </button>
                       );
                     })}

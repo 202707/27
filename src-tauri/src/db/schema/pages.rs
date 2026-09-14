@@ -74,3 +74,7 @@ pub const SCHEMA_SQL: &[&str] = &[
 ];
 
 pub const MIGRATIONS_SQL: &[Migration] = &[];
+
+pub const SEED_SQL: &[&str] = &[
+    r#"INSERT OR IGNORE INTO pages (id, profile_id, user_id, slug, title, excerpt, nav_active, menu_active, footer_active, published, sections, faq, created_at, updated_at) VALUES ('page_home_default', 'default', 'owner', 'home', 'Home', 'Welcome to my website', 1, 1, 1, 1, '[]', '[]', strftime('%s','now'), strftime('%s','now'))"#,
+];

@@ -167,50 +167,6 @@ export default component$(() => {
 
   return (
     <>
-      <style>{`
-        .premium-card {
-          border-radius: 1rem;
-          padding: 2rem;
-          color: white;
-          box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
-          position: relative;
-          overflow: hidden;
-          margin-bottom: 2rem;
-        }
-        .premium-card::after {
-          content: '';
-          position: absolute;
-          top: 0; right: 0; bottom: 0; left: 0;
-          background: linear-gradient(180deg, rgba(255,255,255,0.15) 0%, rgba(255,255,255,0) 100%);
-          pointer-events: none;
-        }
-        .stat-card {
-          padding: 1.5rem;
-          border: 1px solid var(--border);
-          border-radius: 0.75rem;
-          background: var(--surface-2);
-          display: flex;
-          flex-direction: column;
-          gap: 0.5rem;
-          transition: transform 0.2s, box-shadow 0.2s;
-        }
-        .stat-card:hover {
-          transform: translateY(-2px);
-          box-shadow: var(--shadow-sm);
-        }
-        .stat-icon {
-          width: 2rem;
-          height: 2rem;
-          border-radius: 0.5rem;
-          background: var(--muted);
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          color: var(--text-primary);
-          margin-bottom: 0.5rem;
-        }
-      `}</style>
-
       {loading ? (
         <div style="display:flex;align-items:center;justify-content:center;height:12rem;color:var(--text-secondary);">Loading...</div>
       ) : (
@@ -228,26 +184,26 @@ export default component$(() => {
 
                   {/* Hero Plan Card */}
                   <div class="premium-card" style={{ background: planDetails.color }}>
-                    <div style="display:flex; justify-content: space-between; align-items: flex-start; position: relative; z-index: 10;">
-                      <div>
-                        <div style="font-size:0.875rem; text-transform:uppercase; letter-spacing:0.05em; opacity:0.9; margin-bottom:0.25rem;">Current Plan</div>
-                        <h2 style="font-size:2.5rem; font-weight:700; margin:0; line-height:1;">{planDetails.name}</h2>
+                    <div class="plan-hero-header">
+                      <div class="plan-hero-title-group">
+                        <div class="plan-hero-subtitle">Current Plan</div>
+                        <h2 class="plan-hero-title">{planDetails.name}</h2>
                       </div>
 
                       {/* Billing Date */}
-                      <div style="text-align: right; background: rgba(0,0,0,0.2); padding: 0.75rem 1rem; border-radius: 0.75rem; backdrop-filter: blur(4px);">
-                        <div style="font-size:0.75rem; text-transform:uppercase; letter-spacing:0.05em; opacity:0.8; margin-bottom:0.25rem; display:flex; align-items:center; justify-content:flex-end; gap:0.375rem;">
+                      <div class="plan-hero-billing">
+                        <div class="plan-hero-billing-label">
                           <LuCalendarClock class="w-3.5 h-3.5" />
                           {isTrial && hasFutureSub ? "Trial Expires" : hasFutureSub ? "Next Billing Date" : "Billing Status"}
                         </div>
-                        <div style="font-size:1.125rem; font-weight:600;">
+                        <div class="plan-hero-billing-val">
                           {hasFutureSub ? formatDate(subExpiresAt!) : (effectivePlan === "FREE" ? "Free Tier" : "Active")}
                         </div>
                       </div>
                     </div>
 
                     {isTrial && hasFutureSub && (
-                      <div style="margin-top: 2rem; padding:1rem 1.25rem; background:rgba(255,255,255,0.15); border:1px solid rgba(255,255,255,0.2); border-radius:0.75rem; backdrop-filter: blur(8px); display:flex; align-items:center; gap:0.75rem; z-index: 10; position:relative;">
+                      <div class="plan-trial-banner">
                         <LuAlertCircle class="w-5 h-5 flex-shrink-0" />
                         <div style="font-size:0.9375rem; font-weight:500;">
                           Your {planDetails.name} trial ends soon. You will be automatically downgraded to the FREE tier unless you upgrade.
@@ -257,17 +213,17 @@ export default component$(() => {
                   </div>
 
                   {/* Workspace Allocations */}
-                  <div style="margin-bottom: 2.5rem;">
-                    <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:1rem;">
+                  <div style="margin-bottom: 2.5rem; width: 100%;">
+                    <div class="workspace-alloc-header">
                       <h3 style="font-size:1.125rem; font-weight:600; color:var(--text-primary); margin:0;">Workspace Plan Allocation</h3>
                       {planAllocations.value && (
-                        <div style="font-size:0.875rem; color:var(--text-secondary); background:var(--bg-card-hover); padding:0.25rem 0.75rem; border-radius:1rem;">
+                        <div style="font-size:0.875rem; color:var(--text-secondary); background:var(--muted); padding:0.25rem 0.75rem; border-radius:1rem;">
                           {planAllocations.value.used_slots} of {planAllocations.value.total_slots} {planAllocations.value.current_plan} slots used
                         </div>
                       )}
                     </div>
                     
-                    <div style="background:var(--bg-card); border:1px solid var(--border-color); border-radius:0.75rem; overflow:hidden;">
+                    <div class="workspace-alloc-list">
                       {ctx.profiles.value
                         .filter(p => !org.value?.id || !p.organization_id || p.organization_id === org.value.id)
                         .map(p => {
@@ -279,18 +235,18 @@ export default component$(() => {
                         const isActive = ctx.activeProfileId.value === p.id;
                         
                         return (
-                          <div key={p.id} style={{ display:"flex", alignItems:"center", justifyContent:"space-between", padding:"1rem 1.25rem", borderBottom:"1px solid var(--border-color)", opacity: isActive ? 1 : 0.5 }}>
-                            <div style="display:flex; align-items:center; gap:0.75rem;">
-                              <div style="width:2.5rem; height:2.5rem; border-radius:0.5rem; background:var(--bg-card-hover); display:flex; align-items:center; justify-content:center; font-weight:600; color:var(--text-primary); overflow:hidden;">
+                          <div key={p.id} class="workspace-alloc-item" style={{ opacity: isActive ? 1 : 0.65 }}>
+                            <div class="workspace-alloc-left">
+                              <div style="width:2.5rem; height:2.5rem; border-radius:0.5rem; background:var(--muted); display:flex; align-items:center; justify-content:center; font-weight:600; color:var(--text-primary); overflow:hidden; flex-shrink:0;">
                                 {p.avatar_url ? (
                                   <img src={p.avatar_url} alt={p.title} width="40" height="40" style="width:100%; height:100%; object-fit:cover;" />
                                 ) : (
                                   p.title.charAt(0).toUpperCase()
                                 )}
                               </div>
-                              <div>
-                                <div style="font-weight:500; color:var(--text-primary); display:flex; align-items:center; gap:0.5rem;">
-                                  {p.title}
+                              <div style="min-width: 0; flex: 1;">
+                                <div style="font-weight:500; color:var(--text-primary); display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+                                  <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:200px;">{p.title}</span>
                                   {isActive && <span style="font-size:0.65rem; background:var(--muted); padding:0.125rem 0.375rem; border-radius:1rem; text-transform:uppercase;">Active</span>}
                                 </div>
                                 <div style="font-size:0.75rem; color:var(--text-secondary); margin-top:0.125rem;">
@@ -298,7 +254,7 @@ export default component$(() => {
                                 </div>
                               </div>
                             </div>
-                            <div>
+                            <div class="workspace-alloc-right">
                               {!isOrgOwner ? (
                                 <div style="font-size:0.75rem; color:var(--text-secondary);">Managed by organization owner</div>
                               ) : !isActive ? (
@@ -313,7 +269,8 @@ export default component$(() => {
                                   type="button"
                                   onClick$={() => handleAssignPlan(p.id, "FREE")}
                                   disabled={isAssigning}
-                                  style="padding:0.375rem 0.75rem; font-size:0.75rem; font-weight:500; border-radius:0.375rem; border:1px solid var(--border-color); background:transparent; color:var(--text-primary); cursor:pointer;"
+                                  class="button-secondary"
+                                  style="padding:0.375rem 0.75rem; font-size:0.75rem;"
                                 >
                                   {isAssigning ? "..." : "Downgrade to FREE"}
                                 </button>
@@ -328,10 +285,11 @@ export default component$(() => {
                                     }
                                   }}
                                   disabled={isAssigning || (planAllocations.value?.available_slots === 0)}
+                                  class="button-primary"
                                   style={{
-                                    padding:"0.375rem 0.75rem", fontSize:"0.75rem", fontWeight:"500", borderRadius:"0.375rem",
-                                    border:"none", cursor:"pointer",
-                                    background: planAllocations.value?.available_slots ? planDetails.color : "var(--bg-card-hover)",
+                                    padding: "0.375rem 0.75rem",
+                                    fontSize: "0.75rem",
+                                    background: planAllocations.value?.available_slots ? planDetails.color : "var(--muted)",
                                     color: planAllocations.value?.available_slots ? "white" : "var(--text-secondary)",
                                     opacity: planAllocations.value?.available_slots ? 1 : 0.5
                                   }}
@@ -345,16 +303,16 @@ export default component$(() => {
                       })}
                     </div>
                     {saveMessage.value && (
-                      <div class={`save-message ${saveMessage.value.type}`} style="margin-top:1rem;">
-                        {saveMessage.value.type === "success" ? <LuCheckCircle2 class="w-4 h-4" /> : <LuAlertCircle class="w-4 h-4" />}
-                        {saveMessage.value.text}
+                      <div class={`action-message ${saveMessage.value.type}`} style="margin-top:1rem;">
+                        {saveMessage.value.type === "success" ? <LuCheckCircle2 class="w-4 h-4 flex-shrink-0" /> : <LuAlertCircle class="w-4 h-4 flex-shrink-0" />}
+                        <span>{saveMessage.value.text}</span>
                       </div>
                     )}
                   </div>
 
                   {/* Limits Grid */}
                   <h3 style="font-size:1.125rem; font-weight:600; margin-bottom:1rem; color:var(--text-primary);">Plan Limits</h3>
-                  <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:1.25rem; margin-bottom:2.5rem;">
+                  <div class="stat-card-grid">
                     <div class="stat-card">
                       <div style="display: flex; align-items: center; gap: 0.75rem; margin-bottom: 0.25rem;">
                         <div class="stat-icon" style="margin-bottom: 0;"><LuFolderOpen class="w-5 h-5" /></div>
@@ -385,17 +343,16 @@ export default component$(() => {
                         <div style="font-size:0.875rem; font-weight:500; color:var(--text-secondary);">Deployment</div>
                       </div>
                       <div style="font-size:1.125rem; font-weight:600; display:flex; align-items:center; gap:0.5rem; color:var(--text-primary);">
-                        {planDetails.deploy ? <><LuCheckCircle2 style="color:var(--success)" class="w-5 h-5" /> Enabled</> : <><LuAlertCircle style="color:var(--error)" class="w-5 h-5" /> Disabled</>}
+                        {planDetails.deploy ? <><LuCheckCircle2 style="color:var(--success)" class="w-5 h-5 flex-shrink-0" /> Enabled</> : <><LuAlertCircle style="color:var(--error)" class="w-5 h-5 flex-shrink-0" /> Disabled</>}
                       </div>
                     </div>
-
                   </div>
 
-                  <div style="display:flex; gap:1rem; align-items:center; padding-top:1.5rem; border-top:1px solid var(--border);">
-                    <button class="button-primary" disabled={planDetails.name === "Business"} style="padding: 0.625rem 1.5rem; font-size: 0.9375rem; border-radius: 0.5rem;">
+                  <div class="plan-footer-actions">
+                    <button class="button-primary" disabled={planDetails.name === "Business"}>
                       Upgrade Plan
                     </button>
-                    <button class="button-secondary" style="padding: 0.625rem 1.5rem; font-size: 0.9375rem; border-radius: 0.5rem;">
+                    <button class="button-secondary">
                       Manage Billing
                     </button>
                   </div>
@@ -433,60 +390,59 @@ export default component$(() => {
                     }}>
                       {saveMessage.value && (
                         <div class={`action-message ${saveMessage.value.type}`} style="margin-bottom:1rem;">
-                          {saveMessage.value.text}
+                          {saveMessage.value.type === "success" ? <LuCheckCircle2 class="w-4 h-4 flex-shrink-0" /> : <LuAlertCircle class="w-4 h-4 flex-shrink-0" />}
+                          <span>{saveMessage.value.text}</span>
                         </div>
                       )}
 
-                      <div style="display:grid; grid-template-columns:1fr 1fr; gap:1.5rem; max-width:800px; margin-bottom:1.5rem;">
+                      <div class="form-grid-2">
                         <div class="field-group">
                           <label class="field-label">Site Title</label>
-                          <input class="text-input" style={{ padding: "0.5rem 0.75rem", boxSizing: "border-box", height: "36px" }} value={siteTitle.value} onInput$={(e) => siteTitle.value = (e.target as HTMLInputElement).value} placeholder="My Awesome Business" />
+                          <input class="text-input" style={{ height: "38px" }} value={siteTitle.value} onInput$={(e) => siteTitle.value = (e.target as HTMLInputElement).value} placeholder="My Awesome Business" />
                         </div>
                         <div class="field-group">
                           <label class="field-label">Tagline</label>
-                          <input class="text-input" style={{ padding: "0.5rem 0.75rem", boxSizing: "border-box", height: "36px" }} value={tagline.value} onInput$={(e) => tagline.value = (e.target as HTMLInputElement).value} placeholder="We do awesome things" />
+                          <input class="text-input" style={{ height: "38px" }} value={tagline.value} onInput$={(e) => tagline.value = (e.target as HTMLInputElement).value} placeholder="We do awesome things" />
                         </div>
                       </div>
 
-                      <div style="display:grid; grid-template-columns:1fr 1fr; gap:1.5rem; max-width:800px; margin-bottom:1.5rem;">
+                      <div class="form-grid-2">
                         <div class="field-group">
                           <label class="field-label">Logo URL</label>
-                          <input class="text-input" style={{ padding: "0.5rem 0.75rem", boxSizing: "border-box", height: "36px" }} value={logoUrl.value} onInput$={(e) => logoUrl.value = (e.target as HTMLInputElement).value} placeholder="https://example.com/logo.png" />
+                          <input class="text-input" style={{ height: "38px" }} value={logoUrl.value} onInput$={(e) => logoUrl.value = (e.target as HTMLInputElement).value} placeholder="https://example.com/logo.png" />
                         </div>
                         <div class="field-group">
                           <label class="field-label">Favicon URL</label>
-                          <input class="text-input" style={{ padding: "0.5rem 0.75rem", boxSizing: "border-box", height: "36px" }} value={favicon.value} onInput$={(e) => favicon.value = (e.target as HTMLInputElement).value} placeholder="https://example.com/favicon.ico" />
+                          <input class="text-input" style={{ height: "38px" }} value={favicon.value} onInput$={(e) => favicon.value = (e.target as HTMLInputElement).value} placeholder="https://example.com/favicon.ico" />
                         </div>
                       </div>
 
                       <div class="field-group" style="max-width:800px; margin-bottom:1.5rem;">
                         <label class="field-label">Site Description</label>
-                        <textarea class="text-area" style={{ padding: "0.5rem 0.75rem", boxSizing: "border-box" }} rows={3} value={siteDesc.value} onInput$={(e) => siteDesc.value = (e.target as HTMLTextAreaElement).value} placeholder="A short description of your business for SEO..." />
+                        <textarea class="text-area" rows={3} value={siteDesc.value} onInput$={(e) => siteDesc.value = (e.target as HTMLTextAreaElement).value} placeholder="A short description of your business for SEO..." />
                       </div>
 
-                      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:1.5rem; max-width:800px; margin-bottom:1.5rem;">
+                      <div class="form-grid-4">
                         <div class="field-group">
                           <label class="field-label">Country</label>
                           <CountrySelect
                             class="text-input"
-                            style={{ padding: "0.5rem 0.75rem", boxSizing: "border-box", height: "36px", border: "1px solid var(--border)", borderRadius: "0.375rem", background: "var(--surface-3)", color: "var(--text-primary)" }}
+                            style={{ height: "38px", border: "1px solid var(--border)", borderRadius: "0.5rem", background: "var(--field-fill)", color: "var(--text-primary)" }}
                             value={country.value}
                             onChange$={(val: string) => country.value = val}
                           />
                         </div>
                         <div class="field-group">
                           <label class="field-label">Location</label>
-                          <input class="text-input" style={{ padding: "0.5rem 0.75rem", boxSizing: "border-box", height: "36px" }} value={location.value} onInput$={(e) => location.value = (e.target as HTMLInputElement).value} placeholder="City, State" />
+                          <input class="text-input" style={{ height: "38px" }} value={location.value} onInput$={(e) => location.value = (e.target as HTMLInputElement).value} placeholder="City, State" />
                         </div>
                         <div class="field-group">
                           <label class="field-label">Timezone</label>
-                          <div style={{ height: "36px" }}>
-                            <TimezoneSelect value={timezone.value} onTimezoneChange$={(v) => timezone.value = v} />
-                          </div>
+                          <TimezoneSelect value={timezone.value} onTimezoneChange$={(v) => timezone.value = v} />
                         </div>
                         <div class="field-group">
                           <label class="field-label">Industry</label>
-                          <select class="text-input" style={{ padding: "0.5rem 0.75rem", boxSizing: "border-box", height: "36px" }} value={industry.value} onChange$={(e) => industry.value = (e.target as HTMLSelectElement).value}>
+                          <select class="text-input" style={{ height: "38px" }} value={industry.value} onChange$={(e) => industry.value = (e.target as HTMLSelectElement).value}>
                             <option value="">Select Industry</option>
                             <option value="ecommerce">E-commerce</option>
                             <option value="saas">SaaS / Software</option>
@@ -502,19 +458,19 @@ export default component$(() => {
                         </div>
                       </div>
 
-                      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:1.5rem; max-width:800px; margin-bottom:1.5rem;">
+                      <div class="form-grid-2">
                         <div class="field-group">
                           <label class="field-label">Default Billing Currency</label>
                           <CountryCurrencySelect
                             class="text-input"
-                            style={{ padding: "0.5rem 0.75rem", boxSizing: "border-box", height: "36px", border: "1px solid var(--border)", borderRadius: "0.375rem", background: "var(--surface-3)", color: "var(--text-primary)" }}
+                            style={{ height: "38px", border: "1px solid var(--border)", borderRadius: "0.5rem", background: "var(--field-fill)", color: "var(--text-primary)" }}
                             value={currency.value}
                             onChange$={(val: string) => currency.value = val}
                           />
                         </div>
                         <div class="field-group">
                           <label class="field-label">Language</label>
-                          <select class="text-input" style={{ padding: "0.5rem 0.75rem", boxSizing: "border-box", height: "36px" }} value={language.value} onChange$={(e) => language.value = (e.target as HTMLSelectElement).value}>
+                          <select class="text-input" style={{ height: "38px" }} value={language.value} onChange$={(e) => language.value = (e.target as HTMLSelectElement).value}>
                             <option value="en">English</option>
                             <option value="es">Spanish</option>
                             <option value="fr">French</option>
@@ -536,8 +492,8 @@ export default component$(() => {
                         />
                       </div>
 
-                      <div class="form-footer" style="max-width:800px;">
-                        <button type="submit" class="button-primary" disabled={isSaving.value} style="height: 2rem; padding: 0 1rem; border-radius: 0.375rem;">
+                      <div class="form-footer">
+                        <button type="submit" class="button-primary" disabled={isSaving.value} style="height: 2.25rem; padding: 0 1.25rem;">
                           {isSaving.value ? "Saving..." : "Save Settings"}
                         </button>
                       </div>
@@ -548,24 +504,13 @@ export default component$(() => {
                 <div class="tab-panel">
                   <div class="field-group">
                     <h2 style="font-size:1.25rem; font-weight:600; margin-bottom:1.5rem; display:flex; align-items:center; gap:0.5rem;">
-                      <LuBuilding class="w-5 h-5" /> Workspace Details
+                      <LuBuilding class="w-5 h-5 flex-shrink-0" /> Workspace Details
                     </h2>
 
                     <div class="field-group" style="max-width: 500px;">
                       <label class="field-label">Organization Name</label>
                       <input class="text-input" value={org.value?.name || ""} disabled style="background:var(--surface-2);" />
                       <p class="form-hint">Organization rename is not available yet.</p>
-                    </div>
-
-                    <div class="field-group" style="margin-top:4rem;">
-                      <h3 style="font-size:1rem; font-weight:600; color:var(--error); margin-bottom:1rem;">Danger Zone</h3>
-                      <div style="padding:1.5rem; border:1px solid rgba(239,68,68,0.3); border-radius:0.75rem; background:rgba(239,68,68,0.05); display:flex; justify-content:space-between; align-items:center;">
-                        <div>
-                          <div style="font-weight:600; color:var(--text-primary); margin-bottom:0.25rem;">Delete Workspace</div>
-                          <div style="font-size:0.875rem; color:var(--text-secondary);">Permanently remove your workspace and all its contents. This cannot be undone.</div>
-                        </div>
-                        <button class="button-danger" disabled style="padding: 0.5rem 1rem; border-radius: 0.5rem;">Delete Workspace</button>
-                      </div>
                     </div>
                   </div>
                 </div>

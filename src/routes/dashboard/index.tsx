@@ -15,8 +15,8 @@
 //               C. Important Links (Settings, Profile, Tax if installed, Deploy, Status)
 //               D. Workspace & Invites (Team management, Public store URL + Copy)
 
-import { component$, useSignal, useVisibleTask$, useStyles$, $ } from "@builder.io/qwik";
-import { Link } from "@builder.io/qwik-city";
+import { component$, useSignal, useVisibleTask$, useStyles$, $, type QRL } from "@builder.io/qwik";
+import { Link, useNavigate } from "@builder.io/qwik-city";
 import type { DocumentHead } from "@builder.io/qwik-city";
 import { invoke } from "@tauri-apps/api/core";
 import {
@@ -40,6 +40,7 @@ import {
   LuSend,
   LuExternalLink,
   LuCopy,
+  LuHome,
 } from "@qwikest/icons/lucide";
 import { useAppContext } from "~/lib/app-context";
 import { getProfileAnalytics, checkForUpdates } from "~/lib/ipc";
@@ -525,6 +526,25 @@ export default component$(() => {
   // UpdateInfo type inline (matches ipc.ts return type)
   type UpdateInfo = { current: string; latest: string; update_available: boolean };
 
+  const nav = useNavigate();
+  const installingApp = useSignal<string | null>(null);
+
+  const makeInstallHandler = (appId: string, href: string): QRL<() => void> =>
+    $(async () => {
+      if (installingApp.value) return;
+      installingApp.value = appId;
+      try {
+        const updated = await invoke<string[]>("install_app", { appId });
+        ctx.installedApps.value = updated;
+        installedAppsList.value = updated;
+        nav(href);
+      } catch (e) {
+        console.error("[dashboard] install_app failed:", e);
+      } finally {
+        installingApp.value = null;
+      }
+    });
+
   const analytics = useSignal<ProfileAnalytics | null>(null);
   const updateInfo = useSignal<UpdateInfo | null>(null);
   const settings = useSignal<SettingsData | null>(null);
@@ -738,47 +758,44 @@ export default component$(() => {
         const isPro = profileAllocatedPlan !== ""
           ? (profileAllocatedPlan !== "FREE" && isLicActive)
           : (isLicActive && globalPlan !== "" && globalPlan !== "FREE");
-        const effectivePlan = isPro
-          ? (profileAllocatedPlan !== "" && profileAllocatedPlan !== "FREE" ? profileAllocatedPlan : globalPlan)
-          : "FREE";
         const showUpgrade = !isPro;
 
         // Map of installable apps definitions
         const installableAppsMap: Record<string, {
           id: string; name: string; description: string; tagline: string;
-          iconId: any; href: string; color: string;
+          iconId: any; href: string; color: string; isInstallable: true;
         }> = {
-          shop: { id: "shop", name: "Shop", description: "POS, billing, products & inventory", tagline: "Sell anything. Print bills. Track stock.", iconId: "shop", href: "/dashboard/shop", color: "#F97316" },
-          tax: { id: "tax", name: "Tax", description: "GST/VAT, e-invoices, TDS & returns", tagline: "Indian GST, e-invoice & TDS filing.", iconId: "tax", href: "/dashboard/tax", color: "#14B8A6" },
-          accounts: { id: "accounts", name: "Accounts", description: "Double-entry books, bank & expenses", tagline: "P&L, bank reconciliation & journals.", iconId: "accounts", href: "/dashboard/accounts", color: "#6366F1" },
-          payroll: { id: "payroll", name: "Payroll", description: "Employees, attendance & payslips", tagline: "Monthly payroll runs & payslip PDFs.", iconId: "payroll", href: "/dashboard/payroll", color: "#EC4899" },
-          chat: { id: "chat", name: "Chat Agent", description: "AI live chat & voice call support", tagline: "AI customer support & call logs.", iconId: "chat-agent", href: "/dashboard/chat/", color: "#06B6D4" },
-          "chat-agent": { id: "chat-agent", name: "Chat Agent", description: "AI live chat & voice call support", tagline: "AI customer support & call logs.", iconId: "chat-agent", href: "/dashboard/chat/", color: "#06B6D4" },
-          agents: { id: "agents", name: "Agents", description: "Custom AI agents & automations", tagline: "Build custom autonomous AI agents.", iconId: "chat-agent", href: "/dashboard/agents/", color: "#06B6D4" },
-          social: { id: "social", name: "Social", description: "Manage all your social media", tagline: "Post, schedule & analyze social.", iconId: "social", href: "/dashboard/social", color: "#8B5CF6" },
-          community: { id: "community", name: "Community", description: "Build a community around your brand", tagline: "Host discussions, events & members.", iconId: "community", href: "/dashboard/community", color: "#EC4899" },
-          gsc: { id: "gsc", name: "GSC", description: "Google Search Console analytics", tagline: "Track SEO performance.", iconId: "website", href: "/dashboard/gsc", color: "#10B981" },
-          feedback: { id: "feedback", name: "Feedback", description: "Collect user feedback & votes", tagline: "Feature requests & bug reports.", iconId: "form", href: "/dashboard/feedback", color: "#F59E0B" },
-          review: { id: "review", name: "Reviews", description: "Collect and showcase reviews", tagline: "Gather customer reviews.", iconId: "testimonials", href: "/dashboard/testimonials", color: "#F43F5E" },
-          affiliate: { id: "affiliate", name: "Affiliate", description: "Manage affiliate programs", tagline: "Track referrals & payouts.", iconId: "link-in-bio", href: "/dashboard/affiliate", color: "#A855F7" },
-          forms: { id: "forms", name: "Form", description: "Create beautiful forms and surveys", tagline: "Build forms & surveys.", iconId: "form", href: "/dashboard/forms", color: "#F97316" },
-          jobs: { id: "jobs", name: "Jobs", description: "Post job listings and hire talent", tagline: "Manage job postings.", iconId: "jobs", href: "/dashboard/jobs", color: "#8B5CF6" },
+          shop: { id: "shop", name: "Shop", description: "POS, billing, products & inventory", tagline: "Sell anything. Print bills. Track stock.", iconId: "shop", href: "/dashboard/shop", color: "#F97316", isInstallable: true },
+          tax: { id: "tax", name: "Tax", description: "GST/VAT, e-invoices, TDS & returns", tagline: "Indian GST, e-invoice & TDS filing.", iconId: "tax", href: "/dashboard/tax", color: "#14B8A6", isInstallable: true },
+          accounts: { id: "accounts", name: "Accounts", description: "Double-entry books, bank & expenses", tagline: "P&L, bank reconciliation & journals.", iconId: "accounts", href: "/dashboard/accounts", color: "#6366F1", isInstallable: true },
+          payroll: { id: "payroll", name: "Payroll", description: "Employees, attendance & payslips", tagline: "Monthly payroll runs & payslip PDFs.", iconId: "payroll", href: "/dashboard/payroll", color: "#EC4899", isInstallable: true },
+          chat: { id: "chat-agent", name: "Chat Agent", description: "AI live chat & voice call support", tagline: "AI customer support & call logs.", iconId: "chat-agent", href: "/dashboard/chat", color: "#06B6D4", isInstallable: true },
+          "chat-agent": { id: "chat-agent", name: "Chat Agent", description: "AI live chat & voice call support", tagline: "AI customer support & call logs.", iconId: "chat-agent", href: "/dashboard/chat", color: "#06B6D4", isInstallable: true },
+          agents: { id: "agents", name: "Agents", description: "Custom AI agents & automations", tagline: "Build custom autonomous AI agents.", iconId: "chat-agent", href: "/dashboard/agents", color: "#06B6D4", isInstallable: true },
+          social: { id: "social", name: "Social", description: "Manage all your social media", tagline: "Post, schedule & analyze social.", iconId: "social", href: "/dashboard/social", color: "#8B5CF6", isInstallable: true },
+          community: { id: "community", name: "Community", description: "Build a community around your brand", tagline: "Host discussions, events & members.", iconId: "community", href: "/dashboard/community", color: "#EC4899", isInstallable: true },
+          gsc: { id: "gsc", name: "GSC", description: "Google Search Console analytics", tagline: "Track SEO performance.", iconId: "website", href: "/dashboard/gsc", color: "#10B981", isInstallable: true },
+          feedback: { id: "feedback", name: "Feedback", description: "Collect user feedback & votes", tagline: "Feature requests & bug reports.", iconId: "form", href: "/dashboard/feedback", color: "#F59E0B", isInstallable: true },
+          review: { id: "review", name: "Reviews", description: "Collect and showcase reviews", tagline: "Gather customer reviews.", iconId: "testimonials", href: "/dashboard/testimonials", color: "#F43F5E", isInstallable: true },
+          affiliate: { id: "affiliate", name: "Affiliate", description: "Manage affiliate programs", tagline: "Track referrals & payouts.", iconId: "link-in-bio", href: "/dashboard/affiliate", color: "#A855F7", isInstallable: true },
+          forms: { id: "forms", name: "Form", description: "Create beautiful forms and surveys", tagline: "Build forms & surveys.", iconId: "form", href: "/dashboard/forms", color: "#F97316", isInstallable: true },
+          jobs: { id: "jobs", name: "Jobs", description: "Post job listings and hire talent", tagline: "Manage job postings.", iconId: "jobs", href: "/dashboard/jobs", color: "#8B5CF6", isInstallable: true },
+          links: { id: "links", name: "Link in Bio", description: "Your personal landing page", tagline: "Manage your links", iconId: "link-in-bio", href: "/dashboard/c/links/", color: "#3B82F6", isInstallable: true },
+          store: { id: "store", name: "Store (Digital)", description: "Sell digital products, courses & services", tagline: "Sell downloads, courses & events.", iconId: "digital-download", href: "/dashboard/store", color: "#F59E0B", isInstallable: true },
         };
 
         // Free / Default always-open SaaS apps list
         const defaultSaasApps: Array<{
           id: string; name: string; description: string; tagline: string;
-          iconId: any; href: string; color: string;
+          iconId: any; href: string; color: string; isInstallable: false;
         }> = [
-            { id: "crm", name: "CRM", description: "Manage your customers and deals", tagline: "Manage Your Leads", iconId: "crm", href: "/dashboard/crm/", color: "#14B8A6" },
-            { id: "agents", name: "Agents", description: "Custom AI agents & automations", tagline: "Autonomous AI agents workspace", iconId: "agents", href: "/dashboard/agents", color: "#06B6D4" },
-            { id: "newsletter", name: "Newsletter", description: "Send updates to subscribers", tagline: "Open workspace", iconId: "newsletter", href: "/dashboard/content/n/", color: "#F43F5E" },
-            { id: "blog", name: "Blog", description: "Write posts and grow your audience", tagline: "Write a post", iconId: "blog", href: "/dashboard/content/blog/", color: "#22C55E" },
-            { id: "downloads", name: "Downloads", description: "Sell eBooks, PDFs & templates", tagline: "Open workspace", iconId: "digital-download", href: "/dashboard/store/digital-download/", color: "#F59E0B" },
-            { id: "docs", name: "Docs", description: "Build public documentation", tagline: "Open workspace", iconId: "docs", href: "/dashboard/content/docs/", color: "#6366F1" },
-            { id: "links", name: "Link in Bio", description: "Your personal landing page", tagline: "Manage your links", iconId: "link-in-bio", href: "/dashboard/c/links/", color: "#3B82F6" },
-            { id: "website", name: "Website", description: "Publish your website in minutes", tagline: "Edit your site", iconId: "website", href: "/dashboard/pages/", color: "#0EA5E9" },
-            { id: "notes", name: "Notes", description: "Write and organize personal notes", tagline: "Open workspace", iconId: "notes", href: "/dashboard/content/notes/", color: "#EAB308" },
+            { id: "website", name: "Website", description: "Publish your website in minutes", tagline: "Edit your site", iconId: "website", href: "/dashboard/pages/", color: "#0EA5E9", isInstallable: false },
+            { id: "crm", name: "CRM", description: "Manage your customers and deals", tagline: "Manage Your Leads", iconId: "crm", href: "/dashboard/crm/", color: "#14B8A6", isInstallable: false },
+            { id: "blog", name: "Blog", description: "Write posts and grow your audience", tagline: "Write a post", iconId: "blog", href: "/dashboard/content/blog/", color: "#22C55E", isInstallable: false },
+            { id: "newsletter", name: "Newsletter", description: "Send updates to subscribers", tagline: "Open workspace", iconId: "newsletter", href: "/dashboard/content/n/", color: "#F43F5E", isInstallable: false },
+            { id: "notes", name: "Notes", description: "Write and organize personal notes", tagline: "Open workspace", iconId: "notes", href: "/dashboard/content/notes/", color: "#EAB308", isInstallable: false },
+            { id: "docs", name: "Docs", description: "Build public documentation", tagline: "Open workspace", iconId: "docs", href: "/dashboard/content/docs/", color: "#6366F1", isInstallable: false },
+            { id: "directory", name: "Directory", description: "Build a directory with listings", tagline: "Open directory", iconId: "directory", href: "/dashboard/content/", color: "#A855F7", isInstallable: false },
           ];
 
         // 1. Gather installed installable cards
@@ -794,22 +811,58 @@ export default component$(() => {
 
         return (
           <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1rem; margin-bottom: 0;">
-            {displayCards.map(app => (
-              <AppsDashboardCard
-                key={app.id}
-                href={app.href}
-                backgroundImageUrl=""
-                label="OPEN"
-                title={app.name}
-                subtitle={app.description}
-                appName={app.name}
-                appDescription={app.tagline}
-                footerColor={app.color}
-                iconId={app.iconId}
-                ctaLabel="Open"
-                layout="list"
-              />
-            ))}
+            {displayCards.map(app => {
+              if (app.isInstallable) {
+                const isFreeApp = app.id === "store" || app.id === "links" || app.id === "link-in-bio";
+                const cardUpgradeRequired = showUpgrade && !isFreeApp;
+                const isInstalled =
+                  (app.id === "store"
+                    ? (activeInstalledList.includes("store") || activeInstalledList.includes("store-digital") || activeInstalledList.includes("store_digital"))
+                    : (app.id === "links" || app.id === "link-in-bio")
+                      ? (activeInstalledList.includes("links") || activeInstalledList.includes("link-in-bio") || activeInstalledList.includes("link_in_bio"))
+                      : (activeInstalledList.includes(app.id) && isPro)) ||
+                  (app.id === "chat-agent" && activeInstalledList.includes("chat") && isPro);
+                const isInstalling = installingApp.value === app.id;
+                return (
+                  <AppsDashboardCard
+                    key={app.id}
+                    href={cardUpgradeRequired ? "/dashboard/settings?tab=plan" : app.href}
+                    backgroundImageUrl=""
+                    label={cardUpgradeRequired ? "PREMIUM" : (isInstalled ? "INSTALLED" : "INSTALL")}
+                    title={app.name}
+                    subtitle={app.description}
+                    appName={app.name}
+                    appDescription={cardUpgradeRequired ? "Upgrade required" : (isInstalled ? (app.tagline ?? "Tap to open") : (app.tagline ?? "Install app"))}
+                    footerColor={app.color}
+                    iconId={app.iconId}
+                    ctaLabel={cardUpgradeRequired ? "Upgrade" : (isInstalled ? "Open" : "Install")}
+                    installable={!cardUpgradeRequired && !isInstalled}
+                    isInstalled={isInstalled && !cardUpgradeRequired}
+                    installing={isInstalling}
+                    upgradeRequired={cardUpgradeRequired}
+                    onInstall$={cardUpgradeRequired ? $(() => { nav("/dashboard/settings?tab=plan"); }) : makeInstallHandler(app.id, app.href)}
+                    layout="list"
+                  />
+                );
+              }
+
+              return (
+                <AppsDashboardCard
+                  key={app.id}
+                  href={app.href}
+                  backgroundImageUrl=""
+                  label="OPEN"
+                  title={app.name}
+                  subtitle={app.description}
+                  appName={app.name}
+                  appDescription={app.tagline}
+                  footerColor={app.color}
+                  iconId={app.iconId}
+                  ctaLabel="Open"
+                  layout="list"
+                />
+              );
+            })}
           </div>
         );
       })()}
@@ -818,376 +871,387 @@ export default component$(() => {
       <div class="bottom-grid-wrap">
         <div class="bottom-grid">
 
-        {/* Card A: Business Details */}
-        <div class="dash-bottom-card">
-          <div class="card-header-row">
-            <div class="card-icon-wrap">
-              <LuBuilding style="width:17px;height:17px" />
+          {/* Card A: Business Details */}
+          <div class="dash-bottom-card">
+            <div class="card-header-row">
+              <div class="card-icon-wrap">
+                <LuBuilding style="width:17px;height:17px" />
+              </div>
+              <div style="flex:1;min-width:0">
+                <h2 class="card-title-text">Business Details</h2>
+                <p class="text-xs text-muted" style="margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
+                  {isTaxInstalled && hasTaxConfig
+                    ? "Tax & Compliance Profile"
+                    : isTaxInstalled
+                      ? "Tax Configuration Pending"
+                      : "Profile & Settings Summary"}
+                </p>
+              </div>
             </div>
-            <div style="flex:1;min-width:0">
-              <h2 class="card-title-text">Business Details</h2>
-              <p class="text-xs text-muted" style="margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
-                {isTaxInstalled && hasTaxConfig
-                  ? "Tax & Compliance Profile"
-                  : isTaxInstalled
-                    ? "Tax Configuration Pending"
-                    : "Profile & Settings Summary"}
-              </p>
+
+            {businessLoading.value ? (
+              <div style="display:flex;flex-direction:column;gap:8px;padding-top:8px">
+                <div class="skeleton" style="height:18px;width:70%" />
+                <div class="skeleton" style="height:12px;width:90%" />
+                <div class="skeleton" style="height:12px;width:50%" />
+              </div>
+            ) : (
+              <div class="card-body-content">
+                {/* Business Identity */}
+                <div>
+                  <div class="font-semibold text-sm" style="color:var(--text-primary);line-height:1.3;word-break:break-word">
+                    {legalOrBusinessName}
+                  </div>
+                  {taglineOrDesc && (
+                    <div class="text-xs text-secondary" style="margin-top:2px;line-height:1.3">
+                      {taglineOrDesc}
+                    </div>
+                  )}
+                </div>
+
+                {/* Details List */}
+                <div class="info-list">
+                  {/* Tax ID or Status */}
+                  <div class="info-item">
+                    <span class="info-label-muted">
+                      {isTaxInstalled && hasTaxConfig ? (taxConfig.value?.regime === "GST" ? "GSTIN" : "Tax ID") : "Compliance"}
+                    </span>
+                    <span class="info-val-primary font-mono">
+                      {isTaxInstalled ? (
+                        taxId ? (
+                          taxId
+                        ) : (
+                          <span style="color:var(--warning);font-family:var(--font-family);font-size:0.75rem">Setup Pending</span>
+                        )
+                      ) : (
+                        <span style="color:var(--text-secondary);font-family:var(--font-family);font-size:0.75rem">Standard Profile</span>
+                      )}
+                    </span>
+                  </div>
+
+                  {/* Country & Currency */}
+                  <div class="info-item">
+                    <span class="info-label-muted">Region / Cur</span>
+                    <span class="info-val-primary">
+                      {country} • {currency}
+                    </span>
+                  </div>
+
+                  {/* Location / Address */}
+                  <div class="info-item">
+                    <span class="info-label-muted">Location</span>
+                    <span class="info-val-primary text-truncate-val" title={location}>
+                      {location}
+                    </span>
+                  </div>
+
+                  {/* Billing / Web Store */}
+                  {isTaxInstalled && hasTaxConfig ? (
+                    <div class="info-item">
+                      <span class="info-label-muted">Billing</span>
+                      <span class="info-val-primary" style="text-transform:capitalize">
+                        {billDesign} • {taxMode === "global" ? "Flat" : "Itemized"}
+                      </span>
+                    </div>
+                  ) : (
+                    <div class="info-item">
+                      <span class="info-label-muted">Web Store</span>
+                      <span class="info-val-primary font-mono text-truncate-val" style="font-size:0.7rem">
+                        {displayDomain}
+                      </span>
+                    </div>
+                  )}
+
+                  {isTaxInstalled && phone && (
+                    <div class="info-item">
+                      <span class="info-label-muted">Contact</span>
+                      <span class="info-val-primary">{phone}</span>
+                    </div>
+                  )}
+                </div>
+
+                {/* Footer Action — only show Tax link if Tax app is installed */}
+                <div class="card-footer-action">
+                  {isTaxInstalled ? (
+                    <Link
+                      href="/dashboard/tax/settings"
+                      class="bottom-card-btn"
+                    >
+                      <div class="bottom-btn-left">
+                        <LuReceipt style="width:14px;height:14px;flex-shrink:0" />
+                        <span>{hasTaxConfig ? "Manage Tax & Billing" : "Configure Tax Regime"}</span>
+                      </div>
+                      <LuExternalLink class="bottom-btn-arrow" style="width:12px;height:12px;flex-shrink:0" />
+                    </Link>
+                  ) : (
+                    <Link
+                      href="/dashboard/settings/profile"
+                      class="bottom-card-btn"
+                    >
+                      <div class="bottom-btn-left">
+                        <LuBuilding style="width:14px;height:14px;flex-shrink:0" />
+                        <span>Edit Profile Details</span>
+                      </div>
+                      <LuExternalLink class="bottom-btn-arrow" style="width:12px;height:12px;flex-shrink:0" />
+                    </Link>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Card B: BusinessKit Support */}
+          <div class="dash-bottom-card">
+            <div class="card-header-row">
+              <div class="card-icon-wrap">
+                <LuMessageSquare style="width:17px;height:17px" />
+              </div>
+              <div style="flex:1;min-width:0">
+                <h2 class="card-title-text">BusinessKit Support</h2>
+                <p class="text-xs text-muted" style="margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
+                  Help desk & developer channels
+                </p>
+              </div>
+            </div>
+
+            <div class="card-body-content">
+              <div class="info-list" style="gap:7px">
+                {/* Email */}
+                <a
+                  href={`mailto:${supportEmail}`}
+                  class="support-channel-item"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  <div class="channel-left">
+                    <LuMail style="width:14px;height:14px;flex-shrink:0" />
+                    <div class="channel-text">
+                      <div class="channel-title">Email Support</div>
+                      <div class="channel-subtitle">{supportEmail}</div>
+                    </div>
+                  </div>
+                  <LuArrowRight class="channel-arrow" style="width:12px;height:12px;flex-shrink:0" />
+                </a>
+
+                {/* WhatsApp */}
+                <a
+                  href="https://wa.me/919122772798"
+                  class="support-channel-item"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  <div class="channel-left">
+                    <LuPhone style="width:14px;height:14px;flex-shrink:0" />
+                    <div class="channel-text">
+                      <div class="channel-title">WhatsApp Support</div>
+                      <div class="channel-subtitle">Instant help & onboarding</div>
+                    </div>
+                  </div>
+                  <LuArrowRight class="channel-arrow" style="width:12px;height:12px;flex-shrink:0" />
+                </a>
+
+                {/* Telegram */}
+                <a
+                  href="https://t.me/BusinessKitInBot"
+                  class="support-channel-item"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  <div class="channel-left">
+                    <LuSend style="width:14px;height:14px;flex-shrink:0" />
+                    <div class="channel-text">
+                      <div class="channel-title">Telegram Community</div>
+                      <div class="channel-subtitle">@businesskit channel & updates</div>
+                    </div>
+                  </div>
+                  <LuArrowRight class="channel-arrow" style="width:12px;height:12px;flex-shrink:0" />
+                </a>
+              </div>
+
+              <div class="card-footer-action">
+                <a
+                  href={docsUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  class="bottom-card-btn"
+                >
+                  <div class="bottom-btn-left">
+                    <LuGlobe style="width:14px;height:14px;flex-shrink:0" />
+                    <span>Documentation & Guides</span>
+                  </div>
+                  <LuExternalLink class="bottom-btn-arrow" style="width:12px;height:12px;flex-shrink:0" />
+                </a>
+              </div>
             </div>
           </div>
 
-          {businessLoading.value ? (
-            <div style="display:flex;flex-direction:column;gap:8px;padding-top:8px">
-              <div class="skeleton" style="height:18px;width:70%" />
-              <div class="skeleton" style="height:12px;width:90%" />
-              <div class="skeleton" style="height:12px;width:50%" />
+          {/* Card C: Important Links */}
+          <div class="dash-bottom-card">
+            <div class="card-header-row">
+              <div class="card-icon-wrap">
+                <LuLink style="width:17px;height:17px" />
+              </div>
+              <div style="flex:1;min-width:0">
+                <h2 class="card-title-text">Important Links</h2>
+                <p class="text-xs text-muted" style="margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
+                  Essential controls & tools
+                </p>
+              </div>
             </div>
-          ) : (
+
             <div class="card-body-content">
-              {/* Business Identity */}
-              <div>
-                <div class="font-semibold text-sm" style="color:var(--text-primary);line-height:1.3;word-break:break-word">
-                  {legalOrBusinessName}
-                </div>
-                {taglineOrDesc && (
-                  <div class="text-xs text-secondary" style="margin-top:2px;line-height:1.3">
-                    {taglineOrDesc}
+              <div class="info-list" style="gap:7px">
+                <Link href="/dashboard/settings/profile" class="bottom-card-btn">
+                  <div class="bottom-btn-left">
+                    <LuBuilding style="width:14px;height:14px;flex-shrink:0" />
+                    <span>Profile & Branding</span>
                   </div>
-                )}
-              </div>
+                  <LuExternalLink class="bottom-btn-arrow" style="width:12px;height:12px;flex-shrink:0" />
+                </Link>
 
-              {/* Details List */}
-              <div class="info-list">
-                {/* Tax ID or Status */}
-                <div class="info-item">
-                  <span class="info-label-muted">
-                    {isTaxInstalled && hasTaxConfig ? (taxConfig.value?.regime === "GST" ? "GSTIN" : "Tax ID") : "Compliance"}
-                  </span>
-                  <span class="info-val-primary font-mono">
-                    {isTaxInstalled ? (
-                      taxId ? (
-                        taxId
-                      ) : (
-                        <span style="color:var(--warning);font-family:var(--font-family);font-size:0.75rem">Setup Pending</span>
-                      )
-                    ) : (
-                      <span style="color:var(--text-secondary);font-family:var(--font-family);font-size:0.75rem">Standard Profile</span>
-                    )}
-                  </span>
-                </div>
-
-                {/* Country & Currency */}
-                <div class="info-item">
-                  <span class="info-label-muted">Region / Cur</span>
-                  <span class="info-val-primary">
-                    {country} • {currency}
-                  </span>
-                </div>
-
-                {/* Location / Address */}
-                <div class="info-item">
-                  <span class="info-label-muted">Location</span>
-                  <span class="info-val-primary text-truncate-val" title={location}>
-                    {location}
-                  </span>
-                </div>
-
-                {/* Billing / Web Store */}
-                {isTaxInstalled && hasTaxConfig ? (
-                  <div class="info-item">
-                    <span class="info-label-muted">Billing</span>
-                    <span class="info-val-primary" style="text-transform:capitalize">
-                      {billDesign} • {taxMode === "global" ? "Flat" : "Itemized"}
-                    </span>
+                <Link href="/dashboard/settings" class="bottom-card-btn">
+                  <div class="bottom-btn-left">
+                    <LuSettings style="width:14px;height:14px;flex-shrink:0" />
+                    <span>Workspace Settings</span>
                   </div>
-                ) : (
-                  <div class="info-item">
-                    <span class="info-label-muted">Web Store</span>
-                    <span class="info-val-primary font-mono text-truncate-val" style="font-size:0.7rem">
-                      {displayDomain}
-                    </span>
-                  </div>
-                )}
+                  <LuExternalLink class="bottom-btn-arrow" style="width:12px;height:12px;flex-shrink:0" />
+                </Link>
 
-                {isTaxInstalled && phone && (
-                  <div class="info-item">
-                    <span class="info-label-muted">Contact</span>
-                    <span class="info-val-primary">{phone}</span>
-                  </div>
-                )}
-              </div>
-
-              {/* Footer Action — only show Tax link if Tax app is installed */}
-              <div class="card-footer-action">
                 {isTaxInstalled ? (
-                  <Link
-                    href="/dashboard/tax/settings"
-                    class="bottom-card-btn"
-                  >
+                  <Link href="/dashboard/tax/settings" class="bottom-card-btn">
                     <div class="bottom-btn-left">
                       <LuReceipt style="width:14px;height:14px;flex-shrink:0" />
-                      <span>{hasTaxConfig ? "Manage Tax & Billing" : "Configure Tax Regime"}</span>
+                      <span>Tax & Compliance</span>
                     </div>
                     <LuExternalLink class="bottom-btn-arrow" style="width:12px;height:12px;flex-shrink:0" />
                   </Link>
                 ) : (
-                  <Link
-                    href="/dashboard/settings/profile"
-                    class="bottom-card-btn"
-                  >
+                  <Link href="/apps" class="bottom-card-btn">
                     <div class="bottom-btn-left">
-                      <LuBuilding style="width:14px;height:14px;flex-shrink:0" />
-                      <span>Edit Profile Details</span>
+                      <LuShoppingBag style="width:14px;height:14px;flex-shrink:0" />
+                      <span>Install Apps Store</span>
                     </div>
                     <LuExternalLink class="bottom-btn-arrow" style="width:12px;height:12px;flex-shrink:0" />
                   </Link>
                 )}
-              </div>
-            </div>
-          )}
-        </div>
 
-        {/* Card B: BusinessKit Support */}
-        <div class="dash-bottom-card">
-          <div class="card-header-row">
-            <div class="card-icon-wrap">
-              <LuMessageSquare style="width:17px;height:17px" />
-            </div>
-            <div style="flex:1;min-width:0">
-              <h2 class="card-title-text">BusinessKit Support</h2>
-              <p class="text-xs text-muted" style="margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
-                Help desk & developer channels
-              </p>
-            </div>
-          </div>
-
-          <div class="card-body-content">
-            <div class="info-list" style="gap:7px">
-              {/* Email */}
-              <a
-                href={`mailto:${supportEmail}`}
-                class="support-channel-item"
-                target="_blank"
-                rel="noreferrer"
-              >
-                <div class="channel-left">
-                  <LuMail style="width:14px;height:14px;flex-shrink:0" />
-                  <div class="channel-text">
-                    <div class="channel-title">Email Support</div>
-                    <div class="channel-subtitle">{supportEmail}</div>
-                  </div>
-                </div>
-                <LuArrowRight class="channel-arrow" style="width:12px;height:12px;flex-shrink:0" />
-              </a>
-
-              {/* WhatsApp */}
-              <a
-                href="https://wa.me/16504859500"
-                class="support-channel-item"
-                target="_blank"
-                rel="noreferrer"
-              >
-                <div class="channel-left">
-                  <LuPhone style="width:14px;height:14px;flex-shrink:0" />
-                  <div class="channel-text">
-                    <div class="channel-title">WhatsApp Support</div>
-                    <div class="channel-subtitle">Instant help & onboarding</div>
-                  </div>
-                </div>
-                <LuArrowRight class="channel-arrow" style="width:12px;height:12px;flex-shrink:0" />
-              </a>
-
-              {/* Telegram */}
-              <a
-                href="https://t.me/BusinessKitInBot"
-                class="support-channel-item"
-                target="_blank"
-                rel="noreferrer"
-              >
-                <div class="channel-left">
-                  <LuSend style="width:14px;height:14px;flex-shrink:0" />
-                  <div class="channel-text">
-                    <div class="channel-title">Telegram Community</div>
-                    <div class="channel-subtitle">@businesskit channel & updates</div>
-                  </div>
-                </div>
-                <LuArrowRight class="channel-arrow" style="width:12px;height:12px;flex-shrink:0" />
-              </a>
-            </div>
-
-            <div class="card-footer-action">
-              <a
-                href={docsUrl}
-                target="_blank"
-                rel="noreferrer"
-                class="bottom-card-btn"
-              >
-                <div class="bottom-btn-left">
-                  <LuGlobe style="width:14px;height:14px;flex-shrink:0" />
-                  <span>Documentation & Guides</span>
-                </div>
-                <LuExternalLink class="bottom-btn-arrow" style="width:12px;height:12px;flex-shrink:0" />
-              </a>
-            </div>
-          </div>
-        </div>
-
-        {/* Card C: Important Links */}
-        <div class="dash-bottom-card">
-          <div class="card-header-row">
-            <div class="card-icon-wrap">
-              <LuLink style="width:17px;height:17px" />
-            </div>
-            <div style="flex:1;min-width:0">
-              <h2 class="card-title-text">Important Links</h2>
-              <p class="text-xs text-muted" style="margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
-                Essential controls & tools
-              </p>
-            </div>
-          </div>
-
-          <div class="card-body-content">
-            <div class="info-list" style="gap:7px">
-              <Link href="/dashboard/settings/profile" class="bottom-card-btn">
-                <div class="bottom-btn-left">
-                  <LuBuilding style="width:14px;height:14px;flex-shrink:0" />
-                  <span>Profile & Branding</span>
-                </div>
-                <LuExternalLink class="bottom-btn-arrow" style="width:12px;height:12px;flex-shrink:0" />
-              </Link>
-
-              <Link href="/dashboard/settings" class="bottom-card-btn">
-                <div class="bottom-btn-left">
-                  <LuSettings style="width:14px;height:14px;flex-shrink:0" />
-                  <span>Workspace Settings</span>
-                </div>
-                <LuExternalLink class="bottom-btn-arrow" style="width:12px;height:12px;flex-shrink:0" />
-              </Link>
-
-              {isTaxInstalled ? (
-                <Link href="/dashboard/tax/settings" class="bottom-card-btn">
+                <Link href="/dashboard/deploy" class="bottom-card-btn">
                   <div class="bottom-btn-left">
-                    <LuReceipt style="width:14px;height:14px;flex-shrink:0" />
-                    <span>Tax & Compliance</span>
+                    <LuRocket style="width:14px;height:14px;flex-shrink:0" />
+                    <span>Deploy & Edge Sync</span>
                   </div>
                   <LuExternalLink class="bottom-btn-arrow" style="width:12px;height:12px;flex-shrink:0" />
                 </Link>
-              ) : (
-                <Link href="/apps" class="bottom-card-btn">
+
+                <Link href="/dashboard/settings/status" class="bottom-card-btn">
                   <div class="bottom-btn-left">
-                    <LuShoppingBag style="width:14px;height:14px;flex-shrink:0" />
-                    <span>Install Apps Store</span>
+                    <LuShieldCheck style="width:14px;height:14px;flex-shrink:0" />
+                    <span>Database & Health</span>
                   </div>
                   <LuExternalLink class="bottom-btn-arrow" style="width:12px;height:12px;flex-shrink:0" />
                 </Link>
-              )}
+              </div>
 
-              <Link href="/dashboard/deploy" class="bottom-card-btn">
-                <div class="bottom-btn-left">
-                  <LuRocket style="width:14px;height:14px;flex-shrink:0" />
-                  <span>Deploy & Edge Sync</span>
-                </div>
-                <LuExternalLink class="bottom-btn-arrow" style="width:12px;height:12px;flex-shrink:0" />
-              </Link>
-
-              <Link href="/dashboard/settings/status" class="bottom-card-btn">
-                <div class="bottom-btn-left">
-                  <LuShieldCheck style="width:14px;height:14px;flex-shrink:0" />
-                  <span>Database & Health</span>
-                </div>
-                <LuExternalLink class="bottom-btn-arrow" style="width:12px;height:12px;flex-shrink:0" />
-              </Link>
-            </div>
-
-            <div class="card-footer-action">
-              <Link
-                href="/dashboard/settings"
-                class="bottom-card-btn"
-              >
-                <div class="bottom-btn-left">
-                  <LuSettings style="width:14px;height:14px;flex-shrink:0" />
-                  <span>View All Settings</span>
-                </div>
-                <LuExternalLink class="bottom-btn-arrow" style="width:12px;height:12px;flex-shrink:0" />
-              </Link>
-            </div>
-          </div>
-        </div>
-
-        {/* Card D: Workspace & Invites */}
-        <div class="dash-bottom-card">
-          <div class="card-header-row">
-            <div class="card-icon-wrap">
-              <LuUsers style="width:17px;height:17px" />
-            </div>
-            <div style="flex:1;min-width:0">
-              <h2 class="card-title-text">Workspace & Invites</h2>
-              <p class="text-xs text-muted" style="margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
-                Collaborate & share access
-              </p>
+              <div class="card-footer-action">
+                <Link
+                  href="/dashboard/settings"
+                  class="bottom-card-btn"
+                >
+                  <div class="bottom-btn-left">
+                    <LuSettings style="width:14px;height:14px;flex-shrink:0" />
+                    <span>View All Settings</span>
+                  </div>
+                  <LuExternalLink class="bottom-btn-arrow" style="width:12px;height:12px;flex-shrink:0" />
+                </Link>
+              </div>
             </div>
           </div>
 
-          <div class="card-body-content">
-            <div class="info-list">
-              <div class="info-item">
-                <span class="info-label-muted">Workspace</span>
-                <span class="info-val-primary font-semibold">
-                  {org?.name ?? "Personal Workspace"}
-                </span>
+          {/* Card D: Workspace & Invites */}
+          <div class="dash-bottom-card">
+            <div class="card-header-row">
+              <div class="card-icon-wrap">
+                <LuUsers style="width:17px;height:17px" />
               </div>
-
-              <div class="info-item">
-                <span class="info-label-muted">Plan Level</span>
-                <span class="info-val-primary" style="text-transform:uppercase;font-size:0.7rem;font-weight:700;color:var(--accent)">
-                  {license?.plan ?? "Starter"}
-                </span>
+              <div style="flex:1;min-width:0">
+                <h2 class="card-title-text">Workspace & Invites</h2>
+                <p class="text-xs text-muted" style="margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
+                  Collaborate & share access
+                </p>
               </div>
+            </div>
 
-              {/* Public Store Link & Copy */}
-              <div style="margin-top:2px">
-                <div class="info-label-muted" style="font-size:0.7rem;margin-bottom:2px">
-                  Public Store URL:
-                </div>
-                <div class="url-copy-box">
-                  <span class="font-mono text-truncate-val" style="font-size:0.7rem;color:var(--text-secondary)">
-                    {displayDomain}
+            <div class="card-body-content">
+              <div class="info-list">
+                <div class="info-item">
+                  <span class="info-label-muted">Workspace</span>
+                  <span class="info-val-primary font-semibold">
+                    {org?.name ?? "Personal Workspace"}
                   </span>
-                  <button
-                    type="button"
-                    class="url-copy-btn"
-                    onClick$={handleCopyUrl}
-                    title={copiedUrl.value ? "Copied" : "Copy public URL"}
-                    aria-label="Copy public URL"
-                  >
-                    {copiedUrl.value ? (
-                      <LuCheck style="width:12px;height:12px;color:var(--success)" />
-                    ) : (
-                      <LuCopy style="width:12px;height:12px" />
-                    )}
-                  </button>
+                </div>
+
+                <div class="info-item">
+                  <span class="info-label-muted">Plan Level</span>
+                  <span class="info-val-primary" style="text-transform:uppercase;font-size:0.7rem;font-weight:700;color:var(--accent)">
+                    {license?.plan ?? "Starter"}
+                  </span>
+                </div>
+
+                {/* Public Store Link & Copy */}
+                <div style="margin-top:2px">
+                  <div class="info-label-muted" style="font-size:0.7rem;margin-bottom:2px">
+                    Public Store URL:
+                  </div>
+                  <div class="url-copy-box">
+                    <span class="font-mono text-truncate-val" style="font-size:0.7rem;color:var(--text-secondary)">
+                      {displayDomain}
+                    </span>
+                    <button
+                      type="button"
+                      class="url-copy-btn"
+                      onClick$={handleCopyUrl}
+                      title={copiedUrl.value ? "Copied" : "Copy public URL"}
+                      aria-label="Copy public URL"
+                    >
+                      {copiedUrl.value ? (
+                        <LuCheck style="width:12px;height:12px;color:var(--success)" />
+                      ) : (
+                        <LuCopy style="width:12px;height:12px" />
+                      )}
+                    </button>
+                  </div>
                 </div>
               </div>
-            </div>
 
-            <div class="card-footer-action">
-              <Link
-                href="/dashboard/settings/teams"
-                class="bottom-card-btn"
-              >
-                <div class="bottom-btn-left">
-                  <LuUsers style="width:14px;height:14px;flex-shrink:0" />
-                  <span>Manage Team & Invites</span>
-                </div>
-                <LuExternalLink class="bottom-btn-arrow" style="width:12px;height:12px;flex-shrink:0" />
-              </Link>
+              <div class="card-footer-action" style="display:flex;flex-direction:column;gap:6px">
+                <Link
+                  href="/dashboard/settings/profile"
+                  class="bottom-card-btn"
+                >
+                  <div class="bottom-btn-left">
+                    <LuHome style="width:14px;height:14px;flex-shrink:0" />
+                    <span>Set Home Page</span>
+                  </div>
+                  <LuExternalLink class="bottom-btn-arrow" style="width:12px;height:12px;flex-shrink:0" />
+                </Link>
+
+                <Link
+                  href="/dashboard/settings/teams"
+                  class="bottom-card-btn"
+                >
+                  <div class="bottom-btn-left">
+                    <LuUsers style="width:14px;height:14px;flex-shrink:0" />
+                    <span>Manage Team & Invites</span>
+                  </div>
+                  <LuExternalLink class="bottom-btn-arrow" style="width:12px;height:12px;flex-shrink:0" />
+                </Link>
+              </div>
             </div>
           </div>
         </div>
       </div>
     </div>
-  </div>
-);
+  );
 });
 
 // ── Helpers ───────────────────────────────────────────────────────────────────

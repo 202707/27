@@ -13,6 +13,7 @@
 //   - Clean padding-free and bg-free layout
 //   - Checkout options: Mark Paid, Unpaid / Credit, Draft (shop_create_invoice + shop_record_payment)
 
+/* eslint-disable qwik/no-async-prevent-default */
 import {
   component$,
   useSignal,
@@ -56,6 +57,7 @@ import {
   calcFreeQty,
 } from "./NewBillModal";
 import { ShopStaffSelector } from "./ShopStaffSelector";
+import { BillShortcutsModal } from "./BillShortcutsModal";
 
 export interface CustomBillLine {
   item: ShopItem;
@@ -153,6 +155,29 @@ const STYLES = `
     border-color: var(--accent, #3b82f6);
     box-shadow: 0 0 0 0.5px var(--accent, #3b82f6);
     transform: none;
+  }
+  .cnb-item-card.is-focused {
+    border-color: var(--accent, #3b82f6) !important;
+    box-shadow: none !important;
+    outline: none;
+  }
+  .cnb-batch-card.is-focused {
+    border-color: var(--accent, #3b82f6) !important;
+    box-shadow: none !important;
+    background: rgba(59, 130, 246, 0.08) !important;
+  }
+  .cnb-shortcut-badge {
+    font-size: 0.625rem;
+    font-family: monospace;
+    padding: 0.1rem 0.35rem;
+    border-radius: 0.25rem;
+    background: var(--surface-3);
+    border: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-weight: 600;
+    line-height: 1;
+    user-select: none;
+    flex-shrink: 0;
   }
   .cnb-item-card.is-disabled,
   .cnb-item-card.is-out {
@@ -438,6 +463,8 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
   // Search & Catalog
   const query = useSignal("");
   const enforceStockLimit = useSignal(false);
+  const focusedCatalogIndex = useSignal<number>(-1);
+  const focusedBatchIndex = useSignal<number>(0);
 
   // The Active Running Custom Bill
   const bill = useSignal<CustomBillLine[]>([]);
@@ -485,6 +512,9 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
   const showAddProductModal = useSignal(false);
   const editingProduct = useSignal<ModalShopItem | null>(null);
 
+  // Keyboard Shortcuts Cheatsheet Modal
+  const showShortcutsModal = useSignal(false);
+
   const isEditMode = useComputed$(() => !!(props.editInvoice?.value));
 
   // ── Reset Form State on Close (keeps catalog cached in memory) ───────────────
@@ -494,6 +524,8 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
       bill.value = [];
       errorMsg.value = null;
       query.value = "";
+      focusedCatalogIndex.value = -1;
+      focusedBatchIndex.value = 0;
       orderDiscountPct.value = 0;
       orderDiscountAmt.value = 0;
       paymentMode.value = "cash";
@@ -504,6 +536,7 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
       batchPickerTargetLineIndex.value = null;
       showCustPicker.value = false;
       showCustomerDetail.value = false;
+      showShortcutsModal.value = false;
       hasPrefilled.value = false;
       pickedCustomer.value = null;
       showPartialPayModal.value = false;
@@ -972,6 +1005,80 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
     );
   });
 
+  // ── Keyboard Navigation Helpers ─────────────────────────────────────────────
+  const focusSearchInput = $(() => {
+    focusedCatalogIndex.value = -1;
+    setTimeout(() => {
+      const searchInput = document.getElementById("cnb-search-input") as HTMLInputElement;
+      if (searchInput) {
+        searchInput.focus();
+        searchInput.select();
+      }
+    }, 20);
+  });
+
+  const focusTableRowInput = $((rowIndex: number, field: "qty" | "free" | "price" | "disc" | "extra") => {
+    focusedCatalogIndex.value = -1;
+    setTimeout(() => {
+      const el = document.getElementById(`cnb-${field}-${rowIndex}`) as HTMLInputElement;
+      if (el) {
+        el.focus();
+        el.select();
+      }
+    }, 30);
+  });
+
+  const focusNextTableInput = $((rowIndex: number, currentField: "qty" | "free" | "price" | "disc" | "extra") => {
+    if (currentField === "qty") {
+      focusTableRowInput(rowIndex, "free");
+    } else if (currentField === "free") {
+      focusTableRowInput(rowIndex, "price");
+    } else if (currentField === "price") {
+      focusTableRowInput(rowIndex, "disc");
+    } else if (currentField === "disc") {
+      focusTableRowInput(rowIndex, "extra");
+    } else if (currentField === "extra") {
+      if (rowIndex < bill.value.length - 1) {
+        focusTableRowInput(rowIndex + 1, "qty");
+      } else {
+        // Loops straight back to search bar for next item
+        focusSearchInput();
+      }
+    }
+  });
+
+  const focusPrevTableInput = $((rowIndex: number, currentField: "qty" | "free" | "price" | "disc" | "extra") => {
+    if (currentField === "extra") {
+      focusTableRowInput(rowIndex, "disc");
+    } else if (currentField === "disc") {
+      focusTableRowInput(rowIndex, "price");
+    } else if (currentField === "price") {
+      focusTableRowInput(rowIndex, "free");
+    } else if (currentField === "free") {
+      focusTableRowInput(rowIndex, "qty");
+    } else if (currentField === "qty") {
+      if (rowIndex > 0) {
+        focusTableRowInput(rowIndex - 1, "extra");
+      } else {
+        focusSearchInput();
+      }
+    }
+  });
+
+  const focusVerticalTableInput = $((rowIndex: number, field: "qty" | "free" | "price" | "disc" | "extra", direction: "up" | "down") => {
+    if (direction === "up") {
+      if (rowIndex > 0) {
+        focusTableRowInput(rowIndex - 1, field);
+      } else {
+        focusSearchInput();
+      }
+    } else {
+      if (rowIndex < bill.value.length - 1) {
+        focusTableRowInput(rowIndex + 1, field);
+      }
+    }
+  });
+
   // ── Cart Actions ────────────────────────────────────────────────────────────
   const openBatchPickerForLine = $(async (lineIdx: number) => {
     const line = bill.value[lineIdx];
@@ -1004,6 +1111,7 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
   });
 
   const selectBatchForBill = $((batch: ItemBatch) => {
+    let targetIdx = 0;
     if (batchPickerTargetLineIndex.value !== null) {
       const idx = batchPickerTargetLineIndex.value;
       const copy = [...bill.value];
@@ -1019,6 +1127,7 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
           free_qty: calcFreeQty(nextQty, line.item),
         };
         bill.value = copy;
+        targetIdx = idx;
       }
     } else if (batchPickerItem.value) {
       const item = batchPickerItem.value;
@@ -1054,6 +1163,7 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
           free_qty: calcFreeQty(nextQty, copy[existing].item),
         };
         bill.value = copy;
+        targetIdx = existing;
       } else {
         const basePrice = item.unit_price || item.price || 0;
         bill.value = [
@@ -1068,11 +1178,13 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
             batch,
           },
         ];
+        targetIdx = bill.value.length - 1;
       }
     }
     batchPickerOpen.value = false;
     batchPickerItem.value = null;
     batchPickerTargetLineIndex.value = null;
+    focusTableRowInput(targetIdx, "qty");
   });
 
   const addItem = $(async (item: ShopItem) => {
@@ -1157,6 +1269,7 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
             free_qty: calcFreeQty(nextQty, copy[existingIdx].item),
           };
           bill.value = copy;
+          focusTableRowInput(existingIdx, "qty");
           return;
         }
 
@@ -1172,6 +1285,7 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
             batch: singleBatch,
           },
         ];
+        focusTableRowInput(bill.value.length - 1, "qty");
         return;
       }
 
@@ -1188,6 +1302,7 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
           free_qty: calcFreeQty(nextQty, copy[existingIdx].item),
         };
         bill.value = copy;
+        focusTableRowInput(existingIdx, "qty");
         return;
       }
 
@@ -1203,6 +1318,7 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
           batch: null,
         },
       ];
+      focusTableRowInput(bill.value.length - 1, "qty");
     } catch (err) {
       console.warn("[CustomNewBill] addItem error:", err);
     }
@@ -1805,6 +1921,224 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
     }
   });
 
+  // ── Global Keyboard Hotkeys Listener inside Modal ─────────────────────────
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(({ track, cleanup }) => {
+    const isOpen = track(() => props.open.value);
+    if (!isOpen) return;
+
+    // Focus search input immediately on open
+    setTimeout(() => {
+      focusSearchInput();
+    }, 120);
+
+    const handleWindowKeyDown = (e: KeyboardEvent) => {
+      // If any submodal is open, do not intercept hotkeys in CustomNewBill
+      if (
+        showCustPicker.value ||
+        showShortcutsModal.value ||
+        showCustomerDetail.value ||
+        showPartialPayModal.value ||
+        showAddProductModal.value
+      ) {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          if (showShortcutsModal.value) showShortcutsModal.value = false;
+          else if (showCustPicker.value) showCustPicker.value = false;
+          else if (showCustomerDetail.value) showCustomerDetail.value = false;
+          else if (showPartialPayModal.value) showPartialPayModal.value = false;
+          else if (showAddProductModal.value) showAddProductModal.value = false;
+          focusSearchInput();
+        }
+        return;
+      }
+
+      // 1. If batch picker is open, handle batch navigation / escape
+      if (batchPickerOpen.value) {
+        if (e.key === "ArrowDown") {
+          e.preventDefault();
+          const next = Math.min(batchPickerList.value.length - 1, focusedBatchIndex.value + 1);
+          focusedBatchIndex.value = next;
+          document.getElementById(`cnb-batch-card-${next}`)?.scrollIntoView({ block: "nearest" });
+          return;
+        }
+        if (e.key === "ArrowUp") {
+          e.preventDefault();
+          const prev = Math.max(0, focusedBatchIndex.value - 1);
+          focusedBatchIndex.value = prev;
+          document.getElementById(`cnb-batch-card-${prev}`)?.scrollIntoView({ block: "nearest" });
+          return;
+        }
+        if (e.key === "Enter") {
+          e.preventDefault();
+          const targetBatch = batchPickerList.value[focusedBatchIndex.value];
+          if (targetBatch) {
+            selectBatchForBill(targetBatch);
+          }
+          return;
+        }
+        if (e.key === "Escape") {
+          e.preventDefault();
+          batchPickerOpen.value = false;
+          batchPickerItem.value = null;
+          batchPickerTargetLineIndex.value = null;
+          focusSearchInput();
+          return;
+        }
+        return;
+      }
+
+      // 2. If catalog item is focused via keyboard arrow keys
+      if (focusedCatalogIndex.value >= 0) {
+        if (e.key === "ArrowDown") {
+          e.preventDefault();
+          const next = Math.min(filteredItems.value.length - 1, focusedCatalogIndex.value + 2);
+          focusedCatalogIndex.value = next;
+          document.getElementById(`cnb-catalog-card-${next}`)?.scrollIntoView({ block: "nearest" });
+          return;
+        }
+        if (e.key === "ArrowUp") {
+          e.preventDefault();
+          if (focusedCatalogIndex.value <= 1) {
+            focusSearchInput();
+          } else {
+            const prev = Math.max(0, focusedCatalogIndex.value - 2);
+            focusedCatalogIndex.value = prev;
+            document.getElementById(`cnb-catalog-card-${prev}`)?.scrollIntoView({ block: "nearest" });
+          }
+          return;
+        }
+        if (e.key === "ArrowRight") {
+          e.preventDefault();
+          const next = Math.min(filteredItems.value.length - 1, focusedCatalogIndex.value + 1);
+          focusedCatalogIndex.value = next;
+          document.getElementById(`cnb-catalog-card-${next}`)?.scrollIntoView({ block: "nearest" });
+          return;
+        }
+        if (e.key === "ArrowLeft") {
+          e.preventDefault();
+          const prev = Math.max(0, focusedCatalogIndex.value - 1);
+          focusedCatalogIndex.value = prev;
+          document.getElementById(`cnb-catalog-card-${prev}`)?.scrollIntoView({ block: "nearest" });
+          return;
+        }
+        if (e.key === "Enter") {
+          e.preventDefault();
+          const targetItem = filteredItems.value[focusedCatalogIndex.value];
+          if (targetItem) addItem(targetItem);
+          return;
+        }
+      }
+
+      // 3. F3 or '/' (when not editing an input) or 'Ctrl+K' / 'Cmd+K' focuses the search input
+      const tag = (document.activeElement?.tagName || "").toUpperCase();
+      const isInput = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+      if (
+        e.key === "F3" ||
+        ((e.ctrlKey || e.metaKey) && (e.key === "k" || e.key === "K")) ||
+        (e.key === "/" && !isInput)
+      ) {
+        e.preventDefault();
+        focusSearchInput();
+        return;
+      }
+
+      // 4. F4 or Alt+T: Toggle between Search Input and Table
+      if (e.key === "F4" || (e.altKey && (e.key === "t" || e.key === "T"))) {
+        e.preventDefault();
+        if (document.activeElement?.id === "cnb-search-input") {
+          if (bill.value.length > 0) {
+            focusTableRowInput(bill.value.length - 1, "qty");
+          }
+        } else {
+          focusSearchInput();
+        }
+        return;
+      }
+
+      // 4. F6 or Alt+K or Cmd+U: Select Customer
+      if (e.key === "F6" || (e.altKey && (e.key === "k" || e.key === "K")) || ((e.ctrlKey || e.metaKey) && (e.key === "u" || e.key === "U"))) {
+        e.preventDefault();
+        (document.activeElement as HTMLElement)?.blur();
+        showCustPicker.value = true;
+        setTimeout(() => {
+          document.getElementById("cust-lookup-search-input")?.focus();
+        }, 50);
+        return;
+      }
+
+      // 5. F9 or Ctrl+Enter / Cmd+Enter: Instant Mark as Paid / Checkout
+      if (e.key === "F9" || ((e.ctrlKey || e.metaKey) && e.key === "Enter")) {
+        e.preventDefault();
+        if (bill.value.length > 0 && !submitting.value) {
+          handleCheckout(true, "paid");
+        }
+        return;
+      }
+
+      // 6. F8 or Alt+U: Mark as Unpaid / Credit
+      if (e.key === "F8" || (e.altKey && (e.key === "u" || e.key === "U"))) {
+        e.preventDefault();
+        if (bill.value.length > 0 && !submitting.value) {
+          handleCheckout(false, "unpaid");
+        }
+        return;
+      }
+
+      // 7. F7 or Alt+D: Save as Draft
+      if (e.key === "F7" || (e.altKey && (e.key === "d" || e.key === "D"))) {
+        e.preventDefault();
+        if (bill.value.length > 0 && !submitting.value) {
+          handleCheckout(false, "draft");
+        }
+        return;
+      }
+
+      // 8. F1 or '?' (when not editing an input): Open Shortcuts Cheatsheet Modal
+      if (e.key === "F1" || (e.key === "?" && !isInput)) {
+        e.preventDefault();
+        showShortcutsModal.value = true;
+        return;
+      }
+
+      // 9. Escape: Close submodals or clear search
+      if (e.key === "Escape") {
+        if (showShortcutsModal.value) {
+          e.preventDefault();
+          showShortcutsModal.value = false;
+          focusSearchInput();
+        } else if (showCustPicker.value) {
+          e.preventDefault();
+          showCustPicker.value = false;
+          focusSearchInput();
+        } else if (showCustomerDetail.value) {
+          e.preventDefault();
+          showCustomerDetail.value = false;
+          focusSearchInput();
+        } else if (showPartialPayModal.value) {
+          e.preventDefault();
+          showPartialPayModal.value = false;
+          focusSearchInput();
+        } else if (showAddProductModal.value) {
+          e.preventDefault();
+          showAddProductModal.value = false;
+          focusSearchInput();
+        } else if (showRateHistory.value) {
+          e.preventDefault();
+          showRateHistory.value = false;
+          focusSearchInput();
+        }
+      }
+    };
+
+    if (typeof window !== "undefined") {
+      window.addEventListener("keydown", handleWindowKeyDown);
+      cleanup(() => {
+        window.removeEventListener("keydown", handleWindowKeyDown);
+      });
+    }
+  });
+
   return (
     <>
       <SlideOver
@@ -1827,16 +2161,50 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
         }
         width="calc(92vw + 1rem)"
         onClose$={$(() => {
-          if (bill.value.length > 0 && !confirm(isEditMode.value ? "Discard unsaved invoice changes?" : "Discard current custom bill?")) return;
+          // If cart has items, backdrop click is ignored to prevent accidental loss - only top-right X button closes
+          if (bill.value.length > 0) return;
           props.open.value = false;
         })}
       >
-        {/* ── Top Bar Staff Selector (before close cross icon) ── */}
-        <div q:slot="header-actions">
+        {/* ── Top Bar Header Actions (Staff Selector + Shortcuts [i] button before close cross icon) ── */}
+        <div q:slot="header-actions" style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
           <ShopStaffSelector
             selectedStaffId={selectedStaffId}
             variant="top-bar"
           />
+          <button
+            type="button"
+            onClick$={$(() => { showShortcutsModal.value = true; })}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              width: "1.85rem",
+              height: "1.85rem",
+              borderRadius: "0.25rem",
+              background: "var(--surface-2)",
+              border: "1px solid var(--border)",
+              color: "var(--text-secondary)",
+              cursor: "pointer",
+              transition: "all 0.15s ease",
+              flexShrink: 0,
+            }}
+            onMouseOver$={$((e: Event) => {
+              const el = e.currentTarget as HTMLElement;
+              el.style.background = "var(--surface-3)";
+              el.style.color = "var(--accent, #3b82f6)";
+              el.style.borderColor = "var(--accent, #3b82f6)";
+            })}
+            onMouseOut$={$((e: Event) => {
+              const el = e.currentTarget as HTMLElement;
+              el.style.background = "var(--surface-2)";
+              el.style.color = "var(--text-secondary)";
+              el.style.borderColor = "var(--border)";
+            })}
+            title="Keyboard Shortcuts Cheatsheet [? or F1]"
+          >
+            <LuInfo style="width:0.95rem;height:0.95rem;" />
+          </button>
         </div>
 
         {/* Error Notification */}
@@ -1868,10 +2236,47 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
               >
                 <LuSearch style="width:0.875rem;height:0.875rem;color:var(--text-secondary);flex-shrink:0;" />
                 <input
+                  id="cnb-search-input"
                   type="text"
-                  placeholder="Search products…"
+                  placeholder="Search products… (↓ arrow or Enter)"
                   value={query.value}
-                  onInput$={(e) => { query.value = (e.target as HTMLInputElement).value; }}
+                  onInput$={(e) => {
+                    query.value = (e.target as HTMLInputElement).value;
+                    focusedCatalogIndex.value = -1;
+                  }}
+                  onKeyDown$={$((e: KeyboardEvent) => {
+                    if (
+                      showCustPicker.value ||
+                      showShortcutsModal.value ||
+                      showCustomerDetail.value ||
+                      showPartialPayModal.value ||
+                      showAddProductModal.value
+                    ) {
+                      e.preventDefault();
+                      (e.target as HTMLElement)?.blur();
+                      return;
+                    }
+                    if (e.key === "ArrowDown") {
+                      e.preventDefault();
+                      if (filteredItems.value.length > 0) {
+                        focusedCatalogIndex.value = 0;
+                        const el = document.getElementById("cnb-catalog-card-0");
+                        el?.scrollIntoView({ block: "nearest" });
+                      }
+                    } else if (e.key === "Enter") {
+                      e.preventDefault();
+                      if (filteredItems.value.length > 0) {
+                        const targetItem = focusedCatalogIndex.value >= 0 ? filteredItems.value[focusedCatalogIndex.value] : filteredItems.value[0];
+                        addItem(targetItem);
+                      }
+                    } else if (e.key === "Escape") {
+                      if (query.value) {
+                        query.value = "";
+                      } else if (bill.value.length === 0) {
+                        props.open.value = false;
+                      }
+                    }
+                  })}
                   style={{
                     flex: 1,
                     minWidth: 0,
@@ -1883,6 +2288,7 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
                     fontSize: "0.8125rem",
                   }}
                 />
+                <span class="cnb-shortcut-badge" title="Press F3 or / anywhere to focus search">F3</span>
               </div>
 
               {/* Quick Add Product [+] Button */}
@@ -1957,7 +2363,7 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
               </div>
             ) : (
               <div class="cnb-item-grid">
-                {filteredItems.value.map((item) => {
+                {filteredItems.value.map((item, idx) => {
                   const isTracked = item.track_inventory === 1 || Boolean((item as any).track_inventory);
                   const directBatches = batchMap.value[item.id];
                   const hasDirectBatches = Array.isArray(directBatches) && directBatches.length > 0;
@@ -1979,12 +2385,17 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
 
                   return (
                     <div
+                      id={`cnb-catalog-card-${idx}`}
                       key={item.id}
                       onClick$={$(() => {
                         if (isCapReached) return;
                         addItem(item);
                       })}
-                      class={["cnb-item-card", isCapReached ? "is-disabled is-out" : ""].join(" ")}
+                      class={[
+                        "cnb-item-card",
+                        isCapReached ? "is-disabled is-out" : "",
+                        focusedCatalogIndex.value === idx ? "is-focused" : "",
+                      ].join(" ")}
                       style={isCapReached ? { opacity: 0.42, filter: "grayscale(0.85)", cursor: "not-allowed" } : undefined}
                     >
                       {/* Low Stock / Out / Max Badge */}
@@ -2149,7 +2560,13 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
                     </span>
                     <button
                       type="button"
-                      onClick$={$(() => { showCustPicker.value = true; })}
+                      onClick$={$(() => {
+                        (document.activeElement as HTMLElement)?.blur();
+                        showCustPicker.value = true;
+                        setTimeout(() => {
+                          document.getElementById("cust-lookup-search-input")?.focus();
+                        }, 50);
+                      })}
                       style={{
                         display: "inline-flex",
                         alignItems: "center",
@@ -2334,6 +2751,7 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
                           </td>
                           <td>
                             <input
+                              id={`cnb-qty-${idx}`}
                               type="number"
                               min={isConfirmedEdit ? "0" : (allowsDecimal ? "0" : "1")}
                               step={allowsDecimal ? "any" : "1"}
@@ -2343,11 +2761,49 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
                                 textDecoration: line.qty === 0 ? "line-through" : "none",
                               }}
                               value={line.qty}
-                              onKeyDown$={(e) => {
+                              onFocus$={$((e: Event) => {
+                                (e.target as HTMLInputElement).select();
+                              })}
+                              onKeyDown$={$((e: KeyboardEvent) => {
                                 if (!allowsDecimal && (e.key === "." || e.key === "," || e.key === "e" || e.key === "E")) {
                                   e.preventDefault();
+                                  return;
                                 }
-                              }}
+                                if (e.key === "Tab") {
+                                  e.preventDefault();
+                                  if (e.shiftKey) {
+                                    focusPrevTableInput(idx, "qty");
+                                  } else {
+                                    focusNextTableInput(idx, "qty");
+                                  }
+                                } else if (e.key === "Enter") {
+                                  e.preventDefault();
+                                  if (e.shiftKey) {
+                                    focusPrevTableInput(idx, "qty");
+                                  } else {
+                                    focusNextTableInput(idx, "qty");
+                                  }
+                                } else if (e.key === "ArrowUp") {
+                                  e.preventDefault();
+                                  focusVerticalTableInput(idx, "qty", "up");
+                                } else if (e.key === "ArrowDown") {
+                                  e.preventDefault();
+                                  focusVerticalTableInput(idx, "qty", "down");
+                                } else if (e.key === "Delete" || (e.altKey && e.key === "Backspace") || ((e.ctrlKey || e.metaKey) && e.key === "Backspace")) {
+                                  e.preventDefault();
+                                  removeLine(idx);
+                                  setTimeout(() => {
+                                    if (bill.value.length === 0) {
+                                      focusSearchInput();
+                                    } else {
+                                      focusTableRowInput(Math.min(idx, bill.value.length - 1), "qty");
+                                    }
+                                  }, 40);
+                                } else if (e.key === "Escape") {
+                                  e.preventDefault();
+                                  focusSearchInput();
+                                }
+                              })}
                               onInput$={(e) => {
                                 const el = e.target as HTMLInputElement;
                                 const raw = parseFloat(el.value);
@@ -2377,16 +2833,55 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
                           </td>
                           <td>
                             <input
+                              id={`cnb-free-${idx}`}
                               type="number"
                               min="0"
                               step={allowsDecimal ? "any" : "1"}
                               class="cnb-table-input"
                               value={line.free_qty}
-                              onKeyDown$={(e) => {
+                              onFocus$={$((e: Event) => {
+                                (e.target as HTMLInputElement).select();
+                              })}
+                              onKeyDown$={$((e: KeyboardEvent) => {
                                 if (!allowsDecimal && (e.key === "." || e.key === "," || e.key === "e" || e.key === "E")) {
                                   e.preventDefault();
+                                  return;
                                 }
-                              }}
+                                if (e.key === "Tab") {
+                                  e.preventDefault();
+                                  if (e.shiftKey) {
+                                    focusPrevTableInput(idx, "free");
+                                  } else {
+                                    focusNextTableInput(idx, "free");
+                                  }
+                                } else if (e.key === "Enter") {
+                                  e.preventDefault();
+                                  if (e.shiftKey) {
+                                    focusPrevTableInput(idx, "free");
+                                  } else {
+                                    focusNextTableInput(idx, "free");
+                                  }
+                                } else if (e.key === "ArrowUp") {
+                                  e.preventDefault();
+                                  focusVerticalTableInput(idx, "free", "up");
+                                } else if (e.key === "ArrowDown") {
+                                  e.preventDefault();
+                                  focusVerticalTableInput(idx, "free", "down");
+                                } else if (e.key === "Delete" || (e.altKey && e.key === "Backspace") || ((e.ctrlKey || e.metaKey) && e.key === "Backspace")) {
+                                  e.preventDefault();
+                                  removeLine(idx);
+                                  setTimeout(() => {
+                                    if (bill.value.length === 0) {
+                                      focusSearchInput();
+                                    } else {
+                                      focusTableRowInput(Math.min(idx, bill.value.length - 1), "free");
+                                    }
+                                  }, 40);
+                                } else if (e.key === "Escape") {
+                                  e.preventDefault();
+                                  focusSearchInput();
+                                }
+                              })}
                               onInput$={(e) => {
                                 const el = e.target as HTMLInputElement;
                                 const raw = parseFloat(el.value);
@@ -2416,17 +2911,58 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
                           </td>
                           <td>
                             <input
+                              id={`cnb-price-${idx}`}
                               type="number"
                               min="0"
                               step="0.01"
                               class="cnb-table-input"
                               style={{ fontWeight: "600" }}
                               value={line.unit_price}
+                              onFocus$={$((e: Event) => {
+                                (e.target as HTMLInputElement).select();
+                              })}
+                              onKeyDown$={$((e: KeyboardEvent) => {
+                                if (e.key === "Tab") {
+                                  e.preventDefault();
+                                  if (e.shiftKey) {
+                                    focusPrevTableInput(idx, "price");
+                                  } else {
+                                    focusNextTableInput(idx, "price");
+                                  }
+                                } else if (e.key === "Enter") {
+                                  e.preventDefault();
+                                  if (e.shiftKey) {
+                                    focusPrevTableInput(idx, "price");
+                                  } else {
+                                    focusNextTableInput(idx, "price");
+                                  }
+                                } else if (e.key === "ArrowUp") {
+                                  e.preventDefault();
+                                  focusVerticalTableInput(idx, "price", "up");
+                                } else if (e.key === "ArrowDown") {
+                                  e.preventDefault();
+                                  focusVerticalTableInput(idx, "price", "down");
+                                } else if (e.key === "Delete" || (e.altKey && e.key === "Backspace") || ((e.ctrlKey || e.metaKey) && e.key === "Backspace")) {
+                                  e.preventDefault();
+                                  removeLine(idx);
+                                  setTimeout(() => {
+                                    if (bill.value.length === 0) {
+                                      focusSearchInput();
+                                    } else {
+                                      focusTableRowInput(Math.min(idx, bill.value.length - 1), "price");
+                                    }
+                                  }, 40);
+                                } else if (e.key === "Escape") {
+                                  e.preventDefault();
+                                  focusSearchInput();
+                                }
+                              })}
                               onInput$={(e) => updatePrice(idx, parseFloat((e.target as HTMLInputElement).value) || 0)}
                             />
                           </td>
                           <td>
                             <input
+                              id={`cnb-disc-${idx}`}
                               type="number"
                               min="0"
                               max="100"
@@ -2434,17 +2970,97 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
                               class="cnb-table-input"
                               style={{ color: "#10b981", fontWeight: "600" }}
                               value={line.discount_pct}
+                              onFocus$={$((e: Event) => {
+                                (e.target as HTMLInputElement).select();
+                              })}
+                              onKeyDown$={$((e: KeyboardEvent) => {
+                                if (e.key === "Tab") {
+                                  e.preventDefault();
+                                  if (e.shiftKey) {
+                                    focusPrevTableInput(idx, "disc");
+                                  } else {
+                                    focusNextTableInput(idx, "disc");
+                                  }
+                                } else if (e.key === "Enter") {
+                                  e.preventDefault();
+                                  if (e.shiftKey) {
+                                    focusPrevTableInput(idx, "disc");
+                                  } else {
+                                    focusNextTableInput(idx, "disc");
+                                  }
+                                } else if (e.key === "ArrowUp") {
+                                  e.preventDefault();
+                                  focusVerticalTableInput(idx, "disc", "up");
+                                } else if (e.key === "ArrowDown") {
+                                  e.preventDefault();
+                                  focusVerticalTableInput(idx, "disc", "down");
+                                } else if (e.key === "Delete" || (e.altKey && e.key === "Backspace") || ((e.ctrlKey || e.metaKey) && e.key === "Backspace")) {
+                                  e.preventDefault();
+                                  removeLine(idx);
+                                  setTimeout(() => {
+                                    if (bill.value.length === 0) {
+                                      focusSearchInput();
+                                    } else {
+                                      focusTableRowInput(Math.min(idx, bill.value.length - 1), "disc");
+                                    }
+                                  }, 40);
+                                } else if (e.key === "Escape") {
+                                  e.preventDefault();
+                                  focusSearchInput();
+                                }
+                              })}
                               onInput$={(e) => updateDiscount(idx, parseFloat((e.target as HTMLInputElement).value) || 0)}
                             />
                           </td>
                           <td>
                             <input
+                              id={`cnb-extra-${idx}`}
                               type="number"
                               min="0"
                               max="100"
                               step="0.5"
                               class="cnb-table-input"
                               value={line.extra_discount}
+                              onFocus$={$((e: Event) => {
+                                (e.target as HTMLInputElement).select();
+                              })}
+                              onKeyDown$={$((e: KeyboardEvent) => {
+                                if (e.key === "Tab") {
+                                  e.preventDefault();
+                                  if (e.shiftKey) {
+                                    focusPrevTableInput(idx, "extra");
+                                  } else {
+                                    focusNextTableInput(idx, "extra");
+                                  }
+                                } else if (e.key === "Enter") {
+                                  e.preventDefault();
+                                  if (e.shiftKey) {
+                                    focusPrevTableInput(idx, "extra");
+                                  } else {
+                                    // Last column: loops back to search bar!
+                                    focusNextTableInput(idx, "extra");
+                                  }
+                                } else if (e.key === "ArrowUp") {
+                                  e.preventDefault();
+                                  focusVerticalTableInput(idx, "extra", "up");
+                                } else if (e.key === "ArrowDown") {
+                                  e.preventDefault();
+                                  focusVerticalTableInput(idx, "extra", "down");
+                                } else if (e.key === "Delete" || (e.altKey && e.key === "Backspace") || ((e.ctrlKey || e.metaKey) && e.key === "Backspace")) {
+                                  e.preventDefault();
+                                  removeLine(idx);
+                                  setTimeout(() => {
+                                    if (bill.value.length === 0) {
+                                      focusSearchInput();
+                                    } else {
+                                      focusTableRowInput(Math.min(idx, bill.value.length - 1), "extra");
+                                    }
+                                  }, 40);
+                                } else if (e.key === "Escape") {
+                                  e.preventDefault();
+                                  focusSearchInput();
+                                }
+                              })}
                               onInput$={(e) => updateExtraDiscount(idx, parseFloat((e.target as HTMLInputElement).value) || 0)}
                             />
                           </td>
@@ -2775,10 +3391,16 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
         zIndex={500}
         onPicked$={$((c: CustomerBasic) => {
           pickedCustomer.value = c;
+          setTimeout(() => {
+            focusSearchInput();
+          }, 60);
         })}
         onCreated$={$((c: CustomerBasic) => {
           effectiveCustomers.value = [c, ...effectiveCustomers.value];
           pickedCustomer.value = c;
+          setTimeout(() => {
+            focusSearchInput();
+          }, 60);
         })}
       />
 
@@ -2878,7 +3500,7 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
                   No active batches found in stock for this item.
                 </div>
               ) : (
-                batchPickerList.value.map((batch) => {
+                batchPickerList.value.map((batch, bIdx) => {
                   const expStr = batch.expiry_date
                     ? new Date(batch.expiry_date * 1000).toLocaleDateString("en-IN", { month: "short", year: "numeric" })
                     : "No Expiry";
@@ -2887,17 +3509,20 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
                   const batchRemaining = Math.max(0, batch.qty_remaining - batchInCart);
                   const isBatchOut = enforceStockLimit.value && isTracked && (batch.qty_remaining <= 0 || batchRemaining <= 0);
                   const isSelected = batchPickerTargetLineIndex.value !== null && bill.value[batchPickerTargetLineIndex.value]?.batch?.id === batch.id;
+                  const isFocusedBatch = focusedBatchIndex.value === bIdx;
                   return (
                     <div
+                      id={`cnb-batch-card-${bIdx}`}
                       key={batch.id}
                       onClick$={$(() => {
                         if (isBatchOut) return;
                         selectBatchForBill(batch);
                       })}
+                      class={["cnb-batch-card", isFocusedBatch ? "is-focused" : ""].join(" ")}
                       style={{
                         padding: "0.75rem",
-                        background: isSelected ? "rgba(59,130,246,0.1)" : "var(--surface-2)",
-                        border: `1px solid ${isSelected ? "var(--accent, #3b82f6)" : "var(--border)"}`,
+                        background: isSelected || isFocusedBatch ? "rgba(59,130,246,0.1)" : "var(--surface-2)",
+                        border: `1px solid ${isSelected || isFocusedBatch ? "var(--accent, #3b82f6)" : "var(--border)"}`,
                         borderRadius: "0.5rem",
                         cursor: isBatchOut ? "not-allowed" : "pointer",
                         opacity: isBatchOut ? 0.45 : 1,
@@ -3338,6 +3963,10 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
         defaultCategoryId={props.filterCategoryId || "cat_6"}
         onSaved$={handleProductSaved}
       />
+
+      {/* Keyboard Shortcuts Cheatsheet Modal */}
+      <BillShortcutsModal open={showShortcutsModal} />
     </>
   );
 });
+

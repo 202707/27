@@ -62,14 +62,16 @@ import type {
   ChatDonePayload,
   ChatErrorPayload,
 } from "~/lib/types";
-
-interface UiToolAction {
-  id: string;
-  tool: string;
-  args?: any;
-  result?: any;
-  status: "executing" | "completed" | "failed";
-}
+import {
+  SLASH_CATEGORIES,
+  SLASH_COMMANDS,
+  FOLLOWUP_CHIPS,
+  getCommandInputText,
+  MarkdownRenderer,
+  ToolResultCard,
+  DomainSelector,
+  type UiToolAction,
+} from "~/components/agents";
 
 interface UiMessage {
   id: string;
@@ -79,146 +81,6 @@ interface UiMessage {
   attachmentName?: string;
   created_at: number;
 }
-
-interface DomainOption {
-  id: string;
-  name: string;
-  shortName: string;
-}
-
-const DOMAIN_OPTIONS: DomainOption[] = [
-  { id: "all", name: "All Domains", shortName: "All" },
-  { id: "shop", name: "Shop & Stock", shortName: "Shop" },
-  { id: "crm", name: "CRM & Leads", shortName: "CRM" },
-  { id: "content", name: "Content & Blog", shortName: "CMS" },
-];
-
-interface SlashCommandItem {
-  id: string;
-  slash: string;
-  name: string;
-  desc: string;
-  prompt: string;
-  category: "shop" | "content" | "crm";
-}
-
-const SLASH_CATEGORIES: { id: "shop" | "content" | "crm"; name: string }[] = [
-  { id: "shop", name: "Shop" },
-  { id: "content", name: "Content" },
-  { id: "crm", name: "CRM" },
-];
-
-const SLASH_COMMANDS: SlashCommandItem[] = [
-  // ── Shop Domain ──
-  {
-    id: "add-inventory-from-invoice",
-    slash: "/add-inventory-from-invoice",
-    name: "Add Inventory from Invoice",
-    desc: "Scan purchase invoice or PDF to auto-restock items as a Purchase",
-    prompt: "I have a vendor purchase invoice for inventory restock. Please process this purchase invoice using inventory_receive_purchase_invoice to record it as a formal Purchase with vendor, invoice number, unit costs, and update stock quantities in the warehouse.",
-    category: "shop",
-  },
-  {
-    id: "check-stock",
-    slash: "/check-stock",
-    name: "Check Stock Levels",
-    desc: "Query current inventory levels across catalog and warehouses",
-    prompt: "Look up current stock levels for all inventory items in the main warehouse.",
-    category: "shop",
-  },
-  {
-    id: "adjust-stock",
-    slash: "/adjust-stock",
-    name: "Adjust Stock Quantity",
-    desc: "Add or remove inventory units for a specific SKU",
-    prompt: "Add 25 units of SKU / product to the main warehouse inventory.",
-    category: "shop",
-  },
-  {
-    id: "update-price",
-    slash: "/update-price",
-    name: "Update Price / Markup",
-    desc: "Update selling price, cost, markup %, or MRP for a product SKU",
-    prompt: "Update selling price of [SKU or Product Name] to cost + 20%.",
-    category: "shop",
-  },
-  {
-    id: "create-invoice",
-    slash: "/create-invoice",
-    name: "Create Invoice",
-    desc: "Draft a new customer invoice with line items and pricing",
-    prompt: "Create an invoice for customer [Customer Name] with line items.",
-    category: "shop",
-  },
-  {
-    id: "send-invoice",
-    slash: "/send-invoice",
-    name: "Send Invoice",
-    desc: "Send an existing invoice to customer via email or link",
-    prompt: "Send invoice [INV-0001] to customer via email.",
-    category: "shop",
-  },
-
-  // ── Content Domain ──
-  {
-    id: "draft-post",
-    slash: "/draft-post",
-    name: "Draft Blog Post",
-    desc: "Create and draft a structured article with markdown",
-    prompt: "Draft a blog post about [Topic] highlighting key features, customer benefits, and actionable takeaways.",
-    category: "content",
-  },
-  {
-    id: "publish-page",
-    slash: "/publish-page",
-    name: "Publish Page",
-    desc: "Create and publish a formatted content page to the CMS",
-    prompt: "Create and publish a new content page titled '[Title]' with complete markdown structure.",
-    category: "content",
-  },
-  {
-    id: "seo-audit",
-    slash: "/seo-audit",
-    name: "SEO & Keyword Audit",
-    desc: "Analyze and optimize title tags, meta description, and keywords",
-    prompt: "Perform an SEO audit on our latest content and suggest improvements for title tags, meta description, and keywords.",
-    category: "content",
-  },
-
-  // ── CRM Domain ──
-  {
-    id: "add-contact",
-    slash: "/add-contact",
-    name: "Add CRM Contact",
-    desc: "Register a new lead or customer with contact details",
-    prompt: "Add a new CRM contact named [Full Name] with email [email@domain.com] and phone [phone number].",
-    category: "crm",
-  },
-  {
-    id: "update-contact",
-    slash: "/update-contact",
-    name: "Update Contact",
-    desc: "Update details, tags, or company info for an existing contact",
-    prompt: "Update contact [Contact Name or ID] with email: [email], phone: [phone], tags: [tags].",
-    category: "crm",
-  },
-  {
-    id: "view-customer",
-    slash: "/view-customer",
-    name: "Customer Overview",
-    desc: "Fetch customer profile, billing history, and invoices",
-    prompt: "Look up customer profile, purchase history, and outstanding invoices for [Customer Name or ID].",
-    category: "crm",
-  },
-  {
-    id: "crm-summary",
-    slash: "/crm-summary",
-    name: "CRM Pipeline Summary",
-    desc: "Summarize recent customer interactions and leads",
-    prompt: "Summarize recent CRM leads and customer activity.",
-    category: "crm",
-  },
-];
 
 const STARTER_ACTIONS = [
   {
@@ -253,22 +115,6 @@ const STARTER_ACTIONS = [
   },
 ];
 
-export const INVOICE_RESTOCK_TEMPLATE = `/add-inventory-from-invoice \n\nFor New Products:\nSelling Price (Rate) = Cost + % ?\nDiscount = % ?`;
-
-export function getCommandInputText(cmdStr: string): string {
-  if (cmdStr.startsWith("/add-inventory-from-invoice") || cmdStr.includes("purchase invoice")) {
-    return INVOICE_RESTOCK_TEMPLATE;
-  }
-  return cmdStr.endsWith(" ") ? cmdStr : `${cmdStr} `;
-}
-
-const FOLLOWUP_CHIPS = [
-  { label: "Restock from invoice", text: INVOICE_RESTOCK_TEMPLATE },
-  { label: "Summarize decisions", text: "Summarize this conversation into key decisions and current state." },
-  { label: "Next steps checklist", text: "List the concrete next steps and open action items as a checklist." },
-  { label: "Check inventory", text: "/check-stock " },
-];
-
 function fmtWhen(timestamp: number): string {
   if (!timestamp) return "";
   const d = new Date(timestamp * 1000);
@@ -293,9 +139,9 @@ const STYLES = `
     position: fixed;
     right: 0;
     top: var(--titlebar-height, 2.1rem);
-    bottom: 0;
-    height: calc(100vh - var(--titlebar-height, 2.1rem));
-    height: calc(100dvh - var(--titlebar-height, 2.1rem));
+    bottom: var(--agent-keyboard-inset, 0px);
+    height: auto;
+    max-height: calc(100vh - var(--titlebar-height, 2.1rem));
     max-height: calc(100dvh - var(--titlebar-height, 2.1rem));
     z-index: 200;
     background: var(--surface-2);
@@ -316,9 +162,11 @@ const STYLES = `
   }
 
   .agent-header {
-    height: var(--header-box-height, 3.4rem);
-    min-height: var(--header-box-height, 3.4rem);
+    height: calc(var(--header-box-height, 3.4rem) + env(safe-area-inset-top, 0px));
+    min-height: calc(var(--header-box-height, 3.4rem) + env(safe-area-inset-top, 0px));
+    max-height: calc(var(--header-box-height, 3.4rem) + env(safe-area-inset-top, 0px));
     padding: 0 0.875rem;
+    padding-top: env(safe-area-inset-top, 0px);
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -471,15 +319,16 @@ const STYLES = `
     }
   }
 
-  /* Tablet / iPad (Touch devices only >= 641px): Status bar top clearance (1rem or safe area) + Composer bottom clearance */
+  /* Tablet / Touch devices (>= 641px): Match topbar clearance & composer bottom clearance */
   @media (min-width: 641px) and (hover: none) and (pointer: coarse) {
     .agent-header {
-      padding-top: max(1rem, env(safe-area-inset-top, 0px)) !important;
-      min-height: calc(3.4rem + max(1rem, env(safe-area-inset-top, 0px))) !important;
-      height: auto !important;
+      padding-top: env(safe-area-inset-top, 0px) !important;
+      height: calc(var(--header-box-height, 3.2rem) + env(safe-area-inset-top, 0px)) !important;
+      min-height: calc(var(--header-box-height, 3.2rem) + env(safe-area-inset-top, 0px)) !important;
+      max-height: calc(var(--header-box-height, 3.2rem) + env(safe-area-inset-top, 0px)) !important;
     }
     .agent-composer {
-      padding-bottom: max(1.25rem, env(safe-area-inset-bottom, 0px)) !important;
+      padding-bottom: max(0.625rem, env(safe-area-inset-bottom, 0px)) !important;
     }
   }
 
@@ -490,28 +339,29 @@ const STYLES = `
     }
     .agent-sidebar-panel {
       top: 0 !important;
-      bottom: 0 !important;
+      bottom: var(--agent-keyboard-inset, 0px) !important;
       left: 0 !important;
       right: 0 !important;
       width: 100vw !important;
       max-width: 100vw !important;
-      height: 100vh !important;
-      height: 100dvh !important;
-      max-height: 100dvh !important;
+      height: auto !important;
+      min-height: 0 !important;
+      max-height: 100% !important;
       z-index: 401 !important;
       border-left: none !important;
     }
     .agent-header {
       padding: 0 1rem !important;
       padding-top: env(safe-area-inset-top, 0px) !important;
-      min-height: calc(3.4rem + env(safe-area-inset-top, 0px)) !important;
-      height: auto !important;
+      height: calc(var(--header-box-height, 3.2rem) + env(safe-area-inset-top, 0px)) !important;
+      min-height: calc(var(--header-box-height, 3.2rem) + env(safe-area-inset-top, 0px)) !important;
+      max-height: calc(var(--header-box-height, 3.2rem) + env(safe-area-inset-top, 0px)) !important;
     }
     .agent-body {
       padding: 1rem 0.875rem !important;
     }
     .agent-composer {
-      padding-bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px)) !important;
+      padding-bottom: max(0.625rem, env(safe-area-inset-bottom, 0px)) !important;
     }
   }
 `;
@@ -534,6 +384,7 @@ export const AgentChatSidebar = component$(() => {
   const activeToolActions = useSignal<UiToolAction[]>([]);
   const errorBanner = useSignal("");
   const sessionsDropdownOpen = useSignal(false);
+  const sessionLimit = useSignal(18);
   const modelSwitcherOpen = useSignal(false);
   const autoMenuOpen = useSignal(false);
   const slashMenuOpen = useSignal(false);
@@ -543,6 +394,7 @@ export const AgentChatSidebar = component$(() => {
   const fileInputRef = useSignal<HTMLInputElement>();
   const messagesEndRef = useSignal<HTMLDivElement>();
   const textareaRef = useSignal<HTMLTextAreaElement>();
+  const panelRef = useSignal<HTMLElement>();
 
   // Selected AI Provider & Model signals (persisted in localStorage)
   const selectedProvider = useSignal<string>("openrouter");
@@ -874,6 +726,31 @@ export const AgentChatSidebar = component$(() => {
       });
     };
 
+    // Handle mobile virtual keyboard via VisualViewport API
+    const updateKeyboardInset = () => {
+      if (typeof window === "undefined") return;
+      const vv = window.visualViewport;
+      if (!vv) return;
+      const keyboardHeight = Math.max(0, window.innerHeight - vv.height - (vv.offsetTop || 0));
+      if (keyboardHeight > 40) {
+        document.documentElement.style.setProperty("--agent-keyboard-inset", `${keyboardHeight}px`);
+        if (panelRef.value) {
+          panelRef.value.style.bottom = `${keyboardHeight}px`;
+        }
+      } else {
+        document.documentElement.style.setProperty("--agent-keyboard-inset", "0px");
+        if (panelRef.value) {
+          panelRef.value.style.bottom = "0px";
+        }
+      }
+    };
+
+    if (typeof window !== "undefined" && window.visualViewport) {
+      window.visualViewport.addEventListener("resize", updateKeyboardInset);
+      window.visualViewport.addEventListener("scroll", updateKeyboardInset);
+      updateKeyboardInset();
+    }
+
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "l") {
         e.preventDefault();
@@ -893,6 +770,10 @@ export const AgentChatSidebar = component$(() => {
     loadSessions();
 
     cleanup(() => {
+      if (typeof window !== "undefined" && window.visualViewport) {
+        window.visualViewport.removeEventListener("resize", updateKeyboardInset);
+        window.visualViewport.removeEventListener("scroll", updateKeyboardInset);
+      }
       window.removeEventListener("pointerdown", handleDocumentPointerDown);
       window.removeEventListener("keydown", handleKeyDown);
       unlistenToken?.();
@@ -1066,6 +947,7 @@ export const AgentChatSidebar = component$(() => {
       />
 
       <aside
+        ref={panelRef}
         class="agent-sidebar-panel"
         style={`width: ${panelWidth}px;`}
       >
@@ -1122,30 +1004,62 @@ export const AgentChatSidebar = component$(() => {
                   </button>
                 </div>
 
-                <div style="overflow-y:auto;padding:0.25rem;display:flex;flex-direction:column;gap:2px;max-height:280px;">
+                <div style="overflow-y:auto;padding:0.25rem;display:flex;flex-direction:column;gap:2px;max-height:290px;">
                   {sessions.value.length === 0 ? (
                     <div style="padding:1rem;text-align:center;font-size:0.75rem;color:var(--text-secondary);">
                       No past conversations
                     </div>
                   ) : (
-                    sessions.value.map((s) => {
-                      const isSelected = s.id === currentSessionId.value;
-                      return (
+                    <>
+                      {sessions.value.slice(0, sessionLimit.value).map((s) => {
+                        const isSelected = s.id === currentSessionId.value;
+                        return (
+                          <button
+                            key={s.id}
+                            type="button"
+                            onClick$={$(() => selectSession(s.id))}
+                            style={`width:100%;text-align:left;padding:0.5rem 0.625rem;border-radius:0.375rem;font-size:0.8125rem;border:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:0.5rem;transition:background 0.15s;${isSelected ? 'background:var(--surface-3);font-weight:600;color:var(--text-primary);' : 'background:transparent;color:var(--text-secondary);'}`}
+                          >
+                            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;">
+                              {s.title || "Conversation"}
+                            </span>
+                            <span style="font-size:0.6875rem;color:var(--text-secondary);flex-shrink:0;">
+                              {fmtWhen(s.updated_at)}
+                            </span>
+                          </button>
+                        );
+                      })}
+
+                      {sessions.value.length > sessionLimit.value && sessionLimit.value < 36 && (
                         <button
-                          key={s.id}
                           type="button"
-                          onClick$={$(() => selectSession(s.id))}
-                          style={`width:100%;text-align:left;padding:0.5rem 0.625rem;border-radius:0.375rem;font-size:0.8125rem;border:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:0.5rem;transition:background 0.15s;${isSelected ? 'background:var(--surface-3);font-weight:600;color:var(--text-primary);' : 'background:transparent;color:var(--text-secondary);'}`}
+                          onClick$={$(() => {
+                            sessionLimit.value = 36;
+                          })}
+                          style="width:100%;padding:0.45rem 0.5rem;font-size:0.75rem;font-weight:500;color:var(--text-primary);background:transparent;border:none;border-top:1px solid var(--border);cursor:pointer;display:flex;align-items:center;justify-content:center;gap:0.35rem;transition:background 0.15s;margin-top:2px;"
+                          onMouseEnter$={(e, el) => (el.style.background = "var(--surface-3)")}
+                          onMouseLeave$={(e, el) => (el.style.background = "transparent")}
                         >
-                          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;">
-                            {s.title || "Conversation"}
-                          </span>
-                          <span style="font-size:0.6875rem;color:var(--text-secondary);flex-shrink:0;">
-                            {fmtWhen(s.updated_at)}
-                          </span>
+                          <LuChevronDown style="width:0.75rem;height:0.75rem;" />
+                          <span>Load 18 more</span>
                         </button>
-                      );
-                    })
+                      )}
+
+                      {sessionLimit.value >= 36 && (
+                        <Link
+                          href="/dashboard/agents"
+                          onClick$={$(() => {
+                            sessionsDropdownOpen.value = false;
+                          })}
+                          style="width:100%;padding:0.45rem 0.625rem;font-size:0.75rem;font-weight:500;color:var(--text-primary);background:var(--surface-1);border:none;border-top:1px solid var(--border);cursor:pointer;display:flex;align-items:center;justify-content:space-between;text-decoration:none;box-sizing:border-box;transition:background 0.15s;margin-top:2px;border-radius:0.25rem;"
+                          onMouseEnter$={(e, el) => (el.style.background = "var(--surface-3)")}
+                          onMouseLeave$={(e, el) => (el.style.background = "var(--surface-1)")}
+                        >
+                          <span>Open full Workspace</span>
+                          <LuArrowRight style="width:0.75rem;height:0.75rem;color:var(--text-secondary);" />
+                        </Link>
+                      )}
+                    </>
                   )}
                 </div>
               </div>
@@ -1155,59 +1069,11 @@ export const AgentChatSidebar = component$(() => {
           {/* Right Header Actions: Domain Selector (No fill, stroke only) + [+] Button (No fill) & Close (Mobile only) */}
           <div style="display:flex;align-items:center;gap:0.375rem;flex-shrink:0;">
             {/* Domain Selector Dropdown (Transparent Background, Stroke Border Only) */}
-            <div style="position:relative;">
-              <button
-                type="button"
-                data-agent-trigger="true"
-                onClick$={$(() => {
-                  domainDropdownOpen.value = !domainDropdownOpen.value;
-                  sessionsDropdownOpen.value = false;
-                  modelSwitcherOpen.value = false;
-                  autoMenuOpen.value = false;
-                })}
-                style="height:1.875rem;padding:0 0.5rem;border-radius:0.375rem;background:transparent;border:1px solid var(--border);color:var(--text-primary);display:inline-flex;align-items:center;gap:0.3rem;font-size:0.75rem;font-weight:500;cursor:pointer;transition:border-color 0.15s ease;"
-                title="Filter agent tool domain (stroke-only)"
-              >
-                <LuLayers style="width:0.75rem;height:0.75rem;color:var(--text-secondary);flex-shrink:0;" />
-                <span style="white-space:nowrap;">
-                  {DOMAIN_OPTIONS.find((d) => d.id === selectedDomain.value)?.shortName || "All"}
-                </span>
-                <LuChevronDown style="width:0.6875rem;height:0.6875rem;color:var(--text-secondary);opacity:0.6;" />
-              </button>
-
-              {domainDropdownOpen.value && (
-                <div
-                  data-agent-popover="true"
-                  style="position:absolute;right:0;top:calc(100% + 6px);width:175px;background:var(--surface-2);border:1px solid var(--border);border-radius:0.5rem;box-shadow:0 12px 32px rgba(0,0,0,0.22);z-index:100;padding:0.25rem;display:flex;flex-direction:column;gap:2px;"
-                >
-                  <div style="padding:0.375rem 0.5rem;font-size:0.6875rem;font-weight:600;color:var(--text-secondary);text-transform:uppercase;letter-spacing:0.05em;">
-                    Tool Domain
-                  </div>
-                  {DOMAIN_OPTIONS.map((d) => {
-                    const isSelected = d.id === selectedDomain.value;
-                    return (
-                      <button
-                        key={d.id}
-                        type="button"
-                        onClick$={$(() => handleSelectDomain(d.id))}
-                        style={`width:100%;text-align:left;padding:0.375rem 0.5rem;border-radius:0.375rem;font-size:0.75rem;border:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:0.5rem;transition:background 0.15s;${
-                          isSelected
-                            ? "background:var(--surface-3);font-weight:600;color:var(--text-primary);"
-                            : "background:transparent;color:var(--text-secondary);"
-                        }`}
-                      >
-                        <div style="display:flex;align-items:center;gap:0.375rem;">
-                          <span>{d.name}</span>
-                        </div>
-                        {isSelected && (
-                          <LuCheck style="width:0.75rem;height:0.75rem;color:var(--accent, #6366f1);" />
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
+            <DomainSelector
+              selectedDomain={selectedDomain}
+              isOpen={domainDropdownOpen}
+              onSelect$={handleSelectDomain}
+            />
 
             {/* [+] New Chat Button (No fill, stroke only) */}
             <button
@@ -1701,6 +1567,14 @@ export const AgentChatSidebar = component$(() => {
           <textarea
             ref={textareaRef}
             value={inputValue.value}
+            onFocus$={$((_, el) => {
+              setTimeout(() => {
+                el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+                if (messagesEndRef.value) {
+                  messagesEndRef.value.scrollIntoView({ behavior: "smooth" });
+                }
+              }, 150);
+            })}
             onInput$={$((e) => {
               const target = e.target as HTMLTextAreaElement;
               inputValue.value = target.value;
@@ -1836,365 +1710,4 @@ export const AgentChatSidebar = component$(() => {
 );
 });
 
-// ── Markdown Renderer Component ───────────────────────────────────────────────
 
-const MarkdownRenderer = component$<{ content: string }>(({ content }) => {
-  const lines = content.split("\n");
-  const elements: any[] = [];
-
-  let inCodeBlock = false;
-  let codeBlockContent: string[] = [];
-  let codeBlockLang = "";
-
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-
-    if (line.startsWith("```")) {
-      if (inCodeBlock) {
-        elements.push({
-          type: "code",
-          lang: codeBlockLang,
-          content: codeBlockContent.join("\n"),
-        });
-        inCodeBlock = false;
-        codeBlockContent = [];
-        codeBlockLang = "";
-      } else {
-        inCodeBlock = true;
-        codeBlockLang = line.slice(3).trim();
-      }
-      continue;
-    }
-
-    if (inCodeBlock) {
-      codeBlockContent.push(line);
-      continue;
-    }
-
-    // Check for Markdown Table (header row with | followed by delimiter row with | --- |)
-    if (line.includes("|") && i + 1 < lines.length && /^\s*\|?\s*[-:]+[-| :]*\|?\s*$/.test(lines[i + 1])) {
-      const parseCells = (r: string) => {
-        const trimmed = r.trim().replace(/^\|/, "").replace(/\|$/, "");
-        return trimmed.split("|").map(c => c.trim());
-      };
-
-      const headers = parseCells(line);
-      const alignLine = parseCells(lines[i + 1]);
-      const alignments = alignLine.map(a => {
-        const trimmed = a.trim();
-        if (trimmed.startsWith(":") && trimmed.endsWith(":")) return "center";
-        if (trimmed.endsWith(":")) return "right";
-        return "left";
-      });
-
-      i += 2; // Advance past header and separator
-      const rows: string[][] = [];
-      while (i < lines.length && lines[i].trim().includes("|")) {
-        rows.push(parseCells(lines[i]));
-        i++;
-      }
-      i--; // Compensate for loop increment
-
-      elements.push({
-        type: "table",
-        headers,
-        alignments,
-        rows,
-      });
-      continue;
-    }
-
-    if (line.startsWith("### ")) {
-      elements.push({ type: "h3", content: line.slice(4) });
-    } else if (line.startsWith("## ")) {
-      elements.push({ type: "h2", content: line.slice(3) });
-    } else if (line.startsWith("# ")) {
-      elements.push({ type: "h1", content: line.slice(2) });
-    } else if (line.startsWith("- ") || line.startsWith("* ") || line.startsWith("• ")) {
-      elements.push({ type: "li", content: line.replace(/^[-*•]\s+/, "") });
-    } else if (/^\d+\.\s/.test(line)) {
-      elements.push({ type: "oli", content: line.replace(/^\d+\.\s/, "") });
-    } else if (line.trim() === "") {
-      elements.push({ type: "spacer" });
-    } else {
-      elements.push({ type: "p", content: line });
-    }
-  }
-
-  if (inCodeBlock && codeBlockContent.length > 0) {
-    elements.push({
-      type: "code",
-      lang: codeBlockLang,
-      content: codeBlockContent.join("\n"),
-    });
-  }
-
-  const formatInline = (text: string) => {
-    const tokens = text.split(/(\*\*.*?\*\*|\*.*?\*|`.*?`)/g);
-    return tokens.map((token, pIdx) => {
-      if (token.startsWith("**") && token.endsWith("**") && token.length >= 4) {
-        return (
-          <strong key={pIdx} style="font-weight:600;color:var(--text-primary);user-select:text;-webkit-user-select:text;">
-            {token.slice(2, -2)}
-          </strong>
-        );
-      }
-      if (token.startsWith("*") && token.endsWith("*") && token.length >= 2) {
-        return (
-          <em key={pIdx} style="font-style:italic;color:var(--text-primary);user-select:text;-webkit-user-select:text;">
-            {token.slice(1, -1)}
-          </em>
-        );
-      }
-      if (token.startsWith("`") && token.endsWith("`") && token.length >= 2) {
-        return (
-          <code
-            key={pIdx}
-            style="padding:1px 4px;border-radius:0.25rem;background:var(--surface-3);border:1px solid var(--border);font-family:monospace;font-size:0.75rem;user-select:text;-webkit-user-select:text;"
-          >
-            {token.slice(1, -1)}
-          </code>
-        );
-      }
-      return token;
-    });
-  };
-
-  const renderContentWithBreaks = (text: string) => {
-    const segments = text.split(/<br\s*\/?>/gi);
-    return segments.map((seg, sIdx) => (
-      <span key={sIdx} style="display:inline;">
-        {sIdx > 0 && <br />}
-        {formatInline(seg)}
-      </span>
-    ));
-  };
-
-  return (
-    <div style="display:flex;flex-direction:column;gap:0.375rem;user-select:text;-webkit-user-select:text;">
-      {elements.map((el, idx) => {
-        if (el.type === "h1") {
-          return <h1 key={idx} style="font-size:0.9375rem;font-weight:600;margin:0.375rem 0 0.125rem;color:var(--text-primary);user-select:text;-webkit-user-select:text;">{renderContentWithBreaks(el.content)}</h1>;
-        }
-        if (el.type === "h2") {
-          return <h2 key={idx} style="font-size:0.875rem;font-weight:600;margin:0.25rem 0 0.125rem;color:var(--text-primary);user-select:text;-webkit-user-select:text;">{renderContentWithBreaks(el.content)}</h2>;
-        }
-        if (el.type === "h3") {
-          return <h3 key={idx} style="font-size:0.8125rem;font-weight:600;margin:0.25rem 0 0.125rem;color:var(--text-primary);user-select:text;-webkit-user-select:text;">{renderContentWithBreaks(el.content)}</h3>;
-        }
-        if (el.type === "li") {
-          return (
-            <div key={idx} style="display:flex;align-items:flex-start;gap:0.375rem;padding-left:0.25rem;user-select:text;-webkit-user-select:text;">
-              <span style="color:var(--text-secondary);line-height:1.6;">•</span>
-              <span style="flex:1;user-select:text;-webkit-user-select:text;">{renderContentWithBreaks(el.content)}</span>
-            </div>
-          );
-        }
-        if (el.type === "oli") {
-          return (
-            <div key={idx} style="display:flex;align-items:flex-start;gap:0.375rem;padding-left:0.25rem;user-select:text;-webkit-user-select:text;">
-              <span style="font-size:0.75rem;color:var(--text-secondary);font-family:monospace;line-height:1.6;">{idx + 1}.</span>
-              <span style="flex:1;user-select:text;-webkit-user-select:text;">{renderContentWithBreaks(el.content)}</span>
-            </div>
-          );
-        }
-        if (el.type === "code") {
-          return (
-            <div key={idx} style="margin:0.375rem 0;border-radius:0.375rem;background:var(--surface-1);border:1px solid var(--border);overflow:hidden;user-select:text;-webkit-user-select:text;">
-              {el.lang && (
-                <div style="padding:0.25rem 0.5rem;background:var(--surface-3);font-size:0.6875rem;font-family:monospace;color:var(--text-secondary);border-bottom:1px solid var(--border);user-select:none;">
-                  {el.lang}
-                </div>
-              )}
-              <pre style="margin:0;padding:0.5rem 0.75rem;font-size:0.75rem;font-family:monospace;overflow-x:auto;color:var(--text-primary);line-height:1.5;user-select:text;-webkit-user-select:text;">
-                <code style="user-select:text;-webkit-user-select:text;">{el.content}</code>
-              </pre>
-            </div>
-          );
-        }
-        if (el.type === "table") {
-          return (
-            <div
-              key={idx}
-              style="margin:0.5rem 0;border-radius:0.375rem;border:1px solid var(--border);overflow-x:auto;background:var(--surface-1);max-width:100%;user-select:text;-webkit-user-select:text;"
-            >
-              <table style="width:100%;border-collapse:collapse;font-size:0.75rem;text-align:left;line-height:1.45;">
-                <thead>
-                  <tr style="background:var(--surface-3);border-bottom:1px solid var(--border);">
-                    {el.headers.map((h: string, hIdx: number) => (
-                      <th
-                        key={hIdx}
-                        style={`padding:0.375rem 0.625rem;font-weight:600;color:var(--text-primary);text-align:${el.alignments[hIdx] || "left"};white-space:nowrap;border-right:${hIdx === el.headers.length - 1 ? "none" : "1px solid var(--border)"};`}
-                      >
-                        {renderContentWithBreaks(h)}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {el.rows.map((row: string[], rIdx: number) => (
-                    <tr
-                      key={rIdx}
-                      style={`border-bottom:${rIdx === el.rows.length - 1 ? "none" : "1px solid var(--border)"};background:${rIdx % 2 === 1 ? "var(--surface-2)" : "transparent"};`}
-                    >
-                      {row.map((cell: string, cIdx: number) => (
-                        <td
-                          key={cIdx}
-                          style={`padding:0.375rem 0.625rem;color:var(--text-primary);text-align:${el.alignments[cIdx] || "left"};vertical-align:top;border-right:${cIdx === row.length - 1 ? "none" : "1px solid var(--border)"};`}
-                        >
-                          {renderContentWithBreaks(cell)}
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          );
-        }
-        if (el.type === "spacer") {
-          return <div key={idx} style="height:0.25rem;" />;
-        }
-        return <p key={idx} style="margin:0;color:var(--text-primary);user-select:text;-webkit-user-select:text;">{renderContentWithBreaks(el.content)}</p>;
-      })}
-    </div>
-  );
-});
-
-// ── Tool Result Visual Card ───────────────────────────────────────────────────
-
-const ToolResultCard = component$<{ tool: UiToolAction }>(({ tool }) => {
-  const isCompleted = tool.status === "completed";
-  const isExecuting = tool.status === "executing";
-  const isFailed = tool.status === "failed";
-
-  const getToolIcon = () => {
-    switch (tool.tool) {
-      case "inventory_receive_purchase_invoice":
-      case "inventory_add_stock":
-      case "inventory_get_levels":
-      case "product_update_pricing":
-        return <LuPackage style="width:0.875rem;height:0.875rem;color:var(--text-secondary);" />;
-      case "invoice_create":
-      case "invoice_send":
-        return <LuFileText style="width:0.875rem;height:0.875rem;color:var(--text-secondary);" />;
-      case "contact_create":
-      case "contact_update":
-        return <LuUserCheck style="width:0.875rem;height:0.875rem;color:var(--text-secondary);" />;
-      case "blog_post_create":
-        return <LuPenTool style="width:0.875rem;height:0.875rem;color:var(--text-secondary);" />;
-      default:
-        return <LuLayers style="width:0.875rem;height:0.875rem;color:var(--text-secondary);" />;
-    }
-  };
-
-  const getTitle = () => {
-    switch (tool.tool) {
-      case "inventory_receive_purchase_invoice":
-        return "Purchase Invoice Received";
-      case "product_update_pricing":
-        return "Product Pricing Updated";
-      case "inventory_add_stock":
-        return "Stock Inventory Updated";
-      case "inventory_get_levels":
-        return "Stock Levels Query";
-      case "invoice_create":
-        return "Invoice Created";
-      case "invoice_send":
-        return "Invoice Sent";
-      case "contact_create":
-        return "CRM Contact Created";
-      case "contact_update":
-        return "CRM Contact Updated";
-      case "blog_post_create":
-        return "Content Published";
-      default:
-        return tool.tool;
-    }
-  };
-
-  const formatValue = (v: any): string => {
-    if (v === null || v === undefined) return "—";
-    if (Array.isArray(v)) {
-      if (v.length === 0) return "[]";
-      if (typeof v[0] === "object") {
-        return v
-          .map((item) => {
-            const name = item.item_name || item.name || item.sku || "Item";
-            const qty = item.quantity_received ?? item.quantity_delta ?? item.quantity_on_hand ?? item.qty;
-            const cost = item.unit_cost ?? item.unit_price;
-            const selling = item.selling_price;
-            if (qty !== undefined && cost !== undefined && cost > 0) {
-              const spStr = selling ? ` · Selling ₹${selling}` : "";
-              return `${name} (+${qty} @ ₹${cost}${spStr})`;
-            } else if (qty !== undefined) {
-              return `${name} (${qty >= 0 ? "+" : ""}${qty})`;
-            }
-            return name;
-          })
-          .join(", ");
-      }
-      return v.join(", ");
-    }
-    if (typeof v === "object") return JSON.stringify(v);
-    return String(v);
-  };
-
-  return (
-    <div style="border-radius:0.5rem;border:1px solid var(--border);background:var(--surface-2);overflow:hidden;display:flex;flex-direction:column;user-select:text;-webkit-user-select:text;box-shadow:0 1px 3px rgba(0,0,0,0.04);">
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: "0.5rem",
-          padding: "0.5rem 0.75rem",
-          background: "var(--surface-3)",
-          borderBottom: tool.result ? "1px solid var(--border)" : "none",
-          userSelect: "none",
-        }}
-      >
-        <div style="display:flex;align-items:center;gap:0.4rem;font-size:0.75rem;font-weight:600;color:var(--text-primary);">
-          {getToolIcon()}
-          <span>{getTitle()}</span>
-        </div>
-
-        <div>
-          {isExecuting && (
-            <span style="font-size:0.6875rem;color:var(--warning, #f59e0b);display:flex;align-items:center;gap:0.25rem;">
-              <LuLoader style="width:0.625rem;height:0.625rem;animation:spin 1s linear infinite;" />
-              Running
-            </span>
-          )}
-          {isCompleted && (
-            <span style="font-size:0.6875rem;font-weight:500;padding:1px 6px;border-radius:9999px;background:var(--success-soft, rgba(16,185,129,0.1));color:var(--success);border:1px solid rgba(16,185,129,0.2);">
-              Applied
-            </span>
-          )}
-          {isFailed && (
-            <span style="font-size:0.6875rem;font-weight:500;padding:1px 6px;border-radius:9999px;background:var(--error-soft, rgba(239,68,68,0.1));color:var(--error);border:1px solid rgba(239,68,68,0.2);">
-              Failed
-            </span>
-          )}
-        </div>
-      </div>
-
-      {tool.result && (
-        <div style="padding:0.5rem 0.75rem;font-family:monospace;font-size:0.6875rem;color:var(--text-secondary);overflow-x:auto;user-select:text;-webkit-user-select:text;line-height:1.55;">
-          {typeof tool.result === "object" ? (
-            <div style="display:flex;flex-direction:column;gap:3px;">
-              {Object.entries(tool.result).map(([k, v]) => (
-                <div key={k} style="display:flex;align-items:baseline;gap:0.5rem;">
-                  <span style="color:var(--text-secondary);flex-shrink:0;">{k}:</span>
-                  <span style="color:var(--text-primary);font-weight:500;word-break:break-word;">{formatValue(v)}</span>
-                </div>
-              ))}
-            </div>
-          ) : (
-            String(tool.result)
-          )}
-        </div>
-      )}
-    </div>
-  );
-});

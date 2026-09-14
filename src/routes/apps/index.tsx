@@ -76,15 +76,14 @@ const ALL_APPS: ReadonlyArray<AppItem> = [
 
   // ── Marketing ───────────────────────────────────────────────────────────────
   {
-    category: "Marketing",
+    id: "links",
     name: "Link in Bio",
     description: "Your personal landing page",
     tagline: "Manage your links",
     iconId: "link-in-bio",
     href: "/dashboard/c/links/",
     color: "#3B82F6",
-    status: "live",
-    liveCaption: "Manage your links",
+    category: "Marketing",
   },
   {
     category: "Marketing",
@@ -273,6 +272,16 @@ const ALL_APPS: ReadonlyArray<AppItem> = [
 
   // ── Store (Digital) ─────────────────────────────────────────────────────────
   {
+    id: "store",
+    name: "Store (Digital)",
+    description: "Sell digital products, courses & services",
+    tagline: "Sell downloads, courses, meetings & events.",
+    iconId: "digital-download",
+    href: "/dashboard/store",
+    color: "#F59E0B",
+    category: "Store (Digital)",
+  },
+  {
     category: "Store (Digital)",
     name: "Downloads",
     description: "Sell eBooks, PDFs, templates, and more",
@@ -401,25 +410,19 @@ const PAGE_STYLE = `
     margin-bottom: 2rem;
   }
 
-  .category-box {
-    position: relative;
-    border: 1px solid var(--border);
-    border-radius: ${designSystem.borderRadius["2xl"]};
-    background: transparent;
+  .category-section {
     margin-bottom: 2rem;
-    padding: 2rem 1rem 1rem 1rem;
   }
 
-  .category-box:last-child {
-    margin-bottom: 1rem;
+  .category-section:last-child {
+    margin-bottom: 0;
   }
 
   .category-badge {
-    position: absolute;
-    left: 1.5rem;
-    top: 0;
-    transform: translateY(-50%);
-    background: var(--surface-2);
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    background: transparent;
     color: var(--text-primary);
     padding: 0.25rem 0.75rem;
     border-radius: ${designSystem.borderRadius.pill};
@@ -428,28 +431,28 @@ const PAGE_STYLE = `
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.05em;
-    display: flex;
-    align-items: center;
-    outline: 4px solid var(--surface-1);
-    box-shadow: 0 1px 2px rgba(0,0,0,0.05);
+    margin-bottom: 1rem;
+    box-sizing: border-box;
+  }
+
+  .category-badge-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--text-secondary);
+    opacity: 0.8;
+    flex-shrink: 0;
   }
 
   @media (max-width: 768px) {
-    .category-box {
-      padding: 1.5rem 0.5rem 0.5rem 0.5rem;
-      margin-bottom: 1.5rem;
+    .category-section {
+      margin-bottom: 2rem;
     }
-    .category-box:last-child {
-      margin-bottom: 0.75rem;
+    .category-section:last-child {
+      margin-bottom: 0;
     }
     .apps-grid {
       gap: 0.5rem;
-    }
-  }
-
-  @media (min-width: 768px) {
-    .category-badge {
-      left: 2rem;
     }
   }
 `;
@@ -492,33 +495,65 @@ export default component$(() => {
     ? (profileAllocatedPlan !== "FREE" && isLicActive)
     : (isLicActive && globalPlan !== "" && globalPlan !== "FREE");
 
-  const effectivePlan = isPro
-    ? (profileAllocatedPlan !== "" && profileAllocatedPlan !== "FREE" ? profileAllocatedPlan : globalPlan)
-    : "FREE";
+  const showUpgrade = !isPro;
+  const isShopInstalled = installedAppsList.value.includes("shop") && isPro;
+  const isStoreInstalled = installedAppsList.value.includes("store") || installedAppsList.value.includes("store-digital") || installedAppsList.value.includes("store_digital");
+  const isLinksInstalled = installedAppsList.value.includes("links") || installedAppsList.value.includes("link-in-bio") || installedAppsList.value.includes("link_in_bio");
 
   const renderAppCard = (app: AppItem, index: number, layout: "grid" | "list") => {
     if (app.id) {
-      const isInstalled = installedAppsList.value.includes(app.id) || (app.id === "chat-agent" && installedAppsList.value.includes("chat"));
+      const isFreeApp = app.id === "store" || app.id === "links" || app.id === "link-in-bio";
+      const cardUpgradeRequired = showUpgrade && !isFreeApp;
+      const isInstalled =
+        (app.id === "store"
+          ? isStoreInstalled
+          : app.id === "links" || app.id === "link-in-bio"
+            ? isLinksInstalled
+            : (installedAppsList.value.includes(app.id) && isPro)) ||
+        (app.id === "chat-agent" && installedAppsList.value.includes("chat") && isPro);
       const isInstalling = installingApp.value === app.id;
-      const showUpgrade = !isPro;
       return (
         <AppsDashboardCard
           key={app.id}
-          href={showUpgrade ? "/dashboard/settings?tab=plan" : app.href}
+          href={cardUpgradeRequired ? "/dashboard/settings?tab=plan" : app.href}
           backgroundImageUrl=""
-          label={showUpgrade ? "PREMIUM" : (isInstalled ? "INSTALLED" : "INSTALL")}
+          label={cardUpgradeRequired ? "PREMIUM" : (isInstalled ? "INSTALLED" : "INSTALL")}
           title={app.name}
           subtitle={app.description}
           appName={app.name}
-          appDescription={showUpgrade ? "Upgrade required" : (isInstalled ? "Tap to open" : (app.tagline ?? "Install app"))}
+          appDescription={cardUpgradeRequired ? "Upgrade required" : (isInstalled ? "Tap to open" : (app.tagline ?? "Install app"))}
           footerColor={app.color}
           iconId={app.iconId}
-          ctaLabel={showUpgrade ? "Upgrade" : "Open"}
-          installable={!showUpgrade}
-          isInstalled={isInstalled && !showUpgrade}
+          ctaLabel={cardUpgradeRequired ? "Upgrade" : (isInstalled ? "Open" : "Install")}
+          installable={!cardUpgradeRequired && !isInstalled}
+          isInstalled={isInstalled && !cardUpgradeRequired}
           installing={isInstalling}
-          upgradeRequired={showUpgrade}
-          onInstall$={showUpgrade ? $(() => { nav("/dashboard/settings?tab=plan") }) : makeInstallHandler(app.id, app.href)}
+          upgradeRequired={cardUpgradeRequired}
+          onInstall$={cardUpgradeRequired ? $(() => { nav("/dashboard/settings?tab=plan") }) : makeInstallHandler(app.id, app.href)}
+          layout={layout}
+        />
+      );
+    }
+
+    if (app.category === "Store (Digital)") {
+      return (
+        <AppsDashboardCard
+          key={app.name}
+          href={isStoreInstalled ? app.href : "/dashboard/store"}
+          backgroundImageUrl=""
+          label={isStoreInstalled ? "ACTIVE" : "REQUIRES STORE"}
+          title={app.name}
+          subtitle={app.description}
+          appName={app.name}
+          appDescription={isStoreInstalled ? (app.liveCaption ?? "Open workspace") : "Requires Store app installed"}
+          footerColor={app.color}
+          iconId={app.iconId}
+          ctaLabel={isStoreInstalled ? "Open" : "Install Store"}
+          installable={!isStoreInstalled}
+          isInstalled={isStoreInstalled}
+          installing={installingApp.value === "store"}
+          faded={!isStoreInstalled}
+          onInstall$={isStoreInstalled ? undefined : makeInstallHandler("store", "/dashboard/store")}
           layout={layout}
         />
       );
@@ -557,57 +592,72 @@ export default component$(() => {
             const categoryApps = ALL_APPS.filter((a) => a.category === category);
             if (categoryApps.length === 0) return null;
             return (
-              <div key={category} class="category-box">
-                <div class="category-badge">{category}</div>
+              <div key={category} class="category-section">
+                <div class="category-badge">
+                  <span class="category-badge-dot" />
+                  <span>{category}</span>
+                </div>
                 <div class="apps-grid">
                   {categoryApps.map((app, index) => renderAppCard(app, index, "list"))}
 
                   {/* ── Shop & Storefront Sub-apps inside Business & POS ── */}
-                  {category === "Business & POS" && installedAppsList.value.includes("shop") && effectivePlan.toUpperCase() !== "FREE" && (
+                  {category === "Business & POS" && (
                     <>
                       <AppsDashboardCard
                         key="products"
-                        href="/dashboard/shop/products/"
+                        href={isShopInstalled ? "/dashboard/shop/products/" : (showUpgrade ? "/dashboard/settings?tab=plan" : "/dashboard/shop")}
                         backgroundImageUrl=""
-                        label="ACTIVE"
+                        label={isShopInstalled ? "ACTIVE" : "REQUIRES SHOP"}
                         title="Products & Inventory"
                         subtitle="Stock ledger & reorder rules"
                         appName="Products"
-                        appDescription="Open Products workspace"
+                        appDescription={isShopInstalled ? "Open Products workspace" : "Requires Shop app installed"}
                         footerColor="#F97316"
                         iconId="shop"
-                        ctaLabel="Open"
-                        isInstalled={true}
+                        ctaLabel={isShopInstalled ? "Open" : "Install Shop"}
+                        installable={!isShopInstalled}
+                        isInstalled={isShopInstalled}
+                        installing={installingApp.value === "shop"}
+                        faded={!isShopInstalled}
+                        onInstall$={isShopInstalled ? undefined : (showUpgrade ? $(() => { nav("/dashboard/settings?tab=plan"); }) : makeInstallHandler("shop", "/dashboard/shop"))}
                         layout="list"
                       />
                       <AppsDashboardCard
                         key="restaurant"
-                        href="/dashboard/shop/restaurant/"
+                        href={isShopInstalled ? "/dashboard/shop/restaurant/" : (showUpgrade ? "/dashboard/settings?tab=plan" : "/dashboard/shop")}
                         backgroundImageUrl=""
-                        label="ACTIVE"
+                        label={isShopInstalled ? "ACTIVE" : "REQUIRES SHOP"}
                         title="Restaurant & Café"
                         subtitle="Tables, KOT tickets & kitchen display"
                         appName="Restaurant"
-                        appDescription="Open Restaurant workspace"
+                        appDescription={isShopInstalled ? "Open Restaurant workspace" : "Requires Shop app installed"}
                         footerColor="#F97316"
                         iconId="shop"
-                        ctaLabel="Open"
-                        isInstalled={true}
+                        ctaLabel={isShopInstalled ? "Open" : "Install Shop"}
+                        installable={!isShopInstalled}
+                        isInstalled={isShopInstalled}
+                        installing={installingApp.value === "shop"}
+                        faded={!isShopInstalled}
+                        onInstall$={isShopInstalled ? undefined : (showUpgrade ? $(() => { nav("/dashboard/settings?tab=plan"); }) : makeInstallHandler("shop", "/dashboard/shop"))}
                         layout="list"
                       />
                       <AppsDashboardCard
                         key="stays"
-                        href="/dashboard/shop/stays/"
+                        href={isShopInstalled ? "/dashboard/shop/stays/" : (showUpgrade ? "/dashboard/settings?tab=plan" : "/dashboard/shop")}
                         backgroundImageUrl=""
-                        label="ACTIVE"
+                        label={isShopInstalled ? "ACTIVE" : "REQUIRES SHOP"}
                         title="Hotel & Stays"
                         subtitle="Rooms, reservations & front desk"
                         appName="Hotel / Stays"
-                        appDescription="Open Stays workspace"
+                        appDescription={isShopInstalled ? "Open Stays workspace" : "Requires Shop app installed"}
                         footerColor="#D97757"
                         iconId="shop"
-                        ctaLabel="Open"
-                        isInstalled={true}
+                        ctaLabel={isShopInstalled ? "Open" : "Install Shop"}
+                        installable={!isShopInstalled}
+                        isInstalled={isShopInstalled}
+                        installing={installingApp.value === "shop"}
+                        faded={!isShopInstalled}
+                        onInstall$={isShopInstalled ? undefined : (showUpgrade ? $(() => { nav("/dashboard/settings?tab=plan"); }) : makeInstallHandler("shop", "/dashboard/shop"))}
                         layout="list"
                       />
                     </>
@@ -619,7 +669,7 @@ export default component$(() => {
         </div>
       )}
 
-      <div style="text-align:center;font-size:0.75rem;color:var(--text-muted)">
+      <div style="text-align:center;font-size:0.75rem;color:var(--text-muted);margin-top:1rem;">
         BusinessKit v{version}
       </div>
     </>

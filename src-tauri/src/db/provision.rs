@@ -16,10 +16,7 @@ pub fn get_core_schema_sql() -> Vec<&'static str> {
         crate::db::schema::content::SCHEMA_SQL,
         crate::db::schema::crm::SCHEMA_SQL,
         crate::db::schema::email::SCHEMA_SQL,
-        crate::db::schema::links::SCHEMA_SQL,
         crate::db::schema::pages::SCHEMA_SQL,
-        crate::db::schema::products::SCHEMA_SQL,
-        crate::db::schema::product_triggers::SCHEMA_SQL,
         crate::db::schema::agents::SCHEMA_SQL,
     ]
     .concat()
@@ -608,11 +605,11 @@ pub const SCHEMA_SQL: &[&str] = &[
     footer_menu TEXT NOT NULL DEFAULT '[]',
     created_at INTEGER DEFAULT (strftime('%s','now')),
     updated_at INTEGER DEFAULT (strftime('%s','now')),
-    enabled_categories TEXT DEFAULT '["links", "startups"]',
+    enabled_categories TEXT DEFAULT '["all", "links", "about"]',
     home_visibility TEXT DEFAULT '{}',
     category_visibility TEXT DEFAULT '{}',
     avatar_url TEXT,
-    home_page TEXT,
+    home_page TEXT DEFAULT '/home',
     about TEXT,
     profile_theme TEXT DEFAULT '{}',
     collect_emails TEXT NOT NULL DEFAULT '{}',
@@ -962,4 +959,6 @@ const SEED_SQL: &[&str] = &[
     r#"INSERT OR IGNORE INTO users (id, email, first_name, username, profile_picture_url, created_at, updated_at, is_active) VALUES ('a1b2c3d4-0003-4000-8000-000000000003', 'chatgpt@businesskit.io', 'ChatGPT', 'chatgpt', 'https://pbs.twimg.com/profile_images/1886916133917487104/dJrir79p_400x400.png', strftime('%s','now'), strftime('%s','now'), 1)"#,
     r#"INSERT OR IGNORE INTO users (id, email, first_name, username, profile_picture_url, created_at, updated_at, is_active) VALUES ('a1b2c3d4-0004-4000-8000-000000000004', 'grok@businesskit.io', 'Grok', 'grok', 'https://pbs.twimg.com/profile_images/1893219113717342208/Vgg2hEPa_400x400.jpg', strftime('%s','now'), strftime('%s','now'), 1)"#,
     r#"INSERT OR IGNORE INTO users (id, email, first_name, username, profile_picture_url, created_at, updated_at, is_active) VALUES ('a1b2c3d4-0005-4000-8000-000000000005', 'ai-agent@businesskit.io', 'AI Agents', 'ai_agents', 'https://pbs.twimg.com/profile_images/1798110641414443008/XP8gyBaY_400x400.jpg', strftime('%s','now'), strftime('%s','now'), 1)"#,
+    // ── Seed Pages ───────────────────────────────────────────────────────────
+    r#"INSERT OR IGNORE INTO pages (id, profile_id, user_id, slug, title, excerpt, nav_active, menu_active, footer_active, published, sections, faq, created_at, updated_at) VALUES ('page_home_default', 'default', 'owner', 'home', 'Home', 'Welcome to my website', 1, 1, 1, 1, '[]', '[]', strftime('%s','now'), strftime('%s','now'))"#,
 ];

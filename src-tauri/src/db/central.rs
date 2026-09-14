@@ -882,8 +882,8 @@ impl CentralDb {
     ) -> Result<crate::Profile> {
         let conn = self.conn()?;
         conn.execute(
-            "INSERT INTO profiles (id, user_id, slug, title, organization_id, created_at, updated_at, allocated_plan, plan_allocated_at)
-             VALUES (?1,?2,?3,?4,?5, unixepoch(), unixepoch(), ?6, ?7)",
+            "INSERT INTO profiles (id, user_id, slug, title, organization_id, created_at, updated_at, allocated_plan, plan_allocated_at, home_page, enabled_categories)
+             VALUES (?1,?2,?3,?4,?5, unixepoch(), unixepoch(), ?6, ?7, '/home', '[\"all\", \"links\", \"about\"]')",
             crate::turso_params![id, user_id, slug, title, org_id, allocated_plan, plan_allocated_at],
         )
         .await?;
@@ -934,8 +934,9 @@ impl CentralDb {
                 is_primary = ?18,
                 welcome_video_url = ?19,
                 form_id = ?20,
+                home_page = ?21,
                 updated_at = unixepoch()
-             WHERE id = ?21",
+             WHERE id = ?22",
             crate::turso_params![
                 row.title.clone(),
                 row.bio.clone(),
@@ -946,7 +947,7 @@ impl CentralDb {
                     .unwrap_or_else(|| "[]".to_string()),
                 row.enabled_categories
                     .clone()
-                    .unwrap_or_else(|| "[\"links\", \"startups\"]".to_string()),
+                    .unwrap_or_else(|| "[\"all\", \"links\", \"about\"]".to_string()),
                 row.category_visibility
                     .clone()
                     .unwrap_or_else(|| "{}".to_string()),
@@ -975,6 +976,7 @@ impl CentralDb {
                 if row.is_primary { 1i64 } else { 0i64 },
                 row.welcome_video_url.clone(),
                 row.form_id.clone(),
+                row.home_page.clone().unwrap_or_else(|| "/home".to_string()),
                 row.id.clone()
             ],
         )

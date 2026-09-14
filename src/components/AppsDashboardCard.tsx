@@ -83,6 +83,8 @@ export interface AppsDashboardCardProps {
   installing?: boolean;
   /** True if app requires an upgrade */
   upgradeRequired?: boolean;
+  /** If true card appears dimmed/faded */
+  faded?: boolean;
 }
 
 const DatabaseLinkIcon = (props: { style?: string }) => (
@@ -202,6 +204,7 @@ export const AppsDashboardCard = component$<AppsDashboardCardProps>((props) => {
   const isInstalled = props.isInstalled ?? false;
   const installing = props.installing ?? false;
   const upgradeRequired = props.upgradeRequired ?? false;
+  const isFaded = props.faded ?? false;
 
   // For installable apps: show Install/Installing/Open based on state
   const cta = upgradeRequired
@@ -211,7 +214,7 @@ export const AppsDashboardCard = component$<AppsDashboardCardProps>((props) => {
         ? "Installing…"
         : isInstalled
           ? (props.ctaLabel ?? "Open")
-          : "Install"
+          : (props.ctaLabel ?? "Install")
       : (props.ctaLabel ?? "Open");
 
   const overlay = hexToRgba(props.footerColor, 0.68);
@@ -245,7 +248,11 @@ export const AppsDashboardCard = component$<AppsDashboardCardProps>((props) => {
 
   const shellStyle = isList ? shellStyleList : shellStyleGrid;
 
-  const interactiveClass = isDisabled ? "opacity-70 cursor-default" : "cursor-pointer";
+  const interactiveClass = isDisabled
+    ? "opacity-70 cursor-default"
+    : isFaded
+      ? "opacity-60 hover:opacity-95 transition-opacity cursor-pointer"
+      : "cursor-pointer";
 
   const content = (
     <>
@@ -323,19 +330,22 @@ export const AppsDashboardCard = component$<AppsDashboardCardProps>((props) => {
               isInstallable && !isInstalled
                 ? installing
                   ? "#6d5de8"
-                  : "#4f46e5"
+                  : isFaded
+                    ? "var(--surface-3)"
+                    : "#4f46e5"
                 : "var(--surface-3)"
             };
             display: flex;
             align-items: center;
             justify-content: center;
-            color: ${isInstallable && !isInstalled ? "#ffffff" : "var(--text-primary)"};
+            color: ${isInstallable && !isInstalled ? (isFaded ? "var(--text-secondary)" : "#ffffff") : "var(--text-primary)"};
             font-size: 13px;
             font-weight: ${typography.weights.medium};
             user-select: none;
-            transition: background 0.2s;
+            transition: background 0.2s, color 0.2s;
             min-width: 4.5rem;
             padding: 0 0.75rem;
+            border: ${isFaded ? "1px solid var(--border)" : "none"};
             white-space: nowrap;
           `}
           aria-hidden="true"

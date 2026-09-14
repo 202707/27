@@ -529,6 +529,66 @@ export default component$(() => {
     setTimeout(() => { lastBilled.value = null; }, 5000);
   });
 
+  // ── Global Keyboard Shortcuts on Billing Page ──────────────────────────────
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(({ cleanup }) => {
+    const handleGlobalBillingKeys = (e: KeyboardEvent) => {
+      const tag = (document.activeElement?.tagName || "").toUpperCase();
+      const isInput = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (document.activeElement as HTMLElement)?.isContentEditable;
+
+      const isAnyModalOpen =
+        showBillModal.value ||
+        showCustomBillModal.value ||
+        showDetail.value ||
+        showShiftModal.value ||
+        showOrderReview.value;
+
+      if (isAnyModalOpen) return;
+
+      // F2 or Ctrl+B / Cmd+B or Alt+C / Option+C: Open Custom Bill
+      if (
+        e.key === "F2" ||
+        ((e.ctrlKey || e.metaKey) && (e.key === "b" || e.key === "B")) ||
+        (e.altKey && (e.key === "c" || e.key === "C")) ||
+        (!isInput && (e.key === "c" || e.key === "C"))
+      ) {
+        e.preventDefault();
+        editInvoiceForModal.value = null;
+        prefillLinesForModal.value = [];
+        prefillCustomerNameForModal.value = "";
+        prefillCustomerIdForModal.value = null;
+        prefillCustomerForModal.value = null;
+        salesOrderIdForModal.value = null;
+        showCustomBillModal.value = true;
+        return;
+      }
+
+      // F1 or Ctrl+N / Cmd+N or Alt+N / Option+N: Open POS New Bill
+      if (
+        e.key === "F1" ||
+        ((e.ctrlKey || e.metaKey) && (e.key === "n" || e.key === "N")) ||
+        (e.altKey && (e.key === "n" || e.key === "N"))
+      ) {
+        e.preventDefault();
+        editInvoiceForModal.value = null;
+        prefillLinesForModal.value = [];
+        prefillCustomerNameForModal.value = "";
+        prefillCustomerIdForModal.value = null;
+        prefillCustomerForModal.value = null;
+        salesOrderIdForModal.value = null;
+        showBillModal.value = true;
+        return;
+      }
+    };
+
+    if (typeof window !== "undefined") {
+      window.addEventListener("keydown", handleGlobalBillingKeys);
+      cleanup(() => {
+        window.removeEventListener("keydown", handleGlobalBillingKeys);
+      });
+    }
+  });
+
   const fmt = (n: number) => fmtMoney(n);
 
   // Today's stats
@@ -781,9 +841,10 @@ export default component$(() => {
                 prefillCustomerForModal.value = null;
                 salesOrderIdForModal.value = null;
                 showCustomBillModal.value = true;
-              })} class="pb-btn pb-btn-secondary" title="Create bill with live inline discount and price editing">
+              })} class="pb-btn pb-btn-secondary" title="Create bill with live inline discount and price editing (Hotkey: F2 or Alt+C)">
                 <LuSlidersHorizontal style={{ width: "0.875rem", height: "0.875rem", flexShrink: 0 }} />
                 <span>Custom Bill</span>
+                <span style={{ fontSize: "0.6875rem", opacity: 0.65, background: "var(--surface-3)", border: "1px solid var(--border)", borderRadius: "0.2rem", padding: "0.05rem 0.3rem", fontWeight: "600", marginLeft: "0.15rem" }}>F2</span>
               </button>
             </div>
             <div class="pb-action-col">
@@ -795,9 +856,10 @@ export default component$(() => {
                 prefillCustomerForModal.value = null;
                 salesOrderIdForModal.value = null;
                 showBillModal.value = true;
-              })} class="pb-btn pb-btn-primary">
+              })} class="pb-btn pb-btn-primary" title="Fast POS Cash Counter Billing (Hotkey: F1 or Alt+N)">
                 <LuPlus style={{ width: "0.875rem", height: "0.875rem", flexShrink: 0 }} />
                 <span>New Bill</span>
+                <span style={{ fontSize: "0.6875rem", opacity: 0.85, background: "rgba(255,255,255,0.2)", border: "1px solid rgba(255,255,255,0.3)", borderRadius: "0.2rem", padding: "0.05rem 0.3rem", fontWeight: "600", marginLeft: "0.15rem" }}>F1</span>
               </button>
             </div>
           </div>
