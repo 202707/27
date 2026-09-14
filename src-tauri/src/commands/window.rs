@@ -132,3 +132,48 @@ pub fn intercept_native_fullscreen(window: &WebviewWindow) {
         }
     });
 }
+
+/// Open a new native desktop window bound to a specific profile/project.
+#[tauri::command]
+pub async fn open_profile_window(
+    #[allow(unused_variables)] app: tauri::AppHandle,
+    #[allow(unused_variables)] profile_id: String,
+    #[allow(unused_variables)] title: Option<String>,
+) -> Result<(), String> {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        use tauri::{TitleBarStyle, WebviewUrl, WebviewWindowBuilder};
+
+        let sanitized = profile_id.replace(|c: char| !c.is_alphanumeric() && c != '_' && c != '-', "");
+        let timestamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis();
+        let label = format!("win-{}-{}", sanitized, timestamp);
+        let window_title = title.unwrap_or_else(|| "BusinessKit".to_string());
+        let target_url = format!("/dashboard?switch={}", profile_id);
+
+        let mut builder = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App(target_url.into()))
+            .title(&window_title)
+            .inner_size(1280.0, 800.0)
+            .min_inner_size(360.0, 400.0)
+            .resizable(true)
+            .decorations(true);
+
+        #[cfg(target_os = "macos")]
+        {
+            builder = builder.title_bar_style(TitleBarStyle::Overlay).hidden_title(true);
+        }
+
+        let win = builder.build().map_err(|e| e.to_string())?;
+
+        #[cfg(target_os = "macos")]
+        {
+            intercept_native_fullscreen(&win);
+        }
+
+        win.show().map_err(|e| e.to_string())?;
+        win.set_focus().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}

@@ -48,9 +48,11 @@ import {
   LuUsers,
   LuRefreshCw,
   LuChevronsUpDown,
+  LuExternalLink,
+  LuAppWindow,
 } from "@qwikest/icons/lucide";
 import { useAppContext } from "~/lib/app-context";
-import { authStatus, signOut, switchProject, switchOrganization, getUserdbStatus, getProvisionStatus } from "~/lib/ipc";
+import { authStatus, signOut, switchProject, switchOrganization, getUserdbStatus, getProvisionStatus, openProfileWindow } from "~/lib/ipc";
 import { triggerHaptic } from "~/lib/haptics";
 import { UserSettingsModal } from "~/components/app/UserSettingsModal";
 
@@ -439,32 +441,54 @@ export default component$(() => {
               {ctx.profiles.value
                 .filter(p => p.organization_id === ctx.org.value?.id)
                 .map(profile => (
-                  <button
+                  <div
                     key={profile.id}
-                    class="bk-profile-item"
+                    class="bk-profile-row"
+                    style={`display:flex;align-items:center;justify-content:space-between;padding:0.35rem 0.65rem 0.35rem 1rem;${ctx.activeProfileId.value === profile.id ? 'background-color:var(--muted);' : ''}`}
                     onMouseEnter$={() => {
                       orgMenuOpen.value = false;
                       teamMenuOpen.value = false;
                       myProfilesMenuOpen.value = false;
                     }}
-                    onClick$={(e) => {
-                      e.stopPropagation();
-                      handleSwitchProfile(profile.id);
-                    }}
-                    style={`display:flex;align-items:center;gap:0.75rem;padding:0.5rem 1rem;color:var(--text-primary);font-size:0.875rem;text-decoration:none;border:none;background:none;width:100%;cursor:pointer;font-family:inherit;text-align:left;${ctx.activeProfileId.value === profile.id ? 'background-color:var(--muted);' : ''}`}
                   >
-                    <div class="bk-profile-avatar" style={`width:1.5rem;height:1.5rem;border-radius:1.5rem;background:${p.iconActive};color:${p.surface};display:flex;align-items:center;justify-content:center;font-size:0.6rem;font-weight:700;flex-shrink:0;overflow:hidden;`}>
-                      {profile.avatar_url ? <img src={profile.avatar_url} width="24" height="24" style="width:100%;height:100%;object-fit:cover;" /> : (profile.title?.slice(0, 2).toUpperCase() ?? "PR")}
+                    <button
+                      class="bk-profile-item"
+                      onClick$={(e) => {
+                        e.stopPropagation();
+                        handleSwitchProfile(profile.id);
+                      }}
+                      style="display:flex;align-items:center;gap:0.75rem;color:var(--text-primary);font-size:0.875rem;text-decoration:none;border:none;background:none;flex:1;min-width:0;cursor:pointer;font-family:inherit;text-align:left;padding:0;"
+                    >
+                      <div class="bk-profile-avatar" style={`width:1.5rem;height:1.5rem;border-radius:1.5rem;background:${p.iconActive};color:${p.surface};display:flex;align-items:center;justify-content:center;font-size:0.6rem;font-weight:700;flex-shrink:0;overflow:hidden;`}>
+                        {profile.avatar_url ? <img src={profile.avatar_url} width="24" height="24" style="width:100%;height:100%;object-fit:cover;" /> : (profile.title?.slice(0, 2).toUpperCase() ?? "PR")}
+                      </div>
+                      <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;flex:1;">
+                        {profile.title}
+                      </span>
+                    </button>
+                    <div style="display:flex;align-items:center;gap:0.25rem;flex-shrink:0;">
+                      {ctx.activeProfileId.value === profile.id ? (
+                        <LuCheck style="width:1rem;height:1rem;color:var(--success);flex-shrink:0;" />
+                      ) : (
+                        <button
+                          type="button"
+                          class="desktop-only"
+                          onClick$={(e) => {
+                            e.stopPropagation();
+                            profileOpen.value = false;
+                            triggerHaptic("selection");
+                            openProfileWindow(profile.id, profile.title);
+                          }}
+                          style="display:inline-flex;align-items:center;justify-content:center;width:1.6rem;height:1.6rem;border-radius:0.375rem;border:none;background:transparent;color:var(--text-secondary);cursor:pointer;transition:all 0.15s;"
+                          title="Open profile in new window"
+                          onMouseEnter$={(e: any) => { e.currentTarget.style.background = "var(--surface-3)"; e.currentTarget.style.color = "var(--text-primary)"; }}
+                          onMouseLeave$={(e: any) => { e.currentTarget.style.background = "transparent"; e.currentTarget.style.color = "var(--text-secondary)"; }}
+                        >
+                          <LuExternalLink style="width:0.875rem;height:0.875rem;" />
+                        </button>
+                      )}
                     </div>
-                    <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;flex:1;">
-                      {profile.title}
-                    </span>
-                    {ctx.activeProfileId.value === profile.id && (
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--success)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;">
-                        <polyline points="20 6 9 17 4 12" />
-                      </svg>
-                    )}
-                  </button>
+                  </div>
                 ))}
             </div>
 
@@ -490,6 +514,35 @@ export default component$(() => {
               >
                 <LuPlus style="width:1rem;height:1rem;flex-shrink:0;" />
                 <span>Create New Profile</span>
+              </button>
+            </div>
+
+            {/* New Window action (Desktop Only) */}
+            <div class="desktop-only" style="border-top:1px solid var(--border); width:100%;">
+              <button
+                class="bk-profile-item"
+                onMouseEnter$={() => {
+                  orgMenuOpen.value = false;
+                  teamMenuOpen.value = false;
+                  myProfilesMenuOpen.value = false;
+                }}
+                onClick$={() => {
+                  profileOpen.value = false;
+                  const curProfile = ctx.profiles.value.find(p => p.id === ctx.activeProfileId.value);
+                  if (ctx.activeProfileId.value) {
+                    triggerHaptic("selection");
+                    openProfileWindow(ctx.activeProfileId.value, curProfile?.title);
+                  }
+                }}
+                style="display:flex;align-items:center;justify-content:space-between;gap:0.75rem;padding:0.75rem 1rem;color:var(--text-primary);font-size:0.875rem;font-weight:500;border:none;background:none;width:100%;cursor:pointer;font-family:inherit;text-align:left;text-decoration:none;"
+              >
+                <div style="display:flex;align-items:center;gap:0.75rem;">
+                  <LuAppWindow style="width:1rem;height:1rem;flex-shrink:0;" />
+                  <span>New Window</span>
+                </div>
+                <span style="font-size:0.7rem;padding:0.1rem 0.35rem;border-radius:0.25rem;background:var(--muted);color:var(--text-secondary);font-weight:600;font-family:var(--font-mono, monospace);">
+                  ⌘⇧N
+                </span>
               </button>
             </div>
 
@@ -526,7 +579,7 @@ export default component$(() => {
                   <div
                     ref={myProfilesMenuRef}
                     class="bk-dropdown-menu"
-                    style="position:absolute;top:0;left:100%;margin-left:0.5rem;min-width:14rem;background-color:var(--surface-2);border:1px solid var(--border);border-radius:0.5rem;box-shadow:var(--shadow-lg);display:flex;flex-direction:column;z-index:60;"
+                    style="position:absolute;top:0;left:100%;margin-left:0.5rem;min-width:15rem;background-color:var(--surface-2);border:1px solid var(--border);border-radius:0.5rem;box-shadow:var(--shadow-lg);display:flex;flex-direction:column;z-index:60;"
                   >
                     {/* Header */}
                     <div style="padding:0.625rem 1rem;border-bottom:1px solid var(--border);">
@@ -542,30 +595,54 @@ export default component$(() => {
                         .map(profile => {
                           const orgName = profile.organization_name || "Personal";
                           return (
-                            <button
+                            <div
                               key={profile.id}
-                              class="bk-profile-item"
-                              onClick$={(e) => {
-                                e.stopPropagation();
-                                handleSwitchProfile(profile.id);
-                              }}
-                              style={`display:flex;align-items:center;gap:0.75rem;padding:0.5rem 1rem;color:var(--text-primary);font-size:0.875rem;text-decoration:none;border:none;background:none;width:100%;cursor:pointer;font-family:inherit;text-align:left;${ctx.activeProfileId.value === profile.id ? 'background-color:var(--muted);' : ''}`}
+                              style={`display:flex;align-items:center;justify-content:space-between;padding:0.35rem 0.65rem 0.35rem 1rem;${ctx.activeProfileId.value === profile.id ? 'background-color:var(--muted);' : ''}`}
                             >
-                              <div class="bk-profile-avatar" style={`width:1.5rem;height:1.5rem;border-radius:1.5rem;background:${p.iconActive};color:${p.surface};display:flex;align-items:center;justify-content:center;font-size:0.6rem;font-weight:700;flex-shrink:0;overflow:hidden;`}>
-                                {profile.avatar_url ? <img src={profile.avatar_url} width="24" height="24" style="width:100%;height:100%;object-fit:cover;" /> : (profile.title?.slice(0, 2).toUpperCase() ?? "PR")}
+                              <button
+                                class="bk-profile-item"
+                                onClick$={(e) => {
+                                  e.stopPropagation();
+                                  handleSwitchProfile(profile.id);
+                                }}
+                                style="display:flex;align-items:center;gap:0.75rem;color:var(--text-primary);font-size:0.875rem;text-decoration:none;border:none;background:none;flex:1;min-width:0;cursor:pointer;font-family:inherit;text-align:left;padding:0;"
+                              >
+                                <div class="bk-profile-avatar" style={`width:1.5rem;height:1.5rem;border-radius:1.5rem;background:${p.iconActive};color:${p.surface};display:flex;align-items:center;justify-content:center;font-size:0.6rem;font-weight:700;flex-shrink:0;overflow:hidden;`}>
+                                  {profile.avatar_url ? <img src={profile.avatar_url} width="24" height="24" style="width:100%;height:100%;object-fit:cover;" /> : (profile.title?.slice(0, 2).toUpperCase() ?? "PR")}
+                                </div>
+                                <div style="flex:1;overflow:hidden;display:flex;flex-direction:column;">
+                                  <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;">
+                                    {profile.title}
+                                  </span>
+                                  <span style="font-size:0.7rem;color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                                    {orgName}
+                                  </span>
+                                </div>
+                              </button>
+                              <div style="display:flex;align-items:center;gap:0.25rem;flex-shrink:0;">
+                                {ctx.activeProfileId.value === profile.id ? (
+                                  <LuCheck style="width:1rem;height:1rem;color:var(--success);flex-shrink:0;" />
+                                ) : (
+                                  <button
+                                    type="button"
+                                    class="desktop-only"
+                                    onClick$={(e) => {
+                                      e.stopPropagation();
+                                      profileOpen.value = false;
+                                      myProfilesMenuOpen.value = false;
+                                      triggerHaptic("selection");
+                                      openProfileWindow(profile.id, profile.title);
+                                    }}
+                                    style="display:inline-flex;align-items:center;justify-content:center;width:1.6rem;height:1.6rem;border-radius:0.375rem;border:none;background:transparent;color:var(--text-secondary);cursor:pointer;transition:all 0.15s;"
+                                    title="Open profile in new window"
+                                    onMouseEnter$={(e: any) => { e.currentTarget.style.background = "var(--surface-3)"; e.currentTarget.style.color = "var(--text-primary)"; }}
+                                    onMouseLeave$={(e: any) => { e.currentTarget.style.background = "transparent"; e.currentTarget.style.color = "var(--text-secondary)"; }}
+                                  >
+                                    <LuExternalLink style="width:0.875rem;height:0.875rem;" />
+                                  </button>
+                                )}
                               </div>
-                              <div style="flex:1;overflow:hidden;display:flex;flex-direction:column;">
-                                <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;">
-                                  {profile.title}
-                                </span>
-                                <span style="font-size:0.7rem;color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
-                                  {orgName}
-                                </span>
-                              </div>
-                              {ctx.activeProfileId.value === profile.id && (
-                                <LuCheck style="width:1rem;height:1rem;color:var(--success);flex-shrink:0;" />
-                              )}
-                            </button>
+                            </div>
                           );
                         })}
                     </div>
@@ -607,7 +684,7 @@ export default component$(() => {
                   <div
                     ref={teamMenuRef}
                     class="bk-dropdown-menu"
-                    style="position:absolute;top:0;left:100%;margin-left:0.5rem;min-width:14rem;background-color:var(--surface-2);border:1px solid var(--border);border-radius:0.5rem;box-shadow:var(--shadow-lg);display:flex;flex-direction:column;z-index:60;"
+                    style="position:absolute;top:0;left:100%;margin-left:0.5rem;min-width:15rem;background-color:var(--surface-2);border:1px solid var(--border);border-radius:0.5rem;box-shadow:var(--shadow-lg);display:flex;flex-direction:column;z-index:60;"
                   >
                     {/* Header */}
                     <div style="padding:0.625rem 1rem;border-bottom:1px solid var(--border);">
@@ -621,30 +698,54 @@ export default component$(() => {
                       {teamProjects.value.map(profile => {
                         const orgName = profile.organization_name || "Team Workspace";
                         return (
-                          <button
+                          <div
                             key={profile.id}
-                            class="bk-profile-item"
-                            onClick$={(e) => {
-                              e.stopPropagation();
-                              handleSwitchProfile(profile.id);
-                            }}
-                            style={`display:flex;align-items:center;gap:0.75rem;padding:0.5rem 1rem;color:var(--text-primary);font-size:0.875rem;text-decoration:none;border:none;background:none;width:100%;cursor:pointer;font-family:inherit;text-align:left;${ctx.activeProfileId.value === profile.id ? 'background-color:var(--muted);' : ''}`}
+                            style={`display:flex;align-items:center;justify-content:space-between;padding:0.35rem 0.65rem 0.35rem 1rem;${ctx.activeProfileId.value === profile.id ? 'background-color:var(--muted);' : ''}`}
                           >
-                            <div class="bk-profile-avatar" style={`width:1.5rem;height:1.5rem;border-radius:1.5rem;background:${p.iconActive};color:${p.surface};display:flex;align-items:center;justify-content:center;font-size:0.6rem;font-weight:700;flex-shrink:0;overflow:hidden;`}>
-                              {profile.avatar_url ? <img src={profile.avatar_url} width="24" height="24" style="width:100%;height:100%;object-fit:cover;" /> : (profile.title?.slice(0, 2).toUpperCase() ?? "PR")}
+                            <button
+                              class="bk-profile-item"
+                              onClick$={(e) => {
+                                e.stopPropagation();
+                                handleSwitchProfile(profile.id);
+                              }}
+                              style="display:flex;align-items:center;gap:0.75rem;color:var(--text-primary);font-size:0.875rem;text-decoration:none;border:none;background:none;flex:1;min-width:0;cursor:pointer;font-family:inherit;text-align:left;padding:0;"
+                            >
+                              <div class="bk-profile-avatar" style={`width:1.5rem;height:1.5rem;border-radius:1.5rem;background:${p.iconActive};color:${p.surface};display:flex;align-items:center;justify-content:center;font-size:0.6rem;font-weight:700;flex-shrink:0;overflow:hidden;`}>
+                                {profile.avatar_url ? <img src={profile.avatar_url} width="24" height="24" style="width:100%;height:100%;object-fit:cover;" /> : (profile.title?.slice(0, 2).toUpperCase() ?? "PR")}
+                              </div>
+                              <div style="flex:1;overflow:hidden;display:flex;flex-direction:column;">
+                                <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;">
+                                  {profile.title}
+                                </span>
+                                <span style="font-size:0.7rem;color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                                  {orgName}
+                                </span>
+                              </div>
+                            </button>
+                            <div style="display:flex;align-items:center;gap:0.25rem;flex-shrink:0;">
+                              {ctx.activeProfileId.value === profile.id ? (
+                                <LuCheck style="width:1rem;height:1rem;color:var(--success);flex-shrink:0;" />
+                              ) : (
+                                <button
+                                  type="button"
+                                  class="desktop-only"
+                                  onClick$={(e) => {
+                                    e.stopPropagation();
+                                    profileOpen.value = false;
+                                    teamMenuOpen.value = false;
+                                    triggerHaptic("selection");
+                                    openProfileWindow(profile.id, profile.title);
+                                  }}
+                                  style="display:inline-flex;align-items:center;justify-content:center;width:1.6rem;height:1.6rem;border-radius:0.375rem;border:none;background:transparent;color:var(--text-secondary);cursor:pointer;transition:all 0.15s;"
+                                  title="Open profile in new window"
+                                  onMouseEnter$={(e: any) => { e.currentTarget.style.background = "var(--surface-3)"; e.currentTarget.style.color = "var(--text-primary)"; }}
+                                  onMouseLeave$={(e: any) => { e.currentTarget.style.background = "transparent"; e.currentTarget.style.color = "var(--text-secondary)"; }}
+                                >
+                                  <LuExternalLink style="width:0.875rem;height:0.875rem;" />
+                                </button>
+                              )}
                             </div>
-                            <div style="flex:1;overflow:hidden;display:flex;flex-direction:column;">
-                              <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;">
-                                {profile.title}
-                              </span>
-                              <span style="font-size:0.7rem;color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
-                                {orgName}
-                              </span>
-                            </div>
-                            {ctx.activeProfileId.value === profile.id && (
-                              <LuCheck style="width:1rem;height:1rem;color:var(--success);flex-shrink:0;" />
-                            )}
-                          </button>
+                          </div>
                         );
                       })}
                     </div>

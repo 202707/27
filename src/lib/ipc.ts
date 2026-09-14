@@ -465,3 +465,7 @@ export const deleteChatSession = (sessionId: string) =>
 export const getOpenRouterPricing = () =>
   invoke<Record<string, OpenRouterPriceInfo>>("get_openrouter_pricing");
 
+// ── Window Management (Multi-Window Workspaces) ──────────────────────────────
+export const openProfileWindow = (profileId: string, title?: string) =>
+  invoke<void>("open_profile_window", { profileId, title });
+

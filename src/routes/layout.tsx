@@ -201,6 +201,16 @@ export default component$(() => {
         e.preventDefault();
         import("~/lib/ipc").then(({ toggleFullscreen }) => toggleFullscreen()).catch(() => {});
       }
+      // Cmd+Shift+N / Ctrl+Shift+N: Open New Window for active profile
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "n") {
+        e.preventDefault();
+        const curProfile = profiles.value.find(p => p.id === activeProfileId.value);
+        if (activeProfileId.value) {
+          import("~/lib/ipc").then(({ openProfileWindow }) => {
+            openProfileWindow(activeProfileId.value!, curProfile?.title);
+          }).catch(() => {});
+        }
+      }
     };
     document.addEventListener("keydown", onKey);
 
@@ -369,14 +379,13 @@ export default component$(() => {
 
       // ── Step 4: Resolve active profile ───────────────────────────────────────
       // Priority:
-      //   1. ?switch=profileId  — explicit sidebar navigation
+      //   1. ?switch=profileId or ?profile=profileId — explicit window / sidebar navigation
       //   2. Rust in-memory state  — survives webview reloads (process stays alive)
       //   3. localStorage  — survives app restarts
       //   4. First profile  — fallback on first ever launch
-      const switchParam = new URLSearchParams(window.location.search).get("switch");
-      const requestedId = switchParam && finalProfiles.find(p => p.id === switchParam)
-        ? switchParam
-        : null;
+      const searchParams = new URLSearchParams(window.location.search);
+      const switchParam = searchParams.get("switch") || searchParams.get("profile");
+      const requestedId = switchParam || null;
 
       // Check Rust state (survives webview reload)
       let rustActiveId: string | null = null;
@@ -411,6 +420,17 @@ export default component$(() => {
             new Promise((_, reject) => setTimeout(() => reject(new Error("switchProject timeout")), 6000)),
           ]);
           console.log("[boot] switchProject OK for:", resolvedId);
+          // If requestedId was from an invited/team org outside initial finalProfiles, refresh org, profiles & license
+          if (requestedId && !finalProfiles.some(p => p.id === requestedId)) {
+            const [syncedOrg, syncedProfiles, syncedLic] = await Promise.all([
+              getOrganization().catch(() => null),
+              getProjects().catch(() => [] as Profile[]),
+              getLicenseStatus().catch(() => null),
+            ]);
+            if (syncedOrg) org.value = syncedOrg;
+            if (syncedProfiles.length > 0) profiles.value = syncedProfiles;
+            if (syncedLic) license.value = syncedLic;
+          }
         } catch (e) {
           console.warn("[boot] switchProject notice:", e);
         }

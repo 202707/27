@@ -345,6 +345,13 @@ body {
   }
 }
 
+@media (max-width: 1024px), (hover: none) and (pointer: coarse) {
+  .desktop-only,
+  .hide-on-tablet {
+    display: none !important;
+  }
+}
+
 /* ─── Container queries: responsive middle screen when agent sidebar is open ── */
 @container app-main (max-width: 860px) {
   .hide-on-mobile {

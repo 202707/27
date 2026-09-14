@@ -782,11 +782,6 @@ export const DemoBillGenerator = component$<DemoBillGeneratorProps>(({
     };
   });
 
-  // ── Remove Line Helper ───────────────────────────────────────────────────
-  const removeLine = $((idx: number) => {
-    lines.value = lines.value.filter((_, i) => i !== idx);
-  });
-
   const resetToOriginal = $(() => {
     if (!invoiceDetail) return;
     const detail = invoiceDetail;

@@ -811,8 +811,9 @@ pub fn run() {
             commands::email_tracking::get_newsletter_stats,
             commands::email_tracking::list_newsletter_stats,
             commands::email_tracking::get_subscriber_analytics,
-            // Window management (platform-aware fullscreen)
+            // Window management (platform-aware fullscreen & multi-window workspaces)
             commands::window::toggle_fullscreen,
+            commands::window::open_profile_window,
             // App install system
             commands::app_commands::get_installed_apps,
             commands::app_commands::install_app,

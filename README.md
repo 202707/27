@@ -93,8 +93,12 @@ UserDB credentials (URL + token) are stored in a **dual-layer cache** per profil
    - Used if keychain is inaccessible (sandboxed contexts, CI, etc.)
    - **Zero OS dialogs, works on all platforms**
 
-Source of truth for credentials: CentralDB `userdb` table (AES-256-GCM encrypted token).
-`ENCRYPTION_SECRET` is baked into the binary at build time from `.env` (or CI env var).
+### Multi-Window Workspaces
+
+BusinessKit supports opening multiple concurrent workspace windows simultaneously on desktop (macOS/Windows/Linux), allowing users to work across different profiles or projects in parallel:
+- **Global Shortcut**: `Cmd+Shift+N` (macOS) / `Ctrl+Shift+N` (Windows/Linux) opens a new window for the active workspace.
+- **Profile Switcher**: Each profile item in the sidebar dropdown includes an "Open in New Window" action.
+- **Native Look & Feel**: Spawned windows inherit the macOS overlay titlebar styling and independent in-memory UI state while sharing the secure local SQLite/Turso database layer.
 
 ## Key Principles
 
