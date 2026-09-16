@@ -9,7 +9,7 @@ import { Link } from "@builder.io/qwik-city";
 import { LuHome, LuLayoutGrid, LuBot, LuSettings } from "@qwikest/icons/lucide";
 
 export interface MobileAppDockProps {
-  active: "home" | "apps" | "agents" | "settings";
+  active?: "home" | "apps" | "agents" | "settings";
 }
 
 const STYLES = `

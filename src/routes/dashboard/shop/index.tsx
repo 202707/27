@@ -6,6 +6,7 @@ import { component$, useStylesScoped$ } from "@builder.io/qwik";
 import { Link } from "@builder.io/qwik-city";
 import type { DocumentHead } from "@builder.io/qwik-city";
 import { designSystem } from "~/lib/design-system";
+import { MobileAppDock } from "~/components/MobileAppDock";
 
 const { spacing, typography, borderRadius, shadows } = designSystem;
 
@@ -174,6 +175,7 @@ export default component$(() => {
           </article>
         ))}
       </section>
+      <MobileAppDock />
     </div>
   );
 });
