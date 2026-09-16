@@ -18,7 +18,6 @@ import { useAppContext } from "~/lib/app-context";
 import { useCategoryCtx } from "~/lib/category-context";
 import { CommunityCtx } from "~/lib/community-context";
 import { StoreTabs } from "~/components/StoreTabs";
-import { AgentTabs } from "~/components/AgentTabs";
 import { ContentTabs } from "~/components/ContentTabs";
 import { JobTabs } from "~/components/JobTabs";
 import { FormTabs } from "~/components/FormTabs";
@@ -515,9 +514,6 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
         {/* Center — tabs per section */}
         <div style="display:flex;justify-content:center;">
           <Slot />
-          {loc.url.pathname.startsWith("/dashboard/agents") && (
-            <AgentTabs />
-          )}
           {loc.url.pathname.startsWith("/dashboard/store") && (
             <StoreTabs />
           )}
@@ -566,7 +562,12 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
             <div style="display:flex;align-items:center;gap:0.75rem;">
               {lastUpdated.value && (
                 <span style="font-size:0.75rem;color:var(--text-secondary);white-space:nowrap;">
-                  Last updated: {lastUpdated.value}
+                  <span class="hide-on-mobile">Last updated: {lastUpdated.value}</span>
+                  <span class="show-on-mobile">
+                    {lastUpdated.value.includes(", ")
+                      ? lastUpdated.value.split(", ").slice(1).join(", ")
+                      : lastUpdated.value}
+                  </span>
                 </span>
               )}
               <button
@@ -780,12 +781,21 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
             <Slot name="actions" />
           )}
 
-          {/* Apps button — opens /apps on click when sidebar is hidden */}
-          {ctx.sidebarMode.value === "hidden" && !loc.url.pathname.startsWith("/apps") && (
+          {/* Apps button — opens /apps on click */}
+          {!loc.url.pathname.startsWith("/apps") && (
             <Link
               href="/apps"
               title="Apps"
+              class="topbar-apps-btn"
               style="display:inline-flex;align-items:center;justify-content:center;width:2rem;height:2rem;border-radius:0.5rem;border:1px solid var(--border);background:var(--surface-1);color:var(--text-secondary);cursor:pointer;transition:all 0.15s ease;flex-shrink:0;text-decoration:none;"
+              onMouseEnter$={(e, el) => {
+                el.style.color = "var(--text-primary)";
+                el.style.borderColor = "var(--text-secondary)";
+              }}
+              onMouseLeave$={(e, el) => {
+                el.style.color = "var(--text-secondary)";
+                el.style.borderColor = "var(--border)";
+              }}
             >
               <AppsIcon style="width:1rem;height:1rem;flex-shrink:0;" />
             </Link>

@@ -253,6 +253,8 @@ body {
 
 @media (max-width: 768px), (hover: none) and (pointer: coarse) {
   .app-layout {
+    --sidebar-width: 0px !important;
+    --agent-panel-width: 0px !important;
     padding-top: 0 !important;
   }
 }
@@ -359,6 +361,10 @@ body {
   container-name: app-content;
 }
 
+.show-on-mobile {
+  display: none !important;
+}
+
 @media (max-width: 768px) {
   .app-content:not(:has(> .page-full)) {
     padding: 0.75rem 0.75rem calc(7.25rem + env(safe-area-inset-bottom, 0px)) 0.75rem !important;
@@ -376,6 +382,10 @@ body {
   .hide-on-mobile {
     display: none !important;
   }
+
+  .show-on-mobile {
+    display: inline !important;
+  }
 }
 
 @media (max-width: 1024px), (hover: none) and (pointer: coarse) {
@@ -389,6 +399,9 @@ body {
 @container app-main (max-width: 860px) {
   .hide-on-mobile {
     display: none !important;
+  }
+  .show-on-mobile {
+    display: inline !important;
   }
   .app-topbar {
     --topbar-padding-x: 0.75rem;
@@ -490,12 +503,12 @@ body {
   .tabs-mobile-dock {
     display: flex !important;
     position: fixed !important;
-    bottom: calc(2rem + env(safe-area-inset-bottom, 0px)) !important;
-    left: calc(var(--sidebar-width, 0px) + (100vw - var(--sidebar-width, 0px) - var(--agent-panel-width, 0px)) / 2) !important;
+    bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px)) !important;
+    left: 50% !important;
     transform: translateX(-50%) !important;
     z-index: 90 !important;
     width: max-content !important;
-    max-width: calc(100vw - var(--sidebar-width, 0px) - var(--agent-panel-width, 0px) - 2rem) !important;
+    max-width: calc(100vw - 1.5rem) !important;
     background: var(--surface-3) !important;
     padding: 4px 4px !important;
     border-radius: 0.625rem !important;

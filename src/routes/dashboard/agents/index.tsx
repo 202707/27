@@ -47,7 +47,6 @@ import {
 import { invoke } from "@tauri-apps/api/core";
 import { listen, UnlistenFn } from "@tauri-apps/api/event";
 import { ProviderIcon } from "~/components/common/ProviderIcon";
-import { MobileAppDock } from "~/components/MobileAppDock";
 import {
   AGENT_PROVIDER_OPTIONS as PROVIDER_OPTIONS,
   AGENT_MODEL_OPTIONS as MODEL_OPTIONS,
@@ -237,7 +236,7 @@ const STYLES = `
 
   @media (max-width: 768px) {
     .agents-page-wrap {
-      padding: 0.5rem 0.5rem calc(7.25rem + env(safe-area-inset-bottom, 0px)) 0.5rem !important;
+      padding: 0.5rem 0.5rem calc(0.75rem + env(safe-area-inset-bottom, 0px)) 0.5rem !important;
     }
   }
 
@@ -1533,6 +1532,23 @@ export default component$(() => {
               >
                 <LuPlus style="width:0.875rem;height:0.875rem;" />
               </button>
+
+              {/* Analytics Icon Button */}
+              <Link
+                href="/dashboard/agents/analytics"
+                title="Agent Analytics & Spend"
+                style="width:1.875rem;height:1.875rem;border-radius:0.375rem;border:1px solid var(--border);background:transparent;color:var(--text-secondary);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:all 0.15s ease;padding:0;text-decoration:none;"
+                onMouseEnter$={(e, el) => {
+                  el.style.color = "var(--text-primary)";
+                  el.style.borderColor = "var(--text-secondary)";
+                }}
+                onMouseLeave$={(e, el) => {
+                  el.style.color = "var(--text-secondary)";
+                  el.style.borderColor = "var(--border)";
+                }}
+              >
+                <LuBarChart3 style="width:0.875rem;height:0.875rem;" />
+              </Link>
             </div>
           </div>
 
@@ -2137,7 +2153,6 @@ export default component$(() => {
           </div>
         </div>
       </div>
-      <MobileAppDock active="agents" />
     </div>
   );
 });

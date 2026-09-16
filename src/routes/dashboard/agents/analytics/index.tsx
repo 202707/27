@@ -3,6 +3,7 @@ import { type DocumentHead } from "@builder.io/qwik-city";
 import { getAgentAnalytics } from "~/lib/ipc";
 import type { AgentAnalytics } from "~/lib/types";
 import { AgentAnalyticsView } from "~/components/AgentAnalyticsView";
+import { AgentTabs } from "~/components/AgentTabs";
 import { getCachedAgentAnalytics, setCachedAgentAnalytics } from "~/lib/agent-config";
 
 export default component$(() => {
@@ -32,11 +33,14 @@ export default component$(() => {
   });
 
   return (
-    <AgentAnalyticsView
-      data={analyticsData.value}
-      onRefresh$={fetchAnalytics}
-      isLoading={isLoading.value}
-    />
+    <>
+      <AgentAnalyticsView
+        data={analyticsData.value}
+        onRefresh$={fetchAnalytics}
+        isLoading={isLoading.value}
+      />
+      <AgentTabs />
+    </>
   );
 });
 

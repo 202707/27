@@ -1,6 +1,7 @@
 import { component$, useStyles$, useVisibleTask$, $ } from "@builder.io/qwik";
 import { Link, useLocation } from "@builder.io/qwik-city";
 import { LuBot, LuBarChart3 } from "@qwikest/icons/lucide";
+import { MobileDock } from "~/components/MobileDock";
 import { getAgentAnalytics, listChatSessions } from "~/lib/ipc";
 import {
   getCachedAgentAnalytics,
@@ -11,22 +12,10 @@ import {
 
 const TAB_STYLES = `
   .tabs-container {
-    display: flex;
+    display: contents;
   }
   .tabs-desktop {
-    display: flex;
-    gap: 0.25rem;
-    background: var(--surface-3);
-    padding: 2px;
-    border-radius: 0.5rem;
-    height: 32px;
-    box-sizing: border-box;
-    align-items: center;
-  }
-  @media (max-width: 640px) {
-    .tabs-container {
-      display: none !important;
-    }
+    display: none !important;
   }
 `;
 
@@ -111,6 +100,32 @@ export const AgentTabs = component$(() => {
           );
         })}
       </div>
+
+      {/* Mobile Floating macOS Dock Slider (Only shown on Analytics page) */}
+      {path.includes("/analytics") && (
+        <MobileDock>
+          <div class="tabs-dock-slider">
+            {TAB_ITEMS.map((t) => {
+              const isActive = getIsActive(t.href);
+              const href = t.href;
+              return (
+                <Link
+                  key={href}
+                  href={href}
+                  class={`dock-tab-item ${isActive ? "active" : ""}`}
+                >
+                  {t.id === "agents" ? (
+                    <LuBot style="width: 0.9375rem; height: 0.9375rem; flex-shrink: 0;" />
+                  ) : (
+                    <LuBarChart3 style="width: 0.9375rem; height: 0.9375rem; flex-shrink: 0;" />
+                  )}
+                  <span>{t.label}</span>
+                </Link>
+              );
+            })}
+          </div>
+        </MobileDock>
+      )}
     </div>
   );
 });
