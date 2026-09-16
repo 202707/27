@@ -55,20 +55,32 @@ open class BuildTask : DefaultTask() {
         return "node"
     }
 
+    private fun findTauriCliJs(workingDir: File): File? {
+        var current: File? = workingDir
+        while (current != null) {
+            val candidate = File(current, "node_modules/@tauri-apps/cli/tauri.js")
+            if (candidate.exists()) {
+                return candidate
+            }
+            current = current.parentFile
+        }
+        return null
+    }
+
     @TaskAction
     fun assemble() {
         val rootDirRel = rootDirRel ?: throw GradleException("rootDirRel cannot be null")
         val target = target ?: throw GradleException("target cannot be null")
         val release = release ?: throw GradleException("release cannot be null")
 
-        val projectRoot = File(project.projectDir, rootDirRel)
-        val tauriJs = File(projectRoot, "node_modules/@tauri-apps/cli/tauri.js")
+        val workingDir = File(project.projectDir, rootDirRel)
+        val tauriJs = findTauriCliJs(workingDir) ?: findTauriCliJs(project.rootDir)
         val cargoDir = findCargoDir()
         val currentPath = System.getenv("PATH") ?: ""
         val sep = File.pathSeparator
         val updatedPath = if (currentPath.contains(cargoDir)) currentPath else "$cargoDir$sep$currentPath"
 
-        if (tauriJs.exists()) {
+        if (tauriJs != null && tauriJs.exists()) {
             val nodeExec = findNodeExecutable()
             val argsList = mutableListOf(tauriJs.absolutePath, "android", "android-studio-script")
             if (project.logger.isEnabled(LogLevel.DEBUG)) {
@@ -82,7 +94,7 @@ open class BuildTask : DefaultTask() {
             argsList.addAll(listOf("--target", target))
 
             project.exec {
-                workingDir(projectRoot)
+                workingDir(workingDir)
                 executable(nodeExec)
                 environment("PATH", updatedPath)
                 args(argsList)
@@ -101,7 +113,7 @@ open class BuildTask : DefaultTask() {
             argsList.addAll(listOf("--target", target))
 
             project.exec {
-                workingDir(projectRoot)
+                workingDir(workingDir)
                 executable(cargoExe)
                 environment("PATH", updatedPath)
                 args(argsList)
