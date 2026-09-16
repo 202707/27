@@ -19,6 +19,11 @@ node_modules
 .rollup.cache
 tsconfig.tsbuildinfo
 
+#Projects
+businesskit-router
+businesskit-web
+businesskit-cloud
+
 # Logs
 logs
 *.log

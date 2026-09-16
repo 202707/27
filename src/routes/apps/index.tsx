@@ -15,6 +15,7 @@ import type { DocumentHead } from "@builder.io/qwik-city";
 import { LuSearch, LuX } from "@qwikest/icons/lucide";
 import type { AppsDashboardCardIconId } from "~/components/AppsDashboardCard";
 import { AppsDashboardCard } from "~/components/AppsDashboardCard";
+import { MobileAppDock } from "~/components/MobileAppDock";
 import { designSystem } from "~/lib/design-system";
 import { useAppContext } from "~/lib/app-context";
 import { invoke } from "@tauri-apps/api/core";
@@ -633,7 +634,7 @@ export default component$(() => {
   };
 
   return (
-    <>
+    <div class="apps-page-root">
       {/* Mobile Searchbar — shown on page top on mobile breakpoint */}
       <div class="mobile-search-wrapper">
         <div style="position:relative;display:flex;align-items:center;width:100%;">
@@ -774,7 +775,10 @@ export default component$(() => {
       <div style="text-align:center;font-size:0.75rem;color:var(--text-muted);margin-top:1rem;">
         BusinessKit v{version}
       </div>
-    </>
+
+      {/* iPhone 4-Icon Mobile Dock (mobile breakpoint only) */}
+      <MobileAppDock active="apps" />
+    </div>
   );
 });
 

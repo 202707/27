@@ -27,6 +27,7 @@ export interface AppContextState {
   agentChatOpen: Signal<boolean>;
   agentChatWidth: Signal<number>;
   appsSearchQuery: Signal<string>;
+  mobileSidebarOpen: Signal<boolean>;
 }
 
 export const AppContext = createContextId<AppContextState>("bk.app-context");

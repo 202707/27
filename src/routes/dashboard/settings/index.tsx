@@ -10,6 +10,7 @@ import { TimezoneSelect } from "~/components/TimezoneSelect";
 import { useAppContext } from "~/lib/app-context";
 import { CountrySelect } from "~/components/common/Country";
 import { CountryCurrencySelect, SupportedCurrenciesPicker } from "~/components/common/CountryCurrency";
+import { MobileAppDock } from "~/components/MobileAppDock";
 
 export default component$(() => {
   useStylesScoped$(styles);
@@ -520,6 +521,7 @@ export default component$(() => {
         </section>
       )}
 
+      <MobileAppDock active="settings" />
     </>
   );
 });

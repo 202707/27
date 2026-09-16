@@ -618,6 +618,8 @@ pub fn run() {
             // Media & Sliders Commands
             commands::media::media_list,
             commands::media::media_create,
+            commands::media::media_update,
+            commands::media::media_get,
             commands::media::media_delete,
             commands::media::media_get_r2_config,
             commands::media::media_get_webflow_config,

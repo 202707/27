@@ -322,7 +322,7 @@ export const VariantDetails = component$<VariantDetailsProps>(
         sku: resolvedSku,
         barcode: v.barcode || "",
         cost_price: (v.cost_price && v.cost_price > 0) ? v.cost_price : (p?.cost_price || 0),
-        compare_price: v.compare_price !== undefined ? v.compare_price : p?.compare_price,
+        compare_price: (v.compare_price && v.compare_price > 0) ? v.compare_price : undefined,
         default_mrp: (v.default_mrp && v.default_mrp > 0) ? v.default_mrp : (p?.default_mrp || 0),
         discount_pct: (v.discount_pct && v.discount_pct > 0) ? v.discount_pct : (p?.discount_pct || 0),
         extra_discount: (v.extra_discount && v.extra_discount > 0) ? v.extra_discount : (p?.extra_discount || 0),
@@ -752,11 +752,16 @@ export const VariantDetails = component$<VariantDetailsProps>(
                       </span>
                       <input
                         type="number"
+                        name="variant_compare_price"
+                        autoComplete="off"
+                        data-1p-ignore="true"
+                        data-lpignore="true"
+                        data-form-type="other"
                         step="0.01"
                         value={form.compare_price || ""}
                         onInput$={(e) => {
                           const val = parseFloat((e.target as HTMLInputElement).value);
-                          form.compare_price = isNaN(val) ? undefined : val;
+                          form.compare_price = isNaN(val) || val <= 0 ? undefined : val;
                         }}
                         placeholder="0.00"
                         style={{ ...inputStyle, paddingLeft: "1.75rem" }}

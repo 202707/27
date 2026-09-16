@@ -3,6 +3,7 @@ import {
   useSignal,
   useStore,
   useTask$,
+  useVisibleTask$,
   type Signal,
   type PropFunction,
   $,
@@ -78,9 +79,10 @@ export const PROVIDER_MODELS: Record<string, ModelOption[]> = {
     { id: "deepseek-reasoner", name: "DeepSeek-R1", badge: "Reasoning" },
   ],
   groq: [
-    { id: "llama-3.3-70b-versatile", name: "Llama 3.3 70B", badge: "Ultra Fast" },
-    { id: "llama-3.1-8b-instant", name: "Llama 3.1 8B", badge: "Instant" },
-    { id: "deepseek-r1-distill-llama-70b", name: "DeepSeek R1 Distill 70B", badge: "Fast Reasoning" },
+    { id: "openai/gpt-oss-120b", name: "GPT-OSS 120B", badge: "Default" },
+    { id: "openai/gpt-oss-20b", name: "GPT-OSS 20B", badge: "Fast" },
+    { id: "groq/compound", name: "Groq Compound", badge: "Compound AI" },
+    { id: "groq/compound-mini", name: "Groq Compound Mini", badge: "Fast Compound" },
   ],
   mistral: [
     { id: "mistral-large-latest", name: "Mistral Large", badge: "Flagship" },
@@ -148,6 +150,7 @@ function logoUrl(service: string) {
 }
 
 const getFieldConfig = (service: string) => {
+  if (!service) return [];
   switch (service) {
     case "zernio":
       return [
@@ -287,7 +290,7 @@ interface FormState {
 const EMPTY_FORM: FormState = {
   name: "",
   label: "",
-  service: "openrouter",
+  service: "",
   client_id: "",
   client_secret: "",
   access_token: "",
@@ -352,6 +355,44 @@ export const ConnectionsModal = component$<ConnectionsModalProps>(({ open, editi
     const services = [...COMMON_SERVICES, "other"];
     if (!query) return services;
     return services.filter(s => s.toLowerCase().includes(query));
+  });
+
+  // Close dropdowns when clicking outside
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(({ cleanup }) => {
+    const handleDocumentPointerDown = (e: MouseEvent | PointerEvent | TouchEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+
+      if (serviceDropdownOpen.value && !target.closest("[data-connection-service-dropdown]")) {
+        serviceDropdownOpen.value = false;
+      }
+      if (modelDropdownOpen.value && !target.closest("[data-connection-model-dropdown]")) {
+        modelDropdownOpen.value = false;
+      }
+      if (isProfileDropdownOpen.value && !target.closest("[data-connection-profile-dropdown]")) {
+        isProfileDropdownOpen.value = false;
+      }
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (serviceDropdownOpen.value || modelDropdownOpen.value || isProfileDropdownOpen.value) {
+          serviceDropdownOpen.value = false;
+          modelDropdownOpen.value = false;
+          isProfileDropdownOpen.value = false;
+        }
+      }
+    };
+
+    if (typeof window !== "undefined") {
+      window.addEventListener("pointerdown", handleDocumentPointerDown, true);
+      window.addEventListener("keydown", handleKeyDown);
+      cleanup(() => {
+        window.removeEventListener("pointerdown", handleDocumentPointerDown, true);
+        window.removeEventListener("keydown", handleKeyDown);
+      });
+    }
   });
 
   const fetchLiveOpenRouterModels$ = $(async () => {
@@ -456,7 +497,7 @@ export const ConnectionsModal = component$<ConnectionsModalProps>(({ open, editi
       isEditMode.value = !!conn.id;
       form.name = conn.name ?? "";
       form.label = conn.label ?? "";
-      form.service = conn.service ?? "openrouter";
+      form.service = conn.service ?? "";
       form.client_id = conn.client_id ?? "";
       form.client_secret = conn.client_secret ?? "";
       form.access_token = conn.access_token ?? "";
@@ -482,12 +523,12 @@ export const ConnectionsModal = component$<ConnectionsModalProps>(({ open, editi
         model = conn.label;
       }
 
-      if (!model && PROVIDER_MODELS[form.service]?.length) {
+      if (!model && form.service && PROVIDER_MODELS[form.service]?.length) {
         model = PROVIDER_MODELS[form.service][0].id;
       }
 
       selectedModel.value = model;
-      const matchingPreset = PROVIDER_MODELS[form.service]?.find(m => m.id === model);
+      const matchingPreset = form.service ? PROVIDER_MODELS[form.service]?.find(m => m.id === model) : null;
       if (!matchingPreset && model) {
         isCustomModel.value = true;
         customModelInput.value = model;
@@ -499,9 +540,9 @@ export const ConnectionsModal = component$<ConnectionsModalProps>(({ open, editi
       isEditMode.value = false;
       Object.assign(form, EMPTY_FORM);
       availableProfiles.value = null;
-      if (PROVIDER_MODELS[form.service]?.length) {
-        selectedModel.value = PROVIDER_MODELS[form.service][0].id;
-      }
+      selectedModel.value = "";
+      customModelInput.value = "";
+      isCustomModel.value = false;
     }
 
     // Always fetch OpenRouter models in background for live pricing
@@ -700,7 +741,7 @@ export const ConnectionsModal = component$<ConnectionsModalProps>(({ open, editi
           <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
             
             {/* Service Selector */}
-            <div style={{ position: "relative" }}>
+            <div data-connection-service-dropdown style={{ position: "relative" }}>
               <label style={labelStyle}>Service / Provider <span style="color:var(--error);">*</span></label>
               
               <div
@@ -716,7 +757,7 @@ export const ConnectionsModal = component$<ConnectionsModalProps>(({ open, editi
                 }}
               >
                 <div style="display:flex;align-items:center;gap:0.75rem;">
-                  {form.service !== "other" && logoUrl(form.service) ? (
+                  {form.service && form.service !== "other" && logoUrl(form.service) ? (
                     <img 
                       src={logoUrl(form.service)} 
                       width={20} 
@@ -727,8 +768,10 @@ export const ConnectionsModal = component$<ConnectionsModalProps>(({ open, editi
                   ) : (
                     <div style="width:1.25rem;height:1.25rem;border-radius:0.25rem;background:var(--surface-3);display:flex;align-items:center;justify-content:center;font-size:0.7rem;">🔌</div>
                   )}
-                  <span style="text-transform:capitalize;font-weight:600;">{form.service}</span>
-                  {PROVIDER_MODELS[form.service] && (
+                  <span style={{ textTransform: "capitalize", fontWeight: form.service ? "600" : "400", color: form.service ? "var(--text-primary)" : "var(--text-secondary)" }}>
+                    {form.service || "Select a service or provider..."}
+                  </span>
+                  {form.service && PROVIDER_MODELS[form.service] && (
                     <span style="padding:0.1rem 0.4rem;border-radius:0.25rem;font-size:0.65rem;font-weight:600;background:var(--accent-soft, rgba(99,102,241,0.12));color:var(--accent);">
                       AI Provider
                     </span>
@@ -824,7 +867,7 @@ export const ConnectionsModal = component$<ConnectionsModalProps>(({ open, editi
 
             {/* Default Model Selector for AI Providers */}
             {PROVIDER_MODELS[form.service] && (
-              <div style={{ position: "relative" }}>
+              <div data-connection-model-dropdown style={{ position: "relative" }}>
                 <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.375rem;">
                   <label style={{ ...labelStyle, marginBottom: 0, display: "flex", alignItems: "center", gap: "0.35rem" }}>
                     <LuSparkles style="width:0.875rem;height:0.875rem;color:var(--accent);" />
@@ -856,15 +899,23 @@ export const ConnectionsModal = component$<ConnectionsModalProps>(({ open, editi
                   }}
                 >
                   <div style="display:flex;align-items:center;gap:0.5rem;min-width:0;">
-                    <span style="font-family:monospace;font-size:0.78rem;font-weight:600;color:var(--text-primary);background:var(--surface-1);padding:0.1rem 0.4rem;border-radius:0.25rem;border:1px solid var(--border);">
-                      {selectedModel.value || "default"}
-                    </span>
-                    <span style="font-weight:600;font-size:0.875rem;color:var(--text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-                      {currentModelDetails.value?.name || selectedModel.value}
-                    </span>
-                    {currentModelDetails.value?.price && (
-                      <span style="padding:0.1rem 0.4rem;border-radius:0.25rem;font-size:0.68rem;font-weight:700;background:rgba(16,185,129,0.08);color:var(--success);border:1px solid rgba(16,185,129,0.2);flex-shrink:0;">
-                        {currentModelDetails.value.price}
+                    {selectedModel.value ? (
+                      <>
+                        <span style="font-family:monospace;font-size:0.78rem;font-weight:600;color:var(--text-primary);background:var(--surface-1);padding:0.1rem 0.4rem;border-radius:0.25rem;border:1px solid var(--border);">
+                          {selectedModel.value}
+                        </span>
+                        <span style="font-weight:600;font-size:0.875rem;color:var(--text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+                          {currentModelDetails.value?.name || selectedModel.value}
+                        </span>
+                        {currentModelDetails.value?.price && (
+                          <span style="padding:0.1rem 0.4rem;border-radius:0.25rem;font-size:0.68rem;font-weight:700;background:rgba(16,185,129,0.08);color:var(--success);border:1px solid rgba(16,185,129,0.2);flex-shrink:0;">
+                            {currentModelDetails.value.price}
+                          </span>
+                        )}
+                      </>
+                    ) : (
+                      <span style="font-size:0.875rem;color:var(--text-secondary);">
+                        Select a model...
                       </span>
                     )}
                   </div>
@@ -1074,7 +1125,7 @@ export const ConnectionsModal = component$<ConnectionsModalProps>(({ open, editi
             ))}
             
             {availableProfiles.value && availableProfiles.value.length > 0 ? (
-              <div style={{ marginTop: "0.5rem", padding: "1rem", background: "rgba(16, 185, 129, 0.05)", border: "1px solid rgba(16, 185, 129, 0.2)", borderRadius: "0.5rem" }}>
+              <div data-connection-profile-dropdown style={{ marginTop: "0.5rem", padding: "1rem", background: "rgba(16, 185, 129, 0.05)", border: "1px solid rgba(16, 185, 129, 0.2)", borderRadius: "0.5rem" }}>
                 <label style={{...labelStyle, color: "var(--success, #10b981)"}}>Select Profile / Workspace</label>
                 <div style={{ position: "relative" }}>
                   <button

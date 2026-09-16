@@ -24,6 +24,7 @@ import {
   LuZap,
 } from "@qwikest/icons/lucide";
 import { MediaModal } from "~/components/media/MediaModal";
+import { MediaPreviewModal } from "~/components/media/MediaPreviewModal";
 import type { MediaItem } from "~/components/media/MediaPickerModal";
 
 const MEDIA_TOOLBAR_STYLES = `
@@ -108,8 +109,6 @@ const MEDIA_TOOLBAR_STYLES = `
   .media-card-actions {
     display: flex;
     gap: 0.375rem;
-    border-top: 1px solid var(--border);
-    padding-top: 0.5rem;
   }
   .media-copy-btn {
     flex: 1;
@@ -292,6 +291,7 @@ export default component$(() => {
   const searchQuery = useSignal("");
   const displayLimit = useSignal(PAGE_SIZE);
   const uploadModalOpen = useSignal(false);
+  const previewItem = useSignal<MediaItem | null>(null);
   const copiedId = useSignal<string | null>(null);
   const deletingId = useSignal<string | null>(null);
 
@@ -480,6 +480,9 @@ export default component$(() => {
                 <div
                   key={item.id}
                   class="media-card"
+                  onDblClick$={() => { previewItem.value = item; }}
+                  title="Double-click to preview image/document"
+                  style={{ cursor: "pointer", userSelect: "none" }}
                 >
                   {/* Thumbnail */}
                   <div class="media-card-thumb">
@@ -510,8 +513,8 @@ export default component$(() => {
                   {/* Content info */}
                   <div class="media-card-body">
                     <div>
-                      <div class="media-card-name" title={item.filename}>
-                        {item.filename}
+                      <div class="media-card-name" title={item.name || item.filename}>
+                        {item.name || item.filename}
                       </div>
                       <div class="media-card-meta">
                         <span>{(item.size_bytes / 1024).toFixed(0)} KB</span>
@@ -519,12 +522,15 @@ export default component$(() => {
                       </div>
                     </div>
 
-                    {/* Actions */}
+                    {/* Actions (No divider line) */}
                     <div class="media-card-actions">
                       <button
                         type="button"
                         class="media-copy-btn"
-                        onClick$={() => handleCopyUrl(item)}
+                        onClick$={(e) => {
+                          e.stopPropagation();
+                          handleCopyUrl(item);
+                        }}
                       >
                         {copiedId.value === item.id ? (
                           <>
@@ -545,7 +551,10 @@ export default component$(() => {
                         type="button"
                         class="media-delete-btn"
                         disabled={deletingId.value === item.id}
-                        onClick$={() => handleDelete(item.id)}
+                        onClick$={(e) => {
+                          e.stopPropagation();
+                          handleDelete(item.id);
+                        }}
                         title="Delete Media"
                       >
                         <LuTrash2 style="width:0.75rem;height:0.75rem;" />
@@ -555,6 +564,17 @@ export default component$(() => {
                 </div>
               ))}
             </div>
+
+            {/* Media Preview & Meta Edit Popup Modal */}
+            <MediaPreviewModal
+              item={previewItem}
+              onUpdated$={$((updated: MediaItem) => {
+                mediaList.value = mediaList.value.map((m) => (m.id === updated.id ? updated : m));
+              })}
+              onDeleted$={$((deletedId: string) => {
+                mediaList.value = mediaList.value.filter((m) => m.id !== deletedId);
+              })}
+            />
 
             {/* Pagination footer */}
             {mediaList.value.length > PAGE_SIZE && (

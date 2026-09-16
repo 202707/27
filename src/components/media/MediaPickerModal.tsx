@@ -27,6 +27,7 @@ import { MediaModal } from "~/components/media/MediaModal";
 export interface MediaItem {
   id: string;
   filename: string;
+  name?: string;
   url: string;
   local_url?: string;
   file_type: string;
@@ -35,6 +36,7 @@ export interface MediaItem {
   alt_text?: string;
   storage_provider: string;
   created_at: number;
+  updated_at?: number;
 }
 
 export interface MediaPickerModalProps {

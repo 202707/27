@@ -148,10 +148,30 @@ pub async fn aggregate_agent_analytics(
 
     let mut breakdown_rows = conn
         .query(
-            "SELECT COALESCE(model, 'unknown'), COALESCE(provider, 'unknown'), COALESCE(user_id, 'owner'), \
-                    COUNT(id), SUM(total_tokens), SUM(total_cost), SUM(message_count) \
-             FROM agent_chat_sessions WHERE profile_id = ?1 \
-             GROUP BY model, provider, user_id",
+            "SELECT COALESCE(s.model, 'unknown'), \
+                    COALESCE(s.provider, 'unknown'), \
+                    COALESCE( \
+                        NULLIF(TRIM(COALESCE(st.first_name, '') || ' ' || COALESCE(st.last_name, '')), ''), \
+                        NULLIF(TRIM(st.name), ''), \
+                        NULLIF(TRIM(st.display_name), ''), \
+                        NULLIF(TRIM(COALESCE(u.first_name, '') || ' ' || COALESCE(u.last_name, '')), ''), \
+                        NULLIF(TRIM(u.username), ''), \
+                        NULLIF(TRIM(u.email), ''), \
+                        NULLIF(TRIM(COALESCE(st_u.first_name, '') || ' ' || COALESCE(st_u.last_name, '')), ''), \
+                        NULLIF(TRIM(st_u.name), ''), \
+                        NULLIF(TRIM(COALESCE(u2.first_name, '') || ' ' || COALESCE(u2.last_name, '')), ''), \
+                        NULLIF(TRIM(u2.username), ''), \
+                        CASE WHEN s.user_id = 'owner' OR s.staff_id = 'owner' OR (s.user_id IS NULL AND s.staff_id IS NULL) THEN 'Primary User (Owner)' ELSE NULL END, \
+                        'Primary User (Owner)' \
+                    ) as staff_name, \
+                    COUNT(s.id), SUM(s.total_tokens), SUM(s.total_cost), SUM(s.message_count) \
+             FROM agent_chat_sessions s \
+             LEFT JOIN shop_staff st ON st.id = s.staff_id \
+             LEFT JOIN users u ON u.id = s.user_id OR u.workos_id = s.user_id \
+             LEFT JOIN shop_staff st_u ON st_u.id = s.user_id \
+             LEFT JOIN users u2 ON u2.id = s.staff_id \
+             WHERE s.profile_id = ?1 \
+             GROUP BY s.model, s.provider, staff_name",
             crate::turso_params![profile_id],
         )
         .await
@@ -160,7 +180,7 @@ pub async fn aggregate_agent_analytics(
     while let Ok(Some(row)) = breakdown_rows.next().await {
         let m: String = row.get(0).unwrap_or_else(|_| "unknown".into());
         let p: String = row.get(1).unwrap_or_else(|_| "unknown".into());
-        let u: String = row.get(2).unwrap_or_else(|_| "owner".into());
+        let u: String = row.get(2).unwrap_or_else(|_| "Primary User (Owner)".into());
         let cnt: i64 = row.get(3).unwrap_or(0);
         let toks: i64 = row.get(4).unwrap_or(0);
         let cst: f64 = row.get(5).unwrap_or(0.0);

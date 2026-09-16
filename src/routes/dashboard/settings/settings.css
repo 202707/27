@@ -570,9 +570,9 @@
 }
 
 /* ── Standard Media Query Fallbacks for Viewport Scaling ── */
-@media (max-width: 640px) {
+@media (max-width: 768px) {
   .profile-content {
-    padding: 1rem;
+    padding: 0 !important;
   }
   .form-grid-2 {
     grid-template-columns: 1fr;

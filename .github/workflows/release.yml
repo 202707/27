@@ -25,11 +25,13 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: false
 
       - name: install node
         uses: actions/setup-node@v4
         with:
-          node-version: lts/*
+          node-version: 22
 
       - name: install Rust stable
         uses: dtolnay/rust-toolchain@stable
@@ -94,6 +96,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: false
 
       - name: Setup Java
         uses: actions/setup-java@v4
@@ -120,12 +124,12 @@ jobs:
       - name: Install Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: lts/*
+          node-version: 22
 
       - name: Install dependencies
         run: npm install
 
-      - name: Build Android APK
+      - name: Build Android APK and AAB
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           WORKOS_API_KEY: ${{ secrets.WORKOS_API_KEY }}
@@ -143,7 +147,7 @@ jobs:
           PADDLE_API_KEY: ${{ secrets.PADDLE_API_KEY }}
           PADDLE_CHECKOUT_URL: ${{ secrets.PADDLE_CHECKOUT_URL }}
         run: |
-          npx tauri android build --apk --aab
+          npx @tauri-apps/cli android build --apk --aab
 
       - name: Upload Android APK and AAB to Release
         uses: softprops/action-gh-release@v2

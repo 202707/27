@@ -276,6 +276,7 @@ pub async fn shop_create_variant(
     let price_delta = data.price_delta.unwrap_or(0.0);
     let price = data.price.unwrap_or(price_delta);
     let cost_price = data.cost_price.unwrap_or(0.0);
+    let compare_price = data.compare_price.filter(|&cp| cp > 0.0);
     let default_mrp = data.default_mrp.unwrap_or(0.0);
     let unit_price = data.unit_price.unwrap_or(0.0);
     let discount_pct = data.discount_pct.unwrap_or(0.0);
@@ -313,7 +314,7 @@ pub async fn shop_create_variant(
             price,
             price_delta,
             cost_price,
-            data.compare_price,
+            compare_price,
             default_mrp,
             unit_price,
             discount_pct,
@@ -381,6 +382,7 @@ pub async fn shop_update_variant(
 
     let price_delta = data.price_delta.unwrap_or(0.0);
     let cost_price = data.cost_price.unwrap_or(0.0);
+    let compare_price = data.compare_price.filter(|&cp| cp > 0.0);
     let default_mrp = data.default_mrp.unwrap_or(0.0);
     let unit_price = data.unit_price.unwrap_or(0.0);
     let discount_pct = data.discount_pct.unwrap_or(0.0);
@@ -416,7 +418,7 @@ pub async fn shop_update_variant(
             data.price,
             price_delta,
             cost_price,
-            data.compare_price,
+            compare_price,
             default_mrp,
             unit_price,
             discount_pct,
@@ -524,6 +526,7 @@ pub async fn shop_save_item_variants(
         let price_delta = v.price_delta.unwrap_or(0.0);
         let price = v.price.unwrap_or(price_delta);
         let cost_price = v.cost_price.unwrap_or(0.0);
+        let compare_price = v.compare_price.filter(|&cp| cp > 0.0);
         let default_mrp = v.default_mrp.unwrap_or(0.0);
         let unit_price = v.unit_price.unwrap_or(0.0);
         let discount_pct = v.discount_pct.unwrap_or(0.0);
@@ -561,7 +564,7 @@ pub async fn shop_save_item_variants(
                     price,
                     price_delta,
                     cost_price,
-                    v.compare_price,
+                    compare_price,
                     default_mrp,
                     unit_price,
                     discount_pct,

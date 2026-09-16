@@ -7,9 +7,10 @@
 import { component$, useStylesScoped$, useSignal, $, useContext, useTask$ } from "@builder.io/qwik";
 import { type DocumentHead } from "@builder.io/qwik-city";
 import { invoke } from "@tauri-apps/api/core";
+import { getProfile } from "~/lib/ipc";
 import { SettingsContext } from "../layout";
 import { triggerHaptic } from "~/lib/haptics";
-import { LuLink, LuKey, LuUser, LuArrowRight, LuPencil, LuInfo, LuGlobe, LuLoader2 } from "@qwikest/icons/lucide";
+import { LuLink, LuKey, LuUser, LuArrowRight, LuPencil, LuInfo, LuGlobe, LuLoader2, LuCopy, LuCheck, LuExternalLink } from "@qwikest/icons/lucide";
 import tursoLogo from "~/assets/turso.svg?url";
 import workosLogo from "~/assets/workos.svg?url";
 import cloudflareLogo from "~/assets/cloudflare.svg?url";
@@ -150,6 +151,41 @@ export default component$(() => {
   const workosSuccess = useSignal(false);
   const workosError = useSignal<string | null>(null);
 
+  // WorkOS Domain & Redirect URI Selection State
+  const profileSlug = useSignal("");
+  const settingsCountry = useSignal("");
+  const detectedCustomDomain = useSignal("");
+  const workosDomainType = useSignal<"subdomain" | "custom_domain" | "manual">("subdomain");
+  const workosCustomDomain = useSignal("");
+  const workosCopied = useSignal(false);
+
+  const handleCopyWorkosUri = $(async () => {
+    const isInd = (settingsCountry.value || "").trim().toUpperCase() === "IN" || (settingsCountry.value || "").trim().toLowerCase() === "india";
+    const ext = isInd ? "businesskit.in" : "businesskit.io";
+    const s = profileSlug.value || settingsCtx.profile?.slug || "workspace";
+    const fallback = `https://${s}.${ext}/auth/callback`;
+    const uri = workosRedirectUriInput.value.trim() || fallback;
+    try {
+      await navigator.clipboard.writeText(uri);
+      workosCopied.value = true;
+      triggerHaptic("success");
+      setTimeout(() => {
+        workosCopied.value = false;
+      }, 2000);
+    } catch (e) {
+      console.error("Failed to copy WorkOS URI:", e);
+    }
+  });
+
+  const handleCopyText = $(async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      triggerHaptic("success");
+    } catch (e) {
+      console.error("Failed to copy:", e);
+    }
+  });
+
   // CF API form
   const cfConnection = useSignal<any>(null);
   const cfAccountIdInput = useSignal("");
@@ -182,6 +218,64 @@ export default component$(() => {
       tursoUrlInput.value = settingsCtx.centralCredentials.turso_url;
       workosClientIdInput.value = settingsCtx.centralCredentials.workos_client_id;
       workosRedirectUriInput.value = settingsCtx.centralCredentials.workos_redirect_uri;
+
+      // Fetch profile & settings country & custom domains
+      try {
+        const [prof, setts, depStatus]: [any, any, any] = await Promise.all([
+          getProfile().catch(() => null),
+          invoke("get_settings").catch(() => null),
+          invoke("get_deployment_status").catch(() => null),
+        ]);
+
+        if (prof) {
+          profileSlug.value = prof.slug || "";
+          if (prof.primary_domain) {
+            detectedCustomDomain.value = prof.primary_domain;
+            if (!workosCustomDomain.value) {
+              workosCustomDomain.value = prof.primary_domain;
+            }
+          }
+        }
+        if (setts) {
+          settingsCountry.value = setts.country || "";
+        }
+        if (depStatus && depStatus.custom_domain) {
+          detectedCustomDomain.value = depStatus.custom_domain;
+          if (!workosCustomDomain.value) {
+            workosCustomDomain.value = depStatus.custom_domain;
+          }
+        }
+
+        const isInd = (settingsCountry.value || "").trim().toUpperCase() === "IN" || (settingsCountry.value || "").trim().toLowerCase() === "india";
+        const ext = isInd ? "businesskit.in" : "businesskit.io";
+        const currentSlug = profileSlug.value || settingsCtx.profile?.slug || "workspace";
+
+        if (!workosRedirectUriInput.value) {
+          if (detectedCustomDomain.value) {
+            workosDomainType.value = "custom_domain";
+            workosRedirectUriInput.value = `https://${detectedCustomDomain.value}/auth/callback`;
+          } else {
+            workosDomainType.value = "subdomain";
+            workosRedirectUriInput.value = `https://${currentSlug}.${ext}/auth/callback`;
+          }
+        } else {
+          const uri = workosRedirectUriInput.value;
+          if (uri.includes(".businesskit.in") || uri.includes(".businesskit.io")) {
+            workosDomainType.value = "subdomain";
+          } else if (detectedCustomDomain.value && uri.includes(detectedCustomDomain.value)) {
+            workosDomainType.value = "custom_domain";
+          } else {
+            try {
+              const cleanUrl = uri.replace(/^https?:\/\//, "").replace(/\/auth\/callback\/?$/, "");
+              workosCustomDomain.value = cleanUrl;
+            } catch {
+              // ignore
+            }
+          }
+        }
+      } catch (err) {
+        console.error("Failed to load profile/settings context:", err);
+      }
       
       if (settingsCtx.centralCredentials.has_user_db) {
         try {
@@ -646,6 +740,16 @@ function parseAccountId(extraVal: any): string {
                           <LuArrowRight style={iconStyle} />
                           <span class="meta-label">Redirect URI</span>
                           <span class="meta-value" title={creds.workos_redirect_uri}>{creds.workos_redirect_uri}</span>
+                          <button
+                            type="button"
+                            onClick$={() => handleCopyText(creds.workos_redirect_uri)}
+                            title="Copy Redirect URI"
+                            style="background:transparent; border:none; color:var(--text-secondary); cursor:pointer; padding:0.15rem 0.35rem; border-radius:0.25rem; display:flex; align-items:center; flex-shrink:0;"
+                            onMouseOver$={(e) => { (e.currentTarget as HTMLElement).style.color = "var(--text-primary)"; }}
+                            onMouseOut$={(e) => { (e.currentTarget as HTMLElement).style.color = "var(--text-secondary)"; }}
+                          >
+                            <LuCopy style="width:0.85rem;height:0.85rem;" />
+                          </button>
                         </div>
                       )}
                     </>
@@ -672,13 +776,229 @@ function parseAccountId(extraVal: any): string {
                         <label>API Key (Secret Key)</label>
                         <input type="password" value={workosApiKeyInput.value} onInput$={(e) => workosApiKeyInput.value = (e.target as HTMLInputElement).value} placeholder="sk_test_..." required />
                       </div>
+
+                      {/* Redirect URI Configuration Options */}
                       <div class="field">
-                        <label>Redirect URI</label>
-                        <input type="url" value={workosRedirectUriInput.value} onInput$={(e) => workosRedirectUriInput.value = (e.target as HTMLInputElement).value} placeholder="https://yourdomain.com/auth/callback" />
-                        <p style="font-size:0.72rem;color:var(--text-secondary);margin-top:0.3rem;">
-                          Must match what you registered in WorkOS dashboard. Defaults to your platform's <code>/auth/callback</code> if left blank.
+                        <label>Redirect URI Option</label>
+                        <div style="display:flex; gap:0.5rem; margin-top:0.25rem;">
+                          <button
+                            type="button"
+                            onClick$={() => {
+                              workosDomainType.value = "subdomain";
+                              const isInd = (settingsCountry.value || "").trim().toUpperCase() === "IN" || (settingsCountry.value || "").trim().toLowerCase() === "india";
+                              const ext = isInd ? "businesskit.in" : "businesskit.io";
+                              const s = profileSlug.value || settingsCtx.profile?.slug || "workspace";
+                              workosRedirectUriInput.value = `https://${s}.${ext}/auth/callback`;
+                            }}
+                            style={{
+                              flex: 1,
+                              padding: "0.45rem 0.75rem",
+                              fontSize: "0.78rem",
+                              fontWeight: "600",
+                              borderRadius: "0.375rem",
+                              border: "1px solid var(--border)",
+                              background: workosDomainType.value === "subdomain" ? "var(--surface-3)" : "transparent",
+                              color: workosDomainType.value === "subdomain" ? "var(--accent)" : "var(--text-secondary)",
+                              cursor: "pointer",
+                            }}
+                          >
+                            Subdomain ({((settingsCountry.value || "").trim().toUpperCase() === "IN" || (settingsCountry.value || "").trim().toLowerCase() === "india") ? ".in" : ".io"})
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick$={() => {
+                              workosDomainType.value = "custom_domain";
+                              const dom = workosCustomDomain.value || detectedCustomDomain.value || "";
+                              if (dom) {
+                                const clean = dom.replace(/^https?:\/\//, "").replace(/\/+$/, "").replace(/\/auth\/callback$/, "");
+                                workosRedirectUriInput.value = `https://${clean}/auth/callback`;
+                              }
+                            }}
+                            style={{
+                              flex: 1,
+                              padding: "0.45rem 0.75rem",
+                              fontSize: "0.78rem",
+                              fontWeight: "600",
+                              borderRadius: "0.375rem",
+                              border: "1px solid var(--border)",
+                              background: workosDomainType.value === "custom_domain" ? "var(--surface-3)" : "transparent",
+                              color: workosDomainType.value === "custom_domain" ? "var(--accent)" : "var(--text-secondary)",
+                              cursor: "pointer",
+                            }}
+                          >
+                            Custom Domain
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick$={() => {
+                              workosDomainType.value = "manual";
+                            }}
+                            style={{
+                              flex: 1,
+                              padding: "0.45rem 0.75rem",
+                              fontSize: "0.78rem",
+                              fontWeight: "600",
+                              borderRadius: "0.375rem",
+                              border: "1px solid var(--border)",
+                              background: workosDomainType.value === "manual" ? "var(--surface-3)" : "transparent",
+                              color: workosDomainType.value === "manual" ? "var(--accent)" : "var(--text-secondary)",
+                              cursor: "pointer",
+                            }}
+                          >
+                            Manual URL
+                          </button>
+                        </div>
+                      </div>
+
+                      {workosDomainType.value === "subdomain" ? (
+                        <div class="field">
+                          <label>Profile Slug & BusinessKit Domain</label>
+                          <div style="display:flex; align-items:center; gap:0.5rem;">
+                            <input
+                              type="text"
+                              value={profileSlug.value}
+                              onInput$={(e) => {
+                                const val = (e.target as HTMLInputElement).value;
+                                profileSlug.value = val;
+                                const isInd = (settingsCountry.value || "").trim().toUpperCase() === "IN" || (settingsCountry.value || "").trim().toLowerCase() === "india";
+                                const ext = isInd ? "businesskit.in" : "businesskit.io";
+                                const s = val.trim() || "workspace";
+                                workosRedirectUriInput.value = `https://${s}.${ext}/auth/callback`;
+                              }}
+                              placeholder="e.g. ujjwal"
+                              style="flex:1;"
+                            />
+                            <span style="font-size:0.875rem; font-weight:600; color:var(--text-secondary); background:var(--surface-1); padding:0.55rem 0.75rem; border-radius:0.5rem; border:1px solid var(--border); white-space:nowrap;">
+                              .{((settingsCountry.value || "").trim().toUpperCase() === "IN" || (settingsCountry.value || "").trim().toLowerCase() === "india") ? "businesskit.in" : "businesskit.io"}
+                            </span>
+                          </div>
+                          <p style="font-size:0.72rem; color:var(--text-secondary); margin-top:0.35rem;">
+                            Country: <strong>{settingsCountry.value || "Default"}</strong> {((settingsCountry.value || "").trim().toUpperCase() === "IN" || (settingsCountry.value || "").trim().toLowerCase() === "india") ? "→ 🇮🇳 .businesskit.in" : "→ 🌐 .businesskit.io"} • From <code>profiles.slug</code>
+                          </p>
+                        </div>
+                      ) : workosDomainType.value === "custom_domain" ? (
+                        <div class="field">
+                          <label>Custom Domain</label>
+                          <input
+                            type="text"
+                            value={workosCustomDomain.value}
+                            onInput$={(e) => {
+                              const val = (e.target as HTMLInputElement).value;
+                              workosCustomDomain.value = val;
+                              const dom = val.trim().replace(/^https?:\/\//, "").replace(/\/+$/, "").replace(/\/auth\/callback$/, "");
+                              if (dom) {
+                                workosRedirectUriInput.value = `https://${dom}/auth/callback`;
+                              }
+                            }}
+                            placeholder={detectedCustomDomain.value || "e.g. yourdomain.com or auth.yourdomain.com"}
+                          />
+                          {detectedCustomDomain.value && (
+                            <div style="margin-top:0.35rem; display:flex; align-items:center; gap:0.35rem; font-size:0.72rem; color:var(--text-secondary);">
+                              <span>From custom_domains:</span>
+                              <button
+                                type="button"
+                                onClick$={() => {
+                                  workosCustomDomain.value = detectedCustomDomain.value;
+                                  workosRedirectUriInput.value = `https://${detectedCustomDomain.value}/auth/callback`;
+                                }}
+                                style="background:none; border:none; color:var(--accent); text-decoration:underline; font-weight:600; cursor:pointer; padding:0;"
+                              >
+                                {detectedCustomDomain.value}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <div class="field">
+                          <label>Redirect URI</label>
+                          <input
+                            type="url"
+                            value={workosRedirectUriInput.value}
+                            onInput$={(e) => { workosRedirectUriInput.value = (e.target as HTMLInputElement).value; }}
+                            placeholder="https://yourdomain.com/auth/callback"
+                          />
+                        </div>
+                      )}
+
+                      {/* Copy & Paste Redirect URI Box */}
+                      <div class="field" style="margin-top: 0.5rem;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.3rem;">
+                          <label style="margin-bottom:0;">WorkOS Redirect URI (Copy to Dashboard)</label>
+                          <a
+                            href="https://dashboard.workos.com/configuration/redirect-uris"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style="color:var(--accent); font-size:0.72rem; text-decoration:none; font-weight:600; display:inline-flex; align-items:center; gap:0.25rem;"
+                          >
+                            <span>Open Dashboard</span>
+                            <LuExternalLink style="width:0.75rem;height:0.75rem;" />
+                          </a>
+                        </div>
+                        <div
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: "0.5rem",
+                            background: "var(--surface)",
+                            border: "1px solid var(--border)",
+                            borderRadius: "0.5rem",
+                            padding: "0.35rem 0.5rem 0.35rem 0.75rem",
+                          }}
+                        >
+                          <span
+                            style={{
+                              flex: 1,
+                              fontFamily: "monospace",
+                              fontSize: "0.8rem",
+                              color: "var(--text-primary)",
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                              whiteSpace: "nowrap",
+                            }}
+                            title={workosRedirectUriInput.value || `https://${profileSlug.value || "workspace"}.${((settingsCountry.value || "").trim().toUpperCase() === "IN" || (settingsCountry.value || "").trim().toLowerCase() === "india") ? "businesskit.in" : "businesskit.io"}/auth/callback`}
+                          >
+                            {workosRedirectUriInput.value || `https://${profileSlug.value || "workspace"}.${((settingsCountry.value || "").trim().toUpperCase() === "IN" || (settingsCountry.value || "").trim().toLowerCase() === "india") ? "businesskit.in" : "businesskit.io"}/auth/callback`}
+                          </span>
+                          <button
+                            type="button"
+                            onClick$={handleCopyWorkosUri}
+                            title="Copy Redirect URI to Clipboard"
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "0.35rem",
+                              padding: "0.35rem 0.65rem",
+                              fontSize: "0.75rem",
+                              fontWeight: "600",
+                              borderRadius: "0.375rem",
+                              border: "1px solid var(--border)",
+                              background: workosCopied.value ? "var(--success-soft, rgba(16,185,129,0.12))" : "var(--surface-2)",
+                              color: workosCopied.value ? "var(--success, #10b981)" : "var(--text-primary)",
+                              cursor: "pointer",
+                              transition: "all 0.15s ease",
+                              flexShrink: 0,
+                            }}
+                          >
+                            {workosCopied.value ? (
+                              <>
+                                <LuCheck style="width:0.875rem;height:0.875rem;" />
+                                <span>Copied!</span>
+                              </>
+                            ) : (
+                              <>
+                                <LuCopy style="width:0.875rem;height:0.875rem;" />
+                                <span>Copy URI</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+                        <p style="font-size:0.72rem;color:var(--text-secondary);margin-top:0.35rem;line-height:1.4;">
+                          💡 Copy this URL and paste into your WorkOS Dashboard under <strong>Configuration → Redirect URIs</strong>.
                         </p>
                       </div>
+
                       {workosError.value && <div class="msg-error">{workosError.value}</div>}
                       {workosSuccess.value && <div class="msg-success">✓ WorkOS credentials saved</div>}
                       <button onClick$={handleWorkosUpdate} class="btn-save" disabled={workosLoading.value} style="display:flex; align-items:center; justify-content:center; gap:8px;">

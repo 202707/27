@@ -1,4 +1,4 @@
-import { component$, useSignal, useStylesScoped$, type PropFunction } from "@builder.io/qwik";
+import { component$, useSignal, useStylesScoped$, useVisibleTask$, type PropFunction } from "@builder.io/qwik";
 import {
   LuCpu,
   LuDollarSign,
@@ -9,7 +9,9 @@ import {
   LuWrench,
   LuRefreshCw,
 } from "@qwikest/icons/lucide";
+import { invoke } from "@tauri-apps/api/core";
 import type { AgentAnalytics } from "~/lib/types";
+import { getCachedStaffLookup, setCachedStaffLookup } from "~/lib/agent-config";
 
 const ANALYTICS_STYLES = `
   .agent-analytics-container {
@@ -132,9 +134,62 @@ const ANALYTICS_STYLES = `
     border-radius: 9999px;
     transition: width 0.3s ease;
   }
+  .table-card {
+    background: var(--surface-2);
+    border-radius: 0.75rem;
+    border: 1px solid var(--border);
+    overflow: hidden;
+  }
+  .analytics-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.875rem;
+  }
+  .analytics-table th {
+    text-align: left;
+    padding: 0.75rem 1rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-secondary);
+    border-bottom: 1px solid var(--border);
+    background: var(--surface-3);
+  }
+  .analytics-table td {
+    padding: 0.875rem 1rem;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-primary);
+  }
+  .analytics-table tr:last-child td {
+    border-bottom: none;
+  }
+  .analytics-table tr:hover td {
+    background: var(--surface-3);
+  }
+  .badge-metric {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.125rem 0.5rem;
+    border-radius: 9999px;
+    font-size: 0.75rem;
+    font-weight: 500;
+    background: var(--surface-3);
+    color: var(--text-secondary);
+  }
+  .grid-2 {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 1.5rem;
+    margin-top: 1.5rem;
+  }
+  @media (max-width: 1024px) {
+    .grid-2 { grid-template-columns: 1fr; }
+  }
 `;
 
-interface AgentAnalyticsViewProps {
+export interface AgentAnalyticsViewProps {
   data: AgentAnalytics | null;
   onRefresh$?: PropFunction<() => void>;
   isLoading?: boolean;
@@ -145,6 +200,37 @@ export const AgentAnalyticsView = component$<AgentAnalyticsViewProps>(
     useStylesScoped$(ANALYTICS_STYLES);
     const timeRange = useSignal<"7d" | "30d" | "12m" | "lifetime">("30d");
     const metricType = useSignal<"cost" | "tokens" | "sessions" | "messages">("cost");
+    const staffLookup = useSignal<Record<string, string>>(getCachedStaffLookup() || {});
+
+    // Fetch shop_staff to resolve names for any legacy or raw ID keys
+    // eslint-disable-next-line qwik/no-use-visible-task
+    useVisibleTask$(async () => {
+      try {
+        const staffList = await invoke<any[]>("shop_list_staff", {});
+        if (Array.isArray(staffList)) {
+          const map: Record<string, string> = {};
+          for (const s of staffList) {
+            const fullName = [s.first_name, s.last_name].filter(Boolean).join(" ").trim() || s.display_name || s.name;
+            if (s.id && fullName) {
+              map[s.id] = fullName;
+            }
+            if (s.user_id && fullName) {
+              map[s.user_id] = fullName;
+            }
+          }
+          staffLookup.value = map;
+          setCachedStaffLookup(map);
+        }
+      } catch (err) {
+        console.debug("Failed to load staff list for analytics lookup:", err);
+      }
+    });
+
+    const getStaffDisplayName = (raw: string) => {
+      if (!raw || raw === "owner" || raw === "unknown") return "Primary User (Owner)";
+      if (staffLookup.value[raw]) return staffLookup.value[raw];
+      return raw;
+    };
 
     const totalSessions = data?.totalSessions || 0;
     const totalCost = data?.totalCost || 0.0;
@@ -557,7 +643,7 @@ export const AgentAnalyticsView = component$<AgentAnalyticsViewProps>(
                   <div key={i} style="display: flex; justify-content: space-between; align-items: center; padding-bottom: 0.5rem; border-bottom: 1px solid var(--border);">
                     <div>
                       <div style="font-weight: 500; color: var(--text-primary); font-size: 0.875rem;">
-                        {item.name === "owner" ? "Primary User (Owner)" : item.name}
+                        {getStaffDisplayName(item.name)}
                       </div>
                       <div style="font-size: 0.75rem; color: var(--text-secondary);">
                         {item.messages} messages · {formatTokens(item.tokens)} tokens

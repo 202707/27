@@ -277,8 +277,32 @@ async fn resolve_provider(
         return Err("OpenRouter connection not found. Please add your OpenRouter API Key in Settings → Connections.".into());
     }
 
-    // 5. Auto / fallback: check Gemini connection first, then OpenRouter, Anthropic, OpenAI
-    // 5a. Google Gemini (Primary / Default)
+    // 5. Groq
+    if req_p == "groq" {
+        if let Some(key) = get_connection_secret(conn, profile_id, &["groq"]).await {
+            let raw_model = if !req_m.is_empty() { req_m } else { "openai/gpt-oss-120b" };
+            let model = raw_model.strip_prefix("groq/").unwrap_or(raw_model).to_string();
+            return Ok(ResolvedProvider::OpenAICompatible {
+                api_key: key,
+                base_url: "https://api.groq.com/openai/v1/chat/completions".into(),
+                model,
+                is_openrouter: false,
+            });
+        }
+        if let Some(key) = get_connection_secret(conn, profile_id, &["openrouter"]).await {
+            let model = if !req_m.is_empty() { req_m.to_string() } else { "openai/gpt-oss-120b".to_string() };
+            return Ok(ResolvedProvider::OpenAICompatible {
+                api_key: key,
+                base_url: "https://openrouter.ai/api/v1/chat/completions".into(),
+                model,
+                is_openrouter: true,
+            });
+        }
+        return Err("Groq connection not found. Please add your Groq or OpenRouter API Key in Settings → Connections.".into());
+    }
+
+    // 6. Auto / fallback: check Gemini connection first, then OpenRouter, Anthropic, OpenAI, Groq
+    // 6a. Google Gemini (Primary / Default)
     if let Some(key) = get_connection_secret(conn, profile_id, &["gemini", "google", "google_ai", "googleai"]).await {
         let raw_model = if !req_m.is_empty() { req_m } else { "gemini-3.1-flash-lite" };
         let model = raw_model.strip_prefix("google/").unwrap_or(raw_model).to_string();
@@ -339,12 +363,14 @@ async fn resolve_provider(
         });
     }
 
-    // 5f. Groq
+    // 6f. Groq
     if let Some(key) = get_connection_secret(conn, profile_id, &["groq"]).await {
+        let raw_model = if !req_m.is_empty() { req_m } else { "openai/gpt-oss-120b" };
+        let model = raw_model.strip_prefix("groq/").unwrap_or(raw_model).to_string();
         return Ok(ResolvedProvider::OpenAICompatible {
             api_key: key,
             base_url: "https://api.groq.com/openai/v1/chat/completions".into(),
-            model: "llama-3.3-70b-versatile".into(),
+            model,
             is_openrouter: false,
         });
     }

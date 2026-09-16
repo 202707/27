@@ -1,6 +1,13 @@
-import { component$, useStyles$ } from "@builder.io/qwik";
+import { component$, useStyles$, useVisibleTask$, $ } from "@builder.io/qwik";
 import { Link, useLocation } from "@builder.io/qwik-city";
 import { LuBot, LuBarChart3 } from "@qwikest/icons/lucide";
+import { getAgentAnalytics, listChatSessions } from "~/lib/ipc";
+import {
+  getCachedAgentAnalytics,
+  setCachedAgentAnalytics,
+  getCachedSessionsList,
+  setCachedSessionsList,
+} from "~/lib/agent-config";
 
 const TAB_STYLES = `
   .tabs-container {
@@ -23,15 +30,46 @@ const TAB_STYLES = `
   }
 `;
 
+const TAB_ITEMS = [
+  { id: "agents", label: "Agents", href: "/dashboard/agents/" },
+  { id: "analytics", label: "Analytics", href: "/dashboard/agents/analytics/" },
+] as const;
+
 export const AgentTabs = component$(() => {
   useStyles$(TAB_STYLES);
   const loc = useLocation();
   const path = loc.url.pathname;
 
-  const tabs = [
-    { label: "Agents", href: "/dashboard/agents/", icon: LuBot },
-    { label: "Analytics", href: "/dashboard/agents/analytics/", icon: LuBarChart3 },
-  ];
+  // Pre-warm analytics & sessions immediately as soon as AgentTabs mounts in topbar
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(() => {
+    if (!getCachedAgentAnalytics()) {
+      getAgentAnalytics().then((data) => {
+        setCachedAgentAnalytics(data);
+      }).catch(() => {});
+    }
+    if (!getCachedSessionsList()) {
+      listChatSessions().then((list) => {
+        setCachedSessionsList(list);
+      }).catch(() => {});
+    }
+  });
+
+  const prefetchData = $((href: string) => {
+    if (href === "/dashboard/agents/analytics/") {
+      if (!getCachedAgentAnalytics()) {
+        getAgentAnalytics().then((data) => {
+          setCachedAgentAnalytics(data);
+        }).catch(() => {});
+      }
+    } else if (href === "/dashboard/agents/") {
+      if (!getCachedSessionsList()) {
+        listChatSessions().then((list) => {
+          setCachedSessionsList(list);
+        }).catch(() => {});
+      }
+    }
+  });
 
   const getIsActive = (href: string) => {
     if (href === "/dashboard/agents/") {
@@ -51,17 +89,23 @@ export const AgentTabs = component$(() => {
     <div class="tabs-container">
       {/* Desktop & Tablet Tabs Bar */}
       <div class="tabs-desktop">
-        {tabs.map((t) => {
+        {TAB_ITEMS.map((t) => {
           const isActive = getIsActive(t.href);
-          const Icon = t.icon;
+          const href = t.href;
           return (
             <Link
-              key={t.href}
-              href={t.href}
+              key={href}
+              href={href}
+              onMouseEnter$={() => prefetchData(href)}
               style={tabStyle(isActive)}
             >
               <span style="display: flex; align-items: center; gap: 0.5rem;">
-                <Icon style="width: 1rem; height: 1rem;" /> {t.label}
+                {t.id === "agents" ? (
+                  <LuBot style="width: 1rem; height: 1rem;" />
+                ) : (
+                  <LuBarChart3 style="width: 1rem; height: 1rem;" />
+                )}
+                {t.label}
               </span>
             </Link>
           );

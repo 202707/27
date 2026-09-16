@@ -46,6 +46,8 @@ import {
   getModelDisplayName,
   detectDefaultAiConnection,
   fetchAndApplyLivePricing,
+  getCachedSessionMessages,
+  setCachedSessionMessages,
 } from "~/lib/agent-config";
 import {
   startChatSession,
@@ -434,12 +436,52 @@ export const AgentChatSidebar = component$(() => {
     }
   });
 
+  // Auto-start a new chat session when sidebar is opened after 60s of closure/inactivity
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(({ track }) => {
+    const isSidebarOpen = track(() => appCtx.agentChatOpen.value);
+    if (isSidebarOpen) {
+      let closedDuration = Infinity;
+      try {
+        const storedClosedAt = localStorage.getItem("bk-agent-sidebar-closed-at");
+        if (storedClosedAt) {
+          const parsed = parseInt(storedClosedAt, 10);
+          if (!isNaN(parsed)) {
+            closedDuration = Date.now() - parsed;
+          }
+        }
+      } catch (err) {
+        console.debug("Failed to read sidebar closed timestamp:", err);
+      }
+
+      // If closed for 60s or more, or if no active session, start a new chat
+      if (closedDuration >= 60000 || !currentSessionId.value) {
+        handleNewChat();
+      } else {
+        setTimeout(() => textareaRef.value?.focus(), 50);
+      }
+
+      listChatSessions().then((list) => {
+        sessions.value = list;
+      }).catch((err) => {
+        console.debug("Failed to list chat sessions on open:", err);
+      });
+    } else {
+      // Record closing timestamp
+      try {
+        localStorage.setItem("bk-agent-sidebar-closed-at", String(Date.now()));
+      } catch (err) {
+        console.debug("Failed to set sidebar closed timestamp:", err);
+      }
+    }
+  });
+
   const loadSessions = $(async () => {
     try {
       const list = await listChatSessions();
       sessions.value = list;
       if (list.length > 0 && !currentSessionId.value) {
-        await selectSession(list[0].id);
+        await handleNewChat();
       } else if (list.length === 0 && !currentSessionId.value) {
         await handleNewChat();
       }
@@ -448,7 +490,7 @@ export const AgentChatSidebar = component$(() => {
     }
   });
 
-  const selectSession = $(async (sessionId: string) => {
+  const selectSession = $((sessionId: string) => {
     currentSessionId.value = sessionId;
     sessionsDropdownOpen.value = false;
     modelSwitcherOpen.value = false;
@@ -461,9 +503,16 @@ export const AgentChatSidebar = component$(() => {
       currentSessionTitle.value = sess.title || "Conversation";
     }
 
-    try {
-      const history = await getChatHistory(sessionId);
-      messages.value = history.map((m: ChatMessage) => {
+    // 0ms Instant In-Memory Cache Hit
+    const cached = getCachedSessionMessages(sessionId);
+    if (cached && Array.isArray(cached)) {
+      messages.value = cached;
+      setTimeout(scrollToBottom, 20);
+    }
+
+    // Fetch fresh history in background
+    getChatHistory(sessionId).then((history) => {
+      const mapped = history.map((m: ChatMessage) => {
         let toolsList: UiToolAction[] | undefined;
         if (m.tool_calls_json) {
           try {
@@ -489,11 +538,21 @@ export const AgentChatSidebar = component$(() => {
           created_at: m.created_at,
         };
       });
-      setTimeout(scrollToBottom, 50);
-    } catch (err: any) {
+
+      // Update in-memory session cache
+      setCachedSessionMessages(sessionId, mapped);
+
+      // Only update UI if user is still on this session
+      if (currentSessionId.value === sessionId) {
+        messages.value = mapped;
+        setTimeout(scrollToBottom, 40);
+      }
+    }).catch((err: any) => {
       console.error("Failed to load chat history:", err);
-      errorBanner.value = typeof err === "string" ? err : err.message || "Failed to load chat history";
-    }
+      if (!cached) {
+        errorBanner.value = typeof err === "string" ? err : err.message || "Failed to load chat history";
+      }
+    });
   });
 
   const handleNewChat = $(async () => {
@@ -699,7 +758,9 @@ export const AgentChatSidebar = component$(() => {
             created_at: Date.now() / 1000,
           };
 
-          messages.value = [...messages.value, finishedAssistantMessage];
+          const updated = [...messages.value, finishedAssistantMessage];
+          messages.value = updated;
+          setCachedSessionMessages(event.payload.session_id, updated);
           streamingText.value = "";
           activeToolActions.value = [];
           isStreaming.value = false;
@@ -852,7 +913,9 @@ export const AgentChatSidebar = component$(() => {
       attachmentName,
       created_at: Date.now() / 1000,
     };
-    messages.value = [...messages.value, userMsg];
+    const updatedMessages = [...messages.value, userMsg];
+    messages.value = updatedMessages;
+    setCachedSessionMessages(targetSessionId, updatedMessages);
 
     // Reset stream signals
     streamingText.value = "";

@@ -5,6 +5,7 @@
 //        Full responsive mobile-first design and container query support when AgentChatSidebar expands.
 
 import { component$, useStylesScoped$, useSignal, useVisibleTask$, $, useStore } from "@builder.io/qwik";
+import { useNavigate } from "@builder.io/qwik-city";
 import type { DocumentHead } from "@builder.io/qwik-city";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -311,6 +312,20 @@ export default component$(() => {
   useStylesScoped$(STYLES);
 
   const appState = useAppContext();
+  const nav = useNavigate();
+
+  const activeProfile = appState.profiles.value.find(p => p.id === appState.activeProfileId.value);
+  const profileAllocatedPlan = (activeProfile?.allocated_plan || "").trim().toUpperCase();
+
+  const licStatus = (appState.license.value?.status || "").toLowerCase();
+  const isLicActive = licStatus === "active" || licStatus === "grace" || licStatus === "trial";
+  const globalPlan = (appState.license.value?.plan || "").trim().toUpperCase();
+
+  const isPro = profileAllocatedPlan !== ""
+    ? (profileAllocatedPlan !== "FREE" && isLicActive)
+    : (isLicActive && globalPlan !== "" && globalPlan !== "FREE");
+
+  const showUpgrade = !isPro;
 
   // Connection State
   const cfAccountId = useSignal("");
@@ -474,6 +489,11 @@ export default component$(() => {
   });
 
   const handleDeploy = $(async () => {
+    if (showUpgrade) {
+      nav("/dashboard/settings?tab=plan");
+      return;
+    }
+
     const isAttaching = selectedDeploymentId.value !== "new";
 
     if (!isAttaching && !connection.value) {
@@ -632,9 +652,21 @@ export default component$(() => {
                   <div style="flex: 1; min-height: 1rem;" />
 
                   <div class="action-row">
-                    <button onClick$={handleDeploy} class="btn-save" disabled={isDeploying.value}>
-                      {isDeploying.value ? "Working..." : (selectedDeploymentId.value !== "new" ? "Sync Attachment" : (deployment.value ? "Redeploy" : "Deploy"))}
-                    </button>
+                    {showUpgrade ? (
+                      <button
+                        type="button"
+                        onClick$={() => nav("/dashboard/settings?tab=plan")}
+                        class="btn-save"
+                        style="background: linear-gradient(135deg, #6366f1 0%, #a855f7 100%); display: inline-flex; align-items: center; gap: 0.4rem;"
+                      >
+                        <LuRocket style="width:0.85rem;height:0.85rem;" />
+                        <span>Upgrade to Deploy</span>
+                      </button>
+                    ) : (
+                      <button onClick$={handleDeploy} class="btn-save" disabled={isDeploying.value}>
+                        {isDeploying.value ? "Working..." : (selectedDeploymentId.value !== "new" ? "Sync Attachment" : (deployment.value ? "Redeploy" : "Deploy"))}
+                      </button>
+                    )}
                     {selectedDeploymentId.value !== "new" && (
                       <span style="font-size:0.75rem; color:var(--text-secondary); display:flex; align-items:center;">
                         (Worker is managed by parent profile)
@@ -700,6 +732,16 @@ export default component$(() => {
                 <div class="progress-fill" style={{ width: `${deployProgress.pct}%` }}></div>
               </div>
             </div>
+          ) : showUpgrade ? (
+            <button
+              type="button"
+              onClick$={() => nav("/dashboard/settings?tab=plan")}
+              class="btn-save"
+              style="align-self:flex-start; background: linear-gradient(135deg, #6366f1 0%, #a855f7 100%); display: inline-flex; align-items: center; gap: 0.4rem;"
+            >
+              <LuRocket style="width:0.85rem;height:0.85rem;" />
+              <span>Upgrade to Deploy</span>
+            </button>
           ) : (
             <button onClick$={handleDeploy} class="btn-save" style="align-self:flex-start;">
               Deploy Now
@@ -924,48 +966,60 @@ export default component$(() => {
                     )}
 
                     <div style="display:flex; gap: 0.5rem; align-items:center; margin-top: 1rem; flex-wrap:wrap;">
-                      <button
-                        onClick$={async () => {
-                          if (!selectedZoneId.value || !customDomain.value) {
-                            customDomainStatus.value = "Please enter domain and select a zone.";
-                            return;
-                          }
-                          domainLoading.value = true;
-                          customDomainStatus.value = "";
-                          try {
-                            if (customDomainMode.value === "external") {
-                              const verifyData: any = await invoke("add_external_custom_domain", {
-                                profileId: appState.activeProfileId.value!,
-                                domain: customDomain.value,
-                                zoneId: selectedZoneId.value,
-                                cfAccountId: cfAccountId.value,
-                                cfApiToken: cfApiToken.value,
-                              });
-                              saasVerification.value = verifyData;
-                              customDomainStatus.value = "";
-                            } else {
-                              await invoke("add_custom_domain", {
-                                profileId: appState.activeProfileId.value!,
-                                domain: customDomain.value,
-                                zoneId: selectedZoneId.value,
-                                cfAccountId: cfAccountId.value,
-                                cfApiToken: cfApiToken.value,
-                              });
-                              deployment.value = { ...deployment.value!, custom_domain: customDomain.value };
-                              isEditingDomain.value = false;
-                              customDomainStatus.value = "Domain added successfully!";
+                      {showUpgrade ? (
+                        <button
+                          type="button"
+                          onClick$={() => nav("/dashboard/settings?tab=plan")}
+                          class="btn-save"
+                          style="background: linear-gradient(135deg, #6366f1 0%, #a855f7 100%); display: inline-flex; align-items: center; gap: 0.4rem;"
+                        >
+                          <LuGlobe style="width:0.85rem;height:0.85rem;" />
+                          <span>Upgrade to Add Domain</span>
+                        </button>
+                      ) : (
+                        <button
+                          onClick$={async () => {
+                            if (!selectedZoneId.value || !customDomain.value) {
+                              customDomainStatus.value = "Please enter domain and select a zone.";
+                              return;
                             }
-                          } catch (e: any) {
-                            customDomainStatus.value = `Error: ${e.toString()}`;
-                          } finally {
-                            domainLoading.value = false;
-                          }
-                        }}
-                        class="btn-save"
-                        disabled={domainLoading.value}
-                      >
-                        {domainLoading.value ? "Adding..." : (deployment.value?.custom_domain ? "Update Custom Domain" : "Add Custom Domain")}
-                      </button>
+                            domainLoading.value = true;
+                            customDomainStatus.value = "";
+                            try {
+                              if (customDomainMode.value === "external") {
+                                const verifyData: any = await invoke("add_external_custom_domain", {
+                                  profileId: appState.activeProfileId.value!,
+                                  domain: customDomain.value,
+                                  zoneId: selectedZoneId.value,
+                                  cfAccountId: cfAccountId.value,
+                                  cfApiToken: cfApiToken.value,
+                                });
+                                saasVerification.value = verifyData;
+                                customDomainStatus.value = "";
+                              } else {
+                                await invoke("add_custom_domain", {
+                                  profileId: appState.activeProfileId.value!,
+                                  domain: customDomain.value,
+                                  zoneId: selectedZoneId.value,
+                                  cfAccountId: cfAccountId.value,
+                                  cfApiToken: cfApiToken.value,
+                                });
+                                deployment.value = { ...deployment.value!, custom_domain: customDomain.value };
+                                isEditingDomain.value = false;
+                                customDomainStatus.value = "Domain added successfully!";
+                              }
+                            } catch (e: any) {
+                              customDomainStatus.value = `Error: ${e.toString()}`;
+                            } finally {
+                              domainLoading.value = false;
+                            }
+                          }}
+                          class="btn-save"
+                          disabled={domainLoading.value}
+                        >
+                          {domainLoading.value ? "Adding..." : (deployment.value?.custom_domain ? "Update Custom Domain" : "Add Custom Domain")}
+                        </button>
+                      )}
                       {deployment.value?.custom_domain && (
                         <button
                           onClick$={() => isEditingDomain.value = false}

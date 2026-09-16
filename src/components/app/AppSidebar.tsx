@@ -50,6 +50,7 @@ import {
   LuChevronsUpDown,
   LuExternalLink,
   LuAppWindow,
+  LuX,
 } from "@qwikest/icons/lucide";
 import { useAppContext } from "~/lib/app-context";
 import { authStatus, signOut, switchProject, switchOrganization, getUserdbStatus, getProvisionStatus, openProfileWindow } from "~/lib/ipc";
@@ -255,6 +256,7 @@ export default component$(() => {
 
       // Update active profile state synchronized with successful backend connection
       ctx.activeProfileId.value = id;
+      if (typeof sessionStorage !== "undefined") sessionStorage.setItem("bk-window-profile", id);
       localStorage.setItem("bk-active-profile", id);
 
       try {
@@ -324,10 +326,11 @@ export default component$(() => {
     ? (profileAllocatedPlan !== "FREE" && isLicensed)
     : (isLicensed && globalPlan !== "" && globalPlan !== "FREE");
   const effectivePlan = isPro ? (profileAllocatedPlan !== "FREE" && profileAllocatedPlan !== "" ? profileAllocatedPlan : globalPlan) : "FREE";
-  const isExpanded = ctx.sidebarMode.value === "expanded";
+  const isExpanded = ctx.sidebarMode.value === "expanded" || ctx.mobileSidebarOpen.value;
   const isHidden = ctx.sidebarMode.value === "hidden";
+  const isMobileOpen = ctx.mobileSidebarOpen.value;
 
-  if (isHidden) return null;
+  if (isHidden && !isMobileOpen) return null;
 
   // Total number of profiles is restricted by the GLOBAL license plan
   const effectiveGlobalPlan = isLicensed ? globalPlan : (profileAllocatedPlan !== "FREE" ? profileAllocatedPlan : "FREE");
@@ -339,37 +342,66 @@ export default component$(() => {
   const canCreateOrg = ctx.organizations.value.length < maxOrgs;
 
   return (
-    <aside style={`position:fixed;left:0;top:var(--titlebar-height, 2.1rem);bottom:0;width:var(--sidebar-width);max-width:var(--sidebar-width);display:flex;flex-direction:column;align-items:${isExpanded ? "stretch" : "center"};background-color:${p.surface};border-right:1px solid ${p.border};border-top:0px solid ${p.border};z-index:var(--z-sidebar, 30);box-sizing:border-box;transition:width 0.2s ease;`}>
+    <>
+      {isMobileOpen && (
+        <div
+          class="mobile-sidebar-backdrop"
+          onClick$={() => {
+            ctx.mobileSidebarOpen.value = false;
+          }}
+        />
+      )}
+      <aside
+        class={`app-sidebar ${isMobileOpen ? "mobile-open" : ""}`}
+        style={`position:fixed;left:0;top:var(--titlebar-height, 2.1rem);bottom:0;width:var(--sidebar-width);max-width:var(--sidebar-width);display:flex;flex-direction:column;align-items:${isExpanded ? "stretch" : "center"};background-color:${p.surface};border-right:1px solid ${p.border};border-top:0px solid ${p.border};z-index:var(--z-sidebar, 30);box-sizing:border-box;transition:width 0.2s ease;`}
+      >
 
-      {/* ── Logo header ────────────────────────────────────────────────── */}
-      <div style={`width:100%;height:calc(var(--header-box-height, 3.4rem) + env(safe-area-inset-top, 0px));min-height:calc(var(--header-box-height, 3.4rem) + env(safe-area-inset-top, 0px));max-height:calc(var(--header-box-height, 3.4rem) + env(safe-area-inset-top, 0px));padding-top:env(safe-area-inset-top, 0px);flex-shrink:0;display:flex;align-items:center;justify-content:${isExpanded ? "flex-start" : "center"};padding-left:${isExpanded ? "1rem" : "0"};padding-right:${isExpanded ? "1rem" : "0"};border-bottom:1px solid ${p.border};box-sizing:border-box;`}>
-        <Link href="/dashboard" style={`display:flex;align-items:center;gap:0.625rem;color:${p.iconActive};text-decoration:none;`}>
-          {isExpanded ? (
-            /* Apple-style icon (no glow) when open */
-            <div style="width:1.85rem;height:1.85rem;border-radius:0.55rem;overflow:hidden;flex-shrink:0;display:flex;align-items:center;justify-content:center;">
-              <svg width="28" height="28" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:100%;">
-                <rect width="512" height="512" fill="url(#bk_logo_grad_sidebar)" />
-                <path d="M256 128C233.909 128 216 145.909 216 168C216 190.091 233.909 208 256 208C278.091 208 296 190.091 296 168C296 145.909 278.091 128 256 128ZM256 128V96M400 303C364.819 342.86 313.345 368 256 368C198.655 368 147.181 342.86 112 303M235.917 202.587L112 416M276.083 202.587L400 416" stroke="#F4F4F4" stroke-width="36" stroke-linecap="round" stroke-linejoin="round" />
-                <defs>
-                  <linearGradient id="bk_logo_grad_sidebar" x1="256" y1="0" x2="256" y2="512" gradientUnits="userSpaceOnUse">
-                    <stop stop-color="#BF2F00" />
-                    <stop offset="1" stop-color="#D97757" />
-                  </linearGradient>
-                </defs>
+        {/* ── Logo header ────────────────────────────────────────────────── */}
+        <div style={`width:100%;height:calc(var(--header-box-height, 3.4rem) + env(safe-area-inset-top, 0px));min-height:calc(var(--header-box-height, 3.4rem) + env(safe-area-inset-top, 0px));max-height:calc(var(--header-box-height, 3.4rem) + env(safe-area-inset-top, 0px));padding-top:env(safe-area-inset-top, 0px);flex-shrink:0;display:flex;align-items:center;justify-content:${isExpanded ? "space-between" : "center"};padding-left:${isExpanded ? "1rem" : "0"};padding-right:${isExpanded ? "1rem" : "0"};border-bottom:1px solid ${p.border};box-sizing:border-box;`}>
+          <Link
+            href="/dashboard"
+            onClick$={() => { ctx.mobileSidebarOpen.value = false; }}
+            style={`display:flex;align-items:center;gap:0.625rem;color:${p.iconActive};text-decoration:none;`}
+          >
+            {isExpanded ? (
+              /* Apple-style icon (no glow) when open */
+              <div style="width:1.85rem;height:1.85rem;border-radius:0.55rem;overflow:hidden;flex-shrink:0;display:flex;align-items:center;justify-content:center;">
+                <svg width="28" height="28" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:100%;">
+                  <rect width="512" height="512" fill="url(#bk_logo_grad_sidebar)" />
+                  <path d="M256 128C233.909 128 216 145.909 216 168C216 190.091 233.909 208 256 208C278.091 208 296 190.091 296 168C296 145.909 278.091 128 256 128ZM256 128V96M400 303C364.819 342.86 313.345 368 256 368C198.655 368 147.181 342.86 112 303M235.917 202.587L112 416M276.083 202.587L400 416" stroke="#F4F4F4" stroke-width="36" stroke-linecap="round" stroke-linejoin="round" />
+                  <defs>
+                    <linearGradient id="bk_logo_grad_sidebar" x1="256" y1="0" x2="256" y2="512" gradientUnits="userSpaceOnUse">
+                      <stop stop-color="#BF2F00" />
+                      <stop offset="1" stop-color="#D97757" />
+                    </linearGradient>
+                  </defs>
+                </svg>
+              </div>
+            ) : (
+              /* Monotone outlined logo when collapsed */
+              <svg width="28" height="28" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg" style="width:1.5rem;height:1.5rem;flex-shrink:0;">
+                <path
+                  d="M14 4.66683C12.3892 4.66683 11.0833 5.97267 11.0833 7.5835C11.0833 9.19433 12.3892 10.5002 14 10.5002C15.6108 10.5002 16.9167 9.19433 16.9167 7.5835C16.9167 5.97267 15.6108 4.66683 14 4.66683ZM14 4.66683V2.3335M24.5 17.4272C21.9347 20.3337 18.1814 22.1668 14 22.1668C9.81858 22.1668 6.06531 20.3337 3.5 17.4272M12.5356 10.1055L3.5 25.6668M15.4644 10.1055L24.5 25.6668"
+                  stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"
+                />
               </svg>
-            </div>
-          ) : (
-            /* Monotone outlined logo when collapsed */
-            <svg width="28" height="28" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg" style="width:1.5rem;height:1.5rem;flex-shrink:0;">
-              <path
-                d="M14 4.66683C12.3892 4.66683 11.0833 5.97267 11.0833 7.5835C11.0833 9.19433 12.3892 10.5002 14 10.5002C15.6108 10.5002 16.9167 9.19433 16.9167 7.5835C16.9167 5.97267 15.6108 4.66683 14 4.66683ZM14 4.66683V2.3335M24.5 17.4272C21.9347 20.3337 18.1814 22.1668 14 22.1668C9.81858 22.1668 6.06531 20.3337 3.5 17.4272M12.5356 10.1055L3.5 25.6668M15.4644 10.1055L24.5 25.6668"
-                stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"
-              />
-            </svg>
-          )}
-          {isExpanded && <span style="font-weight:700;font-size:0.9375rem;letter-spacing:-0.01em;white-space:nowrap;">BusinessKit</span>}
-        </Link>
-      </div>
+            )}
+            {isExpanded && <span style="font-weight:700;font-size:0.9375rem;letter-spacing:-0.01em;white-space:nowrap;">BusinessKit</span>}
+          </Link>
+
+          {/* Close button on mobile slide over */}
+          <button
+            type="button"
+            class="mobile-sidebar-close-btn"
+            onClick$={() => {
+              ctx.mobileSidebarOpen.value = false;
+            }}
+            title="Close Menu"
+            style="display:none;align-items:center;justify-content:center;width:1.85rem;height:1.85rem;border-radius:0.45rem;border:1px solid var(--border);background:transparent;color:var(--text-secondary);cursor:pointer;padding:0;"
+          >
+            <LuX style="width:1.15rem;height:1.15rem;" />
+          </button>
+        </div>
 
       {/* ── Profile switcher (top of nav — mirrors ThinSidebar) ────────── */}
       <div style={`position:relative;width:100%;margin-top:1rem;margin-bottom:0.65rem;display:flex;justify-content:${isExpanded ? "stretch" : "center"};padding:${isExpanded ? "0 0.625rem" : "0"};box-sizing:border-box;`}>
@@ -941,6 +973,7 @@ export default component$(() => {
               key={id}
               href={href}
               title={label}
+              onClick$={() => { ctx.mobileSidebarOpen.value = false; }}
               style={isExpanded
                 ? `display:flex;align-items:center;gap:0.625rem;width:100%;padding:0.45rem 0.625rem;border-radius:0.375rem;color:${color};background-color:${bg};text-decoration:none;transition:background-color 0.15s;box-sizing:border-box;`
                 : `${BTN} color:${color}; background-color:${bg};`}
@@ -990,6 +1023,7 @@ export default component$(() => {
               key={id}
               href={href}
               title={label}
+              onClick$={() => { ctx.mobileSidebarOpen.value = false; }}
               style={isExpanded
                 ? `display:flex;align-items:center;gap:0.625rem;width:100%;padding:0.45rem 0.625rem;border-radius:0.375rem;color:${isActive ? p.iconActive : p.iconInactive};background-color:${isActive ? p.activeBackground : "transparent"};text-decoration:none;transition:background-color 0.15s;box-sizing:border-box;`
                 : `${BTN} color:${isActive ? p.iconActive : p.iconInactive}; background-color:${isActive ? p.activeBackground : "transparent"};`}
@@ -1001,7 +1035,10 @@ export default component$(() => {
         })}
 
         {/* User menu button */}
-        <div style="position:relative;">
+        <div
+          class="bk-user-menu-wrap"
+          style={`position:relative;${isExpanded ? "width:100%;" : ""}`}
+        >
           <button
             ref={menuBtnRef}
             type="button"
@@ -1018,18 +1055,21 @@ export default component$(() => {
           {menuOpen.value && (
             <div
               ref={menuRef}
-              style="position:absolute;bottom:0.25rem;left:100%;margin-left:0.5rem;min-width:11rem;background-color:var(--surface-2);border:1px solid var(--border);border-radius:0.5rem;box-shadow:0 10px 30px rgba(0,0,0,0.35);display:flex;flex-direction:column;z-index:10001;"
+              class="bk-user-menu-dropdown"
+              style={isMobileOpen
+                ? "position:absolute;bottom:100%;left:0;right:0;margin-bottom:0.5rem;width:100%;max-height:min(380px, 60vh);overflow-y:auto;background-color:var(--surface-2);border:1px solid var(--border);border-radius:0.5rem;box-shadow:0 10px 30px rgba(0,0,0,0.35);display:flex;flex-direction:column;z-index:10001;box-sizing:border-box;"
+                : "position:absolute;bottom:0.25rem;left:100%;margin-left:0.5rem;min-width:11rem;background-color:var(--surface-2);border:1px solid var(--border);border-radius:0.5rem;box-shadow:0 10px 30px rgba(0,0,0,0.35);display:flex;flex-direction:column;z-index:10001;"}
             >
               {/* 1 — signed in as */}
               {userEmail.value && (
                 <div style="padding:0.75rem 1rem;border-bottom:1px solid var(--border);">
                   <div style="font-size:0.6875rem;font-weight:600;color:var(--text-secondary);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:2px;">Signed in as</div>
-                  <div style="font-size:0.75rem;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:9rem;font-weight:500;">{userEmail.value}</div>
+                  <div style="font-size:0.75rem;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;font-weight:500;">{userEmail.value}</div>
                 </div>
               )}
 
               {/* 1.5 — About You (User Settings) */}
-              <button onClick$={() => { menuOpen.value = false; showUserSettings.value = true; }}
+              <button onClick$={() => { menuOpen.value = false; ctx.mobileSidebarOpen.value = false; showUserSettings.value = true; }}
                 style="display:flex;align-items:center;gap:0.5rem;padding:0.75rem 1rem;color:var(--text-primary);font-size:0.875rem;font-weight:500;text-decoration:none;transition:background-color 0.15s;background:transparent;border:none;cursor:pointer;width:100%;text-align:left;"
                 onMouseOver$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "var(--muted)"; }}
                 onMouseOut$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"; }}
@@ -1039,7 +1079,7 @@ export default component$(() => {
               </button>
 
               {/* 2 — Settings */}
-              <button onClick$={() => { menuOpen.value = false; nav("/dashboard/settings"); }}
+              <button onClick$={() => { menuOpen.value = false; ctx.mobileSidebarOpen.value = false; nav("/dashboard/settings"); }}
                 style="display:flex;align-items:center;gap:0.5rem;padding:0.75rem 1rem;color:var(--text-primary);font-size:0.875rem;font-weight:500;text-decoration:none;border-top:1px solid var(--border);transition:background-color 0.15s;background:transparent;border-left:none;border-right:none;border-bottom:none;cursor:pointer;width:100%;text-align:left;"
                 onMouseOver$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "var(--muted)"; }}
                 onMouseOut$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"; }}
@@ -1049,7 +1089,7 @@ export default component$(() => {
               </button>
 
               {/* 3 — Profile */}
-              <button onClick$={() => { menuOpen.value = false; nav("/dashboard/settings/profile"); }}
+              <button onClick$={() => { menuOpen.value = false; ctx.mobileSidebarOpen.value = false; nav("/dashboard/settings/profile"); }}
                 style="display:flex;align-items:center;gap:0.5rem;padding:0.75rem 1rem;color:var(--text-primary);font-size:0.875rem;font-weight:500;text-decoration:none;border-top:1px solid var(--border);transition:background-color 0.15s;background:transparent;border-left:none;border-right:none;border-bottom:none;cursor:pointer;width:100%;text-align:left;"
                 onMouseOver$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "var(--muted)"; }}
                 onMouseOut$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"; }}
@@ -1059,7 +1099,7 @@ export default component$(() => {
               </button>
 
               {/* 3.5 — Team */}
-              <button onClick$={() => { menuOpen.value = false; nav("/dashboard/settings/teams"); }}
+              <button onClick$={() => { menuOpen.value = false; ctx.mobileSidebarOpen.value = false; nav("/dashboard/settings/teams"); }}
                 style="display:flex;align-items:center;gap:0.5rem;padding:0.75rem 1rem;color:var(--text-primary);font-size:0.875rem;font-weight:500;text-decoration:none;border-top:1px solid var(--border);transition:background-color 0.15s;background:transparent;border-left:none;border-right:none;border-bottom:none;cursor:pointer;width:100%;text-align:left;"
                 onMouseOver$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "var(--muted)"; }}
                 onMouseOut$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"; }}
@@ -1070,7 +1110,7 @@ export default component$(() => {
 
               {/* 4 — Workspace Status */}
               <button
-                onClick$={() => { menuOpen.value = false; nav("/dashboard/settings/status"); }}
+                onClick$={() => { menuOpen.value = false; ctx.mobileSidebarOpen.value = false; nav("/dashboard/settings/status"); }}
                 style="display:flex;align-items:center;gap:0.5rem;padding:0.75rem 1rem;color:var(--text-primary);font-size:0.875rem;font-weight:500;text-decoration:none;border-top:1px solid var(--border);transition:background-color 0.15s;background:transparent;border-left:none;border-right:none;border-bottom:none;cursor:pointer;width:100%;"
                 onMouseOver$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "var(--muted)"; }}
                 onMouseOut$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"; }}
@@ -1080,7 +1120,7 @@ export default component$(() => {
               </button>
 
               {/* 4.5 — Connections */}
-              <button onClick$={() => { menuOpen.value = false; nav("/dashboard/settings/connections"); }}
+              <button onClick$={() => { menuOpen.value = false; ctx.mobileSidebarOpen.value = false; nav("/dashboard/settings/connections"); }}
                 style="display:flex;align-items:center;gap:0.5rem;padding:0.75rem 1rem;color:var(--text-primary);font-size:0.875rem;font-weight:500;text-decoration:none;border-top:1px solid var(--border);transition:background-color 0.15s;background:transparent;border-left:none;border-right:none;border-bottom:none;cursor:pointer;width:100%;text-align:left;"
                 onMouseOver$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "var(--muted)"; }}
                 onMouseOut$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"; }}
@@ -1090,7 +1130,7 @@ export default component$(() => {
               </button>
 
               {/* 4.6 — Credentials */}
-              <button onClick$={() => { menuOpen.value = false; nav("/dashboard/settings/credentials"); }}
+              <button onClick$={() => { menuOpen.value = false; ctx.mobileSidebarOpen.value = false; nav("/dashboard/settings/credentials"); }}
                 style="display:flex;align-items:center;gap:0.5rem;padding:0.75rem 1rem;color:var(--text-primary);font-size:0.875rem;font-weight:500;text-decoration:none;border-top:1px solid var(--border);transition:background-color 0.15s;background:transparent;border-left:none;border-right:none;border-bottom:none;cursor:pointer;width:100%;text-align:left;"
                 onMouseOver$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "var(--muted)"; }}
                 onMouseOut$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"; }}
@@ -1100,7 +1140,7 @@ export default component$(() => {
               </button>
 
               {/* 5 — Deploy */}
-              <button onClick$={() => { menuOpen.value = false; nav("/dashboard/deploy"); }}
+              <button onClick$={() => { menuOpen.value = false; ctx.mobileSidebarOpen.value = false; nav("/dashboard/deploy"); }}
                 style="display:flex;align-items:center;gap:0.5rem;padding:0.75rem 1rem;color:var(--text-primary);font-size:0.875rem;font-weight:500;text-decoration:none;border-top:1px solid var(--border);transition:background-color 0.15s;background:transparent;border-left:none;border-right:none;border-bottom:none;cursor:pointer;width:100%;text-align:left;"
                 onMouseOver$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "var(--muted)"; }}
                 onMouseOut$={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"; }}
@@ -1131,5 +1171,6 @@ export default component$(() => {
         })}
       />
     </aside>
+  </>
   );
 });

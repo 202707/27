@@ -79,6 +79,8 @@ import {
   findProviderForModel,
   detectDefaultAiConnection,
   fetchAndApplyLivePricing,
+  getCachedSessionMessages,
+  setCachedSessionMessages,
 } from "~/lib/agent-config";
 
 const MODAL_DOMAIN_OPTIONS = [
@@ -137,18 +139,28 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
         await selectSession(list[0].id);
       } else if (list.length === 0) {
         await handleNewChat();
+      } else if (currentSessionId.value) {
+        await selectSession(currentSessionId.value);
       }
     } catch (err: any) {
       console.error("Failed to load chat sessions:", err);
     }
   });
 
-  const selectSession = $(async (sessionId: string) => {
+  const selectSession = $((sessionId: string) => {
     currentSessionId.value = sessionId;
     errorBanner.value = "";
-    try {
-      const history = await getChatHistory(sessionId);
-      messages.value = history.map((m: ChatMessage) => {
+
+    // 0ms Instant In-Memory Cache Hit
+    const cached = getCachedSessionMessages(sessionId);
+    if (cached && Array.isArray(cached)) {
+      messages.value = cached;
+      setTimeout(scrollToBottom, 20);
+    }
+
+    // Fetch fresh history in background
+    getChatHistory(sessionId).then((history) => {
+      const mapped = history.map((m: ChatMessage) => {
         let toolsList: UiToolAction[] | undefined;
         if (m.tool_calls_json) {
           try {
@@ -173,11 +185,21 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
           created_at: m.created_at,
         };
       });
-      setTimeout(scrollToBottom, 50);
-    } catch (err: any) {
+
+      // Update in-memory session cache
+      setCachedSessionMessages(sessionId, mapped);
+
+      // Only update UI if user is still on this session
+      if (currentSessionId.value === sessionId) {
+        messages.value = mapped;
+        setTimeout(scrollToBottom, 40);
+      }
+    }).catch((err: any) => {
       console.error("Failed to load chat history:", err);
-      errorBanner.value = typeof err === "string" ? err : err.message || "Failed to load chat history";
-    }
+      if (!cached) {
+        errorBanner.value = typeof err === "string" ? err : err.message || "Failed to load chat history";
+      }
+    });
   });
 
   const handleNewChat = $(async () => {
@@ -290,7 +312,9 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
             created_at: Date.now() / 1000,
           };
 
-          messages.value = [...messages.value, finishedAssistantMessage];
+          const updated = [...messages.value, finishedAssistantMessage];
+          messages.value = updated;
+          setCachedSessionMessages(event.payload.session_id, updated);
           streamingText.value = "";
           activeToolActions.value = [];
           isStreaming.value = false;
@@ -365,7 +389,9 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
       content: text,
       created_at: Date.now() / 1000,
     };
-    messages.value = [...messages.value, userMsg];
+    const updatedMessages = [...messages.value, userMsg];
+    messages.value = updatedMessages;
+    setCachedSessionMessages(currentSessionId.value, updatedMessages);
 
     // Reset stream signals
     streamingText.value = "";

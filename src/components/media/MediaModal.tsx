@@ -180,7 +180,7 @@ export const MediaModal = component$<MediaModalProps>(({ open, zIndex, onUploade
           url: uploadUrl.value.trim(),
           file_type: "image",
           alt_text: uploadAltText.value.trim() || null,
-          storage_provider: "url", // Must be 'url' when added via URL!
+          storage_provider: "external",
         },
       });
 

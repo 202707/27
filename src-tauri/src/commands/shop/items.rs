@@ -463,6 +463,7 @@ pub async fn shop_create_item(
     let item_type = data.item_type.unwrap_or_else(|| "physical".to_string());
     let item_currency = data.currency.unwrap_or_else(|| "INR".to_string());
     let cost_price = data.cost_price.unwrap_or(0.0);
+    let compare_price = data.compare_price.filter(|&cp| cp > 0.0);
     let default_mrp = data.default_mrp.unwrap_or(0.0);
     let unit_price = data.unit_price.unwrap_or(0.0);
     let discount_pct = data.discount_pct.unwrap_or(0.0);
@@ -528,7 +529,7 @@ pub async fn shop_create_item(
             data.video_media_id,
             data.price,
             cost_price,
-            data.compare_price,
+            compare_price,
             default_mrp,
             unit_price,
             discount_pct,
@@ -657,7 +658,11 @@ pub async fn shop_update_item(
     }
     if let Some(v) = data.compare_price {
         sets.push("compare_price = ?");
-        params.push(v.into());
+        if v <= 0.0 {
+            params.push(Option::<f64>::None.into());
+        } else {
+            params.push(v.into());
+        }
     }
     if let Some(v) = data.default_mrp {
         sets.push("default_mrp = ?");
@@ -849,11 +854,19 @@ pub async fn shop_update_item(
     }
     if let Some(ref v) = data.notes {
         sets.push("notes = ?");
-        params.push(v.clone().into());
+        if v.trim().is_empty() {
+            params.push(Option::<String>::None.into());
+        } else {
+            params.push(Some(v.clone()).into());
+        }
     }
     if let Some(ref v) = data.agent_notes {
         sets.push("agent_notes = ?");
-        params.push(v.clone().into());
+        if v.trim().is_empty() {
+            params.push(Option::<String>::None.into());
+        } else {
+            params.push(Some(v.clone()).into());
+        }
     }
 
     params.push(item_id.clone().into());

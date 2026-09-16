@@ -472,6 +472,9 @@ export const AddProductModal = component$<AddProductModalProps>(
     // Scheme & Bonus Promotion Signal
     const hasScheme = useSignal(false);
 
+    // Notes & Agent Memory Signal
+    const hasNotes = useSignal(false);
+
     // Media & Slider Modal Signals
     const hasMedia = useSignal(false);
     const mediaPickerOpen = useSignal(false);
@@ -784,6 +787,10 @@ export const AddProductModal = component$<AddProductModalProps>(
           (item.scheme_on && item.scheme_on > 0) ||
           (item.scheme_free && item.scheme_free > 0)
         );
+        hasNotes.value = Boolean(
+          (item.notes && item.notes.trim().length > 0) ||
+          (item.agent_notes && item.agent_notes.trim().length > 0)
+        );
         form.media_url = item.media_url ?? "";
         form.currency = item.currency ?? "INR";
         form.is_active = item.is_active === 1;
@@ -861,6 +868,7 @@ export const AddProductModal = component$<AddProductModalProps>(
         hasMedia.value = false;
         hasPackaging.value = false;
         hasScheme.value = false;
+        hasNotes.value = false;
         hasVariants.value = false;
         optionsStale.value = false;
         variantOptions.value = [];
@@ -955,7 +963,7 @@ export const AddProductModal = component$<AddProductModalProps>(
           user_id: activeStaffId.value || activeProfile?.user_id || undefined,
           updated_by: activeStaffId.value || activeProfile?.user_id || undefined,
           cost_price: form.cost_price ? parseFloat(form.cost_price) : 0,
-          compare_price: form.compare_price ? parseFloat(form.compare_price) : undefined,
+          compare_price: (form.compare_price && parseFloat(form.compare_price) > 0) ? parseFloat(form.compare_price) : 0,
           default_mrp: form.default_mrp ? parseFloat(form.default_mrp) : 0,
           unit_price: form.unit_price && parseFloat(form.unit_price) > 0 ? parseFloat(form.unit_price) : 0,
           additional_details: additionalDetailsStr,
@@ -982,8 +990,8 @@ export const AddProductModal = component$<AddProductModalProps>(
           sku: form.sku.trim() || undefined,
           barcode: form.barcode.trim() || undefined,
           hsn_sac_code: form.hsn_sac_code.trim() || undefined,
-          notes: form.notes.trim() || undefined,
-          agent_notes: form.agent_notes.trim() || undefined,
+          notes: form.notes.trim(),
+          agent_notes: form.agent_notes.trim(),
           media_id: hasMedia.value ? (form.media_id || undefined) : undefined,
           media_url: hasMedia.value ? (form.media_url.trim() || undefined) : undefined,
           seo_og_image: hasMedia.value ? (form.seo_og_image.trim() || form.media_url.trim() || undefined) : undefined,
@@ -1031,7 +1039,7 @@ export const AddProductModal = component$<AddProductModalProps>(
                   price: finalPrice,
                   price_delta: finalDelta,
                   cost_price: (v.cost_price && v.cost_price > 0) ? v.cost_price : (parseFloat(form.cost_price) || 0),
-                  compare_price: (v.compare_price && v.compare_price > 0) ? v.compare_price : (parseFloat(form.compare_price) || undefined),
+                  compare_price: (v.compare_price && v.compare_price > 0) ? v.compare_price : 0,
                   default_mrp: (v.default_mrp && v.default_mrp > 0) ? v.default_mrp : (parseFloat(form.default_mrp) || 0),
                   unit_price: (v.unit_price && v.unit_price > 0) ? v.unit_price : (parseFloat(form.unit_price) || 0),
                   discount_pct: (v.discount_pct && v.discount_pct > 0) ? v.discount_pct : (parseFloat(form.discount_pct) || 0),
@@ -1297,6 +1305,10 @@ export const AddProductModal = component$<AddProductModalProps>(
                     </div>
                     <input
                       type="text"
+                      name="product_sku"
+                      autoComplete="off"
+                      data-1p-ignore="true"
+                      data-lpignore="true"
                       value={form.sku}
                       onInput$={(e) => { form.sku = (e.target as HTMLInputElement).value; }}
                       placeholder="e.g. GN4KR82XP7"
@@ -1317,6 +1329,10 @@ export const AddProductModal = component$<AddProductModalProps>(
                     </label>
                     <input
                       type="text"
+                      name="product_hsn"
+                      autoComplete="off"
+                      data-1p-ignore="true"
+                      data-lpignore="true"
                       value={form.hsn_sac_code}
                       onInput$={(e) => { form.hsn_sac_code = (e.target as HTMLInputElement).value.toUpperCase(); }}
                       placeholder="e.g. 30049099"
@@ -1334,6 +1350,10 @@ export const AddProductModal = component$<AddProductModalProps>(
                     </label>
                     <input
                       type="text"
+                      name="product_barcode"
+                      autoComplete="off"
+                      data-1p-ignore="true"
+                      data-lpignore="true"
                       value={form.barcode}
                       onInput$={(e) => { form.barcode = (e.target as HTMLInputElement).value; }}
                       placeholder="e.g. 8901234567890"
@@ -1361,58 +1381,6 @@ export const AddProductModal = component$<AddProductModalProps>(
                     onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
                   />
                 </div>
-
-                <div>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.25rem" }}>
-                    <label style={{ ...labelStyle, marginBottom: 0 }}>Internal Notes / Instructions</label>
-                    <span style={{ fontSize: "0.6875rem", color: "var(--text-muted)" }}>Visible to staff & AI agents</span>
-                  </div>
-                  <textarea
-                    value={form.notes}
-                    onInput$={(e) => { form.notes = (e.target as HTMLTextAreaElement).value; }}
-                    placeholder="Product care instructions, handling rules, storage temperature, or special customer notes..."
-                    rows={2}
-                    style={{
-                      ...inputStyle,
-                      resize: "vertical",
-                      minHeight: "3.75rem",
-                      lineHeight: "1.5",
-                    }}
-                    onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
-                    onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
-                  />
-                </div>
-
-                {form.agent_notes && (
-                  <div
-                    style={{
-                      padding: "0.625rem 0.75rem",
-                      borderRadius: "var(--radius-sm, 6px)",
-                      backgroundColor: "var(--surface-2, rgba(255,255,255,0.03))",
-                      border: "1px solid var(--border)",
-                      display: "flex",
-                      flexDirection: "column",
-                      gap: "0.25rem",
-                    }}
-                  >
-                    <div style={{ display: "flex", alignItems: "center", gap: "0.375rem" }}>
-                      <span
-                        style={{
-                          fontSize: "0.6875rem",
-                          fontWeight: 600,
-                          textTransform: "uppercase",
-                          letterSpacing: "0.05em",
-                          color: "var(--accent)",
-                        }}
-                      >
-                        🤖 Agent Operational Memory
-                      </span>
-                    </div>
-                    <p style={{ margin: 0, fontSize: "0.75rem", color: "var(--text-secondary)", lineHeight: "1.4" }}>
-                      {form.agent_notes}
-                    </p>
-                  </div>
-                )}
               </div>
             </div>
 
@@ -1442,6 +1410,10 @@ export const AddProductModal = component$<AddProductModalProps>(
                     <label style={labelStyle}>Discounts (%)</label>
                     <input
                       type="number"
+                      name="product_discount"
+                      autoComplete="off"
+                      data-1p-ignore="true"
+                      data-lpignore="true"
                       min="0"
                       max="100"
                       step="0.5"
@@ -1462,6 +1434,11 @@ export const AddProductModal = component$<AddProductModalProps>(
                   </label>
                   <input
                     type="number"
+                    name="product_price"
+                    autoComplete="off"
+                    data-1p-ignore="true"
+                    data-lpignore="true"
+                    data-form-type="other"
                     min="0"
                     step="0.01"
                     value={form.price}
@@ -1479,6 +1456,11 @@ export const AddProductModal = component$<AddProductModalProps>(
                     <label style={labelStyle}>Compare At Price</label>
                     <input
                       type="number"
+                      name="product_compare_price"
+                      autoComplete="off"
+                      data-1p-ignore="true"
+                      data-lpignore="true"
+                      data-form-type="other"
                       min="0"
                       step="0.01"
                       value={form.compare_price}
@@ -1688,6 +1670,10 @@ export const AddProductModal = component$<AddProductModalProps>(
                     <label style={labelStyle}>Cost Price</label>
                     <input
                       type="number"
+                      name="product_cost_price"
+                      autoComplete="off"
+                      data-1p-ignore="true"
+                      data-lpignore="true"
                       min="0"
                       step="0.01"
                       value={form.cost_price}
@@ -1702,6 +1688,10 @@ export const AddProductModal = component$<AddProductModalProps>(
                     <label style={labelStyle}>Default MRP (Ceiling Price)</label>
                     <input
                       type="number"
+                      name="product_default_mrp"
+                      autoComplete="off"
+                      data-1p-ignore="true"
+                      data-lpignore="true"
                       min="0"
                       step="0.01"
                       value={form.default_mrp}
@@ -3532,6 +3522,147 @@ export const AddProductModal = component$<AddProductModalProps>(
                   />
                 </button>
               </div>
+
+              {/* ── Notes Accordion Card ──── */}
+              <div
+                style={{
+                  marginTop: "0.5rem",
+                  background: "var(--surface-3)",
+                  border: "1px solid var(--border)",
+                  borderRadius: "0.375rem",
+                  overflow: "hidden",
+                }}
+              >
+                <button
+                  type="button"
+                  onClick$={() => { hasNotes.value = !hasNotes.value; }}
+                  style={{
+                    width: "100%",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    padding: "0.75rem 1rem",
+                    background: "transparent",
+                    border: "none",
+                    cursor: "pointer",
+                    textAlign: "left",
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: "0.875rem", fontWeight: "500", color: "var(--text-primary)", display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                      <span>Notes</span>
+                      {(form.notes || form.agent_notes) && (
+                        <span
+                          style={{
+                            fontSize: "0.6875rem",
+                            padding: "0.1rem 0.4rem",
+                            borderRadius: "9999px",
+                            background: "var(--accent-muted, rgba(99, 102, 241, 0.15))",
+                            color: "var(--accent)",
+                            fontWeight: 600,
+                          }}
+                        >
+                          {[form.notes ? "User" : null, form.agent_notes ? "Agent (Read-only)" : null].filter(Boolean).join(" & ")}
+                        </span>
+                      )}
+                    </div>
+                    <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "2px" }}>
+                      User notes (accessible by AI agents) & AI agent memory
+                    </div>
+                  </div>
+                  <div style={{ color: "var(--text-secondary)", display: "flex", alignItems: "center" }}>
+                    {hasNotes.value ? (
+                      <LuChevronUp style={{ width: "1.125rem", height: "1.125rem" }} />
+                    ) : (
+                      <LuChevronDown style={{ width: "1.125rem", height: "1.125rem" }} />
+                    )}
+                  </div>
+                </button>
+
+                {hasNotes.value && (
+                  <div
+                    style={{
+                      padding: "0.75rem 1rem 1rem",
+                      borderTop: "1px solid var(--border)",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "0.875rem",
+                      background: "var(--surface-2)",
+                    }}
+                  >
+                    {/* Box 1: User Notes (Accessible by Agents) */}
+                    <div>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.25rem" }}>
+                        <label style={{ ...labelStyle, marginBottom: 0 }}>User Notes</label>
+                        <span style={{ fontSize: "0.6875rem", color: "var(--accent)", fontWeight: 500 }}>
+                          ⚡ Accessible by staff & AI agents
+                        </span>
+                      </div>
+                      <textarea
+                        value={form.notes}
+                        onInput$={(e) => { form.notes = (e.target as HTMLTextAreaElement).value; }}
+                        placeholder="Product care instructions, handling rules, storage temperature, or special notes (accessed by AI agents for billing & customer queries)..."
+                        rows={3}
+                        style={{
+                          ...inputStyle,
+                          resize: "vertical",
+                          minHeight: "4rem",
+                          lineHeight: "1.5",
+                        }}
+                        onFocus$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--accent)"; }}
+                        onBlur$={(e) => { (e.target as HTMLElement).style.borderColor = "var(--border)"; }}
+                      />
+                    </div>
+
+                    {/* Box 2: Agent Notes (Read Only) */}
+                    <div>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.25rem" }}>
+                        <label style={{ ...labelStyle, marginBottom: 0, color: "var(--accent)" }}>Agent Notes</label>
+                        <span style={{ fontSize: "0.6875rem", color: "var(--text-muted)" }}>
+                          🤖 Read-only (updated by AI agents)
+                        </span>
+                      </div>
+                      {form.agent_notes ? (
+                        <div
+                          style={{
+                            padding: "0.625rem 0.75rem",
+                            borderRadius: "var(--radius-sm, 6px)",
+                            backgroundColor: "var(--surface-3, rgba(255,255,255,0.03))",
+                            border: "1px solid var(--border)",
+                            color: "var(--text-secondary)",
+                            fontSize: "0.8125rem",
+                            lineHeight: "1.5",
+                            minHeight: "3.5rem",
+                            maxHeight: "8rem",
+                            overflowY: "auto",
+                            whiteSpace: "pre-wrap",
+                            wordBreak: "break-word",
+                            cursor: "default",
+                            userSelect: "text",
+                          }}
+                        >
+                          {form.agent_notes}
+                        </div>
+                      ) : (
+                        <div
+                          style={{
+                            padding: "0.625rem 0.75rem",
+                            borderRadius: "var(--radius-sm, 6px)",
+                            backgroundColor: "var(--surface-3, rgba(255,255,255,0.02))",
+                            border: "1px dashed var(--border)",
+                            color: "var(--text-muted)",
+                            fontSize: "0.75rem",
+                            fontStyle: "italic",
+                            lineHeight: "1.4",
+                          }}
+                        >
+                          No agent operational memory recorded yet. AI agents populate and update this memory automatically during operations.
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
 
             {/* ── Audit Info: Created by & Updated by (No Fill) ──── */}
@@ -3837,7 +3968,7 @@ export const AddProductModal = component$<AddProductModalProps>(
                       price: updated.price,
                       price_delta: updated.price_delta,
                       cost_price: updated.cost_price,
-                      compare_price: updated.compare_price,
+                      compare_price: (updated.compare_price && updated.compare_price > 0) ? updated.compare_price : 0,
                       default_mrp: updated.default_mrp,
                       unit_price: updated.unit_price,
                       discount_pct: updated.discount_pct,
@@ -3891,7 +4022,7 @@ export const AddProductModal = component$<AddProductModalProps>(
                         ? v.price_delta
                         : (baseSellingPrice > 0 ? (v.price || 0) - baseSellingPrice : 0),
                       cost_price: (v.cost_price && v.cost_price > 0) ? v.cost_price : (parseFloat(form.cost_price) || 0),
-                      compare_price: (v.compare_price && v.compare_price > 0) ? v.compare_price : (parseFloat(form.compare_price) || undefined),
+                      compare_price: (v.compare_price && v.compare_price > 0) ? v.compare_price : 0,
                       default_mrp: (v.default_mrp && v.default_mrp > 0) ? v.default_mrp : (parseFloat(form.default_mrp) || 0),
                       unit_price: (v.unit_price && v.unit_price > 0) ? v.unit_price : (parseFloat(form.unit_price) || 0),
                       discount_pct: (v.discount_pct && v.discount_pct > 0) ? v.discount_pct : (parseFloat(form.discount_pct) || 0),

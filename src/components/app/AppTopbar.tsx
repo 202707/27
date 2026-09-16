@@ -13,7 +13,7 @@
 
 import { component$, Slot, $, useSignal, useVisibleTask$, useContext } from "@builder.io/qwik";
 import { useLocation, useNavigate, Link } from "@builder.io/qwik-city";
-import { LuLayoutGrid, LuList, LuEye, LuRefreshCw, LuBarChart2, LuPanelLeft, LuBot, LuSearch, LuX } from "@qwikest/icons/lucide";
+import { LuLayoutGrid, LuList, LuEye, LuRefreshCw, LuBarChart2, LuPanelLeft, LuBot, LuSearch, LuX, LuMenu } from "@qwikest/icons/lucide";
 import { useAppContext } from "~/lib/app-context";
 import { useCategoryCtx } from "~/lib/category-context";
 import { CommunityCtx } from "~/lib/community-context";
@@ -365,6 +365,29 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
           0% { transform: scale(0.9); opacity: 0.9; }
           70%, 100% { transform: scale(2.4); opacity: 0; }
         }
+        .bk-topbar-logo {
+          display: none;
+        }
+        .bk-topbar-logo.is-sidebar-hidden {
+          display: flex;
+        }
+        .panel-sidebar-toggle-btn {
+          display: inline-flex !important;
+        }
+        .mobile-only-menu-btn {
+          display: none !important;
+        }
+        @media (max-width: 768px) {
+          .bk-topbar-logo {
+            display: flex !important;
+          }
+          .panel-sidebar-toggle-btn {
+            display: none !important;
+          }
+          .mobile-only-menu-btn {
+            display: inline-flex !important;
+          }
+        }
       `}</style>
       {/* License warning banner */}
       {licenseExpired && (
@@ -378,26 +401,26 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
 
         {/* Left — page title or tabs */}
         <div style="display:flex;align-items:center;min-width:0;gap:0.75rem;">
-          {ctx.sidebarMode.value === "hidden" && (
-            <Link
-              href="/dashboard"
-              title="BusinessKit"
-              style="display:flex;align-items:center;justify-content:center;width:var(--header-box-height, 3.4rem);height:var(--header-box-height, 3.4rem);margin-left:calc(-1 * var(--topbar-padding-x, 1.5rem));border-right:1px solid var(--border);color:var(--text-primary);text-decoration:none;flex-shrink:0;box-sizing:border-box;"
-            >
-              <div style="width:1.85rem;height:1.85rem;border-radius:0.55rem;overflow:hidden;display:flex;align-items:center;justify-content:center;">
-                <svg width="24" height="24" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:100%;">
-                  <rect width="512" height="512" fill="url(#bk_logo_grad_topbar)"/>
-                  <path d="M256 128C233.909 128 216 145.909 216 168C216 190.091 233.909 208 256 208C278.091 208 296 190.091 296 168C296 145.909 278.091 128 256 128ZM256 128V96M400 303C364.819 342.86 313.345 368 256 368C198.655 368 147.181 342.86 112 303M235.917 202.587L112 416M276.083 202.587L400 416" stroke="#F4F4F4" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/>
-                  <defs>
-                    <linearGradient id="bk_logo_grad_topbar" x1="256" y1="0" x2="256" y2="512" gradientUnits="userSpaceOnUse">
-                      <stop stop-color="#BF2F00"/>
-                      <stop offset="1" stop-color="#D97757"/>
-                    </linearGradient>
-                  </defs>
-                </svg>
-              </div>
-            </Link>
-          )}
+          {/* BusinessKit Logo: Always on mobile, on desktop/tablet only when sidebar is hidden */}
+          <Link
+            href="/dashboard"
+            title="BusinessKit"
+            class={`bk-topbar-logo ${ctx.sidebarMode.value === "hidden" ? "is-sidebar-hidden" : ""}`}
+            style="align-items:center;justify-content:center;width:var(--header-box-height, 3.4rem);height:var(--header-box-height, 3.4rem);margin-left:calc(-1 * var(--topbar-padding-x, 1.5rem));border-right:1px solid var(--border);color:var(--text-primary);text-decoration:none;flex-shrink:0;box-sizing:border-box;"
+          >
+            <div style="width:1.85rem;height:1.85rem;border-radius:0.55rem;overflow:hidden;display:flex;align-items:center;justify-content:center;">
+              <svg width="24" height="24" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:100%;">
+                <rect width="512" height="512" fill="url(#bk_logo_grad_topbar)"/>
+                <path d="M256 128C233.909 128 216 145.909 216 168C216 190.091 233.909 208 256 208C278.091 208 296 190.091 296 168C296 145.909 278.091 128 256 128ZM256 128V96M400 303C364.819 342.86 313.345 368 256 368C198.655 368 147.181 342.86 112 303M235.917 202.587L112 416M276.083 202.587L400 416" stroke="#F4F4F4" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/>
+                <defs>
+                  <linearGradient id="bk_logo_grad_topbar" x1="256" y1="0" x2="256" y2="512" gradientUnits="userSpaceOnUse">
+                    <stop stop-color="#BF2F00"/>
+                    <stop offset="1" stop-color="#D97757"/>
+                  </linearGradient>
+                </defs>
+              </svg>
+            </div>
+          </Link>
           {isApps ? (
             <div style="display:flex;align-items:center;gap:0.75rem;">
               <h1 style="font-size:1rem;font-weight:600;color:var(--text-primary);margin:0;white-space:nowrap;">
@@ -510,7 +533,7 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
           {loc.url.pathname.startsWith("/dashboard/community/") && loc.params.communityId && (
             <CommunityTabs communityId={loc.params.communityId} />
           )}
-          {loc.url.pathname.startsWith("/dashboard/settings") && (
+          {(loc.url.pathname.startsWith("/dashboard/settings") || loc.url.pathname.startsWith("/dashboard/deploy")) && (
             <SettingTabs />
           )}
           {isSocial && (
@@ -783,9 +806,10 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
             <span style="width:0.375rem;height:0.375rem;border-radius:9999px;background:#10b981;display:inline-block;" />
           </button>
 
-          {/* Panel Left — 3-state sidebar toggle: Open (expanded) -> Collapse (icon-only) -> Hide */}
+          {/* Panel Left — 3-state sidebar toggle: Open (expanded) -> Collapse (icon-only) -> Hide (Desktop & Tablet) */}
           <button
             type="button"
+            class="panel-sidebar-toggle-btn"
             onClick$={$(() => {
               let next: "expanded" | "collapsed" | "hidden" = "expanded";
               if (ctx.sidebarMode.value === "expanded") next = "collapsed";
@@ -799,6 +823,19 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
             title={`Sidebar mode: ${ctx.sidebarMode.value} (click to toggle Open / Collapse / Hide)`}
           >
             <LuPanelLeft style="width:1rem;height:1rem;" />
+          </button>
+
+          {/* Mobile Menu Hamburger Button — opens AppSidebar as slide over on mobile (Right end) */}
+          <button
+            type="button"
+            class="mobile-only-menu-btn"
+            onClick$={$(() => {
+              ctx.mobileSidebarOpen.value = true;
+            })}
+            title="Open Menu"
+            style="display:none;align-items:center;justify-content:center;width:2rem;height:2rem;border-radius:0.5rem;border:1px solid var(--border);background:var(--surface-1);color:var(--text-secondary);cursor:pointer;transition:all 0.15s ease;flex-shrink:0;padding:0;box-sizing:border-box;"
+          >
+            <LuMenu style="width:1.05rem;height:1.05rem;" />
           </button>
         </div>
       </div>

@@ -110,6 +110,7 @@ export default component$(() => {
   const agentChatOpen = useSignal(false);
   const agentChatWidth = useSignal(420);
   const appsSearchQuery = useSignal("");
+  const mobileSidebarOpen = useSignal(false);
   const bootStep = useSignal("Initializing...");
 
   // eslint-disable-next-line qwik/no-use-visible-task
@@ -126,7 +127,7 @@ export default component$(() => {
 
   // Provide AppContext to all children
   useContextProvider(AppContext, {
-    license, org, organizations, profiles, activeProfileId, installedApps, theme, loading, viewMode, sidebarMode, agentChatOpen, agentChatWidth, appsSearchQuery,
+    license, org, organizations, profiles, activeProfileId, installedApps, theme, loading, viewMode, sidebarMode, agentChatOpen, agentChatWidth, appsSearchQuery, mobileSidebarOpen,
   } satisfies AppContextState);
 
   // ── CategoryCtx — shared between category pages and AppTopbar ────────────
@@ -256,7 +257,25 @@ export default component$(() => {
       });
     });
 
-    return () => document.removeEventListener("keydown", onKey);
+    // ── Window Focus Listener: Auto-sync active profile to Rust backend ──────
+    const onWindowFocus = () => {
+      const myProfile = (typeof sessionStorage !== "undefined" ? sessionStorage.getItem("bk-window-profile") : null) || activeProfileId.value;
+      if (myProfile) {
+        import("~/lib/ipc").then(({ getActiveProfileId, switchProject }) => {
+          getActiveProfileId().then(currentRustId => {
+            if (currentRustId && currentRustId !== myProfile) {
+              switchProject(myProfile).catch(() => {});
+            }
+          }).catch(() => {});
+        }).catch(() => {});
+      }
+    };
+    window.addEventListener("focus", onWindowFocus);
+
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      window.removeEventListener("focus", onWindowFocus);
+    };
   });
 
   // ── Native window title: "ProfileName · RouteName" ───────────────────────
@@ -266,7 +285,8 @@ export default component$(() => {
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(({ track }) => {
     track(() => activeProfileId.value);
-    track(() => loc.url.pathname);
+    const pathname = track(() => loc.url.pathname);
+    mobileSidebarOpen.value = false;
 
     const activeProfile = profiles.value.find(p => p.id === activeProfileId.value);
     const profileName = activeProfile?.title ?? org.value?.name ?? "BusinessKit";
@@ -380,12 +400,14 @@ export default component$(() => {
       // ── Step 4: Resolve active profile ───────────────────────────────────────
       // Priority:
       //   1. ?switch=profileId or ?profile=profileId — explicit window / sidebar navigation
-      //   2. Rust in-memory state  — survives webview reloads (process stays alive)
-      //   3. localStorage  — survives app restarts
-      //   4. First profile  — fallback on first ever launch
+      //   2. sessionStorage (bk-window-profile) — strictly isolated per window on reload
+      //   3. Rust in-memory state  — survives webview reloads if single window
+      //   4. localStorage (bk-active-profile) — global fallback on fresh app launch
+      //   5. First profile  — fallback on first ever launch
       const searchParams = new URLSearchParams(window.location.search);
       const switchParam = searchParams.get("switch") || searchParams.get("profile");
-      const requestedId = switchParam || null;
+      const windowStoredId = typeof sessionStorage !== "undefined" ? sessionStorage.getItem("bk-window-profile") : null;
+      const requestedId = switchParam || windowStoredId || null;
 
       // Check Rust state (survives webview reload)
       let rustActiveId: string | null = null;
@@ -400,8 +422,11 @@ export default component$(() => {
         (storedId   && finalProfiles.find(p => p.id === storedId)   ? storedId   : null) ??
         finalProfiles[0]?.id ?? null;
 
-      // Persist choice so next restart remembers
-      if (resolvedId) localStorage.setItem("bk-active-profile", resolvedId);
+      // Persist choice so window reload retains its own profile & app restart remembers
+      if (resolvedId) {
+        if (typeof sessionStorage !== "undefined") sessionStorage.setItem("bk-window-profile", resolvedId);
+        localStorage.setItem("bk-active-profile", resolvedId);
+      }
 
       license.value = lic;
       org.value = activeOrg;

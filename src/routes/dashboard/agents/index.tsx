@@ -47,12 +47,22 @@ import {
 import { invoke } from "@tauri-apps/api/core";
 import { listen, UnlistenFn } from "@tauri-apps/api/event";
 import { ProviderIcon } from "~/components/common/ProviderIcon";
+import { MobileAppDock } from "~/components/MobileAppDock";
 import {
   AGENT_PROVIDER_OPTIONS as PROVIDER_OPTIONS,
   AGENT_MODEL_OPTIONS as MODEL_OPTIONS,
   getModelDisplayName,
   detectDefaultAiConnection,
   fetchAndApplyLivePricing,
+  getCachedSessionMessages,
+  setCachedSessionMessages,
+  deleteCachedSession,
+  getCachedSessionsList,
+  setCachedSessionsList,
+  getCachedActiveSessionId,
+  setCachedActiveSessionId,
+  setCachedAgentAnalytics,
+  setCachedStaffLookup,
 } from "~/lib/agent-config";
 import {
   startChatSession,
@@ -227,7 +237,7 @@ const STYLES = `
 
   @media (max-width: 768px) {
     .agents-page-wrap {
-      padding: 0.5rem 0.5rem calc(4.5rem + env(safe-area-inset-bottom, 0px)) 0.5rem;
+      padding: 0.5rem 0.5rem calc(7.25rem + env(safe-area-inset-bottom, 0px)) 0.5rem !important;
     }
   }
 
@@ -577,12 +587,17 @@ const STYLES = `
 export default component$(() => {
   useStylesScoped$(STYLES);
 
+  const initSessions = (getCachedSessionsList() || []) as ChatSession[];
+  const initActiveId = getCachedActiveSessionId() || (initSessions.length > 0 ? initSessions[0].id : null);
+  const initActiveSession = initSessions.find((s) => s.id === initActiveId);
+  const initMessages = initActiveId ? ((getCachedSessionMessages(initActiveId) || []) as UiMessage[]) : [];
+
   // Sessions & Active Thread State
-  const sessions = useSignal<ChatSession[]>([]);
-  const currentSessionId = useSignal<string | null>(null);
-  const currentSessionTitle = useSignal<string>("New Conversation");
-  const messages = useSignal<UiMessage[]>([]);
-  const loadingSessions = useSignal(true);
+  const sessions = useSignal<ChatSession[]>(initSessions);
+  const currentSessionId = useSignal<string | null>(initActiveId);
+  const currentSessionTitle = useSignal<string>(initActiveSession?.title || "New Conversation");
+  const messages = useSignal<UiMessage[]>(initMessages);
+  const loadingSessions = useSignal(initSessions.length === 0);
   const searchQuery = useSignal("");
   const sessionLimit = useSignal(30);
 
@@ -626,14 +641,23 @@ export default component$(() => {
   });
 
   const loadSessions = $(async () => {
-    loadingSessions.value = true;
+    if (sessions.value.length === 0) {
+      loadingSessions.value = true;
+    }
     try {
       const list = await listChatSessions();
       sessions.value = list;
+      setCachedSessionsList(list);
       if (list.length > 0 && !currentSessionId.value) {
         await selectSession(list[0].id);
       } else if (list.length === 0 && !currentSessionId.value) {
         await handleNewChat();
+      } else if (currentSessionId.value) {
+        const updated = list.find((s) => s.id === currentSessionId.value);
+        if (updated && updated.title) {
+          currentSessionTitle.value = updated.title;
+        }
+        await selectSession(currentSessionId.value);
       }
     } catch (err: any) {
       console.error("Failed to load chat sessions:", err);
@@ -645,6 +669,7 @@ export default component$(() => {
   const selectSession = $((sessionId: string) => {
     // Instant visual update without delay
     currentSessionId.value = sessionId;
+    setCachedActiveSessionId(sessionId);
     modelSwitcherOpen.value = false;
     autoMenuOpen.value = false;
     slashMenuOpen.value = false;
@@ -657,10 +682,16 @@ export default component$(() => {
       currentSessionTitle.value = sess.title || "Conversation";
     }
 
-    // Fetch history in background
+    // 0ms Instant In-Memory Cache Hit
+    const cached = getCachedSessionMessages(sessionId);
+    if (cached && Array.isArray(cached)) {
+      messages.value = cached;
+      setTimeout(scrollToBottom, 20);
+    }
+
+    // Fetch fresh history in background
     getChatHistory(sessionId).then((history) => {
-      if (currentSessionId.value !== sessionId) return; // session changed in-flight
-      messages.value = history.map((m: ChatMessage) => {
+      const mapped = history.map((m: ChatMessage) => {
         let toolsList: UiToolAction[] | undefined;
         if (m.tool_calls_json) {
           try {
@@ -686,10 +717,20 @@ export default component$(() => {
           created_at: m.created_at,
         };
       });
-      setTimeout(scrollToBottom, 40);
+
+      // Update in-memory session cache
+      setCachedSessionMessages(sessionId, mapped);
+
+      // Only update UI if user is still on this session
+      if (currentSessionId.value === sessionId) {
+        messages.value = mapped;
+        setTimeout(scrollToBottom, 40);
+      }
     }).catch((err) => {
       console.error("Failed to load chat history:", err);
-      errorBanner.value = typeof err === "string" ? err : err.message || "Failed to load chat history";
+      if (!cached) {
+        errorBanner.value = typeof err === "string" ? err : err.message || "Failed to load chat history";
+      }
     });
   });
 
@@ -752,8 +793,11 @@ export default component$(() => {
 
     // Create session asynchronously in background
     startChatSession().then((newSession) => {
-      sessions.value = [newSession, ...sessions.value];
+      const updatedList = [newSession, ...sessions.value];
+      sessions.value = updatedList;
+      setCachedSessionsList(updatedList);
       currentSessionId.value = newSession.id;
+      setCachedActiveSessionId(newSession.id);
       currentSessionTitle.value = newSession.title || "New Conversation";
     }).catch((err) => {
       console.error("Failed to start new chat session:", err);
@@ -817,6 +861,7 @@ export default component$(() => {
 
   const handleDeleteSession = $(async (sessionId: string) => {
     sessionMenuOpenId.value = null;
+    deleteCachedSession(sessionId);
     try {
       await deleteChatSession(sessionId);
       const remaining = sessions.value.filter((s) => s.id !== sessionId);
@@ -917,7 +962,21 @@ export default component$(() => {
       autoMode.value = savedAuto;
     }
     fetchAndApplyLivePricing().catch(() => {});
-    getAgentAnalytics().catch(() => {});
+    getAgentAnalytics().then((data) => {
+      setCachedAgentAnalytics(data);
+    }).catch(() => {});
+
+    invoke<any[]>("shop_list_staff", {}).then((staffList) => {
+      if (Array.isArray(staffList)) {
+        const map: Record<string, string> = {};
+        for (const s of staffList) {
+          const fullName = [s.first_name, s.last_name].filter(Boolean).join(" ").trim() || s.display_name || s.name;
+          if (s.id && fullName) map[s.id] = fullName;
+          if (s.user_id && fullName) map[s.user_id] = fullName;
+        }
+        setCachedStaffLookup(map);
+      }
+    }).catch(() => {});
 
     // Auto-close open dropdowns when clicking outside
     const handleDocumentPointerDown = (e: MouseEvent) => {
@@ -983,7 +1042,9 @@ export default component$(() => {
             created_at: Date.now() / 1000,
           };
 
-          messages.value = [...messages.value, finishedAssistantMessage];
+          const updated = [...messages.value, finishedAssistantMessage];
+          messages.value = updated;
+          setCachedSessionMessages(event.payload.session_id, updated);
           streamingText.value = "";
           activeToolActions.value = [];
           isStreaming.value = false;
@@ -1106,7 +1167,9 @@ export default component$(() => {
       attachmentName,
       created_at: Date.now() / 1000,
     };
-    messages.value = [...messages.value, userMsg];
+    const updatedMessages = [...messages.value, userMsg];
+    messages.value = updatedMessages;
+    setCachedSessionMessages(targetSessionId, updatedMessages);
 
     // Reset stream signals
     streamingText.value = "";
@@ -2074,6 +2137,7 @@ export default component$(() => {
           </div>
         </div>
       </div>
+      <MobileAppDock active="agents" />
     </div>
   );
 });

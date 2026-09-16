@@ -178,6 +178,10 @@ export default component$(() => {
             style="padding: 0.35rem 0.75rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 2rem; font-size: 0.75rem; font-weight: 600; color: var(--text-primary); cursor: pointer; display: flex; align-items: center; gap: 0.4rem;">
             <span>⚡</span> Connect OpenAI
           </button>
+          <button type="button" onClick$={() => openPresetModal("groq", "Groq Cloud (LPU)", "openai/gpt-oss-120b")}
+            style="padding: 0.35rem 0.75rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 2rem; font-size: 0.75rem; font-weight: 600; color: var(--text-primary); cursor: pointer; display: flex; align-items: center; gap: 0.4rem;">
+            <span>⚡</span> Connect Groq
+          </button>
           <button type="button" onClick$={() => openPresetModal("gst_einvoice", "GST Portal / GSP E-Invoice")}
             style="padding: 0.35rem 0.75rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 2rem; font-size: 0.75rem; font-weight: 600; color: var(--text-primary); cursor: pointer; display: flex; align-items: center; gap: 0.4rem;">
             <span>🇮🇳</span> Connect GST / E-Invoice

@@ -41,11 +41,14 @@ import {
   LuExternalLink,
   LuCopy,
   LuHome,
+  LuLayoutGrid,
+  LuBot,
 } from "@qwikest/icons/lucide";
 import { useAppContext } from "~/lib/app-context";
 import { getProfileAnalytics, checkForUpdates } from "~/lib/ipc";
 import type { ProfileAnalytics } from "~/lib/types";
 import { AppsDashboardCard } from "~/components/AppsDashboardCard";
+import { MobileAppDock } from "~/components/MobileAppDock";
 
 interface SettingsData {
   id?: string;
@@ -180,19 +183,83 @@ export default component$(() => {
         grid-template-columns: repeat(2, minmax(0, 1fr));
       }
     }
-    @container (max-width: 500px) {
-      .stats-grid {
-        grid-template-columns: 1fr;
-      }
-    }
     @media (max-width: 1024px) {
       .stats-grid {
         grid-template-columns: repeat(2, minmax(0, 1fr));
       }
     }
-    @media (max-width: 480px) {
+    @media (max-width: 768px) {
       .stats-grid {
-        grid-template-columns: 1fr;
+        display: grid !important;
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+        gap: 0.65rem !important;
+      }
+      .stat-card {
+        padding: 0.85rem 0.95rem !important;
+      }
+      .stat-value {
+        font-size: 1.35rem !important;
+      }
+    }
+
+    /* App Cards Grid: 2 rows on desktop/tablet, 3-row horizontal slide on mobile with 0 left padding */
+    .dash-apps-slider {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 1rem;
+      margin-bottom: 0;
+      width: 100%;
+    }
+
+    @container (max-width: 1100px) {
+      .dash-apps-slider {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+      }
+    }
+
+    @container (max-width: 768px) {
+      .dash-apps-slider {
+        grid-template-columns: none !important;
+        grid-auto-flow: column !important;
+        grid-template-rows: repeat(3, auto) !important;
+        grid-auto-columns: min(85vw, 320px) !important;
+      }
+    }
+
+    @media (max-width: 1100px) {
+      .dash-apps-slider {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+      }
+    }
+
+    @media (max-width: 768px) {
+      .dash-apps-slider {
+        display: grid !important;
+        grid-template-columns: none !important;
+        grid-auto-flow: column !important;
+        grid-template-rows: repeat(3, auto) !important;
+        grid-auto-columns: min(85vw, 320px) !important;
+        overflow-x: auto !important;
+        scroll-snap-type: x mandatory !important;
+        -webkit-overflow-scrolling: touch !important;
+        gap: 0.75rem !important;
+        padding: 0 0 0.75rem 0 !important;
+        scrollbar-width: none !important;
+        -ms-overflow-style: none !important;
+        margin: 0 !important;
+        box-sizing: border-box !important;
+      }
+      .dash-apps-slider::-webkit-scrollbar {
+        display: none !important;
+      }
+      .dash-apps-slider > * {
+        scroll-snap-align: start !important;
+        width: min(85vw, 320px) !important;
+        min-width: min(85vw, 320px) !important;
+        max-width: min(85vw, 320px) !important;
+        flex-shrink: 0 !important;
+        box-sizing: border-box !important;
+        display: block !important;
       }
     }
 
@@ -671,7 +738,7 @@ export default component$(() => {
   });
 
   return (
-    <div>
+    <div class="dashboard-root">
 
       {/* Welcome card */}
       <div class="welcome-card-wrap">
@@ -810,7 +877,7 @@ export default component$(() => {
         const displayCards = [...installedCards, ...fillCards].slice(0, 8);
 
         return (
-          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1rem; margin-bottom: 0;">
+          <div class="dash-apps-slider">
             {displayCards.map(app => {
               if (app.isInstallable) {
                 const isFreeApp = app.id === "store" || app.id === "links" || app.id === "link-in-bio";
@@ -1250,6 +1317,9 @@ export default component$(() => {
           </div>
         </div>
       </div>
+
+      {/* iPhone 4-Icon Mobile Dock (mobile breakpoint only) */}
+      <MobileAppDock active="home" />
     </div>
   );
 });

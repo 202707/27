@@ -18,6 +18,7 @@ pub struct MediaRow {
     pub profile_id: String,
     pub user_id: String,
     pub filename: String,
+    pub name: String,
     pub url: String,
     pub local_url: Option<String>,
     pub file_type: String,
@@ -26,6 +27,7 @@ pub struct MediaRow {
     pub width: Option<i64>,
     pub height: Option<i64>,
     pub alt_text: Option<String>,
+    pub thumbnail_url: Option<String>,
     pub storage_provider: String,
     pub asset_id: Option<String>,
     pub created_at: i64,
@@ -52,6 +54,7 @@ pub struct WebflowConfig {
 #[derive(Debug, Deserialize)]
 pub struct CreateMediaData {
     pub filename: String,
+    pub name: Option<String>,
     pub url: String,
     pub file_type: Option<String>,
     pub mime_type: Option<String>,
@@ -63,7 +66,14 @@ pub struct CreateMediaData {
     pub storage_provider: Option<String>, // 'r2' | 'webflow'
 }
 
-const SELECT_COLS: &str = "id, profile_id, user_id, filename, url, local_url, file_type, mime_type, size_bytes, width, height, alt_text, storage_provider, asset_id, created_at, updated_at";
+#[derive(Debug, Deserialize)]
+pub struct UpdateMediaData {
+    pub name: Option<String>,
+    pub filename: Option<String>,
+    pub alt_text: Option<String>,
+}
+
+const SELECT_COLS: &str = "id, profile_id, user_id, filename, name, url, local_url, file_type, mime_type, size_bytes, width, height, alt_text, thumbnail_url, storage_provider, asset_id, created_at, updated_at";
 
 fn row_to_media(row: crate::db::turso::TursoRow) -> MediaRow {
     MediaRow {
@@ -71,18 +81,20 @@ fn row_to_media(row: crate::db::turso::TursoRow) -> MediaRow {
         profile_id: row.get(1).unwrap_or_default(),
         user_id: row.get(2).unwrap_or_else(|_| "owner".to_string()),
         filename: row.get(3).unwrap_or_default(),
-        url: row.get(4).unwrap_or_default(),
-        local_url: row.get(5).ok(),
-        file_type: row.get(6).unwrap_or_else(|_| "image".to_string()),
-        mime_type: row.get(7).ok(),
-        size_bytes: row.get(8).unwrap_or(0),
-        width: row.get(9).ok(),
-        height: row.get(10).ok(),
-        alt_text: row.get(11).ok(),
-        storage_provider: row.get(12).unwrap_or_else(|_| "r2".to_string()),
-        asset_id: row.get(13).ok(),
-        created_at: row.get(14).unwrap_or(0),
-        updated_at: row.get(15).unwrap_or(0),
+        name: row.get(4).unwrap_or_default(),
+        url: row.get(5).unwrap_or_default(),
+        local_url: row.get(6).ok(),
+        file_type: row.get(7).unwrap_or_else(|_| "image".to_string()),
+        mime_type: row.get(8).ok(),
+        size_bytes: row.get(9).unwrap_or(0),
+        width: row.get(10).ok(),
+        height: row.get(11).ok(),
+        alt_text: row.get(12).ok(),
+        thumbnail_url: row.get(13).ok(),
+        storage_provider: row.get(14).unwrap_or_else(|_| "r2".to_string()),
+        asset_id: row.get(15).ok(),
+        created_at: row.get(16).unwrap_or(0),
+        updated_at: row.get(17).unwrap_or(0),
     }
 }
 
@@ -578,7 +590,13 @@ async fn process_media_upload(
             }
         }
     }
-    Ok((raw_url.to_string(), None, 0, "r2".to_string(), None))
+    let provider = provider_setting.unwrap_or("external").to_lowercase();
+    let provider_name = if provider == "url" || provider == "external" || raw_url.starts_with("http://") || raw_url.starts_with("https://") {
+        "external".to_string()
+    } else {
+        provider
+    };
+    Ok((raw_url.to_string(), None, 0, provider_name, None))
 }
 
 /// Get Cloudflare R2 config directly from database connection for given profile.
@@ -848,7 +866,8 @@ pub async fn upload_invoice_attachment(
         id,
         profile_id: profile_id.to_string(),
         user_id: "owner".to_string(),
-        filename: final_filename,
+        filename: final_filename.clone(),
+        name: final_filename,
         url: hosted_url,
         local_url: local_path,
         file_type: file_type.to_string(),
@@ -857,6 +876,7 @@ pub async fn upload_invoice_attachment(
         width: None,
         height: None,
         alt_text: Some("Purchase Invoice Attachment".to_string()),
+        thumbnail_url: None,
         storage_provider: provider,
         asset_id,
         created_at: 0,
@@ -1226,7 +1246,10 @@ pub async fn media_list(
 
     if let Some(ref s) = search {
         if !s.trim().is_empty() {
-            query.push_str(&format!(" AND (filename LIKE '%{}%' OR alt_text LIKE '%{}%')", s, s));
+            query.push_str(&format!(
+                " AND (filename LIKE '%{0}%' OR name LIKE '%{0}%' OR alt_text LIKE '%{0}%')",
+                s
+            ));
         }
     }
 
@@ -1313,15 +1336,17 @@ pub async fn media_create(
         data.mime_type.clone()
     };
 
+    let name = data.name.unwrap_or_else(|| final_filename.clone());
+
     conn.execute(
         "INSERT INTO media \
-         (id, profile_id, user_id, filename, name, url, local_url, file_type, media_type, mime_type, size_bytes, width, height, alt_text, storage_provider, asset_id) \
-         VALUES (?1,?2,'owner',?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)",
+         (id, profile_id, user_id, filename, name, url, local_url, file_type, media_type, mime_type, size_bytes, width, height, alt_text, thumbnail_url, storage_provider, asset_id) \
+         VALUES (?1,?2,'owner',?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,NULL,?14,?15)",
         crate::turso_params![
             id.clone(),
             profile_id.clone(),
             final_filename.clone(),
-            final_filename,
+            name,
             cdn_url,
             local_url,
             file_type.clone(),
@@ -1353,6 +1378,75 @@ pub async fn media_create(
     }
 }
 
+/// Update media item metadata (name, filename, alt_text).
+#[tauri::command]
+pub async fn media_update(
+    media_id: String,
+    data: UpdateMediaData,
+    state: State<'_, Arc<AppState>>,
+) -> Result<MediaRow, String> {
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    conn.execute(
+        "UPDATE media SET \
+           name        = COALESCE(?1, name), \
+           filename    = COALESCE(?2, filename), \
+           alt_text    = COALESCE(?3, alt_text), \
+           updated_at  = strftime('%s','now') \
+         WHERE id = ?4 AND profile_id = ?5",
+        crate::turso_params![
+            data.name,
+            data.filename,
+            data.alt_text,
+            media_id.clone(),
+            profile_id.clone()
+        ],
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+
+    let mut rows = conn
+        .query(
+            &format!("SELECT {SELECT_COLS} FROM media WHERE id = ?1 AND profile_id = ?2"),
+            crate::turso_params![media_id, profile_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+
+    if let Ok(Some(row)) = rows.next().await {
+        Ok(row_to_media(row))
+    } else {
+        Err("Media item not found or update failed".into())
+    }
+}
+
+/// Get a single media item by ID.
+#[tauri::command]
+pub async fn media_get(
+    media_id: String,
+    state: State<'_, Arc<AppState>>,
+) -> Result<MediaRow, String> {
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let mut rows = conn
+        .query(
+            &format!("SELECT {SELECT_COLS} FROM media WHERE id = ?1 AND profile_id = ?2"),
+            crate::turso_params![media_id, profile_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+
+    if let Ok(Some(row)) = rows.next().await {
+        Ok(row_to_media(row))
+    } else {
+        Err("Media item not found".into())
+    }
+}
+
 /// Delete a media item from DB and delete object from Cloudflare R2 / Webflow Assets API.
 #[tauri::command]
 pub async fn media_delete(
@@ -1376,7 +1470,10 @@ pub async fn media_delete(
         let asset_id: Option<String> = row.get(3).ok();
 
         // 2. Execute deletion according to storage provider
-        if provider.to_lowercase() == "webflow" || (asset_id.is_some() && asset_id.as_deref().unwrap_or("").len() > 8) {
+        let prov_lower = provider.to_lowercase();
+        if prov_lower == "external" || prov_lower == "url" {
+            // External URL link: only database record deletion needed
+        } else if prov_lower == "webflow" || (asset_id.is_some() && asset_id.as_deref().unwrap_or("").len() > 8) {
             if let Some(ref aid) = asset_id {
                 let wf_cfg = media_get_webflow_config(state.clone()).await.unwrap_or(WebflowConfig {
                     api_token: None,
@@ -1418,3 +1515,4 @@ pub async fn media_delete(
 
     Ok(())
 }
+
