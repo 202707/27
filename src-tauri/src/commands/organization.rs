@@ -931,6 +931,20 @@ pub async fn recreate_single_trigger(
 pub async fn get_organization(
     state: State<'_, Arc<AppState>>,
 ) -> Result<Option<Organization>, String> {
+    // 1. If we have an active profile, always prioritize its organization
+    if let Some(ref prof_id) = *state.active_profile_id.read().await {
+        if let Ok(db) = state.cdb().await {
+            if let Ok(profile) = db.get_profile_by_id(prof_id).await {
+                if let Some(ref org_id) = profile.organization_id {
+                    if let Ok(org) = db.get_organization_by_id(org_id).await {
+                        *state.organization.write().await = Some(org.clone());
+                        return Ok(Some(org));
+                    }
+                }
+            }
+        }
+    }
+
     let mut org = state.organization.read().await.clone();
 
     if org.is_none() {
@@ -1801,6 +1815,19 @@ pub struct PlanAllocations {
 pub async fn get_plan_allocations(
     state: State<'_, Arc<AppState>>,
 ) -> Result<PlanAllocations, String> {
+    // Ensure active profile's organization is prioritized
+    if let Some(ref prof_id) = *state.active_profile_id.read().await {
+        if let Ok(db) = state.cdb().await {
+            if let Ok(profile) = db.get_profile_by_id(prof_id).await {
+                if let Some(ref org_id) = profile.organization_id {
+                    if let Ok(org) = db.get_organization_by_id(org_id).await {
+                        *state.organization.write().await = Some(org.clone());
+                    }
+                }
+            }
+        }
+    }
+
     let org = state
         .organization
         .read()
@@ -1809,14 +1836,38 @@ pub async fn get_plan_allocations(
         .ok_or_else(|| "No organization loaded".to_string())?;
 
     let cdb = state.cdb().await?;
-    let profiles = cdb
-        .get_profiles_for_user(&org.owner_user_id)
+    let mut profiles = cdb
+        .get_profiles_for_org(&org.id)
         .await
-        .map_err(|e| e.to_string())?;
+        .unwrap_or_default();
 
-    let plan = {
-        let lic = state.license.read().await;
+    if profiles.is_empty() {
+        profiles = cdb
+            .get_profiles_for_user(&org.owner_user_id)
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|p| p.organization_id.as_deref() == Some(&org.id) || p.organization_id.is_none())
+            .collect();
+    }
+
+    let lic = if let Ok(l) = cdb.get_license_status(&org.owner_user_id).await {
+        l
+    } else {
+        state.license.read().await.clone()
+    };
+
+    let plan = if lic.plan.to_uppercase() != "FREE" && !lic.plan.is_empty() {
         lic.plan.clone()
+    } else if let Some(ref p) = org.plan {
+        let p_upper = p.trim().to_uppercase();
+        if !p_upper.is_empty() && p_upper != "STARTER" && p_upper != "FREE" {
+            p_upper
+        } else {
+            "FREE".to_string()
+        }
+    } else {
+        "FREE".to_string()
     };
 
     let current_plan = plan.to_uppercase();
@@ -1845,36 +1896,49 @@ pub async fn assign_profile_plan(
     target_plan: String,
     state: State<'_, Arc<AppState>>,
 ) -> Result<crate::Profile, String> {
-    let org = state
-        .organization
-        .read()
-        .await
-        .clone()
-        .ok_or_else(|| "No organization loaded".to_string())?;
-
     let cdb = state.cdb().await?;
-    let profiles = cdb
-        .get_profiles_for_user(&org.owner_user_id)
+
+    let profile = cdb
+        .get_profile_by_id(&profile_id)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| format!("Profile not found: {}", e))?;
+
+    let org = if let Some(ref org_id) = profile.organization_id {
+        cdb.get_organization_by_id(org_id)
+            .await
+            .map_err(|e| format!("Organization not found: {}", e))?
+    } else {
+        state
+            .organization
+            .read()
+            .await
+            .clone()
+            .ok_or_else(|| "No organization loaded".to_string())?
+    };
+
+    let mut profiles = cdb
+        .get_profiles_for_org(&org.id)
+        .await
+        .unwrap_or_default();
+
+    if profiles.is_empty() {
+        profiles = cdb
+            .get_profiles_for_user(&org.owner_user_id)
+            .await
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .filter(|p| p.organization_id.as_deref() == Some(&org.id) || p.organization_id.is_none())
+            .collect();
+    }
 
     let target = target_plan.to_uppercase();
-
-    // Find the profile
-    let profile = profiles
-        .iter()
-        .find(|p| p.id == profile_id)
-        .ok_or_else(|| "Profile not found".to_string())?;
-
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_secs() as i64;
 
-    // 30 days = 2592000 seconds cooldown only applies if the profile is currently on a paid allocated plan.
-    // Upgrading a FREE profile to the active subscription tier is allowed immediately.
     let current_prof_plan = profile.allocated_plan.as_deref().unwrap_or("FREE").to_uppercase();
-    if current_prof_plan != "FREE" {
+    if current_prof_plan != "FREE" && target == "FREE" {
         if let Some(allocated_at) = profile.plan_allocated_at {
             if allocated_at > 0 && now - allocated_at < 2592000 {
                 return Err("You can only change a profile's plan once every 30 days.".to_string());
@@ -1883,11 +1947,20 @@ pub async fn assign_profile_plan(
     }
 
     if target != "FREE" {
-        // Enforce slot limits
-        let plan_from_lic = state.license.read().await.plan.to_uppercase();
-        if target != plan_from_lic {
+        let lic = cdb.get_license_status(&org.owner_user_id).await.ok();
+        let lic_plan = lic.as_ref().map(|l| l.plan.as_str()).unwrap_or("").to_uppercase();
+        let org_plan_str = org.plan.as_deref().unwrap_or("").to_uppercase();
+        let effective_tier = if lic_plan != "FREE" && !lic_plan.is_empty() {
+            lic_plan
+        } else if !org_plan_str.is_empty() && org_plan_str != "STARTER" && org_plan_str != "FREE" {
+            org_plan_str
+        } else {
+            state.license.read().await.plan.to_uppercase()
+        };
+
+        if target != effective_tier && effective_tier != "FREE" {
             return Err(
-                "You can only allocate slots for your current active subscription.".to_string(),
+                format!("You can only allocate slots for your current active subscription ({}).", effective_tier)
             );
         }
 
@@ -1929,6 +2002,12 @@ pub async fn assign_profile_plan(
                     crate::turso_params![target.clone(), now, profile_id.clone()],
                 )
                 .await;
+        }
+    }
+
+    if state.active_profile_id.read().await.as_deref() == Some(&profile_id) {
+        if let Ok(fresh_lic) = cdb.get_license_status(&org.owner_user_id).await {
+            *state.license.write().await = fresh_lic;
         }
     }
 

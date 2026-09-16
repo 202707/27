@@ -22,7 +22,7 @@
     "preview": "qwik build preview && vite preview --open",
     "start": "vite --open --mode ssr",
     "qwik": "qwik",
-    "tauri": "tauri",
+    "tauri": "node scripts/tauri.cjs",
     "ios:dev": "export PATH=\"$HOME/.cargo/bin:$PATH\"; cargo tauri ios dev -c src-tauri/tauri.ios.conf.json",
     "ios:dev:device": "export PATH=\"$HOME/.cargo/bin:$PATH\"; cargo tauri ios dev -c src-tauri/tauri.ios.conf.json --device",
     "ios:build": "export PATH=\"$HOME/.cargo/bin:$PATH\"; cargo tauri ios build -c src-tauri/tauri.ios.conf.json",

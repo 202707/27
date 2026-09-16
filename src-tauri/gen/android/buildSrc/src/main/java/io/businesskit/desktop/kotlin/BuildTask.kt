@@ -14,88 +14,98 @@ open class BuildTask : DefaultTask() {
     @Input
     var release: Boolean? = null
 
-    private fun findCargoExecutable(): File {
+    private fun findCargoDir(): String {
         val userHome = System.getProperty("user.home")
-        val cargoCandidates = if (Os.isFamily(Os.FAMILY_WINDOWS)) {
+        val cargoCandidates = listOf(
+            File(userHome, ".cargo/bin"),
+            File("/opt/homebrew/bin"),
+            File("/usr/local/bin"),
+            File("/usr/bin")
+        )
+        for (candidate in cargoCandidates) {
+            val cargoExe = if (Os.isFamily(Os.FAMILY_WINDOWS)) File(candidate, "cargo.exe") else File(candidate, "cargo")
+            if (cargoExe.exists() && cargoExe.canExecute()) {
+                return candidate.absolutePath
+            }
+        }
+        return File(userHome, ".cargo/bin").absolutePath
+    }
+
+    private fun findNodeExecutable(): String {
+        val userHome = System.getProperty("user.home")
+        val nodeCandidates = if (Os.isFamily(Os.FAMILY_WINDOWS)) {
             listOf(
-                File(userHome, ".cargo/bin/cargo.exe"),
-                File("cargo.exe"),
-                File("cargo.cmd"),
-                File("cargo.bat")
+                File("node.exe"),
+                File("node.cmd")
             )
         } else {
             listOf(
-                File(userHome, ".cargo/bin/cargo"),
-                File("/opt/homebrew/bin/cargo"),
-                File("/usr/local/bin/cargo"),
-                File("/usr/bin/cargo")
+                File("/opt/homebrew/bin/node"),
+                File("/usr/local/bin/node"),
+                File("/usr/bin/node"),
+                File(userHome, ".nvm/versions/node"),
+                File("node")
             )
         }
-
-        for (candidate in cargoCandidates) {
+        for (candidate in nodeCandidates) {
             if (candidate.isAbsolute && candidate.exists() && candidate.canExecute()) {
-                return candidate
+                return candidate.absolutePath
             }
         }
-        return File("cargo")
+        return "node"
     }
 
     @TaskAction
     fun assemble() {
-        val cargoFile = findCargoExecutable()
-        val executable = cargoFile.absolutePath
-        try {
-            runTauriCli(executable, cargoFile.parent)
-        } catch (e: Exception) {
-            if (Os.isFamily(Os.FAMILY_WINDOWS)) {
-                // Try different Windows-specific extensions
-                val fallbacks = listOf(
-                    "$executable.exe",
-                    "$executable.cmd",
-                    "$executable.bat",
-                )
-                
-                var lastException: Exception = e
-                for (fallback in fallbacks) {
-                    try {
-                        runTauriCli(fallback, cargoFile.parent)
-                        return
-                    } catch (fallbackException: Exception) {
-                        lastException = fallbackException
-                    }
-                }
-                throw lastException
-            } else {
-                throw e
-            }
-        }
-    }
-
-    fun runTauriCli(executable: String, cargoDir: String?) {
         val rootDirRel = rootDirRel ?: throw GradleException("rootDirRel cannot be null")
         val target = target ?: throw GradleException("target cannot be null")
         val release = release ?: throw GradleException("release cannot be null")
-        val args = listOf("tauri", "android", "android-studio-script")
 
+        val projectRoot = File(project.projectDir, rootDirRel)
+        val tauriJs = File(projectRoot, "node_modules/@tauri-apps/cli/tauri.js")
+        val cargoDir = findCargoDir()
         val currentPath = System.getenv("PATH") ?: ""
-        val extraDir = cargoDir ?: File(System.getProperty("user.home"), ".cargo/bin").absolutePath
         val sep = File.pathSeparator
-        val updatedPath = if (currentPath.contains(extraDir)) currentPath else "$extraDir$sep$currentPath"
+        val updatedPath = if (currentPath.contains(cargoDir)) currentPath else "$cargoDir$sep$currentPath"
 
-        project.exec {
-            workingDir(File(project.projectDir, rootDirRel))
-            executable(executable)
-            environment("PATH", updatedPath)
-            args(args)
+        if (tauriJs.exists()) {
+            val nodeExec = findNodeExecutable()
+            val argsList = mutableListOf(tauriJs.absolutePath, "android", "android-studio-script")
             if (project.logger.isEnabled(LogLevel.DEBUG)) {
-                args("-vv")
+                argsList.add("-vv")
             } else if (project.logger.isEnabled(LogLevel.INFO)) {
-                args("-v")
+                argsList.add("-v")
             }
             if (release) {
-                args("--release")
+                argsList.add("--release")
             }
-            args(listOf("--target", target))
-        }.assertNormalExitValue()
+            argsList.addAll(listOf("--target", target))
+
+            project.exec {
+                workingDir(projectRoot)
+                executable(nodeExec)
+                environment("PATH", updatedPath)
+                args(argsList)
+            }.assertNormalExitValue()
+        } else {
+            val cargoExe = if (Os.isFamily(Os.FAMILY_WINDOWS)) "$cargoDir/cargo.exe" else "$cargoDir/cargo"
+            val argsList = mutableListOf("tauri", "android", "android-studio-script")
+            if (project.logger.isEnabled(LogLevel.DEBUG)) {
+                argsList.add("-vv")
+            } else if (project.logger.isEnabled(LogLevel.INFO)) {
+                argsList.add("-v")
+            }
+            if (release) {
+                argsList.add("--release")
+            }
+            argsList.addAll(listOf("--target", target))
+
+            project.exec {
+                workingDir(projectRoot)
+                executable(cargoExe)
+                environment("PATH", updatedPath)
+                args(argsList)
+            }.assertNormalExitValue()
+        }
     }
 }

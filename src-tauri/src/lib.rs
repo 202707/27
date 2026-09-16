@@ -1138,6 +1138,21 @@ async fn setup_app(
         // Restore active_profile_id so require_profile() works without a sidebar click
         *state.active_profile_id.write().await = Some(profile_id.clone());
 
+        // Synchronize active organization and license to the active profile's organization
+        if let Ok(db) = state.cdb().await {
+            if let Ok(profile) = db.get_profile_by_id(&profile_id).await {
+                if let Some(ref org_id) = profile.organization_id {
+                    if let Ok(org) = db.get_organization_by_id(org_id).await {
+                        if let Ok(license) = db.get_license_status(&org.owner_user_id).await {
+                            *state.license.write().await = license;
+                        }
+                        *state.organization.write().await = Some(org.clone());
+                        log::info!("Pre-loaded organization '{}' for profile {}", org.name, profile_id);
+                    }
+                }
+            }
+        }
+
         match commands::organization::connect_from_keychain_pub(state.clone(), &profile_id).await {
             Ok(()) => log::info!("User DB connected at boot for profile {}", profile_id),
             Err(e) => log::warn!("Could not connect User DB at boot: {}", e),

@@ -25,6 +25,7 @@ export default component$(() => {
   const org = useSignal<any>(null);
   const settings = useSignal<any>(null);
   const currentUserId = useSignal<string | null>(null);
+  const userRole = useSignal<string>("owner");
   const isSaving = useSignal(false);
   const planAllocations = useSignal<{ total_slots: number; used_slots: number; available_slots: number; current_plan: string } | null>(null);
   const assigningProfile = useSignal<string | null>(null);
@@ -51,16 +52,20 @@ export default component$(() => {
     track(() => settingsCtx.profile);
     try {
       fetchError.value = null;
-      const [fetchedOrg, fetchedSettings, fetchedAllocations, auth]: [any, any, any, any] = await Promise.all([
+      const [fetchedOrg, fetchedSettings, fetchedAllocations, auth, myAccess]: [any, any, any, any, any] = await Promise.all([
         invoke("get_organization").catch(() => null),
         invoke("get_settings").catch(() => null),
         invoke("get_plan_allocations").catch(() => null),
         invoke("auth_status").catch(() => null),
+        invoke("get_my_access").catch(() => null),
       ]);
 
       org.value = fetchedOrg;
       settings.value = fetchedSettings;
       planAllocations.value = fetchedAllocations;
+      if (myAccess?.role) {
+        userRole.value = myAccess.role;
+      }
       if (auth?.user?.id) {
         currentUserId.value = auth.user.id;
       } else if (auth?.user_id) {
@@ -120,27 +125,34 @@ export default component$(() => {
     }
   };
 
-  // Active workspace plan determination:
-  // If the profile's allocated_plan is explicitly FREE, it is FREE.
-  // If allocated_plan is a paid tier (PRO, BUSINESS, BASIC), it is that tier if license is active.
-  // If allocated_plan is empty, fallback to global plan if active, else FREE.
-  const licStatus = (ctx.license.value?.status || "").toLowerCase();
+  // Active workspace and subscription plan determination:
+  const licStatus = (ctx.license.value?.status || org.value?.subscription_status || "").toLowerCase();
   const isLicActive = licStatus === "active" || licStatus === "grace" || licStatus === "trial";
-  const globalPlan = (ctx.license.value?.plan || "FREE").trim().toUpperCase();
+  const orgPlan = (org.value?.plan && org.value.plan.toLowerCase() !== "starter" ? org.value.plan : "").trim().toUpperCase();
+  const globalPlan = (planAllocations.value?.current_plan || ctx.license.value?.plan || orgPlan || "FREE").trim().toUpperCase();
   const activeProfile = ctx.profiles.value.find(p => p.id === ctx.activeProfileId.value);
   const profileAllocatedPlan = (activeProfile?.allocated_plan || "").trim().toUpperCase();
+
+  const subscriptionPlan = isLicActive && globalPlan !== "" && globalPlan !== "FREE"
+    ? globalPlan
+    : (planAllocations.value?.current_plan || "FREE");
+  const subscriptionPlanDetails = getPlanDetails(subscriptionPlan);
 
   const effectivePlan = profileAllocatedPlan !== ""
     ? (profileAllocatedPlan === "FREE" ? "FREE" : (isLicActive ? profileAllocatedPlan : "FREE"))
     : (isLicActive && globalPlan !== "" && globalPlan !== "FREE" ? globalPlan : "FREE");
 
-  const planDetails = getPlanDetails(effectivePlan);
-  const isTrial = licStatus === "trial";
+  // Main hero card and plan limits reflect the active subscription tier if licensed, else workspace tier
+  const displayPlanDetails = isLicActive && subscriptionPlan !== "FREE"
+    ? subscriptionPlanDetails
+    : getPlanDetails(effectivePlan);
+  const isTrial = licStatus === "trial" || org.value?.subscription_status?.toLowerCase() === "trial" || ctx.license.value?.status?.toLowerCase() === "trial";
 
   const nowSec = Date.now() / 1000;
-  const subExpiresAt = org.value?.subscription_expires_at;
+  const subExpiresAt = org.value?.subscription_expires_at || ctx.license.value?.expires_at;
   const hasFutureSub = subExpiresAt && subExpiresAt > nowSec;
   const isOrgOwner = !currentUserId.value || !org.value?.owner_user_id || org.value.owner_user_id === currentUserId.value;
+  const isOrgAdminOrOwner = isOrgOwner || ["owner", "admin", "manager"].includes(userRole.value.toLowerCase());
 
   const formatDate = (timestamp: number) => {
     if (!timestamp) return "N/A";
@@ -183,11 +195,11 @@ export default component$(() => {
                 <div class="tab-panel">
 
                   {/* Hero Plan Card */}
-                  <div class="premium-card" style={{ background: planDetails.color }}>
+                  <div class="premium-card" style={{ background: displayPlanDetails.color }}>
                     <div class="plan-hero-header">
                       <div class="plan-hero-title-group">
-                        <div class="plan-hero-subtitle">Current Plan</div>
-                        <h2 class="plan-hero-title">{planDetails.name}</h2>
+                        <div class="plan-hero-subtitle">Subscription Plan</div>
+                        <h2 class="plan-hero-title">{displayPlanDetails.name}</h2>
                       </div>
 
                       {/* Billing Date */}
@@ -197,7 +209,7 @@ export default component$(() => {
                           {isTrial && hasFutureSub ? "Trial Expires" : hasFutureSub ? "Next Billing Date" : "Billing Status"}
                         </div>
                         <div class="plan-hero-billing-val">
-                          {hasFutureSub ? formatDate(subExpiresAt!) : (effectivePlan === "FREE" ? "Free Tier" : "Active")}
+                          {hasFutureSub ? formatDate(subExpiresAt!) : (displayPlanDetails.name === "FREE" ? "Free Tier" : "Active")}
                         </div>
                       </div>
                     </div>
@@ -206,7 +218,7 @@ export default component$(() => {
                       <div class="plan-trial-banner">
                         <LuAlertCircle class="w-5 h-5 flex-shrink-0" />
                         <div style="font-size:0.9375rem; font-weight:500;">
-                          Your {planDetails.name} trial ends soon. You will be automatically downgraded to the FREE tier unless you upgrade.
+                          Your {displayPlanDetails.name} trial ends soon. You will be automatically downgraded to the FREE tier unless you upgrade.
                         </div>
                       </div>
                     )}
@@ -233,6 +245,8 @@ export default component$(() => {
                         const daysLeft = locked ? Math.ceil((2592000 - (now - p.plan_allocated_at!)) / 86400) : 0;
                         const isAssigning = assigningProfile.value === p.id;
                         const isActive = ctx.activeProfileId.value === p.id;
+                        const targetPlanName = planAllocations.value?.current_plan || subscriptionPlan || "PRO";
+                        const targetPlanDetails = getPlanDetails(targetPlanName);
                         
                         return (
                           <div key={p.id} class="workspace-alloc-item" style={{ opacity: isActive ? 1 : 0.65 }}>
@@ -255,8 +269,8 @@ export default component$(() => {
                               </div>
                             </div>
                             <div class="workspace-alloc-right">
-                              {!isOrgOwner ? (
-                                <div style="font-size:0.75rem; color:var(--text-secondary);">Managed by organization owner</div>
+                              {!isOrgAdminOrOwner ? (
+                                <div style="font-size:0.75rem; color:var(--text-secondary);">Managed by organization admin or owner</div>
                               ) : !isActive ? (
                                 <div style="font-size:0.75rem; color:var(--text-secondary);">Switch workspace to manage plan</div>
                               ) : locked ? (
@@ -279,7 +293,7 @@ export default component$(() => {
                                   type="button"
                                   onClick$={() => {
                                     if (planAllocations.value && planAllocations.value.available_slots > 0) {
-                                      handleAssignPlan(p.id, planAllocations.value.current_plan);
+                                      handleAssignPlan(p.id, targetPlanName);
                                     } else {
                                       alert("No available premium slots.");
                                     }
@@ -289,12 +303,12 @@ export default component$(() => {
                                   style={{
                                     padding: "0.375rem 0.75rem",
                                     fontSize: "0.75rem",
-                                    background: planAllocations.value?.available_slots ? planDetails.color : "var(--muted)",
+                                    background: planAllocations.value?.available_slots ? targetPlanDetails.color : "var(--muted)",
                                     color: planAllocations.value?.available_slots ? "white" : "var(--text-secondary)",
                                     opacity: planAllocations.value?.available_slots ? 1 : 0.5
                                   }}
                                 >
-                                  {isAssigning ? "..." : `Upgrade to ${planDetails.name}`}
+                                  {isAssigning ? "..." : `Upgrade to ${targetPlanDetails.name}`}
                                 </button>
                               )}
                             </div>
@@ -318,7 +332,7 @@ export default component$(() => {
                         <div class="stat-icon" style="margin-bottom: 0;"><LuFolderOpen class="w-5 h-5" /></div>
                         <div style="font-size:0.875rem; font-weight:500; color:var(--text-secondary);">Workspaces Allowed</div>
                       </div>
-                      <div style="font-size:1.5rem; font-weight:600; color:var(--text-primary);">{planDetails.profiles}</div>
+                      <div style="font-size:1.5rem; font-weight:600; color:var(--text-primary);">{displayPlanDetails.profiles}</div>
                     </div>
 
                     <div class="stat-card">
@@ -326,7 +340,7 @@ export default component$(() => {
                         <div class="stat-icon" style="margin-bottom: 0;"><LuUsers class="w-5 h-5" /></div>
                         <div style="font-size:0.875rem; font-weight:500; color:var(--text-secondary);">Team Members</div>
                       </div>
-                      <div style="font-size:1.5rem; font-weight:600; color:var(--text-primary);">{planDetails.team}</div>
+                      <div style="font-size:1.5rem; font-weight:600; color:var(--text-primary);">{displayPlanDetails.team}</div>
                     </div>
 
                     <div class="stat-card">
@@ -334,7 +348,7 @@ export default component$(() => {
                         <div class="stat-icon" style="margin-bottom: 0;"><LuCreditCard class="w-5 h-5" /></div>
                         <div style="font-size:0.875rem; font-weight:500; color:var(--text-secondary);">App Installs</div>
                       </div>
-                      <div style="font-size:1.5rem; font-weight:600; color:var(--text-primary);">{planDetails.apps}</div>
+                      <div style="font-size:1.5rem; font-weight:600; color:var(--text-primary);">{displayPlanDetails.apps}</div>
                     </div>
 
                     <div class="stat-card">
@@ -343,13 +357,13 @@ export default component$(() => {
                         <div style="font-size:0.875rem; font-weight:500; color:var(--text-secondary);">Deployment</div>
                       </div>
                       <div style="font-size:1.125rem; font-weight:600; display:flex; align-items:center; gap:0.5rem; color:var(--text-primary);">
-                        {planDetails.deploy ? <><LuCheckCircle2 style="color:var(--success)" class="w-5 h-5 flex-shrink-0" /> Enabled</> : <><LuAlertCircle style="color:var(--error)" class="w-5 h-5 flex-shrink-0" /> Disabled</>}
+                        {displayPlanDetails.deploy ? <><LuCheckCircle2 style="color:var(--success)" class="w-5 h-5 flex-shrink-0" /> Enabled</> : <><LuAlertCircle style="color:var(--error)" class="w-5 h-5 flex-shrink-0" /> Disabled</>}
                       </div>
                     </div>
                   </div>
 
                   <div class="plan-footer-actions">
-                    <button class="button-primary" disabled={planDetails.name === "Business"}>
+                    <button class="button-primary" disabled={displayPlanDetails.name === "Business"}>
                       Upgrade Plan
                     </button>
                     <button class="button-secondary">
