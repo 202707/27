@@ -14,7 +14,7 @@ val tauriProperties = Properties().apply {
 }
 
 android {
-    compileSdk = 34
+    compileSdk = 35
     namespace = "io.businesskit.desktop"
     defaultConfig {
         manifestPlaceholders["usesCleartextTraffic"] = "false"
