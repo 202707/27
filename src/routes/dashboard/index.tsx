@@ -202,14 +202,6 @@ export default component$(() => {
       }
     }
 
-    /* App Cards Pill List: Clean vertical stack of pill cards */
-    .dash-apps-slider {
-      display: grid;
-      grid-template-columns: 1fr;
-      gap: 0.65rem;
-      margin-bottom: 0;
-      width: 100%;
-    }
 
     /* Bottom 4-column Grid with Container Query Support */
     .bottom-grid-wrap {
@@ -825,7 +817,7 @@ export default component$(() => {
         const displayCards = [...installedCards, ...fillCards].slice(0, 8);
 
         return (
-          <div class="dash-apps-slider">
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1rem; margin-bottom: 0;">
             {displayCards.map(app => {
               if (app.isInstallable) {
                 const isFreeApp = app.id === "store" || app.id === "links" || app.id === "link-in-bio";
