@@ -235,7 +235,6 @@ export const AppsDashboardCard = component$<AppsDashboardCardProps>((props) => {
 
   const shellStyleList = `
     width: 100%;
-    max-width: 800px;
     border-radius: ${borderRadius["2xl"]};
     background: var(--surface-2);
     display: flex;
