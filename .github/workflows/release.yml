@@ -90,7 +90,7 @@ jobs:
           releaseDraft: false
           prerelease: false
           owner: businesskitai
-          repo: businesskit-app
+          repo: businesskit
           releaseCommitish: 'main'
           args: --target ${{ matrix.target }}
 
@@ -165,6 +165,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/')
         with:
+          repository: businesskitai/businesskit
+          token: ${{ secrets.GH_RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
           tag_name: ${{ github.ref_name }}
           files: |
             src-tauri/gen/android/app/build/outputs/apk/**/*.apk
