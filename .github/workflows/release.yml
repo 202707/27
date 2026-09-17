@@ -124,14 +124,12 @@ jobs:
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android
-          # Multi-ABI for all devices (slower build):
-          # targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
 
       - name: Rust cache
         uses: swatinem/rust-cache@v2
         with:
-          key: android-release-aarch64
+          key: android-release
 
       - name: Install Node.js
         uses: actions/setup-node@v4
@@ -162,7 +160,7 @@ jobs:
           PADDLE_API_KEY: ${{ secrets.PADDLE_API_KEY }}
           PADDLE_CHECKOUT_URL: ${{ secrets.PADDLE_CHECKOUT_URL }}
         run: |
-          npx @tauri-apps/cli android build --target aarch64 --apk --aab
+          npx @tauri-apps/cli android build --apk --aab
 
       - name: Upload Android APK and AAB to Release
         uses: softprops/action-gh-release@v2
