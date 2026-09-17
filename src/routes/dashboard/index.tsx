@@ -203,6 +203,67 @@ export default component$(() => {
     }
 
 
+    /* App Cards Grid: 2 rows on desktop/tablet, 3-row horizontal slide on mobile with 0 left padding */
+    .dash-apps-slider {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 1rem;
+      margin-bottom: 0;
+      width: 100%;
+    }
+
+    @container (max-width: 1100px) {
+      .dash-apps-slider {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+      }
+    }
+
+    @container (max-width: 768px) {
+      .dash-apps-slider {
+        grid-template-columns: none !important;
+        grid-auto-flow: column !important;
+        grid-template-rows: repeat(3, auto) !important;
+        grid-auto-columns: min(85vw, 320px) !important;
+      }
+    }
+
+    @media (max-width: 1100px) {
+      .dash-apps-slider {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+      }
+    }
+
+    @media (max-width: 768px) {
+      .dash-apps-slider {
+        display: grid !important;
+        grid-template-columns: none !important;
+        grid-auto-flow: column !important;
+        grid-template-rows: repeat(3, auto) !important;
+        grid-auto-columns: min(85vw, 320px) !important;
+        overflow-x: auto !important;
+        scroll-snap-type: x mandatory !important;
+        -webkit-overflow-scrolling: touch !important;
+        gap: 0.75rem !important;
+        padding: 0 0 0.75rem 0 !important;
+        scrollbar-width: none !important;
+        -ms-overflow-style: none !important;
+        margin: 0 !important;
+        box-sizing: border-box !important;
+      }
+      .dash-apps-slider::-webkit-scrollbar {
+        display: none !important;
+      }
+      .dash-apps-slider > * {
+        scroll-snap-align: start !important;
+        width: min(85vw, 320px) !important;
+        min-width: min(85vw, 320px) !important;
+        max-width: min(85vw, 320px) !important;
+        flex-shrink: 0 !important;
+        box-sizing: border-box !important;
+        display: block !important;
+      }
+    }
+
     /* Bottom 4-column Grid with Container Query Support */
     .bottom-grid-wrap {
       container-type: inline-size;
@@ -817,7 +878,7 @@ export default component$(() => {
         const displayCards = [...installedCards, ...fillCards].slice(0, 8);
 
         return (
-          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1rem; margin-bottom: 0;">
+          <div class="dash-apps-slider">
             {displayCards.map(app => {
               if (app.isInstallable) {
                 const isFreeApp = app.id === "store" || app.id === "links" || app.id === "link-in-bio";
