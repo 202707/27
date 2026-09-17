@@ -22,6 +22,7 @@ import {
 import { SlideOver } from "~/components/SlideOver";
 import { invoke } from "@tauri-apps/api/core";
 import composioLogoUrl from "~/assets/composio.svg?url";
+import { normalizeAiProvider, getDefaultModelForProvider, isAiService } from "~/lib/agent-config";
 
 export interface ModelOption {
   id: string;
@@ -85,18 +86,38 @@ export const PROVIDER_MODELS: Record<string, ModelOption[]> = {
     { id: "groq/compound-mini", name: "Groq Compound Mini", badge: "Fast Compound" },
   ],
   mistral: [
-    { id: "mistral-large-latest", name: "Mistral Large", badge: "Flagship" },
-    { id: "mistral-small-latest", name: "Mistral Small", badge: "Fast" },
+    { id: "mistralai/mistral-small-4", name: "Mistral Small 4", badge: "Default" },
+    { id: "mistralai/mistral-medium-3.5", name: "Mistral Medium 3.5", badge: "Balanced" },
+    { id: "mistralai/mistral-small-3.1-24b-instruct", name: "Mistral Small 3.1 24B", badge: "Instruct" },
+    { id: "mistralai/mistral-nemo", name: "Mistral Nemo", badge: "Fast" },
+    { id: "mistralai/mistral-large-2512", name: "Mistral Large 2512", badge: "Flagship" },
     { id: "codestral-latest", name: "Codestral", badge: "Coding" },
   ],
   xai: [
-    { id: "grok-2-latest", name: "Grok 2", badge: "Flagship" },
+    { id: "grok-4.3", name: "Grok 4.3", badge: "Default" },
+    { id: "grok-4.5", name: "Grok 4.5", badge: "Reasoning" },
+    { id: "grok-4.6", name: "Grok 4.6", badge: "Flagship" },
+    { id: "grok-2-latest", name: "Grok 2", badge: "Stable" },
+    { id: "grok-2-vision-1212", name: "Grok 2 Vision", badge: "Vision" },
+  ],
+  grok: [
+    { id: "grok-4.3", name: "Grok 4.3", badge: "Default" },
+    { id: "grok-4.5", name: "Grok 4.5", badge: "Reasoning" },
+    { id: "grok-4.6", name: "Grok 4.6", badge: "Flagship" },
+    { id: "grok-2-latest", name: "Grok 2", badge: "Stable" },
+    { id: "grok-2-vision-1212", name: "Grok 2 Vision", badge: "Vision" },
+  ],
+  spacexai: [
+    { id: "grok-4.3", name: "Grok 4.3", badge: "Default" },
+    { id: "grok-4.5", name: "Grok 4.5", badge: "Reasoning" },
+    { id: "grok-4.6", name: "Grok 4.6", badge: "Flagship" },
+    { id: "grok-2-latest", name: "Grok 2", badge: "Stable" },
     { id: "grok-2-vision-1212", name: "Grok 2 Vision", badge: "Vision" },
   ],
 };
 
 const COMMON_SERVICES = [
-  "openrouter", "gemini", "anthropic", "openai", "deepseek", "groq", "mistral", "xai",
+  "openrouter", "gemini", "anthropic", "openai", "deepseek", "groq", "mistral", "xai", "grok", "spacexai",
   "zernio", "webflow", "composio", "gst_einvoice", "razorpay", "payu", "cashfree",
   "stripe", "paddle", "twilio", "sendgrid", "mailchimp", "google", "slack",
   "notion", "airtable", "hubspot", "salesforce", "zapier", "shopify", "github",
@@ -116,6 +137,8 @@ const SERVICE_DOMAINS: Record<string, string> = {
   groq:          "groq.com",
   mistral:       "mistral.ai",
   xai:           "x.ai",
+  grok:          "x.ai",
+  spacexai:      "x.ai",
   gst_einvoice:  "gst.gov.in",
   razorpay:      "razorpay.com",
   payu:          "payu.in",
@@ -188,8 +211,10 @@ const getFieldConfig = (service: string) => {
         { id: "access_token", label: "Mistral API Key", type: "password", placeholder: "Paste your Mistral API key" }
       ];
     case "xai":
+    case "grok":
+    case "spacexai":
       return [
-        { id: "access_token", label: "xAI API Key", type: "password", placeholder: "xai-..." }
+        { id: "access_token", label: "SpaceXAI / Grok API Key", type: "password", placeholder: "xai-..." }
       ];
     case "gst_einvoice":
       return [
@@ -344,6 +369,7 @@ export const ConnectionsModal = component$<ConnectionsModalProps>(({ open, editi
   const modelSearch = useSignal("");
   const customModelInput = useSignal("");
   const isCustomModel = useSignal(false);
+  const isPrimary = useSignal(false);
 
   // Live OpenRouter models
   const liveOpenRouterModels = useSignal<any[]>([]);
@@ -490,6 +516,7 @@ export const ConnectionsModal = component$<ConnectionsModalProps>(({ open, editi
       selectedModel.value = "";
       customModelInput.value = "";
       isCustomModel.value = false;
+      isPrimary.value = false;
       return;
     }
 
@@ -508,16 +535,22 @@ export const ConnectionsModal = component$<ConnectionsModalProps>(({ open, editi
       form.external_profile_id = conn.external_profile_id ?? "";
       form.extra = conn.extra ?? "{}";
 
-      // Parse default model if available
+      // Parse default model & is_primary if available
       let model = "";
+      let primaryVal = false;
       try {
         const parsed = JSON.parse(conn.extra || "{}");
         if (parsed.default_model) {
           model = parsed.default_model;
         }
+        if (parsed.is_primary === true || parsed.primary === true) {
+          primaryVal = true;
+        }
       } catch {
         // ignore parse error
       }
+
+      isPrimary.value = primaryVal;
 
       if (!model && conn.label) {
         model = conn.label;
@@ -543,6 +576,7 @@ export const ConnectionsModal = component$<ConnectionsModalProps>(({ open, editi
       selectedModel.value = "";
       customModelInput.value = "";
       isCustomModel.value = false;
+      isPrimary.value = false;
     }
 
     // Always fetch OpenRouter models in background for live pricing
@@ -629,6 +663,7 @@ export const ConnectionsModal = component$<ConnectionsModalProps>(({ open, editi
     if (selectedModel.value) {
       extraObj.default_model = selectedModel.value;
     }
+    extraObj.is_primary = isPrimary.value;
     const extraJson = JSON.stringify(extraObj);
 
     // If label is not explicitly set for AI service, give it the model ID
@@ -662,6 +697,67 @@ export const ConnectionsModal = component$<ConnectionsModalProps>(({ open, editi
         await invoke("create_connection", {
           data: payload,
         });
+      }
+
+      // If set to primary, unmark other connections marked as primary
+      if (isPrimary.value) {
+        try {
+          const conns: any[] = await invoke("list_connections");
+          if (Array.isArray(conns)) {
+            for (const c of conns) {
+              if (c.id !== editingConnection.value?.id && c.extra) {
+                try {
+                  const parsed = typeof c.extra === "string" ? JSON.parse(c.extra) : c.extra;
+                  if (parsed && (parsed.is_primary || parsed.primary)) {
+                    parsed.is_primary = false;
+                    parsed.primary = false;
+                    await invoke("update_connection", {
+                      id: c.id,
+                      data: {
+                        name: c.name,
+                        label: c.label,
+                        service: c.service,
+                        client_id: c.client_id,
+                        client_secret: c.client_secret,
+                        access_token: c.access_token,
+                        url: c.url,
+                        username: c.username,
+                        password: c.password,
+                        mcp_server_url: c.mcp_server_url,
+                        external_profile_id: c.external_profile_id,
+                        extra: JSON.stringify(parsed),
+                      },
+                    });
+                  }
+                } catch {
+                  // ignore individual connection update error
+                }
+              }
+            }
+          }
+        } catch (e) {
+          console.warn("Could not unmark other primary connections:", e);
+        }
+      }
+
+      // If user saved an AI connection, update agent defaults accordingly
+      if (isAiService(form.service)) {
+        const prov = normalizeAiProvider(form.service);
+        const model = selectedModel.value || finalLabel || getDefaultModelForProvider(prov);
+        try {
+          localStorage.setItem("bk-agent-provider", prov);
+          localStorage.setItem("bk-agent-model", model);
+          localStorage.removeItem("bk-agent-model-manual"); // Reset manual override so agent adopts the new connection default
+          if (typeof window !== "undefined") {
+            window.dispatchEvent(
+              new CustomEvent("bk-ai-connection-updated", {
+                detail: { provider: prov, model },
+              })
+            );
+          }
+        } catch {
+          // ignore localstorage/event error
+        }
       }
 
       await onSaved$();
@@ -1334,6 +1430,58 @@ export const ConnectionsModal = component$<ConnectionsModalProps>(({ open, editi
                 <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", lineHeight: "1.4" }}>
                   Generate App ID & Secret Key from: <a href="https://merchant.cashfree.com" target="_blank" rel="noopener noreferrer" style={{ color: "var(--accent, #3b82f6)", textDecoration: "underline" }}><strong>Cashfree Dashboard → Developers → API Keys</strong></a>.
                 </div>
+              </div>
+            )}
+            {/* Primary Connection Toggle Card */}
+            {form.service && (
+              <div
+                onClick$={() => { isPrimary.value = !isPrimary.value; }}
+                style={{
+                  marginTop: "0.5rem",
+                  padding: "0.75rem 1rem",
+                  background: isPrimary.value ? "rgba(99, 102, 241, 0.08)" : "var(--surface-3)",
+                  border: `1px solid ${isPrimary.value ? "var(--accent)" : "var(--border)"}`,
+                  borderRadius: "0.5rem",
+                  cursor: "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "1rem",
+                  transition: "all 150ms ease",
+                  userSelect: "none",
+                }}
+              >
+                <div style={{ display: "flex", flexDirection: "column", gap: "0.2rem" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
+                    <span style={{ fontSize: "0.8125rem", fontWeight: "600", color: "var(--text-primary)" }}>
+                      Set as Primary Connection
+                    </span>
+                    {isPrimary.value && (
+                      <span style={{ fontSize: "0.65rem", fontWeight: "700", color: "var(--accent)", background: "var(--accent-soft, rgba(99,102,241,0.15))", padding: "0.1rem 0.35rem", borderRadius: "0.25rem" }}>
+                        Primary
+                      </span>
+                    )}
+                  </div>
+                  <span style={{ fontSize: "0.72rem", color: "var(--text-secondary)", lineHeight: "1.35" }}>
+                    {isAiService(form.service)
+                      ? "Set as default AI provider & model selection across Agent Chat and background tasks."
+                      : "Set as the primary integration when multiple connections exist."}
+                  </span>
+                </div>
+
+                <input
+                  type="checkbox"
+                  checked={isPrimary.value}
+                  onChange$={(e) => { isPrimary.value = (e.target as HTMLInputElement).checked; }}
+                  onClick$={(e) => e.stopPropagation()}
+                  style={{
+                    width: "1.125rem",
+                    height: "1.125rem",
+                    accentColor: "var(--accent)",
+                    cursor: "pointer",
+                    flexShrink: 0,
+                  }}
+                />
               </div>
             )}
           </div>

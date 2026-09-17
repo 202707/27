@@ -51,6 +51,7 @@ import {
   AGENT_PROVIDER_OPTIONS as PROVIDER_OPTIONS,
   AGENT_MODEL_OPTIONS as MODEL_OPTIONS,
   getModelDisplayName,
+  findProviderForModel,
   detectDefaultAiConnection,
   fetchAndApplyLivePricing,
   getCachedSessionMessages,
@@ -679,6 +680,11 @@ export default component$(() => {
     const sess = sessions.value.find((s) => s.id === sessionId);
     if (sess) {
       currentSessionTitle.value = sess.title || "Conversation";
+      if (sess.model) {
+        selectedModel.value = sess.model;
+        selectedProvider.value = sess.provider || findProviderForModel(sess.model);
+        providerTab.value = selectedProvider.value;
+      }
     }
 
     // 0ms Instant In-Memory Cache Hit
@@ -772,27 +778,18 @@ export default component$(() => {
     currentSessionTitle.value = "New Conversation";
     setTimeout(() => textareaRef.value?.focus(), 40);
 
-    // Fetch default AI connection if configured
-    try {
-      invoke<any[]>("list_connections").then((conns) => {
-        if (Array.isArray(conns) && conns.length > 0) {
-          const def = detectDefaultAiConnection(conns);
-          selectedProvider.value = def.provider;
-          selectedModel.value = def.model;
-          providerTab.value = def.provider;
-          localStorage.setItem("bk-agent-provider", def.provider);
-          localStorage.setItem("bk-agent-model", def.model);
-        }
-      }).catch((e) => {
-        console.debug("Failed to list connections:", e);
-      });
-    } catch (e) {
-      console.debug("Connection init error:", e);
-    }
+    const modelToUse = selectedModel.value;
+    const providerToUse = selectedProvider.value;
 
     // Create session asynchronously in background
-    startChatSession().then((newSession) => {
-      const updatedList = [newSession, ...sessions.value];
+    startChatSession(
+      undefined,
+      undefined,
+      undefined,
+      modelToUse,
+      providerToUse
+    ).then((newSession) => {
+      const updatedList = [newSession, ...sessions.value.filter((s) => s.id !== newSession.id)];
       sessions.value = updatedList;
       setCachedSessionsList(updatedList);
       currentSessionId.value = newSession.id;
@@ -880,8 +877,10 @@ export default component$(() => {
   const handleSelectModel = $((providerId: string, modelId: string) => {
     selectedProvider.value = providerId;
     selectedModel.value = modelId;
+    providerTab.value = providerId;
     localStorage.setItem("bk-agent-provider", providerId);
     localStorage.setItem("bk-agent-model", modelId);
+    localStorage.setItem("bk-agent-model-manual", "true");
     modelSwitcherOpen.value = false;
   });
 
@@ -929,28 +928,64 @@ export default component$(() => {
     let unlistenError: UnlistenFn | undefined;
 
     // Load saved settings
-    const savedProvider = localStorage.getItem("bk-agent-provider");
-    const savedModel = localStorage.getItem("bk-agent-model");
     const savedDomain = localStorage.getItem("bk-agent-domain");
     const savedAuto = localStorage.getItem("bk-agent-auto-mode") as "auto" | "ask" | "off" | null;
-    if (savedProvider) {
-      selectedProvider.value = savedProvider;
-      providerTab.value = savedProvider;
-    }
-    if (savedModel) {
-      selectedModel.value = savedModel;
-    } else {
-      invoke<any[]>("list_connections")
-        .then((conns) => {
-          if (Array.isArray(conns) && conns.length > 0) {
-            const def = detectDefaultAiConnection(conns);
-            selectedProvider.value = def.provider;
-            selectedModel.value = def.model;
-            providerTab.value = def.provider;
-          }
-        })
-        .catch(() => {});
-    }
+
+    const syncConnectionDefaults = async () => {
+      const isManual = localStorage.getItem("bk-agent-model-manual") === "true";
+      const savedModel = localStorage.getItem("bk-agent-model");
+      const savedProvider = localStorage.getItem("bk-agent-provider");
+
+      if (isManual && savedModel) {
+        selectedModel.value = savedModel;
+        selectedProvider.value = savedProvider || findProviderForModel(savedModel);
+        providerTab.value = selectedProvider.value;
+        return;
+      }
+
+      try {
+        const conns: any = await invoke("list_connections");
+        if (Array.isArray(conns) && conns.length > 0) {
+          const def = detectDefaultAiConnection(conns);
+          selectedProvider.value = def.provider;
+          selectedModel.value = def.model;
+          providerTab.value = def.provider;
+          localStorage.setItem("bk-agent-provider", def.provider);
+          localStorage.setItem("bk-agent-model", def.model);
+          return;
+        }
+      } catch {
+        // ignore connection load error
+      }
+
+      if (savedModel) {
+        selectedModel.value = savedModel;
+        selectedProvider.value = savedProvider || findProviderForModel(savedModel);
+        providerTab.value = selectedProvider.value;
+      }
+    };
+
+    syncConnectionDefaults();
+
+    const handleConnectionUpdate = (e: Event) => {
+      const customEvent = e as CustomEvent<{ provider: string; model: string }>;
+      if (customEvent.detail && customEvent.detail.provider && customEvent.detail.model) {
+        selectedProvider.value = customEvent.detail.provider;
+        selectedModel.value = customEvent.detail.model;
+        providerTab.value = customEvent.detail.provider;
+      } else {
+        syncConnectionDefaults();
+      }
+    };
+
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === "bk-agent-provider" || e.key === "bk-agent-model") {
+        syncConnectionDefaults();
+      }
+    };
+
+    window.addEventListener("bk-ai-connection-updated", handleConnectionUpdate);
+    window.addEventListener("storage", handleStorage);
     if (savedDomain) {
       selectedDomain.value = savedDomain;
       if (savedDomain !== "all") {
@@ -1091,6 +1126,8 @@ export default component$(() => {
     cleanup(() => {
       window.removeEventListener("pointerdown", handleDocumentPointerDown);
       window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("bk-ai-connection-updated", handleConnectionUpdate);
+      window.removeEventListener("storage", handleStorage);
       unlistenToken?.();
       unlistenTool?.();
       unlistenDone?.();

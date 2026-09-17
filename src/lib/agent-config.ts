@@ -14,6 +14,9 @@ export const AGENT_PROVIDER_OPTIONS: { id: string; name: string }[] = [
   { id: "anthropic", name: "Anthropic" },
   { id: "openai", name: "OpenAI" },
   { id: "groq", name: "Groq" },
+  { id: "deepseek", name: "DeepSeek" },
+  { id: "mistral", name: "Mistral" },
+  { id: "xai", name: "SpaceXAI (Grok)" },
 ];
 
 export const AGENT_MODEL_OPTIONS: Record<string, AgentModelOption[]> = {
@@ -28,6 +31,8 @@ export const AGENT_MODEL_OPTIONS: Record<string, AgentModelOption[]> = {
     { id: "anthropic/claude-4-5-haiku", name: "Claude Haiku 4.5", provider: "claude", price: "$1.00 / $5.00" },
     { id: "openai/gpt-4o", name: "GPT-4o", provider: "openai", price: "$2.50 / $10.00" },
     { id: "google/gemini-2.5-pro", name: "Gemini 2.5 Pro", provider: "gemini", price: "$1.25 / $10.00" },
+    { id: "mistralai/mistral-small-4", name: "Mistral Small 4", provider: "mistral", price: "$0.10 / $0.30" },
+    { id: "mistralai/mistral-large-2512", name: "Mistral Large 2512", provider: "mistral", price: "$2.00 / $6.00" },
     { id: "deepseek/deepseek-r1", name: "DeepSeek R1", provider: "deepseek", price: "$0.70 / $2.50" },
     { id: "meta-llama/llama-3.3-70b-instruct", name: "Llama 3.3 70B", provider: "meta", price: "$0.10 / $0.32" },
     { id: "qwen/qwen-2.5-72b-instruct", name: "Qwen 2.5 72B", provider: "qwen", price: "$0.36 / $0.40" },
@@ -62,6 +67,25 @@ export const AGENT_MODEL_OPTIONS: Record<string, AgentModelOption[]> = {
     { id: "groq/compound", name: "Groq Compound", provider: "groq", price: "$0.50 / $1.50", badge: "Compound" },
     { id: "groq/compound-mini", name: "Groq Compound Mini", provider: "groq", price: "$0.15 / $0.50", badge: "Mini" },
   ],
+  deepseek: [
+    { id: "deepseek-chat", name: "DeepSeek V3", provider: "deepseek", price: "$0.14 / $0.28", badge: "Default" },
+    { id: "deepseek-reasoner", name: "DeepSeek R1", provider: "deepseek", price: "$0.55 / $2.19", badge: "Reasoning" },
+  ],
+  mistral: [
+    { id: "mistralai/mistral-small-4", name: "Mistral Small 4", provider: "mistral", price: "$0.10 / $0.30", badge: "Default" },
+    { id: "mistralai/mistral-medium-3.5", name: "Mistral Medium 3.5", provider: "mistral", price: "$0.40 / $1.20", badge: "Balanced" },
+    { id: "mistralai/mistral-small-3.1-24b-instruct", name: "Mistral Small 3.1 24B", provider: "mistral", price: "$0.15 / $0.45", badge: "Instruct" },
+    { id: "mistralai/mistral-nemo", name: "Mistral Nemo", provider: "mistral", price: "$0.15 / $0.15", badge: "Fast" },
+    { id: "mistralai/mistral-large-2512", name: "Mistral Large 2512", provider: "mistral", price: "$2.00 / $6.00", badge: "Flagship" },
+    { id: "codestral-latest", name: "Codestral", provider: "mistral", price: "$0.30 / $0.90", badge: "Coding" },
+  ],
+  xai: [
+    { id: "grok-4.3", name: "Grok 4.3", provider: "xai", price: "$1.50 / $7.50", badge: "Default" },
+    { id: "grok-4.5", name: "Grok 4.5", provider: "xai", price: "$2.00 / $10.00", badge: "Reasoning" },
+    { id: "grok-4.6", name: "Grok 4.6", provider: "xai", price: "$2.50 / $12.50", badge: "Flagship" },
+    { id: "grok-2-latest", name: "Grok 2", provider: "xai", price: "$2.00 / $10.00", badge: "Stable" },
+    { id: "grok-2-vision-1212", name: "Grok 2 Vision", provider: "xai", price: "$2.00 / $10.00" },
+  ],
 };
 
 let livePricingCache: Record<string, OpenRouterPriceInfo> | null = null;
@@ -80,6 +104,8 @@ export async function fetchAndApplyLivePricing(): Promise<Record<string, OpenRou
             pricing[`openai/${m.id}`] ||
             pricing[`deepseek/${m.id}`] ||
             pricing[`groq/${m.id}`] ||
+            pricing[`mistral/${m.id}`] ||
+            pricing[`xai/${m.id}`] ||
             pricing[`meta-llama/${m.id}`] ||
             pricing[m.id.replace("claude-5-sonnet", "anthropic/claude-sonnet-5")] ||
             pricing[m.id.replace("claude-4-6-sonnet", "anthropic/claude-sonnet-4.6")] ||
@@ -116,8 +142,70 @@ export function findProviderForModel(modelId: string): string {
   if (modelId.includes("anthropic") || modelId.includes("claude")) return "anthropic";
   if (modelId.includes("google") || modelId.includes("gemini")) return "gemini";
   if (modelId.includes("gpt-oss") || modelId.includes("compound") || modelId.includes("groq")) return "groq";
+  if (modelId.includes("deepseek")) return "deepseek";
+  if (modelId.includes("mistral") || modelId.includes("codestral")) return "mistral";
+  if (modelId.includes("xai") || modelId.includes("grok") || modelId.includes("spacexai")) return "xai";
   if (modelId.includes("openai") || modelId.includes("gpt")) return "openai";
   return "openrouter";
+}
+
+export function normalizeAiProvider(service: string): string {
+  const s = (service || "").toLowerCase();
+  if (s.includes("gemini") || s.includes("google")) return "gemini";
+  if (s.includes("anthropic") || s.includes("claude")) return "anthropic";
+  if (s.includes("openai") || s.includes("gpt")) return "openai";
+  if (s.includes("groq")) return "groq";
+  if (s.includes("deepseek")) return "deepseek";
+  if (s.includes("mistral")) return "mistral";
+  if (s.includes("xai") || s.includes("grok") || s.includes("spacexai") || s.includes("x_ai")) return "xai";
+  if (s.includes("openrouter")) return "openrouter";
+  return "openrouter";
+}
+
+export function getDefaultModelForProvider(provider: string): string {
+  switch (provider) {
+    case "gemini":
+      return "gemini-3.1-flash-lite";
+    case "anthropic":
+      return "claude-5-sonnet";
+    case "openai":
+      return "gpt-5.4-nano";
+    case "groq":
+      return "openai/gpt-oss-120b";
+    case "deepseek":
+      return "deepseek-chat";
+    case "mistral":
+      return "mistralai/mistral-small-4";
+    case "xai":
+    case "grok":
+    case "spacexai":
+      return "grok-4.3";
+    case "openrouter":
+    default:
+      return "google/gemini-3.5-flash-lite";
+  }
+}
+
+export function isAiService(service: string): boolean {
+  const s = (service || "").toLowerCase();
+  return [
+    "openrouter",
+    "gemini",
+    "google",
+    "google_ai",
+    "googleai",
+    "anthropic",
+    "claude",
+    "openai",
+    "gpt",
+    "groq",
+    "deepseek",
+    "mistral",
+    "xai",
+    "grok",
+    "spacexai",
+    "x_ai",
+  ].some((ai) => s.includes(ai));
 }
 
 export function detectDefaultAiConnection(connections: any[]): { provider: string; model: string } {
@@ -125,9 +213,9 @@ export function detectDefaultAiConnection(connections: any[]): { provider: strin
     return { provider: "gemini", model: "gemini-3.1-flash-lite" };
   }
 
-  // 1. Check for connection explicitly marked is_primary
+  // 1. Check for connection explicitly marked is_primary / primary
   for (const conn of connections) {
-    if (!conn || !conn.service) continue;
+    if (!conn || !conn.service || conn.is_active === false) continue;
     let isPrimary = false;
     let defaultModel = "";
     try {
@@ -136,91 +224,53 @@ export function detectDefaultAiConnection(connections: any[]): { provider: strin
       if (extra.default_model) defaultModel = extra.default_model;
     } catch {}
 
-    if (isPrimary) {
-      const s = (conn.service || "").toLowerCase();
-      const prov = (s.includes("gemini") || s.includes("google")) ? "gemini" :
-                   (s.includes("anthropic") || s.includes("claude")) ? "anthropic" :
-                   (s.includes("openai") || s.includes("gpt")) ? "openai" :
-                   (s.includes("groq")) ? "groq" : "openrouter";
-      const model = defaultModel || conn.label || (
-        prov === "gemini" ? "gemini-3.1-flash-lite" :
-        prov === "anthropic" ? "claude-5-sonnet" :
-        prov === "openai" ? "gpt-5.4-nano" :
-        prov === "groq" ? "openai/gpt-oss-120b" :
-        "google/gemini-3.5-flash-lite"
-      );
-      return { provider: prov, model };
+    if (isPrimary && isAiService(conn.service)) {
+      const prov = normalizeAiProvider(conn.service);
+      let model = defaultModel;
+      if (!model && conn.label && conn.label.trim()) {
+        const lbl = conn.label.trim();
+        if (lbl.includes("-") || lbl.includes("/") || lbl.includes(".")) {
+          model = lbl;
+        }
+      }
+      return { provider: prov, model: model || getDefaultModelForProvider(prov) };
     }
   }
 
-  // 2. Check if gemini connection is configured and active
-  const geminiConn = connections.find((c) => c && c.is_active !== false && ["gemini", "google", "google_ai", "googleai"].includes((c.service || "").toLowerCase()));
-  if (geminiConn) {
-    let defaultModel = "";
-    try {
-      const extra = typeof geminiConn.extra === "string" ? JSON.parse(geminiConn.extra || "{}") : geminiConn.extra || {};
-      if (extra.default_model) defaultModel = extra.default_model;
-    } catch {}
-    return {
-      provider: "gemini",
-      model: defaultModel || geminiConn.label || "gemini-3.1-flash-lite",
-    };
-  }
+  // 2. Filter active AI connections
+  const activeAiConns = connections.filter((c) => c && c.is_active !== false && isAiService(c.service || ""));
 
-  // 3. Check openrouter
-  const openrouterConn = connections.find((c) => c && c.is_active !== false && (c.service || "").toLowerCase() === "openrouter");
-  if (openrouterConn) {
-    let defaultModel = "";
-    try {
-      const extra = typeof openrouterConn.extra === "string" ? JSON.parse(openrouterConn.extra || "{}") : openrouterConn.extra || {};
-      if (extra.default_model) defaultModel = extra.default_model;
-    } catch {}
-    return {
-      provider: "openrouter",
-      model: defaultModel || openrouterConn.label || "google/gemini-3.5-flash-lite",
-    };
-  }
+  if (activeAiConns.length > 0) {
+    // Check for configured connections (those with API key/secret/token)
+    const configured = activeAiConns.filter(
+      (c) =>
+        (c.access_token && c.access_token.trim().length > 0) ||
+        (c.client_id && c.client_id.trim().length > 0) ||
+        (c.client_secret && c.client_secret.trim().length > 0)
+    );
 
-  // 4. Check anthropic
-  const anthropicConn = connections.find((c) => c && c.is_active !== false && ["anthropic", "claude"].includes((c.service || "").toLowerCase()));
-  if (anthropicConn) {
-    let defaultModel = "";
-    try {
-      const extra = typeof anthropicConn.extra === "string" ? JSON.parse(anthropicConn.extra || "{}") : anthropicConn.extra || {};
-      if (extra.default_model) defaultModel = extra.default_model;
-    } catch {}
-    return {
-      provider: "anthropic",
-      model: defaultModel || anthropicConn.label || "claude-5-sonnet",
-    };
-  }
+    // If Gemini is configured and no primary is set, prioritize Gemini as default provider
+    const geminiConn = (configured.length > 0 ? configured : activeAiConns).find((c) => {
+      const p = normalizeAiProvider(c.service);
+      return p === "gemini";
+    });
 
-  // 5. Check openai
-  const openaiConn = connections.find((c) => c && c.is_active !== false && (c.service || "").toLowerCase() === "openai");
-  if (openaiConn) {
+    const targetConn = geminiConn || (configured.length > 0 ? configured[0] : activeAiConns[0]);
     let defaultModel = "";
     try {
-      const extra = typeof openaiConn.extra === "string" ? JSON.parse(openaiConn.extra || "{}") : openaiConn.extra || {};
+      const extra = typeof targetConn.extra === "string" ? JSON.parse(targetConn.extra || "{}") : targetConn.extra || {};
       if (extra.default_model) defaultModel = extra.default_model;
     } catch {}
-    return {
-      provider: "openai",
-      model: defaultModel || openaiConn.label || "gpt-5.4-nano",
-    };
-  }
 
-  // 6. Check groq
-  const groqConn = connections.find((c) => c && c.is_active !== false && (c.service || "").toLowerCase() === "groq");
-  if (groqConn) {
-    let defaultModel = "";
-    try {
-      const extra = typeof groqConn.extra === "string" ? JSON.parse(groqConn.extra || "{}") : groqConn.extra || {};
-      if (extra.default_model) defaultModel = extra.default_model;
-    } catch {}
-    return {
-      provider: "groq",
-      model: defaultModel || groqConn.label || "openai/gpt-oss-120b",
-    };
+    const prov = normalizeAiProvider(targetConn.service);
+    let model = defaultModel;
+    if (!model && targetConn.label && targetConn.label.trim()) {
+      const lbl = targetConn.label.trim();
+      if (lbl.includes("-") || lbl.includes("/") || lbl.includes(".")) {
+        model = lbl;
+      }
+    }
+    return { provider: prov, model: model || getDefaultModelForProvider(prov) };
   }
 
   return { provider: "gemini", model: "gemini-3.1-flash-lite" };

@@ -130,6 +130,16 @@ export const recreateUserTriggers = (group?: string) =>
 export const recreateSingleTrigger = (triggerName: string) =>
   invoke<string>("recreate_single_trigger", { triggerName });
 
+export interface RawSqlResult {
+  columns: string[];
+  rows: any[][];
+  rows_affected: number;
+  execution_time_ms: number;
+}
+
+export const executeRawSql = (sql: string) =>
+  invoke<RawSqlResult>("execute_raw_sql", { sql });
+
 // ── UserDB connect (manual) ───────────────────────────────────────────────────
 export const connectUserDb = (tursoUrl: string, tursoToken: string, orgId: string, profileId?: string) =>
   invoke<void>("connect_user_db", { tursoUrl, tursoToken, orgId, profileId });

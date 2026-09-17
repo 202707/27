@@ -1,6 +1,5 @@
 // src-tauri/src/commands/team.rs
 use crate::AppState;
-use aws_config::meta::region::RegionProviderChain;
 use aws_config::BehaviorVersion;
 use aws_sdk_sesv2::config::Region;
 use aws_sdk_sesv2::types::{Body, Content, Destination, EmailContent, Message};
@@ -90,13 +89,19 @@ pub async fn invite_member(
 
         let mut invites_count = 0;
         if !profile_ids.is_empty() {
-            let profile_ids_str = profile_ids
-                .iter()
-                .map(|id| format!("'{}'", id))
+            let placeholders = (1..=profile_ids.len())
+                .map(|i| format!("?{}", i))
                 .collect::<Vec<_>>()
-                .join(",");
-            let invites_query = format!("SELECT COUNT(DISTINCT email) FROM team_invites WHERE team_id IN ({}) AND status = 'pending'", profile_ids_str);
-            if let Ok(mut rows) = conn.query(&invites_query, crate::turso_params![]).await {
+                .join(", ");
+            let invites_query = format!(
+                "SELECT COUNT(DISTINCT email) FROM team_invites WHERE team_id IN ({}) AND status = 'pending'",
+                placeholders
+            );
+            let params: Vec<crate::db::turso::TursoParam> = profile_ids
+                .iter()
+                .map(|id| crate::db::turso::TursoParam::Text(id.clone()))
+                .collect();
+            if let Ok(mut rows) = conn.query(&invites_query, params).await {
                 if let Ok(Some(row)) = rows.next().await {
                     invites_count = row.get::<i64>(0).unwrap_or(0);
                 }
@@ -149,24 +154,52 @@ pub async fn invite_member(
     }
 
     // Send email via AWS SES
-    let region = std::env::var("SES_REGION").unwrap_or_else(|_| "us-east-1".to_string());
-    let from_email = std::env::var("SES_FROM_EMAIL")
-        .unwrap_or_else(|_| "orders@customers.businesskit.io".to_string());
+    let region = option_env!("SES_REGION")
+        .or(option_env!("AWS_REGION"))
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .or_else(|| std::env::var("SES_REGION").ok().filter(|s| !s.is_empty()))
+        .or_else(|| std::env::var("AWS_REGION").ok().filter(|s| !s.is_empty()))
+        .unwrap_or_else(|| "us-east-1".to_string());
 
-    let region_provider = RegionProviderChain::first_try(Region::new(region))
-        .or_default_provider()
-        .or_else("us-east-1");
+    let from_email = option_env!("SES_FROM_EMAIL")
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .or_else(|| std::env::var("SES_FROM_EMAIL").ok().filter(|s| !s.is_empty()))
+        .unwrap_or_else(|| "orders@customers.businesskit.io".to_string());
 
-    // Set AWS standard env vars so aws-config picks them up
-    if let Ok(access_key) = std::env::var("SES_ACCESS_KEY") {
-        std::env::set_var("AWS_ACCESS_KEY_ID", access_key);
-    }
-    if let Ok(secret_key) = std::env::var("SES_SECRET_KEY") {
-        std::env::set_var("AWS_SECRET_ACCESS_KEY", secret_key);
-    }
+    let access_key = option_env!("SES_ACCESS_KEY")
+        .or(option_env!("AWS_ACCESS_KEY_ID"))
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .or_else(|| std::env::var("SES_ACCESS_KEY").ok().filter(|s| !s.is_empty()))
+        .or_else(|| std::env::var("AWS_ACCESS_KEY_ID").ok().filter(|s| !s.is_empty()));
+
+    let secret_key = option_env!("SES_SECRET_KEY")
+        .or(option_env!("AWS_SECRET_ACCESS_KEY"))
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .or_else(|| std::env::var("SES_SECRET_KEY").ok().filter(|s| !s.is_empty()))
+        .or_else(|| std::env::var("AWS_SECRET_ACCESS_KEY").ok().filter(|s| !s.is_empty()));
+
+    let (ak, sk) = match (access_key, secret_key) {
+        (Some(ak), Some(sk)) if !ak.trim().is_empty() && !sk.trim().is_empty() => (ak, sk),
+        _ => {
+            return Err("AWS SES email credentials are not configured. Please ensure SES_ACCESS_KEY and SES_SECRET_KEY are set in your build configuration or environment.".to_string());
+        }
+    };
+
+    let credentials = aws_sdk_sesv2::config::Credentials::new(
+        ak,
+        sk,
+        None,
+        None,
+        "businesskit_static",
+    );
 
     let config = aws_config::defaults(BehaviorVersion::latest())
-        .region(region_provider)
+        .region(Region::new(region))
+        .credentials_provider(credentials)
         .load()
         .await;
 

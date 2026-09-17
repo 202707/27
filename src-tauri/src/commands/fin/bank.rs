@@ -166,7 +166,29 @@ pub async fn fin_import_bank_statement_from_path(
     bank_account_id: String,
     file_path: String,
 ) -> Result<u32, String> {
-    let csv_text = std::fs::read_to_string(&file_path)
+    if file_path.contains('\0') {
+        return Err("Invalid file path".to_string());
+    }
+
+    let path = std::path::Path::new(&file_path);
+    let canonical = std::fs::canonicalize(path)
+        .map_err(|e| format!("Invalid or non-existent file path '{}': {}", file_path, e))?;
+
+    if !canonical.is_file() {
+        return Err(format!("Path '{}' is not a regular file", file_path));
+    }
+
+    let ext = canonical
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or_default()
+        .to_lowercase();
+
+    if ext != "csv" && ext != "txt" && ext != "tsv" {
+        return Err("Invalid file format. Only CSV or TXT bank statements are accepted.".to_string());
+    }
+
+    let csv_text = std::fs::read_to_string(&canonical)
         .map_err(|e| format!("Cannot read file '{}': {}", file_path, e))?;
     fin_import_bank_statement(state, bank_account_id, csv_text).await
 }

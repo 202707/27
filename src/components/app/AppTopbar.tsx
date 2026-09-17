@@ -13,7 +13,7 @@
 
 import { component$, Slot, $, useSignal, useVisibleTask$, useContext } from "@builder.io/qwik";
 import { useLocation, useNavigate, Link } from "@builder.io/qwik-city";
-import { LuLayoutGrid, LuList, LuEye, LuRefreshCw, LuBarChart2, LuPanelLeft, LuBot, LuSearch, LuX, LuMenu } from "@qwikest/icons/lucide";
+import { LuLayoutGrid, LuList, LuEye, LuRefreshCw, LuBarChart2, LuPanelLeft, LuBot, LuDatabase, LuSearch, LuX, LuMenu } from "@qwikest/icons/lucide";
 import { useAppContext } from "~/lib/app-context";
 import { useCategoryCtx } from "~/lib/category-context";
 import { CommunityCtx } from "~/lib/community-context";
@@ -76,7 +76,7 @@ function isNewerVersion(latestTag: string, currentVer: string): boolean {
   return false;
 }
 
-function getOsDownloadInfo(tag = "v0.0.17", assets: any[] = []): { osName: string; url: string; ext: string } {
+function getOsDownloadInfo(tag = "v0.0.18", assets: any[] = []): { osName: string; url: string; ext: string } {
   const cleanTag = tag.startsWith("v") ? tag : `v${tag}`;
   const version = cleanTag.replace(/^v/, "");
 
@@ -194,7 +194,7 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
   const isRefreshing = useSignal(false);
   const dynamicBreadcrumb = useSignal<string[] | null>(null);
   const topbarStaffId = useSignal<string | null>(null);
-  const currentAppVersion = useSignal("0.0.17");
+  const currentAppVersion = useSignal("0.0.18");
   const latestReleaseTag = useSignal<string | null>(null);
   const hasUpdate = useSignal(false);
   const latestReleaseAssets = useSignal<any[]>([]);
@@ -365,10 +365,20 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
           70%, 100% { transform: scale(2.4); opacity: 0; }
         }
         .bk-topbar-logo {
-          display: none;
+          display: none !important;
+          align-items: center;
+          justify-content: center;
         }
         .bk-topbar-logo.is-sidebar-hidden {
-          display: flex;
+          display: flex !important;
+        }
+        .topbar-apps-btn {
+          display: none !important;
+          align-items: center;
+          justify-content: center;
+        }
+        .topbar-apps-btn.is-sidebar-hidden {
+          display: inline-flex !important;
         }
         .panel-sidebar-toggle-btn {
           display: inline-flex !important;
@@ -379,6 +389,9 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
         @media (max-width: 768px) {
           .bk-topbar-logo {
             display: flex !important;
+          }
+          .topbar-apps-btn {
+            display: inline-flex !important;
           }
           .panel-sidebar-toggle-btn {
             display: none !important;
@@ -405,7 +418,7 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
             href="/dashboard"
             title="BusinessKit"
             class={`bk-topbar-logo ${ctx.sidebarMode.value === "hidden" ? "is-sidebar-hidden" : ""}`}
-            style="align-items:center;justify-content:center;width:var(--header-box-height, 3.4rem);height:var(--header-box-height, 3.4rem);margin-left:calc(-1 * var(--topbar-padding-x, 1.5rem));border-right:1px solid var(--border);color:var(--text-primary);text-decoration:none;flex-shrink:0;box-sizing:border-box;"
+            style="width:var(--header-box-height, 3.4rem);height:var(--header-box-height, 3.4rem);margin-left:calc(-1 * var(--topbar-padding-x, 1.5rem));border-right:1px solid var(--border);color:var(--text-primary);text-decoration:none;flex-shrink:0;box-sizing:border-box;"
           >
             <div style="width:1.85rem;height:1.85rem;border-radius:0.55rem;overflow:hidden;display:flex;align-items:center;justify-content:center;">
               <svg width="24" height="24" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:100%;">
@@ -781,13 +794,33 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
             <Slot name="actions" />
           )}
 
-          {/* Apps button — opens /apps on click */}
+          {/* Secret / Invisible SQL Runner Launcher Button (on Settings/Status and Deploy pages, placed right BEFORE Apps icon) */}
+          {(loc.url.pathname.includes("/settings/status") || loc.url.pathname.includes("/dashboard/deploy")) && (
+            <button
+              type="button"
+              onClick$={$(() => {
+                ctx.sqlRunnerOpen.value = !ctx.sqlRunnerOpen.value;
+              })}
+              title="SQL Editor & Runner"
+              style="width:1.5rem;height:2rem;border:none;background:transparent;opacity:0;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;padding:0;margin-right:-0.25rem;flex-shrink:0;"
+              onMouseEnter$={(e, el) => {
+                el.style.opacity = "0.35";
+              }}
+              onMouseLeave$={(e, el) => {
+                el.style.opacity = "0";
+              }}
+            >
+              <LuDatabase style="width:0.875rem;height:0.875rem;color:var(--text-secondary);" />
+            </button>
+          )}
+
+          {/* Apps button — opens /apps on click (shown on mobile only + on desktop/tablet only when sidebar is fully collapsed) */}
           {!loc.url.pathname.startsWith("/apps") && (
             <Link
               href="/apps"
               title="Apps"
-              class="topbar-apps-btn"
-              style="display:inline-flex;align-items:center;justify-content:center;width:2rem;height:2rem;border-radius:0.5rem;border:1px solid var(--border);background:var(--surface-1);color:var(--text-secondary);cursor:pointer;transition:all 0.15s ease;flex-shrink:0;text-decoration:none;"
+              class={`topbar-apps-btn ${ctx.sidebarMode.value === "hidden" ? "is-sidebar-hidden" : ""}`}
+              style="width:2rem;height:2rem;border-radius:0.5rem;border:1px solid var(--border);background:var(--surface-1);color:var(--text-secondary);cursor:pointer;transition:all 0.15s ease;flex-shrink:0;text-decoration:none;"
               onMouseEnter$={(e, el) => {
                 el.style.color = "var(--text-primary)";
                 el.style.borderColor = "var(--text-secondary)";

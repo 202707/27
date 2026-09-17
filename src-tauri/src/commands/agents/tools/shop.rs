@@ -3,8 +3,7 @@
 
 use super::helpers::{
     get_or_create_default_warehouse, get_stock_balance, parse_date_to_timestamp,
-    resolve_or_create_item, resolve_or_create_item_with_params, resolve_or_create_vendor,
-    ItemCreationParams,
+    resolve_or_create_item_with_params, resolve_or_create_vendor, ItemCreationParams,
 };
 use super::ToolCtx;
 use crate::db::turso::{TursoConn, TursoParam};
@@ -408,6 +407,7 @@ pub async fn inventory_receive_purchase_invoice(args: Value, ctx: &ToolCtx<'_>) 
 
         // Resolve or auto-create item with full schema and 10-char alphanumeric SKU
         let item_params = ItemCreationParams {
+            user_id: Some(ctx.agent_user_id.clone()),
             explicit_sku: explicit_sku.clone(),
             cost_price: if landing_cost > 0.0 { landing_cost } else { unit_cost },
             selling_price: target_selling_price,
@@ -550,9 +550,10 @@ pub async fn inventory_receive_purchase_invoice(args: Value, ctx: &ToolCtx<'_>) 
             let mut sets = vec![
                 "updated_at = strftime('%s','now')".to_string(),
                 "track_inventory = 1".to_string(),
+                "updated_by = ?1".to_string(),
             ];
-            let mut update_params: Vec<TursoParam> = Vec::new();
-            let mut p_idx = 1;
+            let mut update_params: Vec<TursoParam> = vec![TursoParam::Text(ctx.agent_user_id.clone())];
+            let mut p_idx = 2;
 
             if effective_cost > 0.0 {
                 sets.push(format!("cost_price = ?{}", p_idx));
@@ -806,8 +807,17 @@ pub async fn inventory_add_stock(args: Value, ctx: &ToolCtx<'_>) -> Result<Value
     let profile_id = &ctx.profile_id;
 
     // 1. Resolve item by SKU, ID, or product name
-    let (item_id, item_name, sku_str) =
-        resolve_or_create_item(conn, profile_id, sku_or_item, unit_cost).await?;
+    let (item_id, item_name, sku_str) = resolve_or_create_item_with_params(
+        conn,
+        profile_id,
+        sku_or_item,
+        ItemCreationParams {
+            user_id: Some(ctx.agent_user_id.clone()),
+            cost_price: unit_cost,
+            ..Default::default()
+        },
+    )
+    .await?;
 
     // 2. Resolve warehouse
     let warehouse_id = if let Some(loc_name) = location {
@@ -895,8 +905,8 @@ pub async fn inventory_add_stock(args: Value, ctx: &ToolCtx<'_>) -> Result<Value
     if unit_cost > 0.0 {
         let _ = conn
             .execute(
-                "UPDATE shop_items SET cost_price = ?1, updated_at = strftime('%s','now') WHERE id = ?2 AND profile_id = ?3",
-                turso_params![unit_cost, item_id.clone(), profile_id],
+                "UPDATE shop_items SET cost_price = ?1, updated_by = ?2, updated_at = strftime('%s','now') WHERE id = ?3 AND profile_id = ?4",
+                turso_params![unit_cost, ctx.agent_user_id.clone(), item_id.clone(), profile_id],
             )
             .await;
     }
@@ -1249,9 +1259,12 @@ pub async fn product_update_pricing(args: Value, ctx: &ToolCtx<'_>) -> Result<Va
         .and_then(Value::as_f64)
         .or_else(|| args.get("discount").and_then(Value::as_f64));
 
-    let mut update_clauses = vec!["updated_at = strftime('%s','now')".to_string()];
-    let mut update_params = Vec::new();
-    let mut param_num = 1;
+    let mut update_clauses = vec![
+        "updated_at = strftime('%s','now')".to_string(),
+        "updated_by = ?1".to_string(),
+    ];
+    let mut update_params = vec![TursoParam::Text(ctx.agent_user_id.clone())];
+    let mut param_num = 2;
 
     if let Some(cp) = new_cost_price {
         update_clauses.push(format!("cost_price = ?{}", param_num));

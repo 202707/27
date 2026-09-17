@@ -63,19 +63,28 @@ BusinessKit is a multi-platform desktop and mobile app (macOS, iOS, Android, Win
 ### 2. TursoConn Custom HTTP Client
 - **Why**: Native `libsql` native-tls client relied on `rustls-native-certs` which fails in sandboxed mobile contexts (iOS/Android app sandbox blocks system CA root store access).
 - **Solution**: `TursoConn` (`src-tauri/src/db/turso.rs`) uses `reqwest` compiled with `webpki-roots`. Mozilla root CAs are bundled in the binary. Zero system keychain dependencies for TLS handshake.
+- **Resilience**: Features automatic retry with exponential backoff and randomized jitter for HTTP 429, 502, and 503 errors.
 
-### 3. Dual-Layer Credential Storage
-- **Primary**: OS Keychain (`keyring` crate / iOS Data Protection Keychain / Windows Credential Manager).
-- **Fallback**: Local encrypted file (`{app_data}/bk_creds_{profile_id}.dat`) encrypted with AES-256-GCM using `ENCRYPTION_SECRET:profile_id`. Guarantees operation in headless/sandboxed/CI environments without OS prompt popups.
+### 3. In-Memory RAM Caching & Encrypted Local Fallback
+- **Active State**: Decrypted database connections and tokens exist in RAM within `state.user_db` and `state.ready_profiles`. OS Keychain is bypassed to prevent OS popup prompts and keychain deadlocks.
+- **Disk Persistence**: Encrypted local `.dat` files (`{app_data_dir}/userdb_{profile_id}.dat`) encrypted with AES-256-GCM using `ENCRYPTION_SECRET:profile_id`. Stored exclusively in sandboxed app data directory.
+- **Logout Cleansing**: `sign_out()` clears all in-memory connections and purges on-disk cached `.dat` files.
 
-### 4. Zero-Latency Session Caching (`ready_profiles`)
-- `AppState.ready_profiles: HashSet<String>` keeps track of active, provisioned, and seeded profiles in memory.
-- Switching to an already-connected profile in the same app session makes **0 extra HTTP calls**.
+### 4. Zero-Latency Session Caching & Pre-Cache Authorization Gating
+- `verify_profile_access` is evaluated at **Step 0 before checking `ready_profiles`** on project switch and app boot.
+- Authorizes direct profile owner (`profile.user_id`), organization owner (`org.owner_user_id`), and active team members (`team_members.status == 'accepted'`).
+- `AppState.ready_profiles: HashSet<String>` tracks active verified connections in memory, achieving **0 extra HTTP calls** on re-switch within the same session.
 
 ### 5. Provisioning Gate & Multi-Domain Schema
 - Controlled by `userdb.last_provisioned_at` in Central DB.
 - `NULL` → runs schema provisioning (`run_all()` across `shop.rs`, `shop-ops.rs`, `accounts.rs`, `tax.rs`, `payroll.rs`, etc.) and redirects to status page.
 - `NOT NULL` → skips provisioning. Frontend caches state in `localStorage["bk-provisioned-{profileId}"]`.
+
+### 6. Platform Security Hardening
+- **Compile-Time Secret Enforcement**: `build.rs` validates presence of `ENCRYPTION_SECRET` for release builds with zero hardcoded fallback keys.
+- **Content Security Policy (CSP)**: `tauri.conf.json` enforces strict script, connect, and style source policies.
+- **Protocol Scope**: `assetProtocol.scope` is restricted to app data paths.
+- **Cloudflare Bindings**: Production worker deployments bind sensitive credentials as `secret_text`.
 
 ---
 

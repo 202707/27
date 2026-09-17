@@ -301,8 +301,83 @@ async fn resolve_provider(
         return Err("Groq connection not found. Please add your Groq or OpenRouter API Key in Settings → Connections.".into());
     }
 
-    // 6. Auto / fallback: check Gemini connection first, then OpenRouter, Anthropic, OpenAI, Groq
-    // 6a. Google Gemini (Primary / Default)
+    // 6. SpaceXAI / xAI / Grok
+    if req_p == "xai" || req_p == "grok" || req_p == "spacexai" {
+        if let Some(key) = get_connection_secret(conn, profile_id, &["xai", "grok", "spacexai"]).await {
+            let raw_model = if !req_m.is_empty() { req_m } else { "grok-4.3" };
+            let model = raw_model.strip_prefix("x-ai/").or_else(|| raw_model.strip_prefix("xai/")).unwrap_or(raw_model).to_string();
+            return Ok(ResolvedProvider::OpenAICompatible {
+                api_key: key,
+                base_url: "https://api.x.ai/v1/chat/completions".into(),
+                model,
+                is_openrouter: false,
+            });
+        }
+        if let Some(key) = get_connection_secret(conn, profile_id, &["openrouter"]).await {
+            let mut model = if !req_m.is_empty() { req_m.to_string() } else { "x-ai/grok-4.3".to_string() };
+            if !model.contains('/') { model = format!("x-ai/{}", model); }
+            return Ok(ResolvedProvider::OpenAICompatible {
+                api_key: key,
+                base_url: "https://openrouter.ai/api/v1/chat/completions".into(),
+                model,
+                is_openrouter: true,
+            });
+        }
+        return Err("SpaceXAI / Grok connection not found. Please add your xAI or OpenRouter API Key in Settings → Connections.".into());
+    }
+
+    // 7. DeepSeek
+    if req_p == "deepseek" {
+        if let Some(key) = get_connection_secret(conn, profile_id, &["deepseek"]).await {
+            let raw_model = if !req_m.is_empty() { req_m } else { "deepseek-chat" };
+            let model = raw_model.strip_prefix("deepseek/").unwrap_or(raw_model).to_string();
+            return Ok(ResolvedProvider::OpenAICompatible {
+                api_key: key,
+                base_url: "https://api.deepseek.com/chat/completions".into(),
+                model,
+                is_openrouter: false,
+            });
+        }
+        if let Some(key) = get_connection_secret(conn, profile_id, &["openrouter"]).await {
+            let mut model = if !req_m.is_empty() { req_m.to_string() } else { "deepseek/deepseek-chat".to_string() };
+            if !model.contains('/') { model = format!("deepseek/{}", model); }
+            return Ok(ResolvedProvider::OpenAICompatible {
+                api_key: key,
+                base_url: "https://openrouter.ai/api/v1/chat/completions".into(),
+                model,
+                is_openrouter: true,
+            });
+        }
+        return Err("DeepSeek connection not found. Please add your DeepSeek or OpenRouter API Key in Settings → Connections.".into());
+    }
+
+    // 8. Mistral
+    if req_p == "mistral" {
+        if let Some(key) = get_connection_secret(conn, profile_id, &["mistral", "mistralai"]).await {
+            let raw_model = if !req_m.is_empty() { req_m } else { "mistralai/mistral-small-4" };
+            let model = raw_model.strip_prefix("mistralai/").or_else(|| raw_model.strip_prefix("mistral/")).unwrap_or(raw_model).to_string();
+            return Ok(ResolvedProvider::OpenAICompatible {
+                api_key: key,
+                base_url: "https://api.mistral.ai/v1/chat/completions".into(),
+                model,
+                is_openrouter: false,
+            });
+        }
+        if let Some(key) = get_connection_secret(conn, profile_id, &["openrouter"]).await {
+            let mut model = if !req_m.is_empty() { req_m.to_string() } else { "mistralai/mistral-small-4".to_string() };
+            if !model.contains('/') { model = format!("mistralai/{}", model); }
+            return Ok(ResolvedProvider::OpenAICompatible {
+                api_key: key,
+                base_url: "https://openrouter.ai/api/v1/chat/completions".into(),
+                model,
+                is_openrouter: true,
+            });
+        }
+        return Err("Mistral connection not found. Please add your Mistral or OpenRouter API Key in Settings → Connections.".into());
+    }
+
+    // 9. Auto / fallback: check Gemini connection first, then OpenRouter, Anthropic, OpenAI, Groq, SpaceXAI/Grok, DeepSeek, Mistral
+    // 9a. Google Gemini (Primary / Default)
     if let Some(key) = get_connection_secret(conn, profile_id, &["gemini", "google", "google_ai", "googleai"]).await {
         let raw_model = if !req_m.is_empty() { req_m } else { "gemini-3.1-flash-lite" };
         let model = raw_model.strip_prefix("google/").unwrap_or(raw_model).to_string();
@@ -314,16 +389,22 @@ async fn resolve_provider(
         });
     }
 
-    // 5b. OpenRouter
+    // 9b. OpenRouter
     if let Some(key) = get_connection_secret(conn, profile_id, &["openrouter"]).await {
         let mut model = if !req_m.is_empty() { req_m.to_string() } else { DEFAULT_OPENROUTER_MODEL.to_string() };
-        if !model.contains('/') && !model.starts_with("openai/") && !model.starts_with("anthropic/") && !model.starts_with("google/") {
+        if !model.contains('/') && !model.starts_with("openai/") && !model.starts_with("anthropic/") && !model.starts_with("google/") && !model.starts_with("mistralai/") && !model.starts_with("x-ai/") && !model.starts_with("deepseek/") {
             if model.starts_with("gemini-") {
                 model = format!("google/{}", model);
             } else if model.starts_with("claude-") {
                 model = format!("anthropic/{}", model);
             } else if model.starts_with("gpt-") {
                 model = format!("openai/{}", model);
+            } else if model.starts_with("grok-") {
+                model = format!("x-ai/{}", model);
+            } else if model.starts_with("mistral-") {
+                model = format!("mistralai/{}", model);
+            } else if model.starts_with("deepseek-") {
+                model = format!("deepseek/{}", model);
             }
         }
         return Ok(ResolvedProvider::OpenAICompatible {
@@ -334,14 +415,14 @@ async fn resolve_provider(
         });
     }
 
-    // 5c. Anthropic
+    // 9c. Anthropic
     if let Some(key) = get_connection_secret(conn, profile_id, &["anthropic", "claude"]).await {
         let raw_model = if !req_m.is_empty() { req_m } else { DEFAULT_ANTHROPIC_MODEL };
         let model = raw_model.strip_prefix("anthropic/").unwrap_or(raw_model).to_string();
         return Ok(ResolvedProvider::Anthropic { api_key: key, model });
     }
 
-    // 5d. OpenAI
+    // 9d. OpenAI
     if let Some(key) = get_connection_secret(conn, profile_id, &["openai"]).await {
         let raw_model = if !req_m.is_empty() { req_m } else { "gpt-4o-mini" };
         let model = raw_model.strip_prefix("openai/").unwrap_or(raw_model).to_string();
@@ -353,23 +434,49 @@ async fn resolve_provider(
         });
     }
 
-    // 5e. DeepSeek
-    if let Some(key) = get_connection_secret(conn, profile_id, &["deepseek"]).await {
+    // 9e. SpaceXAI / Grok
+    if let Some(key) = get_connection_secret(conn, profile_id, &["xai", "grok", "spacexai"]).await {
+        let raw_model = if !req_m.is_empty() { req_m } else { "grok-4.3" };
+        let model = raw_model.strip_prefix("x-ai/").or_else(|| raw_model.strip_prefix("xai/")).unwrap_or(raw_model).to_string();
         return Ok(ResolvedProvider::OpenAICompatible {
             api_key: key,
-            base_url: "https://api.deepseek.com/chat/completions".into(),
-            model: "deepseek-chat".into(),
+            base_url: "https://api.x.ai/v1/chat/completions".into(),
+            model,
             is_openrouter: false,
         });
     }
 
-    // 6f. Groq
+    // 9f. DeepSeek
+    if let Some(key) = get_connection_secret(conn, profile_id, &["deepseek"]).await {
+        let raw_model = if !req_m.is_empty() { req_m } else { "deepseek-chat" };
+        let model = raw_model.strip_prefix("deepseek/").unwrap_or(raw_model).to_string();
+        return Ok(ResolvedProvider::OpenAICompatible {
+            api_key: key,
+            base_url: "https://api.deepseek.com/chat/completions".into(),
+            model,
+            is_openrouter: false,
+        });
+    }
+
+    // 9g. Groq
     if let Some(key) = get_connection_secret(conn, profile_id, &["groq"]).await {
         let raw_model = if !req_m.is_empty() { req_m } else { "openai/gpt-oss-120b" };
         let model = raw_model.strip_prefix("groq/").unwrap_or(raw_model).to_string();
         return Ok(ResolvedProvider::OpenAICompatible {
             api_key: key,
             base_url: "https://api.groq.com/openai/v1/chat/completions".into(),
+            model,
+            is_openrouter: false,
+        });
+    }
+
+    // 9h. Mistral
+    if let Some(key) = get_connection_secret(conn, profile_id, &["mistral", "mistralai"]).await {
+        let raw_model = if !req_m.is_empty() { req_m } else { "mistralai/mistral-small-4" };
+        let model = raw_model.strip_prefix("mistralai/").or_else(|| raw_model.strip_prefix("mistral/")).unwrap_or(raw_model).to_string();
+        return Ok(ResolvedProvider::OpenAICompatible {
+            api_key: key,
+            base_url: "https://api.mistral.ai/v1/chat/completions".into(),
             model,
             is_openrouter: false,
         });
@@ -1410,7 +1517,7 @@ pub async fn send_chat_message(
                 uploaded_media_info = Some(m_row);
             }
             Err(e) => {
-                eprintln!("[Agents] Warning: attachment upload error: {}", e);
+                log::warn!("[Agents] attachment upload error: {}", e);
             }
         }
     }
@@ -1551,8 +1658,12 @@ pub async fn send_chat_message(
                 ("a1b2c3d4-0002-4000-8000-000000000002", "Gemini")
             } else if m.contains("gpt") || m.contains("openai") || m.contains("o1") || m.contains("o3") {
                 ("a1b2c3d4-0003-4000-8000-000000000003", "ChatGPT")
-            } else if m.contains("grok") || m.contains("xai") {
+            } else if m.contains("grok") || m.contains("xai") || m.contains("spacexai") {
                 ("a1b2c3d4-0004-4000-8000-000000000004", "Grok")
+            } else if m.contains("deepseek") {
+                ("a1b2c3d4-0005-4000-8000-000000000005", "DeepSeek")
+            } else if m.contains("mistral") || m.contains("codestral") {
+                ("a1b2c3d4-0005-4000-8000-000000000005", "Mistral")
             } else {
                 ("a1b2c3d4-0005-4000-8000-000000000005", "AI Agents")
             }

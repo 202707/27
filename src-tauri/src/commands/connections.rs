@@ -110,16 +110,16 @@ pub async fn list_connections(
                 webhook_url, mcp_server_url, provider, scopes, email, extra, is_active, 
                 is_verified, last_verified_at, last_error, created_at, updated_at
          FROM connections 
-         WHERE profile_id = ?1 AND service = ?2
-         ORDER BY created_at DESC"
+         WHERE (profile_id = ?1 OR profile_id = '' OR profile_id IS NULL) AND LOWER(service) = LOWER(?2)
+         ORDER BY updated_at DESC, created_at DESC"
     } else {
         "SELECT id, profile_id, name, label, service, client_id, client_secret, access_token, 
                 refresh_token, token_expires_at, external_profile_id, url, username, password, 
                 webhook_url, mcp_server_url, provider, scopes, email, extra, is_active, 
                 is_verified, last_verified_at, last_error, created_at, updated_at
          FROM connections 
-         WHERE profile_id = ?1
-         ORDER BY created_at DESC"
+         WHERE profile_id = ?1 OR profile_id = '' OR profile_id IS NULL
+         ORDER BY updated_at DESC, created_at DESC"
     };
 
     let mut rows = if let Some(s) = service {

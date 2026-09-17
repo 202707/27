@@ -766,7 +766,7 @@ pub async fn create_social_post(
                 return Err(format!("Failed to get presigned URL: {}", err));
             }
             let raw_text = presigned_res.text().await.unwrap_or_default();
-            println!("Presigned URL Raw Response: {}", raw_text);
+            log::debug!("Presigned URL Raw Response: {}", raw_text);
             let presigned_json: serde_json::Value = serde_json::from_str(&raw_text)
                 .map_err(|e| format!("Presigned decode error: {}", e))?;
 
@@ -866,13 +866,13 @@ pub async fn create_social_post(
             }
 
             let raw_post_text = post_res.text().await.unwrap_or_default();
-            println!("Post Create Raw Response: {}", raw_post_text);
+            log::debug!("Post Create Raw Response: {}", raw_post_text);
             let parsed_json: serde_json::Value =
                 serde_json::from_str(&raw_post_text).unwrap_or(serde_json::json!({}));
 
             let post_json: ZernioPostRes = serde_json::from_str(&raw_post_text)
                 .map_err(|e| format!("Post decode error: {}", e))?;
-            println!("Parsed ZernioPostRes: {:?}", post_json);
+            log::debug!("Parsed ZernioPostRes: {:?}", post_json);
 
             external_post_id = Some(post_json.post.id.clone());
             final_status = post_json.post.status.clone();
@@ -928,7 +928,7 @@ pub async fn create_social_post(
                 })
                 .or(manual_url);
 
-            println!(
+            log::debug!(
                 "Final extracted ID: {:?}, URL: {:?}",
                 platform_post_id, platform_post_url
             );
@@ -1281,7 +1281,7 @@ pub async fn zernio_list_inbox_conversations(
     let client = crate::db::turso::create_shared_http_client();
     let mut all_fetched_convs = Vec::new();
 
-    println!("ZERNIO INBOX SYNC: Starting for profile {}", profile_id);
+    log::debug!("ZERNIO INBOX SYNC: Starting for profile {}", profile_id);
     let mut connections_to_process = Vec::new();
 
     while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
@@ -1296,7 +1296,7 @@ pub async fn zernio_list_inbox_conversations(
     // Fallback to ENV var if no Zernio connections exist in DB
     if connections_to_process.is_empty() {
         if let Ok(env_key) = std::env::var("ZERNIO_API_KEY") {
-            println!("ZERNIO INBOX SYNC: Falling back to ZERNIO_API_KEY from env");
+            log::debug!("ZERNIO INBOX SYNC: Falling back to ZERNIO_API_KEY from env");
             connections_to_process.push((
                 "env_conn".to_string(),
                 "Zernio (ENV)".to_string(),
@@ -1309,7 +1309,7 @@ pub async fn zernio_list_inbox_conversations(
 
     for (conn_id, conn_name, api_key) in connections_to_process {
         conn_count += 1;
-        println!(
+        log::debug!(
             "ZERNIO INBOX SYNC: Found connection {} with api key len {}",
             conn_name,
             api_key.len()
@@ -1345,7 +1345,7 @@ pub async fn zernio_list_inbox_conversations(
                 )
             };
 
-            println!("ZERNIO INBOX SYNC: Fetching {}", url);
+            log::debug!("ZERNIO INBOX SYNC: Fetching {}", url);
             let res = client.get(&url).bearer_auth(&api_key).send().await;
 
             if let Ok(response) = res {
@@ -1360,7 +1360,7 @@ pub async fn zernio_list_inbox_conversations(
                     for arr in arrays {
                         if let Some(data) = arr {
                             found_arr = true;
-                            println!(
+                            log::debug!(
                                 "ZERNIO INBOX SYNC: Found {} conversations in JSON array",
                                 data.len()
                             );
@@ -1375,22 +1375,22 @@ pub async fn zernio_list_inbox_conversations(
                         }
                     }
                     if !found_arr {
-                        println!("ZERNIO INBOX SYNC: Could not find 'data', 'items', or 'conversations' array in response");
+                        log::debug!("ZERNIO INBOX SYNC: Could not find 'data', 'items', or 'conversations' array in response");
                     }
                 } else {
-                    println!("ZERNIO INBOX SYNC: Failed to parse JSON response");
+                    log::debug!("ZERNIO INBOX SYNC: Failed to parse JSON response");
                 }
             } else {
-                println!("ZERNIO INBOX SYNC: Fetch failed {:?}", res.err());
+                log::debug!("ZERNIO INBOX SYNC: Fetch failed {:?}", res.err());
             }
         }
     }
 
-    println!(
+    log::debug!(
         "ZERNIO INBOX SYNC: Total Zernio connections processed: {}",
         conn_count
     );
-    println!(
+    log::debug!(
         "ZERNIO INBOX SYNC: Fetched {} conversations total. Inserting to SQLite...",
         all_fetched_convs.len()
     );
@@ -1565,11 +1565,11 @@ pub async fn zernio_get_inbox_messages(
         if let Ok(msg) = message_from_row(&row) {
             items.push(msg);
         } else {
-            println!("DEBUG: Failed to parse a row in message_from_row!");
+            log::debug!("DEBUG: Failed to parse a row in message_from_row!");
         }
     }
 
-    println!("DEBUG: Returned {} messages from DB", items.len());
+    log::debug!("DEBUG: Returned {} messages from DB", items.len());
     Ok(items)
 }
 
@@ -1984,7 +1984,7 @@ pub async fn sync_social_analytics(
     profile_id: String,
     state: tauri::State<'_, std::sync::Arc<crate::AppState>>,
 ) -> Result<(), String> {
-    println!("ZERNIO ANALYTICS SYNC: Profile {}", profile_id);
+    log::debug!("ZERNIO ANALYTICS SYNC: Profile {}", profile_id);
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     conn.execute(
@@ -2001,7 +2001,7 @@ pub async fn sync_social_posts_analytics(
     profile_id: String,
     state: tauri::State<'_, std::sync::Arc<crate::AppState>>,
 ) -> Result<(), String> {
-    println!("ZERNIO POST ANALYTICS SYNC: Profile {}", profile_id);
+    log::debug!("ZERNIO POST ANALYTICS SYNC: Profile {}", profile_id);
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
     conn.execute(

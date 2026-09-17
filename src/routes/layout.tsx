@@ -41,6 +41,7 @@ import AppSidebar from "~/components/app/AppSidebar";
 import AppTopbar from "~/components/app/AppTopbar";
 import TitleBar from "~/components/app/TitleBar";
 import { AgentChatSidebar } from "~/components/app/AgentChatSidebar";
+import { SqlRunnerSidebar } from "~/components/app/SqlRunnerSidebar";
 import { PendingInvitesModal } from "~/components/PendingInvitesModal";
 import type { LicenseStatus, Organization, Profile } from "~/lib/types";
 import type { SettingsRow } from "~/lib/types";
@@ -109,6 +110,8 @@ export default component$(() => {
   const sidebarMode = useSignal<"expanded" | "collapsed" | "hidden">("expanded");
   const agentChatOpen = useSignal(false);
   const agentChatWidth = useSignal(420);
+  const sqlRunnerOpen = useSignal(false);
+  const sqlRunnerInitialQuery = useSignal("");
   const appsSearchQuery = useSignal("");
   const mobileSidebarOpen = useSignal(false);
   const bootStep = useSignal("Initializing...");
@@ -123,11 +126,24 @@ export default component$(() => {
     if (savedChatOpen === "true") {
       agentChatOpen.value = true;
     }
+
+    const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      // Cmd+Shift+K / Ctrl+Shift+K / Cmd+Shift+E to toggle SQL Runner
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === "K" || e.key === "k" || e.key === "E" || e.key === "e")) {
+        e.preventDefault();
+        sqlRunnerOpen.value = !sqlRunnerOpen.value;
+      }
+      if (e.key === "Escape" && sqlRunnerOpen.value) {
+        sqlRunnerOpen.value = false;
+      }
+    };
+    window.addEventListener("keydown", handleGlobalKeyDown);
+    return () => window.removeEventListener("keydown", handleGlobalKeyDown);
   });
 
   // Provide AppContext to all children
   useContextProvider(AppContext, {
-    license, org, organizations, profiles, activeProfileId, installedApps, theme, loading, viewMode, sidebarMode, agentChatOpen, agentChatWidth, appsSearchQuery, mobileSidebarOpen,
+    license, org, organizations, profiles, activeProfileId, installedApps, theme, loading, viewMode, sidebarMode, agentChatOpen, agentChatWidth, sqlRunnerOpen, sqlRunnerInitialQuery, appsSearchQuery, mobileSidebarOpen,
   } satisfies AppContextState);
 
   // ── CategoryCtx — shared between category pages and AppTopbar ────────────
@@ -630,6 +646,7 @@ export default component$(() => {
         </main>
       </div>
       <AgentChatSidebar />
+      <SqlRunnerSidebar />
       <SeoSettingsModal
         open={catSeoOpen}
         profileTitle={catProfTitle.value}
@@ -644,8 +661,8 @@ export default component$(() => {
           onComplete$={$(() => {
             // Remove the completed invite locally
             pendingInvites.value = [];
-            // Immediately reload the window to fetch the new workspace
-            window.location.reload();
+            // Refresh route cleanly via Qwik SPA navigation
+            nav(loc.url.pathname);
           })}
         />
       )}

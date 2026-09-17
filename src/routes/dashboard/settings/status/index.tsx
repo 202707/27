@@ -7,7 +7,7 @@ import { useAppContext } from "~/lib/app-context";
 import { getUserdbStatus, provisionUserDbNow, provisionMigrationsNow, recreateUserTable, recreateUserTriggers, recreateSingleTrigger } from "~/lib/ipc";
 import {
   LuUser, LuLink, LuDatabase, LuCalendar,
-  LuTable, LuGitBranch, LuZap, LuEye, LuRefreshCw,
+  LuTable, LuGitBranch, LuZap, LuEye, LuRefreshCw, LuCode,
 } from "@qwikest/icons/lucide";
 
 type DbStatus = Awaited<ReturnType<typeof getUserdbStatus>>;
@@ -279,6 +279,16 @@ export default component$(() => {
                 <span>{refreshing.value ? "Checking…" : "Refresh"}</span>
               </button>
               <button
+                onClick$={() => {
+                  ctx.sqlRunnerOpen.value = true;
+                }}
+                title="Open Turso SQL Editor"
+                style="background:transparent;color:var(--text-primary);border:1px solid var(--border);padding:0.3rem 0.75rem;border-radius:var(--radius-sm);font-weight:500;cursor:pointer;font-size:0.82rem;display:flex;align-items:center;gap:0.35rem;"
+              >
+                <LuCode style="width:0.85rem;height:0.85rem;color:var(--accent,#10b981);" />
+                <span>SQL Editor</span>
+              </button>
+              <button
                 disabled={provisioning.value || migrating.value}
                 onClick$={runProvisionMigrations}
                 style={`background:transparent;color:var(--text-primary);border:1px solid var(--border);padding:0.3rem 0.85rem;border-radius:var(--radius-sm);font-weight:500;cursor:pointer;font-size:0.82rem;opacity:${migrating.value ? 0.7 : 1};`}
@@ -389,6 +399,20 @@ export default component$(() => {
                                 </td>
                                 <td style="padding:0.4rem 1.5rem;text-align:right;font-family:monospace;font-size:0.82rem;">{t.rowCount ?? "—"}</td>
                                 <td style="padding:0.4rem 1.5rem;text-align:right;display:flex;gap:0.4rem;justify-content:flex-end;">
+                                  {t.exists && (
+                                    <button
+                                      type="button"
+                                      title={`Query ${t.name} in SQL Editor`}
+                                      onClick$={() => {
+                                        ctx.sqlRunnerInitialQuery.value = `SELECT * FROM ${t.name} LIMIT 50;`;
+                                        ctx.sqlRunnerOpen.value = true;
+                                      }}
+                                      style="background:transparent;color:var(--text-secondary);border:1px solid var(--border);padding:0.25rem 0.6rem;border-radius:4px;cursor:pointer;font-size:0.8rem;display:inline-flex;align-items:center;gap:0.3rem;"
+                                    >
+                                      <LuCode style="width:0.75rem;height:0.75rem;color:var(--accent,#10b981);" />
+                                      <span>Query</span>
+                                    </button>
+                                  )}
                                   {!t.exists ? (
                                     <button
                                       disabled={recreatingTable.value === t.name}

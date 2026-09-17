@@ -188,25 +188,18 @@ export const JobsForm = component$((props: JobsFormProps) => {
       };
 
       if (isEditMode.value && editingJob.value) {
-        console.log("Updating job...");
         await updateJobListingIPC(editingJob.value.id, formData);
-        console.log("Updated job");
       } else {
-        console.log("Creating job...");
         await createJobListingIPC(formData);
-        console.log("Created job");
       }
 
-      console.log("Calling onSaved...");
       await onSaved$();
-      console.log("onSaved finished, closing modal...");
       open.value = false;
     } catch (e) {
       console.error("Save error:", e);
       error.value = String(e);
     } finally {
       saving.value = false;
-      console.log("Saving ended.");
     }
   });
 

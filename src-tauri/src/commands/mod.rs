@@ -20,6 +20,7 @@ pub mod jobs;
 pub mod license;
 pub mod links;
 pub mod media;
+pub mod onboarding;
 pub mod organization;
 pub mod pages;
 pub mod profile;

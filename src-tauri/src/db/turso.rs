@@ -118,6 +118,48 @@ impl TursoConn {
         }
     }
 
+    pub async fn send_pipeline_request(&self, body: &Value) -> Result<Value> {
+        let mut attempts = 0;
+        let max_attempts = 3;
+        loop {
+            attempts += 1;
+            let res = self
+                .client
+                .post(&self.pipeline_url)
+                .header("Authorization", &self.auth_header)
+                .json(body)
+                .send()
+                .await;
+
+            match res {
+                Ok(resp) => {
+                    let status = resp.status();
+                    if (status.as_u16() == 429 || status.as_u16() == 502 || status.as_u16() == 503) && attempts < max_attempts {
+                        let delay_ms = match attempts {
+                            1 => 200 + (rand::random::<u64>() % 100),
+                            2 => 800 + (rand::random::<u64>() % 200),
+                            _ => 2000 + (rand::random::<u64>() % 400),
+                        };
+                        log::warn!("Turso HTTP {} — retry {}/{} in {}ms", status, attempts, max_attempts, delay_ms);
+                        tokio::time::sleep(tokio::time::Duration::from_millis(delay_ms)).await;
+                        continue;
+                    }
+                    let parsed: Value = resp.json().await.map_err(|e| anyhow!("Turso response parse failed: {}", e))?;
+                    return Ok(parsed);
+                }
+                Err(e) => {
+                    if attempts < max_attempts {
+                        let delay_ms = 300 * attempts;
+                        log::warn!("Turso HTTP connection error: {} — retry {}/{} in {}ms", e, attempts, max_attempts, delay_ms);
+                        tokio::time::sleep(tokio::time::Duration::from_millis(delay_ms)).await;
+                        continue;
+                    }
+                    return Err(anyhow!("Turso HTTP request failed after {} attempts: {}", attempts, e));
+                }
+            }
+        }
+    }
+
     pub async fn query(&self, sql: &str, params: Vec<TursoParam>) -> Result<TursoRows> {
         let args: Vec<Value> = params.iter().map(|p| p.to_json()).collect();
         let body = json!({
@@ -127,17 +169,7 @@ impl TursoConn {
             ]
         });
 
-        let resp: Value = self
-            .client
-            .post(&self.pipeline_url)
-            .header("Authorization", &self.auth_header)
-            .json(&body)
-            .send()
-            .await
-            .map_err(|e| anyhow!("Turso HTTP request failed: {}", e))?
-            .json()
-            .await
-            .map_err(|e| anyhow!("Turso response parse failed: {}", e))?;
+        let resp = self.send_pipeline_request(&body).await?;
 
         let first = &resp["results"][0];
         if first["type"] == "error" {
@@ -192,17 +224,7 @@ impl TursoConn {
         if requests.len() <= 1 { return Ok(()); }
 
         let body = json!({ "requests": requests });
-        let resp: Value = self
-            .client
-            .post(&self.pipeline_url)
-            .header("Authorization", &self.auth_header)
-            .json(&body)
-            .send()
-            .await
-            .map_err(|e| anyhow!("Turso batch HTTP failed: {}", e))?
-            .json()
-            .await
-            .map_err(|e| anyhow!("Turso batch parse failed: {}", e))?;
+        let resp = self.send_pipeline_request(&body).await?;
 
         if let Some(results) = resp["results"].as_array() {
             for r in results {
@@ -226,17 +248,7 @@ impl TursoConn {
         if stmts.len() <= 1 { return Ok(()); }
 
         let body = json!({ "requests": stmts });
-        let resp: Value = self
-            .client
-            .post(&self.pipeline_url)
-            .header("Authorization", &self.auth_header)
-            .json(&body)
-            .send()
-            .await
-            .map_err(|e| anyhow!("Turso batch HTTP failed: {}", e))?
-            .json()
-            .await
-            .map_err(|e| anyhow!("Turso batch parse failed: {}", e))?;
+        let resp = self.send_pipeline_request(&body).await?;
 
         if let Some(results) = resp["results"].as_array() {
             for r in results {

@@ -27,10 +27,11 @@
 
 ## Environment Variables
 
-Defined in `.env` (loaded automatically by `dotenvy` in Rust and Vite on frontend):
-- `ENCRYPTION_SECRET`: Master key for AES-256-GCM decryption of Central DB UserDB credentials.
-- `TURSO_CENTRAL_URL`: Turso HTTP pipeline URL for Central DB.
-- `TURSO_CENTRAL_TOKEN`: Auth bearer token for Central DB.
+Defined in `.env` (loaded automatically by `dotenvy` in Rust and Vite on frontend). See `.env.example` for reference templates:
+- `ENCRYPTION_SECRET`: Master key for AES-256-GCM decryption of Central DB UserDB credentials. Must be set for release builds (`build.rs` compile-time panic check).
+- `TURSO_DATABASE_URL`: Turso HTTP pipeline URL for Central DB.
+- `TURSO_AUTH_TOKEN`: Auth bearer token for Central DB.
+- `WORKOS_CLIENT_ID` / `WORKOS_API_KEY`: WorkOS desktop authentication configuration.
 
 ---
 
@@ -44,13 +45,19 @@ Defined in `.env` (loaded automatically by `dotenvy` in Rust and Vite on fronten
 - **Issue**: Android/iOS app sandboxes block native system CA cert store lookup, causing TLS errors in `libsql`.
 - **Fix**: All DB communication routes through `TursoConn` (`src-tauri/src/db/turso.rs`) using `reqwest` with bundled `webpki-roots`.
 
-### 3. Provisioning Guard Gate
+### 3. Session Invalidation & Cleanup on Logout
+- **Rule**: `sign_out()` in `auth.rs` clears in-memory state (`ready_profiles`, `user_db`, `active_profile_id`) and physically removes cached `userdb_*.dat` files from disk to prevent credential reuse.
+
+### 4. SPA Navigation & State Preservation
+- **Rule**: Never call `window.location.reload()`. Use Qwik reactivity or client-side navigation (`useNavigate`) to prevent wiping in-memory database handles.
+
+### 5. Provisioning Guard Gate
 - Every profile switch must verify `last_provisioned_at` before opening the dashboard. Unprovisioned profiles are forced to navigate to `/dashboard/settings/status`.
 
-### 4. Financial Currency & Precision Math
+### 6. Financial Currency & Precision Math
 - Store all monetary values as integer smallest currency units (cents / paise) or explicit decimal strings to avoid IEEE 754 floating-point rounding errors across line-item tax calculations and double-entry balancing.
 
-### 5. Multi-Regime Tax Adaptation
+### 7. Multi-Regime Tax Adaptation
 - UI tabs for compliance conditionally adapt based on `fin_tax_configs.regime`:
   - `india_gst`: Shows GSTR-1, GSTR-3B, e-Invoice (IRN), e-Way Bill, TDS/TCS.
   - `uk_vat` / `eu_vat`: Shows VAT return summary and reverse charge logs.

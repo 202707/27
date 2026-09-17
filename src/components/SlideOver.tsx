@@ -25,9 +25,11 @@ import {
   LuUtensils,
   LuPackage,
   LuPlus,
+  LuDatabase,
+  LuCode,
 } from "@qwikest/icons/lucide";
 
-export type SlideOverIcon = "book" | "flame" | "users" | "square" | "utensils" | "package" | "plus";
+export type SlideOverIcon = "book" | "flame" | "users" | "square" | "utensils" | "package" | "plus" | "database" | "code";
 
 export interface SlideOverProps {
   open: Signal<boolean>;
@@ -37,6 +39,7 @@ export interface SlideOverProps {
   icon?: SlideOverIcon;
   zIndex?: number;
   placement?: "left" | "right" | "auto";
+  noPadding?: boolean;
   onClose$?: import("@builder.io/qwik").PropFunction<() => void>;
 }
 
@@ -96,6 +99,10 @@ const STYLES = `
     z-index: 1;
   }
 
+  .slideover-body.no-padding {
+    padding: 0 !important;
+  }
+
   .slideover-body::-webkit-scrollbar {
     display: none;
     width: 0;
@@ -148,13 +155,16 @@ const STYLES = `
     .slideover-body {
       padding: 1.25rem !important;
     }
+    .slideover-body.no-padding {
+      padding: 0 !important;
+    }
     .slideover-footer {
       padding-bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px)) !important;
     }
   }
 `;
 
-export const SlideOver = component$<SlideOverProps>(({ open, title, subtitle, width = "480px", icon, zIndex, placement = "auto", onClose$ }) => {
+export const SlideOver = component$<SlideOverProps>(({ open, title, subtitle, width = "480px", icon, zIndex, placement = "auto", noPadding = false, onClose$ }) => {
   useStylesScoped$(STYLES);
 
   const appCtx = useContext(AppContext, null as any);
@@ -240,6 +250,8 @@ export const SlideOver = component$<SlideOverProps>(({ open, title, subtitle, wi
             {icon === "utensils" && <LuUtensils style="width:1.25rem;height:1.25rem;color:var(--brand-primary);flex-shrink:0;" />}
             {icon === "package" && <LuPackage style="width:1.25rem;height:1.25rem;color:var(--brand-primary);flex-shrink:0;" />}
             {icon === "plus" && <LuPlus style="width:1.25rem;height:1.25rem;color:var(--brand-primary);flex-shrink:0;" />}
+            {icon === "database" && <LuDatabase style="width:1.25rem;height:1.25rem;color:var(--accent,#10b981);flex-shrink:0;" />}
+            {icon === "code" && <LuCode style="width:1.25rem;height:1.25rem;color:var(--brand-primary);flex-shrink:0;" />}
             <Slot name="icon" />
             <h2
               style={{
@@ -270,33 +282,35 @@ export const SlideOver = component$<SlideOverProps>(({ open, title, subtitle, wi
             <Slot name="header-tabs" />
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: "1rem" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "0.375rem" }}>
             <Slot name="header-actions" />
             <button
               onClick$={handleClose$}
               style={{
-                display: "flex",
+                display: "inline-flex",
                 alignItems: "center",
                 justifyContent: "center",
                 width: "2rem",
                 height: "2rem",
-                border: "none",
+                border: "1px solid var(--border)",
                 background: "transparent",
                 color: "var(--text-secondary)",
                 cursor: "pointer",
                 borderRadius: "0.375rem",
                 flexShrink: "0",
-                transition: "background 150ms ease, color 150ms ease",
+                transition: "all 150ms ease",
               }}
               onMouseOver$={(e) => {
                 const el = e.currentTarget as HTMLElement;
-                el.style.background = "var(--muted)";
+                el.style.background = "var(--surface-3)";
                 el.style.color = "var(--text-primary)";
+                el.style.borderColor = "var(--border-hover, #3d4356)";
               }}
               onMouseOut$={(e) => {
                 const el = e.currentTarget as HTMLElement;
                 el.style.background = "transparent";
                 el.style.color = "var(--text-secondary)";
+                el.style.borderColor = "var(--border)";
               }}
               aria-label="Close panel"
             >
@@ -306,7 +320,7 @@ export const SlideOver = component$<SlideOverProps>(({ open, title, subtitle, wi
         </div>
 
         {/* ── Body (scrollable) ───────────────────────────────────────────── */}
-        <div class="slideover-body">
+        <div class={["slideover-body", noPadding ? "no-padding" : ""].join(" ")}>
           <Slot />
         </div>
 

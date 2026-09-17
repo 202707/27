@@ -78,7 +78,8 @@ export default component$(() => {
           <button type="button"
             onClick$={$(async () => {
               if (cfg.regime === "GST") await invoke("fin_seed_gst_rates");
-              window.location.reload();
+              const updated = await invoke<any[]>("fin_get_tax_rates");
+              store.rates = updated || [];
             })}
             style={{ padding: "0.375rem 0.75rem", fontSize: "0.8rem", border: "1px solid var(--border)", borderRadius: "0.375rem", background: "transparent", color: "var(--text-secondary)", cursor: "pointer" }}>
             Re-seed Presets

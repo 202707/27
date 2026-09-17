@@ -113,6 +113,9 @@ export default component$(() => {
       ctx.profiles.value = [...ctx.profiles.value.filter((p) => p.id !== newProf.id), newProf];
       ctx.activeProfileId.value = newProf.id;
       localStorage.setItem("bk-active-profile", newProf.id);
+      if (typeof sessionStorage !== "undefined") {
+        sessionStorage.setItem("bk-window-profile", newProf.id);
+      }
       step.value = 2;
     } catch (e) {
       const errStr = String(e);
@@ -164,6 +167,12 @@ export default component$(() => {
       }
       await connectUserDb(tursoUrl.value.trim(), tursoToken.value.trim(), orgId, targetProfileId);
       clearTimeout(saveTimer);
+
+      ctx.activeProfileId.value = targetProfileId;
+      localStorage.setItem("bk-active-profile", targetProfileId);
+      if (typeof sessionStorage !== "undefined") {
+        sessionStorage.setItem("bk-window-profile", targetProfileId);
+      }
 
       connectStatusMsg.value = "Saving...";
       await new Promise((r) => setTimeout(r, 200));

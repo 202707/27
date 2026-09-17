@@ -188,15 +188,7 @@ export default component$(() => {
     return new Intl.NumberFormat('en-US', { style: 'currency', currency, minimumFractionDigits: 0 }).format((cents || 0) / 100);
   };
 
-  // eslint-disable-next-line qwik/no-use-visible-task
-  useVisibleTask$(async () => {
-    if (crmDealsSessionCache.current) {
-      deals.value = crmDealsSessionCache.current.deals;
-      contactsMap.value = crmDealsSessionCache.current.contactsMap;
-      loading.value = false;
-    } else {
-      loading.value = true;
-    }
+  const loadDeals$ = $(async () => {
     try {
       const [dealsData, contactsRaw] = await Promise.all([
         invoke<DealRow[]>('list_deals', { contactId: null }),
@@ -209,9 +201,20 @@ export default component$(() => {
       crmDealsSessionCache.current = { deals: deals.value, contactsMap: contactsMap.value };
     } catch (err) {
       console.error("Failed to load deals:", err);
-    } finally {
-      loading.value = false;
     }
+  });
+
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(async () => {
+    if (crmDealsSessionCache.current) {
+      deals.value = crmDealsSessionCache.current.deals;
+      contactsMap.value = crmDealsSessionCache.current.contactsMap;
+      loading.value = false;
+    } else {
+      loading.value = true;
+    }
+    await loadDeals$();
+    loading.value = false;
   });
 
   const handleDragStart$ = $((dealId: string) => {
@@ -248,7 +251,7 @@ export default component$(() => {
       } catch (err) {
         console.error("Failed to update deal stage:", err);
         // revert if failed
-        window.location.reload();
+        await loadDeals$();
       }
     }
   });

@@ -223,11 +223,7 @@ pub async fn get_job_listings(
         match listing_from_row(&row) {
             Ok(listing) => out.push(listing),
             Err(e) => {
-                println!("Error parsing job row: {}", e);
-                let _ = std::fs::write(
-                    "db_parse_error.log",
-                    format!("Error parsing job row: {}\n", e),
-                );
+                log::warn!("Error parsing job row: {}", e);
             }
         }
     }
@@ -486,7 +482,7 @@ pub async fn get_job_applications(
     while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
         match application_from_row(&row) {
             Ok(app) => result.push(app),
-            Err(e) => eprintln!("Error parsing job application row: {}", e),
+            Err(e) => log::warn!("Error parsing job application row: {}", e),
         }
     }
     Ok(result)

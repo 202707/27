@@ -56,17 +56,22 @@ Works identically on macOS, iOS, Android, and Windows. See `ios-centraldb-flow.m
 - `row.get::<T>(idx)` — same ergonomics as libsql
 - `turso_params![]` macro — drop-in for `libsql::params![]`
 
-### Profile Switch Flow
+### Profile Switch & Authorization Flow
 
 ```
-switchProject(profileId)
-  └── connect_from_keychain()
-        ├── ready_profiles hit? → UserDb::connect only (0 extra HTTP)
-        ├── file cache hit?     → get_last_provisioned_at (1 Central DB query)
-        └── cache miss?         → get_userdb_creds_full → vault::decrypt → store_credentials
+switchProject(profileId) / connect_from_keychain()
+  └── verify_profile_access() [Step 0 Authorization Gate]
+        ├── Direct Profile Owner? (profile.user_id == current_user_id) → ALLOW
+        ├── Org Owner? (org.owner_user_id == current_user_id)          → ALLOW
+        ├── Team Member? (team_members.status == 'accepted')           → ALLOW
+        └── Mismatch?                                                  → REJECT (Err: Access denied)
+  └── ready_profiles hit? → UserDb::connect in RAM (0 extra HTTP calls)
+  └── file cache hit?     → get_last_provisioned_at (1 Central DB query)
+  └── cache miss?         → get_userdb_creds_full → vault::decrypt → save encrypted cache
 ```
 
-After first connect per session: **zero extra HTTP calls** (in-memory `ready_profiles` cache).
+- **Pre-Cache Authorization**: `verify_profile_access` runs at **Step 0 before checking `ready_profiles`**, preventing session cache bypass and unauthorized switches.
+- After first connect per session: **zero extra HTTP calls** (in-memory `ready_profiles` cache).
 
 ### Provisioning Gate
 
@@ -77,21 +82,29 @@ After first connect per session: **zero extra HTTP calls** (in-memory `ready_pro
 
 Frontend caches in `localStorage["bk-provisioned-{profileId}"]` to avoid re-querying on every navigation.
 
-### Credential Storage
+### Credential Storage & Security
 
-UserDB credentials (URL + token) are stored in a **dual-layer cache** per profile:
+UserDB credentials (URL + token) use an in-memory runtime model with secure encrypted on-disk caching:
 
-1. **Primary — OS Keychain** (`keyring` crate):
-   - macOS: Data Protection Keychain, locked to app Team ID — **silent** in production builds
-   - iOS: Secure Enclave-backed — always silent
-   - Windows: Windows Credential Manager — always silent
-   - macOS dev builds: shows one-time "Allow" dialog (dev-only artifact, gone in notarized builds)
+1. **In-Memory Decrypted State (RAM)**:
+   - While the app is active, decrypted database connections are held directly in RAM within `state.user_db` (`Arc<RwLock<Option<UserDb>>>`) and `state.ready_profiles`.
+   - OS Keychain is **not used** (avoids OS modal prompts, keychain deadlocks, and background UI freezes).
 
-2. **Fallback — Encrypted file** (always written alongside keychain):
-   - Path: `{app_data}/bk_creds_{profile_id}.dat`
-   - AES-256-GCM encrypted with `ENCRYPTION_SECRET:profile_id`
-   - Used if keychain is inaccessible (sandboxed contexts, CI, etc.)
-   - **Zero OS dialogs, works on all platforms**
+2. **Persistent Encrypted File Cache (AES-256-GCM)**:
+   - Path: `{app_data_dir}/userdb_{profile_id}.dat`
+   - Encrypted with AES-256-GCM using `ENCRYPTION_SECRET:profile_id`.
+   - Stored exclusively in the sandboxed application data directory (never in `/tmp` or loose `$HOME` paths).
+   - Used to restore connections seamlessly across application restarts.
+
+3. **Complete Session Purge on Logout**:
+   - Invoking `sign_out()` wipes all in-memory RAM state (`ready_profiles`, `user_db`, `auth_session`, `active_profile_id`) and deletes all cached `userdb_*.dat` credential files.
+
+4. **Security Hardening**:
+   - **No Fallback Encryption Keys**: `ENCRYPTION_SECRET` is validated at compile time (`build.rs`). Release builds fail immediately if unset.
+   - **Content Security Policy (CSP)**: Strict script, style, and connect policies configured in `tauri.conf.json`.
+   - **Scoped Asset Protocol**: `assetProtocol.scope` restricted to secure app data folders.
+   - **Cloudflare Deployment**: Environment tokens (`TURSO_TOKEN`, `ENCRYPTION_SECRET`) deployed as `secret_text`.
+   - **Resilient Transport**: `TursoConn` includes exponential backoff with randomized jitter for HTTP 429, 502, and 503 responses.
 
 ### Multi-Window Workspaces
 

@@ -12,6 +12,12 @@ node_modules
 /test-files
 /z
 /target-check
+*.key
+*.key.pub
+*.sqlite
+centraldb.sqlite
+user_db.sqlite
+deployments_debug.json
 
 # Cache
 .cache

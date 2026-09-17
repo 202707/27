@@ -129,7 +129,7 @@ pub async fn create_social_post_impl(
                 return Err(format!("Failed to get presigned URL: {}", err));
             }
             let raw_text = presigned_res.text().await.unwrap_or_default();
-            println!("Presigned URL Raw Response: {}", raw_text);
+            log::debug!("Presigned URL Raw Response: {}", raw_text);
             let presigned_json: serde_json::Value = serde_json::from_str(&raw_text).map_err(|e| format!("Presigned decode error: {}", e))?;
 
             // Try to extract from either root or "media" wrapper
@@ -203,11 +203,11 @@ pub async fn create_social_post_impl(
         }
 
         let raw_post_text = post_res.text().await.unwrap_or_default();
-        println!("Post Create Raw Response: {}", raw_post_text);
+        log::debug!("Post Create Raw Response: {}", raw_post_text);
         let parsed_json: serde_json::Value = serde_json::from_str(&raw_post_text).unwrap_or(serde_json::json!({}));
         
         let post_json: ZernioPostRes = serde_json::from_str(&raw_post_text).map_err(|e| format!("Post decode error: {}", e))?;
-        println!("Parsed ZernioPostRes: {:?}", post_json);
+        log::debug!("Parsed ZernioPostRes: {:?}", post_json);
 
         external_post_id = Some(post_json.post.id);
         final_status = if post_json.post.status == "publishing" {
@@ -236,7 +236,7 @@ pub async fn create_social_post_impl(
             .or_else(|| post_json.post.platforms.iter().find(|p| p.platform.as_deref() == Some(data.platform.as_str())).and_then(|p| p.platform_post_url.clone()))
             .or(manual_url);
         
-        println!("Final extracted ID: {:?}, URL: {:?}", platform_post_id, platform_post_url);
+        log::debug!("Final extracted ID: {:?}, URL: {:?}", platform_post_id, platform_post_url);
     }
 
     let is_publish_now = if mode == "publish" { 1 } else { 0 };

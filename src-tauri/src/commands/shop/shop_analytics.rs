@@ -156,11 +156,11 @@ pub async fn shop_get_billing_analytics(
 pub async fn shop_aggregate_billing_analytics(
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
-    eprintln!("[BA-AGG] called");
+    log::debug!("[BA-AGG] called");
     let profile_id = state.require_profile().await?;
-    eprintln!("[BA-AGG] profile_id ok");
+    log::debug!("[BA-AGG] profile_id ok");
     let db = state.require_user_db().await?;
-    eprintln!("[BA-AGG] db ok");
+    log::debug!("[BA-AGG] db ok");
 
     let now = Utc::now().timestamp();
     let now_iso = Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string();
@@ -169,7 +169,7 @@ pub async fn shop_aggregate_billing_analytics(
     let ts_12m = now - 365 * 86_400_i64;
 
     let conn = db.conn().map_err(|e| e.to_string())?;
-    eprintln!("[BA-AGG] conn ok — sending single CTE UPDATE");
+    log::debug!("[BA-AGG] conn ok — sending single CTE UPDATE");
 
     // ONE query. ?1=profile_id  ?2=ts_7d  ?3=ts_30d  ?4=ts_12m  ?5=now_iso
     let sql = r#"
@@ -264,15 +264,15 @@ WHERE profile_id = ?1
     .await
     {
         Ok(Ok(_)) => {
-            eprintln!("[BA-AGG] UPDATE ok — done");
+            log::debug!("[BA-AGG] UPDATE ok — done");
             Ok(())
         }
         Ok(Err(e)) => {
-            eprintln!("[BA-AGG] UPDATE FAILED: {e}");
+            log::warn!("[BA-AGG] UPDATE FAILED: {e}");
             Err(e.to_string())
         }
         Err(_) => {
-            eprintln!("[BA-AGG] TIMEOUT >30s");
+            log::warn!("[BA-AGG] TIMEOUT >30s");
             Err("Aggregate timed out".into())
         }
     }
@@ -581,11 +581,11 @@ WHERE profile_id = ?1
     .await
     {
         Ok(Ok(_)) => {
-            eprintln!("[IBA-AGG] UPDATE ok");
+            log::debug!("[IBA-AGG] UPDATE ok");
             Ok(())
         }
         Ok(Err(e)) => {
-            eprintln!("[IBA-AGG] UPDATE FAILED: {e}");
+            log::warn!("[IBA-AGG] UPDATE FAILED: {e}");
             Err(e.to_string())
         }
         Err(_) => Err("Item aggregate timed out".into()),

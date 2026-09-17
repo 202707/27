@@ -411,11 +411,11 @@ impl CloudflareClient {
         let metadata = serde_json::json!({
             "main_module": "index.js",
             "bindings": [
-                { "type": "plain_text", "name": "TURSO_URL",    "text": env_vars.turso_url },
-                { "type": "plain_text", "name": "TURSO_TOKEN",  "text": env_vars.turso_token },
-                { "type": "plain_text", "name": "PROFILE_ID",   "text": env_vars.profile_id },
-                { "type": "plain_text", "name": "DEPLOY_MODE",  "text": env_vars.deploy_mode },
-                { "type": "plain_text", "name": "ENCRYPTION_SECRET", "text": env_vars.encryption_secret },
+                { "type": "plain_text",  "name": "TURSO_URL",          "text": env_vars.turso_url },
+                { "type": "secret_text", "name": "TURSO_TOKEN",        "text": env_vars.turso_token },
+                { "type": "plain_text",  "name": "PROFILE_ID",         "text": env_vars.profile_id },
+                { "type": "plain_text",  "name": "DEPLOY_MODE",        "text": env_vars.deploy_mode },
+                { "type": "secret_text", "name": "ENCRYPTION_SECRET",  "text": env_vars.encryption_secret },
             ],
             "compatibility_date": "2024-01-01"
         });

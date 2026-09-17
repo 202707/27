@@ -160,9 +160,9 @@ This document provides a comprehensive index of all Rust backend modules, databa
 
 | Module | Exported Tauri Commands |
 |--------|-------------------------|
-| [`auth.rs`](file:///Users/2.o/businesskit/src-tauri/src/commands/auth.rs) | `auth_status`, `sign_in`, `sign_out`, `get_auth_tokens`, `set_auth_tokens`, `get_current_user` |
+| [`auth.rs`](file:///Users/2.o/businesskit/src-tauri/src/commands/auth.rs) | `auth_status`, `sign_in` (loopback on port 4666 without blind kills), `sign_out` (clears in-memory state and purges cached `.dat` files), `get_auth_tokens`, `set_auth_tokens`, `get_current_user` |
 | [`profile.rs`](file:///Users/2.o/businesskit/src-tauri/src/commands/profile.rs) | `get_projects`, `create_project`, `switch_project`, `get_profile`, `update_profile`, `get_provision_status`, `get_userdb_status`, `provision_user_db_now`, `provision_migrations_now` |
-| [`organization.rs`](file:///Users/2.o/businesskit/src-tauri/src/commands/organization.rs) | `get_organization`, `get_user_organizations`, `switch_organization`, `create_new_organization`, `get_plan_allocations`, `assign_profile_plan`, `connect_user_db` |
+| [`organization.rs`](file:///Users/2.o/businesskit/src-tauri/src/commands/organization.rs) | `get_organization`, `get_user_organizations`, `switch_organization`, `create_new_organization`, `get_plan_allocations`, `assign_profile_plan`, `connect_user_db`, `switch_project` (enforces `verify_profile_access` at Step 0 before cache check) |
 | [`analytics.rs`](file:///Users/2.o/businesskit/src-tauri/src/commands/analytics.rs) | `get_profile_analytics`, `get_category_analytics`, `get_link_analytics`, `get_single_category_analytics`, `get_single_link_analytics` |
 | [`social.rs`](file:///Users/2.o/businesskit/src-tauri/src/commands/social.rs) | `list_social_accounts`, `connect_social_account`, `disconnect_social_account`, `create_social_post`, `list_social_posts`, `delete_social_post`, `publish_social_post_now` |
 | [`crm.rs`](file:///Users/2.o/businesskit/src-tauri/src/commands/crm.rs) | `list_contacts`, `create_contact`, `update_contact`, `delete_contact`, `list_deals`, `create_deal`, `update_deal`, `delete_deal` |

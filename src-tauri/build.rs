@@ -23,6 +23,21 @@ fn main() {
         "TURSO_AUTH_TOKEN",
         "WORKOS_CLIENT_ID",
         "WORKOS_API_KEY",
+        "WORKOS_REDIRECT_URI",
+        "PADDLE_ENVIRONMENT",
+        "PADDLE_API_KEY",
+        "PADDLE_CHECKOUT_URL",
+        "CLOUDFLARE_ACCOUNT_ID",
+        "CLOUDFLARE_API_TOKEN",
+        "SES_REGION",
+        "SES_ACCESS_KEY",
+        "SES_SECRET_KEY",
+        "SES_FROM_EMAIL",
+        "SES_FROM_NAME",
+        "AWS_ACCESS_KEY_ID",
+        "AWS_SECRET_ACCESS_KEY",
+        "AWS_REGION",
+        "OPENROUTER_API_KEY",
     ];
 
     // Step 1: Load ../.env (workspace root) — local dev default
@@ -63,6 +78,17 @@ fn main() {
     // Emit all collected values as compile-time rustc env vars
     for (key, val) in &values {
         println!("cargo:rustc-env={}={}", key, val);
+    }
+
+    // Compile-time check: release builds must have ENCRYPTION_SECRET
+    let profile = std::env::var("PROFILE").unwrap_or_default();
+    let has_encryption_secret = values.get("ENCRYPTION_SECRET").map(|s| !s.trim().is_empty()).unwrap_or(false);
+    if !has_encryption_secret {
+        if profile == "release" {
+            panic!("CRITICAL BUILD ERROR: ENCRYPTION_SECRET is required for release builds but was not found in environment or .env file!");
+        } else {
+            println!("cargo:warning=ENCRYPTION_SECRET is not set in build environment; cryptographic operations will fail at runtime.");
+        }
     }
 
     // Re-run build.rs when .env or any of the secrets change

@@ -151,6 +151,13 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
     currentSessionId.value = sessionId;
     errorBanner.value = "";
 
+    const sess = sessions.value.find((s) => s.id === sessionId);
+    if (sess && sess.model) {
+      selectedModel.value = sess.model;
+      selectedProvider.value = sess.provider || findProviderForModel(sess.model);
+      providerTab.value = selectedProvider.value;
+    }
+
     // 0ms Instant In-Memory Cache Hit
     const cached = getCachedSessionMessages(sessionId);
     if (cached && Array.isArray(cached)) {
@@ -204,21 +211,29 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
 
   const handleNewChat = $(async () => {
     try {
-      try {
-        const conns: any = await invoke("list_connections");
-        if (Array.isArray(conns) && conns.length > 0) {
-          const def = detectDefaultAiConnection(conns);
-          selectedProvider.value = def.provider;
-          selectedModel.value = def.model;
-          providerTab.value = def.provider;
-          localStorage.setItem("bk-agent-provider", def.provider);
-          localStorage.setItem("bk-agent-model", def.model);
+      if (!selectedModel.value) {
+        try {
+          const conns: any = await invoke("list_connections");
+          if (Array.isArray(conns) && conns.length > 0) {
+            const def = detectDefaultAiConnection(conns);
+            selectedProvider.value = def.provider;
+            selectedModel.value = def.model;
+            providerTab.value = def.provider;
+            localStorage.setItem("bk-agent-provider", def.provider);
+            localStorage.setItem("bk-agent-model", def.model);
+          }
+        } catch (e) {
+          console.warn("Could not load connection defaults for new chat:", e);
         }
-      } catch (e) {
-        console.warn("Could not load connection defaults for new chat:", e);
       }
 
-      const newSession = await startChatSession();
+      const newSession = await startChatSession(
+        undefined,
+        undefined,
+        undefined,
+        selectedModel.value,
+        selectedProvider.value
+      );
       sessions.value = [newSession, ...sessions.value];
       currentSessionId.value = newSession.id;
       messages.value = [];
@@ -232,8 +247,10 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
   const handleSelectModel = $((providerId: string, modelId: string) => {
     selectedProvider.value = providerId;
     selectedModel.value = modelId;
+    providerTab.value = providerId;
     localStorage.setItem("bk-agent-provider", providerId);
     localStorage.setItem("bk-agent-model", modelId);
+    localStorage.setItem("bk-agent-model-manual", "true");
     modelSwitcherOpen.value = false;
   });
 
@@ -345,33 +362,76 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
 
   // Load preferences and sessions on open
   // eslint-disable-next-line qwik/no-use-visible-task
-  useVisibleTask$(({ track }) => {
+  useVisibleTask$(({ track, cleanup }) => {
     track(() => isOpen);
     if (isOpen) {
-      const savedModel = localStorage.getItem("bk-agent-model");
-      const savedProvider = localStorage.getItem("bk-agent-provider");
+      const syncModalConnectionDefaults = async () => {
+        const isManual = localStorage.getItem("bk-agent-model-manual") === "true";
+        const savedModel = localStorage.getItem("bk-agent-model");
+        const savedProvider = localStorage.getItem("bk-agent-provider");
+
+        if (isManual && savedModel) {
+          selectedModel.value = savedModel;
+          selectedProvider.value = savedProvider || findProviderForModel(savedModel);
+          providerTab.value = selectedProvider.value;
+          return;
+        }
+
+        try {
+          const conns: any[] = await invoke("list_connections");
+          if (Array.isArray(conns) && conns.length > 0) {
+            const def = detectDefaultAiConnection(conns);
+            selectedProvider.value = def.provider;
+            selectedModel.value = def.model;
+            providerTab.value = def.provider;
+            localStorage.setItem("bk-agent-provider", def.provider);
+            localStorage.setItem("bk-agent-model", def.model);
+            return;
+          }
+        } catch {
+          // ignore connection load error
+        }
+
+        if (savedModel) {
+          selectedModel.value = savedModel;
+          selectedProvider.value = savedProvider || findProviderForModel(savedModel);
+          providerTab.value = selectedProvider.value;
+        }
+      };
+
+      syncModalConnectionDefaults();
+
+      const handleConnectionUpdate = (e: Event) => {
+        const customEvent = e as CustomEvent<{ provider: string; model: string }>;
+        if (customEvent.detail && customEvent.detail.provider && customEvent.detail.model) {
+          selectedProvider.value = customEvent.detail.provider;
+          selectedModel.value = customEvent.detail.model;
+          providerTab.value = customEvent.detail.provider;
+        } else {
+          syncModalConnectionDefaults();
+        }
+      };
+
+      const handleStorage = (e: StorageEvent) => {
+        if (e.key === "bk-agent-provider" || e.key === "bk-agent-model") {
+          syncModalConnectionDefaults();
+        }
+      };
+
+      window.addEventListener("bk-ai-connection-updated", handleConnectionUpdate);
+      window.addEventListener("storage", handleStorage);
+
       const savedDomain = localStorage.getItem("bk-agent-domain");
-      if (savedModel) {
-        selectedModel.value = savedModel;
-        selectedProvider.value = savedProvider || findProviderForModel(savedModel);
-        providerTab.value = selectedProvider.value;
-      } else {
-        invoke<any[]>("list_connections")
-          .then((conns) => {
-            if (Array.isArray(conns) && conns.length > 0) {
-              const def = detectDefaultAiConnection(conns);
-              selectedProvider.value = def.provider;
-              selectedModel.value = def.model;
-              providerTab.value = def.provider;
-            }
-          })
-          .catch(() => {});
-      }
       if (savedDomain) {
         selectedDomain.value = savedDomain;
       }
       fetchAndApplyLivePricing().catch(() => {});
       loadSessions();
+
+      cleanup(() => {
+        window.removeEventListener("bk-ai-connection-updated", handleConnectionUpdate);
+        window.removeEventListener("storage", handleStorage);
+      });
     }
   });
 

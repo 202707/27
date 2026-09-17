@@ -511,12 +511,12 @@ pub async fn shop_save_item_variants(
     // Delete existing variants for this item
     if let Err(e) = conn
         .execute(
-            "DELETE FROM shop_item_variants WHERE item_id = ? AND profile_id = ?",
+            "DELETE FROM shop_item_variants WHERE item_id = ?1 AND profile_id = ?2",
             crate::turso_params![item_id.clone(), profile_id.clone()],
         )
         .await
     {
-        eprintln!("[shop_save_item_variants] failed to delete existing variants: {}", e);
+        log::warn!("[shop_save_item_variants] failed to delete existing variants: {}", e);
         return Err(e.to_string());
     }
 
@@ -602,7 +602,7 @@ pub async fn shop_save_item_variants(
             )
             .await
         {
-            eprintln!("[shop_save_item_variants] failed to insert variant {}: {}", v.name, e);
+            log::warn!("[shop_save_item_variants] failed to insert variant {}: {}", v.name, e);
             return Err(format!("Failed to insert variant {}: {}", v.name, e));
         }
     }

@@ -26,6 +26,8 @@ export interface AppContextState {
   sidebarMode: Signal<"expanded" | "collapsed" | "hidden">;
   agentChatOpen: Signal<boolean>;
   agentChatWidth: Signal<number>;
+  sqlRunnerOpen: Signal<boolean>;
+  sqlRunnerInitialQuery: Signal<string>;
   appsSearchQuery: Signal<string>;
   mobileSidebarOpen: Signal<boolean>;
 }

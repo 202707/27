@@ -103,6 +103,7 @@ fn is_pure_sku_code(s: &str) -> bool {
 
 #[derive(Debug, Default, Clone)]
 pub struct ItemCreationParams {
+    pub user_id: Option<String>,
     pub explicit_sku: Option<String>,
     pub cost_price: f64,
     pub selling_price: Option<f64>,
@@ -253,6 +254,8 @@ pub async fn resolve_or_create_item_with_params(
         None
     };
 
+    let effective_user_id = params.user_id.as_deref().unwrap_or("owner");
+
     conn.execute(
         "INSERT INTO shop_items (\
             id, profile_id, user_id, updated_by, item_type, category_id, \
@@ -263,17 +266,19 @@ pub async fn resolve_or_create_item_with_params(
             notes, agent_notes, \
             created_at, updated_at \
          ) VALUES (\
-            ?1, ?2, 'owner', 'owner', 'physical', ?3, \
-            ?4, ?5, ?6, \
-            ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, \
-            ?15, ?16, 1, ?17, ?18, \
-            ?19, ?20, 1, 1, 1, \
-            ?21, ?22, \
+            ?1, ?2, ?3, ?4, 'physical', ?5, \
+            ?6, ?7, ?8, \
+            ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, \
+            ?17, ?18, 1, ?19, ?20, \
+            ?21, ?22, 1, 1, 1, \
+            ?23, ?24, \
             strftime('%s','now'), strftime('%s','now')\
          )",
         turso_params![
             new_id.clone(),
             profile_id,
+            effective_user_id,
+            effective_user_id,
             category_id,
             shop_category_id,
             collection_id,

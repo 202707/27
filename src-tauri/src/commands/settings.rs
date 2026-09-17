@@ -198,16 +198,12 @@ fn get_settings_cache_dirs() -> Vec<std::path::PathBuf> {
     }
     if let Ok(home) = std::env::var("HOME") {
         dirs.push(std::path::PathBuf::from(&home).join(".businesskit").join("settings"));
-        dirs.push(std::path::PathBuf::from(&home).join("files").join("settings"));
-        dirs.push(std::path::PathBuf::from(&home).join("settings"));
     }
     // Android application sandbox paths
     dirs.push(std::path::PathBuf::from("/data/data/io.businesskit.desktop/files/settings"));
     dirs.push(std::path::PathBuf::from("/data/data/io.businesskit.desktop.debug/files/settings"));
     dirs.push(std::path::PathBuf::from("/data/user/0/io.businesskit.desktop/files/settings"));
     dirs.push(std::path::PathBuf::from("/data/user/0/io.businesskit.desktop.debug/files/settings"));
-    // System temp fallback
-    dirs.push(std::env::temp_dir().join("businesskit_settings"));
     dirs
 }
 
@@ -215,7 +211,7 @@ pub(crate) fn get_secret() -> String {
     let env_secret = std::env::var("ENCRYPTION_SECRET").ok();
     option_env!("ENCRYPTION_SECRET")
         .or(env_secret.as_deref())
-        .unwrap_or("4def16e01e298d2a3cb2aec1da2622184af9b0430075bfa090b91bf6f3199598")
+        .unwrap_or_default()
         .to_string()
 }
 

@@ -19,11 +19,11 @@
 
 - **Turso Database**: Distributed SQLite platform used for BYODB architecture.
   - **HTTP Pipeline API v2**: REST/Pipeline endpoint (`{db_url}/v2/pipeline`).
-  - **`TursoConn` (HTTP Client Shim)**: Custom Rust client using `reqwest` + `webpki-roots`. Bypasses system CA certificate store restrictions on mobile OS sandboxes.
+  - **`TursoConn` (HTTP Client Shim)**: Custom Rust client using `reqwest` + `webpki-roots`. Bypasses system CA certificate store restrictions on mobile OS sandboxes. Includes exponential retry backoff and jitter.
 - **Crypto & Vault**:
   - `aes-gcm` (v0.10): Authenticated AES-256-GCM encryption for credentials on disk and in transit.
   - `pbkdf2` (v0.12): Key derivation (100k rounds, HMAC-SHA256).
-- **OS Keychain (`keyring`)**: Secure local credential storage (macOS Data Protection Keychain, iOS Secure Enclave, Windows Credential Manager) with AES-256 `.dat` file fallback.
+- **In-Memory RAM Caching**: Active decrypted credentials and database connections are stored in RAM (`AppState.user_db`, `ready_profiles`) with local AES-256 `.dat` file fallback. OS Keychain is deprecated to prevent OS modal freezes.
 
 ---
 

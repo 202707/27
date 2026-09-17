@@ -202,7 +202,12 @@ export default component$(() => {
       }
     }
 
-    /* App Cards Grid: 2 rows on desktop/tablet, 3-row horizontal slide on mobile with 0 left padding */
+    /* App Cards Grid with Container Query Support */
+    .dash-apps-wrap {
+      container-type: inline-size;
+      width: 100%;
+      margin-bottom: 0;
+    }
     .dash-apps-slider {
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -213,22 +218,25 @@ export default component$(() => {
 
     @container (max-width: 1100px) {
       .dash-apps-slider {
-        grid-template-columns: repeat(4, minmax(0, 1fr));
+        grid-template-columns: repeat(2, minmax(0, 1fr));
       }
     }
 
-    @container (max-width: 768px) {
+    @container (max-width: 580px) {
       .dash-apps-slider {
-        grid-template-columns: none !important;
-        grid-auto-flow: column !important;
-        grid-template-rows: repeat(3, auto) !important;
-        grid-auto-columns: min(85vw, 320px) !important;
+        grid-template-columns: 1fr;
       }
     }
 
     @media (max-width: 1100px) {
       .dash-apps-slider {
-        grid-template-columns: repeat(4, minmax(0, 1fr));
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    @media (max-width: 580px) {
+      .dash-apps-slider {
+        grid-template-columns: 1fr;
       }
     }
 
@@ -877,59 +885,61 @@ export default component$(() => {
         const displayCards = [...installedCards, ...fillCards].slice(0, 8);
 
         return (
-          <div class="dash-apps-slider">
-            {displayCards.map(app => {
-              if (app.isInstallable) {
-                const isFreeApp = app.id === "store" || app.id === "links" || app.id === "link-in-bio";
-                const cardUpgradeRequired = showUpgrade && !isFreeApp;
-                const isInstalled =
-                  (app.id === "store"
-                    ? (activeInstalledList.includes("store") || activeInstalledList.includes("store-digital") || activeInstalledList.includes("store_digital"))
-                    : (app.id === "links" || app.id === "link-in-bio")
-                      ? (activeInstalledList.includes("links") || activeInstalledList.includes("link-in-bio") || activeInstalledList.includes("link_in_bio"))
-                      : (activeInstalledList.includes(app.id) && isPro)) ||
-                  (app.id === "chat-agent" && activeInstalledList.includes("chat") && isPro);
-                const isInstalling = installingApp.value === app.id;
+          <div class="dash-apps-wrap">
+            <div class="dash-apps-slider">
+              {displayCards.map(app => {
+                if (app.isInstallable) {
+                  const isFreeApp = app.id === "store" || app.id === "links" || app.id === "link-in-bio";
+                  const cardUpgradeRequired = showUpgrade && !isFreeApp;
+                  const isInstalled =
+                    (app.id === "store"
+                      ? (activeInstalledList.includes("store") || activeInstalledList.includes("store-digital") || activeInstalledList.includes("store_digital"))
+                      : (app.id === "links" || app.id === "link-in-bio")
+                        ? (activeInstalledList.includes("links") || activeInstalledList.includes("link-in-bio") || activeInstalledList.includes("link_in_bio"))
+                        : (activeInstalledList.includes(app.id) && isPro)) ||
+                    (app.id === "chat-agent" && activeInstalledList.includes("chat") && isPro);
+                  const isInstalling = installingApp.value === app.id;
+                  return (
+                    <AppsDashboardCard
+                      key={app.id}
+                      href={cardUpgradeRequired ? "/dashboard/settings?tab=plan" : app.href}
+                      backgroundImageUrl=""
+                      label={cardUpgradeRequired ? "PREMIUM" : (isInstalled ? "INSTALLED" : "INSTALL")}
+                      title={app.name}
+                      subtitle={app.description}
+                      appName={app.name}
+                      appDescription={cardUpgradeRequired ? "Upgrade required" : (isInstalled ? (app.tagline ?? "Tap to open") : (app.tagline ?? "Install app"))}
+                      footerColor={app.color}
+                      iconId={app.iconId}
+                      ctaLabel={cardUpgradeRequired ? "Upgrade" : (isInstalled ? "Open" : "Install")}
+                      installable={!cardUpgradeRequired && !isInstalled}
+                      isInstalled={isInstalled && !cardUpgradeRequired}
+                      installing={isInstalling}
+                      upgradeRequired={cardUpgradeRequired}
+                      onInstall$={cardUpgradeRequired ? $(() => { nav("/dashboard/settings?tab=plan"); }) : makeInstallHandler(app.id, app.href)}
+                      layout="list"
+                    />
+                  );
+                }
+
                 return (
                   <AppsDashboardCard
                     key={app.id}
-                    href={cardUpgradeRequired ? "/dashboard/settings?tab=plan" : app.href}
+                    href={app.href}
                     backgroundImageUrl=""
-                    label={cardUpgradeRequired ? "PREMIUM" : (isInstalled ? "INSTALLED" : "INSTALL")}
+                    label="OPEN"
                     title={app.name}
                     subtitle={app.description}
                     appName={app.name}
-                    appDescription={cardUpgradeRequired ? "Upgrade required" : (isInstalled ? (app.tagline ?? "Tap to open") : (app.tagline ?? "Install app"))}
+                    appDescription={app.tagline}
                     footerColor={app.color}
                     iconId={app.iconId}
-                    ctaLabel={cardUpgradeRequired ? "Upgrade" : (isInstalled ? "Open" : "Install")}
-                    installable={!cardUpgradeRequired && !isInstalled}
-                    isInstalled={isInstalled && !cardUpgradeRequired}
-                    installing={isInstalling}
-                    upgradeRequired={cardUpgradeRequired}
-                    onInstall$={cardUpgradeRequired ? $(() => { nav("/dashboard/settings?tab=plan"); }) : makeInstallHandler(app.id, app.href)}
+                    ctaLabel="Open"
                     layout="list"
                   />
                 );
-              }
-
-              return (
-                <AppsDashboardCard
-                  key={app.id}
-                  href={app.href}
-                  backgroundImageUrl=""
-                  label="OPEN"
-                  title={app.name}
-                  subtitle={app.description}
-                  appName={app.name}
-                  appDescription={app.tagline}
-                  footerColor={app.color}
-                  iconId={app.iconId}
-                  ctaLabel="Open"
-                  layout="list"
-                />
-              );
-            })}
+              })}
+            </div>
           </div>
         );
       })()}

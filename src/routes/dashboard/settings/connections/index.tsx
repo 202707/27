@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { ConnectionsModal } from "~/components/ConnectionsModal";
 import { LuPencil, LuTrash2 } from "@qwikest/icons/lucide";
 import { SettingsContext } from "../layout";
+import { detectDefaultAiConnection } from "~/lib/agent-config";
 import composioLogoUrl from "~/assets/composio.svg?url";
 
 const LOGO_TOKEN = "pk_IDWh7HGRQeK9H368zgbzTw";
@@ -19,6 +20,8 @@ const SERVICE_DOMAINS: Record<string, string> = {
   groq:          "groq.com",
   mistral:       "mistral.ai",
   xai:           "x.ai",
+  grok:          "x.ai",
+  spacexai:      "x.ai",
   gst_einvoice:  "gst.gov.in",
   razorpay:      "razorpay.com",
   payu:          "payu.in",
@@ -92,6 +95,24 @@ export default component$(() => {
     try {
       await invoke("delete_connection", { id });
       await settingsCtx.refresh();
+      try {
+        const remaining: any = await invoke("list_connections");
+        if (Array.isArray(remaining)) {
+          const def = detectDefaultAiConnection(remaining);
+          localStorage.setItem("bk-agent-provider", def.provider);
+          localStorage.setItem("bk-agent-model", def.model);
+          localStorage.removeItem("bk-agent-model-manual");
+          if (typeof window !== "undefined") {
+            window.dispatchEvent(
+              new CustomEvent("bk-ai-connection-updated", {
+                detail: { provider: def.provider, model: def.model },
+              })
+            );
+          }
+        }
+      } catch {
+        // ignore connection sync error
+      }
     } catch (err) {
       console.error("Error deleting connection:", err);
     } finally {
@@ -161,41 +182,53 @@ export default component$(() => {
         </div>
 
         {/* Quick Connect Presets */}
-        <div style="display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 1.25rem;">
+        <div style="display: flex; gap: 0.5rem; flex-wrap: nowrap; overflow-x: auto; margin-bottom: 1.25rem; padding-bottom: 0.25rem; scrollbar-width: none; -ms-overflow-style: none; -webkit-overflow-scrolling: touch;">
           <button type="button" onClick$={() => openPresetModal("openrouter", "OpenRouter AI Gateway", "google/gemini-3.5-flash-lite")}
-            style="padding: 0.35rem 0.75rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 2rem; font-size: 0.75rem; font-weight: 600; color: var(--text-primary); cursor: pointer; display: flex; align-items: center; gap: 0.4rem;">
+            style="padding: 0.35rem 0.75rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 0.5rem; font-size: 0.75rem; font-weight: 600; color: var(--text-primary); cursor: pointer; display: flex; align-items: center; gap: 0.4rem; flex-shrink: 0; white-space: nowrap; transition: all 150ms ease;">
             <span>🌐</span> Connect OpenRouter
           </button>
           <button type="button" onClick$={() => openPresetModal("gemini", "Google Gemini (AI Studio)", "gemini-3.1-flash-lite")}
-            style="padding: 0.35rem 0.75rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 2rem; font-size: 0.75rem; font-weight: 600; color: var(--text-primary); cursor: pointer; display: flex; align-items: center; gap: 0.4rem;">
+            style="padding: 0.35rem 0.75rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 0.5rem; font-size: 0.75rem; font-weight: 600; color: var(--text-primary); cursor: pointer; display: flex; align-items: center; gap: 0.4rem; flex-shrink: 0; white-space: nowrap; transition: all 150ms ease;">
             <span>✨</span> Connect Gemini
           </button>
           <button type="button" onClick$={() => openPresetModal("anthropic", "Anthropic Claude", "claude-5-sonnet")}
-            style="padding: 0.35rem 0.75rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 2rem; font-size: 0.75rem; font-weight: 600; color: var(--text-primary); cursor: pointer; display: flex; align-items: center; gap: 0.4rem;">
+            style="padding: 0.35rem 0.75rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 0.5rem; font-size: 0.75rem; font-weight: 600; color: var(--text-primary); cursor: pointer; display: flex; align-items: center; gap: 0.4rem; flex-shrink: 0; white-space: nowrap; transition: all 150ms ease;">
             <span>🧠</span> Connect Anthropic
           </button>
           <button type="button" onClick$={() => openPresetModal("openai", "OpenAI API", "gpt-5.4-nano")}
-            style="padding: 0.35rem 0.75rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 2rem; font-size: 0.75rem; font-weight: 600; color: var(--text-primary); cursor: pointer; display: flex; align-items: center; gap: 0.4rem;">
+            style="padding: 0.35rem 0.75rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 0.5rem; font-size: 0.75rem; font-weight: 600; color: var(--text-primary); cursor: pointer; display: flex; align-items: center; gap: 0.4rem; flex-shrink: 0; white-space: nowrap; transition: all 150ms ease;">
             <span>⚡</span> Connect OpenAI
           </button>
+          <button type="button" onClick$={() => openPresetModal("xai", "SpaceXAI (Grok)", "grok-4.3")}
+            style="padding: 0.35rem 0.75rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 0.5rem; font-size: 0.75rem; font-weight: 600; color: var(--text-primary); cursor: pointer; display: flex; align-items: center; gap: 0.4rem; flex-shrink: 0; white-space: nowrap; transition: all 150ms ease;">
+            <span>🚀</span> Connect SpaceXAI (Grok)
+          </button>
+          <button type="button" onClick$={() => openPresetModal("mistral", "Mistral AI", "mistralai/mistral-small-4")}
+            style="padding: 0.35rem 0.75rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 0.5rem; font-size: 0.75rem; font-weight: 600; color: var(--text-primary); cursor: pointer; display: flex; align-items: center; gap: 0.4rem; flex-shrink: 0; white-space: nowrap; transition: all 150ms ease;">
+            <span>🌪️</span> Connect Mistral
+          </button>
+          <button type="button" onClick$={() => openPresetModal("deepseek", "DeepSeek API", "deepseek-chat")}
+            style="padding: 0.35rem 0.75rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 0.5rem; font-size: 0.75rem; font-weight: 600; color: var(--text-primary); cursor: pointer; display: flex; align-items: center; gap: 0.4rem; flex-shrink: 0; white-space: nowrap; transition: all 150ms ease;">
+            <span>🐳</span> Connect DeepSeek
+          </button>
           <button type="button" onClick$={() => openPresetModal("groq", "Groq Cloud (LPU)", "openai/gpt-oss-120b")}
-            style="padding: 0.35rem 0.75rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 2rem; font-size: 0.75rem; font-weight: 600; color: var(--text-primary); cursor: pointer; display: flex; align-items: center; gap: 0.4rem;">
+            style="padding: 0.35rem 0.75rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 0.5rem; font-size: 0.75rem; font-weight: 600; color: var(--text-primary); cursor: pointer; display: flex; align-items: center; gap: 0.4rem; flex-shrink: 0; white-space: nowrap; transition: all 150ms ease;">
             <span>⚡</span> Connect Groq
           </button>
           <button type="button" onClick$={() => openPresetModal("gst_einvoice", "GST Portal / GSP E-Invoice")}
-            style="padding: 0.35rem 0.75rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 2rem; font-size: 0.75rem; font-weight: 600; color: var(--text-primary); cursor: pointer; display: flex; align-items: center; gap: 0.4rem;">
+            style="padding: 0.35rem 0.75rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 0.5rem; font-size: 0.75rem; font-weight: 600; color: var(--text-primary); cursor: pointer; display: flex; align-items: center; gap: 0.4rem; flex-shrink: 0; white-space: nowrap; transition: all 150ms ease;">
             <span>🇮🇳</span> Connect GST / E-Invoice
           </button>
           <button type="button" onClick$={() => openPresetModal("razorpay", "Razorpay Payment Gateway")}
-            style="padding: 0.35rem 0.75rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 2rem; font-size: 0.75rem; font-weight: 600; color: var(--text-primary); cursor: pointer; display: flex; align-items: center; gap: 0.4rem;">
+            style="padding: 0.35rem 0.75rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 0.5rem; font-size: 0.75rem; font-weight: 600; color: var(--text-primary); cursor: pointer; display: flex; align-items: center; gap: 0.4rem; flex-shrink: 0; white-space: nowrap; transition: all 150ms ease;">
             <span>💳</span> Connect Razorpay
           </button>
           <button type="button" onClick$={() => openPresetModal("payu", "PayU Gateway")}
-            style="padding: 0.35rem 0.75rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 2rem; font-size: 0.75rem; font-weight: 600; color: var(--text-primary); cursor: pointer; display: flex; align-items: center; gap: 0.4rem;">
+            style="padding: 0.35rem 0.75rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 0.5rem; font-size: 0.75rem; font-weight: 600; color: var(--text-primary); cursor: pointer; display: flex; align-items: center; gap: 0.4rem; flex-shrink: 0; white-space: nowrap; transition: all 150ms ease;">
             <span>💳</span> Connect PayU
           </button>
           <button type="button" onClick$={() => openPresetModal("stripe", "Stripe International")}
-            style="padding: 0.35rem 0.75rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 2rem; font-size: 0.75rem; font-weight: 600; color: var(--text-primary); cursor: pointer; display: flex; align-items: center; gap: 0.4rem;">
+            style="padding: 0.35rem 0.75rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 0.5rem; font-size: 0.75rem; font-weight: 600; color: var(--text-primary); cursor: pointer; display: flex; align-items: center; gap: 0.4rem; flex-shrink: 0; white-space: nowrap; transition: all 150ms ease;">
             <span>🌐</span> Connect Stripe
           </button>
         </div>
@@ -233,6 +266,21 @@ export default component$(() => {
                       <div style="font-size:0.75rem;color:var(--text-secondary);text-transform:capitalize;margin-top:0.1rem;">{c.service}</div>
                       {c.label && <div style="font-size:0.7rem;color:var(--text-secondary);margin-top:0.15rem;">{c.label}</div>}
                     </div>
+
+                    {(() => {
+                      let isPrim = false;
+                      try {
+                        const extra = typeof c.extra === "string" ? JSON.parse(c.extra || "{}") : c.extra || {};
+                        if (extra.is_primary === true || extra.primary === true) isPrim = true;
+                      } catch {
+                        // ignore extra json parse error
+                      }
+                      return isPrim ? (
+                        <span style="padding:0.15rem 0.5rem;border-radius:1rem;font-size:0.68rem;font-weight:700;flex-shrink:0;background:var(--accent-soft, rgba(99,102,241,0.15));color:var(--accent);border:1px solid rgba(99,102,241,0.25);">
+                          Primary
+                        </span>
+                      ) : null;
+                    })()}
 
                     <span style={`padding:0.15rem 0.45rem;border-radius:1rem;font-size:0.68rem;font-weight:700;flex-shrink:0;${c.is_active ? "background:var(--success-soft);color:var(--success);" : "background:var(--surface-1);color:var(--text-secondary);"}`}>
                       {c.is_active ? "Active" : "Inactive"}

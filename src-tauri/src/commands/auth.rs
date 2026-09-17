@@ -60,8 +60,12 @@ fn session_file_paths() -> Vec<std::path::PathBuf> {
 }
 
 fn write_session_fallback(json: &str) {
-    let secret = option_env!("ENCRYPTION_SECRET").unwrap_or("4def16e01e298d2a3cb2aec1da2622184af9b0430075bfa090b91bf6f3199598");
-    let encrypted = match crate::vault::encrypt(json, secret, "session") {
+    let secret = crate::commands::settings::get_secret();
+    if secret.trim().is_empty() {
+        log::error!("Cannot write session fallback: ENCRYPTION_SECRET not set at build time");
+        return;
+    }
+    let encrypted = match crate::vault::encrypt(json, &secret, "session") {
         Ok(e) => e,
         Err(e) => {
             log::error!("Failed to encrypt session: {}", e);
@@ -80,11 +84,15 @@ fn write_session_fallback(json: &str) {
 }
 
 fn read_session_fallback() -> Option<String> {
-    let secret = option_env!("ENCRYPTION_SECRET").unwrap_or("4def16e01e298d2a3cb2aec1da2622184af9b0430075bfa090b91bf6f3199598");
+    let secret = crate::commands::settings::get_secret();
+    if secret.trim().is_empty() {
+        log::error!("Cannot read session fallback: ENCRYPTION_SECRET not set at build time");
+        return None;
+    }
     for path in session_file_paths() {
         if let Ok(content) = std::fs::read_to_string(&path) {
             if !content.trim().is_empty() {
-                if let Ok(decrypted) = crate::vault::decrypt(content.trim(), secret, "session") {
+                if let Ok(decrypted) = crate::vault::decrypt(content.trim(), &secret, "session") {
                     log::info!("Read and decrypted session from fallback file: {:?}", path);
                     return Some(decrypted);
                 }
@@ -219,7 +227,7 @@ async fn complete_login(
         return Err("WorkOS returned no user id".to_string());
     }
 
-    log::info!("WorkOS auth OK: {} ({})", email, workos_id);
+    log::info!("WorkOS auth OK: user_id={}", workos_id);
 
     // Fetch existing org or auto-create "Personal"
     let mut org_id = None;
@@ -267,9 +275,9 @@ async fn complete_login(
                 org_id = Some(org.id.clone());
                 has_org = true;
                 *state.organization.write().await = Some(org);
-                log::info!("Auto-created Personal organization for {}", email);
+                log::info!("Auto-created Personal organization for user_id={}", internal_user_id);
             } else {
-                log::error!("Failed to auto-create Personal organization for {}", email);
+                log::error!("Failed to auto-create Personal organization for user_id={}", internal_user_id);
             }
         }
     }
@@ -377,31 +385,13 @@ pub async fn sign_in(
         .or_else(|| std::env::var("WORKOS_API_KEY").ok().filter(|s| !s.is_empty()))
         .unwrap_or_default();
 
-    #[cfg(all(unix, not(target_os = "android")))]  
-    {
-        if let Ok(out) = std::process::Command::new("lsof")
-            .args(["-ti", &format!(":{}", CALLBACK_PORT)])
-            .output()
-        {
-            let pids = String::from_utf8_lossy(&out.stdout);
-            for pid in pids.split_whitespace() {
-                if let Ok(pid_num) = pid.parse::<u32>() {
-                    if pid_num != std::process::id() {
-                        let _ = std::process::Command::new("kill").args(["-9", pid]).output();
-                        std::thread::sleep(std::time::Duration::from_millis(100));
-                    }
-                }
-            }
-        }
-    }
-
     let mut server = tiny_http::Server::http(format!("127.0.0.1:{}", CALLBACK_PORT)).ok();
     if server.is_none() {
         std::thread::sleep(std::time::Duration::from_millis(250));
         server = tiny_http::Server::http(format!("127.0.0.1:{}", CALLBACK_PORT)).ok();
     }
     let server = server.ok_or_else(|| {
-        format!("Failed to start callback server on port {} — try restarting the app.", CALLBACK_PORT)
+        format!("Failed to bind OAuth callback server on port {} — please ensure no other instance is using this port.", CALLBACK_PORT)
     })?;
 
     let state_param = uuid::Uuid::new_v4().to_string();
@@ -470,14 +460,34 @@ pub async fn auth_status(state: State<'_, Arc<AppState>>) -> Result<Option<AuthI
     auth_status_native(state.inner()).await
 }
 
-/// Sign out — clear session.
+/// Sign out — clear session, purge credential files, and reset RAM state.
 #[tauri::command]
 pub async fn sign_out(state: State<'_, Arc<AppState>>) -> Result<(), String> {
     clear_session_fallback();
     crate::license::clear_user_id();
 
-    let now = chrono::Utc::now().timestamp();
+    // 1. Purge all cached userdb credentials from credential directories
+    for dir in crate::commands::organization::get_cred_cache_dirs() {
+        if let Ok(entries) = std::fs::read_dir(&dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+                    if name.starts_with("userdb_") && name.ends_with(".dat") {
+                        let _ = std::fs::remove_file(&path);
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. Clear in-memory session cache & disconnect DB
+    state.ready_profiles.write().await.clear();
+    *state.user_db.write().await = None;
+    *state.active_profile_id.write().await = None;
     *state.auth_session.write().await = None;
+    *state.organization.write().await = None;
+
+    let now = chrono::Utc::now().timestamp();
     *state.license.write().await = crate::LicenseStatus {
         status: "inactive".to_string(),
         plan: "free".to_string(),
@@ -485,9 +495,7 @@ pub async fn sign_out(state: State<'_, Arc<AppState>>) -> Result<(), String> {
         checked_at: now,
         grace_until: None,
     };
-    *state.organization.write().await = None;
-    *state.active_profile_id.write().await = None;
     
-    log::info!("Signed out");
+    log::info!("Signed out: all session data, RAM connections, and credential files purged");
     Ok(())
 }
