@@ -210,3 +210,113 @@ export const FOLLOWUP_CHIPS: FollowupChip[] = [
   { label: "Add contact", text: "/add-contact " },
   { label: "Draft post", text: "/draft-post " },
 ];
+
+/**
+ * Real-time domain detector based on command prefix or slash token.
+ */
+export function detectDomainFromCommand(text: string): "shop" | "crm" | "content" | null {
+  const trimmed = text.trim().toLowerCase();
+  if (!trimmed) return null;
+
+  // 1. Check shop commands
+  if (
+    trimmed.startsWith("/add-inventory") ||
+    trimmed.startsWith("/receive-stock") ||
+    trimmed.startsWith("/update-price") ||
+    trimmed.startsWith("/update-pricing") ||
+    trimmed.startsWith("/set-price") ||
+    trimmed.startsWith("/check-stock") ||
+    trimmed.startsWith("/inventory") ||
+    trimmed.startsWith("/adjust-stock") ||
+    trimmed.startsWith("/stock-adjustment") ||
+    trimmed.startsWith("/create-invoice") ||
+    trimmed.startsWith("/send-invoice") ||
+    trimmed.startsWith("/invoice") ||
+    trimmed.startsWith("/bill")
+  ) {
+    return "shop";
+  }
+
+  // 2. Check crm commands
+  if (
+    trimmed.startsWith("/add-contact") ||
+    trimmed.startsWith("/update-contact") ||
+    trimmed.startsWith("/create-lead") ||
+    trimmed.startsWith("/view-customer") ||
+    trimmed.startsWith("/crm-summary") ||
+    trimmed.startsWith("/crm") ||
+    trimmed.startsWith("/lead") ||
+    trimmed.startsWith("/contact")
+  ) {
+    return "crm";
+  }
+
+  // 3. Check content commands
+  if (
+    trimmed.startsWith("/draft-post") ||
+    trimmed.startsWith("/publish-page") ||
+    trimmed.startsWith("/seo-audit") ||
+    trimmed.startsWith("/post") ||
+    trimmed.startsWith("/blog") ||
+    trimmed.startsWith("/page") ||
+    trimmed.startsWith("/article")
+  ) {
+    return "content";
+  }
+
+  // 4. Check if text contains any known slash command
+  for (const cmd of SLASH_COMMANDS) {
+    if (trimmed.includes(cmd.slash.toLowerCase())) {
+      return cmd.category;
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Real-time domain detector based on active route URL.
+ */
+export function detectDomainFromRoute(pathname: string): "shop" | "crm" | "content" | null {
+  const p = (pathname || "").toLowerCase();
+  if (p.includes("/shop") || p.includes("/store") || p.includes("/sales") || p.includes("/inventory") || p.includes("/pos")) {
+    return "shop";
+  }
+  if (p.includes("/crm") || p.includes("/subscribers") || p.includes("/leads") || p.includes("/contacts")) {
+    return "crm";
+  }
+  if (
+    p.includes("/media") ||
+    p.includes("/content") ||
+    p.includes("/blog") ||
+    p.includes("/pages") ||
+    p.includes("/pagex") ||
+    p.includes("/website") ||
+    p.includes("/links")
+  ) {
+    return "content";
+  }
+  return null;
+}
+
+/**
+ * Resolves initial/default agent domain.
+ * Priority:
+ *   1. Active URL route context (Real-time route awareness)
+ *   2. If Shop app installed -> "shop", else default -> "content"
+ */
+export function resolveDefaultDomain(installedApps?: string[] | null, pathname?: string): string {
+  const path = pathname || (typeof window !== "undefined" ? window.location.pathname : "");
+  const routeDomain = detectDomainFromRoute(path);
+  if (routeDomain) {
+    return routeDomain;
+  }
+
+  if (Array.isArray(installedApps) && (installedApps.includes("shop") || installedApps.includes("store"))) {
+    return "shop";
+  }
+
+  return "content";
+}
+
+

@@ -9,7 +9,7 @@ import {
   $,
   useStylesScoped$,
 } from "@builder.io/qwik";
-import { Link } from "@builder.io/qwik-city";
+import { Link, useLocation } from "@builder.io/qwik-city";
 import {
   LuBot,
   LuX,
@@ -70,6 +70,9 @@ import {
   SLASH_COMMANDS,
   FOLLOWUP_CHIPS,
   getCommandInputText,
+  detectDomainFromCommand,
+  detectDomainFromRoute,
+  resolveDefaultDomain,
   MarkdownRenderer,
   ToolResultCard,
   DomainSelector,
@@ -374,6 +377,7 @@ export const AgentChatSidebar = component$(() => {
 
   const appCtx = useAppContext();
   const isOpen = appCtx.agentChatOpen.value;
+  const loc = useLocation();
   const panelWidth = appCtx.agentChatWidth.value;
 
   const sessions = useSignal<ChatSession[]>([]);
@@ -413,8 +417,22 @@ export const AgentChatSidebar = component$(() => {
     }
   });
 
+  const autoDetectDomainFromText = $((text: string) => {
+    const domain = detectDomainFromCommand(text);
+    if (domain && selectedDomain.value !== domain) {
+      selectedDomain.value = domain;
+      slashTab.value = domain;
+      try {
+        localStorage.setItem("bk-agent-domain", domain);
+      } catch {
+        // ignore storage error
+      }
+    }
+  });
+
   const setComposerText = $((text: string) => {
     inputValue.value = text;
+    autoDetectDomainFromText(text);
     if (textareaRef.value) {
       textareaRef.value.value = text;
       textareaRef.value.focus();
@@ -455,6 +473,19 @@ export const AgentChatSidebar = component$(() => {
         console.debug("Failed to read sidebar closed timestamp:", err);
       }
 
+      // Real-time route-based domain sync on open
+      const routeDomain = detectDomainFromRoute(loc.url.pathname);
+      if (routeDomain) {
+        selectedDomain.value = routeDomain;
+        slashTab.value = routeDomain;
+      } else {
+        const def = resolveDefaultDomain(appCtx.installedApps.value, loc.url.pathname);
+        selectedDomain.value = def;
+        if (def !== "all") {
+          slashTab.value = def as any;
+        }
+      }
+
       // If closed for 60s or more, or if no active session, start a new chat
       if (closedDuration >= 60000 || !currentSessionId.value) {
         handleNewChat();
@@ -473,6 +504,29 @@ export const AgentChatSidebar = component$(() => {
         localStorage.setItem("bk-agent-sidebar-closed-at", String(Date.now()));
       } catch (err) {
         console.debug("Failed to set sidebar closed timestamp:", err);
+      }
+    }
+  });
+
+  // Real-time Route & App Domain Synchronizer:
+  // Dynamically adapts domain as user navigates between Shop, CRM, CMS routes
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(({ track }) => {
+    const pathname = track(() => loc.url.pathname);
+    const apps = track(() => appCtx.installedApps.value);
+    const routeDomain = detectDomainFromRoute(pathname);
+    if (routeDomain) {
+      if (selectedDomain.value !== routeDomain) {
+        selectedDomain.value = routeDomain;
+        slashTab.value = routeDomain;
+      }
+    } else {
+      const def = resolveDefaultDomain(apps, pathname);
+      if (selectedDomain.value !== def) {
+        selectedDomain.value = def;
+        if (def !== "all") {
+          slashTab.value = def as any;
+        }
       }
     }
   });
@@ -665,8 +719,7 @@ export const AgentChatSidebar = component$(() => {
       }
     }
 
-    // Load saved provider & model & auto mode & domain
-    const savedDomain = localStorage.getItem("bk-agent-domain");
+    // Load saved auto mode
     const savedAuto = localStorage.getItem("bk-agent-auto-mode") as "auto" | "ask" | "off" | null;
 
     const syncConnectionDefaults = async () => {
@@ -724,23 +777,10 @@ export const AgentChatSidebar = component$(() => {
 
     window.addEventListener("bk-ai-connection-updated", handleConnectionUpdate);
     window.addEventListener("storage", handleStorage);
-    if (savedDomain) {
-      selectedDomain.value = savedDomain;
-      if (savedDomain !== "all") {
-        slashTab.value = savedDomain as any;
-      }
-    } else if (typeof window !== "undefined") {
-      const p = window.location.pathname;
-      if (p.includes("/shop")) {
-        selectedDomain.value = "shop";
-        slashTab.value = "shop";
-      } else if (p.includes("/crm")) {
-        selectedDomain.value = "crm";
-        slashTab.value = "crm";
-      } else if (p.includes("/media") || p.includes("/content") || p.includes("/blog")) {
-        selectedDomain.value = "content";
-        slashTab.value = "content";
-      }
+    const initialDomain = resolveDefaultDomain(appCtx.installedApps.value);
+    selectedDomain.value = initialDomain;
+    if (initialDomain !== "all") {
+      slashTab.value = initialDomain as any;
     }
     if (savedAuto) {
       autoMode.value = savedAuto;
@@ -1695,6 +1735,7 @@ export const AgentChatSidebar = component$(() => {
             onInput$={$((e) => {
               const target = e.target as HTMLTextAreaElement;
               inputValue.value = target.value;
+              autoDetectDomainFromText(target.value);
               if (target.value === "/") {
                 slashMenuOpen.value = true;
                 modelSwitcherOpen.value = false;

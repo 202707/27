@@ -9,7 +9,7 @@ import {
   $,
   useStylesScoped$,
 } from "@builder.io/qwik";
-import { type DocumentHead, Link } from "@builder.io/qwik-city";
+import { type DocumentHead, Link, useLocation } from "@builder.io/qwik-city";
 import {
   LuBot,
   LuPlus,
@@ -85,12 +85,16 @@ import type {
   ChatErrorPayload,
   AttachmentPayload,
 } from "~/lib/types";
+import { useAppContext } from "~/lib/app-context";
 import {
   DOMAIN_STARTER_COMMANDS,
   SLASH_CATEGORIES,
   SLASH_COMMANDS,
   FOLLOWUP_CHIPS,
   getCommandInputText,
+  detectDomainFromCommand,
+  detectDomainFromRoute,
+  resolveDefaultDomain,
   MarkdownRenderer,
   ToolResultCard,
   DomainSelector,
@@ -592,6 +596,9 @@ export default component$(() => {
   const initActiveSession = initSessions.find((s) => s.id === initActiveId);
   const initMessages = initActiveId ? ((getCachedSessionMessages(initActiveId) || []) as UiMessage[]) : [];
 
+  const appCtx = useAppContext();
+  const loc = useLocation();
+
   // Sessions & Active Thread State
   const sessions = useSignal<ChatSession[]>(initSessions);
   const currentSessionId = useSignal<string | null>(initActiveId);
@@ -637,6 +644,30 @@ export default component$(() => {
   const scrollToBottom = $(() => {
     if (messagesEndRef.value) {
       messagesEndRef.value.scrollIntoView({ behavior: "smooth" });
+    }
+  });
+
+  const autoDetectDomainFromText = $((text: string) => {
+    const domain = detectDomainFromCommand(text);
+    if (domain && selectedDomain.value !== domain) {
+      selectedDomain.value = domain;
+      slashTab.value = domain;
+      try {
+        localStorage.setItem("bk-agent-domain", domain);
+      } catch {
+        // ignore storage error
+      }
+    }
+  });
+
+  const setComposerText = $((text: string) => {
+    inputValue.value = text;
+    autoDetectDomainFromText(text);
+    if (textareaRef.value) {
+      textareaRef.value.value = text;
+      textareaRef.value.focus();
+      textareaRef.value.style.height = "auto";
+      textareaRef.value.style.height = `${Math.min(Math.max(textareaRef.value.scrollHeight, 36), 220)}px`;
     }
   });
 
@@ -739,13 +770,26 @@ export default component$(() => {
     });
   });
 
-  const setComposerText = $((text: string) => {
-    inputValue.value = text;
-    if (textareaRef.value) {
-      textareaRef.value.value = text;
-      textareaRef.value.focus();
-      textareaRef.value.style.height = "auto";
-      textareaRef.value.style.height = `${Math.min(Math.max(textareaRef.value.scrollHeight, 36), 220)}px`;
+  // Real-time Route & App Domain Synchronizer:
+  // Dynamically adapts domain as user navigates between Shop, CRM, CMS routes
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(({ track }) => {
+    const pathname = track(() => loc.url.pathname);
+    const apps = track(() => appCtx.installedApps.value);
+    const routeDomain = detectDomainFromRoute(pathname);
+    if (routeDomain) {
+      if (selectedDomain.value !== routeDomain) {
+        selectedDomain.value = routeDomain;
+        slashTab.value = routeDomain;
+      }
+    } else {
+      const def = resolveDefaultDomain(apps, pathname);
+      if (selectedDomain.value !== def) {
+        selectedDomain.value = def;
+        if (def !== "all") {
+          slashTab.value = def as any;
+        }
+      }
     }
   });
 
@@ -928,7 +972,6 @@ export default component$(() => {
     let unlistenError: UnlistenFn | undefined;
 
     // Load saved settings
-    const savedDomain = localStorage.getItem("bk-agent-domain");
     const savedAuto = localStorage.getItem("bk-agent-auto-mode") as "auto" | "ask" | "off" | null;
 
     const syncConnectionDefaults = async () => {
@@ -986,11 +1029,10 @@ export default component$(() => {
 
     window.addEventListener("bk-ai-connection-updated", handleConnectionUpdate);
     window.addEventListener("storage", handleStorage);
-    if (savedDomain) {
-      selectedDomain.value = savedDomain;
-      if (savedDomain !== "all") {
-        slashTab.value = savedDomain as any;
-      }
+    const initialDomain = resolveDefaultDomain(appCtx.installedApps.value);
+    selectedDomain.value = initialDomain;
+    if (initialDomain !== "all") {
+      slashTab.value = initialDomain as any;
     }
     if (savedAuto) {
       autoMode.value = savedAuto;
@@ -2060,6 +2102,7 @@ export default component$(() => {
                 onInput$={$((e) => {
                   const target = e.target as HTMLTextAreaElement;
                   inputValue.value = target.value;
+                  autoDetectDomainFromText(target.value);
                   if (target.value === "/") {
                     slashMenuOpen.value = true;
                     modelSwitcherOpen.value = false;

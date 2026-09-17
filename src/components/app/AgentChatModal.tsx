@@ -72,6 +72,8 @@ interface UiMessage {
   created_at: number;
 }
 
+import { useLocation } from "@builder.io/qwik-city";
+import { useAppContext } from "~/lib/app-context";
 import {
   AGENT_PROVIDER_OPTIONS as MODAL_PROVIDER_OPTIONS,
   AGENT_MODEL_OPTIONS as MODAL_MODEL_OPTIONS,
@@ -82,6 +84,11 @@ import {
   getCachedSessionMessages,
   setCachedSessionMessages,
 } from "~/lib/agent-config";
+import {
+  detectDomainFromCommand,
+  detectDomainFromRoute,
+  resolveDefaultDomain,
+} from "~/components/agents";
 
 const MODAL_DOMAIN_OPTIONS = [
   { id: "all", name: "All Apps", shortName: "All Apps" },
@@ -104,6 +111,8 @@ const getModalDomainIcon = (id: string) => {
 };
 
 export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose$ }) => {
+  const appCtx = useAppContext();
+  const loc = useLocation();
   const sessions = useSignal<ChatSession[]>([]);
   const currentSessionId = useSignal<string | null>(null);
   const selectedDomain = useSignal<string>("all");
@@ -421,9 +430,11 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
       window.addEventListener("bk-ai-connection-updated", handleConnectionUpdate);
       window.addEventListener("storage", handleStorage);
 
-      const savedDomain = localStorage.getItem("bk-agent-domain");
-      if (savedDomain) {
-        selectedDomain.value = savedDomain;
+      const routeDomain = detectDomainFromRoute(loc.url.pathname);
+      if (routeDomain) {
+        selectedDomain.value = routeDomain;
+      } else {
+        selectedDomain.value = resolveDefaultDomain(appCtx.installedApps.value, loc.url.pathname);
       }
       fetchAndApplyLivePricing().catch(() => {});
       loadSessions();
@@ -921,7 +932,19 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
                   ref={inputRef}
                   type="text"
                   value={inputValue.value}
-                  onInput$={(e) => (inputValue.value = (e.target as HTMLInputElement).value)}
+                  onInput$={(e) => {
+                    const target = e.target as HTMLInputElement;
+                    inputValue.value = target.value;
+                    const d = detectDomainFromCommand(target.value);
+                    if (d && selectedDomain.value !== d) {
+                      selectedDomain.value = d;
+                      try {
+                        localStorage.setItem("bk-agent-domain", d);
+                      } catch {
+                        // ignore storage error
+                      }
+                    }
+                  }}
                   placeholder="Message your agent (e.g. 'Add 20 units of SKU-1042 and invoice Acme')..."
                   disabled={isStreaming.value}
                   class="flex-1 bg-transparent border-none px-2 py-1 text-xs sm:text-sm text-[var(--text-primary)] placeholder-[var(--text-tertiary)] focus:outline-none"
