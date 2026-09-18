@@ -127,6 +127,22 @@ export default component$(() => {
       agentChatOpen.value = true;
     }
 
+    // Android 3-button navigation bar detection
+    const updateNavDetection = () => {
+      const isAndroid = /Android/i.test(navigator.userAgent);
+      if (isAndroid) {
+        const diff = window.screen.height - window.innerHeight;
+        const has3Buttons = diff >= 36 || (window.screen.availHeight < window.screen.height - 30);
+        if (has3Buttons) {
+          document.documentElement.classList.add("has-android-3button");
+        } else {
+          document.documentElement.classList.remove("has-android-3button");
+        }
+      }
+    };
+    updateNavDetection();
+    window.addEventListener("resize", updateNavDetection, { passive: true });
+
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
       // Cmd+Shift+K / Ctrl+Shift+K / Cmd+Shift+E to toggle SQL Runner
       if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === "K" || e.key === "k" || e.key === "E" || e.key === "e")) {
@@ -138,7 +154,10 @@ export default component$(() => {
       }
     };
     window.addEventListener("keydown", handleGlobalKeyDown);
-    return () => window.removeEventListener("keydown", handleGlobalKeyDown);
+    return () => {
+      window.removeEventListener("resize", updateNavDetection);
+      window.removeEventListener("keydown", handleGlobalKeyDown);
+    };
   });
 
   // Provide AppContext to all children

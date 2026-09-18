@@ -125,6 +125,57 @@ BusinessKit supports opening multiple concurrent workspace windows simultaneousl
 - **No src/lib/ services**: `src/lib/` is UI helpers only (`ipc.ts`, `types.ts`, `design-system.ts`, `app-context.tsx`). Zero DB logic, zero business logic. All business logic lives in `src-tauri/src/`.
 - **Schema lives in src-tauri/src/db/schema/ only**: Split by domain (`shop`, `shop-ops`, `accounts`, `tax`, `payroll`, `core`, `crm`, `social`, `content`, `community`, `affiliate`, `agents`, `ads`, `forms`, `jobs`, `feedback`, `gsc`, `email`). Each domain file defines a `provision()` fn. `mod.rs` `run_all()` calls them in order. Never add schema anywhere in `src/`.
 
+## Build vs Dev — Known Gotchas (Read Before Touching CSS or tauri.conf.json)
+
+> These were confirmed root causes of a build-only design breakage (dev was perfect, built .dmg was broken). Took 12 hours to find. Do not repeat.
+
+### 🚫 NEVER add a strict `csp` to `tauri.conf.json`
+
+```json
+// ✅ CORRECT — keep this:
+"csp": null
+
+// ❌ WRONG — breaks the built app:
+"csp": "default-src 'self' tauri: asset:; script-src ..."
+```
+
+**Why**: Tauri's WKWebView enforces the CSP in built apps but NOT in dev mode (which uses Vite's dev server). Qwik's dynamic `import()` chunk loading (used throughout `layout.tsx` for lazy-loaded IPC, event listeners, etc.) gets blocked by any strict CSP, silently breaking the entire app shell. Dev works fine because Vite ignores it. The build breaks with no obvious error.
+
+**Rule**: `csp` stays `null`. Any future security hardening must be tested in a **built `.dmg`**, not just dev mode.
+
+---
+
+### 🚫 NEVER use `(hover: none) and (pointer: coarse)` in CSS media queries
+
+```css
+/* ✅ CORRECT — max-width only: */
+@media (max-width: 768px) { ... }
+@media (max-width: 1024px) { ... }
+
+/* ❌ WRONG — breaks desktop layout in built app: */
+@media (max-width: 1024px), (hover: none) and (pointer: coarse) { ... }
+```
+
+**Why**: Tauri's WKWebView on macOS (and iOS/Android) reports `hover: none` and `pointer: coarse` regardless of the actual input device. Adding this condition to any rule that hides or collapses layout elements (sidebar, desktop-only nav, etc.) causes those elements to disappear in the built app while dev mode looks perfect.
+
+**Rule**: Use `max-width` breakpoints only for mobile/tablet detection. Never `hover: none` or `pointer: coarse` for layout control.
+
+---
+
+### Font Loading
+
+Fonts are self-hosted via `@fontsource/inter` in `src/global.css`. Do not switch back to Google Fonts CDN — the CDN requires CSP exceptions that conflict with the above, and local fonts load instantly with zero network dependency.
+
+```css
+/* ✅ CORRECT — local, bundled by Vite into dist/assets/*.woff2: */
+@import "@fontsource/inter/latin-400.css";
+
+/* ❌ WRONG — requires CDN access + CSP exception: */
+@import url("https://fonts.googleapis.com/...");
+```
+
+
+
 ## Getting Started
 
 ```bash
