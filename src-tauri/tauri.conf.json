@@ -39,13 +39,11 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self' tauri: asset:; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' asset: https: data: blob:; connect-src 'self' ipc: https:;",
+      "csp": null,
       "assetProtocol": {
         "enable": true,
         "scope": [
-          "$APPDATA/**",
-          "$RESOURCE/**",
-          "$TEMP/**"
+          "**"
         ]
       }
     }

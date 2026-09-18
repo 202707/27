@@ -139,9 +139,6 @@ jobs:
       - name: Install dependencies
         run: npm install --legacy-peer-deps
 
-      - name: Build frontend
-        run: npm run build
-
       - name: Build Android APK and AAB
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}

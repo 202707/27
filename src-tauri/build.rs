@@ -91,7 +91,8 @@ fn main() {
         }
     }
 
-    // Re-run build.rs when .env or any of the secrets change
+    // Re-run build.rs when frontend dist, .env or any of the secrets change
+    println!("cargo:rerun-if-changed=../dist");
     println!("cargo:rerun-if-changed=../.env");
     for &key in SECRETS {
         println!("cargo:rerun-if-env-changed={}", key);

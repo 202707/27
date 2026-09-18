@@ -586,11 +586,11 @@ export default component$(() => {
   // Loading boot state
   if (loading.value) {
     return (
-      <div style="display:flex;align-items:center;justify-content:center;height:100vh;background:var(--surface-1)">
-        <div style="display:flex;flex-direction:column;align-items:center;gap:16px">
-          <div class="spinner" style="width:24px;height:24px;border:3px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin 1s linear infinite" />
-          <span class="text-sm text-secondary">Starting BusinessKit…</span>
-          <span class="text-xs text-secondary" style="opacity: 0.6">{bootStep.value}</span>
+      <div style="position:fixed;inset:0;width:100vw;width:100%;height:100vh;height:100dvh;display:flex;align-items:center;justify-content:center;background:var(--surface-1);z-index:99999;">
+        <div style="display:flex;flex-direction:column;align-items:center;gap:16px;">
+          <div class="spinner" style="width:28px;height:28px;border:3px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin 1s linear infinite" />
+          <span class="text-sm text-secondary" style="font-weight:500;">Starting BusinessKit…</span>
+          <span class="text-xs text-secondary" style="opacity: 0.6;">{bootStep.value}</span>
         </div>
       </div>
     );

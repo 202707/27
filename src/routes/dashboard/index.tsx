@@ -15,7 +15,7 @@
 //               C. Important Links (Settings, Profile, Tax if installed, Deploy, Status)
 //               D. Workspace & Invites (Team management, Public store URL + Copy)
 
-import { component$, useSignal, useVisibleTask$, useStyles$, $, type QRL } from "@builder.io/qwik";
+import { component$, useSignal, useVisibleTask$, $, type QRL } from "@builder.io/qwik";
 import { Link, useNavigate } from "@builder.io/qwik-city";
 import type { DocumentHead } from "@builder.io/qwik-city";
 import { invoke } from "@tauri-apps/api/core";
@@ -115,484 +115,6 @@ interface DashboardSessionCacheEntry {
 const dashboardSessionCache = new Map<string, DashboardSessionCacheEntry>();
 
 export default component$(() => {
-  useStyles$(`
-    .welcome-card-wrap {
-      container-type: inline-size;
-      width: 100%;
-      margin-bottom: var(--space-lg);
-    }
-    .welcome-card {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: var(--space-lg);
-      width: 100%;
-      box-sizing: border-box;
-    }
-    .welcome-card-buttons {
-      display: flex;
-      gap: 8px;
-      align-items: center;
-      flex-shrink: 0;
-    }
-    @container (max-width: 680px) {
-      .welcome-card {
-        flex-direction: column;
-        align-items: stretch;
-        gap: 1rem;
-      }
-      .welcome-card-buttons {
-        width: 100%;
-        margin-top: 0.25rem;
-      }
-      .welcome-card-buttons .btn {
-        flex: 1;
-        justify-content: center;
-      }
-    }
-    @media (max-width: 768px) {
-      .welcome-card {
-        flex-direction: column;
-        align-items: stretch;
-        gap: 1rem;
-      }
-      .welcome-card-buttons {
-        width: 100%;
-        margin-top: 0.25rem;
-      }
-      .welcome-card-buttons .btn {
-        flex: 1;
-        justify-content: center;
-      }
-    }
-
-    /* Stats Grid with Container Query Support */
-    .stats-grid-wrap {
-      container-type: inline-size;
-      width: 100%;
-      margin-bottom: var(--space-lg);
-    }
-    .stats-grid {
-      display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: var(--space-md);
-      width: 100%;
-    }
-    @container (max-width: 1020px) {
-      .stats-grid {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-      }
-    }
-    @media (max-width: 1024px) {
-      .stats-grid {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-      }
-    }
-    @media (max-width: 768px) {
-      .stats-grid {
-        display: grid !important;
-        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-        gap: 0.65rem !important;
-      }
-      .stat-card {
-        padding: 0.85rem 0.95rem !important;
-      }
-      .stat-value {
-        font-size: 1.35rem !important;
-      }
-    }
-
-
-    /* App Cards Grid Container Query Wrapper */
-    .dash-apps-wrap {
-      container-type: inline-size;
-      width: 100%;
-      margin-bottom: 0;
-    }
-
-    /* App Cards Grid: 4 cols on desktop, 2 cols on tablet/when AgentChatSidebar is open, 3-row horizontal slide on mobile */
-    .dash-apps-slider {
-      display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 1rem;
-      margin-bottom: 0;
-      width: 100%;
-    }
-
-    @container (max-width: 1100px) {
-      .dash-apps-slider {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-      }
-    }
-
-    @container (max-width: 580px) {
-      .dash-apps-slider {
-        grid-template-columns: 1fr;
-      }
-    }
-
-    @media (max-width: 1100px) {
-      .dash-apps-slider {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-      }
-    }
-
-    @media (max-width: 768px) {
-      .dash-apps-slider {
-        display: grid !important;
-        grid-template-columns: none !important;
-        grid-auto-flow: column !important;
-        grid-template-rows: repeat(3, auto) !important;
-        grid-auto-columns: min(85vw, 320px) !important;
-        overflow-x: auto !important;
-        scroll-snap-type: x mandatory !important;
-        -webkit-overflow-scrolling: touch !important;
-        gap: 0.75rem !important;
-        padding: 0 0 0.75rem 0 !important;
-        scrollbar-width: none !important;
-        -ms-overflow-style: none !important;
-        margin: 0 !important;
-        box-sizing: border-box !important;
-      }
-      .dash-apps-slider::-webkit-scrollbar {
-        display: none !important;
-      }
-      .dash-apps-slider > * {
-        scroll-snap-align: start !important;
-        width: min(85vw, 320px) !important;
-        min-width: min(85vw, 320px) !important;
-        max-width: min(85vw, 320px) !important;
-        flex-shrink: 0 !important;
-        box-sizing: border-box !important;
-        display: block !important;
-      }
-    }
-
-    /* Bottom 4-column Grid with Container Query Support */
-    .bottom-grid-wrap {
-      container-type: inline-size;
-      width: 100%;
-      margin-top: var(--space-lg);
-      margin-bottom: 0;
-    }
-    .bottom-grid {
-      display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 1rem;
-      width: 100%;
-    }
-    @container (max-width: 1100px) {
-      .bottom-grid {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-      }
-    }
-    @container (max-width: 580px) {
-      .bottom-grid {
-        grid-template-columns: 1fr;
-      }
-    }
-    @media (max-width: 1200px) {
-      .bottom-grid {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-      }
-    }
-    @media (max-width: 640px) {
-      .bottom-grid {
-        grid-template-columns: 1fr;
-      }
-    }
-
-    /* Dashboard Bottom Card Base */
-    .dash-bottom-card {
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      padding: 1.25rem;
-      background: var(--surface-2);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-md);
-      transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
-      min-height: 280px;
-      height: 100%;
-      box-sizing: border-box;
-    }
-    .dash-bottom-card:hover {
-      border-color: var(--border-strong);
-      box-shadow: var(--shadow-sm);
-    }
-    .card-header-row {
-      display: flex;
-      align-items: flex-start;
-      gap: 10px;
-      margin-bottom: 12px;
-    }
-    .card-icon-wrap {
-      width: 34px;
-      height: 34px;
-      border-radius: var(--radius-sm);
-      background: transparent;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
-      border: 1px solid var(--border);
-      color: var(--text-secondary);
-    }
-    .card-title-text {
-      font-size: 0.95rem;
-      font-weight: 700;
-      color: var(--text-primary);
-      letter-spacing: -0.01em;
-      margin: 0;
-    }
-    .card-body-content {
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      flex: 1;
-      justify-content: space-between;
-    }
-    .info-list {
-      display: flex;
-      flex-direction: column;
-      gap: 7px;
-    }
-    .info-item {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      font-size: 0.75rem;
-    }
-    .info-label-muted {
-      color: var(--text-muted);
-      font-weight: 500;
-      flex-shrink: 0;
-    }
-    .info-val-primary {
-      color: var(--text-primary);
-      font-weight: 500;
-      text-align: right;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    .text-truncate-val {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      max-width: 160px;
-    }
-    .card-footer-action {
-      margin-top: auto;
-      padding-top: 10px;
-    }
-
-    /* 1px Stroke Buttons with secondary text/icon/stroke */
-    .bottom-card-btn {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      width: 100%;
-      padding: 7px 10px;
-      border: 1px solid var(--border);
-      border-radius: var(--radius-sm);
-      background: transparent;
-      color: var(--text-secondary);
-      font-size: 0.75rem;
-      font-weight: 500;
-      text-decoration: none;
-      transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
-      box-sizing: border-box;
-      cursor: pointer;
-      min-width: 0;
-      flex-wrap: nowrap;
-    }
-    .bottom-card-btn:hover {
-      border-color: var(--border-strong);
-      color: var(--text-primary);
-      background: var(--surface-1);
-    }
-    .bottom-card-btn .bottom-btn-left {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      min-width: 0;
-      flex: 1;
-      overflow: hidden;
-    }
-    .bottom-card-btn .bottom-btn-left span {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      min-width: 0;
-      flex: 1;
-    }
-    .bottom-card-btn svg {
-      color: var(--text-secondary);
-      flex-shrink: 0;
-      transition: color 0.15s ease, transform 0.15s ease;
-    }
-    .bottom-card-btn:hover svg {
-      color: var(--text-primary);
-    }
-    .bottom-card-btn:hover .bottom-btn-arrow {
-      transform: translateX(2px);
-    }
-
-    /* Channel and link items (1px stroke, transparent fill) */
-    .support-channel-item {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      padding: 6px 10px;
-      border-radius: var(--radius-sm);
-      background: transparent;
-      border: 1px solid var(--border);
-      text-decoration: none;
-      color: var(--text-secondary);
-      font-size: 0.75rem;
-      transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
-      min-width: 0;
-      width: 100%;
-      box-sizing: border-box;
-      flex-wrap: nowrap;
-    }
-    .support-channel-item:hover {
-      background: var(--surface-1);
-      border-color: var(--border-strong);
-      color: var(--text-primary);
-    }
-    .support-channel-item .channel-left {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      min-width: 0;
-      flex: 1;
-      overflow: hidden;
-    }
-    .support-channel-item .channel-text {
-      min-width: 0;
-      flex: 1;
-      overflow: hidden;
-    }
-    .support-channel-item .channel-title {
-      font-weight: 600;
-      font-size: 0.75rem;
-      color: var(--text-primary);
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    .support-channel-item .channel-subtitle {
-      font-size: 0.7rem;
-      color: var(--text-muted);
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    .support-channel-item svg {
-      color: var(--text-secondary);
-      flex-shrink: 0;
-      transition: color 0.15s ease, transform 0.15s ease;
-    }
-    .support-channel-item:hover svg {
-      color: var(--text-primary);
-    }
-    .support-channel-item:hover .channel-arrow {
-      transform: translateX(2px);
-    }
-
-    .quick-link-item {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      padding: 6px 10px;
-      border-radius: var(--radius-sm);
-      background: transparent;
-      border: 1px solid var(--border);
-      text-decoration: none;
-      color: var(--text-secondary);
-      font-size: 0.75rem;
-      font-weight: 500;
-      transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
-      min-width: 0;
-      width: 100%;
-      box-sizing: border-box;
-      flex-wrap: nowrap;
-    }
-    .quick-link-item:hover {
-      background: var(--surface-1);
-      border-color: var(--border-strong);
-      color: var(--text-primary);
-    }
-    .quick-link-item .quick-link-left {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      min-width: 0;
-      flex: 1;
-      overflow: hidden;
-    }
-    .quick-link-item .quick-link-left span {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      min-width: 0;
-      flex: 1;
-    }
-    .quick-link-item svg {
-      color: var(--text-secondary);
-      flex-shrink: 0;
-      transition: color 0.15s ease, transform 0.15s ease;
-    }
-    .quick-link-item:hover svg {
-      color: var(--text-primary);
-    }
-    .quick-link-item:hover .quick-link-arrow {
-      transform: translateX(2px);
-    }
-
-    /* Public URL box (1px stroke, transparent fill) */
-    .url-copy-box {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 6px;
-      padding: 5px 8px;
-      border-radius: var(--radius-sm);
-      background: transparent;
-      border: 1px solid var(--border);
-      font-size: 0.75rem;
-      margin-top: 4px;
-      min-width: 0;
-      box-sizing: border-box;
-      flex-wrap: nowrap;
-    }
-    .url-copy-btn {
-      background: transparent;
-      border: 1px solid var(--border);
-      color: var(--text-secondary);
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 0.7rem;
-      padding: 3px 5px;
-      border-radius: 4px;
-      flex-shrink: 0;
-      transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
-    }
-    .url-copy-btn:hover {
-      color: var(--text-primary);
-      border-color: var(--border-strong);
-      background: var(--surface-1);
-    }
-  `);
-
   const ctx = useAppContext();
 
   // UpdateInfo type inline (matches ipc.ts return type)
@@ -882,8 +404,8 @@ export default component$(() => {
         const displayCards = [...installedCards, ...fillCards].slice(0, 8);
 
         return (
-          <div class="dash-apps-wrap">
-            <div class="dash-apps-slider">
+          <div class="dash-apps-wrap" style="width: 100%; margin-bottom: 0;">
+            <div class="dash-apps-slider" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1rem; width: 100%;">
               {displayCards.map(app => {
                 if (app.isInstallable) {
                   const isFreeApp = app.id === "store" || app.id === "links" || app.id === "link-in-bio";
@@ -942,17 +464,17 @@ export default component$(() => {
       })()}
 
       {/* Bottom 4-column Grid */}
-      <div class="bottom-grid-wrap">
-        <div class="bottom-grid">
+      <div class="bottom-grid-wrap" style="width: 100%; margin-top: var(--space-lg); margin-bottom: 0;">
+        <div class="bottom-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1rem; width: 100%;">
 
           {/* Card A: Business Details */}
-          <div class="dash-bottom-card">
-            <div class="card-header-row">
-              <div class="card-icon-wrap">
+          <div class="dash-bottom-card" style="display: flex; flex-direction: column; justify-content: space-between; padding: 1.25rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-md); min-height: 280px; height: 100%; box-sizing: border-box;">
+            <div class="card-header-row" style="display: flex; align-items: flex-start; gap: 10px; margin-bottom: 12px;">
+              <div class="card-icon-wrap" style="width: 34px; height: 34px; border-radius: var(--radius-sm); background: transparent; display: flex; align-items: center; justify-content: center; flex-shrink: 0; border: 1px solid var(--border); color: var(--text-secondary);">
                 <LuBuilding style="width:17px;height:17px" />
               </div>
               <div style="flex:1;min-width:0">
-                <h2 class="card-title-text">Business Details</h2>
+                <h2 class="card-title-text" style="font-size: 0.95rem; font-weight: 700; color: var(--text-primary); letter-spacing: -0.01em; margin: 0;">Business Details</h2>
                 <p class="text-xs text-muted" style="margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
                   {isTaxInstalled && hasTaxConfig
                     ? "Tax & Compliance Profile"
@@ -970,7 +492,7 @@ export default component$(() => {
                 <div class="skeleton" style="height:12px;width:50%" />
               </div>
             ) : (
-              <div class="card-body-content">
+              <div class="card-body-content" style="display: flex; flex-direction: column; gap: 10px; flex: 1; justify-content: space-between;">
                 {/* Business Identity */}
                 <div>
                   <div class="font-semibold text-sm" style="color:var(--text-primary);line-height:1.3;word-break:break-word">
@@ -984,13 +506,13 @@ export default component$(() => {
                 </div>
 
                 {/* Details List */}
-                <div class="info-list">
+                <div class="info-list" style="display: flex; flex-direction: column; gap: 7px;">
                   {/* Tax ID or Status */}
-                  <div class="info-item">
-                    <span class="info-label-muted">
+                  <div class="info-item" style="display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 0.75rem;">
+                    <span class="info-label-muted" style="color: var(--text-muted); font-weight: 500; flex-shrink: 0;">
                       {isTaxInstalled && hasTaxConfig ? (taxConfig.value?.regime === "GST" ? "GSTIN" : "Tax ID") : "Compliance"}
                     </span>
-                    <span class="info-val-primary font-mono">
+                    <span class="info-val-primary font-mono" style="color: var(--text-primary); font-weight: 500; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
                       {isTaxInstalled ? (
                         taxId ? (
                           taxId
@@ -1004,48 +526,48 @@ export default component$(() => {
                   </div>
 
                   {/* Country & Currency */}
-                  <div class="info-item">
-                    <span class="info-label-muted">Region / Cur</span>
-                    <span class="info-val-primary">
+                  <div class="info-item" style="display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 0.75rem;">
+                    <span class="info-label-muted" style="color: var(--text-muted); font-weight: 500; flex-shrink: 0;">Region / Cur</span>
+                    <span class="info-val-primary" style="color: var(--text-primary); font-weight: 500; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
                       {country} • {currency}
                     </span>
                   </div>
 
                   {/* Location / Address */}
-                  <div class="info-item">
-                    <span class="info-label-muted">Location</span>
-                    <span class="info-val-primary text-truncate-val" title={location}>
+                  <div class="info-item" style="display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 0.75rem;">
+                    <span class="info-label-muted" style="color: var(--text-muted); font-weight: 500; flex-shrink: 0;">Location</span>
+                    <span class="info-val-primary text-truncate-val" title={location} style="color: var(--text-primary); font-weight: 500; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 160px;">
                       {location}
                     </span>
                   </div>
 
                   {/* Billing / Web Store */}
                   {isTaxInstalled && hasTaxConfig ? (
-                    <div class="info-item">
-                      <span class="info-label-muted">Billing</span>
-                      <span class="info-val-primary" style="text-transform:capitalize">
+                    <div class="info-item" style="display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 0.75rem;">
+                      <span class="info-label-muted" style="color: var(--text-muted); font-weight: 500; flex-shrink: 0;">Billing</span>
+                      <span class="info-val-primary" style="color: var(--text-primary); font-weight: 500; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-transform:capitalize">
                         {billDesign} • {taxMode === "global" ? "Flat" : "Itemized"}
                       </span>
                     </div>
                   ) : (
-                    <div class="info-item">
-                      <span class="info-label-muted">Web Store</span>
-                      <span class="info-val-primary font-mono text-truncate-val" style="font-size:0.7rem">
+                    <div class="info-item" style="display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 0.75rem;">
+                      <span class="info-label-muted" style="color: var(--text-muted); font-weight: 500; flex-shrink: 0;">Web Store</span>
+                      <span class="info-val-primary font-mono text-truncate-val" style="color: var(--text-primary); font-weight: 500; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 160px; font-size:0.7rem">
                         {displayDomain}
                       </span>
                     </div>
                   )}
 
                   {isTaxInstalled && phone && (
-                    <div class="info-item">
-                      <span class="info-label-muted">Contact</span>
-                      <span class="info-val-primary">{phone}</span>
+                    <div class="info-item" style="display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 0.75rem;">
+                      <span class="info-label-muted" style="color: var(--text-muted); font-weight: 500; flex-shrink: 0;">Contact</span>
+                      <span class="info-val-primary" style="color: var(--text-primary); font-weight: 500; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{phone}</span>
                     </div>
                   )}
                 </div>
 
                 {/* Footer Action — only show Tax link if Tax app is installed */}
-                <div class="card-footer-action">
+                <div class="card-footer-action" style="margin-top: auto; padding-top: 10px;">
                   {isTaxInstalled ? (
                     <Link
                       href="/dashboard/tax/settings"
@@ -1075,21 +597,21 @@ export default component$(() => {
           </div>
 
           {/* Card B: BusinessKit Support */}
-          <div class="dash-bottom-card">
-            <div class="card-header-row">
-              <div class="card-icon-wrap">
+          <div class="dash-bottom-card" style="display: flex; flex-direction: column; justify-content: space-between; padding: 1.25rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-md); min-height: 280px; height: 100%; box-sizing: border-box;">
+            <div class="card-header-row" style="display: flex; align-items: flex-start; gap: 10px; margin-bottom: 12px;">
+              <div class="card-icon-wrap" style="width: 34px; height: 34px; border-radius: var(--radius-sm); background: transparent; display: flex; align-items: center; justify-content: center; flex-shrink: 0; border: 1px solid var(--border); color: var(--text-secondary);">
                 <LuMessageSquare style="width:17px;height:17px" />
               </div>
               <div style="flex:1;min-width:0">
-                <h2 class="card-title-text">BusinessKit Support</h2>
+                <h2 class="card-title-text" style="font-size: 0.95rem; font-weight: 700; color: var(--text-primary); letter-spacing: -0.01em; margin: 0;">BusinessKit Support</h2>
                 <p class="text-xs text-muted" style="margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
                   Help desk & developer channels
                 </p>
               </div>
             </div>
 
-            <div class="card-body-content">
-              <div class="info-list" style="gap:7px">
+            <div class="card-body-content" style="display: flex; flex-direction: column; gap: 10px; flex: 1; justify-content: space-between;">
+              <div class="info-list" style="display: flex; flex-direction: column; gap: 7px;">
                 {/* Email */}
                 <a
                   href={`mailto:${supportEmail}`}
@@ -1142,7 +664,7 @@ export default component$(() => {
                 </a>
               </div>
 
-              <div class="card-footer-action">
+              <div class="card-footer-action" style="margin-top: auto; padding-top: 10px;">
                 <a
                   href={docsUrl}
                   target="_blank"
@@ -1160,21 +682,21 @@ export default component$(() => {
           </div>
 
           {/* Card C: Important Links */}
-          <div class="dash-bottom-card">
-            <div class="card-header-row">
-              <div class="card-icon-wrap">
+          <div class="dash-bottom-card" style="display: flex; flex-direction: column; justify-content: space-between; padding: 1.25rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-md); min-height: 280px; height: 100%; box-sizing: border-box;">
+            <div class="card-header-row" style="display: flex; align-items: flex-start; gap: 10px; margin-bottom: 12px;">
+              <div class="card-icon-wrap" style="width: 34px; height: 34px; border-radius: var(--radius-sm); background: transparent; display: flex; align-items: center; justify-content: center; flex-shrink: 0; border: 1px solid var(--border); color: var(--text-secondary);">
                 <LuLink style="width:17px;height:17px" />
               </div>
               <div style="flex:1;min-width:0">
-                <h2 class="card-title-text">Important Links</h2>
+                <h2 class="card-title-text" style="font-size: 0.95rem; font-weight: 700; color: var(--text-primary); letter-spacing: -0.01em; margin: 0;">Important Links</h2>
                 <p class="text-xs text-muted" style="margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
                   Essential controls & tools
                 </p>
               </div>
             </div>
 
-            <div class="card-body-content">
-              <div class="info-list" style="gap:7px">
+            <div class="card-body-content" style="display: flex; flex-direction: column; gap: 10px; flex: 1; justify-content: space-between;">
+              <div class="info-list" style="display: flex; flex-direction: column; gap: 7px;">
                 <Link href="/dashboard/settings/profile" class="bottom-card-btn">
                   <div class="bottom-btn-left">
                     <LuBuilding style="width:14px;height:14px;flex-shrink:0" />
@@ -1226,7 +748,7 @@ export default component$(() => {
                 </Link>
               </div>
 
-              <div class="card-footer-action">
+              <div class="card-footer-action" style="margin-top: auto; padding-top: 10px;">
                 <Link
                   href="/dashboard/settings"
                   class="bottom-card-btn"
@@ -1242,38 +764,38 @@ export default component$(() => {
           </div>
 
           {/* Card D: Workspace & Invites */}
-          <div class="dash-bottom-card">
-            <div class="card-header-row">
-              <div class="card-icon-wrap">
+          <div class="dash-bottom-card" style="display: flex; flex-direction: column; justify-content: space-between; padding: 1.25rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-md); min-height: 280px; height: 100%; box-sizing: border-box;">
+            <div class="card-header-row" style="display: flex; align-items: flex-start; gap: 10px; margin-bottom: 12px;">
+              <div class="card-icon-wrap" style="width: 34px; height: 34px; border-radius: var(--radius-sm); background: transparent; display: flex; align-items: center; justify-content: center; flex-shrink: 0; border: 1px solid var(--border); color: var(--text-secondary);">
                 <LuUsers style="width:17px;height:17px" />
               </div>
               <div style="flex:1;min-width:0">
-                <h2 class="card-title-text">Workspace & Invites</h2>
+                <h2 class="card-title-text" style="font-size: 0.95rem; font-weight: 700; color: var(--text-primary); letter-spacing: -0.01em; margin: 0;">Workspace & Invites</h2>
                 <p class="text-xs text-muted" style="margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
                   Collaborate & share access
                 </p>
               </div>
             </div>
 
-            <div class="card-body-content">
-              <div class="info-list">
-                <div class="info-item">
-                  <span class="info-label-muted">Workspace</span>
-                  <span class="info-val-primary font-semibold">
+            <div class="card-body-content" style="display: flex; flex-direction: column; gap: 10px; flex: 1; justify-content: space-between;">
+              <div class="info-list" style="display: flex; flex-direction: column; gap: 7px;">
+                <div class="info-item" style="display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 0.75rem;">
+                  <span class="info-label-muted" style="color: var(--text-muted); font-weight: 500; flex-shrink: 0;">Workspace</span>
+                  <span class="info-val-primary font-semibold" style="color: var(--text-primary); font-weight: 600; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
                     {org?.name ?? "Personal Workspace"}
                   </span>
                 </div>
 
-                <div class="info-item">
-                  <span class="info-label-muted">Plan Level</span>
-                  <span class="info-val-primary" style="text-transform:uppercase;font-size:0.7rem;font-weight:700;color:var(--accent)">
+                <div class="info-item" style="display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 0.75rem;">
+                  <span class="info-label-muted" style="color: var(--text-muted); font-weight: 500; flex-shrink: 0;">Plan Level</span>
+                  <span class="info-val-primary" style="color: var(--text-primary); font-weight: 500; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-transform:uppercase;font-size:0.7rem;font-weight:700;color:var(--accent)">
                     {license?.plan ?? "Starter"}
                   </span>
                 </div>
 
                 {/* Public Store Link & Copy */}
                 <div style="margin-top:2px">
-                  <div class="info-label-muted" style="font-size:0.7rem;margin-bottom:2px">
+                  <div class="info-label-muted" style="color: var(--text-muted); font-weight: 500; flex-shrink: 0; font-size:0.7rem;margin-bottom:2px">
                     Public Store URL:
                   </div>
                   <div class="url-copy-box">
@@ -1297,7 +819,7 @@ export default component$(() => {
                 </div>
               </div>
 
-              <div class="card-footer-action" style="display:flex;flex-direction:column;gap:6px">
+              <div class="card-footer-action" style="margin-top: auto; padding-top: 10px; display:flex;flex-direction:column;gap:6px">
                 <Link
                   href="/dashboard/settings/profile"
                   class="bottom-card-btn"
