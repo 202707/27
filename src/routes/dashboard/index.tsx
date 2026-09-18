@@ -281,7 +281,7 @@ export default component$(() => {
             </div>
             {profile && (
               <p class="text-sm text-secondary">
-                Active project: <strong style="color:var(--text-primary)">{profileTitle}</strong>
+                <strong style="color:var(--text-primary)">{profileTitle}</strong>
                 <span style="margin-left:8px;color:var(--text-muted)">— {displayDomain}</span>
               </p>
             )}

@@ -12,7 +12,10 @@ node_modules
 /test-files
 /tmp        
 /z
-/target-check
+target/
+target*/
+**/target/
+**/target-*/
 *.key
 *.key.pub
 *.sqlite

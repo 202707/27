@@ -480,6 +480,38 @@ impl CloudflareClient {
         Ok(())
     }
 
+    /// Upload an encrypted secret to a Cloudflare Worker via the CF Secrets API.
+    pub async fn put_worker_secret(
+        &self,
+        worker_name: &str,
+        secret_name: &str,
+        secret_value: &str,
+    ) -> Result<()> {
+        let url = format!("{}/workers/scripts/{}/secrets", self.base_url(), worker_name);
+        let payload = serde_json::json!({
+            "name": secret_name,
+            "text": secret_value,
+            "type": "secret_text"
+        });
+
+        let resp = self
+            .client
+            .put(&url)
+            .header("Authorization", self.auth_header())
+            .json(&payload)
+            .send()
+            .await
+            .context(format!("Failed to upload secret {} to Cloudflare", secret_name))?;
+
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().await.unwrap_or_default();
+            return Err(anyhow!("Cloudflare secret upload failed for {} ({status}): {text}", secret_name));
+        }
+
+        Ok(())
+    }
+
     /// Get the current deployment state of a named Worker.
     pub async fn get_worker_status(&self, worker_name: &str) -> Result<Option<String>> {
         let url = format!("{}/workers/scripts/{}", self.base_url(), worker_name);

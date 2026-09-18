@@ -520,11 +520,9 @@ pub async fn deploy_frontend(
         },
         "vars": {
             "TURSO_DATABASE_URL": turso_url,
-            "TURSO_AUTH_TOKEN": turso_token,
             "PROFILE_ID": profile_id.clone(),
             "DEPLOY_MODE": deploy_mode.clone(),
             "OWNER_SLUG": "businesskit",
-            "ENCRYPTION_SECRET": encryption_secret.clone(),
             "CF_WORKER_HOST": cf_worker_host,
             "APP_VERSION": version_tag.clone()
         }
@@ -555,6 +553,17 @@ pub async fn deploy_frontend(
         let stdout = String::from_utf8_lossy(&output.stdout);
         return Err(format!("Wrangler deploy failed: {}\n{}", stderr, stdout));
     }
+
+    // ── Step 8: Upload encrypted secrets via Cloudflare Secrets API ────────────
+    emit_progress(&app, "secrets", 75, "Encrypting and uploading Worker secrets…");
+
+    cf.put_worker_secret(&worker_name, "TURSO_AUTH_TOKEN", &turso_token)
+        .await
+        .map_err(|e| format!("Failed to set TURSO_AUTH_TOKEN secret: {}", e))?;
+
+    cf.put_worker_secret(&worker_name, "ENCRYPTION_SECRET", &encryption_secret)
+        .await
+        .map_err(|e| format!("Failed to set ENCRYPTION_SECRET secret: {}", e))?;
 
     // URL and Host are already determined above before generating wrangler.json
 
