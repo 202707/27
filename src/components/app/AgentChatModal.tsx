@@ -2,6 +2,8 @@
 // In-app Agent Chat UI with real-time token streaming and visual tool action cards.
 // Supports multi-provider AI model selection with @lobehub/icons logos.
 
+export { AgentCliChatModal, type AgentCliChatModalProps } from "./AgentCliChatModal";
+
 import {
   component$,
   useSignal,
@@ -31,6 +33,7 @@ import {
   LuShield,
   LuMessageSquare,
   LuUsers,
+  LuAlertTriangle,
 } from "@qwikest/icons/lucide";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, UnlistenFn } from "@tauri-apps/api/event";
@@ -41,6 +44,7 @@ import {
   getChatHistory,
   sendChatMessage,
   stopChatSession,
+  setCliActiveModel,
 } from "~/lib/ipc";
 import type {
   ChatSession,
@@ -81,6 +85,11 @@ import {
   findProviderForModel,
   detectDefaultAiConnection,
   fetchAndApplyLivePricing,
+  fetchAndSyncActiveCliModels,
+  getCachedCliStatus,
+  setCachedCliStatus,
+  getModelReasoningConfig,
+  modelSupportsReasoning,
   getCachedSessionMessages,
   setCachedSessionMessages,
 } from "~/lib/agent-config";
@@ -117,12 +126,16 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
   const currentSessionId = useSignal<string | null>(null);
   const selectedDomain = useSignal<string>("all");
   const domainDropdownOpen = useSignal(false);
+  const isDesktop = useSignal<boolean>(true);
   const selectedProvider = useSignal<string>("gemini");
   const selectedModel = useSignal<string>("gemini-3.1-flash-lite");
   const providerTab = useSignal<string>("gemini");
   const modelSwitcherOpen = useSignal(false);
   const autoMode = useSignal<"auto" | "ask" | "off">("auto");
   const autoMenuOpen = useSignal(false);
+  const reasoningEffort = useSignal<"low" | "medium" | "high" | "extra" | "max">("low");
+  const thinkingEnabled = useSignal<boolean>(false);
+  const effortMenuOpen = useSignal(false);
   const copiedMsgId = useSignal<string | null>(null);
   const messages = useSignal<UiMessage[]>([]);
   const inputValue = useSignal("");
@@ -236,6 +249,17 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
         }
       }
 
+      if (selectedProvider.value && selectedProvider.value.startsWith("cli")) {
+        const cliCache = getCachedCliStatus();
+        if (cliCache && cliCache[selectedProvider.value]) {
+          selectedModel.value = cliCache[selectedProvider.value].model_id;
+          const eff = cliCache[selectedProvider.value].active_effort;
+          if (eff && ["low", "medium", "high", "extra", "max"].includes(eff)) {
+            reasoningEffort.value = eff as any;
+          }
+        }
+      }
+
       const newSession = await startChatSession(
         undefined,
         undefined,
@@ -261,6 +285,76 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
     localStorage.setItem("bk-agent-model", modelId);
     localStorage.setItem("bk-agent-model-manual", "true");
     modelSwitcherOpen.value = false;
+
+    // Validate & clamp effort to selected model's supported tiers
+    const reasoningConfig = getModelReasoningConfig(modelId, providerId);
+    // Immediately update liveCliStatusCache so the UI badge "Current" updates immediately
+    if (providerId.startsWith("cli") || modelId.startsWith("cli:")) {
+      const curCache = getCachedCliStatus() || {};
+      curCache[providerId] = {
+        ...(curCache[providerId] || {
+          active_effort: reasoningEffort.value,
+          thinking_enabled: thinkingEnabled.value,
+          source_path: "",
+        }),
+        provider: providerId,
+        model_id: modelId,
+        active_model: getModelDisplayName(modelId),
+      };
+      setCachedCliStatus(curCache);
+
+      setCliActiveModel(providerId, modelId, thinkingEnabled.value ? reasoningEffort.value : "off").catch((err) => {
+        console.warn("Failed to set CLI active model:", err);
+      });
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(
+          new CustomEvent("bk-cli-model-updated", {
+            detail: { provider: providerId, modelId, effort: thinkingEnabled.value ? reasoningEffort.value : "off" },
+          })
+        );
+      }
+    }
+
+    if (reasoningConfig.supportsReasoning) {
+      if (!reasoningConfig.supportedTiers.includes(reasoningEffort.value)) {
+        reasoningEffort.value = reasoningConfig.defaultTier;
+        localStorage.setItem("bk-agent-reasoning-effort", reasoningConfig.defaultTier);
+      }
+    }
+  });
+
+  const handleSelectEffort = $((effort: "low" | "medium" | "high" | "extra" | "max") => {
+    reasoningEffort.value = effort;
+    localStorage.setItem("bk-agent-reasoning-effort", effort);
+
+    if (selectedProvider.value.startsWith("cli") || selectedModel.value.startsWith("cli:")) {
+      const curCache = getCachedCliStatus() || {};
+      const prov = selectedProvider.value;
+      curCache[prov] = {
+        ...(curCache[prov] || {
+          model_id: selectedModel.value,
+          active_model: getModelDisplayName(selectedModel.value),
+          thinking_enabled: thinkingEnabled.value,
+          source_path: "",
+        }),
+        provider: prov,
+        model_id: selectedModel.value,
+        active_model: getModelDisplayName(selectedModel.value),
+        active_effort: effort,
+      };
+      setCachedCliStatus(curCache);
+
+      setCliActiveModel(selectedProvider.value, selectedModel.value, effort).catch((err) => {
+        console.warn("Failed to update CLI reasoning effort:", err);
+      });
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(
+          new CustomEvent("bk-cli-model-updated", {
+            detail: { provider: selectedProvider.value, modelId: selectedModel.value, effort },
+          })
+        );
+      }
+    }
   });
 
   const handleCopy = $((msgId: string, text: string) => {
@@ -289,6 +383,14 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
     let unlistenTool: UnlistenFn | undefined;
     let unlistenDone: UnlistenFn | undefined;
     let unlistenError: UnlistenFn | undefined;
+
+    const checkDesktop = () => {
+      if (typeof window !== "undefined") {
+        isDesktop.value = window.innerWidth > 768;
+      }
+    };
+    checkDesktop();
+    window.addEventListener("resize", checkDesktop);
 
     const setupListeners = async () => {
       unlistenToken = await listen<ChatTokenPayload>("chat-token", (event) => {
@@ -375,9 +477,22 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
     track(() => isOpen);
     if (isOpen) {
       const syncModalConnectionDefaults = async () => {
+        const cliStatuses = await fetchAndSyncActiveCliModels().catch(() => null);
+
         const isManual = localStorage.getItem("bk-agent-model-manual") === "true";
         const savedModel = localStorage.getItem("bk-agent-model");
         const savedProvider = localStorage.getItem("bk-agent-provider");
+
+        if (savedProvider && savedProvider.startsWith("cli") && cliStatuses && cliStatuses[savedProvider]) {
+          const activeCli = cliStatuses[savedProvider];
+          selectedProvider.value = savedProvider;
+          selectedModel.value = activeCli.model_id;
+          providerTab.value = savedProvider;
+          if (activeCli.active_effort && ["low", "medium", "high", "extra", "max"].includes(activeCli.active_effort)) {
+            reasoningEffort.value = activeCli.active_effort as any;
+          }
+          return;
+        }
 
         if (isManual && savedModel) {
           selectedModel.value = savedModel;
@@ -421,6 +536,20 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
         }
       };
 
+      const handleCliModelUpdate = (e: Event) => {
+        const customEvent = e as CustomEvent<{ provider: string; modelId: string; effort?: string }>;
+        if (customEvent.detail) {
+          if (selectedProvider.value === customEvent.detail.provider) {
+            selectedModel.value = customEvent.detail.modelId;
+            if (customEvent.detail.effort && customEvent.detail.effort !== "off" && ["low", "medium", "high", "extra", "max"].includes(customEvent.detail.effort)) {
+              reasoningEffort.value = customEvent.detail.effort as any;
+            } else if (customEvent.detail.effort === "off") {
+              thinkingEnabled.value = false;
+            }
+          }
+        }
+      };
+
       const handleStorage = (e: StorageEvent) => {
         if (e.key === "bk-agent-provider" || e.key === "bk-agent-model") {
           syncModalConnectionDefaults();
@@ -428,6 +557,7 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
       };
 
       window.addEventListener("bk-ai-connection-updated", handleConnectionUpdate);
+      window.addEventListener("bk-cli-model-updated", handleCliModelUpdate);
       window.addEventListener("storage", handleStorage);
 
       const routeDomain = detectDomainFromRoute(loc.url.pathname);
@@ -436,11 +566,23 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
       } else {
         selectedDomain.value = resolveDefaultDomain(appCtx.installedApps.value, loc.url.pathname);
       }
+      const savedEffort = localStorage.getItem("bk-agent-reasoning-effort") as any;
+      if (savedEffort && ["low", "medium", "high", "extra", "max"].includes(savedEffort)) {
+        const reasoningConfig = getModelReasoningConfig(selectedModel.value, selectedProvider.value);
+        if (reasoningConfig.supportsReasoning && reasoningConfig.supportedTiers.includes(savedEffort)) {
+          reasoningEffort.value = savedEffort;
+        } else {
+          reasoningEffort.value = reasoningConfig.defaultTier;
+        }
+      }
+      // AI Thinking is strictly OFF by default
+      thinkingEnabled.value = false;
       fetchAndApplyLivePricing().catch(() => {});
       loadSessions();
 
       cleanup(() => {
         window.removeEventListener("bk-ai-connection-updated", handleConnectionUpdate);
+        window.removeEventListener("bk-cli-model-updated", handleCliModelUpdate);
         window.removeEventListener("storage", handleStorage);
       });
     }
@@ -479,7 +621,9 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
         reqId,
         selectedProvider.value,
         selectedModel.value,
-        selectedDomain.value
+        selectedDomain.value,
+        undefined,
+        thinkingEnabled.value ? reasoningEffort.value : "off"
       );
     } catch (err: any) {
       console.error("sendChatMessage error:", err);
@@ -503,7 +647,8 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
 
   if (!isOpen) return null;
 
-  const currentModelsList = MODAL_MODEL_OPTIONS[providerTab.value] || MODAL_MODEL_OPTIONS["openrouter"];
+  const isCli = selectedProvider.value.startsWith("cli") || selectedModel.value.startsWith("cli:");
+  const currentModelsList = MODAL_MODEL_OPTIONS[providerTab.value] || (isCli ? MODAL_MODEL_OPTIONS["cli_antigravity"] : MODAL_MODEL_OPTIONS["openrouter"]) || [];
 
   return (
     <div class="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 md:p-6 bg-black/60 backdrop-blur-sm animate-fadeIn">
@@ -552,7 +697,7 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
           {/* Sidebar Footer with Active Provider Logo */}
           <div class="pt-3 border-t border-[var(--border)] flex items-center justify-between text-[11px] text-[var(--text-tertiary)]">
             <div class="flex items-center gap-1.5 overflow-hidden">
-              <ProviderIcon provider={selectedProvider.value} size="0.95rem" />
+              <ProviderIcon model={selectedModel.value} provider={selectedProvider.value} size="0.95rem" />
               <span class="truncate text-[var(--text-secondary)] font-medium">
                 {getModelDisplayName(selectedModel.value)}
               </span>
@@ -782,22 +927,48 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
             <div
               class="absolute left-4 bottom-[72px] w-80 bg-[var(--surface-2)] border border-[var(--border)] rounded-xl shadow-2xl z-50 overflow-hidden flex flex-col animate-fadeIn"
             >
+              {/* Active Selected Provider Top Header */}
+              <div class="flex items-center justify-between p-2.5 bg-[var(--surface-1)] border-b border-[var(--border)]">
+                <div class="flex items-center gap-2 min-w-0">
+                  <ProviderIcon provider={providerTab.value} size="1rem" />
+                  <div class="flex flex-col min-w-0">
+                    <span class="text-xs font-semibold text-[var(--text-primary)] truncate">
+                      {MODAL_PROVIDER_OPTIONS.find((p) => p.id === providerTab.value)?.name || "Provider"}
+                    </span>
+                    <span class="text-[10px] text-[var(--text-secondary)] truncate">
+                      {MODAL_PROVIDER_OPTIONS.find((p) => p.id === providerTab.value)?.isCli
+                        ? "Local CLI • Free Inference"
+                        : "Cloud API • Token Billed"}
+                    </span>
+                  </div>
+                </div>
+                <span
+                  class={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full border border-[var(--border)] ${
+                    MODAL_PROVIDER_OPTIONS.find((p) => p.id === providerTab.value)?.isCli
+                      ? "bg-blue-500/10 text-blue-500"
+                      : "bg-[var(--surface-3)] text-[var(--text-secondary)]"
+                  }`}
+                >
+                  {MODAL_PROVIDER_OPTIONS.find((p) => p.id === providerTab.value)?.isCli ? "CLI Mode" : "Cloud"}
+                </span>
+              </div>
+
               {/* Provider Selection Tabs with @lobehub/icons Logos */}
-              <div class="flex p-2 gap-2 bg-[var(--surface-1)] border-b border-[var(--border)] overflow-x-auto custom-scrollbar items-center">
-                {MODAL_PROVIDER_OPTIONS.map((p) => {
+              <div class="flex p-1.5 gap-1.5 bg-[var(--surface-2)] border-b border-[var(--border)] overflow-x-auto custom-scrollbar items-center">
+                {MODAL_PROVIDER_OPTIONS.filter((p) => (isCli ? p.isCli : !p.isCli)).map((p) => {
                   const isActive = providerTab.value === p.id;
                   return (
                     <button
                       key={p.id}
                       type="button"
                       onClick$={() => (providerTab.value = p.id)}
-                      class={`px-2.5 py-1.5 rounded-lg text-xs font-medium border-none cursor-pointer transition-all flex items-center gap-1.5 shrink-0 whitespace-nowrap ${
+                      class={`px-2 py-1 rounded-md text-[11px] font-semibold border-none cursor-pointer transition-all flex items-center gap-1.5 shrink-0 whitespace-nowrap ${
                         isActive
-                          ? "bg-[var(--surface-3)] text-[var(--text-primary)] shadow-sm font-semibold"
+                          ? "bg-[var(--surface-3)] text-[var(--text-primary)] shadow-sm"
                           : "bg-transparent text-[var(--text-secondary)] hover:bg-[var(--surface-3)]/60 hover:text-[var(--text-primary)]"
                       }`}
                     >
-                      <ProviderIcon provider={p.id} size="0.875rem" />
+                      <ProviderIcon provider={p.id} size="0.75rem" />
                       <span>{p.name}</span>
                     </button>
                   );
@@ -808,6 +979,9 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
               <div class="overflow-y-auto p-1.5 flex flex-col gap-1 max-h-60 custom-scrollbar">
                 {currentModelsList.map((m) => {
                   const isSelected = selectedModel.value === m.id;
+                  const activeCliModelId = getCachedCliStatus()?.[providerTab.value]?.model_id;
+                  const isCurrent = activeCliModelId === m.id;
+
                   return (
                     <button
                       key={m.id}
@@ -820,12 +994,17 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
                       }`}
                     >
                       <div class="flex items-center gap-2 min-w-0 flex-1">
-                        <ProviderIcon provider={m.provider || providerTab.value} size="1.125rem" />
+                        <ProviderIcon model={m.id} provider={m.provider || providerTab.value} size="1.125rem" />
                         <div class="flex flex-col min-w-0 flex-1">
-                          <div class="flex items-center gap-1.5">
+                          <div class="flex items-center gap-1.5 flex-wrap">
                             <span class="text-xs font-medium text-[var(--text-primary)] truncate">
                               {m.name}
                             </span>
+                            {isCurrent && (
+                              <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-blue-500/15 border border-blue-500/30 text-blue-500 dark:text-blue-400">
+                                Current
+                              </span>
+                            )}
                             {m.badge && (
                               <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-[var(--surface-1)] border border-[var(--border)] text-[var(--text-secondary)]">
                                 {m.badge}
@@ -855,70 +1034,177 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
             </div>
           )}
 
-          {/* Auto Mode Tool Selector Popover */}
-          {autoMenuOpen.value && (
-            <div
-              class="absolute left-40 bottom-[72px] w-52 bg-[var(--surface-2)] border border-[var(--border)] rounded-xl shadow-2xl z-50 p-1 flex flex-col gap-0.5 animate-fadeIn"
-            >
-              <div class="px-2 py-1 text-[10px] font-semibold text-[var(--text-tertiary)] uppercase tracking-wider">
-                Tool Execution Mode
-              </div>
-              <button
-                type="button"
-                onClick$={() => {
-                  autoMode.value = "auto";
-                  autoMenuOpen.value = false;
-                }}
-                class={`w-full text-left px-2.5 py-1.5 rounded-md text-xs border-none cursor-pointer flex items-center justify-between gap-2 transition-colors ${
-                  autoMode.value === "auto"
-                    ? "bg-[var(--surface-3)] font-semibold text-emerald-500"
-                    : "bg-transparent text-[var(--text-primary)] hover:bg-[var(--surface-3)]/60"
-                }`}
-              >
-                <div class="flex items-center gap-2">
-                  <LuZap class="w-3.5 h-3.5 text-emerald-500" />
-                  <span>Auto Execute</span>
+          {/* Thinking & Effort Popover (Claude Style) */}
+          {effortMenuOpen.value && (() => {
+              const reasoningConfig = getModelReasoningConfig(selectedModel.value, selectedProvider.value);
+              return (
+                <div
+                  data-agent-popover="true"
+                  class="absolute left-32 bottom-[72px] w-68 bg-[var(--surface-2)] border border-[var(--border)] rounded-xl shadow-2xl z-50 p-2.5 flex flex-col gap-1 animate-fadeIn"
+                >
+                  {reasoningConfig.supportsReasoning ? (
+                    <>
+                      {/* Header Description */}
+                      <div class="text-xs text-[var(--text-secondary)] leading-relaxed px-1.5 pt-0.5 pb-1">
+                        Higher effort means more thorough responses, but takes longer and uses your limits faster.
+                      </div>
+
+                      {/* Effort Options List */}
+                      <div class="flex flex-col gap-0.5">
+                        {/* Low (Default) */}
+                        {reasoningConfig.supportedTiers.includes("low") && (
+                          <button
+                            type="button"
+                            onClick$={() => handleSelectEffort("low")}
+                            class={`w-full text-left px-2 py-1.5 rounded-md text-xs border-none cursor-pointer flex items-center justify-between gap-2 transition-colors ${
+                              reasoningEffort.value === "low"
+                                ? "bg-[var(--surface-3)] font-medium text-[var(--text-primary)]"
+                                : "bg-transparent text-[var(--text-secondary)] hover:bg-[var(--surface-3)]/60"
+                            }`}
+                          >
+                            <div class="flex items-center gap-1.5">
+                              <span>Low</span>
+                              <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[var(--surface-1)] border border-[var(--border)] text-[var(--text-tertiary)]">
+                                Default
+                              </span>
+                            </div>
+                            {reasoningEffort.value === "low" && <LuCheck class="w-3.5 h-3.5 text-indigo-500" />}
+                          </button>
+                        )}
+
+                        {/* Medium */}
+                        {reasoningConfig.supportedTiers.includes("medium") && (
+                          <button
+                            type="button"
+                            onClick$={() => handleSelectEffort("medium")}
+                            class={`w-full text-left px-2 py-1.5 rounded-md text-xs border-none cursor-pointer flex items-center justify-between gap-2 transition-colors ${
+                              reasoningEffort.value === "medium"
+                                ? "bg-[var(--surface-3)] font-medium text-[var(--text-primary)]"
+                                : "bg-transparent text-[var(--text-secondary)] hover:bg-[var(--surface-3)]/60"
+                            }`}
+                          >
+                            <span>Medium</span>
+                            {reasoningEffort.value === "medium" && <LuCheck class="w-3.5 h-3.5 text-indigo-500" />}
+                          </button>
+                        )}
+
+                        {/* High */}
+                        {reasoningConfig.supportedTiers.includes("high") && (
+                          <button
+                            type="button"
+                            onClick$={() => handleSelectEffort("high")}
+                            class={`w-full text-left px-2 py-1.5 rounded-md text-xs border-none cursor-pointer flex items-center justify-between gap-2 transition-colors ${
+                              reasoningEffort.value === "high"
+                                ? "bg-[var(--surface-3)] font-medium text-[var(--text-primary)]"
+                                : "bg-transparent text-[var(--text-secondary)] hover:bg-[var(--surface-3)]/60"
+                            }`}
+                          >
+                            <span>High</span>
+                            {reasoningEffort.value === "high" && <LuCheck class="w-3.5 h-3.5 text-indigo-500" />}
+                          </button>
+                        )}
+
+                        {/* Extra */}
+                        {reasoningConfig.supportedTiers.includes("extra") && (
+                          <button
+                            type="button"
+                            onClick$={() => handleSelectEffort("extra")}
+                            class={`w-full text-left px-2 py-1.5 rounded-md text-xs border-none cursor-pointer flex items-center justify-between gap-2 transition-colors ${
+                              reasoningEffort.value === "extra"
+                                ? "bg-[var(--surface-3)] font-medium text-[var(--text-primary)]"
+                                : "bg-transparent text-[var(--text-secondary)] hover:bg-[var(--surface-3)]/60"
+                            }`}
+                          >
+                            <span>Extra</span>
+                            {reasoningEffort.value === "extra" && <LuCheck class="w-3.5 h-3.5 text-indigo-500" />}
+                          </button>
+                        )}
+
+                        {/* Max (3.5x usage warning) */}
+                        {reasoningConfig.supportedTiers.includes("max") && (
+                          <button
+                            type="button"
+                            onClick$={() => handleSelectEffort("max")}
+                            class={`w-full text-left px-2 py-1.5 rounded-md text-xs border-none cursor-pointer flex items-center justify-between gap-2 transition-colors ${
+                              reasoningEffort.value === "max"
+                                ? "bg-[var(--surface-3)] font-medium text-[var(--text-primary)]"
+                                : "bg-transparent text-[var(--text-secondary)] hover:bg-[var(--surface-3)]/60"
+                            }`}
+                          >
+                            <div class="flex items-center gap-1.5">
+                              <span>Max</span>
+                              <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-500/10 border border-amber-500/30 text-amber-500 flex items-center gap-1">
+                                <LuAlertTriangle class="w-2.5 h-2.5" /> 3.5× or more usage
+                              </span>
+                            </div>
+                            {reasoningEffort.value === "max" && <LuCheck class="w-3.5 h-3.5 text-indigo-500" />}
+                          </button>
+                        )}
+                      </div>
+
+                      {/* Divider */}
+                      <div class="h-px bg-[var(--border)] my-1" />
+
+                      {/* Thinking Toggle Section */}
+                      <div class="flex items-center justify-between px-1.5 py-1">
+                        <div class="flex flex-col">
+                          <span class="text-xs font-medium text-[var(--text-primary)]">AI Thinking</span>
+                          <span class="text-[10px] text-[var(--text-secondary)] leading-tight">
+                            {thinkingEnabled.value ? "Enabled for all turns" : "Off (fastest response)"}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick$={$(() => {
+                            const nextVal = !thinkingEnabled.value;
+                            thinkingEnabled.value = nextVal;
+                            localStorage.setItem("bk-agent-thinking-enabled", String(nextVal));
+                            if (selectedProvider.value.startsWith("cli") || selectedModel.value.startsWith("cli:")) {
+                              setCliActiveModel(selectedProvider.value, selectedModel.value, nextVal ? reasoningEffort.value : "off").catch((err) => {
+                                console.warn("Failed to update CLI thinking toggle:", err);
+                              });
+                              if (typeof window !== "undefined") {
+                                window.dispatchEvent(
+                                  new CustomEvent("bk-cli-model-updated", {
+                                    detail: { provider: selectedProvider.value, modelId: selectedModel.value, effort: nextVal ? reasoningEffort.value : "off" },
+                                  })
+                                );
+                              }
+                            }
+                          })}
+                          class={`relative w-8 h-4.5 rounded-full cursor-pointer border-none transition-colors ${
+                            thinkingEnabled.value ? "bg-indigo-600 dark:bg-indigo-500" : "bg-[var(--surface-3)] border border-[var(--border)]"
+                          }`}
+                          title="Toggle AI Thinking"
+                        >
+                          <div
+                            class={`absolute top-0.5 left-0.5 w-3.5 h-3.5 rounded-full shadow-sm transition-all ${
+                              thinkingEnabled.value
+                                ? "translate-x-3.5 bg-white dark:bg-[#18181b]"
+                                : "translate-x-0 bg-white dark:bg-[#a1a1aa]"
+                            }`}
+                          />
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    /* Non-Reasoning Model Explainer */
+                    <div class="p-1.5 flex flex-col gap-1.5">
+                      <div class="text-xs font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
+                        <LuZap class="w-3.5 h-3.5 text-amber-500" />
+                        Direct Response Model
+                      </div>
+                      <div class="text-[11px] leading-relaxed text-[var(--text-secondary)]">
+                        This model generates responses directly without an extended reasoning or thinking phase. Reasoning effort cannot be adjusted.
+                      </div>
+                      <div class="text-[10px] px-2 py-1 rounded bg-[var(--surface-1)] border border-[var(--border)] text-[var(--text-tertiary)]">
+                        ⚡ Instant Generation · Zero Thinking Overhead
+                      </div>
+                    </div>
+                  )}
                 </div>
-                {autoMode.value === "auto" && <LuCheck class="w-3 h-3" />}
-              </button>
-              <button
-                type="button"
-                onClick$={() => {
-                  autoMode.value = "ask";
-                  autoMenuOpen.value = false;
-                }}
-                class={`w-full text-left px-2.5 py-1.5 rounded-md text-xs border-none cursor-pointer flex items-center justify-between gap-2 transition-colors ${
-                  autoMode.value === "ask"
-                    ? "bg-[var(--surface-3)] font-semibold text-amber-500"
-                    : "bg-transparent text-[var(--text-primary)] hover:bg-[var(--surface-3)]/60"
-                }`}
-              >
-                <div class="flex items-center gap-2">
-                  <LuShield class="w-3.5 h-3.5 text-amber-500" />
-                  <span>Ask Before Run</span>
-                </div>
-                {autoMode.value === "ask" && <LuCheck class="w-3 h-3" />}
-              </button>
-              <button
-                type="button"
-                onClick$={() => {
-                  autoMode.value = "off";
-                  autoMenuOpen.value = false;
-                }}
-                class={`w-full text-left px-2.5 py-1.5 rounded-md text-xs border-none cursor-pointer flex items-center justify-between gap-2 transition-colors ${
-                  autoMode.value === "off"
-                    ? "bg-[var(--surface-3)] font-semibold text-[var(--text-primary)]"
-                    : "bg-transparent text-[var(--text-secondary)] hover:bg-[var(--surface-3)]/60 hover:text-[var(--text-primary)]"
-                }`}
-              >
-                <div class="flex items-center gap-2">
-                  <LuMessageSquare class="w-3.5 h-3.5" />
-                  <span>Chat Only</span>
-                </div>
-                {autoMode.value === "off" && <LuCheck class="w-3 h-3" />}
-              </button>
-            </div>
-          )}
+              );
+            })()}
 
           {/* Input Box & Toolbar */}
           <div class="p-3 sm:p-4 border-t border-[var(--border)] bg-[var(--surface-1)]">
@@ -972,24 +1258,72 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
 
               {/* Bottom Toolbar Pills */}
               <div class="flex items-center justify-between pt-1 border-t border-[var(--border)]/60 text-xs">
-                <div class="flex items-center gap-2">
+                <div class="flex items-center gap-2 flex-wrap">
+                  {/* CLI Mode Badge Pill (when CLI provider/model is active) */}
+                  {(selectedProvider.value.startsWith("cli") || selectedModel.value.startsWith("cli:")) && (
+                    <span
+                      class="h-6 px-2 rounded-md bg-[var(--surface-1)] border border-[var(--border)] text-[var(--text-primary)] inline-flex items-center gap-1.5 text-[11px] font-semibold whitespace-nowrap"
+                      title="Running via local CLI & Stdio MCP server (Zero BusinessKit inference charges)"
+                    >
+                      <ProviderIcon provider={selectedProvider.value} size="0.75rem" />
+                      <span>CLI</span>
+                    </span>
+                  )}
+
                   {/* Model Selector Pill with Crisp Provider Icon */}
                   <button
                     type="button"
                     onClick$={() => {
                       modelSwitcherOpen.value = !modelSwitcherOpen.value;
                       autoMenuOpen.value = false;
+                      effortMenuOpen.value = false;
                       domainDropdownOpen.value = false;
+                      if (modelSwitcherOpen.value) {
+                        providerTab.value = findProviderForModel(selectedModel.value) || selectedProvider.value;
+                      }
                     }}
                     title="Switch AI Model & Provider"
-                    class="h-6 px-2 rounded-md bg-[var(--surface-3)] border border-[var(--border)] hover:border-indigo-500/50 text-[var(--text-primary)] inline-flex items-center gap-1.5 text-[11px] font-medium cursor-pointer transition-colors"
+                    class={`h-6 px-2 rounded-md ${
+                      selectedProvider.value.startsWith("cli") || selectedModel.value.startsWith("cli:")
+                        ? "bg-[var(--surface-1)]"
+                        : "bg-[var(--surface-3)]"
+                    } border border-[var(--border)] hover:border-indigo-500/50 text-[var(--text-primary)] inline-flex items-center gap-1.5 text-[11px] font-medium cursor-pointer transition-colors`}
                   >
-                    <ProviderIcon provider={selectedProvider.value} size="0.875rem" />
-                    <span class="max-w-[130px] truncate">
+                    <ProviderIcon model={selectedModel.value} provider={selectedProvider.value} size="0.875rem" />
+                    <span class="max-w-[120px] truncate">
                       {getModelDisplayName(selectedModel.value)}
                     </span>
                     <LuChevronDown class="w-3 h-3 text-[var(--text-secondary)] opacity-60" />
                   </button>
+
+                  {/* Thinking / Reasoning Effort Pill (shown when model supports reasoning or in CLI mode) */}
+                  {modelSupportsReasoning(selectedModel.value, selectedProvider.value) && (
+                    <button
+                      type="button"
+                      onClick$={() => {
+                        effortMenuOpen.value = !effortMenuOpen.value;
+                        modelSwitcherOpen.value = false;
+                        autoMenuOpen.value = false;
+                        domainDropdownOpen.value = false;
+                      }}
+                      title="Set AI Thinking / Reasoning Effort"
+                      class="h-6 px-2 rounded-md bg-[var(--surface-1)] border border-[var(--border)] hover:border-indigo-500/50 text-[var(--text-primary)] inline-flex items-center gap-1 text-[11px] font-medium cursor-pointer transition-colors whitespace-nowrap"
+                    >
+                      <LuSparkles class={`w-3 h-3 ${thinkingEnabled.value ? "text-indigo-500" : "text-[var(--text-tertiary)] opacity-60"}`} />
+                      <span>
+                        {reasoningEffort.value === "low"
+                          ? "Low"
+                          : reasoningEffort.value === "extra"
+                          ? "Extra"
+                          : reasoningEffort.value === "max"
+                          ? "Max"
+                          : reasoningEffort.value === "high"
+                          ? "High"
+                          : "Medium"}
+                      </span>
+                      <LuChevronDown class="w-3 h-3 opacity-60" />
+                    </button>
+                  )}
 
                   {/* Auto Tools Dropdown */}
                   <button
@@ -997,6 +1331,7 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
                     onClick$={() => {
                       autoMenuOpen.value = !autoMenuOpen.value;
                       modelSwitcherOpen.value = false;
+                      effortMenuOpen.value = false;
                       domainDropdownOpen.value = false;
                     }}
                     title="Switch tool execution mode"
@@ -1005,6 +1340,8 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
                         ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-500"
                         : autoMode.value === "ask"
                         ? "bg-amber-500/10 border-amber-500/30 text-amber-500"
+                        : (selectedProvider.value.startsWith("cli") || selectedModel.value.startsWith("cli:"))
+                        ? "bg-[var(--surface-1)] border-[var(--border)] text-[var(--text-secondary)]"
                         : "bg-[var(--surface-3)] border-[var(--border)] text-[var(--text-secondary)]"
                     }`}
                   >

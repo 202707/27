@@ -19,7 +19,7 @@ export default defineConfig(() => {
       tailwindcss(),          // Tailwind v4 — must come before qwikCity
       qwikCity(),
       qwikVite(),
-      tsconfigPaths({ root: "." }),
+      tsconfigPaths({ projects: ["./tsconfig.json"] }),
     ],
     server: {
       host: true, // Listen on all network interfaces (0.0.0.0) required for iOS physical devices

@@ -56,28 +56,60 @@ pub fn estimate_tokens(text: &str) -> i64 {
 
 pub fn estimate_cost(model: &str, _provider: &str, prompt_tokens: i64, completion_tokens: i64) -> f64 {
     let m = model.to_lowercase();
-    let (p_rate, c_rate) = if m.contains("flash-lite") || m.contains("flash_lite") {
-        (0.075 / 1_000_000.0, 0.30 / 1_000_000.0)
-    } else if m.contains("flash") {
+    let (p_rate, c_rate) = if m.contains("terra") || m.contains("gpt-5.6-terra") {
+        (2.00 / 1_000_000.0, 8.00 / 1_000_000.0)
+    } else if m.contains("luna") || m.contains("gpt-5.6-luna") {
+        (0.40 / 1_000_000.0, 1.60 / 1_000_000.0)
+    } else if m.contains("gpt-5.5") {
+        (1.50 / 1_000_000.0, 6.00 / 1_000_000.0)
+    } else if m.contains("gpt-oss-120b") || m.contains("oss-120b") {
         (0.15 / 1_000_000.0, 0.60 / 1_000_000.0)
-    } else if m.contains("pro") || m.contains("gemini-1.5-pro") || m.contains("gemini-2.5-pro") {
-        (1.25 / 1_000_000.0, 5.00 / 1_000_000.0)
-    } else if m.contains("claude-3-5-sonnet") || m.contains("claude-3-7-sonnet") || m.contains("claude-5-sonnet") {
-        (3.00 / 1_000_000.0, 15.00 / 1_000_000.0)
-    } else if m.contains("claude-3-5-haiku") || m.contains("haiku") {
-        (0.80 / 1_000_000.0, 4.00 / 1_000_000.0)
-    } else if m.contains("claude-3-opus") || m.contains("opus") {
+    } else if m.contains("gpt-oss-20b") || m.contains("oss-20b") {
+        (0.05 / 1_000_000.0, 0.20 / 1_000_000.0)
+    } else if m.contains("fable") || m.contains("5-1-fable") {
+        (10.00 / 1_000_000.0, 50.00 / 1_000_000.0)
+    } else if m.contains("opus") || m.contains("claude-opus") || m.contains("claude-3-opus") || m.contains("claude-4-8-opus") || m.contains("claude-5-opus") {
         (15.00 / 1_000_000.0, 75.00 / 1_000_000.0)
+    } else if m.contains("haiku") || m.contains("claude-haiku") || m.contains("claude-3-5-haiku") || m.contains("claude-4-5-haiku") {
+        (1.00 / 1_000_000.0, 5.00 / 1_000_000.0)
+    } else if m.contains("sonnet") || m.contains("claude-sonnet") || m.contains("claude-5-sonnet") || m.contains("claude-3-7-sonnet") || m.contains("claude-3-5-sonnet") {
+        (2.00 / 1_000_000.0, 10.00 / 1_000_000.0)
+    } else if m.contains("3.8-flash") || m.contains("3.8_flash") {
+        (0.75 / 1_000_000.0, 3.75 / 1_000_000.0)
+    } else if m.contains("3.7-flash") || m.contains("3.7_flash") {
+        (0.50 / 1_000_000.0, 3.00 / 1_000_000.0)
+    } else if m.contains("3.6-flash") || m.contains("3.6_flash") {
+        (0.30 / 1_000_000.0, 2.50 / 1_000_000.0)
+    } else if m.contains("flash-lite") || m.contains("flash_lite") {
+        (0.25 / 1_000_000.0, 1.50 / 1_000_000.0)
+    } else if m.contains("flash") {
+        (0.50 / 1_000_000.0, 3.00 / 1_000_000.0)
+    } else if m.contains("pro") || m.contains("gemini-3.1-pro") || m.contains("gemini-2.5-pro") || m.contains("gemini-1.5-pro") {
+        (1.25 / 1_000_000.0, 10.00 / 1_000_000.0)
+    } else if m.contains("r1") || m.contains("deepseek-reasoner") {
+        (0.55 / 1_000_000.0, 2.19 / 1_000_000.0)
     } else if m.contains("deepseek") {
         (0.14 / 1_000_000.0, 0.28 / 1_000_000.0)
+    } else if m.contains("mistral-large") {
+        (2.00 / 1_000_000.0, 6.00 / 1_000_000.0)
+    } else if m.contains("mistral-medium") {
+        (0.40 / 1_000_000.0, 1.20 / 1_000_000.0)
+    } else if m.contains("mistral-small") || m.contains("mistral") {
+        (0.10 / 1_000_000.0, 0.30 / 1_000_000.0)
+    } else if m.contains("grok-4.6") {
+        (2.50 / 1_000_000.0, 12.50 / 1_000_000.0)
+    } else if m.contains("grok-4.5") || m.contains("grok-2") {
+        (2.00 / 1_000_000.0, 10.00 / 1_000_000.0)
+    } else if m.contains("grok-4.3") || m.contains("grok") {
+        (1.50 / 1_000_000.0, 7.50 / 1_000_000.0)
     } else if m.contains("4o-mini") {
         (0.15 / 1_000_000.0, 0.60 / 1_000_000.0)
     } else if m.contains("4o") {
         (2.50 / 1_000_000.0, 10.00 / 1_000_000.0)
     } else if m.contains("llama-3.3") || m.contains("llama") {
-        (0.20 / 1_000_000.0, 0.40 / 1_000_000.0)
+        (0.10 / 1_000_000.0, 0.32 / 1_000_000.0)
     } else {
-        (0.50 / 1_000_000.0, 1.50 / 1_000_000.0)
+        (0.50 / 1_000_000.0, 2.00 / 1_000_000.0)
     };
 
     (prompt_tokens as f64 * p_rate) + (completion_tokens as f64 * c_rate)

@@ -2008,6 +2008,8 @@ export interface ChatSession {
   title: string;
   model?: string | null;
   provider?: string | null;
+  mode?: "hosted" | "cli" | "pty" | string | null;
+  cli_resume_ref?: string | null;
   total_tokens?: number;
   prompt_tokens?: number;
   completion_tokens?: number;

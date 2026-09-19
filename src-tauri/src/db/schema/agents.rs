@@ -56,6 +56,8 @@ pub const SCHEMA_SQL: &[&str] = &[
     title                TEXT,
     model                TEXT,
     provider             TEXT,
+    mode                 TEXT NOT NULL DEFAULT 'hosted',
+    cli_resume_ref       TEXT,
     total_tokens         INTEGER NOT NULL DEFAULT 0,
     prompt_tokens        INTEGER NOT NULL DEFAULT 0,
     completion_tokens    INTEGER NOT NULL DEFAULT 0,

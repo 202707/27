@@ -757,6 +757,8 @@ pub fn run() {
             commands::agents::toggle_pin_chat_session,
             commands::agents::toggle_save_chat_session,
             commands::agents::delete_chat_session,
+            commands::agents::get_active_cli_models,
+            commands::agents::set_cli_active_model,
             // Phase 6 — Ads
             commands::ads::list_ad_accounts,
             commands::ads::upsert_ad_account,

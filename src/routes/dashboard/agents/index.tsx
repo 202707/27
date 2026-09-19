@@ -43,6 +43,7 @@ import {
   LuPencil,
   LuTrash2,
   LuMoreVertical,
+  LuAlertTriangle,
 } from "@qwikest/icons/lucide";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, UnlistenFn } from "@tauri-apps/api/event";
@@ -54,6 +55,11 @@ import {
   findProviderForModel,
   detectDefaultAiConnection,
   fetchAndApplyLivePricing,
+  fetchAndSyncActiveCliModels,
+  getCachedCliStatus,
+  setCachedCliStatus,
+  getModelReasoningConfig,
+  modelSupportsReasoning,
   getCachedSessionMessages,
   setCachedSessionMessages,
   deleteCachedSession,
@@ -75,6 +81,7 @@ import {
   togglePinChatSession,
   toggleSaveChatSession,
   deleteChatSession,
+  setCliActiveModel,
 } from "~/lib/ipc";
 import type {
   ChatSession,
@@ -627,6 +634,8 @@ export default component$(() => {
   const sessionMenuOpenId = useSignal<string | null>(null);
   const renamingSessionId = useSignal<string | null>(null);
   const renamingTitle = useSignal<string>("");
+  const newChatMenuOpen = useSignal(false);
+  const isDesktop = useSignal<boolean>(true);
 
   // Selected Provider, Model & Domain Signals (persisted in localStorage)
   const selectedProvider = useSignal<string>("openrouter");
@@ -634,6 +643,9 @@ export default component$(() => {
   const selectedDomain = useSignal<string>("all");
   const providerTab = useSignal<string>("openrouter");
   const autoMode = useSignal<"auto" | "ask" | "off">("auto");
+  const reasoningEffort = useSignal<"low" | "medium" | "high" | "extra" | "max">("low");
+  const thinkingEnabled = useSignal<boolean>(false);
+  const effortMenuOpen = useSignal(false);
 
   // Attachment State
   const attachedFile = useSignal<{ name: string; type: string; previewUrl?: string; dataBase64?: string } | null>(null);
@@ -807,8 +819,9 @@ export default component$(() => {
     }
   });
 
-  const handleNewChat = $(() => {
+  const handleNewChatWith = $(async (providerOverride?: string, modelOverride?: string) => {
     // Instant UI reset
+    newChatMenuOpen.value = false;
     modelSwitcherOpen.value = false;
     autoMenuOpen.value = false;
     slashMenuOpen.value = false;
@@ -822,28 +835,73 @@ export default component$(() => {
     currentSessionTitle.value = "New Conversation";
     setTimeout(() => textareaRef.value?.focus(), 40);
 
-    const modelToUse = selectedModel.value;
-    const providerToUse = selectedProvider.value;
+    let prov = providerOverride || selectedProvider.value;
+    let mdl = modelOverride || selectedModel.value;
 
-    // Create session asynchronously in background
-    startChatSession(
-      undefined,
-      undefined,
-      undefined,
-      modelToUse,
-      providerToUse
-    ).then((newSession) => {
+    if (!providerOverride) {
+      if (prov.startsWith("cli") || mdl.startsWith("cli:")) {
+        try {
+          const conns: any = await invoke("list_connections");
+          if (Array.isArray(conns) && conns.length > 0) {
+            const def = detectDefaultAiConnection(conns);
+            prov = def.provider;
+            mdl = def.model;
+          } else {
+            prov = "openrouter";
+            mdl = "google/gemini-3.5-flash-lite";
+          }
+        } catch {
+          prov = "openrouter";
+          mdl = "google/gemini-3.5-flash-lite";
+        }
+        selectedProvider.value = prov;
+        selectedModel.value = mdl;
+        providerTab.value = prov;
+        localStorage.setItem("bk-agent-provider", prov);
+        localStorage.setItem("bk-agent-model", mdl);
+      }
+    } else {
+      let effModel = modelOverride || providerOverride;
+      if (providerOverride.startsWith("cli")) {
+        const cliCache = getCachedCliStatus();
+        if (cliCache && cliCache[providerOverride]) {
+          effModel = cliCache[providerOverride].model_id;
+          const eff = cliCache[providerOverride].active_effort;
+          if (eff && ["low", "medium", "high", "extra", "max"].includes(eff)) {
+            reasoningEffort.value = eff as any;
+          }
+        }
+      }
+      selectedProvider.value = providerOverride;
+      selectedModel.value = effModel;
+      providerTab.value = providerOverride;
+      localStorage.setItem("bk-agent-provider", providerOverride);
+      localStorage.setItem("bk-agent-model", effModel);
+      mdl = effModel;
+      prov = providerOverride;
+    }
+
+    try {
+      const newSession = await startChatSession(
+        undefined,
+        undefined,
+        selectedDomain.value !== "all" ? selectedDomain.value : undefined,
+        mdl,
+        prov
+      );
       const updatedList = [newSession, ...sessions.value.filter((s) => s.id !== newSession.id)];
       sessions.value = updatedList;
       setCachedSessionsList(updatedList);
       currentSessionId.value = newSession.id;
       setCachedActiveSessionId(newSession.id);
       currentSessionTitle.value = newSession.title || "New Conversation";
-    }).catch((err) => {
+    } catch (err: any) {
       console.error("Failed to start new chat session:", err);
       errorBanner.value = typeof err === "string" ? err : err.message || "Failed to start new session";
-    });
+    }
   });
+
+  const handleNewChat = $(() => handleNewChatWith());
 
   const handleTogglePin = $(async (sessionId: string, currentVal: boolean) => {
     sessionMenuOpenId.value = null;
@@ -926,6 +984,42 @@ export default component$(() => {
     localStorage.setItem("bk-agent-model", modelId);
     localStorage.setItem("bk-agent-model-manual", "true");
     modelSwitcherOpen.value = false;
+
+    // Validate & clamp effort to selected model's supported tiers
+    const reasoningConfig = getModelReasoningConfig(modelId, providerId);
+    // Immediately update liveCliStatusCache so the UI badge "Current" updates immediately
+    if (providerId.startsWith("cli") || modelId.startsWith("cli:")) {
+      const curCache = getCachedCliStatus() || {};
+      curCache[providerId] = {
+        ...(curCache[providerId] || {
+          active_effort: reasoningEffort.value,
+          thinking_enabled: thinkingEnabled.value,
+          source_path: "",
+        }),
+        provider: providerId,
+        model_id: modelId,
+        active_model: getModelDisplayName(modelId),
+      };
+      setCachedCliStatus(curCache);
+
+      setCliActiveModel(providerId, modelId, thinkingEnabled.value ? reasoningEffort.value : "off").catch((err) => {
+        console.warn("Failed to set CLI active model:", err);
+      });
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(
+          new CustomEvent("bk-cli-model-updated", {
+            detail: { provider: providerId, modelId, effort: thinkingEnabled.value ? reasoningEffort.value : "off" },
+          })
+        );
+      }
+    }
+
+    if (reasoningConfig.supportsReasoning) {
+      if (!reasoningConfig.supportedTiers.includes(reasoningEffort.value)) {
+        reasoningEffort.value = reasoningConfig.defaultTier;
+        localStorage.setItem("bk-agent-reasoning-effort", reasoningConfig.defaultTier);
+      }
+    }
   });
 
   const handleSelectDomain = $((domainId: string) => {
@@ -941,6 +1035,40 @@ export default component$(() => {
     autoMode.value = mode;
     localStorage.setItem("bk-agent-auto-mode", mode);
     autoMenuOpen.value = false;
+  });
+
+  const handleSelectEffort = $((effort: "low" | "medium" | "high" | "extra" | "max") => {
+    reasoningEffort.value = effort;
+    localStorage.setItem("bk-agent-reasoning-effort", effort);
+
+    if (selectedProvider.value.startsWith("cli") || selectedModel.value.startsWith("cli:")) {
+      const curCache = getCachedCliStatus() || {};
+      const prov = selectedProvider.value;
+      curCache[prov] = {
+        ...(curCache[prov] || {
+          model_id: selectedModel.value,
+          active_model: getModelDisplayName(selectedModel.value),
+          thinking_enabled: thinkingEnabled.value,
+          source_path: "",
+        }),
+        provider: prov,
+        model_id: selectedModel.value,
+        active_model: getModelDisplayName(selectedModel.value),
+        active_effort: effort,
+      };
+      setCachedCliStatus(curCache);
+
+      setCliActiveModel(selectedProvider.value, selectedModel.value, effort).catch((err) => {
+        console.warn("Failed to update CLI reasoning effort:", err);
+      });
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(
+          new CustomEvent("bk-cli-model-updated", {
+            detail: { provider: selectedProvider.value, modelId: selectedModel.value, effort },
+          })
+        );
+      }
+    }
   });
 
   const handleFileChange = $((e: Event) => {
@@ -973,11 +1101,39 @@ export default component$(() => {
 
     // Load saved settings
     const savedAuto = localStorage.getItem("bk-agent-auto-mode") as "auto" | "ask" | "off" | null;
+    if (savedAuto && ["auto", "ask", "off"].includes(savedAuto)) {
+      autoMode.value = savedAuto;
+    }
+    const savedEffort = localStorage.getItem("bk-agent-reasoning-effort") as any;
+    if (savedEffort && ["low", "medium", "high", "extra", "max"].includes(savedEffort)) {
+      const reasoningConfig = getModelReasoningConfig(selectedModel.value, selectedProvider.value);
+      if (reasoningConfig.supportsReasoning && reasoningConfig.supportedTiers.includes(savedEffort)) {
+        reasoningEffort.value = savedEffort;
+      } else {
+        reasoningEffort.value = reasoningConfig.defaultTier;
+      }
+    }
+    // AI Thinking is strictly OFF by default
+    thinkingEnabled.value = false;
 
     const syncConnectionDefaults = async () => {
+      // Fetch live CLI models directly from disk first
+      const cliStatuses = await fetchAndSyncActiveCliModels().catch(() => null);
+
       const isManual = localStorage.getItem("bk-agent-model-manual") === "true";
       const savedModel = localStorage.getItem("bk-agent-model");
       const savedProvider = localStorage.getItem("bk-agent-provider");
+
+      if (savedProvider && savedProvider.startsWith("cli") && cliStatuses && cliStatuses[savedProvider]) {
+        const activeCli = cliStatuses[savedProvider];
+        selectedProvider.value = savedProvider;
+        selectedModel.value = activeCli.model_id;
+        providerTab.value = savedProvider;
+        if (activeCli.active_effort && ["low", "medium", "high", "extra", "max"].includes(activeCli.active_effort)) {
+          reasoningEffort.value = activeCli.active_effort as any;
+        }
+        return;
+      }
 
       if (isManual && savedModel) {
         selectedModel.value = savedModel;
@@ -1021,6 +1177,20 @@ export default component$(() => {
       }
     };
 
+    const handleCliModelUpdate = (e: Event) => {
+      const customEvent = e as CustomEvent<{ provider: string; modelId: string; effort?: string }>;
+      if (customEvent.detail) {
+        if (selectedProvider.value === customEvent.detail.provider) {
+          selectedModel.value = customEvent.detail.modelId;
+          if (customEvent.detail.effort && customEvent.detail.effort !== "off" && ["low", "medium", "high", "extra", "max"].includes(customEvent.detail.effort)) {
+            reasoningEffort.value = customEvent.detail.effort as any;
+          } else if (customEvent.detail.effort === "off") {
+            thinkingEnabled.value = false;
+          }
+        }
+      }
+    };
+
     const handleStorage = (e: StorageEvent) => {
       if (e.key === "bk-agent-provider" || e.key === "bk-agent-model") {
         syncConnectionDefaults();
@@ -1028,6 +1198,7 @@ export default component$(() => {
     };
 
     window.addEventListener("bk-ai-connection-updated", handleConnectionUpdate);
+    window.addEventListener("bk-cli-model-updated", handleCliModelUpdate);
     window.addEventListener("storage", handleStorage);
     const initialDomain = resolveDefaultDomain(appCtx.installedApps.value);
     selectedDomain.value = initialDomain;
@@ -1054,15 +1225,25 @@ export default component$(() => {
       }
     }).catch(() => {});
 
+    const checkDesktop = () => {
+      if (typeof window !== "undefined") {
+        isDesktop.value = window.innerWidth > 768;
+      }
+    };
+    checkDesktop();
+    window.addEventListener("resize", checkDesktop);
+
     // Auto-close open dropdowns when clicking outside
     const handleDocumentPointerDown = (e: MouseEvent) => {
       const target = e.target as HTMLElement;
       if (target.closest("[data-agent-popover]") || target.closest("[data-agent-trigger]")) {
         return;
       }
+      newChatMenuOpen.value = false;
       domainDropdownOpen.value = false;
       modelSwitcherOpen.value = false;
       autoMenuOpen.value = false;
+      effortMenuOpen.value = false;
       slashMenuOpen.value = false;
       mobileSessionsOpen.value = false;
       sessionMenuOpenId.value = null;
@@ -1169,6 +1350,7 @@ export default component$(() => {
       window.removeEventListener("pointerdown", handleDocumentPointerDown);
       window.removeEventListener("keydown", handleKeyDown);
       window.removeEventListener("bk-ai-connection-updated", handleConnectionUpdate);
+      window.removeEventListener("bk-cli-model-updated", handleCliModelUpdate);
       window.removeEventListener("storage", handleStorage);
       unlistenToken?.();
       unlistenTool?.();
@@ -1265,7 +1447,8 @@ export default component$(() => {
         selectedProvider.value,
         selectedModel.value,
         selectedDomain.value,
-        attachmentPayload
+        attachmentPayload,
+        thinkingEnabled.value ? reasoningEffort.value : "off"
       );
     } catch (err: any) {
       console.error("sendChatMessage error:", err);
@@ -1300,7 +1483,8 @@ export default component$(() => {
     s.title ? s.title.toLowerCase().includes(searchQuery.value.toLowerCase()) : true
   );
 
-  const currentModelsList = MODEL_OPTIONS[providerTab.value] || MODEL_OPTIONS["openrouter"];
+  const isCli = selectedProvider.value.startsWith("cli") || selectedModel.value.startsWith("cli:");
+  const currentModelsList = MODEL_OPTIONS[providerTab.value] || (isCli ? MODEL_OPTIONS["cli_antigravity"] : MODEL_OPTIONS["openrouter"]) || [];
   const dynamicStarterCommands = DOMAIN_STARTER_COMMANDS[selectedDomain.value] || DOMAIN_STARTER_COMMANDS["all"];
 
   return (
@@ -1602,15 +1786,77 @@ export default component$(() => {
                 onSelect$={handleSelectDomain}
               />
 
-              {/* [+] Button (Stroke border only, no fill) */}
-              <button
-                type="button"
-                onClick$={handleNewChat}
-                title="New conversation"
-                style="width:1.875rem;height:1.875rem;border-radius:0.375rem;border:1px solid var(--border);background:transparent;color:var(--text-primary);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:all 0.15s ease;padding:0;"
-              >
-                <LuPlus style="width:0.875rem;height:0.875rem;" />
-              </button>
+              {/* [+] New Chat Button & Dropdown Menu */}
+              <div style="position:relative;">
+                <button
+                  type="button"
+                  onClick$={$(() => {
+                    if (!isDesktop.value) {
+                      handleNewChatWith();
+                    } else {
+                      newChatMenuOpen.value = !newChatMenuOpen.value;
+                    }
+                  })}
+                  title={isDesktop.value ? "New conversation" : "New Chat"}
+                  data-agent-trigger="true"
+                  style="width:1.875rem;height:1.875rem;border-radius:0.375rem;border:1px solid var(--border);background:transparent;color:var(--text-primary);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:all 0.15s ease;padding:0;"
+                >
+                  <LuPlus style="width:0.875rem;height:0.875rem;" />
+                </button>
+
+                {isDesktop.value && newChatMenuOpen.value && (
+                  <div
+                    data-agent-popover="true"
+                    style="position:absolute;right:0;top:calc(100% + 6px);width:220px;background:var(--surface-2);border:1px solid var(--border);border-radius:0.5rem;box-shadow:0 12px 32px rgba(0,0,0,0.22);z-index:110;padding:0.375rem;display:flex;flex-direction:column;gap:3px;"
+                  >
+                    <button
+                      type="button"
+                      onClick$={$(() => handleNewChatWith())}
+                      style="display:flex;align-items:center;gap:0.625rem;width:100%;text-align:left;padding:0.5rem 0.625rem;border-radius:0.375rem;font-size:0.8125rem;border:none;cursor:pointer;background:transparent;color:var(--text-primary);transition:background 0.12s;"
+                      onMouseEnter$={$((_, el) => (el.style.background = "var(--surface-3)"))}
+                      onMouseLeave$={$((_, el) => (el.style.background = "transparent"))}
+                    >
+                      <LuPlus style="width:1rem;height:1rem;color:var(--text-secondary);flex-shrink:0;" />
+                      <span style="font-weight:500;font-size:0.8125rem;color:var(--text-primary);">+ New Chat</span>
+                    </button>
+
+                    <div style="height:1px;background:var(--border);margin:2px 0;" />
+
+                    <button
+                      type="button"
+                      onClick$={$(() => handleNewChatWith("cli_claude", "cli:claude"))}
+                      style="display:flex;align-items:center;gap:0.625rem;width:100%;text-align:left;padding:0.5rem 0.625rem;border-radius:0.375rem;font-size:0.8125rem;border:none;cursor:pointer;background:transparent;color:var(--text-primary);transition:background 0.12s;"
+                      onMouseEnter$={$((_, el) => (el.style.background = "var(--surface-3)"))}
+                      onMouseLeave$={$((_, el) => (el.style.background = "transparent"))}
+                    >
+                      <ProviderIcon provider="cli_claude" size="1.125rem" />
+                      <span style="font-weight:500;font-size:0.8125rem;color:var(--text-primary);">Claude Code CLI</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick$={$(() => handleNewChatWith("cli_antigravity", "cli:antigravity"))}
+                      style="display:flex;align-items:center;gap:0.625rem;width:100%;text-align:left;padding:0.5rem 0.625rem;border-radius:0.375rem;font-size:0.8125rem;border:none;cursor:pointer;background:transparent;color:var(--text-primary);transition:background 0.12s;"
+                      onMouseEnter$={$((_, el) => (el.style.background = "var(--surface-3)"))}
+                      onMouseLeave$={$((_, el) => (el.style.background = "transparent"))}
+                    >
+                      <ProviderIcon provider="cli_antigravity" size="1.125rem" />
+                      <span style="font-weight:500;font-size:0.8125rem;color:var(--text-primary);">Antigravity CLI</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick$={$(() => handleNewChatWith("cli_codex", "cli:codex"))}
+                      style="display:flex;align-items:center;gap:0.625rem;width:100%;text-align:left;padding:0.5rem 0.625rem;border-radius:0.375rem;font-size:0.8125rem;border:none;cursor:pointer;background:transparent;color:var(--text-primary);transition:background 0.12s;"
+                      onMouseEnter$={$((_, el) => (el.style.background = "var(--surface-3)"))}
+                      onMouseLeave$={$((_, el) => (el.style.background = "transparent"))}
+                    >
+                      <ProviderIcon provider="cli_codex" size="1.125rem" />
+                      <span style="font-weight:500;font-size:0.8125rem;color:var(--text-primary);">Codex CLI</span>
+                    </button>
+                  </div>
+                )}
+              </div>
 
               {/* Analytics Icon Button */}
               <Link
@@ -1951,20 +2197,42 @@ export default component$(() => {
             {modelSwitcherOpen.value && (
               <div
                 data-agent-popover="true"
-                style="position:absolute;left:1rem;bottom:calc(100% + 8px);width:310px;background:var(--surface-2);border:1px solid var(--border);border-radius:0.625rem;box-shadow:0 12px 32px rgba(0,0,0,0.22);z-index:100;overflow:hidden;display:flex;flex-direction:column;"
+                style="position:absolute;left:1rem;bottom:calc(100% + 8px);width:315px;background:var(--surface-2);border:1px solid var(--border);border-radius:0.625rem;box-shadow:0 12px 32px rgba(0,0,0,0.22);z-index:100;overflow:hidden;display:flex;flex-direction:column;"
               >
+                {/* Active Selected Provider Top Header */}
+                <div style="display:flex;align-items:center;justify-content:space-between;padding:0.5rem 0.75rem;background:var(--surface-1);border-bottom:1px solid var(--border);">
+                  <div style="display:flex;align-items:center;gap:0.5rem;min-width:0;">
+                    <ProviderIcon provider={providerTab.value} size="1rem" />
+                    <div style="display:flex;flex-direction:column;min-width:0;">
+                      <span style="font-size:0.8125rem;font-weight:600;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                        {PROVIDER_OPTIONS.find((p) => p.id === providerTab.value)?.name || "Provider"}
+                      </span>
+                      <span style="font-size:0.6875rem;color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                        {PROVIDER_OPTIONS.find((p) => p.id === providerTab.value)?.isCli
+                          ? "Local CLI • Free Inference"
+                          : "Cloud API • Token Billed"}
+                      </span>
+                    </div>
+                  </div>
+                  <span
+                    style={`font-size:0.625rem;font-weight:600;padding:2px 6px;border-radius:9999px;border:1px solid var(--border);${PROVIDER_OPTIONS.find((p) => p.id === providerTab.value)?.isCli ? "background:rgba(59,130,246,0.1);color:var(--accent);" : "background:var(--surface-3);color:var(--text-secondary);"}`}
+                  >
+                    {PROVIDER_OPTIONS.find((p) => p.id === providerTab.value)?.isCli ? "CLI Mode" : "Cloud"}
+                  </span>
+                </div>
+
                 {/* Provider Selection Tabs */}
-                <div style="display:flex;padding:0.5rem;gap:0.5rem;background:var(--surface-1);border-bottom:1px solid var(--border);overflow-x:auto;-webkit-overflow-scrolling:touch;align-items:center;">
-                  {PROVIDER_OPTIONS.map((p) => {
+                <div style="display:flex;padding:0.375rem 0.5rem;gap:0.375rem;background:var(--surface-2);border-bottom:1px solid var(--border);overflow-x:auto;-webkit-overflow-scrolling:touch;align-items:center;">
+                  {PROVIDER_OPTIONS.filter((p) => (isCli ? p.isCli : !p.isCli)).map((p) => {
                     const isActive = providerTab.value === p.id;
                     return (
                       <button
                         key={p.id}
                         type="button"
                         onClick$={$(() => (providerTab.value = p.id))}
-                        style={`flex-shrink:0;min-width:max-content;padding:0.375rem 0.625rem;border-radius:0.375rem;font-size:0.75rem;font-weight:600;border:none;cursor:pointer;transition:all 0.15s;display:flex;align-items:center;justify-content:center;gap:0.375rem;white-space:nowrap;${isActive ? 'background:var(--surface-3);color:var(--text-primary);box-shadow:0 1px 2px rgba(0,0,0,0.08);' : 'background:transparent;color:var(--text-secondary);'}`}
+                        style={`flex-shrink:0;min-width:max-content;padding:0.3125rem 0.5rem;border-radius:0.375rem;font-size:0.6875rem;font-weight:600;border:none;cursor:pointer;transition:all 0.15s;display:flex;align-items:center;justify-content:center;gap:0.3125rem;white-space:nowrap;${isActive ? "background:var(--surface-3);color:var(--text-primary);box-shadow:0 1px 2px rgba(0,0,0,0.08);" : "background:transparent;color:var(--text-secondary);"}`}
                       >
-                        <ProviderIcon provider={p.id} size="0.875rem" />
+                        <ProviderIcon provider={p.id} size="0.75rem" />
                         <span>{p.name}</span>
                       </button>
                     );
@@ -1975,20 +2243,28 @@ export default component$(() => {
                 <div style="overflow-y:auto;padding:0.375rem;display:flex;flex-direction:column;gap:3px;max-height:240px;">
                   {currentModelsList.map((m) => {
                     const isSelected = selectedModel.value === m.id;
+                    const activeCliModelId = getCachedCliStatus()?.[providerTab.value]?.model_id;
+                    const isCurrent = activeCliModelId === m.id;
+
                     return (
                       <button
                         key={m.id}
                         type="button"
                         onClick$={$(() => handleSelectModel(providerTab.value, m.id))}
-                        style={`width:100%;text-align:left;padding:0.5rem 0.625rem;border-radius:0.375rem;border:1px solid transparent;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:0.5rem;transition:all 0.15s;${isSelected ? 'background:var(--surface-3);color:var(--text-primary);font-weight:500;' : 'background:transparent;color:var(--text-secondary);'}`}
+                        style={`width:100%;text-align:left;padding:0.5rem 0.625rem;border-radius:0.375rem;border:1px solid transparent;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:0.5rem;transition:all 0.15s;${isSelected ? "background:var(--surface-3);color:var(--text-primary);font-weight:500;" : "background:transparent;color:var(--text-secondary);"}`}
                       >
                         <div style="display:flex;align-items:center;gap:0.5rem;min-width:0;flex:1;">
-                          <ProviderIcon provider={m.provider || providerTab.value} size="1.125rem" />
+                          <ProviderIcon model={m.id} provider={m.provider || providerTab.value} size="1.125rem" />
                           <div style="display:flex;flex-direction:column;min-width:0;flex:1;">
-                            <div style="display:flex;align-items:center;gap:0.375rem;">
+                            <div style="display:flex;align-items:center;gap:0.375rem;flex-wrap:wrap;">
                               <span style="font-size:0.8125rem;font-weight:500;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
                                 {m.name}
                               </span>
+                              {isCurrent && (
+                                <span style="font-size:0.625rem;font-weight:600;padding:1px 5px;border-radius:9999px;background:rgba(59,130,246,0.15);border:1px solid rgba(59,130,246,0.3);color:#3b82f6;">
+                                  Current
+                                </span>
+                              )}
                               {m.badge && (
                                 <span style="font-size:0.625rem;font-weight:600;padding:1px 5px;border-radius:9999px;background:var(--surface-1);border:1px solid var(--border);color:var(--text-secondary);">
                                   {m.badge}
@@ -2030,7 +2306,7 @@ export default component$(() => {
                 <button
                   type="button"
                   onClick$={$(() => handleSelectAutoMode("auto"))}
-                  style={`display:flex;align-items:center;justify-content:space-between;width:100%;text-align:left;padding:0.375rem 0.5rem;border-radius:0.375rem;font-size:0.8125rem;border:none;cursor:pointer;${autoMode.value === 'auto' ? 'background:var(--surface-3);font-weight:600;color:var(--success);' : 'background:none;color:var(--text-primary);'}`}
+                  style={`display:flex;align-items:center;justify-content:space-between;width:100%;text-align:left;padding:0.375rem 0.5rem;border-radius:0.375rem;font-size:0.8125rem;border:none;cursor:pointer;${autoMode.value === "auto" ? "background:var(--surface-3);font-weight:600;color:var(--success);" : "background:none;color:var(--text-primary);"}`}
                 >
                   <div style="display:flex;align-items:center;gap:0.5rem;">
                     <LuZap style="width:0.875rem;height:0.875rem;color:var(--success);" />
@@ -2041,7 +2317,7 @@ export default component$(() => {
                 <button
                   type="button"
                   onClick$={$(() => handleSelectAutoMode("ask"))}
-                  style={`display:flex;align-items:center;justify-content:space-between;width:100%;text-align:left;padding:0.375rem 0.5rem;border-radius:0.375rem;font-size:0.8125rem;border:none;cursor:pointer;${autoMode.value === 'ask' ? 'background:var(--surface-3);font-weight:600;color:var(--warning, #f59e0b);' : 'background:none;color:var(--text-primary);'}`}
+                  style={`display:flex;align-items:center;justify-content:space-between;width:100%;text-align:left;padding:0.375rem 0.5rem;border-radius:0.375rem;font-size:0.8125rem;border:none;cursor:pointer;${autoMode.value === "ask" ? "background:var(--surface-3);font-weight:600;color:var(--warning, #f59e0b);" : "background:none;color:var(--text-primary);"}`}
                 >
                   <div style="display:flex;align-items:center;gap:0.5rem;">
                     <LuShield style="width:0.875rem;height:0.875rem;color:var(--warning, #f59e0b);" />
@@ -2052,7 +2328,7 @@ export default component$(() => {
                 <button
                   type="button"
                   onClick$={$(() => handleSelectAutoMode("off"))}
-                  style={`display:flex;align-items:center;justify-content:space-between;width:100%;text-align:left;padding:0.375rem 0.5rem;border-radius:0.375rem;font-size:0.8125rem;border:none;cursor:pointer;${autoMode.value === 'off' ? 'background:var(--surface-3);font-weight:600;color:var(--text-primary);' : 'background:none;color:var(--text-secondary);'}`}
+                  style={`display:flex;align-items:center;justify-content:space-between;width:100%;text-align:left;padding:0.375rem 0.5rem;border-radius:0.375rem;font-size:0.8125rem;border:none;cursor:pointer;${autoMode.value === "off" ? "background:var(--surface-3);font-weight:600;color:var(--text-primary);" : "background:none;color:var(--text-secondary);"}`}
                 >
                   <div style="display:flex;align-items:center;gap:0.5rem;">
                     <LuMessageSquare style="width:0.875rem;height:0.875rem;" />
@@ -2060,6 +2336,162 @@ export default component$(() => {
                   </div>
                   {autoMode.value === "off" && <LuCheck style="width:0.75rem;height:0.75rem;" />}
                 </button>
+              </div>
+            )}
+
+            {/* Thinking & Effort Popover (Claude Style) */}
+            {effortMenuOpen.value && (() => {
+              const reasoningConfig = getModelReasoningConfig(selectedModel.value, selectedProvider.value);
+              return (
+                <div
+                  data-agent-popover="true"
+                  style="position:absolute;left:8.5rem;bottom:calc(100% + 8px);width:268px;background:var(--surface-2);border:1px solid var(--border);border-radius:0.75rem;box-shadow:0 16px 40px rgba(0,0,0,0.24);z-index:100;padding:0.625rem;display:flex;flex-direction:column;gap:0.25rem;"
+                >
+                  {reasoningConfig.supportsReasoning ? (
+                    <>
+                      {/* Header Description */}
+                      <div style="font-size:0.75rem;line-height:1.35;color:var(--text-secondary);padding:0.125rem 0.375rem 0.375rem 0.375rem;">
+                        Higher effort means more thorough responses, but takes longer and uses your limits faster.
+                      </div>
+
+                      {/* Effort Options */}
+                      <div style="display:flex;flex-direction:column;gap:1px;">
+                        {/* Low (Default) */}
+                        {reasoningConfig.supportedTiers.includes("low") && (
+                          <button
+                            type="button"
+                            onClick$={$(() => handleSelectEffort("low"))}
+                            style={`display:flex;align-items:center;justify-content:space-between;width:100%;text-align:left;padding:0.4375rem 0.5rem;border-radius:0.375rem;font-size:0.8125rem;border:none;cursor:pointer;transition:background-color 0.15s;${reasoningEffort.value === "low" ? "background:var(--surface-3);font-weight:500;color:var(--text-primary);" : "background:none;color:var(--text-secondary);"}`}
+                          >
+                            <div style="display:flex;align-items:center;gap:0.375rem;">
+                              <span>Low</span>
+                              <span style="font-size:0.625rem;font-weight:600;padding:1px 5px;border-radius:4px;background:var(--surface-1);border:1px solid var(--border);color:var(--text-tertiary);">
+                                Default
+                              </span>
+                            </div>
+                            {reasoningEffort.value === "low" && <LuCheck style="width:0.875rem;height:0.875rem;color:var(--accent);" />}
+                          </button>
+                        )}
+
+                        {/* Medium */}
+                        {reasoningConfig.supportedTiers.includes("medium") && (
+                          <button
+                            type="button"
+                            onClick$={$(() => handleSelectEffort("medium"))}
+                            style={`display:flex;align-items:center;justify-content:space-between;width:100%;text-align:left;padding:0.4375rem 0.5rem;border-radius:0.375rem;font-size:0.8125rem;border:none;cursor:pointer;transition:background-color 0.15s;${reasoningEffort.value === "medium" ? "background:var(--surface-3);font-weight:500;color:var(--text-primary);" : "background:none;color:var(--text-secondary);"}`}
+                          >
+                            <span>Medium</span>
+                            {reasoningEffort.value === "medium" && <LuCheck style="width:0.875rem;height:0.875rem;color:var(--accent);" />}
+                          </button>
+                        )}
+
+                        {/* High */}
+                        {reasoningConfig.supportedTiers.includes("high") && (
+                          <button
+                            type="button"
+                            onClick$={$(() => handleSelectEffort("high"))}
+                            style={`display:flex;align-items:center;justify-content:space-between;width:100%;text-align:left;padding:0.4375rem 0.5rem;border-radius:0.375rem;font-size:0.8125rem;border:none;cursor:pointer;transition:background-color 0.15s;${reasoningEffort.value === "high" ? "background:var(--surface-3);font-weight:500;color:var(--text-primary);" : "background:none;color:var(--text-secondary);"}`}
+                          >
+                            <span>High</span>
+                            {reasoningEffort.value === "high" && <LuCheck style="width:0.875rem;height:0.875rem;color:var(--accent);" />}
+                          </button>
+                        )}
+
+                        {/* Extra */}
+                        {reasoningConfig.supportedTiers.includes("extra") && (
+                          <button
+                            type="button"
+                            onClick$={$(() => handleSelectEffort("extra"))}
+                            style={`display:flex;align-items:center;justify-content:space-between;width:100%;text-align:left;padding:0.4375rem 0.5rem;border-radius:0.375rem;font-size:0.8125rem;border:none;cursor:pointer;transition:background-color 0.15s;${reasoningEffort.value === "extra" ? "background:var(--surface-3);font-weight:500;color:var(--text-primary);" : "background:none;color:var(--text-secondary);"}`}
+                          >
+                            <span>Extra</span>
+                            {reasoningEffort.value === "extra" && <LuCheck style="width:0.875rem;height:0.875rem;color:var(--accent);" />}
+                          </button>
+                        )}
+
+                        {/* Max (3.5x usage warning) */}
+                        {reasoningConfig.supportedTiers.includes("max") && (
+                          <button
+                            type="button"
+                            onClick$={$(() => handleSelectEffort("max"))}
+                            style={`display:flex;align-items:center;justify-content:space-between;width:100%;text-align:left;padding:0.4375rem 0.5rem;border-radius:0.375rem;font-size:0.8125rem;border:none;cursor:pointer;transition:background-color 0.15s;${reasoningEffort.value === "max" ? "background:var(--surface-3);font-weight:500;color:var(--text-primary);" : "background:none;color:var(--text-secondary);"}`}
+                          >
+                            <div style="display:flex;align-items:center;gap:0.375rem;">
+                              <span>Max</span>
+                              <span style="font-size:0.625rem;font-weight:600;padding:1px 5px;border-radius:4px;background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.3);color:#f59e0b;display:inline-flex;align-items:center;gap:2px;">
+                                <LuAlertTriangle style="width:0.625rem;height:0.625rem;" /> 3.5× or more usage
+                              </span>
+                            </div>
+                            {reasoningEffort.value === "max" && <LuCheck style="width:0.875rem;height:0.875rem;color:var(--accent);" />}
+                          </button>
+                        )}
+                      </div>
+
+                      {/* Divider */}
+                      <div style="height:1px;background:var(--border);margin:0.25rem 0;" />
+
+                      {/* Thinking Toggle Switch */}
+                      <div style="display:flex;align-items:center;justify-content:space-between;padding:0.375rem 0.5rem;">
+                        <div style="display:flex;flex-direction:column;">
+                          <span style="font-size:0.8125rem;font-weight:500;color:var(--text-primary);">AI Thinking</span>
+                          <span style="font-size:0.6875rem;color:var(--text-secondary);line-height:1.2;">
+                            {thinkingEnabled.value ? "Enabled for all turns" : "Off (fastest response)"}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick$={$(() => {
+                            const nextVal = !thinkingEnabled.value;
+                            thinkingEnabled.value = nextVal;
+                            localStorage.setItem("bk-agent-thinking-enabled", String(nextVal));
+                            if (selectedProvider.value.startsWith("cli") || selectedModel.value.startsWith("cli:")) {
+                              setCliActiveModel(selectedProvider.value, selectedModel.value, nextVal ? reasoningEffort.value : "off").catch((err) => {
+                                console.warn("Failed to update CLI thinking toggle:", err);
+                              });
+                              if (typeof window !== "undefined") {
+                                window.dispatchEvent(
+                                  new CustomEvent("bk-cli-model-updated", {
+                                    detail: { provider: selectedProvider.value, modelId: selectedModel.value, effort: nextVal ? reasoningEffort.value : "off" },
+                                  })
+                                );
+                              }
+                            }
+                          })}
+                          style={`position:relative;width:34px;height:20px;border-radius:9999px;cursor:pointer;border:none;transition:background-color 0.2s;${thinkingEnabled.value ? "background:var(--accent, #3b82f6);" : "background:var(--surface-3);border:1px solid var(--border);"}`}
+                          title="Toggle AI Thinking"
+                        >
+                          <div
+                            style={`position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:9999px;box-shadow:0 1px 3px rgba(0,0,0,0.3);transition:transform 0.2s, background-color 0.2s;transform:${thinkingEnabled.value ? "translateX(14px)" : "translateX(0px)"};background:${thinkingEnabled.value ? "var(--toggle-knob-active, #ffffff)" : "var(--toggle-knob-off, #ffffff)"};`}
+                          />
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    /* Non-Reasoning Direct Generation Explainer */
+                    <div style="padding:0.375rem;display:flex;flex-direction:column;gap:0.375rem;">
+                      <div style="font-size:0.8125rem;font-weight:600;color:var(--text-primary);display:flex;align-items:center;gap:0.375rem;">
+                        <LuZap style="width:0.875rem;height:0.875rem;color:var(--warning, #f59e0b);" />
+                        Direct Response Model
+                      </div>
+                      <div style="font-size:0.75rem;line-height:1.4;color:var(--text-secondary);">
+                        This model generates responses directly without an extended reasoning or thinking phase. Reasoning effort cannot be adjusted.
+                      </div>
+                      <div style="font-size:0.6875rem;padding:0.25rem 0.5rem;border-radius:0.375rem;background:var(--surface-1);border:1px solid var(--border);color:var(--text-tertiary);">
+                        ⚡ Instant Generation · Zero Thinking Overhead
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
+            {/* CLI Mode Explainer Notice Banner */}
+            {(selectedProvider.value.startsWith("cli") || selectedModel.value.startsWith("cli:")) && (
+              <div style="display:flex;align-items:center;gap:0.375rem;padding:0.3125rem 0.625rem;border-radius:0.375rem;background:rgba(59,130,246,0.06);border:1px solid rgba(59,130,246,0.18);font-size:0.6875rem;color:var(--text-secondary);margin-bottom:0.375rem;">
+                <LuSparkles style="width:0.75rem;height:0.75rem;color:var(--accent);flex-shrink:0;" />
+                <span style="line-height:1.3;">
+                  Runs locally via {selectedModel.value.includes("claude") ? "Claude Code" : selectedModel.value.includes("antigravity") ? "Antigravity CLI" : "Codex CLI"}. Zero BusinessKit API costs.
+                </span>
               </div>
             )}
 
@@ -2107,6 +2539,7 @@ export default component$(() => {
                     slashMenuOpen.value = true;
                     modelSwitcherOpen.value = false;
                     autoMenuOpen.value = false;
+                    effortMenuOpen.value = false;
                   }
                   target.style.height = "auto";
                   target.style.height = `${Math.min(Math.max(target.scrollHeight, 36), 220)}px`;
@@ -2126,7 +2559,7 @@ export default component$(() => {
 
               {/* Control bar inside composer (All pills uniform 21px height) */}
               <div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;padding-top:0.25rem;">
-                <div style="display:flex;align-items:center;gap:0.375rem;">
+                <div style="display:flex;align-items:center;gap:0.375rem;flex-wrap:nowrap;overflow-x:auto;">
                   {/* Slash Commands / Quick Actions (/) (21px height) */}
                   <button
                     type="button"
@@ -2138,11 +2571,12 @@ export default component$(() => {
                       slashMenuOpen.value = !slashMenuOpen.value;
                       modelSwitcherOpen.value = false;
                       autoMenuOpen.value = false;
+                      effortMenuOpen.value = false;
                       domainDropdownOpen.value = false;
                       mobileSessionsOpen.value = false;
                     })}
                     title="Quick action slash commands (/)"
-                    style="height:21px;width:21px;min-height:21px;min-width:21px;max-height:21px;max-width:21px;border-radius:0.25rem;background:var(--surface-3);border:1px solid var(--border);color:var(--text-secondary);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;padding:0;box-sizing:border-box;font-weight:600;font-size:0.8125rem;line-height:1;"
+                    style={`height:21px;width:21px;min-height:21px;min-width:21px;max-height:21px;max-width:21px;border-radius:0.25rem;background:${selectedProvider.value.startsWith("cli") || selectedModel.value.startsWith("cli:") ? "var(--surface-1)" : "var(--surface-3)"};border:1px solid var(--border);color:var(--text-secondary);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;padding:0;box-sizing:border-box;font-weight:600;font-size:0.8125rem;line-height:1;`}
                   >
                     <span>/</span>
                   </button>
@@ -2151,10 +2585,21 @@ export default component$(() => {
                   <label
                     for="agent-page-file-input"
                     title="Attach file, invoice image, or PDF (+)"
-                    style="height:21px;width:21px;min-height:21px;min-width:21px;max-height:21px;max-width:21px;border-radius:0.25rem;background:var(--surface-3);border:1px solid var(--border);color:var(--text-secondary);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;padding:0;box-sizing:border-box;user-select:none;"
+                    style={`height:21px;width:21px;min-height:21px;min-width:21px;max-height:21px;max-width:21px;border-radius:0.25rem;background:${selectedProvider.value.startsWith("cli") || selectedModel.value.startsWith("cli:") ? "var(--surface-1)" : "var(--surface-3)"};border:1px solid var(--border);color:var(--text-secondary);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;padding:0;box-sizing:border-box;user-select:none;`}
                   >
                     <LuPlus style="width:0.8125rem;height:0.8125rem;pointer-events:none;" />
                   </label>
+
+                  {/* CLI Mode Badge Pill (when CLI provider/model is active) */}
+                  {(selectedProvider.value.startsWith("cli") || selectedModel.value.startsWith("cli:")) && (
+                    <span
+                      style="height:21px;min-height:21px;max-height:21px;display:inline-flex;align-items:center;gap:0.3rem;padding:0 6px;border-radius:0.25rem;background:var(--surface-1);border:1px solid var(--border);color:var(--text-primary);font-size:0.6875rem;font-weight:600;box-sizing:border-box;line-height:1;white-space:nowrap;"
+                      title="Running via local CLI & Stdio MCP server (Zero BusinessKit inference charges)"
+                    >
+                      <ProviderIcon provider={selectedProvider.value} size="0.75rem" />
+                      <span>CLI</span>
+                    </span>
+                  )}
 
                   {/* Model Pill (Opens Model Switcher Bottom-Up, 21px height) */}
                   <button
@@ -2164,16 +2609,50 @@ export default component$(() => {
                       modelSwitcherOpen.value = !modelSwitcherOpen.value;
                       slashMenuOpen.value = false;
                       autoMenuOpen.value = false;
+                      effortMenuOpen.value = false;
+                      if (modelSwitcherOpen.value) {
+                        providerTab.value = findProviderForModel(selectedModel.value) || selectedProvider.value;
+                      }
                     })}
                     title="Click to switch AI Model"
-                    style="height:21px;min-height:21px;max-height:21px;display:inline-flex;align-items:center;gap:0.3rem;padding:0 6px;border-radius:0.25rem;background:var(--surface-3);border:1px solid var(--border);font-size:0.6875rem;font-weight:500;color:var(--text-primary);cursor:pointer;box-sizing:border-box;line-height:1;"
+                    style={`height:21px;min-height:21px;max-height:21px;display:inline-flex;align-items:center;gap:0.3rem;padding:0 6px;border-radius:0.25rem;background:${selectedProvider.value.startsWith("cli") || selectedModel.value.startsWith("cli:") ? "var(--surface-1)" : "var(--surface-3)"};border:1px solid var(--border);font-size:0.6875rem;font-weight:500;color:var(--text-primary);cursor:pointer;box-sizing:border-box;line-height:1;`}
                   >
-                    <ProviderIcon provider={selectedProvider.value} size="0.75rem" />
-                    <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:130px;">
+                    <ProviderIcon model={selectedModel.value} provider={selectedProvider.value} size="0.75rem" />
+                    <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:115px;">
                       {getModelDisplayName(selectedModel.value)}
                     </span>
                     <LuChevronDown style="width:0.625rem;height:0.625rem;opacity:0.6;flex-shrink:0;" />
                   </button>
+
+                  {/* Thinking / Reasoning Effort Pill (shown when model supports reasoning or in CLI mode, 21px height) */}
+                  {modelSupportsReasoning(selectedModel.value, selectedProvider.value) && (
+                    <button
+                      type="button"
+                      data-agent-trigger="true"
+                      onClick$={$(() => {
+                        effortMenuOpen.value = !effortMenuOpen.value;
+                        modelSwitcherOpen.value = false;
+                        autoMenuOpen.value = false;
+                        slashMenuOpen.value = false;
+                      })}
+                      title="Set AI Thinking / Reasoning Effort"
+                      style="height:21px;min-height:21px;max-height:21px;display:inline-flex;align-items:center;gap:0.25rem;padding:0 6px;border-radius:0.25rem;background:var(--surface-1);border:1px solid var(--border);font-size:0.6875rem;font-weight:500;color:var(--text-primary);cursor:pointer;box-sizing:border-box;line-height:1;white-space:nowrap;"
+                    >
+                      <LuSparkles style={`width:0.625rem;height:0.625rem;flex-shrink:0;${thinkingEnabled.value ? "color:var(--accent);" : "color:var(--text-tertiary);opacity:0.6;"}`} />
+                      <span>
+                        {reasoningEffort.value === "low"
+                          ? "Low"
+                          : reasoningEffort.value === "extra"
+                          ? "Extra"
+                          : reasoningEffort.value === "max"
+                          ? "Max"
+                          : reasoningEffort.value === "high"
+                          ? "High"
+                          : "Medium"}
+                      </span>
+                      <LuChevronDown style="width:0.625rem;height:0.625rem;opacity:0.6;flex-shrink:0;" />
+                    </button>
+                  )}
 
                   {/* Auto Tools Dropdown Switch (21px height) */}
                   <button
@@ -2183,6 +2662,7 @@ export default component$(() => {
                       autoMenuOpen.value = !autoMenuOpen.value;
                       modelSwitcherOpen.value = false;
                       slashMenuOpen.value = false;
+                      effortMenuOpen.value = false;
                     })}
                     title="Switch tool execution mode"
                     style={
@@ -2190,6 +2670,8 @@ export default component$(() => {
                         ? "height:21px;min-height:21px;max-height:21px;display:inline-flex;align-items:center;gap:0.25rem;padding:0 6px;border-radius:0.25rem;background:var(--success-soft, rgba(16,185,129,0.1));border:1px solid rgba(16,185,129,0.25);font-size:0.6875rem;font-weight:500;color:var(--success);cursor:pointer;box-sizing:border-box;line-height:1;"
                         : autoMode.value === "ask"
                         ? "height:21px;min-height:21px;max-height:21px;display:inline-flex;align-items:center;gap:0.25rem;padding:0 6px;border-radius:0.25rem;background:var(--warning-soft, rgba(245,158,11,0.1));border:1px solid rgba(245,158,11,0.25);font-size:0.6875rem;font-weight:500;color:var(--warning, #f59e0b);cursor:pointer;box-sizing:border-box;line-height:1;"
+                        : selectedProvider.value.startsWith("cli") || selectedModel.value.startsWith("cli:")
+                        ? "height:21px;min-height:21px;max-height:21px;display:inline-flex;align-items:center;gap:0.25rem;padding:0 6px;border-radius:0.25rem;background:var(--surface-1);border:1px solid var(--border);font-size:0.6875rem;font-weight:500;color:var(--text-secondary);cursor:pointer;box-sizing:border-box;line-height:1;"
                         : "height:21px;min-height:21px;max-height:21px;display:inline-flex;align-items:center;gap:0.25rem;padding:0 6px;border-radius:0.25rem;background:var(--surface-3);border:1px solid var(--border);font-size:0.6875rem;font-weight:500;color:var(--text-secondary);cursor:pointer;box-sizing:border-box;line-height:1;"
                     }
                   >

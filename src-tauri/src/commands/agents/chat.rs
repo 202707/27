@@ -72,6 +72,8 @@ pub struct ChatSession {
     pub title: String,
     pub model: Option<String>,
     pub provider: Option<String>,
+    pub mode: Option<String>,
+    pub cli_resume_ref: Option<String>,
     pub total_tokens: i64,
     pub prompt_tokens: i64,
     pub completion_tokens: i64,
@@ -490,7 +492,7 @@ async fn resolve_provider(
 
 // ── System Prompt Builder ──────────────────────────────────────────────────────
 
-async fn build_system_prompt(conn: &crate::db::turso::TursoConn, profile_id: &str) -> String {
+pub(crate) async fn build_system_prompt(conn: &crate::db::turso::TursoConn, profile_id: &str) -> String {
     // 1. Pull Active Logged-in User (Owner / Operator)
     let mut active_user_display: Option<String> = None;
     if let Ok(mut rows) = conn
@@ -855,6 +857,7 @@ async fn run_openai_compatible_turn(
     api_key: &str,
     model: &str,
     is_openrouter: bool,
+    reasoning_effort: Option<&str>,
     system_prompt: &str,
     messages: &[Value],
     tools_list: &[tools::ToolSpec],
@@ -877,6 +880,22 @@ async fn run_openai_compatible_turn(
     if !tools_json.is_empty() {
         req_body_map.insert("tools".into(), json!(tools_json));
     }
+
+    if let Some(effort) = reasoning_effort {
+        let eff_trim = effort.trim().to_lowercase();
+        if !eff_trim.is_empty() && eff_trim != "off" && eff_trim != "auto" {
+            let effort_val = match eff_trim.as_str() {
+                "fast" => "low",
+                "extra" | "max" => "high",
+                other => other,
+            };
+            req_body_map.insert("reasoning_effort".into(), json!(effort_val));
+            if is_openrouter {
+                req_body_map.insert("reasoning".into(), json!({ "effort": effort_val }));
+            }
+        }
+    }
+
     let req_body = Value::Object(req_body_map);
 
     let mut req = client
@@ -1032,6 +1051,7 @@ async fn run_anthropic_turn(
     client: &reqwest::Client,
     api_key: &str,
     model: &str,
+    reasoning_effort: Option<&str>,
     system_prompt: &str,
     messages: &[Value],
     tools_list: &[tools::ToolSpec],
@@ -1050,6 +1070,26 @@ async fn run_anthropic_turn(
     if !tools_json.is_empty() {
         req_body_map.insert("tools".into(), json!(tools_json));
     }
+
+    if let Some(effort) = reasoning_effort {
+        let eff_trim = effort.trim().to_lowercase();
+        if !eff_trim.is_empty() && eff_trim != "off" && eff_trim != "auto" {
+            let budget = match eff_trim.as_str() {
+                "low" | "fast" => 2048,
+                "medium" => 8192,
+                "high" => 16384,
+                "extra" => 32768,
+                "max" => 64000,
+                _ => 2048,
+            };
+            req_body_map.insert("thinking".into(), json!({
+                "type": "enabled",
+                "budget_tokens": budget
+            }));
+            req_body_map.insert("max_tokens".into(), json!(budget + 4096));
+        }
+    }
+
     let req_body = Value::Object(req_body_map);
 
     let resp = client
@@ -1207,9 +1247,61 @@ pub async fn start_chat_session(
         }
     }
 
+    let eff_mode = if let Some(ref p) = provider {
+        if p.starts_with("cli_") || p == "cli" {
+            "cli".to_string()
+        } else {
+            "hosted".to_string()
+        }
+    } else {
+        "hosted".to_string()
+    };
+
+    // Reuse existing 0-message draft session if available for this profile
+    if let Ok(mut check_rows) = conn
+        .query(
+            "SELECT id FROM agent_chat_sessions WHERE profile_id = ?1 AND message_count = 0 ORDER BY updated_at DESC LIMIT 1",
+            crate::turso_params![profile_id.clone()],
+        )
+        .await
+    {
+        if let Ok(Some(row)) = check_rows.next().await {
+            if let Ok(existing_id) = row.get::<String>(0) {
+                let _ = conn
+                    .execute(
+                        "UPDATE agent_chat_sessions SET title = ?1, model = ?2, provider = ?3, mode = ?4, updated_at = strftime('%s','now') WHERE id = ?5",
+                        crate::turso_params![session_title.clone(), model.clone(), provider.clone(), eff_mode.clone(), existing_id.clone()],
+                    )
+                    .await;
+                return Ok(ChatSession {
+                    id: existing_id,
+                    profile_id,
+                    user_id: eff_user_id,
+                    staff_id: eff_staff_id,
+                    title: session_title,
+                    model,
+                    provider,
+                    mode: Some(eff_mode),
+                    cli_resume_ref: None,
+                    total_tokens: 0,
+                    prompt_tokens: 0,
+                    completion_tokens: 0,
+                    total_cost: 0.0,
+                    message_count: 0,
+                    tool_call_count: 0,
+                    last_message_preview: None,
+                    is_pinned: false,
+                    is_saved: false,
+                    created_at: chrono::Utc::now().timestamp(),
+                    updated_at: chrono::Utc::now().timestamp(),
+                });
+            }
+        }
+    }
+
     conn.execute(
-        "INSERT INTO agent_chat_sessions (id, profile_id, user_id, staff_id, title, model, provider, total_tokens, prompt_tokens, completion_tokens, total_cost, message_count, tool_call_count, last_message_preview, created_at, updated_at) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, 0, 0, 0.0, 0, 0, NULL, strftime('%s','now'), strftime('%s','now'))",
+        "INSERT INTO agent_chat_sessions (id, profile_id, user_id, staff_id, title, model, provider, mode, cli_resume_ref, total_tokens, prompt_tokens, completion_tokens, total_cost, message_count, tool_call_count, last_message_preview, created_at, updated_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, NULL, 0, 0, 0, 0.0, 0, 0, NULL, strftime('%s','now'), strftime('%s','now'))",
         crate::turso_params![
             session_id.clone(),
             profile_id.clone(),
@@ -1218,6 +1310,7 @@ pub async fn start_chat_session(
             session_title.clone(),
             model.clone(),
             provider.clone(),
+            eff_mode.clone(),
         ],
     )
     .await
@@ -1231,6 +1324,8 @@ pub async fn start_chat_session(
         title: session_title,
         model,
         provider,
+        mode: Some(eff_mode),
+        cli_resume_ref: None,
         total_tokens: 0,
         prompt_tokens: 0,
         completion_tokens: 0,
@@ -1254,10 +1349,18 @@ pub async fn list_chat_sessions(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
+    // Clean up abandoned 0-message sessions older than 5 minutes
+    let _ = conn
+        .execute(
+            "DELETE FROM agent_chat_sessions WHERE profile_id = ?1 AND message_count = 0 AND created_at < (strftime('%s','now') - 300)",
+            crate::turso_params![profile_id.clone()],
+        )
+        .await;
+
     let mut rows = conn
         .query(
-            "SELECT id, profile_id, user_id, staff_id, title, model, provider, total_tokens, prompt_tokens, completion_tokens, total_cost, message_count, tool_call_count, last_message_preview, COALESCE(is_pinned, 0), COALESCE(is_saved, 0), created_at, updated_at \
-             FROM agent_chat_sessions WHERE profile_id = ?1 ORDER BY is_pinned DESC, updated_at DESC LIMIT 100",
+            "SELECT id, profile_id, user_id, staff_id, title, model, provider, COALESCE(mode, 'hosted'), cli_resume_ref, total_tokens, prompt_tokens, completion_tokens, total_cost, message_count, tool_call_count, last_message_preview, COALESCE(is_pinned, 0), COALESCE(is_saved, 0), created_at, updated_at \
+             FROM agent_chat_sessions WHERE profile_id = ?1 AND (message_count > 0 OR is_pinned = 1) ORDER BY is_pinned DESC, updated_at DESC LIMIT 100",
             crate::turso_params![profile_id],
         )
         .await
@@ -1273,17 +1376,19 @@ pub async fn list_chat_sessions(
             title: row.get(4).unwrap_or_else(|_| "Conversation".into()),
             model: row.get(5).unwrap_or(None),
             provider: row.get(6).unwrap_or(None),
-            total_tokens: row.get::<i64>(7).unwrap_or(0),
-            prompt_tokens: row.get::<i64>(8).unwrap_or(0),
-            completion_tokens: row.get::<i64>(9).unwrap_or(0),
-            total_cost: row.get::<f64>(10).unwrap_or(0.0),
-            message_count: row.get::<i64>(11).unwrap_or(0),
-            tool_call_count: row.get::<i64>(12).unwrap_or(0),
-            last_message_preview: row.get(13).unwrap_or(None),
-            is_pinned: row.get::<i64>(14).unwrap_or(0) == 1,
-            is_saved: row.get::<i64>(15).unwrap_or(0) == 1,
-            created_at: row.get::<i64>(16).unwrap_or(0),
-            updated_at: row.get::<i64>(17).unwrap_or(0),
+            mode: row.get(7).unwrap_or(Some("hosted".into())),
+            cli_resume_ref: row.get(8).unwrap_or(None),
+            total_tokens: row.get::<i64>(9).unwrap_or(0),
+            prompt_tokens: row.get::<i64>(10).unwrap_or(0),
+            completion_tokens: row.get::<i64>(11).unwrap_or(0),
+            total_cost: row.get::<f64>(12).unwrap_or(0.0),
+            message_count: row.get::<i64>(13).unwrap_or(0),
+            tool_call_count: row.get::<i64>(14).unwrap_or(0),
+            last_message_preview: row.get(15).unwrap_or(None),
+            is_pinned: row.get::<i64>(16).unwrap_or(0) == 1,
+            is_saved: row.get::<i64>(17).unwrap_or(0) == 1,
+            created_at: row.get::<i64>(18).unwrap_or(0),
+            updated_at: row.get::<i64>(19).unwrap_or(0),
         });
     }
 
@@ -1447,6 +1552,7 @@ pub async fn send_chat_message(
     model: Option<String>,
     domain: Option<String>,
     attachment: Option<AttachmentPayload>,
+    reasoning_effort: Option<String>,
     app: AppHandle,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
@@ -1455,14 +1561,25 @@ pub async fn send_chat_message(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    // 1. Resolve Provider & API Key
-    let resolved_provider = resolve_provider(
-        &conn,
-        &profile_id,
-        provider.as_deref(),
-        model.as_deref(),
-    )
-    .await?;
+    // 1. Check if CLI provider (e.g. cli:claude, cli:codex)
+    let mut eff_provider = provider.clone().unwrap_or_default().trim().to_lowercase();
+    if eff_provider.is_empty() {
+        if let Ok(mut s_rows) = conn
+            .query(
+                "SELECT provider FROM agent_chat_sessions WHERE id = ?1",
+                crate::turso_params![session_id.clone()],
+            )
+            .await
+        {
+            if let Ok(Some(s_row)) = s_rows.next().await {
+                if let Ok(Some(sp)) = s_row.get::<Option<String>>(0) {
+                    eff_provider = sp.trim().to_lowercase();
+                }
+            }
+        }
+    }
+
+    let is_cli = eff_provider.starts_with("cli:") || eff_provider.starts_with("cli_");
 
     // 2. Persist user message to UserDB
     let user_msg_id = format!("msg_{}", &Uuid::new_v4().to_string().replace('-', "")[..12]);
@@ -1497,6 +1614,34 @@ pub async fn send_chat_message(
             ).await;
         }
     }
+
+    // If CLI mode, branch into CLI runner directly
+    if is_cli {
+        let cancel_flag = state.chat_cancels.register(&request_id).await;
+        let res = super::cli::run_cli_turn(
+            &session_id,
+            &message,
+            &request_id,
+            &eff_provider,
+            model.as_deref(),
+            reasoning_effort.as_deref(),
+            &app,
+            &state,
+            &cancel_flag,
+        )
+        .await;
+        state.chat_cancels.remove(&request_id).await;
+        return res;
+    }
+
+    // 3. Hosted Provider Path: Resolve Provider & API Key
+    let resolved_provider = resolve_provider(
+        &conn,
+        &profile_id,
+        provider.as_deref(),
+        model.as_deref(),
+    )
+    .await?;
 
     // 3. Build system prompt & load message history
     let system_prompt = build_system_prompt(&conn, &profile_id).await;
@@ -1712,6 +1857,7 @@ pub async fn send_chat_message(
                     api_key,
                     model,
                     *is_openrouter,
+                    reasoning_effort.as_deref(),
                     &system_prompt,
                     &conversation_messages,
                     &active_tools,
@@ -1727,6 +1873,7 @@ pub async fn send_chat_message(
                     &client,
                     api_key,
                     model,
+                    reasoning_effort.as_deref(),
                     &system_prompt,
                     &conversation_messages,
                     &active_tools,
@@ -2032,6 +2179,7 @@ pub struct ModelPriceInfo {
     pub prompt_price_1m: f64,
     pub completion_price_1m: f64,
     pub formatted: String,
+    pub supports_reasoning: bool,
 }
 
 #[tauri::command]
@@ -2062,12 +2210,34 @@ pub async fn get_openrouter_pricing() -> Result<HashMap<String, ModelPriceInfo>,
                 let name = m.get("name").and_then(|v| v.as_str()).unwrap_or(id).to_string();
                 let formatted = format!("${:.2} / ${:.2}", p_val, c_val);
 
+                let id_lower = id.to_lowercase();
+                let supports_reasoning = m.get("supported_parameters")
+                    .and_then(|p| p.as_array())
+                    .map(|arr| arr.iter().any(|v| {
+                        let s = v.as_str().unwrap_or("");
+                        s == "reasoning" || s == "include_reasoning" || s == "reasoning_effort"
+                    }))
+                    .unwrap_or(false)
+                    || id_lower.contains("r1")
+                    || id_lower.contains("reasoner")
+                    || id_lower.contains("thinking")
+                    || id_lower.contains("o1")
+                    || id_lower.contains("o3")
+                    || id_lower.contains("o4")
+                    || id_lower.contains("gpt-5")
+                    || id_lower.contains("claude-3-7")
+                    || id_lower.contains("claude-4")
+                    || id_lower.contains("claude-5")
+                    || id_lower.contains("gemini-3")
+                    || id_lower.contains("gemini-2.5-pro");
+
                 let info = ModelPriceInfo {
                     id: id.to_string(),
                     name,
                     prompt_price_1m: p_val,
                     completion_price_1m: c_val,
                     formatted,
+                    supports_reasoning,
                 };
 
                 // Insert exact id

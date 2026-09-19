@@ -1,49 +1,31 @@
-Screenshot 2026-09-11 at 1.52.26 AM.png
-[Attached: Screenshot 2026-09-11 at 1.52.26 AM.png]
 /add-inventory-from-invoice
-just now
-I have successfully processed and recorded the purchase invoice #INV-MED-44024 from Sun Pharma Healthcare.
-Goods Receipt Summary
-•
-Document Number: GR-0028
-•
-Warehouse: Main Warehouse
-•
-Vendor: Sun Pharma Healthcare
-•
-Invoice Date: 2026-09-11
-•
-Payment Terms: Net 30 (Confirmed)
-Items Received
 
-| Item | SKU / Batch | Quantity (Billed + Free) | Rate | Discounts & Tax | New Stock Level |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| URISPAS TAB | 8JCXZ09RC3 <br>BATCH-SP991 | 50 pcs (+ 5 free) <br>*Total: 55 pcs* | ₹120.00 | Trade: 10%, Special: 2% <br>GST: 18%, MRP: ₹180.00 | 55.0 |
+For New Products:
+Selling Price (Rate) = Cost + % ?
+Discount = % ?
+6m ago
 
-The stock levels and ledger movements have been successfully updated!
-Purchase Invoice Received
+Copy
+
+Retry
+To add inventory from an invoice, I'll need a few more details from you.
+Could you please provide:
+4.
+The Invoice: You can upload the invoice file (PDF or image) or just paste the text details here (Vendor name, items, quantities, rates, etc.).
+5.
+Pricing Rules:
+Markup %: What percentage should be added to the cost to calculate the Selling Price? (Selling Price = Cost + ?*%)
+Discount %: What is the default discount percentage for these items? (Discount = ?* %)
+Once you provide the invoice and those numbers, I'll process the invoice and add the stock to your inventory!
+view_file
 Applied
-doc_number:
-GR-0028
-document_id:
-doc_2f9fbe048759
-grand_total:
-6244.5
-invoice_number:
-INV-MED-44024
-items_received:
-URISPAS TAB (SKU: 8JCXZ09RC3) (+55 @ ₹124.89)
-lines_count:
-1
-movement_type:
-purchase
-status:
-confirmed
-subtotal:
-6244.5
-vendor_id:
-vnd-1789067060444098
-vendor_name:
-Sun Pharma Healthcare
-warehouse:
-Main Warehouse
+6m ago
+
+Copy
+just testing
+6m ago
+
+Copy
+
+Retry
+Hello! The BusinessKit Autonomous Assistant is ready and connected. Let me know if you'd like to test out any inventory, contact, invoice, or blogging capabilities!

@@ -439,9 +439,10 @@ export const sendChatMessage = (
   provider?: string,
   model?: string,
   domain?: string,
-  attachment?: import("./types").AttachmentPayload
+  attachment?: import("./types").AttachmentPayload,
+  reasoningEffort?: string
 ) =>
-  invoke<void>("send_chat_message", { sessionId, message, requestId, provider, model, domain, attachment });
+  invoke<void>("send_chat_message", { sessionId, message, requestId, provider, model, domain, attachment, reasoningEffort });
 
 export const stopChatSession = (requestId: string) =>
   invoke<void>("stop_chat_session", { requestId });
@@ -458,6 +459,7 @@ export interface OpenRouterPriceInfo {
   prompt_price_1m: number;
   completion_price_1m: number;
   formatted: string;
+  supports_reasoning?: boolean;
 }
 
 export const renameChatSession = (sessionId: string, title: string) =>
@@ -475,7 +477,23 @@ export const deleteChatSession = (sessionId: string) =>
 export const getOpenRouterPricing = () =>
   invoke<Record<string, OpenRouterPriceInfo>>("get_openrouter_pricing");
 
+export interface CliModelStatus {
+  provider: string;
+  model_id: string;
+  active_model: string;
+  active_effort: string;
+  thinking_enabled: boolean;
+  source_path: string;
+}
+
+export const getActiveCliModels = () =>
+  invoke<Record<string, CliModelStatus>>("get_active_cli_models");
+
+export const setCliActiveModel = (provider: string, modelId: string, effort?: string) =>
+  invoke<CliModelStatus>("set_cli_active_model", { provider, modelId, effort });
+
 // ── Window Management (Multi-Window Workspaces) ──────────────────────────────
 export const openProfileWindow = (profileId: string, title?: string) =>
   invoke<void>("open_profile_window", { profileId, title });
+
 

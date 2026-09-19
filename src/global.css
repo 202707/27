@@ -53,6 +53,8 @@
   --border-strong: #C0C0C0;
   --muted: #F0EEE7;
   --field-fill: #F5F5F5;
+  --toggle-knob-active: #ffffff;
+  --toggle-knob-off: #ffffff;
 
   /* Badges */
   --badge-background: #F5F5F5;
@@ -138,8 +140,10 @@
 
   --border: #444444;
   --border-strong: #555555;
-  --muted: #323232;
-  --field-fill: #383838;
+  --muted: #242424;
+  --field-fill: #1E1E1E;
+  --toggle-knob-active: #18181b;
+  --toggle-knob-off: #a1a1aa;
 
   --badge-background: #383838;
   --badge-text: #BFBFBF;
