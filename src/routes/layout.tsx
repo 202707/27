@@ -40,7 +40,7 @@ import { invoke } from "@tauri-apps/api/core";
 import AppSidebar from "~/components/app/AppSidebar";
 import AppTopbar from "~/components/app/AppTopbar";
 import TitleBar from "~/components/app/TitleBar";
-import { AgentChatSidebar } from "~/components/app/AgentChatSidebar";
+import { AgentChatSidebar } from "~/components/agents/AgentChatSidebar";
 import { SqlRunnerSidebar } from "~/components/app/SqlRunnerSidebar";
 import { PendingInvitesModal } from "~/components/PendingInvitesModal";
 import type { LicenseStatus, Organization, Profile } from "~/lib/types";

@@ -36,6 +36,7 @@ import { StaysTabs } from "~/components/shop/stays/StaysTabs";
 import { AccountTabs } from "~/components/account/AccountTabs";
 import { TaxTabs } from "~/components/account/TaxTabs";
 import { MediaTabs } from "~/components/media/MediaTabs";
+import { AgentTabs } from "~/components/agents/AgentTabs";
 import { ShopStaffSelector } from "~/components/shop/ShopStaffSelector";
 
 const AppsIcon = (props: { style?: string }) => (
@@ -565,6 +566,9 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
           )}
           {loc.url.pathname.startsWith("/dashboard/media") && (
             <MediaTabs />
+          )}
+          {loc.url.pathname.startsWith("/dashboard/agents") && (
+            <AgentTabs />
           )}
         </div>
 

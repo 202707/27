@@ -73,6 +73,7 @@ pub struct ChatSession {
     pub model: Option<String>,
     pub provider: Option<String>,
     pub mode: Option<String>,
+    pub domain: Option<String>,
     pub cli_resume_ref: Option<String>,
     pub total_tokens: i64,
     pub prompt_tokens: i64,
@@ -1206,6 +1207,7 @@ pub async fn start_chat_session(
     staff_id: Option<String>,
     model: Option<String>,
     provider: Option<String>,
+    domain: Option<String>,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ChatSession, String> {
     state.require_license().await?;
@@ -1260,17 +1262,19 @@ pub async fn start_chat_session(
     // Reuse existing 0-message draft session if available for this profile
     if let Ok(mut check_rows) = conn
         .query(
-            "SELECT id FROM agent_chat_sessions WHERE profile_id = ?1 AND message_count = 0 ORDER BY updated_at DESC LIMIT 1",
+            "SELECT id, domain FROM agent_chat_sessions WHERE profile_id = ?1 AND message_count = 0 ORDER BY updated_at DESC LIMIT 1",
             crate::turso_params![profile_id.clone()],
         )
         .await
     {
         if let Ok(Some(row)) = check_rows.next().await {
             if let Ok(existing_id) = row.get::<String>(0) {
+                let existing_domain: Option<String> = row.get(1).unwrap_or(None);
+                let final_domain = domain.clone().or(existing_domain);
                 let _ = conn
                     .execute(
-                        "UPDATE agent_chat_sessions SET title = ?1, model = ?2, provider = ?3, mode = ?4, updated_at = strftime('%s','now') WHERE id = ?5",
-                        crate::turso_params![session_title.clone(), model.clone(), provider.clone(), eff_mode.clone(), existing_id.clone()],
+                        "UPDATE agent_chat_sessions SET title = ?1, model = ?2, provider = ?3, mode = ?4, domain = ?5, updated_at = strftime('%s','now') WHERE id = ?6",
+                        crate::turso_params![session_title.clone(), model.clone(), provider.clone(), eff_mode.clone(), final_domain.clone(), existing_id.clone()],
                     )
                     .await;
                 return Ok(ChatSession {
@@ -1282,6 +1286,7 @@ pub async fn start_chat_session(
                     model,
                     provider,
                     mode: Some(eff_mode),
+                    domain: final_domain,
                     cli_resume_ref: None,
                     total_tokens: 0,
                     prompt_tokens: 0,
@@ -1300,8 +1305,8 @@ pub async fn start_chat_session(
     }
 
     conn.execute(
-        "INSERT INTO agent_chat_sessions (id, profile_id, user_id, staff_id, title, model, provider, mode, cli_resume_ref, total_tokens, prompt_tokens, completion_tokens, total_cost, message_count, tool_call_count, last_message_preview, created_at, updated_at) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, NULL, 0, 0, 0, 0.0, 0, 0, NULL, strftime('%s','now'), strftime('%s','now'))",
+        "INSERT INTO agent_chat_sessions (id, profile_id, user_id, staff_id, title, model, provider, mode, domain, cli_resume_ref, total_tokens, prompt_tokens, completion_tokens, total_cost, message_count, tool_call_count, last_message_preview, created_at, updated_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, NULL, 0, 0, 0, 0.0, 0, 0, NULL, strftime('%s','now'), strftime('%s','now'))",
         crate::turso_params![
             session_id.clone(),
             profile_id.clone(),
@@ -1311,6 +1316,7 @@ pub async fn start_chat_session(
             model.clone(),
             provider.clone(),
             eff_mode.clone(),
+            domain.clone(),
         ],
     )
     .await
@@ -1325,6 +1331,7 @@ pub async fn start_chat_session(
         model,
         provider,
         mode: Some(eff_mode),
+        domain,
         cli_resume_ref: None,
         total_tokens: 0,
         prompt_tokens: 0,
@@ -1359,7 +1366,7 @@ pub async fn list_chat_sessions(
 
     let mut rows = conn
         .query(
-            "SELECT id, profile_id, user_id, staff_id, title, model, provider, COALESCE(mode, 'hosted'), cli_resume_ref, total_tokens, prompt_tokens, completion_tokens, total_cost, message_count, tool_call_count, last_message_preview, COALESCE(is_pinned, 0), COALESCE(is_saved, 0), created_at, updated_at \
+            "SELECT id, profile_id, user_id, staff_id, title, model, provider, COALESCE(mode, 'hosted'), domain, cli_resume_ref, total_tokens, prompt_tokens, completion_tokens, total_cost, message_count, tool_call_count, last_message_preview, COALESCE(is_pinned, 0), COALESCE(is_saved, 0), created_at, updated_at \
              FROM agent_chat_sessions WHERE profile_id = ?1 AND (message_count > 0 OR is_pinned = 1) ORDER BY is_pinned DESC, updated_at DESC LIMIT 100",
             crate::turso_params![profile_id],
         )
@@ -1377,18 +1384,19 @@ pub async fn list_chat_sessions(
             model: row.get(5).unwrap_or(None),
             provider: row.get(6).unwrap_or(None),
             mode: row.get(7).unwrap_or(Some("hosted".into())),
-            cli_resume_ref: row.get(8).unwrap_or(None),
-            total_tokens: row.get::<i64>(9).unwrap_or(0),
-            prompt_tokens: row.get::<i64>(10).unwrap_or(0),
-            completion_tokens: row.get::<i64>(11).unwrap_or(0),
-            total_cost: row.get::<f64>(12).unwrap_or(0.0),
-            message_count: row.get::<i64>(13).unwrap_or(0),
-            tool_call_count: row.get::<i64>(14).unwrap_or(0),
-            last_message_preview: row.get(15).unwrap_or(None),
-            is_pinned: row.get::<i64>(16).unwrap_or(0) == 1,
-            is_saved: row.get::<i64>(17).unwrap_or(0) == 1,
-            created_at: row.get::<i64>(18).unwrap_or(0),
-            updated_at: row.get::<i64>(19).unwrap_or(0),
+            domain: row.get(8).unwrap_or(None),
+            cli_resume_ref: row.get(9).unwrap_or(None),
+            total_tokens: row.get::<i64>(10).unwrap_or(0),
+            prompt_tokens: row.get::<i64>(11).unwrap_or(0),
+            completion_tokens: row.get::<i64>(12).unwrap_or(0),
+            total_cost: row.get::<f64>(13).unwrap_or(0.0),
+            message_count: row.get::<i64>(14).unwrap_or(0),
+            tool_call_count: row.get::<i64>(15).unwrap_or(0),
+            last_message_preview: row.get(16).unwrap_or(None),
+            is_pinned: row.get::<i64>(17).unwrap_or(0) == 1,
+            is_saved: row.get::<i64>(18).unwrap_or(0) == 1,
+            created_at: row.get::<i64>(19).unwrap_or(0),
+            updated_at: row.get::<i64>(20).unwrap_or(0),
         });
     }
 
@@ -1553,6 +1561,7 @@ pub async fn send_chat_message(
     domain: Option<String>,
     attachment: Option<AttachmentPayload>,
     reasoning_effort: Option<String>,
+    source_command_id: Option<String>,
     app: AppHandle,
     state: State<'_, Arc<AppState>>,
 ) -> Result<(), String> {
@@ -1561,23 +1570,54 @@ pub async fn send_chat_message(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    // 1. Check if CLI provider (e.g. cli:claude, cli:codex)
+    // 1. Check if CLI provider (e.g. cli:claude, cli:codex) and read session's stored domain
     let mut eff_provider = provider.clone().unwrap_or_default().trim().to_lowercase();
-    if eff_provider.is_empty() {
-        if let Ok(mut s_rows) = conn
-            .query(
-                "SELECT provider FROM agent_chat_sessions WHERE id = ?1",
-                crate::turso_params![session_id.clone()],
-            )
-            .await
-        {
-            if let Ok(Some(s_row)) = s_rows.next().await {
+    let mut session_domain: Option<String> = None;
+
+    if let Ok(mut s_rows) = conn
+        .query(
+            "SELECT provider, domain FROM agent_chat_sessions WHERE id = ?1",
+            crate::turso_params![session_id.clone()],
+        )
+        .await
+    {
+        if let Ok(Some(s_row)) = s_rows.next().await {
+            if eff_provider.is_empty() {
                 if let Ok(Some(sp)) = s_row.get::<Option<String>>(0) {
                     eff_provider = sp.trim().to_lowercase();
                 }
             }
+            session_domain = s_row.get(1).unwrap_or(None);
         }
     }
+
+    // Tier 3 Server-Side Source of Truth:
+    // Look up domain directly from stored agent_chat_sessions record.
+    // Client parameter is completely ignored if DB has a record, preventing any client-side drift.
+    let eff_domain = match session_domain {
+        Some(d) => {
+            let trimmed = d.trim().to_lowercase();
+            if trimmed.is_empty() || trimmed == "all" {
+                None
+            } else {
+                Some(trimmed)
+            }
+        }
+        None => {
+            // Legacy session created prior to domain migration:
+            // Backfill and permanently store domain in SQLite if provided
+            let fallback = domain.filter(|d| !d.trim().is_empty() && d.trim() != "all");
+            if let Some(ref fb) = fallback {
+                let _ = conn
+                    .execute(
+                        "UPDATE agent_chat_sessions SET domain = ?1 WHERE id = ?2 AND domain IS NULL",
+                        crate::turso_params![fb.clone(), session_id.clone()],
+                    )
+                    .await;
+            }
+            fallback
+        }
+    };
 
     let is_cli = eff_provider.starts_with("cli:") || eff_provider.starts_with("cli_");
 
@@ -1779,13 +1819,27 @@ pub async fn send_chat_message(
     }
 
     // 4. Resolve Active Tools:
-    // Fast-path: If user message matches an explicit slash command (e.g. /add-inventory-from-invoice),
-    // pass ONLY the 1 exact tool needed (zero bloat, max accuracy, instant response).
-    // Otherwise, filter tools by domain (e.g. "shop", "crm", "content", or "all").
-    let active_tools = if let Some(cmd_tools) = tools::tools_for_slash_command(&message) {
+    // Tier 1 (Command-Level Tool Scoping): If message originated from a clicked command,
+    // look up that command's `required_tools` and send ONLY those tools.
+    // Tier 2 (Fast-path Slash Command): If message matches an explicit slash command (/add-inventory-from-invoice),
+    // pass ONLY the 1 exact tool needed.
+    // Tier 3 (Domain Scoping): Otherwise, filter tools by session's stored domain (eff_domain).
+    let active_tools = if let Some(ref cmd_id) = source_command_id {
+        let req_tools = super::commands::get_command_required_tools(&conn, &profile_id, cmd_id)
+            .await
+            .unwrap_or_default();
+        if !req_tools.is_empty() {
+            let tool_refs: Vec<&str> = req_tools.iter().map(|s| s.as_str()).collect();
+            tools::registry_for_tools(&tool_refs)
+        } else if let Some(cmd_tools) = tools::tools_for_slash_command(&message) {
+            cmd_tools
+        } else {
+            tools::registry_for_domain(eff_domain.as_deref())
+        }
+    } else if let Some(cmd_tools) = tools::tools_for_slash_command(&message) {
         cmd_tools
     } else {
-        tools::registry_for_domain(domain.as_deref())
+        tools::registry_for_domain(eff_domain.as_deref())
     };
 
     let cancel_flag = state.chat_cancels.register(&request_id).await;

@@ -57,6 +57,7 @@ pub const SCHEMA_SQL: &[&str] = &[
     model                TEXT,
     provider             TEXT,
     mode                 TEXT NOT NULL DEFAULT 'hosted',
+    domain               TEXT,
     cli_resume_ref       TEXT,
     total_tokens         INTEGER NOT NULL DEFAULT 0,
     prompt_tokens        INTEGER NOT NULL DEFAULT 0,
@@ -81,6 +82,21 @@ pub const SCHEMA_SQL: &[&str] = &[
     created_at      INTEGER NOT NULL DEFAULT (strftime('%s','now'))
   )"#,
     r#"CREATE INDEX IF NOT EXISTS idx_agent_chat_messages_session ON agent_chat_messages (session_id, created_at ASC)"#,
+    // ── agent_commands ────────────────────────────────────────────────────────
+    r#"CREATE TABLE IF NOT EXISTS agent_commands (
+    id              TEXT PRIMARY KEY,
+    profile_id      TEXT NOT NULL,
+    name            TEXT NOT NULL,
+    slash           TEXT NOT NULL,
+    description     TEXT,
+    prompt_template TEXT,
+    domain_tags     TEXT NOT NULL DEFAULT '[]',
+    required_tools  TEXT NOT NULL DEFAULT '[]',
+    is_builtin      INTEGER NOT NULL DEFAULT 0,
+    created_at      INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+    updated_at      INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+  )"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_agent_commands_profile ON agent_commands (profile_id, is_builtin, slash)"#,
     // ── brand_foundation ──────────────────────────────────────────────────────
     r#"CREATE TABLE IF NOT EXISTS brand_foundation (
     profile_id     TEXT PRIMARY KEY,

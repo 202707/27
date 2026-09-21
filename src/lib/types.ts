@@ -2009,6 +2009,7 @@ export interface ChatSession {
   model?: string | null;
   provider?: string | null;
   mode?: "hosted" | "cli" | "pty" | string | null;
+  domain?: string | null;
   cli_resume_ref?: string | null;
   total_tokens?: number;
   prompt_tokens?: number;
@@ -2021,6 +2022,37 @@ export interface ChatSession {
   is_saved?: boolean | number;
   created_at: number;
   updated_at: number;
+}
+
+export interface AgentCommand {
+  id: string;
+  profileId: string;
+  name: string;
+  slash: string;
+  description?: string | null;
+  promptTemplate?: string | null;
+  domainTags: string[];
+  requiredTools: string[];
+  isBuiltin: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface CreateAgentCommandPayload {
+  name: string;
+  slash: string;
+  description?: string;
+  promptTemplate?: string;
+  domainTags: string[];
+  requiredTools?: string[];
+}
+
+export interface AgentToolCatalogItem {
+  name: string;
+  domain: string;
+  description: string;
+  jsonChars: number;
+  tokenEstimate: number;
 }
 
 export interface AgentAnalytics {

@@ -177,6 +177,37 @@ pub async fn run_stdio_mcp_server(args: Vec<String>) {
 
                 eprintln!("[MCP Server] Executing tool: {} (raw: {})", clean_name, raw_name);
 
+                // Checklist 5: Business-mutating tool calls need an audit trail
+                // independent of the PTY stream. Log to ~/.businesskit/profiles/{id}/mcp_audit.log.
+                // Best-effort, never blocks or fails the tool call itself.
+                const WRITE_TOOLS: &[&str] = &[
+                    "inventory_add_stock",
+                    "inventory_receive_purchase_invoice",
+                    "product_update_pricing",
+                    "invoice_create",
+                    "invoice_send",
+                    "contact_create",
+                    "contact_update",
+                    "blog_post_create",
+                ];
+                if WRITE_TOOLS.contains(&clean_name) && !profile_id.is_empty() {
+                    let ts = chrono::Utc::now().to_rfc3339();
+                    let args_summary = serde_json::to_string(&arguments).unwrap_or_else(|_| "{}".into());
+                    let log_line = format!("[{}] {} {}\n", ts, clean_name, args_summary);
+                    if let Some(home) = dirs::home_dir() {
+                        let log_path = home
+                            .join(".businesskit")
+                            .join("profiles")
+                            .join(&profile_id)
+                            .join("mcp_audit.log");
+                        // Append-only write — ignore errors
+                        use std::io::Write as _;
+                        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&log_path) {
+                            let _ = f.write_all(log_line.as_bytes());
+                        }
+                    }
+                }
+
                 if let Some(ref conn) = turso_conn {
                     let ctx = ToolCtx {
                         user_db: conn,

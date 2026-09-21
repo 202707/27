@@ -398,6 +398,20 @@ body {
   .show-on-mobile {
     display: inline !important;
   }
+
+  .agent-header-analytics {
+    display: none !important;
+  }
+}
+
+.agent-header-analytics {
+  display: none !important;
+}
+
+@media (max-width: 768px) {
+  .agent-header-analytics {
+    display: inline-flex !important;
+  }
 }
 
 @media (max-width: 1024px) {
@@ -1000,6 +1014,23 @@ body {
 @media (max-width: 480px) {
   .stats-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+/* When AgentChatSidebar is open, stats grid cards become 2x2 */
+.app-layout.agent-open .stats-grid,
+.app-main.agent-open .stats-grid,
+.app-layout.agent-open .stat-grid,
+.app-main.agent-open .stat-grid {
+  grid-template-columns: repeat(2, 1fr) !important;
+}
+
+@media (max-width: 520px) {
+  .app-layout.agent-open .stats-grid,
+  .app-main.agent-open .stats-grid,
+  .app-layout.agent-open .stat-grid,
+  .app-main.agent-open .stat-grid {
+    grid-template-columns: 1fr !important;
   }
 }
 

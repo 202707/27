@@ -413,7 +413,8 @@ export const startChatSession = (
   userId?: string,
   staffId?: string,
   model?: string,
-  provider?: string
+  provider?: string,
+  domain?: string
 ) =>
   invoke<import("./types").ChatSession>("start_chat_session", {
     title,
@@ -421,10 +422,26 @@ export const startChatSession = (
     staffId,
     model,
     provider,
+    domain,
   });
 
 export const listChatSessions = () =>
   invoke<import("./types").ChatSession[]>("list_chat_sessions");
+
+export const listAgentCommands = (domain?: string) =>
+  invoke<import("./types").AgentCommand[]>("list_agent_commands", { domain });
+
+export const createAgentCommand = (payload: import("./types").CreateAgentCommandPayload) =>
+  invoke<import("./types").AgentCommand>("create_agent_command", { payload });
+
+export const updateAgentCommand = (id: string, payload: import("./types").CreateAgentCommandPayload) =>
+  invoke<import("./types").AgentCommand>("update_agent_command", { id, payload });
+
+export const deleteAgentCommand = (id: string) =>
+  invoke<void>("delete_agent_command", { id });
+
+export const listAgentTools = () =>
+  invoke<import("./types").AgentToolCatalogItem[]>("list_agent_tools");
 
 export const getAgentAnalytics = () =>
   invoke<import("./types").AgentAnalytics | null>("get_agent_analytics");
@@ -440,9 +457,10 @@ export const sendChatMessage = (
   model?: string,
   domain?: string,
   attachment?: import("./types").AttachmentPayload,
-  reasoningEffort?: string
+  reasoningEffort?: string,
+  sourceCommandId?: string
 ) =>
-  invoke<void>("send_chat_message", { sessionId, message, requestId, provider, model, domain, attachment, reasoningEffort });
+  invoke<void>("send_chat_message", { sessionId, message, requestId, provider, model, domain, attachment, reasoningEffort, sourceCommandId });
 
 export const stopChatSession = (requestId: string) =>
   invoke<void>("stop_chat_session", { requestId });
@@ -495,5 +513,48 @@ export const setCliActiveModel = (provider: string, modelId: string, effort?: st
 // ── Window Management (Multi-Window Workspaces) ──────────────────────────────
 export const openProfileWindow = (profileId: string, title?: string) =>
   invoke<void>("open_profile_window", { profileId, title });
+
+// ── Phase 9: Terminal Mode (PTY) — desktop only ───────────────────────────────
+
+export interface PtySessionInfo {
+  session_id: string;
+  workspace_path: string;
+  output_dir: string;
+  history?: string | null;
+}
+
+/** Spawns a real interactive PTY session for the given CLI (claude/codex/antigravity). */
+export const startTerminalSession = (
+  profileId: string,
+  sessionId: string,
+  cli: string,
+  rows: number,
+  cols: number,
+  resumeId?: string
+) =>
+  invoke<PtySessionInfo>("start_terminal_session", {
+    profileId,
+    sessionId,
+    cli,
+    rows,
+    cols,
+    resumeId,
+  });
+
+/** Sends raw keystroke data to the running PTY process. */
+export const writeTerminalInput = (sessionId: string, data: string) =>
+  invoke<void>("write_terminal_input", { sessionId, data });
+
+/** Notifies the PTY of a terminal resize (rows × cols). */
+export const resizeTerminalSession = (sessionId: string, rows: number, cols: number) =>
+  invoke<void>("resize_terminal_session", { sessionId, rows, cols });
+
+/** Kills the running PTY process for this session. */
+export const stopTerminalSession = (sessionId: string) =>
+  invoke<void>("stop_terminal_session", { sessionId });
+
+/** Returns list of currently active PTY session IDs. */
+export const listTerminalSessions = () =>
+  invoke<string[]>("list_terminal_sessions");
 
 

@@ -455,6 +455,10 @@ pub fn run() {
             let state = Arc::new(AppState::new_empty());
             app.manage(state.clone());
 
+            // PTY SessionManager — desktop builds only (no PTY on iOS/Android)
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            app.manage(crate::commands::agents::pty::PtySessionManager::default());
+
             // Async: connect real DB + run license check + check for updates
             let app_handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
@@ -759,6 +763,22 @@ pub fn run() {
             commands::agents::delete_chat_session,
             commands::agents::get_active_cli_models,
             commands::agents::set_cli_active_model,
+            commands::agents::list_agent_commands,
+            commands::agents::create_agent_command,
+            commands::agents::update_agent_command,
+            commands::agents::delete_agent_command,
+            commands::agents::list_agent_tools,
+            // Phase 9 — Terminal Mode (PTY) — desktop only
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            commands::agents::start_terminal_session,
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            commands::agents::write_terminal_input,
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            commands::agents::resize_terminal_session,
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            commands::agents::stop_terminal_session,
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            commands::agents::list_terminal_sessions,
             // Phase 6 — Ads
             commands::ads::list_ad_accounts,
             commands::ads::upsert_ad_account,

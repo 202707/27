@@ -11,7 +11,33 @@ import {
 } from "@qwikest/icons/lucide";
 import { invoke } from "@tauri-apps/api/core";
 import type { AgentAnalytics } from "~/lib/types";
-import { getCachedStaffLookup, setCachedStaffLookup } from "~/lib/agent-config";
+import { useAppContext } from "~/lib/app-context";
+import {
+  getCachedStaffLookup,
+  setCachedStaffLookup,
+  getModelDisplayName,
+  findProviderForModel,
+  AGENT_PROVIDER_OPTIONS,
+} from "~/lib/agent-config";
+import { ProviderIcon } from "~/components/common/ProviderIcon";
+
+const getProviderDisplayName = (key: string) => {
+  const found = AGENT_PROVIDER_OPTIONS.find((p) => p.id === key || p.id === key.toLowerCase());
+  if (found) return found.name;
+  if (key === "cli_claude" || key === "cli:claude") return "Claude Code (CLI)";
+  if (key === "cli_antigravity" || key === "cli:antigravity") return "Antigravity (CLI)";
+  if (key === "cli_codex" || key === "cli:codex") return "Codex (CLI)";
+  return key.charAt(0).toUpperCase() + key.slice(1);
+};
+
+const getProviderBadgeLabel = (provKey: string) => {
+  if (provKey === "cli_claude" || provKey === "cli:claude") return "Claude CLI";
+  if (provKey === "cli_antigravity" || provKey === "cli:antigravity") return "Antigravity CLI";
+  if (provKey === "cli_codex" || provKey === "cli:codex") return "Codex CLI";
+  if (provKey.startsWith("cli")) return "CLI";
+  const found = AGENT_PROVIDER_OPTIONS.find((p) => p.id === provKey);
+  return found?.name || (provKey.charAt(0).toUpperCase() + provKey.slice(1));
+};
 
 const ANALYTICS_STYLES = `
   .agent-analytics-container {
@@ -19,6 +45,7 @@ const ANALYTICS_STYLES = `
     width: 100%;
     max-width: 1200px;
     margin: 0 auto;
+    container-type: inline-size;
   }
   .stat-grid {
     display: grid;
@@ -31,6 +58,36 @@ const ANALYTICS_STYLES = `
   }
   @media (max-width: 480px) {
     .stat-grid { grid-template-columns: 1fr; }
+  }
+
+  /* When AgentChatSidebar is open, top 4 cards become a 2*2 grid */
+  .stat-grid.agent-sidebar-open,
+  :global(.app-layout.agent-open) .stat-grid,
+  :global(.app-main.agent-open) .stat-grid {
+    grid-template-columns: repeat(2, 1fr) !important;
+  }
+
+  /* Responsive container queries when sidebar expands or viewport shrinks */
+  @container (max-width: 960px) {
+    .stat-grid {
+      grid-template-columns: repeat(2, 1fr) !important;
+    }
+    .breakdown-grid {
+      grid-template-columns: 1fr !important;
+    }
+  }
+  @container (max-width: 480px) {
+    .stat-grid {
+      grid-template-columns: 1fr !important;
+    }
+  }
+
+  @media (max-width: 520px) {
+    .stat-grid.agent-sidebar-open,
+    :global(.app-layout.agent-open) .stat-grid,
+    :global(.app-main.agent-open) .stat-grid {
+      grid-template-columns: 1fr !important;
+    }
   }
   .stat-card {
     padding: 1.25rem;
@@ -198,6 +255,8 @@ export interface AgentAnalyticsViewProps {
 export const AgentAnalyticsView = component$<AgentAnalyticsViewProps>(
   ({ data, onRefresh$, isLoading = false }) => {
     useStylesScoped$(ANALYTICS_STYLES);
+    const appCtx = useAppContext();
+    const isAgentSidebarOpen = appCtx?.agentChatOpen?.value ?? false;
     const timeRange = useSignal<"7d" | "30d" | "12m" | "lifetime">("30d");
     const metricType = useSignal<"cost" | "tokens" | "sessions" | "messages">("cost");
     const staffLookup = useSignal<Record<string, string>>(getCachedStaffLookup() || {});
@@ -319,6 +378,7 @@ export const AgentAnalyticsView = component$<AgentAnalyticsViewProps>(
     const models = Object.entries(parseJson(data?.modelBreakdown, {})).map(
       ([name, details]: [string, any]) => ({
         name,
+        provider: details?.provider || findProviderForModel(name),
         sessions: Number(details?.sessions || 0),
         tokens: Number(details?.tokens || 0),
         cost: Number(details?.cost || 0.0),
@@ -354,7 +414,7 @@ export const AgentAnalyticsView = component$<AgentAnalyticsViewProps>(
     return (
       <div class="agent-analytics-container">
         {/* Metric Cards Top Row */}
-        <div class="stat-grid">
+        <div class={["stat-grid", isAgentSidebarOpen ? "agent-sidebar-open" : ""]}>
           {/* Total Cost */}
           <div
             class="stat-card"
@@ -581,11 +641,40 @@ export const AgentAnalyticsView = component$<AgentAnalyticsViewProps>(
               <div style="display: flex; flex-direction: column; gap: 1rem;">
                 {models.map((item, i) => {
                   const pct = totalTokens > 0 ? ((item.tokens / totalTokens) * 100).toFixed(0) : "0";
+                  const prov = item.provider || findProviderForModel(item.name);
+                  const isCli = item.name.startsWith("cli") || prov?.startsWith("cli");
+                  const displayName = getModelDisplayName(item.name);
+                  const badgeLabel = getProviderBadgeLabel(prov);
                   return (
                     <div key={i}>
-                      <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.875rem;">
-                        <span style="font-weight: 500; color: var(--text-primary);">{item.name}</span>
-                        <span style="color: var(--text-secondary); font-size: 0.8125rem;">
+                      <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.875rem; margin-bottom: 0.375rem; gap: 0.5rem;">
+                        <div style="display: flex; align-items: center; gap: 0.5rem; min-width: 0; flex: 1;">
+                          <ProviderIcon model={item.name} provider={prov} size="1.125rem" />
+                          <span
+                            style="font-weight: 500; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"
+                            title={item.name}
+                          >
+                            {displayName}
+                          </span>
+                          {isCli ? (
+                            <span
+                              style="display: inline-flex; align-items: center; gap: 0.25rem; font-size: 0.625rem; font-weight: 600; padding: 1px 6px; border-radius: 0.5rem; background: rgba(59,130,246,0.15); border: 1px solid rgba(59,130,246,0.3); color: #3b82f6; flex-shrink: 0; white-space: nowrap;"
+                              title={`Local CLI (${prov})`}
+                            >
+                              <ProviderIcon provider={prov} size="0.6875rem" />
+                              <span>{badgeLabel}</span>
+                            </span>
+                          ) : (
+                            <span
+                              style="display: inline-flex; align-items: center; gap: 0.25rem; font-size: 0.625rem; font-weight: 500; padding: 1px 6px; border-radius: 0.5rem; background: var(--surface-3); border: 1px solid var(--border); color: var(--text-secondary); flex-shrink: 0; white-space: nowrap;"
+                              title={`Provider: ${badgeLabel}`}
+                            >
+                              <ProviderIcon provider={prov} size="0.6875rem" />
+                              <span>{badgeLabel}</span>
+                            </span>
+                          )}
+                        </div>
+                        <span style="color: var(--text-secondary); font-size: 0.8125rem; flex-shrink: 0;">
                           {item.sessions} sess · {formatTokens(item.tokens)} · {formatCost(item.cost)}
                         </span>
                       </div>
@@ -610,13 +699,23 @@ export const AgentAnalyticsView = component$<AgentAnalyticsViewProps>(
               <div style="display: flex; flex-direction: column; gap: 1rem;">
                 {providers.map((item, i) => {
                   const pct = totalSessions > 0 ? ((item.sessions / totalSessions) * 100).toFixed(0) : "0";
+                  const isCliProvider = item.name.startsWith("cli") || AGENT_PROVIDER_OPTIONS.find((p) => p.id === item.name)?.isCli;
+                  const providerDisplayName = getProviderDisplayName(item.name);
                   return (
                     <div key={i}>
-                      <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.875rem;">
-                        <span style="font-weight: 500; color: var(--text-primary); text-transform: capitalize;">
-                          {item.name}
-                        </span>
-                        <span style="color: var(--text-secondary); font-size: 0.8125rem;">
+                      <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.875rem; margin-bottom: 0.375rem; gap: 0.5rem;">
+                        <div style="display: flex; align-items: center; gap: 0.5rem; min-width: 0; flex: 1;">
+                          <ProviderIcon provider={item.name} size="1.125rem" />
+                          <span style="font-weight: 500; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                            {providerDisplayName}
+                          </span>
+                          {isCliProvider && (
+                            <span style="font-size: 0.625rem; font-weight: 600; padding: 1px 6px; border-radius: 0.5rem; background: rgba(59,130,246,0.15); border: 1px solid rgba(59,130,246,0.3); color: #3b82f6; flex-shrink: 0;">
+                              CLI
+                            </span>
+                          )}
+                        </div>
+                        <span style="color: var(--text-secondary); font-size: 0.8125rem; flex-shrink: 0;">
                           {item.sessions} sessions ({pct}%)
                         </span>
                       </div>

@@ -1,4 +1,4 @@
-// src/components/app/AgentCliChatModal.tsx
+// src/components/agents/AgentCliChatModal.tsx
 // Dedicated CLI Chat Modal for Claude Code CLI, Antigravity CLI, and Codex CLI.
 // Features local subprocess execution, stdio MCP tools, real-time streaming, and customizable reasoning effort.
 
@@ -64,6 +64,9 @@ import {
   setCachedCliStatus,
   getModelReasoningConfig,
   modelSupportsReasoning,
+  resolveCliModelId,
+  getCliProviderForSession,
+  isValidModelForCliProvider,
   getCachedSessionMessages,
   setCachedSessionMessages,
 } from "~/lib/agent-config";
@@ -97,7 +100,7 @@ interface UiMessage {
 }
 
 const CLI_DOMAIN_OPTIONS = [
-  { id: "all", name: "All Apps", shortName: "All Apps" },
+  { id: "all", name: "All Agents", shortName: "All Agents" },
   { id: "shop", name: "Shop & Stock", shortName: "Shop" },
   { id: "crm", name: "CRM & Leads", shortName: "CRM" },
   { id: "content", name: "Content & Blog", shortName: "CMS" },
@@ -288,10 +291,18 @@ export const AgentCliChatModal = component$<AgentCliChatModalProps>(
     });
 
     const handleSelectModel = $((providerId: string, modelId: string) => {
-      selectedProvider.value = providerId;
+      const currentCli = getCliProviderForSession({
+        selectedProvider: selectedProvider.value,
+        selectedModel: selectedModel.value,
+      }) || "cli_claude";
+      if (!isValidModelForCliProvider(currentCli, modelId)) {
+        console.warn(`Cannot select model ${modelId} from another CLI in ${currentCli} session`);
+        return;
+      }
+      selectedProvider.value = currentCli;
       selectedModel.value = modelId;
-      providerTab.value = providerId;
-      localStorage.setItem("bk-agent-provider", providerId);
+      providerTab.value = currentCli;
+      localStorage.setItem("bk-agent-provider", currentCli);
       localStorage.setItem("bk-agent-model", modelId);
       localStorage.setItem("bk-agent-model-manual", "true");
       modelSwitcherOpen.value = false;
@@ -599,7 +610,11 @@ export const AgentCliChatModal = component$<AgentCliChatModalProps>(
 
     if (!isOpen) return null;
 
-    const currentModelsList = MODAL_MODEL_OPTIONS[providerTab.value] || MODAL_MODEL_OPTIONS["cli_antigravity"] || [];
+    const currentCliProvider = getCliProviderForSession({
+      selectedProvider: selectedProvider.value,
+      selectedModel: selectedModel.value,
+    }) || "cli_claude";
+    const currentModelsList = MODAL_MODEL_OPTIONS[currentCliProvider] || [];
 
     return (
       <div class="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 md:p-6 bg-black/60 backdrop-blur-sm animate-fadeIn">
@@ -686,7 +701,7 @@ export const AgentCliChatModal = component$<AgentCliChatModalProps>(
                         ? "Codex CLI Agent"
                         : "Antigravity CLI Agent"}
                     </span>
-                    <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-blue-500/10 text-blue-500 border border-blue-500/20">
+                    <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-[0.5rem] bg-blue-500/10 text-blue-500 border border-blue-500/20">
                       CLI Mode
                     </span>
                   </h3>
@@ -892,55 +907,33 @@ export const AgentCliChatModal = component$<AgentCliChatModalProps>(
                 {/* Active Provider Header */}
                 <div class="flex items-center justify-between p-2.5 bg-[var(--surface-1)] border-b border-[var(--border)]">
                   <div class="flex items-center gap-2 min-w-0">
-                    <ProviderIcon provider={providerTab.value} size="1rem" />
+                    <ProviderIcon provider={currentCliProvider} size="1rem" />
                     <div class="flex flex-col min-w-0">
                       <span class="text-xs font-semibold text-[var(--text-primary)] truncate">
-                        {MODAL_PROVIDER_OPTIONS.find((p) => p.id === providerTab.value)?.name || "CLI Provider"}
+                        {MODAL_PROVIDER_OPTIONS.find((p) => p.id === currentCliProvider)?.name || "CLI Provider"}
                       </span>
                       <span class="text-[10px] text-[var(--text-secondary)] truncate">
                         Local CLI • Free Inference
                       </span>
                     </div>
                   </div>
-                  <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-full border border-blue-500/20 bg-blue-500/10 text-blue-500">
+                  <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-[0.5rem] border border-blue-500/20 bg-blue-500/10 text-blue-500">
                     CLI Mode
                   </span>
-                </div>
-
-                {/* Provider Selection Tabs */}
-                <div class="flex p-1.5 gap-1.5 bg-[var(--surface-2)] border-b border-[var(--border)] overflow-x-auto custom-scrollbar items-center">
-                  {MODAL_PROVIDER_OPTIONS.filter((p) => p.isCli).map((p) => {
-                    const isActive = providerTab.value === p.id;
-                    return (
-                      <button
-                        key={p.id}
-                        type="button"
-                        onClick$={() => (providerTab.value = p.id)}
-                        class={`px-2 py-1 rounded-md text-[11px] font-semibold border-none cursor-pointer transition-all flex items-center gap-1.5 shrink-0 whitespace-nowrap ${
-                          isActive
-                            ? "bg-[var(--surface-3)] text-[var(--text-primary)] shadow-sm"
-                            : "bg-transparent text-[var(--text-secondary)] hover:bg-[var(--surface-3)]/60 hover:text-[var(--text-primary)]"
-                        }`}
-                      >
-                        <ProviderIcon provider={p.id} size="0.75rem" />
-                        <span>{p.name}</span>
-                      </button>
-                    );
-                  })}
                 </div>
 
                 {/* Models List for Selected Provider */}
                 <div class="overflow-y-auto p-1.5 flex flex-col gap-1 max-h-60 custom-scrollbar">
                   {currentModelsList.map((m) => {
-                    const isSelected = selectedModel.value === m.id;
-                    const activeCliModelId = getCachedCliStatus()?.[providerTab.value]?.model_id;
+                    const isSelected = selectedModel.value === m.id || resolveCliModelId(selectedModel.value, currentCliProvider) === m.id;
+                    const activeCliModelId = getCachedCliStatus()?.[currentCliProvider]?.model_id;
                     const isCurrent = activeCliModelId === m.id;
 
                     return (
                       <button
                         key={m.id}
                         type="button"
-                        onClick$={() => handleSelectModel(providerTab.value, m.id)}
+                        onClick$={() => handleSelectModel(currentCliProvider, m.id)}
                         class={`w-full text-left p-2 rounded-lg border cursor-pointer flex items-center justify-between gap-2 transition-all ${
                           isSelected
                             ? "border-transparent bg-[var(--surface-3)] text-[var(--text-primary)] font-medium"
@@ -948,39 +941,37 @@ export const AgentCliChatModal = component$<AgentCliChatModalProps>(
                         }`}
                       >
                         <div class="flex items-center gap-2 min-w-0 flex-1">
-                          <ProviderIcon model={m.id} provider={m.provider || providerTab.value} size="1.125rem" />
-                          <div class="flex flex-col min-w-0 flex-1">
+                          <ProviderIcon model={m.id} provider={m.provider || currentCliProvider} size="1.125rem" />
+                          <div class="flex flex-col min-w-0 flex-1 gap-0.5">
                             <div class="flex items-center gap-1.5 flex-wrap">
                               <span class="text-xs font-medium text-[var(--text-primary)] truncate">
                                 {m.name}
                               </span>
                               {isCurrent && (
-                                <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-blue-500/15 border border-blue-500/30 text-blue-500 dark:text-blue-400">
+                                <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-[0.5rem] bg-blue-500/15 border border-blue-500/30 text-blue-500 dark:text-blue-400">
                                   Current
                                 </span>
                               )}
                               {m.badge && (
-                                <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-[var(--surface-1)] border border-[var(--border)] text-[var(--text-secondary)]">
+                                <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-[0.5rem] bg-[var(--surface-1)] border border-[var(--border)] text-[var(--text-secondary)]">
                                   {m.badge}
                                 </span>
                               )}
                             </div>
-                            <span class="font-mono text-[10px] text-[var(--text-tertiary)] truncate">
-                              {m.id}
-                            </span>
+                            <div class="flex items-center justify-between gap-2 min-w-0 font-mono text-[10px] text-[var(--text-tertiary)]">
+                              <span class="truncate">{m.id}</span>
+                              {m.price && (
+                                <span class="shrink-0">{m.price}</span>
+                              )}
+                            </div>
                           </div>
                         </div>
 
-                        <div class="flex items-center gap-1.5 shrink-0">
-                          {m.price && (
-                            <span class="text-[10px] text-[var(--text-tertiary)] font-mono">
-                              {m.price}
-                            </span>
-                          )}
-                          {isSelected && (
-                            <LuCheck class="w-3.5 h-3.5 text-blue-500 shrink-0" />
-                          )}
-                        </div>
+                        {isSelected && (
+                          <div class="shrink-0 ml-1">
+                            <LuCheck class="w-3.5 h-3.5 text-blue-500" />
+                          </div>
+                        )}
                       </button>
                     );
                   })}
@@ -1228,7 +1219,7 @@ export const AgentCliChatModal = component$<AgentCliChatModalProps>(
                         effortMenuOpen.value = false;
                         domainDropdownOpen.value = false;
                         if (modelSwitcherOpen.value) {
-                          providerTab.value = findProviderForModel(selectedModel.value) || selectedProvider.value;
+                          providerTab.value = currentCliProvider;
                         }
                       }}
                       title="Switch CLI Model"

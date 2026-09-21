@@ -1,4 +1,4 @@
-// src/components/app/AgentChatModal.tsx
+// src/components/agents/AgentChatModal.tsx
 // In-app Agent Chat UI with real-time token streaming and visual tool action cards.
 // Supports multi-provider AI model selection with @lobehub/icons logos.
 
@@ -90,6 +90,9 @@ import {
   setCachedCliStatus,
   getModelReasoningConfig,
   modelSupportsReasoning,
+  resolveCliModelId,
+  getCliProviderForSession,
+  isValidModelForCliProvider,
   getCachedSessionMessages,
   setCachedSessionMessages,
 } from "~/lib/agent-config";
@@ -98,9 +101,10 @@ import {
   detectDomainFromRoute,
   resolveDefaultDomain,
 } from "~/components/agents";
+import { resolveCommandIdFromText } from "~/components/agents/agent-commands";
 
 const MODAL_DOMAIN_OPTIONS = [
-  { id: "all", name: "All Apps", shortName: "All Apps" },
+  { id: "all", name: "All Agents", shortName: "All Agents" },
   { id: "shop", name: "Shop & Stock", shortName: "Shop" },
   { id: "crm", name: "CRM & Leads", shortName: "CRM" },
   { id: "content", name: "Content & Blog", shortName: "CMS" },
@@ -139,6 +143,7 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
   const copiedMsgId = useSignal<string | null>(null);
   const messages = useSignal<UiMessage[]>([]);
   const inputValue = useSignal("");
+  const sourceCommandId = useSignal<string | null>(null);
   const isStreaming = useSignal(false);
   const currentRequestId = useSignal<string | null>(null);
   const streamingText = useSignal("");
@@ -174,10 +179,15 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
     errorBanner.value = "";
 
     const sess = sessions.value.find((s) => s.id === sessionId);
-    if (sess && sess.model) {
-      selectedModel.value = sess.model;
-      selectedProvider.value = sess.provider || findProviderForModel(sess.model);
-      providerTab.value = selectedProvider.value;
+    if (sess) {
+      if (sess.domain) {
+        selectedDomain.value = sess.domain;
+      }
+      if (sess.model) {
+        selectedModel.value = sess.model;
+        selectedProvider.value = sess.provider || findProviderForModel(sess.model);
+        providerTab.value = selectedProvider.value;
+      }
     }
 
     // 0ms Instant In-Memory Cache Hit
@@ -265,7 +275,8 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
         undefined,
         undefined,
         selectedModel.value,
-        selectedProvider.value
+        selectedProvider.value,
+        selectedDomain.value !== "all" ? selectedDomain.value : undefined
       );
       sessions.value = [newSession, ...sessions.value];
       currentSessionId.value = newSession.id;
@@ -278,11 +289,24 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
   });
 
   const handleSelectModel = $((providerId: string, modelId: string) => {
-    selectedProvider.value = providerId;
-    selectedModel.value = modelId;
-    providerTab.value = providerId;
-    localStorage.setItem("bk-agent-provider", providerId);
-    localStorage.setItem("bk-agent-model", modelId);
+    let finalProvider = providerId;
+    const finalModel = modelId;
+    const currentCli = getCliProviderForSession({
+      selectedProvider: selectedProvider.value,
+      selectedModel: selectedModel.value,
+    });
+    if (currentCli) {
+      finalProvider = currentCli;
+      if (!isValidModelForCliProvider(currentCli, modelId)) {
+        console.warn(`Cannot select model ${modelId} from another CLI in ${currentCli} session`);
+        return;
+      }
+    }
+    selectedProvider.value = finalProvider;
+    selectedModel.value = finalModel;
+    providerTab.value = finalProvider;
+    localStorage.setItem("bk-agent-provider", finalProvider);
+    localStorage.setItem("bk-agent-model", finalModel);
     localStorage.setItem("bk-agent-model-manual", "true");
     modelSwitcherOpen.value = false;
 
@@ -371,6 +395,7 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
 
   const handleRetry = $((text: string) => {
     inputValue.value = text;
+    sourceCommandId.value = resolveCommandIdFromText(text);
     if (inputRef.value) {
       inputRef.value.focus();
     }
@@ -614,6 +639,9 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
     currentRequestId.value = reqId;
     setTimeout(scrollToBottom, 50);
 
+    const cmdIdToSend = sourceCommandId.value || undefined;
+    sourceCommandId.value = null;
+
     try {
       await sendChatMessage(
         currentSessionId.value,
@@ -623,7 +651,8 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
         selectedModel.value,
         selectedDomain.value,
         undefined,
-        thinkingEnabled.value ? reasoningEffort.value : "off"
+        thinkingEnabled.value ? reasoningEffort.value : "off",
+        cmdIdToSend
       );
     } catch (err: any) {
       console.error("sendChatMessage error:", err);
@@ -647,8 +676,15 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
 
   if (!isOpen) return null;
 
-  const isCli = selectedProvider.value.startsWith("cli") || selectedModel.value.startsWith("cli:");
-  const currentModelsList = MODAL_MODEL_OPTIONS[providerTab.value] || (isCli ? MODAL_MODEL_OPTIONS["cli_antigravity"] : MODAL_MODEL_OPTIONS["openrouter"]) || [];
+  const currentCliProvider = getCliProviderForSession({
+    selectedProvider: selectedProvider.value,
+    selectedModel: selectedModel.value,
+  });
+  const isCliOrPty = Boolean(currentCliProvider);
+  const activeProviderKey = currentCliProvider || providerTab.value;
+  const currentModelsList = currentCliProvider
+    ? MODAL_MODEL_OPTIONS[currentCliProvider] || []
+    : MODAL_MODEL_OPTIONS[activeProviderKey] || MODAL_MODEL_OPTIONS["openrouter"] || [];
 
   return (
     <div class="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 md:p-6 bg-black/60 backdrop-blur-sm animate-fadeIn">
@@ -823,19 +859,20 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
 
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 w-full pt-2">
                   {[
-                    "Add 50 units of SKU-1042",
-                    "Check stock levels for all items",
-                    "Create invoice for Acme for $350",
-                    "Add new lead Alex (alex@co.com)",
+                    { text: "Add 50 units of SKU-1042", id: "cmd_add_inventory" },
+                    { text: "Check stock levels for all items", id: "cmd_check_stock" },
+                    { text: "Create invoice for Acme for $350", id: "cmd_create_invoice" },
+                    { text: "Add new lead Alex (alex@co.com)", id: "cmd_create_lead" },
                   ].map((chip) => (
                     <button
-                      key={chip}
+                      key={chip.text}
                       onClick$={() => {
-                        inputValue.value = chip;
+                        inputValue.value = chip.text;
+                        sourceCommandId.value = chip.id;
                       }}
                       class="text-left p-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] hover:bg-[var(--surface-3)] text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-all cursor-pointer"
                     >
-                      "{chip}"
+                      "{chip.text}"
                     </button>
                   ))}
                 </div>
@@ -930,63 +967,65 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
               {/* Active Selected Provider Top Header */}
               <div class="flex items-center justify-between p-2.5 bg-[var(--surface-1)] border-b border-[var(--border)]">
                 <div class="flex items-center gap-2 min-w-0">
-                  <ProviderIcon provider={providerTab.value} size="1rem" />
+                  <ProviderIcon provider={activeProviderKey} size="1rem" />
                   <div class="flex flex-col min-w-0">
                     <span class="text-xs font-semibold text-[var(--text-primary)] truncate">
-                      {MODAL_PROVIDER_OPTIONS.find((p) => p.id === providerTab.value)?.name || "Provider"}
+                      {MODAL_PROVIDER_OPTIONS.find((p) => p.id === activeProviderKey)?.name || "Provider"}
                     </span>
                     <span class="text-[10px] text-[var(--text-secondary)] truncate">
-                      {MODAL_PROVIDER_OPTIONS.find((p) => p.id === providerTab.value)?.isCli
+                      {isCliOrPty
                         ? "Local CLI • Free Inference"
                         : "Cloud API • Token Billed"}
                     </span>
                   </div>
                 </div>
                 <span
-                  class={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full border border-[var(--border)] ${
-                    MODAL_PROVIDER_OPTIONS.find((p) => p.id === providerTab.value)?.isCli
+                  class={`text-[10px] font-semibold px-1.5 py-0.5 rounded-[0.5rem] border border-[var(--border)] ${
+                    isCliOrPty
                       ? "bg-blue-500/10 text-blue-500"
                       : "bg-[var(--surface-3)] text-[var(--text-secondary)]"
                   }`}
                 >
-                  {MODAL_PROVIDER_OPTIONS.find((p) => p.id === providerTab.value)?.isCli ? "CLI Mode" : "Cloud"}
+                  {isCliOrPty ? "CLI Mode" : "Cloud"}
                 </span>
               </div>
 
-              {/* Provider Selection Tabs with @lobehub/icons Logos */}
-              <div class="flex p-1.5 gap-1.5 bg-[var(--surface-2)] border-b border-[var(--border)] overflow-x-auto custom-scrollbar items-center">
-                {MODAL_PROVIDER_OPTIONS.filter((p) => (isCli ? p.isCli : !p.isCli)).map((p) => {
-                  const isActive = providerTab.value === p.id;
-                  return (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick$={() => (providerTab.value = p.id)}
-                      class={`px-2 py-1 rounded-md text-[11px] font-semibold border-none cursor-pointer transition-all flex items-center gap-1.5 shrink-0 whitespace-nowrap ${
-                        isActive
-                          ? "bg-[var(--surface-3)] text-[var(--text-primary)] shadow-sm"
-                          : "bg-transparent text-[var(--text-secondary)] hover:bg-[var(--surface-3)]/60 hover:text-[var(--text-primary)]"
-                      }`}
-                    >
-                      <ProviderIcon provider={p.id} size="0.75rem" />
-                      <span>{p.name}</span>
-                    </button>
-                  );
-                })}
-              </div>
+              {/* Provider Selection Tabs with @lobehub/icons Logos — ONLY in Cloud mode */}
+              {!isCliOrPty && (
+                <div class="flex p-1.5 gap-1.5 bg-[var(--surface-2)] border-b border-[var(--border)] overflow-x-auto custom-scrollbar items-center">
+                  {MODAL_PROVIDER_OPTIONS.filter((p) => !p.isCli).map((p) => {
+                    const isActive = providerTab.value === p.id;
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick$={() => (providerTab.value = p.id)}
+                        class={`px-2 py-1 rounded-md text-[11px] font-semibold border-none cursor-pointer transition-all flex items-center gap-1.5 shrink-0 whitespace-nowrap ${
+                          isActive
+                            ? "bg-[var(--surface-3)] text-[var(--text-primary)] shadow-sm"
+                            : "bg-transparent text-[var(--text-secondary)] hover:bg-[var(--surface-3)]/60 hover:text-[var(--text-primary)]"
+                        }`}
+                      >
+                        <ProviderIcon provider={p.id} size="0.75rem" />
+                        <span>{p.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
 
               {/* Models List for Selected Provider */}
               <div class="overflow-y-auto p-1.5 flex flex-col gap-1 max-h-60 custom-scrollbar">
                 {currentModelsList.map((m) => {
-                  const isSelected = selectedModel.value === m.id;
-                  const activeCliModelId = getCachedCliStatus()?.[providerTab.value]?.model_id;
+                  const isSelected = selectedModel.value === m.id || resolveCliModelId(selectedModel.value, activeProviderKey) === m.id;
+                  const activeCliModelId = getCachedCliStatus()?.[activeProviderKey]?.model_id;
                   const isCurrent = activeCliModelId === m.id;
 
                   return (
                     <button
                       key={m.id}
                       type="button"
-                      onClick$={() => handleSelectModel(providerTab.value, m.id)}
+                      onClick$={() => handleSelectModel(activeProviderKey, m.id)}
                       class={`w-full text-left p-2 rounded-lg border cursor-pointer flex items-center justify-between gap-2 transition-all ${
                         isSelected
                           ? "border-transparent bg-[var(--surface-3)] text-[var(--text-primary)] font-medium"
@@ -994,39 +1033,37 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
                       }`}
                     >
                       <div class="flex items-center gap-2 min-w-0 flex-1">
-                        <ProviderIcon model={m.id} provider={m.provider || providerTab.value} size="1.125rem" />
-                        <div class="flex flex-col min-w-0 flex-1">
+                        <ProviderIcon model={m.id} provider={m.provider || activeProviderKey} size="1.125rem" />
+                        <div class="flex flex-col min-w-0 flex-1 gap-0.5">
                           <div class="flex items-center gap-1.5 flex-wrap">
                             <span class="text-xs font-medium text-[var(--text-primary)] truncate">
                               {m.name}
                             </span>
                             {isCurrent && (
-                              <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-blue-500/15 border border-blue-500/30 text-blue-500 dark:text-blue-400">
+                              <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-[0.5rem] bg-blue-500/15 border border-blue-500/30 text-blue-500 dark:text-blue-400">
                                 Current
                               </span>
                             )}
                             {m.badge && (
-                              <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-[var(--surface-1)] border border-[var(--border)] text-[var(--text-secondary)]">
+                              <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-[0.5rem] bg-[var(--surface-1)] border border-[var(--border)] text-[var(--text-secondary)]">
                                 {m.badge}
                               </span>
                             )}
                           </div>
-                          <span class="font-mono text-[10px] text-[var(--text-tertiary)] truncate">
-                            {m.id}
-                          </span>
+                          <div class="flex items-center justify-between gap-2 min-w-0 font-mono text-[10px] text-[var(--text-tertiary)]">
+                            <span class="truncate">{m.id}</span>
+                            {m.price && (
+                              <span class="shrink-0">{m.price}</span>
+                            )}
+                          </div>
                         </div>
                       </div>
 
-                      <div class="flex items-center gap-1.5 shrink-0">
-                        {m.price && (
-                          <span class="text-[10px] text-[var(--text-tertiary)] font-mono">
-                            {m.price}
-                          </span>
-                        )}
-                        {isSelected && (
-                          <LuCheck class="w-3.5 h-3.5 text-indigo-500 shrink-0" />
-                        )}
-                      </div>
+                      {isSelected && (
+                        <div class="shrink-0 ml-1">
+                          <LuCheck class="w-3.5 h-3.5 text-indigo-500" />
+                        </div>
+                      )}
                     </button>
                   );
                 })}
@@ -1221,6 +1258,9 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
                   onInput$={(e) => {
                     const target = e.target as HTMLInputElement;
                     inputValue.value = target.value;
+                    if (!target.value || target.value.trim() === "") {
+                      sourceCommandId.value = null;
+                    }
                     const d = detectDomainFromCommand(target.value);
                     if (d && selectedDomain.value !== d) {
                       selectedDomain.value = d;
@@ -1279,7 +1319,11 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
                       effortMenuOpen.value = false;
                       domainDropdownOpen.value = false;
                       if (modelSwitcherOpen.value) {
-                        providerTab.value = findProviderForModel(selectedModel.value) || selectedProvider.value;
+                        if (currentCliProvider) {
+                          providerTab.value = currentCliProvider;
+                        } else {
+                          providerTab.value = findProviderForModel(selectedModel.value) || selectedProvider.value;
+                        }
                       }
                     }}
                     title="Switch AI Model & Provider"

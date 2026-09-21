@@ -282,6 +282,15 @@ pub fn registry_for_domain(domain: Option<&str>) -> Vec<ToolSpec> {
         .collect()
 }
 
+/// Tool-scoped Registry.
+/// Filters tool definitions by exact tool names.
+pub fn registry_for_tools(names: &[&str]) -> Vec<ToolSpec> {
+    let all = registry();
+    all.into_iter()
+        .filter(|t| names.contains(&t.name))
+        .collect()
+}
+
 /// Introspection summary of all platform capabilities.
 pub fn capabilities_summary(filter_domain: Option<&str>) -> Value {
     let all = registry();
@@ -401,5 +410,21 @@ mod tests {
         let summary = capabilities_summary(None);
         assert_eq!(summary["total_tools"], 10);
         assert!(summary["domains"].is_array());
+    }
+
+    #[test]
+    fn test_registry_for_tools() {
+        let single = registry_for_tools(&["inventory_receive_purchase_invoice"]);
+        assert_eq!(single.len(), 1);
+        assert_eq!(single[0].name, "inventory_receive_purchase_invoice");
+
+        let multi = registry_for_tools(&["inventory_receive_purchase_invoice", "contact_create"]);
+        assert_eq!(multi.len(), 2);
+        let names: Vec<&str> = multi.iter().map(|t| t.name).collect();
+        assert!(names.contains(&"inventory_receive_purchase_invoice"));
+        assert!(names.contains(&"contact_create"));
+
+        let empty = registry_for_tools(&["non_existent_tool"]);
+        assert_eq!(empty.len(), 0);
     }
 }

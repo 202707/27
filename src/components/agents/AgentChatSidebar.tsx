@@ -1,4 +1,4 @@
-// src/components/app/AgentChatSidebar.tsx
+// src/components/agents/AgentChatSidebar.tsx
 // Persistent Right-Side Agent Chat Panel for BusinessKit.
 // Implements the native BusinessKit design system matching SlideOver, LinkModal, AppSidebar, and AppTopbar.
 
@@ -14,8 +14,6 @@ import {
   LuBot,
   LuX,
   LuPlus,
-  LuSquare,
-  LuArrowUp,
   LuPackage,
   LuFileText,
   LuUserCheck,
@@ -52,7 +50,10 @@ import {
   getCachedCliStatus,
   setCachedCliStatus,
   getModelReasoningConfig,
-  modelSupportsReasoning,
+  getDefaultModelForProvider,
+  resolveCliModelId,
+  getCliProviderForSession,
+  isValidModelForCliProvider,
   getCachedSessionMessages,
   setCachedSessionMessages,
 } from "~/lib/agent-config";
@@ -63,7 +64,15 @@ import {
   sendChatMessage,
   stopChatSession,
   setCliActiveModel,
+  getActiveProfileId,
+  writeTerminalInput,
+  stopTerminalSession,
 } from "~/lib/ipc";
+import { AgentTerminalPanel } from "~/components/agents/AgentTerminalPanel";
+import { CliCompose } from "~/components/agents/CliCompose";
+import { ChatCompose } from "~/components/agents/ChatCompose";
+import { PtyTabBar, type PtyTab } from "~/components/agents/PtyTabBar";
+import { SessionIcon, getSessionCliInfo } from "~/components/agents/AgentSessionsSidebar";
 import type {
   ChatSession,
   ChatMessage,
@@ -77,12 +86,15 @@ import {
   SLASH_COMMANDS,
   FOLLOWUP_CHIPS,
   getCommandInputText,
+  resolveCommandIdFromText,
   detectDomainFromCommand,
   detectDomainFromRoute,
   resolveDefaultDomain,
   MarkdownRenderer,
   ToolResultCard,
   DomainSelector,
+  NewChat,
+  type NewChatMode,
   type UiToolAction,
 } from "~/components/agents";
 
@@ -97,30 +109,35 @@ interface UiMessage {
 
 const STARTER_ACTIONS = [
   {
+    id: "cmd_add_inventory_from_invoice",
     title: "Add Inventory from Invoice",
     desc: "Scan purchase invoice or PDF to auto-restock shop items",
     cmd: "/add-inventory-from-invoice",
     icon: "invoice_stock",
   },
   {
+    id: "cmd_check_stock",
     title: "Check Stock Levels",
     desc: "Query current inventory levels across catalog",
     cmd: "/check-stock",
     icon: "package",
   },
   {
+    id: "cmd_adjust_stock",
     title: "Adjust Stock Quantity",
     desc: "Add or remove inventory units for a SKU",
     cmd: "/adjust-stock",
     icon: "package",
   },
   {
+    id: "cmd_create_invoice",
     title: "Create Invoice",
     desc: "Draft a new invoice with document lines",
     cmd: "/create-invoice",
     icon: "invoice",
   },
   {
+    id: "cmd_add_contact",
     title: "Add CRM Contact",
     desc: "Register a new lead with email and phone",
     cmd: "/add-contact",
@@ -322,7 +339,13 @@ const STYLES = `
   }
 
   .agent-close-btn {
-    display: inline-flex !important;
+    display: none !important;
+  }
+
+  @media (max-width: 640px) {
+    .agent-close-btn {
+      display: inline-flex !important;
+    }
   }
 
   .agent-close-btn:hover {
@@ -397,6 +420,7 @@ export const AgentChatSidebar = component$(() => {
   const errorBanner = useSignal("");
   const sessionsDropdownOpen = useSignal(false);
   const newChatMenuOpen = useSignal(false);
+  const sidebarNewChatMode = useSignal<"chat" | "cli_antigravity" | "cli_claude" | "cli_codex" | "cli_terminal_claude" | "cli_terminal_codex" | "cli_terminal_antigravity">("chat");
   const sessionLimit = useSignal(18);
   const modelSwitcherOpen = useSignal(false);
   const autoMenuOpen = useSignal(false);
@@ -413,6 +437,7 @@ export const AgentChatSidebar = component$(() => {
   const selectedProvider = useSignal<string>("openrouter");
   const selectedModel = useSignal<string>("google/gemini-3.5-flash-lite");
   const selectedDomain = useSignal<string>("all");
+  const sourceCommandId = useSignal<string | null>(null);
   const domainDropdownOpen = useSignal(false);
   const providerTab = useSignal<string>("openrouter");
   const autoMode = useSignal<"auto" | "ask" | "off">("auto");
@@ -420,6 +445,22 @@ export const AgentChatSidebar = component$(() => {
   const thinkingEnabled = useSignal<boolean>(false);
   const effortMenuOpen = useSignal(false);
   const isDesktop = useSignal<boolean>(true);
+  // Active profile ID — needed to start PTY sessions
+  const activeProfileId = useSignal<string>("");
+  // PTY session: legacy single-session signal (still used for backward compat)
+  const ptySessionId = useSignal<string>("");
+  // PTY tabs — each tab is an independent CLI session
+  const ptyTabs = useSignal<PtyTab[]>([]);
+  const activePtyTabId = useSignal<string>("");
+
+  const persistPtyTabs = $((tabs: PtyTab[], activeId: string) => {
+    try {
+      localStorage.setItem("bk-sidebar-pty-tabs", JSON.stringify(tabs));
+      localStorage.setItem("bk-sidebar-pty-active-tab", activeId);
+    } catch {
+      // ignore
+    }
+  });
 
   const scrollToBottom = $(() => {
     if (messagesEndRef.value) {
@@ -440,8 +481,14 @@ export const AgentChatSidebar = component$(() => {
     }
   });
 
-  const setComposerText = $((text: string) => {
+  const setComposerText = $((text: string, commandId?: string) => {
     inputValue.value = text;
+    if (commandId) {
+      sourceCommandId.value = commandId;
+    } else {
+      const resolved = resolveCommandIdFromText(text);
+      if (resolved) sourceCommandId.value = resolved;
+    }
     autoDetectDomainFromText(text);
     if (textareaRef.value) {
       textareaRef.value.value = text;
@@ -566,10 +613,43 @@ export const AgentChatSidebar = component$(() => {
     const sess = sessions.value.find((s) => s.id === sessionId);
     if (sess) {
       currentSessionTitle.value = sess.title || "Conversation";
+      if (sess.domain) {
+        selectedDomain.value = sess.domain as any;
+        if (sess.domain !== "all") {
+          slashTab.value = sess.domain as any;
+        }
+      }
       if (sess.model) {
         selectedModel.value = sess.model;
         selectedProvider.value = sess.provider || findProviderForModel(sess.model);
         providerTab.value = selectedProvider.value;
+      }
+
+      // Check if session is PTY Terminal
+      if (sess.mode === "pty" || sess.id.startsWith("pty-")) {
+        let cli: "antigravity" | "codex" | "claude" = "claude";
+        if (sess.id.startsWith("pty-codex") || sess.model?.includes("codex")) cli = "codex";
+        else if (sess.id.startsWith("pty-agy") || sess.model?.includes("antigravity")) cli = "antigravity";
+        const prov = cli === "antigravity" ? "cli_antigravity" : cli === "codex" ? "cli_codex" : "cli_claude";
+        const lbl = cli === "antigravity" ? "Antigravity" : cli === "codex" ? "Codex" : "Claude Code";
+        const mode = `cli_terminal_${cli}` as any;
+        sidebarNewChatMode.value = mode;
+        let existingTab = ptyTabs.value.find((t) => t.id === sess.id);
+        if (!existingTab) {
+          existingTab = { id: sess.id, cli, provider: prov, label: sess.title || lbl, isExited: false, model: sess.model || getDefaultModelForProvider(prov) };
+          ptyTabs.value = [...ptyTabs.value, existingTab];
+        }
+        activePtyTabId.value = sess.id;
+        ptySessionId.value = sess.id;
+        selectedProvider.value = prov;
+        selectedModel.value = existingTab.model || getDefaultModelForProvider(prov);
+        providerTab.value = prov;
+        persistPtyTabs(ptyTabs.value, sess.id);
+        return;
+      } else {
+        if (sidebarNewChatMode.value.startsWith("cli_terminal")) {
+          sidebarNewChatMode.value = sess.provider?.startsWith("cli") ? (sess.provider as any) : "chat";
+        }
       }
     }
 
@@ -636,6 +716,14 @@ export const AgentChatSidebar = component$(() => {
     try {
       let prov = providerOverride || selectedProvider.value;
       let mdl = modelOverride || selectedModel.value;
+
+      if (prov.startsWith("cli")) {
+        sidebarNewChatMode.value = prov as any;
+        localStorage.setItem("bk-sidebar-newchat-mode", prov);
+      } else {
+        sidebarNewChatMode.value = "chat";
+        localStorage.setItem("bk-sidebar-newchat-mode", "chat");
+      }
 
       if (!providerOverride) {
         // If current provider is CLI, switch to default connection or cloud provider
@@ -704,7 +792,8 @@ export const AgentChatSidebar = component$(() => {
         undefined,
         undefined,
         mdl,
-        prov
+        prov,
+        selectedDomain.value !== "all" ? selectedDomain.value : undefined
       );
       sessions.value = [newSession, ...sessions.value];
       currentSessionId.value = newSession.id;
@@ -721,12 +810,98 @@ export const AgentChatSidebar = component$(() => {
     await handleNewChatWith();
   });
 
+  const handleNewChatAction = $((mode: NewChatMode) => {
+    newChatMenuOpen.value = false;
+    if (mode === "cli_claude") {
+      handleNewChatWith("cli_claude", "cli:claude");
+    } else if (mode === "cli_antigravity") {
+      handleNewChatWith("cli_antigravity", "cli:antigravity");
+    } else if (mode === "cli_codex") {
+      handleNewChatWith("cli_codex", "cli:codex");
+    } else if (mode.startsWith("cli_terminal")) {
+      const cli =
+        mode === "cli_terminal_antigravity"
+          ? "antigravity"
+          : mode === "cli_terminal_codex"
+          ? "codex"
+          : "claude";
+      const prov =
+        cli === "antigravity"
+          ? "cli_antigravity"
+          : cli === "codex"
+          ? "cli_codex"
+          : "cli_claude";
+      const lbl =
+        cli === "antigravity"
+          ? "Antigravity"
+          : cli === "codex"
+          ? "Codex"
+          : "Claude Code";
+      const newId = `pty-${cli}-${Date.now()}`;
+      const defaultModel = getDefaultModelForProvider(prov);
+      const newTab: PtyTab = {
+        id: newId,
+        cli,
+        provider: prov,
+        label: lbl,
+        isExited: false,
+        model: defaultModel,
+      };
+      const updated = [...ptyTabs.value, newTab];
+      ptyTabs.value = updated;
+      activePtyTabId.value = newId;
+      ptySessionId.value = newId;
+      sidebarNewChatMode.value = mode;
+      selectedProvider.value = prov;
+      selectedModel.value = defaultModel;
+      providerTab.value = prov;
+      localStorage.setItem("bk-sidebar-newchat-mode", mode);
+      localStorage.setItem("bk-agent-provider", prov);
+      localStorage.setItem("bk-agent-model", defaultModel);
+      persistPtyTabs(updated, newId);
+    } else {
+      handleNewChatWith();
+    }
+  });
+
   const handleSelectModel = $((providerId: string, modelId: string) => {
-    selectedProvider.value = providerId;
-    selectedModel.value = modelId;
-    providerTab.value = providerId;
-    localStorage.setItem("bk-agent-provider", providerId);
-    localStorage.setItem("bk-agent-model", modelId);
+    let finalProvider = providerId;
+    const finalModel = modelId;
+    const isPty = sidebarNewChatMode.value.startsWith("cli_terminal");
+    const activeTab = isPty && activePtyTabId.value ? ptyTabs.value.find((t) => t.id === activePtyTabId.value) : null;
+    const currentCli = getCliProviderForSession({
+      selectedProvider: selectedProvider.value,
+      selectedModel: selectedModel.value,
+      newChatMode: sidebarNewChatMode.value,
+      activePtyTabProvider: activeTab?.provider,
+    });
+    if (currentCli) {
+      finalProvider = currentCli;
+      if (!isValidModelForCliProvider(currentCli, modelId)) {
+        console.warn(`Cannot select model ${modelId} from another CLI in ${currentCli} session`);
+        return;
+      }
+    }
+    selectedProvider.value = finalProvider;
+    selectedModel.value = finalModel;
+    providerTab.value = finalProvider;
+    if (sidebarNewChatMode.value.startsWith("cli_terminal")) {
+      // Stay in terminal mode for the current session
+      if (activePtyTabId.value) {
+        ptyTabs.value = ptyTabs.value.map((t) =>
+          t.id === activePtyTabId.value ? { ...t, model: modelId } : t
+        );
+        persistPtyTabs(ptyTabs.value, activePtyTabId.value);
+      }
+    } else if (finalProvider.startsWith("cli")) {
+      sidebarNewChatMode.value = finalProvider as any;
+      localStorage.setItem("bk-sidebar-newchat-mode", finalProvider);
+    } else {
+      sidebarNewChatMode.value = "chat";
+      localStorage.setItem("bk-sidebar-newchat-mode", "chat");
+    }
+    localStorage.setItem("bk-agent-provider", finalProvider);
+    localStorage.setItem("bk-agent-model", finalModel);
     localStorage.setItem("bk-agent-model-manual", "true");
     modelSwitcherOpen.value = false;
 
@@ -870,9 +1045,76 @@ export const AgentChatSidebar = component$(() => {
     // AI Thinking is strictly OFF by default
     thinkingEnabled.value = false;
 
+    const savedSidebarMode = localStorage.getItem("bk-sidebar-newchat-mode") as "chat" | "cli_antigravity" | "cli_claude" | "cli_codex" | "cli_terminal_claude" | "cli_terminal_codex" | "cli_terminal_antigravity" | null;
+    if (savedSidebarMode && ["chat", "cli_antigravity", "cli_claude", "cli_codex", "cli_terminal_claude", "cli_terminal_codex", "cli_terminal_antigravity"].includes(savedSidebarMode)) {
+      sidebarNewChatMode.value = savedSidebarMode;
+    }
+
+    // Restore PTY tabs and session state on app reload
+    try {
+      const storedTabs = localStorage.getItem("bk-sidebar-pty-tabs");
+      const storedActiveId = localStorage.getItem("bk-sidebar-pty-active-tab");
+      let restoredTabs: PtyTab[] = [];
+      if (storedTabs) {
+        try {
+          const parsed = JSON.parse(storedTabs);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            restoredTabs = parsed;
+          }
+        } catch {
+          // ignore
+        }
+      }
+
+      if (restoredTabs.length > 0) {
+        ptyTabs.value = restoredTabs;
+        const activeTab = restoredTabs.find((t) => t.id === storedActiveId) || restoredTabs[0];
+        activePtyTabId.value = activeTab.id;
+        ptySessionId.value = activeTab.id;
+        const mode = `cli_terminal_${activeTab.cli === "antigravity" ? "antigravity" : activeTab.cli}` as any;
+        sidebarNewChatMode.value = mode;
+        selectedProvider.value = activeTab.provider;
+        selectedModel.value = activeTab.model || getDefaultModelForProvider(activeTab.provider);
+        providerTab.value = activeTab.provider;
+      } else if (savedSidebarMode && savedSidebarMode.startsWith("cli_terminal_")) {
+        const cliType = savedSidebarMode === "cli_terminal_antigravity" ? "antigravity" : savedSidebarMode === "cli_terminal_codex" ? "codex" : "claude";
+        const prov = cliType === "antigravity" ? "cli_antigravity" : cliType === "codex" ? "cli_codex" : "cli_claude";
+        const lbl = cliType === "antigravity" ? "Antigravity" : cliType === "codex" ? "Codex" : "Claude Code";
+        const initId = `pty-${cliType}-${Date.now()}`;
+        const defaultModel = getDefaultModelForProvider(prov);
+        const initTab: PtyTab = {
+          id: initId,
+          cli: cliType,
+          provider: prov,
+          label: lbl,
+          isExited: false,
+          model: defaultModel,
+        };
+        ptyTabs.value = [initTab];
+        activePtyTabId.value = initId;
+        ptySessionId.value = initId;
+        sidebarNewChatMode.value = savedSidebarMode;
+        selectedProvider.value = prov;
+        selectedModel.value = defaultModel;
+        providerTab.value = prov;
+        localStorage.setItem("bk-sidebar-pty-tabs", JSON.stringify([initTab]));
+        localStorage.setItem("bk-sidebar-pty-active-tab", initId);
+      }
+    } catch {
+      // ignore
+    }
+
     const syncConnectionDefaults = async () => {
       // Fetch live CLI models directly from disk first
       const cliStatuses = await fetchAndSyncActiveCliModels().catch(() => null);
+
+      // If currently in a PTY terminal session, do NOT overwrite the CLI provider/model with cloud connections!
+      if (sidebarNewChatMode.value.startsWith("cli_terminal") && ptyTabs.value.length > 0) {
+        if (cliStatuses && cliStatuses[selectedProvider.value]) {
+          selectedModel.value = cliStatuses[selectedProvider.value].model_id;
+        }
+        return;
+      }
 
       const isManual = localStorage.getItem("bk-agent-model-manual") === "true";
       const savedModel = localStorage.getItem("bk-agent-model");
@@ -961,10 +1203,16 @@ export const AgentChatSidebar = component$(() => {
     }
     const checkDesktop = () => {
       if (typeof window !== "undefined") {
-        isDesktop.value = window.innerWidth > 768;
+        const isTouch =
+          /Android|iPhone|iPad|iPod|Mobile|Tablet/i.test(navigator.userAgent) ||
+          (typeof navigator.maxTouchPoints === "number" && navigator.maxTouchPoints > 2 && /Macintosh/i.test(navigator.userAgent));
+        const isNarrow = window.innerWidth <= 640;
+        isDesktop.value = !isTouch && !isNarrow;
       }
     };
     checkDesktop();
+    // Fetch active profile ID for PTY sessions (async, once on mount)
+    getActiveProfileId().then((pid) => { if (pid) activeProfileId.value = pid; }).catch(() => {});
     window.addEventListener("resize", checkDesktop);
 
     fetchAndApplyLivePricing().catch(() => { });
@@ -1130,6 +1378,31 @@ export const AgentChatSidebar = component$(() => {
     if (!text && !attachedFile.value) return;
     if (isStreaming.value) return;
 
+    // ── PTY mode: send text directly into the terminal, no chat session ──
+    if (sidebarNewChatMode.value.startsWith("cli_terminal") && ptySessionId.value) {
+      const sendText = text ? text + "\n" : "";
+      if (sendText) {
+        writeTerminalInput(ptySessionId.value, sendText).catch(() => {});
+      }
+      inputValue.value = "";
+      if (textareaRef.value) {
+        textareaRef.value.value = "";
+        textareaRef.value.style.height = "auto";
+        textareaRef.value.blur();
+      }
+      slashMenuOpen.value = false;
+      attachedFile.value = null;
+
+      // Pass cursor directly to the active terminal input
+      setTimeout(() => {
+        const activePane = document.querySelector(".pty-tab-content-active") || document.querySelector(".pty-panels-container:not([style*='display: none'])");
+        const termInput = (activePane?.querySelector(".xterm-helper-textarea") || document.querySelector(".xterm-helper-textarea")) as HTMLTextAreaElement | null;
+        termInput?.focus();
+      }, 30);
+
+      return;
+    }
+
     let attachmentName: string | undefined;
     if (attachedFile.value) {
       attachmentName = attachedFile.value.name;
@@ -1140,7 +1413,14 @@ export const AgentChatSidebar = component$(() => {
     let targetSessionId = currentSessionId.value;
     if (!targetSessionId) {
       try {
-        const newSession = await startChatSession();
+        const newSession = await startChatSession(
+          undefined,
+          undefined,
+          undefined,
+          selectedModel.value,
+          selectedProvider.value,
+          selectedDomain.value !== "all" ? selectedDomain.value : undefined
+        );
         sessions.value = [newSession, ...sessions.value];
         currentSessionId.value = newSession.id;
         currentSessionTitle.value = newSession.title || "New Conversation";
@@ -1206,6 +1486,9 @@ export const AgentChatSidebar = component$(() => {
     currentRequestId.value = reqId;
     setTimeout(scrollToBottom, 50);
 
+    const cmdIdToSend = sourceCommandId.value || undefined;
+    sourceCommandId.value = null;
+
     try {
       await sendChatMessage(
         targetSessionId,
@@ -1215,7 +1498,8 @@ export const AgentChatSidebar = component$(() => {
         selectedModel.value,
         selectedDomain.value,
         attachmentPayload,
-        thinkingEnabled.value ? reasoningEffort.value : "off"
+        thinkingEnabled.value ? reasoningEffort.value : "off",
+        cmdIdToSend
       );
     } catch (err: any) {
       console.error("sendChatMessage error:", err);
@@ -1269,8 +1553,20 @@ export const AgentChatSidebar = component$(() => {
     window.addEventListener("mouseup", onMouseUp);
   });
 
-  const isCli = selectedProvider.value.startsWith("cli") || selectedModel.value.startsWith("cli:");
-  const currentModelsList = MODEL_OPTIONS[providerTab.value] || (isCli ? MODEL_OPTIONS["cli_antigravity"] : MODEL_OPTIONS["openrouter"]) || [];
+  const isPty = sidebarNewChatMode.value.startsWith("cli_terminal");
+  const activePtyTab = isPty && activePtyTabId.value ? ptyTabs.value.find((t) => t.id === activePtyTabId.value) : null;
+  const currentCliProvider = getCliProviderForSession({
+    selectedProvider: selectedProvider.value,
+    selectedModel: selectedModel.value,
+    newChatMode: sidebarNewChatMode.value,
+    activePtyTabProvider: activePtyTab?.provider,
+  });
+  const isCliOrPty = Boolean(currentCliProvider);
+  const isCli = isCliOrPty && !isPty;
+  const activeProviderKey = currentCliProvider || providerTab.value;
+  const currentModelsList = currentCliProvider
+    ? MODEL_OPTIONS[currentCliProvider] || []
+    : MODEL_OPTIONS[activeProviderKey] || MODEL_OPTIONS["openrouter"] || [];
 
   if (!isOpen) {
     return null;
@@ -1310,7 +1606,7 @@ export const AgentChatSidebar = component$(() => {
           style="position:absolute;left:0;top:0;bottom:0;width:4px;cursor:col-resize;z-index:20;"
         />
 
-        {/* ── Top Header Toolbar (Matches SlideOver & AppTopbar) ────────────────── */}
+        {/* ── Top Header Toolbar ── */}
         <div class="agent-header">
           {/* Session Selector Dropdown Trigger */}
           <div style="position:relative;display:flex;align-items:center;min-width:0;flex:1;">
@@ -1325,7 +1621,14 @@ export const AgentChatSidebar = component$(() => {
               style="display:flex;align-items:center;gap:0.4rem;max-width:100%;height:2rem;padding:0 0.5rem;border-radius:0.5rem;font-size:0.8125rem;font-weight:500;color:var(--text-primary);background:transparent;border:1px solid var(--border);cursor:pointer;transition:border-color 0.15s ease;"
               title="Switch conversation"
             >
-              <LuSparkles style="width:0.8125rem;height:0.8125rem;color:var(--text-secondary);flex-shrink:0;" />
+              {(() => {
+                const activeSession = sessions.value.find((s) => s.id === currentSessionId.value);
+                return activeSession ? (
+                  <SessionIcon session={activeSession} isMobileOrTablet={!isDesktop.value} />
+                ) : (
+                  <LuSparkles style="width:0.8125rem;height:0.8125rem;color:var(--text-secondary);flex-shrink:0;" />
+                );
+              })()}
               <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:200px;">
                 {currentSessionTitle.value}
               </span>
@@ -1359,7 +1662,16 @@ export const AgentChatSidebar = component$(() => {
                     </div>
                   ) : (
                     <>
-                      {sessions.value.slice(0, sessionLimit.value).map((s) => {
+                      {sessions.value
+                        .filter((s) => {
+                          if (!isDesktop.value) {
+                            const { isCli, isPty } = getSessionCliInfo(s);
+                            if (isCli || isPty) return false;
+                          }
+                          return true;
+                        })
+                        .slice(0, sessionLimit.value)
+                        .map((s) => {
                         const isSelected = s.id === currentSessionId.value;
                         return (
                           <button
@@ -1368,9 +1680,12 @@ export const AgentChatSidebar = component$(() => {
                             onClick$={$(() => selectSession(s.id))}
                             style={`width:100%;text-align:left;padding:0.5rem 0.625rem;border-radius:0.375rem;font-size:0.8125rem;border:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:0.5rem;transition:background 0.15s;${isSelected ? 'background:var(--surface-3);font-weight:600;color:var(--text-primary);' : 'background:transparent;color:var(--text-secondary);'}`}
                           >
-                            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;">
-                              {s.title || "Conversation"}
-                            </span>
+                            <div style="display:flex;align-items:center;gap:0.45rem;overflow:hidden;flex:1;">
+                              <SessionIcon session={s} isMobileOrTablet={!isDesktop.value} />
+                              <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;">
+                                {s.title || "Conversation"}
+                              </span>
+                            </div>
                             <span style="font-size:0.6875rem;color:var(--text-secondary);flex-shrink:0;">
                               {fmtWhen(s.updated_at)}
                             </span>
@@ -1384,7 +1699,7 @@ export const AgentChatSidebar = component$(() => {
                           onClick$={$(() => {
                             sessionLimit.value = 36;
                           })}
-                          style="width:100%;padding:0.45rem 0.5rem;font-size:0.75rem;font-weight:500;color:var(--text-primary);background:transparent;border:none;border-top:1px solid var(--border);cursor:pointer;display:flex;align-items:center;justify-content:center;gap:0.35rem;transition:background 0.15s;margin-top:2px;"
+                          style="width:100%;padding:0.45rem 0.5rem;font-size:0.75rem;font-weight:500;color:var(--text-primary);background:transparent;border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:0.35rem;transition:background 0.15s;margin-top:2px;"
                           onMouseEnter$={(e, el) => (el.style.background = "var(--surface-3)")}
                           onMouseLeave$={(e, el) => (el.style.background = "transparent")}
                         >
@@ -1399,7 +1714,7 @@ export const AgentChatSidebar = component$(() => {
                           onClick$={$(() => {
                             sessionsDropdownOpen.value = false;
                           })}
-                          style="width:100%;padding:0.45rem 0.625rem;font-size:0.75rem;font-weight:500;color:var(--text-primary);background:var(--surface-1);border:none;border-top:1px solid var(--border);cursor:pointer;display:flex;align-items:center;justify-content:space-between;text-decoration:none;box-sizing:border-box;transition:background 0.15s;margin-top:2px;border-radius:0.25rem;"
+                          style="width:100%;padding:0.45rem 0.625rem;font-size:0.75rem;font-weight:500;color:var(--text-primary);background:var(--surface-1);border:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;text-decoration:none;box-sizing:border-box;transition:background 0.15s;margin-top:2px;border-radius:0.25rem;"
                           onMouseEnter$={(e, el) => (el.style.background = "var(--surface-3)")}
                           onMouseLeave$={(e, el) => (el.style.background = "var(--surface-1)")}
                         >
@@ -1423,96 +1738,139 @@ export const AgentChatSidebar = component$(() => {
               onSelect$={handleSelectDomain}
             />
 
-            {/* [+] New Chat Button & Dropdown Menu */}
-            <div style="position:relative;">
+            {/* Split Combo New Chat Button & Dropdown Menu */}
+            <NewChat
+              currentMode={sidebarNewChatMode}
+              isOpen={newChatMenuOpen}
+              isDesktop={isDesktop}
+              onNewChat$={handleNewChatAction}
+            />
+
+            {/* Close Button — Hidden on Desktop, only shown on Mobile */}
+            {!isDesktop.value && (
               <button
                 type="button"
+                class="agent-close-btn"
                 onClick$={$(() => {
-                  if (!isDesktop.value) {
-                    handleNewChatWith();
+                  appCtx.agentChatOpen.value = false;
+                  localStorage.setItem("bk-agent-chat-open", "false");
+                })}
+                title="Close Agent Sidebar (Cmd+J / Ctrl+J)"
+                style="width:1.875rem;height:1.875rem;border-radius:0.375rem;border:1px solid transparent;background:transparent;color:var(--text-secondary);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:all 0.15s ease;padding:0;"
+              >
+                <LuX style="width:1rem;height:1rem;" />
+              </button>
+            )}
+          </div>{/* /right-actions */}
+        </div>{/* /agent-header */}
+
+        {/* ── PTY Tab Bar (below header, only in terminal mode) ── */}
+        {sidebarNewChatMode.value.startsWith("cli_terminal") && ptyTabs.value.length > 0 && (
+          <div style="display:flex;align-items:center;border-bottom:1px solid var(--border);background:var(--surface-2);height:30px;flex-shrink:0;">
+            <PtyTabBar
+              tabs={ptyTabs}
+              activeTabId={activePtyTabId}
+              onSelectTab$={$((id: string) => {
+                const tab = ptyTabs.value.find((t) => t.id === id);
+                if (!tab) return;
+                activePtyTabId.value = id;
+                ptySessionId.value = id;
+                const mode = `cli_terminal_${tab.cli === "antigravity" ? "antigravity" : tab.cli}` as any;
+                const model = tab.model || getDefaultModelForProvider(tab.provider);
+                sidebarNewChatMode.value = mode;
+                selectedProvider.value = tab.provider;
+                selectedModel.value = model;
+                providerTab.value = tab.provider;
+                localStorage.setItem("bk-sidebar-newchat-mode", mode);
+                localStorage.setItem("bk-agent-provider", tab.provider);
+                localStorage.setItem("bk-agent-model", model);
+                persistPtyTabs(ptyTabs.value, id);
+              })}
+              onCloseTab$={$((id: string) => {
+                stopTerminalSession(id).catch(() => {});
+                const remaining = ptyTabs.value.filter((t) => t.id !== id);
+                ptyTabs.value = remaining;
+                if (remaining.length > 0) {
+                  const next = remaining[remaining.length - 1];
+                  activePtyTabId.value = next.id;
+                  ptySessionId.value = next.id;
+                  const mode = `cli_terminal_${next.cli === "antigravity" ? "antigravity" : next.cli}` as any;
+                  const model = next.model || getDefaultModelForProvider(next.provider);
+                  sidebarNewChatMode.value = mode;
+                  selectedProvider.value = next.provider;
+                  selectedModel.value = model;
+                  providerTab.value = next.provider;
+                  localStorage.setItem("bk-sidebar-newchat-mode", mode);
+                  localStorage.setItem("bk-agent-provider", next.provider);
+                  localStorage.setItem("bk-agent-model", model);
+                  persistPtyTabs(remaining, next.id);
+                } else {
+                  activePtyTabId.value = "";
+                  ptySessionId.value = "";
+                  sidebarNewChatMode.value = "chat";
+                  localStorage.setItem("bk-sidebar-newchat-mode", "chat");
+                  persistPtyTabs([], "");
+                }
+              })}
+              onAddTab$={$(() => {
+                newChatMenuOpen.value = !newChatMenuOpen.value;
+              })}
+            />
+          </div>
+        )}
+
+
+        {/* ── Multi-tab PTY terminal panels (kept mounted in DOM to preserve terminal session state) ── */}
+        <div
+          class="pty-panels-container"
+          style={`display:${sidebarNewChatMode.value.startsWith("cli_terminal") && ptyTabs.value.length > 0 ? "flex" : "none"};flex:1;min-height:0;flex-direction:column;`}
+        >
+          {ptyTabs.value.map((tab) => (
+            <div
+              key={tab.id}
+              class={`pty-tab-pane ${tab.id === activePtyTabId.value ? "pty-tab-content-active" : ""}`}
+              style={`display:${tab.id === activePtyTabId.value ? "flex" : "none"};flex:1;min-height:0;flex-direction:column;`}
+            >
+              <AgentTerminalPanel
+                sessionId={tab.id}
+                profileId={activeProfileId.value}
+                cli={tab.cli}
+                provider={tab.provider}
+                onStop$={$(() => {
+                  const remaining = ptyTabs.value.filter((t) => t.id !== tab.id);
+                  ptyTabs.value = remaining;
+                  if (remaining.length > 0) {
+                    const next = remaining[remaining.length - 1];
+                    activePtyTabId.value = next.id;
+                    ptySessionId.value = next.id;
+                    const mode = `cli_terminal_${next.cli === "antigravity" ? "antigravity" : next.cli}` as any;
+                    const model = next.model || getDefaultModelForProvider(next.provider);
+                    sidebarNewChatMode.value = mode;
+                    selectedProvider.value = next.provider;
+                    selectedModel.value = model;
+                    providerTab.value = next.provider;
+                    localStorage.setItem("bk-sidebar-newchat-mode", mode);
+                    localStorage.setItem("bk-agent-provider", next.provider);
+                    localStorage.setItem("bk-agent-model", model);
+                    persistPtyTabs(remaining, next.id);
                   } else {
-                    newChatMenuOpen.value = !newChatMenuOpen.value;
+                    activePtyTabId.value = "";
+                    ptySessionId.value = "";
+                    sidebarNewChatMode.value = "chat";
+                    localStorage.setItem("bk-sidebar-newchat-mode", "chat");
+                    persistPtyTabs([], "");
                   }
                 })}
-                title={isDesktop.value ? "New conversation" : "New Chat"}
-                data-agent-trigger="true"
-                style="width:1.875rem;height:1.875rem;border-radius:0.375rem;border:1px solid var(--border);background:transparent;color:var(--text-primary);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:all 0.15s ease;padding:0;"
-              >
-                <LuPlus style="width:0.875rem;height:0.875rem;" />
-              </button>
-
-              {isDesktop.value && newChatMenuOpen.value && (
-                <div
-                  data-agent-popover="true"
-                  style="position:absolute;right:0;top:calc(100% + 6px);width:220px;background:var(--surface-2);border:1px solid var(--border);border-radius:0.5rem;box-shadow:0 12px 32px rgba(0,0,0,0.22);z-index:110;padding:0.375rem;display:flex;flex-direction:column;gap:3px;"
-                >
-                  <button
-                    type="button"
-                    onClick$={$(() => handleNewChatWith())}
-                    style="display:flex;align-items:center;gap:0.625rem;width:100%;text-align:left;padding:0.5rem 0.625rem;border-radius:0.375rem;font-size:0.8125rem;border:none;cursor:pointer;background:transparent;color:var(--text-primary);transition:background 0.12s;"
-                    onMouseEnter$={$((_, el) => (el.style.background = "var(--surface-3)"))}
-                    onMouseLeave$={$((_, el) => (el.style.background = "transparent"))}
-                  >
-                    <LuPlus style="width:1rem;height:1rem;color:var(--text-secondary);flex-shrink:0;" />
-                    <span style="font-weight:500;font-size:0.8125rem;color:var(--text-primary);">New Chat</span>
-                  </button>
-
-                  <div style="height:1px;background:var(--border);margin:2px 0;" />
-
-                  <button
-                    type="button"
-                    onClick$={$(() => handleNewChatWith("cli_claude", "cli:claude"))}
-                    style="display:flex;align-items:center;gap:0.625rem;width:100%;text-align:left;padding:0.5rem 0.625rem;border-radius:0.375rem;font-size:0.8125rem;border:none;cursor:pointer;background:transparent;color:var(--text-primary);transition:background 0.12s;"
-                    onMouseEnter$={$((_, el) => (el.style.background = "var(--surface-3)"))}
-                    onMouseLeave$={$((_, el) => (el.style.background = "transparent"))}
-                  >
-                    <ProviderIcon provider="cli_claude" size="1.125rem" />
-                    <span style="font-weight:500;font-size:0.8125rem;color:var(--text-primary);">Claude Code CLI</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick$={$(() => handleNewChatWith("cli_antigravity", "cli:antigravity"))}
-                    style="display:flex;align-items:center;gap:0.625rem;width:100%;text-align:left;padding:0.5rem 0.625rem;border-radius:0.375rem;font-size:0.8125rem;border:none;cursor:pointer;background:transparent;color:var(--text-primary);transition:background 0.12s;"
-                    onMouseEnter$={$((_, el) => (el.style.background = "var(--surface-3)"))}
-                    onMouseLeave$={$((_, el) => (el.style.background = "transparent"))}
-                  >
-                    <ProviderIcon provider="cli_antigravity" size="1.125rem" />
-                    <span style="font-weight:500;font-size:0.8125rem;color:var(--text-primary);">Antigravity CLI</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick$={$(() => handleNewChatWith("cli_codex", "cli:codex"))}
-                    style="display:flex;align-items:center;gap:0.625rem;width:100%;text-align:left;padding:0.5rem 0.625rem;border-radius:0.375rem;font-size:0.8125rem;border:none;cursor:pointer;background:transparent;color:var(--text-primary);transition:background 0.12s;"
-                    onMouseEnter$={$((_, el) => (el.style.background = "var(--surface-3)"))}
-                    onMouseLeave$={$((_, el) => (el.style.background = "transparent"))}
-                  >
-                    <ProviderIcon provider="cli_codex" size="1.125rem" />
-                    <span style="font-weight:500;font-size:0.8125rem;color:var(--text-primary);">Codex CLI</span>
-                  </button>
-                </div>
-              )}
+              />
             </div>
-
-            {/* Close Button */}
-            <button
-              type="button"
-              class="agent-close-btn"
-              onClick$={$(() => {
-                appCtx.agentChatOpen.value = false;
-                localStorage.setItem("bk-agent-chat-open", "false");
-              })}
-              title="Close Agent Sidebar (Cmd+J / Ctrl+J)"
-              style="width:1.875rem;height:1.875rem;border-radius:0.375rem;border:1px solid transparent;background:transparent;color:var(--text-secondary);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:all 0.15s ease;padding:0;"
-            >
-              <LuX style="width:1rem;height:1rem;" />
-            </button>
-          </div>
+          ))}
         </div>
 
-        {/* ── Message Stream Body Area (Full text selection enabled) ──────────── */}
-        <div class="agent-body">
+        {/* ── Message Stream Body Area (kept mounted in DOM, hidden when in terminal mode) ── */}
+        <div
+          class="agent-body"
+          style={`display:${sidebarNewChatMode.value.startsWith("cli_terminal") && ptyTabs.value.length > 0 ? "none" : "flex"};`}
+        >
           {messages.value.length === 0 && !isStreaming.value && (
             <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:1.5rem 0.5rem;gap:0.5rem;margin:auto 0;box-sizing:border-box;">
               <div style="width:2.75rem;height:2.75rem;border-radius:0.625rem;background:transparent;border:1px solid var(--border);display:flex;align-items:center;justify-content:center;color:var(--text-primary);box-shadow:0 1px 3px rgba(0,0,0,0.05);margin-bottom:0.25rem;">
@@ -1532,7 +1890,7 @@ export const AgentChatSidebar = component$(() => {
                     key={item.title}
                     type="button"
                     onClick$={$(() => {
-                      setComposerText(getCommandInputText(item.cmd));
+                      setComposerText(getCommandInputText(item.cmd), item.id);
                     })}
                     class="agent-card-hover"
                     style="display:flex;align-items:center;justify-content:space-between;gap:0.75rem;padding:0.625rem 0.875rem;border-radius:0.5rem;background:transparent !important;border:1px solid var(--border);cursor:pointer;text-align:left;width:100%;box-sizing:border-box;"
@@ -1723,14 +2081,14 @@ export const AgentChatSidebar = component$(() => {
         </div>
 
         {/* ── Chips above composer (Session follow-up chips) ─────────────────── */}
-        {messages.value.length > 0 && !isStreaming.value && (
+        {messages.value.length > 0 && !isStreaming.value && !sidebarNewChatMode.value.startsWith("cli_terminal") && (
           <div style="display:flex;align-items:center;gap:0.375rem;padding:0.25rem 0.875rem;overflow-x:auto;background:transparent;border:none;flex-shrink:0;">
             {FOLLOWUP_CHIPS.map((p) => (
               <button
                 key={p.label}
                 type="button"
                 onClick$={$(() => {
-                  setComposerText(getCommandInputText(p.text));
+                  setComposerText(getCommandInputText(p.text), p.id);
                 })}
                 style="padding:0.25rem 0.625rem;border-radius:0.375rem;background:var(--surface-1);border:1px solid var(--border);font-size:0.75rem;font-weight:500;color:var(--text-secondary);cursor:pointer;white-space:nowrap;transition:all 0.15s;box-shadow:0 1px 2px rgba(0,0,0,0.03);"
               >
@@ -1781,7 +2139,7 @@ export const AgentChatSidebar = component$(() => {
                       type="button"
                       onClick$={$(() => {
                         slashMenuOpen.value = false;
-                        setComposerText(getCommandInputText(cmd.slash));
+                        setComposerText(getCommandInputText(cmd.slash), cmd.id);
                       })}
                       style="width:100%;text-align:left;padding:0.5rem 0.625rem;border-radius:0.375rem;border:1px solid transparent;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:0.75rem;transition:all 0.15s;background:transparent;color:var(--text-secondary);box-sizing:border-box;"
                       class="agent-cmd-item"
@@ -1834,95 +2192,108 @@ export const AgentChatSidebar = component$(() => {
               {/* Active Selected Provider Top Header */}
               <div style="display:flex;align-items:center;justify-content:space-between;padding:0.5rem 0.75rem;background:var(--surface-1);border-bottom:1px solid var(--border);">
                 <div style="display:flex;align-items:center;gap:0.5rem;min-width:0;">
-                  <ProviderIcon provider={providerTab.value} size="1rem" />
+                  <ProviderIcon provider={activeProviderKey} size="1rem" />
                   <div style="display:flex;flex-direction:column;min-width:0;">
                     <span style="font-size:0.8125rem;font-weight:600;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
-                      {PROVIDER_OPTIONS.find((p) => p.id === providerTab.value)?.name || "Provider"}
+                      {PROVIDER_OPTIONS.find((p) => p.id === activeProviderKey)?.name || "Provider"}
                     </span>
                     <span style="font-size:0.6875rem;color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
-                      {PROVIDER_OPTIONS.find((p) => p.id === providerTab.value)?.isCli
+                      {isCliOrPty
                         ? "Local CLI • Free Inference"
                         : "Cloud API • Token Billed"}
                     </span>
                   </div>
                 </div>
                 <span
-                  style={`font-size:0.625rem;font-weight:600;padding:2px 6px;border-radius:9999px;border:1px solid var(--border);${PROVIDER_OPTIONS.find((p) => p.id === providerTab.value)?.isCli ? "background:rgba(59,130,246,0.1);color:var(--accent);" : "background:var(--surface-3);color:var(--text-secondary);"}`}
+                  style={`font-size:0.625rem;font-weight:600;padding:2px 6px;border-radius:0.5rem;border:1px solid var(--border);${isCliOrPty ? "background:rgba(59,130,246,0.1);color:var(--accent);" : "background:var(--surface-3);color:var(--text-secondary);"}`}
                 >
-                  {PROVIDER_OPTIONS.find((p) => p.id === providerTab.value)?.isCli ? "CLI Mode" : "Cloud"}
+                  {isCliOrPty ? (isPty ? "PTY Terminal" : "CLI Mode") : "Cloud"}
                 </span>
               </div>
 
-              {/* Provider Selection Tabs */}
-              <div style="display:flex;padding:0.375rem 0.5rem;gap:0.375rem;background:var(--surface-2);border-bottom:1px solid var(--border);overflow-x:auto;-webkit-overflow-scrolling:touch;align-items:center;">
-                {PROVIDER_OPTIONS.filter((p) => (isCli ? p.isCli : !p.isCli)).map((p) => {
-                  const isActive = providerTab.value === p.id;
-                  return (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick$={$(() => (providerTab.value = p.id))}
-                      style={`flex-shrink:0;min-width:max-content;padding:0.3125rem 0.5rem;border-radius:0.375rem;font-size:0.6875rem;font-weight:600;border:none;cursor:pointer;transition:all 0.15s;display:flex;align-items:center;justify-content:center;gap:0.3125rem;white-space:nowrap;${isActive ? "background:var(--surface-3);color:var(--text-primary);box-shadow:0 1px 2px rgba(0,0,0,0.08);" : "background:transparent;color:var(--text-secondary);"}`}
-                    >
-                      <ProviderIcon provider={p.id} size="0.75rem" />
-                      <span>{p.name}</span>
-                    </button>
-                  );
-                })}
-              </div>
+              {/* Provider Selection Tabs — ONLY in Cloud mode.
+                  In CLI/PTY sessions, switching to another CLI binary is prohibited within the session. */}
+              {!isCliOrPty && (
+                <div style="display:flex;padding:0.375rem 0.5rem;gap:0.375rem;background:var(--surface-2);border-bottom:1px solid var(--border);overflow-x:auto;-webkit-overflow-scrolling:touch;align-items:center;">
+                  {PROVIDER_OPTIONS.filter((p) => !p.isCli).map((p) => {
+                    const isActive = providerTab.value === p.id;
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick$={$(() => (providerTab.value = p.id))}
+                        style={`flex-shrink:0;min-width:max-content;padding:0.3125rem 0.5rem;border-radius:0.375rem;font-size:0.6875rem;font-weight:600;border:none;cursor:pointer;transition:all 0.15s;display:flex;align-items:center;justify-content:center;gap:0.3125rem;white-space:nowrap;${isActive ? "background:var(--surface-3);color:var(--text-primary);box-shadow:0 1px 2px rgba(0,0,0,0.08);" : "background:transparent;color:var(--text-secondary);"}`}
+                      >
+                        <ProviderIcon provider={p.id} size="0.75rem" />
+                        <span>{p.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
 
               {/* Models List for Selected Provider */}
               <div style="overflow-y:auto;padding:0.375rem;display:flex;flex-direction:column;gap:3px;max-height:240px;">
                 {currentModelsList.map((m) => {
-                  const isSelected = selectedModel.value === m.id;
-                  const activeCliModelId = getCachedCliStatus()?.[providerTab.value]?.model_id;
+                  const isSelected = selectedModel.value === m.id || resolveCliModelId(selectedModel.value, activeProviderKey) === m.id;
+                  const activeCliModelId = getCachedCliStatus()?.[activeProviderKey]?.model_id;
                   const isCurrent = activeCliModelId === m.id;
 
                   return (
                     <button
                       key={m.id}
                       type="button"
-                      onClick$={$(() => handleSelectModel(providerTab.value, m.id))}
+                      onClick$={$(() => handleSelectModel(activeProviderKey, m.id))}
                       style={`width:100%;text-align:left;padding:0.5rem 0.625rem;border-radius:0.375rem;border:1px solid transparent;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:0.5rem;transition:all 0.15s;${isSelected ? "background:var(--surface-3);color:var(--text-primary);font-weight:500;" : "background:transparent;color:var(--text-secondary);"}`}
                     >
                       <div style="display:flex;align-items:center;gap:0.5rem;min-width:0;flex:1;">
-                        <ProviderIcon model={m.id} provider={m.provider || providerTab.value} size="1.125rem" />
-                        <div style="display:flex;flex-direction:column;min-width:0;flex:1;">
+                        <ProviderIcon model={m.id} provider={m.provider || activeProviderKey} size="1.125rem" />
+                        <div style="display:flex;flex-direction:column;min-width:0;flex:1;gap:2px;">
                           <div style="display:flex;align-items:center;gap:0.375rem;flex-wrap:wrap;">
                             <span style="font-size:0.8125rem;font-weight:500;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
                               {m.name}
                             </span>
                             {isCurrent && (
-                              <span style="font-size:0.625rem;font-weight:600;padding:1px 5px;border-radius:9999px;background:rgba(59,130,246,0.15);border:1px solid rgba(59,130,246,0.3);color:#3b82f6;">
+                              <span style="font-size:0.625rem;font-weight:600;padding:1px 5px;border-radius:0.5rem;background:rgba(59,130,246,0.15);border:1px solid rgba(59,130,246,0.3);color:#3b82f6;">
                                 Current
                               </span>
                             )}
                             {m.badge && (
-                              <span style="font-size:0.625rem;font-weight:600;padding:1px 5px;border-radius:9999px;background:var(--surface-1);border:1px solid var(--border);color:var(--text-secondary);">
+                              <span style="font-size:0.625rem;font-weight:600;padding:1px 5px;border-radius:0.5rem;background:var(--surface-1);border:1px solid var(--border);color:var(--text-secondary);">
                                 {m.badge}
                               </span>
                             )}
                           </div>
-                          <span style="font-family:monospace;font-size:0.6875rem;color:var(--text-secondary);opacity:0.8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
-                            {m.id}
-                          </span>
+                          <div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;min-width:0;font-family:monospace;font-size:0.6875rem;color:var(--text-secondary);opacity:0.8;">
+                            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                              {m.id}
+                            </span>
+                            {m.price && (
+                              <span style="flex-shrink:0;">
+                                {m.price}
+                              </span>
+                            )}
+                          </div>
                         </div>
                       </div>
 
-                      <div style="display:flex;align-items:center;gap:0.375rem;flex-shrink:0;">
-                        {m.price && (
-                          <span style="font-size:0.6875rem;color:var(--text-secondary);font-family:monospace;">
-                            {m.price}
-                          </span>
-                        )}
-                        {isSelected && (
+                      {isSelected && (
+                        <div style="flex-shrink:0;margin-left:0.25rem;">
                           <LuCheck style="width:0.875rem;height:0.875rem;color:var(--accent);" />
-                        )}
-                      </div>
+                        </div>
+                      )}
                     </button>
                   );
                 })}
               </div>
+              {/* CLI: remind user to use [+] to switch binary */}
+              {isCli && (
+                <div style="padding:0.375rem 0.75rem;border-top:1px solid var(--border);background:var(--surface-1);display:flex;align-items:center;">
+                  <span style="font-size:0.6563rem;color:var(--text-secondary);line-height:1.4;">
+                    To switch CLI, use <strong style="color:var(--text-primary);">[+]</strong> for a new session.
+                  </span>
+                </div>
+              )}
             </div>
           )}
 
@@ -2117,240 +2488,141 @@ export const AgentChatSidebar = component$(() => {
             );
           })()}
 
-          {/* CLI Mode Explainer Notice Banner */}
-          {(selectedProvider.value.startsWith("cli") || selectedModel.value.startsWith("cli:")) && (
-            <div style="display:flex;align-items:center;gap:0.375rem;padding:0.3125rem 0.625rem;border-radius:0.375rem;background:rgba(59,130,246,0.06);border:1px solid rgba(59,130,246,0.18);font-size:0.6875rem;color:var(--text-secondary);margin-bottom:0.375rem;">
-              <LuSparkles style="width:0.75rem;height:0.75rem;color:var(--accent);flex-shrink:0;" />
-              <span style="line-height:1.3;">
-                Runs locally via {selectedModel.value.includes("claude") ? "Claude Code" : selectedModel.value.includes("antigravity") ? "Antigravity CLI" : "Codex CLI"}. Zero BusinessKit API costs.
-              </span>
-            </div>
-          )}
-
-          <div class="agent-input-container">
-            {/* Attached File Chip (if any) */}
-            {attachedFile.value && (
-              <div style="display:inline-flex;align-items:center;gap:0.375rem;padding:2px 8px;border-radius:0.375rem;background:var(--surface-3);border:1px solid var(--border);width:max-content;max-width:100%;">
-                <LuImage style="width:0.75rem;height:0.75rem;color:var(--accent);flex-shrink:0;" />
-                <span style="font-size:0.6875rem;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:140px;">
-                  {attachedFile.value.name}
-                </span>
-                <button
-                  type="button"
-                  onClick$={$(() => (attachedFile.value = null))}
-                  style="background:none;border:none;cursor:pointer;padding:0;display:flex;align-items:center;color:var(--text-secondary);"
-                >
-                  <LuX style="width:0.75rem;height:0.75rem;" />
-                </button>
-              </div>
-            )}
-
-            {/* Hidden File Input for Attachments */}
-            <input
-              id="agent-sidebar-file-input"
-              ref={fileInputRef}
-              type="file"
-              accept="image/*,application/pdf,.csv,.txt"
-              style="display:none;"
-              onChange$={handleFileChange}
-            />
-
-            {/* Textarea (Auto-expands up to 10 lines) */}
-            <textarea
-              ref={textareaRef}
-              value={inputValue.value}
-              onFocus$={$((_, el) => {
-                setTimeout(() => {
-                  el.scrollIntoView({ block: "nearest", behavior: "smooth" });
-                  if (messagesEndRef.value) {
-                    messagesEndRef.value.scrollIntoView({ behavior: "smooth" });
-                  }
-                }, 150);
+          {/* ── CLI/PTY mode: use CliCompose component ── */}
+          {(isCli || sidebarNewChatMode.value.startsWith("cli_terminal")) ? (
+            <CliCompose
+              isSessionRunning={sidebarNewChatMode.value.startsWith("cli_terminal") && ptyTabs.value.length > 0}
+              isPty={sidebarNewChatMode.value.startsWith("cli_terminal")}
+              ptyCliLabel={
+                sidebarNewChatMode.value === "cli_terminal_claude" ? "Claude Code"
+                : sidebarNewChatMode.value === "cli_terminal_codex" ? "Codex"
+                : "Antigravity"
+              }
+              inputValue={inputValue}
+              isStreaming={isStreaming}
+              attachedFile={attachedFile}
+              fileInputId="agent-sidebar-file-input"
+              messagesEndRef={messagesEndRef}
+              selectedModel={selectedModel}
+              selectedProvider={selectedProvider}
+              thinkingEnabled={thinkingEnabled}
+              reasoningEffort={reasoningEffort}
+              autoMode={autoMode}
+              textareaRef={textareaRef}
+              onToggleSlash$={$(() => {
+                if (selectedDomain.value !== "all") slashTab.value = selectedDomain.value as any;
+                slashMenuOpen.value = !slashMenuOpen.value;
+                modelSwitcherOpen.value = false;
+                autoMenuOpen.value = false;
+                effortMenuOpen.value = false;
+                domainDropdownOpen.value = false;
               })}
-              onInput$={$((e) => {
-                const target = e.target as HTMLTextAreaElement;
-                inputValue.value = target.value;
-                autoDetectDomainFromText(target.value);
-                if (target.value === "/") {
-                  slashMenuOpen.value = true;
+              onToggleModelSwitcher$={$(() => {
+                modelSwitcherOpen.value = !modelSwitcherOpen.value;
+                slashMenuOpen.value = false;
+                autoMenuOpen.value = false;
+                effortMenuOpen.value = false;
+                if (modelSwitcherOpen.value) {
+                  if (currentCliProvider) {
+                    providerTab.value = currentCliProvider;
+                  } else {
+                    providerTab.value = findProviderForModel(selectedModel.value) || selectedProvider.value;
+                  }
+                }
+              })}
+              onToggleEffort$={$(() => {
+                effortMenuOpen.value = !effortMenuOpen.value;
+                modelSwitcherOpen.value = false;
+                autoMenuOpen.value = false;
+                slashMenuOpen.value = false;
+              })}
+              onToggleAuto$={$(() => {
+                autoMenuOpen.value = !autoMenuOpen.value;
+                modelSwitcherOpen.value = false;
+                slashMenuOpen.value = false;
+                effortMenuOpen.value = false;
+              })}
+              onSend$={handleSendMessage}
+              onStop$={handleStop}
+              onInput$={$((v: string) => {
+                inputValue.value = v;
+                if (!v || v.trim() === "") sourceCommandId.value = null;
+              })}
+              onAutoDetectDomain$={$((v: string) => autoDetectDomainFromText(v))}
+              onClearFile$={$(() => (attachedFile.value = null))}
+              onFileChange$={handleFileChange}
+            />
+          ) : (
+            /* Cloud chat compose — ChatCompose component */
+            <div class="agent-input-container">
+              <ChatCompose
+                inputValue={inputValue}
+                isStreaming={isStreaming}
+                attachedFile={attachedFile}
+                fileInputId="agent-sidebar-file-input"
+                messagesEndRef={messagesEndRef}
+                selectedModel={selectedModel}
+                selectedProvider={selectedProvider}
+                thinkingEnabled={thinkingEnabled}
+                reasoningEffort={reasoningEffort}
+                autoMode={autoMode}
+                textareaRef={textareaRef}
+                onToggleSlash$={$(() => {
+                  if (selectedDomain.value !== "all") slashTab.value = selectedDomain.value as any;
+                  slashMenuOpen.value = !slashMenuOpen.value;
                   modelSwitcherOpen.value = false;
                   autoMenuOpen.value = false;
                   effortMenuOpen.value = false;
-                }
-                target.style.height = "auto";
-                target.style.height = `${Math.min(Math.max(target.scrollHeight, 36), 220)}px`;
-              })}
-              onKeyDown$={$((e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
-                  // eslint-disable-next-line qwik/no-async-prevent-default
-                  e.preventDefault();
-                  handleSendMessage();
-                }
-              })}
-              placeholder="Ask anything or command your business agent…"
-              rows={1}
-              disabled={isStreaming.value}
-              class="agent-textarea"
-            />
-
-            {/* Control bar inside composer (All pills uniform 21px height) */}
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;padding-top:0.25rem;">
-              <div style="display:flex;align-items:center;gap:0.375rem;flex-wrap:nowrap;overflow-x:auto;">
-                {/* Slash Commands / Quick Actions (/) (21px height) */}
-                <button
-                  type="button"
-                  data-agent-trigger="true"
-                  onClick$={$(() => {
-                    if (selectedDomain.value !== "all") {
-                      slashTab.value = selectedDomain.value as any;
-                    }
-                    slashMenuOpen.value = !slashMenuOpen.value;
-                    modelSwitcherOpen.value = false;
-                    autoMenuOpen.value = false;
-                    effortMenuOpen.value = false;
-                    domainDropdownOpen.value = false;
-                  })}
-                  title="Quick action slash commands (/)"
-                  style={`height:21px;width:21px;min-height:21px;min-width:21px;max-height:21px;max-width:21px;border-radius:0.25rem;background:${selectedProvider.value.startsWith("cli") || selectedModel.value.startsWith("cli:") ? "var(--surface-1)" : "var(--surface-3)"};border:1px solid var(--border);color:var(--text-secondary);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;padding:0;box-sizing:border-box;font-weight:600;font-size:0.8125rem;line-height:1;`}
-                >
-                  <span>/</span>
-                </button>
-
-                {/* Attach Image / Document Button (+) (21px height) */}
-                <label
-                  for="agent-sidebar-file-input"
-                  title="Attach file, invoice image, or PDF (+)"
-                  style={`height:21px;width:21px;min-height:21px;min-width:21px;max-height:21px;max-width:21px;border-radius:0.25rem;background:${selectedProvider.value.startsWith("cli") || selectedModel.value.startsWith("cli:") ? "var(--surface-1)" : "var(--surface-3)"};border:1px solid var(--border);color:var(--text-secondary);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;padding:0;box-sizing:border-box;user-select:none;`}
-                >
-                  <LuPlus style="width:0.8125rem;height:0.8125rem;pointer-events:none;" />
-                </label>
-
-                {/* CLI Mode Badge Pill (when CLI provider/model is active) */}
-                {(selectedProvider.value.startsWith("cli") || selectedModel.value.startsWith("cli:")) && (
-                  <span
-                    style="height:21px;min-height:21px;max-height:21px;display:inline-flex;align-items:center;gap:0.3rem;padding:0 6px;border-radius:0.25rem;background:var(--surface-1);border:1px solid var(--border);color:var(--text-primary);font-size:0.6875rem;font-weight:600;box-sizing:border-box;line-height:1;white-space:nowrap;"
-                    title="Running via local CLI & Stdio MCP server (Zero BusinessKit inference charges)"
-                  >
-                    <ProviderIcon provider={selectedProvider.value} size="0.75rem" />
-                    <span>CLI</span>
-                  </span>
-                )}
-
-                {/* Model Pill (Opens Model Switcher Bottom-Up, 21px height) */}
-                <button
-                  type="button"
-                  data-agent-trigger="true"
-                  onClick$={$(() => {
-                    modelSwitcherOpen.value = !modelSwitcherOpen.value;
-                    slashMenuOpen.value = false;
-                    autoMenuOpen.value = false;
-                    effortMenuOpen.value = false;
-                    if (modelSwitcherOpen.value) {
-                      providerTab.value = findProviderForModel(selectedModel.value) || selectedProvider.value;
-                    }
-                  })}
-                  title="Click to switch AI Model"
-                  style={`height:21px;min-height:21px;max-height:21px;display:inline-flex;align-items:center;gap:0.3rem;padding:0 6px;border-radius:0.25rem;background:${selectedProvider.value.startsWith("cli") || selectedModel.value.startsWith("cli:") ? "var(--surface-1)" : "var(--surface-3)"};border:1px solid var(--border);font-size:0.6875rem;font-weight:500;color:var(--text-primary);cursor:pointer;box-sizing:border-box;line-height:1;`}
-                >
-                  <ProviderIcon model={selectedModel.value} provider={selectedProvider.value} size="0.75rem" />
-                  <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:115px;">
-                    {getModelDisplayName(selectedModel.value)}
-                  </span>
-                  <LuChevronDown style="width:0.625rem;height:0.625rem;opacity:0.6;flex-shrink:0;" />
-                </button>
-
-                {/* Thinking / Reasoning Effort Pill (shown when model supports reasoning or in CLI mode, 21px height) */}
-                {modelSupportsReasoning(selectedModel.value, selectedProvider.value) && (
-                  <button
-                    type="button"
-                    data-agent-trigger="true"
-                    onClick$={$(() => {
-                      effortMenuOpen.value = !effortMenuOpen.value;
-                      modelSwitcherOpen.value = false;
-                      autoMenuOpen.value = false;
-                      slashMenuOpen.value = false;
-                    })}
-                    title="Set AI Thinking / Reasoning Effort"
-                    style="height:21px;min-height:21px;max-height:21px;display:inline-flex;align-items:center;gap:0.25rem;padding:0 6px;border-radius:0.25rem;background:var(--surface-1);border:1px solid var(--border);font-size:0.6875rem;font-weight:500;color:var(--text-primary);cursor:pointer;box-sizing:border-box;line-height:1;white-space:nowrap;"
-                  >
-                    <LuSparkles style={`width:0.625rem;height:0.625rem;flex-shrink:0;${thinkingEnabled.value ? "color:var(--accent);" : "color:var(--text-tertiary);opacity:0.6;"}`} />
-                    <span>
-                      {reasoningEffort.value === "low"
-                        ? "Low"
-                        : reasoningEffort.value === "extra"
-                        ? "Extra"
-                        : reasoningEffort.value === "max"
-                        ? "Max"
-                        : reasoningEffort.value === "high"
-                        ? "High"
-                        : "Medium"}
-                    </span>
-                    <LuChevronDown style="width:0.625rem;height:0.625rem;opacity:0.6;flex-shrink:0;" />
-                  </button>
-                )}
-
-                {/* Auto Tools Dropdown Switch (21px height) */}
-                <button
-                  type="button"
-                  data-agent-trigger="true"
-                  onClick$={$(() => {
-                    autoMenuOpen.value = !autoMenuOpen.value;
-                    modelSwitcherOpen.value = false;
-                    slashMenuOpen.value = false;
-                    effortMenuOpen.value = false;
-                  })}
-                  title="Switch tool execution mode"
-                  style={
-                    autoMode.value === "auto"
-                      ? "height:21px;min-height:21px;max-height:21px;display:inline-flex;align-items:center;gap:0.25rem;padding:0 6px;border-radius:0.25rem;background:var(--success-soft, rgba(16,185,129,0.1));border:1px solid rgba(16,185,129,0.25);font-size:0.6875rem;font-weight:500;color:var(--success);cursor:pointer;box-sizing:border-box;line-height:1;"
-                      : autoMode.value === "ask"
-                        ? "height:21px;min-height:21px;max-height:21px;display:inline-flex;align-items:center;gap:0.25rem;padding:0 6px;border-radius:0.25rem;background:var(--warning-soft, rgba(245,158,11,0.1));border:1px solid rgba(245,158,11,0.25);font-size:0.6875rem;font-weight:500;color:var(--warning, #f59e0b);cursor:pointer;box-sizing:border-box;line-height:1;"
-                        : selectedProvider.value.startsWith("cli") || selectedModel.value.startsWith("cli:")
-                          ? "height:21px;min-height:21px;max-height:21px;display:inline-flex;align-items:center;gap:0.25rem;padding:0 6px;border-radius:0.25rem;background:var(--surface-1);border:1px solid var(--border);font-size:0.6875rem;font-weight:500;color:var(--text-secondary);cursor:pointer;box-sizing:border-box;line-height:1;"
-                          : "height:21px;min-height:21px;max-height:21px;display:inline-flex;align-items:center;gap:0.25rem;padding:0 6px;border-radius:0.25rem;background:var(--surface-3);border:1px solid var(--border);font-size:0.6875rem;font-weight:500;color:var(--text-secondary);cursor:pointer;box-sizing:border-box;line-height:1;"
+                  domainDropdownOpen.value = false;
+                })}
+                onToggleModelSwitcher$={$(() => {
+                  modelSwitcherOpen.value = !modelSwitcherOpen.value;
+                  slashMenuOpen.value = false;
+                  autoMenuOpen.value = false;
+                  effortMenuOpen.value = false;
+                  if (currentCliProvider) {
+                    providerTab.value = currentCliProvider;
+                  } else {
+                    providerTab.value = findProviderForModel(selectedModel.value) || selectedProvider.value;
                   }
-                >
-                  {autoMode.value === "auto" ? (
-                    <LuZap style="width:0.625rem;height:0.625rem;flex-shrink:0;" />
-                  ) : autoMode.value === "ask" ? (
-                    <LuShield style="width:0.625rem;height:0.625rem;flex-shrink:0;" />
-                  ) : (
-                    <LuMessageSquare style="width:0.625rem;height:0.625rem;flex-shrink:0;" />
-                  )}
-                  <span>
-                    {autoMode.value === "auto" ? "Auto" : autoMode.value === "ask" ? "Ask First" : "Chat Only"}
-                  </span>
-                  <LuChevronDown style="width:0.625rem;height:0.625rem;opacity:0.6;flex-shrink:0;" />
-                </button>
-              </div>
-
-              {/* Send / Stop Button (21px height) */}
-              {isStreaming.value ? (
-                <button
-                  type="button"
-                  onClick$={handleStop}
-                  title="Stop generation"
-                  style="height:21px;width:21px;min-height:21px;min-width:21px;border-radius:0.25rem;background:var(--error);color:#ffffff;border:none;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;padding:0;box-sizing:border-box;"
-                >
-                  <LuSquare style="width:0.6875rem;height:0.6875rem;fill:#ffffff;" />
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick$={handleSendMessage}
-                  disabled={!inputValue.value.trim() && !attachedFile.value}
-                  title="Send message (Enter)"
-                  style={`height:21px;width:21px;min-height:21px;min-width:21px;border-radius:0.25rem;background:var(--text-primary);color:var(--surface-1);border:none;cursor:${!inputValue.value.trim() && !attachedFile.value ? 'default' : 'pointer'};display:inline-flex;align-items:center;justify-content:center;opacity:${!inputValue.value.trim() && !attachedFile.value ? '0.35' : '1'};transition:opacity 0.15s;padding:0;box-sizing:border-box;`}
-                >
-                  <LuArrowUp style="width:0.75rem;height:0.75rem;stroke-width:2.5;" />
-                </button>
-              )}
+                })}
+                onToggleEffort$={$(() => {
+                  effortMenuOpen.value = !effortMenuOpen.value;
+                  modelSwitcherOpen.value = false;
+                  autoMenuOpen.value = false;
+                  slashMenuOpen.value = false;
+                })}
+                onToggleAuto$={$(() => {
+                  autoMenuOpen.value = !autoMenuOpen.value;
+                  modelSwitcherOpen.value = false;
+                  slashMenuOpen.value = false;
+                  effortMenuOpen.value = false;
+                })}
+                onSend$={handleSendMessage}
+                onStop$={handleStop}
+                onInput$={$((v: string) => {
+                  inputValue.value = v;
+                  if (!v || v.trim() === "") sourceCommandId.value = null;
+                })}
+                onAutoDetectDomain$={$((v: string) => autoDetectDomainFromText(v))}
+                onClearFile$={$(() => (attachedFile.value = null))}
+              />
             </div>
-          </div>
+          )}
+          {/* hidden file input shared by both compose modes */}
+          <input
+            id="agent-sidebar-file-input"
+            ref={fileInputRef}
+            type="file"
+            accept="image/*,application/pdf,.csv,.txt"
+            style="display:none;"
+            onChange$={handleFileChange}
+          />
         </div>
       </aside>
     </>
   );
 });
+
 
 

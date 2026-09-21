@@ -2,6 +2,7 @@
 // High-performance AI / LLM Model & Provider Logo component using @lobehub/icons SVG assets.
 
 import { component$ } from "@builder.io/qwik";
+import { resolveCliModelId } from "~/lib/agent-config";
 
 import openrouterSvg from "@lobehub/icons-static-svg/icons/openrouter.svg?raw";
 import openrouterColorSvg from "@lobehub/icons-static-svg/icons/openrouter-color.svg?raw";
@@ -97,11 +98,9 @@ const ICONS: Record<string, { mono: string; color: string }> = {
   claudecode: { mono: wrapSvg(claudecodeSvg), color: wrapSvg(claudecodeColorSvg) },
   claude_code: { mono: wrapSvg(claudecodeSvg), color: wrapSvg(claudecodeColorSvg) },
   cli_claude: { mono: wrapSvg(claudecodeSvg), color: wrapSvg(claudecodeColorSvg) },
-  "cli:claude": { mono: wrapSvg(claudecodeSvg), color: wrapSvg(claudecodeColorSvg) },
 
   antigravity: { mono: wrapSvg(antigravitySvg), color: wrapSvg(antigravityColorSvg) },
   cli_antigravity: { mono: wrapSvg(antigravitySvg), color: wrapSvg(antigravityColorSvg) },
-  "cli:antigravity": { mono: wrapSvg(antigravitySvg), color: wrapSvg(antigravityColorSvg) },
   agy: { mono: wrapSvg(antigravitySvg), color: wrapSvg(antigravityColorSvg) },
 
   gemini: { mono: wrapSvg(geminiSvg), color: wrapSvg(geminiColorSvg) },
@@ -110,7 +109,6 @@ const ICONS: Record<string, { mono: string; color: string }> = {
 
   codex: { mono: wrapSvg(codexSvg), color: wrapSvg(codexColorSvg) },
   cli_codex: { mono: wrapSvg(codexSvg), color: wrapSvg(codexColorSvg) },
-  "cli:codex": { mono: wrapSvg(codexSvg), color: wrapSvg(codexColorSvg) },
   chatgpt: { mono: wrapSvg(openaiSvg), color: wrapSvg(openaiSvg) },
   deepseek: { mono: wrapSvg(deepseekSvg), color: wrapSvg(deepseekColorSvg) },
   meta: { mono: wrapSvg(metaSvg), color: wrapSvg(metaColorSvg) },
@@ -153,6 +151,14 @@ export function getProviderSvg(providerOrModel: string, color: boolean = true): 
     modelPart = modelPart.slice("cli:claude:".length);
   } else if (modelPart.startsWith("cli:codex:")) {
     modelPart = modelPart.slice("cli:codex:".length);
+  }
+
+  if (raw === "cli:antigravity") {
+    modelPart = "gemini";
+  } else if (raw === "cli:claude") {
+    modelPart = "claude";
+  } else if (raw === "cli:codex") {
+    modelPart = "openai";
   }
 
   // 2. Check exact keys
@@ -253,7 +259,7 @@ export const ProviderIcon = component$<ProviderIconProps>(({
   style = "",
 }) => {
   const sizeValue = typeof size === "number" ? `${size}px` : size;
-  const target = model || provider || "openrouter";
+  const target = model ? resolveCliModelId(model, provider) : (provider || "openrouter");
   const svgContent = getProviderSvg(target, color);
 
   return (

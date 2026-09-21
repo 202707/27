@@ -219,7 +219,7 @@ pub async fn aggregate_agent_analytics(
         let msgs: i64 = row.get(6).unwrap_or(0);
 
         // Update model breakdown
-        let entry = model_map.entry(m.clone()).or_insert_with(|| json!({ "sessions": 0, "tokens": 0, "cost": 0.0 }));
+        let entry = model_map.entry(m.clone()).or_insert_with(|| json!({ "sessions": 0, "tokens": 0, "cost": 0.0, "provider": p.clone() }));
         if let Some(obj) = entry.as_object_mut() {
             let s = obj.get("sessions").and_then(|v| v.as_i64()).unwrap_or(0) + cnt;
             let t = obj.get("tokens").and_then(|v| v.as_i64()).unwrap_or(0) + toks;
@@ -227,6 +227,9 @@ pub async fn aggregate_agent_analytics(
             obj.insert("sessions".into(), json!(s));
             obj.insert("tokens".into(), json!(t));
             obj.insert("cost".into(), json!(c));
+            if !obj.contains_key("provider") || obj.get("provider").and_then(|v| v.as_str()) == Some("unknown") {
+                obj.insert("provider".into(), json!(p));
+            }
         }
 
         // Update provider breakdown
@@ -495,12 +498,18 @@ pub async fn aggregate_agent_analytics(
 
 #[tauri::command]
 pub async fn get_agent_analytics(
+    app: tauri::AppHandle,
     state: State<'_, Arc<AppState>>,
 ) -> Result<Option<AgentAnalyticsRow>, String> {
     state.require_license().await?;
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let _ = super::pty::flush_all_pty_sessions(&app).await;
+    }
 
     let row = aggregate_agent_analytics(&conn, &profile_id).await?;
     Ok(Some(row))

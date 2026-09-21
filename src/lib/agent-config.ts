@@ -387,7 +387,7 @@ export function getModelDisplayName(modelId: string): string {
     return liveCliStatusCache?.["cli_antigravity"]?.active_model || "Gemini 3.7 Flash";
   }
   if (modelId === "cli:codex" || modelId === "cli_codex" || modelId === "cli:codex:default") {
-    return liveCliStatusCache?.["cli_codex"]?.active_model || "GPT-5 Mini";
+    return liveCliStatusCache?.["cli_codex"]?.active_model || "GPT-5.6 Luna";
   }
   const raw = modelId.split("/").pop() || modelId;
   return raw
@@ -460,6 +460,96 @@ export function getDefaultModelForProvider(provider: string): string {
     default:
       return "google/gemini-3.5-flash-lite";
   }
+}
+
+export function resolveCliModelId(modelId?: string, provider?: string): string {
+  if (!modelId && provider) {
+    return getDefaultModelForProvider(provider);
+  }
+  if (!modelId) return "google/gemini-3.1-flash-lite";
+
+  // If a CLI provider is specified, ensure the model actually belongs to this CLI provider
+  if (provider && (provider.startsWith("cli_") || provider.startsWith("cli:"))) {
+    const normProv = provider.startsWith("cli:") ? provider.replace(":", "_") : provider;
+    if (normProv === "cli_antigravity" && (modelId.startsWith("cli:claude") || modelId.startsWith("cli:codex"))) {
+      return getDefaultModelForProvider(normProv);
+    }
+    if (normProv === "cli_claude" && (modelId.startsWith("cli:antigravity") || modelId.startsWith("cli:codex"))) {
+      return getDefaultModelForProvider(normProv);
+    }
+    if (normProv === "cli_codex" && (modelId.startsWith("cli:antigravity") || modelId.startsWith("cli:claude"))) {
+      return getDefaultModelForProvider(normProv);
+    }
+  }
+
+  if (modelId === "cli:claude" || modelId === "cli_claude" || modelId === "cli:claude:default") {
+    return liveCliStatusCache?.["cli_claude"]?.model_id || "cli:claude:claude-5-sonnet";
+  }
+  if (modelId === "cli:antigravity" || modelId === "cli_antigravity" || modelId === "cli:antigravity:default") {
+    return liveCliStatusCache?.["cli_antigravity"]?.model_id || "cli:antigravity:gemini-3.7-flash";
+  }
+  if (modelId === "cli:codex" || modelId === "cli_codex" || modelId === "cli:codex:default") {
+    return liveCliStatusCache?.["cli_codex"]?.model_id || "cli:codex:gpt-5.6-luna";
+  }
+  if (modelId === "default" && provider) {
+    return getDefaultModelForProvider(provider);
+  }
+  return modelId;
+}
+
+export function getCliProviderForSession(params: {
+  selectedProvider?: string;
+  selectedModel?: string;
+  newChatMode?: string;
+  activePtyTabProvider?: string;
+}): "cli_claude" | "cli_antigravity" | "cli_codex" | null {
+  // 1. Prioritize active PTY tab provider if present
+  if (params.activePtyTabProvider) {
+    const raw = params.activePtyTabProvider.startsWith("cli:")
+      ? params.activePtyTabProvider.replace(":", "_")
+      : params.activePtyTabProvider;
+    if (raw === "cli_claude" || raw === "cli_antigravity" || raw === "cli_codex") {
+      return raw;
+    }
+  }
+
+  // 2. Check newChatMode (e.g. from NewChat split-combo / PTY modes)
+  if (params.newChatMode) {
+    if (params.newChatMode === "cli_terminal_antigravity" || params.newChatMode === "cli_antigravity") {
+      return "cli_antigravity";
+    }
+    if (params.newChatMode === "cli_terminal_codex" || params.newChatMode === "cli_codex") {
+      return "cli_codex";
+    }
+    if (params.newChatMode === "cli_terminal_claude" || params.newChatMode === "cli_claude") {
+      return "cli_claude";
+    }
+  }
+
+  // 3. Check selectedProvider
+  if (params.selectedProvider) {
+    const p = params.selectedProvider.startsWith("cli:")
+      ? params.selectedProvider.replace(":", "_")
+      : params.selectedProvider;
+    if (p === "cli_claude" || p === "cli_antigravity" || p === "cli_codex") {
+      return p;
+    }
+  }
+
+  // 4. Check selectedModel prefix
+  if (params.selectedModel && params.selectedModel.startsWith("cli:")) {
+    if (params.selectedModel.startsWith("cli:antigravity")) return "cli_antigravity";
+    if (params.selectedModel.startsWith("cli:codex")) return "cli_codex";
+    if (params.selectedModel.startsWith("cli:claude")) return "cli_claude";
+  }
+
+  return null;
+}
+
+export function isValidModelForCliProvider(provider: string, modelId: string): boolean {
+  const models = AGENT_MODEL_OPTIONS[provider];
+  if (!models || models.length === 0) return false;
+  return models.some((m) => m.id === modelId);
 }
 
 export function isAiService(service: string): boolean {
