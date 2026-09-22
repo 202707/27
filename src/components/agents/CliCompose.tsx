@@ -31,6 +31,7 @@ import {
 } from "@qwikest/icons/lucide";
 import { ProviderIcon } from "~/components/common/ProviderIcon";
 import { getModelDisplayName, modelSupportsReasoning, resolveCliModelId } from "~/lib/agent-config";
+import { CommandSelector } from "./CommandSelector";
 
 const STYLES = `
   .cli-compose-wrap {
@@ -90,6 +91,9 @@ export interface CliComposeProps {
   reasoningEffort: Signal<"low" | "medium" | "high" | "extra" | "max">;
   autoMode: Signal<"auto" | "ask" | "off">;
   textareaRef?: Signal<HTMLTextAreaElement | undefined>;
+  slashMenuOpen?: Signal<boolean>;
+  slashTab?: Signal<string>;
+  onSelectCommand$?: PropFunction<(cmdSlash: string, cmdId: string) => void>;
   onToggleSlash$: PropFunction<() => void>;
   onToggleModelSwitcher$: PropFunction<() => void>;
   onToggleEffort$: PropFunction<() => void>;
@@ -143,6 +147,15 @@ export const CliCompose = component$<CliComposeProps>((props) => {
 
   return (
     <div class="cli-compose-wrap">
+      {/* Reusable Command Selector popover */}
+      {props.slashMenuOpen && props.slashTab && props.onSelectCommand$ && (
+        <CommandSelector
+          isOpen={props.slashMenuOpen}
+          slashTab={props.slashTab}
+          onSelectCommand$={props.onSelectCommand$}
+        />
+      )}
+
       {/* PTY Workspace path aligned flush with compose box left edge */}
       {isPty && workspacePath.value && (
         <div style="display:flex;align-items:center;gap:0.375rem;padding:0 0 0.375rem 2px;font-size:0.6875rem;color:var(--text-secondary);font-family:monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">

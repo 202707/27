@@ -689,6 +689,25 @@ export function setCachedActiveSessionId(id: string | null): void {
   cachedActiveSessionId = id;
 }
 
+let cachedCommandsList: any[] | null = null;
+let cachedToolsList: any[] | null = null;
+
+export function getCachedCommandsList(): any[] | null {
+  return cachedCommandsList;
+}
+
+export function setCachedCommandsList(list: any[] | null): void {
+  cachedCommandsList = list;
+}
+
+export function getCachedToolsList(): any[] | null {
+  return cachedToolsList;
+}
+
+export function setCachedToolsList(list: any[] | null): void {
+  cachedToolsList = list;
+}
+
 export function getCachedStaffLookup(): Record<string, string> | null {
   return cachedStaffLookup;
 }

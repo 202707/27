@@ -17,6 +17,7 @@
 pub mod content;
 pub mod crm;
 pub mod helpers;
+pub mod pages;
 pub mod shop;
 
 use crate::db::turso::TursoConn;
@@ -230,13 +231,53 @@ pub fn registry() -> Vec<ToolSpec> {
             }),
         },
         ToolSpec {
+            name: "page_create",
+            domain: "pages",
+            description: "Draft or create a new landing page or website page with title, slug, and optional markdown content.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "title": { "type": "string", "description": "Website page title (e.g. 'About Us', 'Pricing', 'Services')" },
+                    "slug": { "type": "string", "description": "URL slug for the page (e.g. 'about', 'pricing'), optional" },
+                    "excerpt": { "type": "string", "description": "Short summary or meta excerpt for the page, optional" },
+                    "content": { "type": "string", "description": "Page body content or markdown sections, optional" },
+                    "published": { "type": "boolean", "description": "Whether to publish immediately (defaults to false for draft)", "default": false }
+                },
+                "required": ["title"]
+            }),
+        },
+        ToolSpec {
+            name: "page_publish",
+            domain: "pages",
+            description: "Toggle published or draft status for a website page by ID or slug.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "page_id_or_slug": { "type": "string", "description": "Page ID or slug (e.g. 'about', 'page_xyz')" },
+                    "published": { "type": "boolean", "description": "True to publish, false to unpublish/draft (defaults to true)", "default": true }
+                },
+                "required": ["page_id_or_slug"]
+            }),
+        },
+        ToolSpec {
+            name: "page_list",
+            domain: "pages",
+            description: "List all website pages, URLs, slugs, and publication statuses for the profile.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "published_only": { "type": "boolean", "description": "Filter to only show published pages, optional" }
+                }
+            }),
+        },
+        ToolSpec {
             name: "system_get_capabilities",
             domain: "system",
             description: "Discover all available BusinessKit platform capabilities, domains, tool counts, and features. Call when the user asks what abilities, tools, or domains exist.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
-                    "domain": { "type": "string", "description": "Optional domain filter (e.g. 'shop', 'crm', 'content')" }
+                    "domain": { "type": "string", "description": "Optional domain filter (e.g. 'shop', 'crm', 'content', 'pages')" }
                 }
             }),
         },
@@ -259,7 +300,10 @@ pub fn tools_for_slash_command(message: &str) -> Option<Vec<ToolSpec>> {
         "/send-invoice" => Some("invoice_send"),
         "/add-contact" | "/create-lead" => Some("contact_create"),
         "/update-contact" => Some("contact_update"),
-        "/draft-post" | "/publish-page" => Some("blog_post_create"),
+        "/draft-post" => Some("blog_post_create"),
+        "/create-page" => Some("page_create"),
+        "/publish-page" => Some("page_publish"),
+        "/list-pages" => Some("page_list"),
         "/capabilities" | "/tools" | "/help" => Some("system_get_capabilities"),
         _ => None,
     };
@@ -300,6 +344,7 @@ pub fn capabilities_summary(filter_domain: Option<&str>) -> Value {
         ("shop", "Shop, inventory restock, purchase invoices, billing, and stock ledger"),
         ("crm", "Customer relationship management, leads, contacts, and outreach"),
         ("content", "Blog publishing, articles, media, and site content creation"),
+        ("pages", "Website pages, landing pages, site content, and publishing"),
         ("system", "Platform introspection and agent system utilities"),
     ];
 
@@ -348,6 +393,9 @@ pub async fn execute(tool_name: &str, args: Value, ctx: &ToolCtx<'_>) -> Result<
         "contact_create" => crm::contact_create(args, ctx).await,
         "contact_update" => crm::contact_update(args, ctx).await,
         "blog_post_create" => content::blog_post_create(args, ctx).await,
+        "page_create" => pages::page_create(args, ctx).await,
+        "page_publish" => pages::page_publish(args, ctx).await,
+        "page_list" => pages::page_list(args, ctx).await,
         "system_get_capabilities" => {
             let dom = args.get("domain").and_then(Value::as_str);
             Ok(capabilities_summary(dom))
@@ -365,9 +413,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_registry_contains_all_10_tools() {
+    fn test_registry_contains_all_13_tools() {
         let tools = registry();
-        assert_eq!(tools.len(), 10);
+        assert_eq!(tools.len(), 13);
         let names: Vec<&str> = tools.iter().map(|t| t.name).collect();
         assert!(names.contains(&"inventory_receive_purchase_invoice"));
         assert!(names.contains(&"product_update_pricing"));
@@ -378,6 +426,9 @@ mod tests {
         assert!(names.contains(&"contact_create"));
         assert!(names.contains(&"contact_update"));
         assert!(names.contains(&"blog_post_create"));
+        assert!(names.contains(&"page_create"));
+        assert!(names.contains(&"page_publish"));
+        assert!(names.contains(&"page_list"));
         assert!(names.contains(&"system_get_capabilities"));
     }
 
@@ -390,6 +441,10 @@ mod tests {
         let fast_stock = tools_for_slash_command("/check-stock").unwrap();
         assert_eq!(fast_stock.len(), 1);
         assert_eq!(fast_stock[0].name, "inventory_get_levels");
+
+        let fast_page = tools_for_slash_command("/create-page About Us").unwrap();
+        assert_eq!(fast_page.len(), 1);
+        assert_eq!(fast_page[0].name, "page_create");
     }
 
     #[test]
@@ -403,12 +458,16 @@ mod tests {
         let crm_tools = registry_for_domain(Some("crm"));
         assert_eq!(crm_tools.len(), 3); // 2 crm + 1 system
         assert!(crm_tools.iter().any(|t| t.name == "contact_create"));
+
+        let pages_tools = registry_for_domain(Some("pages"));
+        assert_eq!(pages_tools.len(), 4); // 3 pages + 1 system
+        assert!(pages_tools.iter().any(|t| t.name == "page_create"));
     }
 
     #[test]
     fn test_capabilities_summary() {
         let summary = capabilities_summary(None);
-        assert_eq!(summary["total_tools"], 10);
+        assert_eq!(summary["total_tools"], 13);
         assert!(summary["domains"].is_array());
     }
 

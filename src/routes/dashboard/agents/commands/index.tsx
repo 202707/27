@@ -36,7 +36,15 @@ import {
   listAgentTools,
   deleteAgentCommand,
 } from "~/lib/ipc";
+import {
+  getCachedCommandsList,
+  setCachedCommandsList,
+  getCachedToolsList,
+  setCachedToolsList,
+} from "~/lib/agent-config";
 import type { AgentCommand } from "~/lib/types";
+
+const PAGE_SIZE = 30;
 
 export default component$(() => {
   useStylesScoped$(`
@@ -76,15 +84,22 @@ export default component$(() => {
     }
     .command-card {
       display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 1rem;
+      flex-direction: column;
+      gap: 0.625rem;
       padding: 0.875rem 1rem;
       background: var(--surface-2);
       border: 1px solid var(--border);
       border-radius: 0.5rem;
       transition: border-color 0.15s, box-shadow 0.15s;
       box-sizing: border-box;
+      width: 100%;
+      min-width: 0;
+    }
+    .command-card-main {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
       width: 100%;
       min-width: 0;
     }
@@ -119,8 +134,41 @@ export default component$(() => {
       gap: 0.5rem;
       flex-shrink: 0;
     }
+    .command-card-tools {
+      display: flex;
+      align-items: center;
+      gap: 0.375rem;
+      flex-wrap: wrap;
+      width: 100%;
+      padding-top: 0.625rem;
+      border-top: 1px dashed var(--border);
+      box-sizing: border-box;
+    }
+    .command-slash-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.25rem;
+      background: var(--surface-1);
+      border: 1px solid var(--border);
+      border-radius: 0.25rem;
+      padding: 0.1rem 0.4rem;
+      font-size: 0.75rem;
+      font-family: monospace;
+      color: var(--accent, #3B82F6);
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .command-slash-text {
+      display: inline;
+    }
 
     @media (max-width: 640px) {
+      .command-slash-text {
+        display: none !important;
+      }
+      .command-slash-btn {
+        padding: 0.2rem 0.35rem !important;
+      }
       .commands-toolbar {
         flex-direction: column;
         align-items: stretch !important;
@@ -141,10 +189,13 @@ export default component$(() => {
         max-width: none !important;
       }
       .command-card {
+        padding: 0.75rem !important;
+        gap: 0.625rem !important;
+      }
+      .command-card-main {
         flex-direction: column !important;
         align-items: stretch !important;
         gap: 0.625rem !important;
-        padding: 0.75rem !important;
       }
       .command-card-left {
         width: 100%;
@@ -169,18 +220,26 @@ export default component$(() => {
         padding-top: 0 !important;
         border-top: none !important;
       }
+      .command-card-tools {
+        padding-top: 0.5rem !important;
+        gap: 0.375rem !important;
+      }
     }
   `);
 
-  const commands     = useSignal<AgentCommand[]>([]);
-  const toolsCatalog = useSignal<ToolCatalogItem[]>(DEFAULT_CATALOG_TOOLS);
-  const loading      = useSignal(true);
+  const cachedCmds   = getCachedCommandsList();
+  const cachedTools  = getCachedToolsList();
+
+  const commands     = useSignal<AgentCommand[]>(cachedCmds || []);
+  const toolsCatalog = useSignal<ToolCatalogItem[]>(cachedTools || DEFAULT_CATALOG_TOOLS);
+  const loading      = useSignal(!cachedCmds || cachedCmds.length === 0);
   const panelOpen    = useSignal(false);
   const editing      = useSignal<AgentCommand | null>(null);
   const refreshing   = useSignal(false);
   const search       = useSignal("");
   const activeTab    = useSignal<string>("all");
   const copiedId     = useSignal<string | null>(null);
+  const visibleLimit = useSignal(PAGE_SIZE);
 
   const fetchCommands = $(async () => {
     try {
@@ -189,8 +248,9 @@ export default component$(() => {
         listAgentTools().catch(() => null),
       ]);
       commands.value = cmds;
+      setCachedCommandsList(cmds);
       if (liveTools && Array.isArray(liveTools) && liveTools.length > 0) {
-        toolsCatalog.value = liveTools.map((lt) => {
+        const mappedTools = liveTools.map((lt) => {
           const fallback = DEFAULT_CATALOG_TOOLS.find((t) => t.name === lt.name);
           return {
             name: lt.name,
@@ -200,6 +260,8 @@ export default component$(() => {
             tokens: lt.tokenEstimate || fallback?.tokens || 100,
           };
         });
+        toolsCatalog.value = mappedTools;
+        setCachedToolsList(mappedTools);
       }
     } catch (e) {
       console.error("[commands] Failed to load commands:", e);
@@ -241,6 +303,7 @@ export default component$(() => {
     try {
       await deleteAgentCommand(id);
       commands.value = commands.value.filter((c) => c.id !== id);
+      setCachedCommandsList(commands.value);
     } catch (e: any) {
       alert(typeof e === "string" ? e : e.message || String(e));
     }
@@ -259,6 +322,10 @@ export default component$(() => {
         cmd.requiredTools.some((t: string) => t.toLowerCase().includes(q));
       return matchTab && matchSearch;
     });
+  });
+
+  const displayedCommands = useComputed$(() => {
+    return filteredCommands.value.slice(0, visibleLimit.value);
   });
 
   return (
@@ -283,6 +350,7 @@ export default component$(() => {
           } else {
             commands.value = [savedCmd, ...commands.value];
           }
+          setCachedCommandsList(commands.value);
         })}
       />
 
@@ -294,6 +362,7 @@ export default component$(() => {
             type="button"
             onClick$={() => {
               activeTab.value = "all";
+              visibleLimit.value = PAGE_SIZE;
             }}
             style={{
               padding: "0.35rem 0.75rem",
@@ -318,6 +387,7 @@ export default component$(() => {
                 type="button"
                 onClick$={() => {
                   activeTab.value = key;
+                  visibleLimit.value = PAGE_SIZE;
                 }}
                 style={{
                   padding: "0.35rem 0.75rem",
@@ -363,6 +433,7 @@ export default component$(() => {
               value={search.value}
               onInput$={(e) => {
                 search.value = (e.target as HTMLInputElement).value;
+                visibleLimit.value = PAGE_SIZE;
               }}
               style={{
                 width: "100%",
@@ -508,7 +579,7 @@ export default component$(() => {
         </div>
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: "0.625rem" }}>
-          {filteredCommands.value.map((cmd) => {
+          {displayedCommands.value.map((cmd) => {
             const primaryDomain = cmd.domainTags[0] || "shop";
             const dInfo = TOOL_DOMAIN_INFO[primaryDomain] || TOOL_DOMAIN_INFO.shop;
             const DomainIcon = dInfo.icon;
@@ -525,210 +596,245 @@ export default component$(() => {
                 key={cmd.id}
                 class="command-card"
               >
-                {/* Left: Icon, Name, Slash & Badges */}
-                <div class="command-card-left">
-                  <div
-                    style={{
-                      width: "2.25rem",
-                      height: "2.25rem",
-                      borderRadius: "0.375rem",
-                      background: dInfo.bg,
-                      color: dInfo.color,
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      flexShrink: 0,
-                    }}
-                  >
-                    <DomainIcon style={{ width: "1.125rem", height: "1.125rem" }} />
-                  </div>
-
-                  <div class="command-card-content">
-                    <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap", minWidth: 0, maxWidth: "100%" }}>
-                      <span style={{ fontSize: "0.9375rem", fontWeight: 600, color: "var(--text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "100%" }}>
-                        {cmd.name}
-                      </span>
-
-                      {/* Slash Command Copy Button */}
-                      <button
-                        type="button"
-                        onClick$={() => handleCopySlash(cmd.slash, cmd.id)}
-                        title="Click to copy slash command"
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: "0.25rem",
-                          background: "var(--surface-1)",
-                          border: "1px solid var(--border)",
-                          borderRadius: "0.25rem",
-                          padding: "0.1rem 0.4rem",
-                          fontSize: "0.75rem",
-                          fontFamily: "monospace",
-                          color: "var(--accent, #3B82F6)",
-                          cursor: "pointer",
-                        }}
-                      >
-                        {cmd.slash}
-                        {copiedId.value === cmd.id ? (
-                          <LuCheck style={{ width: "0.75rem", height: "0.75rem", color: "#10B981" }} />
-                        ) : (
-                          <LuCopy style={{ width: "0.75rem", height: "0.75rem", opacity: 0.6 }} />
-                        )}
-                      </button>
-
-                      {/* Status Badges */}
-                      <span
-                        style={{
-                          fontSize: "0.6875rem",
-                          padding: "0.1rem 0.35rem",
-                          borderRadius: "0.25rem",
-                          background: isBuiltin ? "rgba(100,116,139,0.12)" : "rgba(16,185,129,0.12)",
-                          color: isBuiltin ? "var(--text-secondary)" : "#10B981",
-                          fontWeight: 500,
-                        }}
-                      >
-                        {isBuiltin ? "Built-in" : "Custom"}
-                      </span>
-
-                      <span
-                        style={{
-                          fontSize: "0.6875rem",
-                          padding: "0.1rem 0.35rem",
-                          borderRadius: "0.25rem",
-                          background: dInfo.bg,
-                          color: dInfo.color,
-                          fontWeight: 500,
-                          textTransform: "capitalize",
-                        }}
-                      >
-                        {primaryDomain}
-                      </span>
-                    </div>
-
-                    {cmd.description && (
-                      <p
-                        title={cmd.description}
-                        class="command-desc-line"
-                      >
-                        {cmd.description}
-                      </p>
-                    )}
-
-                    {/* Scoped Tools Chips */}
-                    <div style={{ display: "flex", alignItems: "center", gap: "0.375rem", flexWrap: "wrap", marginTop: "0.25rem" }}>
-                      <span style={{ fontSize: "0.6875rem", color: "var(--text-tertiary)", display: "flex", alignItems: "center", gap: "0.25rem" }}>
-                        <LuWrench style={{ width: "0.75rem", height: "0.75rem" }} />
-                        Tools:
-                      </span>
-                      {cmd.requiredTools.length === 0 ? (
-                        <span style={{ fontSize: "0.6875rem", color: "var(--text-tertiary)", fontStyle: "italic" }}>
-                          All tools in {primaryDomain} domain
-                        </span>
-                      ) : (
-                        cmd.requiredTools.map((tName: string) => (
-                          <span
-                            key={tName}
-                            style={{
-                              fontSize: "0.6875rem",
-                              fontFamily: "monospace",
-                              padding: "0.05rem 0.35rem",
-                              borderRadius: "0.25rem",
-                              background: "var(--surface-1)",
-                              border: "1px solid var(--border)",
-                              color: "var(--text-secondary)",
-                            }}
-                          >
-                            {tName}
-                          </span>
-                        ))
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Right: Token Footprint & Actions */}
-                <div class="command-card-right">
-                  {totalTokens > 0 && (
+                {/* Main Row: Header Info Left + Token & Actions Right */}
+                <div class="command-card-main">
+                  {/* Left: Icon, Name, Slash & Badges */}
+                  <div class="command-card-left">
                     <div
-                      title={`Estimated token footprint: ~${totalTokens.toLocaleString()} tokens`}
                       style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        height: "2rem",
-                        padding: "0 0.5rem",
-                        background: "var(--surface-1)",
-                        border: "1px solid var(--border)",
+                        width: "2.25rem",
+                        height: "2.25rem",
                         borderRadius: "0.375rem",
-                        fontSize: "0.75rem",
-                        color: "var(--text-secondary)",
-                        whiteSpace: "nowrap",
-                        boxSizing: "border-box",
+                        background: dInfo.bg,
+                        color: dInfo.color,
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
                         flexShrink: 0,
                       }}
                     >
-                      ~{totalTokens.toLocaleString()} tok
+                      <DomainIcon style={{ width: "1.125rem", height: "1.125rem" }} />
                     </div>
-                  )}
 
-                  {!isBuiltin ? (
-                    <div style={{ display: "flex", alignItems: "center", gap: "0.375rem" }}>
-                      <button
-                        type="button"
-                        onClick$={() => openEdit(cmd)}
+                    <div class="command-card-content">
+                      <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap", minWidth: 0, maxWidth: "100%" }}>
+                        <span style={{ fontSize: "0.9375rem", fontWeight: 600, color: "var(--text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "100%" }}>
+                          {cmd.name}
+                        </span>
+
+                        {/* Slash Command Copy Button */}
+                        <button
+                          type="button"
+                          onClick$={() => handleCopySlash(cmd.slash, cmd.id)}
+                          title={`Click to copy ${cmd.slash}`}
+                          class="command-slash-btn"
+                        >
+                          <span class="command-slash-text">{cmd.slash}</span>
+                          {copiedId.value === cmd.id ? (
+                            <LuCheck style={{ width: "0.75rem", height: "0.75rem", color: "#10B981" }} />
+                          ) : (
+                            <LuCopy style={{ width: "0.75rem", height: "0.75rem", opacity: 0.6 }} />
+                          )}
+                        </button>
+
+                        {/* Status Badges */}
+                        <span
+                          style={{
+                            fontSize: "0.6875rem",
+                            padding: "0.1rem 0.35rem",
+                            borderRadius: "0.25rem",
+                            background: isBuiltin ? "rgba(100,116,139,0.12)" : "rgba(16,185,129,0.12)",
+                            color: isBuiltin ? "var(--text-secondary)" : "#10B981",
+                            fontWeight: 500,
+                          }}
+                        >
+                          {isBuiltin ? "Built-in" : "Custom"}
+                        </span>
+
+                        <span
+                          style={{
+                            fontSize: "0.6875rem",
+                            padding: "0.1rem 0.35rem",
+                            borderRadius: "0.25rem",
+                            background: dInfo.bg,
+                            color: dInfo.color,
+                            fontWeight: 500,
+                            textTransform: "capitalize",
+                          }}
+                        >
+                          {primaryDomain}
+                        </span>
+                      </div>
+
+                      {cmd.description && (
+                        <p
+                          title={cmd.description}
+                          class="command-desc-line"
+                        >
+                          {cmd.description}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Right: Token Footprint & Actions */}
+                  <div class="command-card-right">
+                    {totalTokens > 0 && (
+                      <div
+                        title={`Estimated token footprint: ~${totalTokens.toLocaleString()} tokens`}
                         style={{
-                          width: "2rem",
-                          height: "2rem",
-                          display: "flex",
+                          display: "inline-flex",
                           alignItems: "center",
-                          justifyContent: "center",
+                          height: "2rem",
+                          padding: "0 0.5rem",
                           background: "var(--surface-1)",
                           border: "1px solid var(--border)",
                           borderRadius: "0.375rem",
+                          fontSize: "0.75rem",
                           color: "var(--text-secondary)",
-                          cursor: "pointer",
+                          whiteSpace: "nowrap",
+                          boxSizing: "border-box",
+                          flexShrink: 0,
                         }}
-                        title="Edit custom command"
                       >
-                        <LuPencil style={{ width: "0.875rem", height: "0.875rem" }} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick$={() => handleDelete(cmd.id, cmd.name)}
+                        ~{totalTokens.toLocaleString()} tok
+                      </div>
+                    )}
+
+                    {!isBuiltin ? (
+                      <div style={{ display: "flex", alignItems: "center", gap: "0.375rem" }}>
+                        <button
+                          type="button"
+                          onClick$={() => openEdit(cmd)}
+                          style={{
+                            width: "2rem",
+                            height: "2rem",
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            background: "var(--surface-1)",
+                            border: "1px solid var(--border)",
+                            borderRadius: "0.375rem",
+                            color: "var(--text-secondary)",
+                            cursor: "pointer",
+                          }}
+                          title="Edit custom command"
+                        >
+                          <LuPencil style={{ width: "0.875rem", height: "0.875rem" }} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick$={() => handleDelete(cmd.id, cmd.name)}
+                          style={{
+                            width: "2rem",
+                            height: "2rem",
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            background: "rgba(239,68,68,0.06)",
+                            border: "1px solid rgba(239,68,68,0.2)",
+                            borderRadius: "0.375rem",
+                            color: "var(--error, #ef4444)",
+                            cursor: "pointer",
+                          }}
+                          title="Delete custom command"
+                        >
+                          <LuTrash2 style={{ width: "0.875rem", height: "0.875rem" }} />
+                        </button>
+                      </div>
+                    ) : (
+                      <div
                         style={{
-                          width: "2rem",
-                          height: "2rem",
                           display: "flex",
                           alignItems: "center",
-                          justifyContent: "center",
-                          background: "rgba(239,68,68,0.06)",
-                          border: "1px solid rgba(239,68,68,0.2)",
-                          borderRadius: "0.375rem",
-                          color: "var(--error, #ef4444)",
-                          cursor: "pointer",
+                          gap: "0.25rem",
+                          color: "var(--text-tertiary)",
+                          fontSize: "0.75rem",
                         }}
-                        title="Delete custom command"
+                        title="System protected built-in command"
                       >
-                        <LuTrash2 style={{ width: "0.875rem", height: "0.875rem" }} />
-                      </button>
-                    </div>
+                        <LuShieldCheck style={{ width: "1rem", height: "1rem" }} />
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Scoped Tools List inside dashed divider */}
+                <div class="command-card-tools">
+                  <span style={{ fontSize: "0.6875rem", color: "var(--text-tertiary)", display: "flex", alignItems: "center", gap: "0.25rem", fontWeight: 500, flexShrink: 0 }}>
+                    <LuWrench style={{ width: "0.75rem", height: "0.75rem" }} />
+                    Tools:
+                  </span>
+                  {cmd.requiredTools.length === 0 ? (
+                    <span style={{ fontSize: "0.6875rem", color: "var(--text-tertiary)", fontStyle: "italic" }}>
+                      All tools in {primaryDomain} domain
+                    </span>
                   ) : (
-                    <div
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: "0.25rem",
-                        color: "var(--text-tertiary)",
-                        fontSize: "0.75rem",
-                      }}
-                      title="System protected built-in command"
-                    >
-                      <LuShieldCheck style={{ width: "1rem", height: "1rem" }} />
-                    </div>
+                    cmd.requiredTools.map((tName: string) => (
+                      <span
+                        key={tName}
+                        style={{
+                          fontSize: "0.6875rem",
+                          fontFamily: "monospace",
+                          padding: "0.08rem 0.38rem",
+                          borderRadius: "0.25rem",
+                          background: "var(--surface-1)",
+                          border: "1px solid var(--border)",
+                          color: "var(--text-secondary)",
+                          wordBreak: "break-all",
+                        }}
+                      >
+                        {tName}
+                      </span>
+                    ))
                   )}
                 </div>
               </div>
             );
           })}
+
+          {/* Pagination / Load More */}
+          {filteredCommands.value.length > 0 && (
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: "0.5rem",
+                marginTop: "1.25rem",
+                padding: "0.5rem 0 1.5rem",
+              }}
+            >
+              {filteredCommands.value.length > visibleLimit.value && (
+                <button
+                  type="button"
+                  onClick$={() => {
+                    visibleLimit.value += PAGE_SIZE;
+                  }}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "0.5rem",
+                    background: "var(--surface-2)",
+                    border: "1px solid var(--border)",
+                    borderRadius: "0.375rem",
+                    padding: "0.5rem 1.25rem",
+                    fontSize: "0.8125rem",
+                    fontWeight: "600",
+                    color: "var(--text-primary)",
+                    cursor: "pointer",
+                    transition: "all 0.15s ease",
+                  }}
+                >
+                  Load More ({Math.min(PAGE_SIZE, filteredCommands.value.length - visibleLimit.value)} of {filteredCommands.value.length - visibleLimit.value} remaining)
+                </button>
+              )}
+              <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)", opacity: 0.85 }}>
+                Showing {Math.min(visibleLimit.value, filteredCommands.value.length)} of {filteredCommands.value.length} commands
+              </span>
+            </div>
+          )}
         </div>
       )}
     </div>

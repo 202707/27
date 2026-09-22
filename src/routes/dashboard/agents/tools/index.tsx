@@ -15,17 +15,22 @@ import {
   type ToolCatalogItem,
 } from "~/components/agents";
 import { listAgentTools } from "~/lib/ipc";
+import {
+  getCachedToolsList,
+  setCachedToolsList,
+} from "~/lib/agent-config";
 
 export default component$(() => {
-  const tools = useSignal<ToolCatalogItem[]>(DEFAULT_CATALOG_TOOLS);
-  const loading = useSignal(true);
+  const cached = getCachedToolsList();
+  const tools = useSignal<ToolCatalogItem[]>(cached || DEFAULT_CATALOG_TOOLS);
+  const loading = useSignal(!cached || cached.length === 0);
 
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async () => {
     try {
       const liveTools = await listAgentTools();
       if (liveTools && Array.isArray(liveTools) && liveTools.length > 0) {
-        tools.value = liveTools.map((lt) => {
+        const mapped = liveTools.map((lt) => {
           const fallback = DEFAULT_CATALOG_TOOLS.find((t) => t.name === lt.name);
           return {
             name: lt.name,
@@ -35,6 +40,8 @@ export default component$(() => {
             tokens: lt.tokenEstimate || fallback?.tokens || 100,
           };
         });
+        tools.value = mapped;
+        setCachedToolsList(mapped);
       }
     } catch (err) {
       console.error("[tools] Failed to load agent tools from backend:", err);

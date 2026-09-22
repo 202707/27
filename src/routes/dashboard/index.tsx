@@ -365,7 +365,7 @@ export default component$(() => {
           payroll: { id: "payroll", name: "Payroll", description: "Employees, attendance & payslips", tagline: "Monthly payroll runs & payslip PDFs.", iconId: "payroll", href: "/dashboard/payroll", color: "#EC4899", isInstallable: true },
           chat: { id: "chat-agent", name: "Chat Agent", description: "AI live chat & voice call support", tagline: "AI customer support & call logs.", iconId: "chat-agent", href: "/dashboard/chat", color: "#06B6D4", isInstallable: true },
           "chat-agent": { id: "chat-agent", name: "Chat Agent", description: "AI live chat & voice call support", tagline: "AI customer support & call logs.", iconId: "chat-agent", href: "/dashboard/chat", color: "#06B6D4", isInstallable: true },
-          agents: { id: "agents", name: "Agents", description: "Custom AI agents & automations", tagline: "Build custom autonomous AI agents.", iconId: "chat-agent", href: "/dashboard/agents", color: "#06B6D4", isInstallable: true },
+          agents: { id: "agents", name: "Agents", description: "Custom AI agents & automations", tagline: "Build custom autonomous AI agents.", iconId: "agents", href: "/dashboard/agents", color: "#06B6D4", isInstallable: true },
           social: { id: "social", name: "Social", description: "Manage all your social media", tagline: "Post, schedule & analyze social.", iconId: "social", href: "/dashboard/social", color: "#8B5CF6", isInstallable: true },
           community: { id: "community", name: "Community", description: "Build a community around your brand", tagline: "Host discussions, events & members.", iconId: "community", href: "/dashboard/community", color: "#EC4899", isInstallable: true },
           gsc: { id: "gsc", name: "GSC", description: "Google Search Console analytics", tagline: "Track SEO performance.", iconId: "website", href: "/dashboard/gsc", color: "#10B981", isInstallable: true },
@@ -385,6 +385,7 @@ export default component$(() => {
         }> = [
             { id: "website", name: "Website", description: "Publish your website in minutes", tagline: "Edit your site", iconId: "website", href: "/dashboard/pages/", color: "#0EA5E9", isInstallable: false },
             { id: "crm", name: "CRM", description: "Manage your customers and deals", tagline: "Manage Your Leads", iconId: "crm", href: "/dashboard/crm/", color: "#14B8A6", isInstallable: false },
+            { id: "agents", name: "Agents", description: "Custom AI agents & automations", tagline: "Autonomous AI agents", iconId: "agents", href: "/dashboard/agents", color: "#06B6D4", isInstallable: false },
             { id: "blog", name: "Blog", description: "Write posts and grow your audience", tagline: "Write a post", iconId: "blog", href: "/dashboard/content/blog/", color: "#22C55E", isInstallable: false },
             { id: "newsletter", name: "Newsletter", description: "Send updates to subscribers", tagline: "Open workspace", iconId: "newsletter", href: "/dashboard/content/n/", color: "#F43F5E", isInstallable: false },
             { id: "notes", name: "Notes", description: "Write and organize personal notes", tagline: "Open workspace", iconId: "notes", href: "/dashboard/content/notes/", color: "#EAB308", isInstallable: false },
@@ -392,31 +393,45 @@ export default component$(() => {
             { id: "directory", name: "Directory", description: "Build a directory with listings", tagline: "Open directory", iconId: "directory", href: "/dashboard/content/", color: "#A855F7", isInstallable: false },
           ];
 
-        // 1. Gather installed installable cards
+        // 1. Top priority: Agents app card (free & default, always 1st slot)
+        const agentsCard = {
+          id: "agents",
+          name: "Agents",
+          description: "Custom AI agents & automations",
+          tagline: "Autonomous AI agents",
+          iconId: "agents" as const,
+          href: "/dashboard/agents",
+          color: "#06B6D4",
+          isInstallable: false as const,
+        };
+
+        // 2. Installed installable cards (excluding agents to prevent duplication)
         const installedCards = activeInstalledList
+          .filter(appId => appId !== "agents")
           .map(appId => installableAppsMap[appId])
           .filter((item): item is NonNullable<typeof item> => Boolean(item));
 
-        // 2. Fill remaining slots up to 8 with default SaaS apps (filtering out any duplicates by href/id)
-        const installedHrefs = new Set(installedCards.map(c => c.href));
-        const fillCards = defaultSaasApps.filter(app => !installedHrefs.has(app.href));
+        // 3. Free / Default SaaS apps to fill remaining slots (excluding agents and installed)
+        const seenHrefs = new Set<string>([agentsCard.href, ...installedCards.map(c => c.href)]);
+        const fillCards = defaultSaasApps.filter(app => !seenHrefs.has(app.href));
 
-        const displayCards = [...installedCards, ...fillCards].slice(0, 8);
+        // Priority order: Agents first -> installed apps -> free / other apps
+        const displayCards = [agentsCard, ...installedCards, ...fillCards].slice(0, 8);
 
         return (
           <div class="dash-apps-wrap" style="width: 100%; margin-bottom: 0;">
             <div class="dash-apps-slider" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1rem; width: 100%;">
               {displayCards.map(app => {
                 if (app.isInstallable) {
-                  const isFreeApp = app.id === "store" || app.id === "links" || app.id === "link-in-bio";
-                  const cardUpgradeRequired = showUpgrade && !isFreeApp;
                   const isInstalled =
                     (app.id === "store"
                       ? (activeInstalledList.includes("store") || activeInstalledList.includes("store-digital") || activeInstalledList.includes("store_digital"))
                       : (app.id === "links" || app.id === "link-in-bio")
                         ? (activeInstalledList.includes("links") || activeInstalledList.includes("link-in-bio") || activeInstalledList.includes("link_in_bio"))
-                        : (activeInstalledList.includes(app.id) && isPro)) ||
-                    (app.id === "chat-agent" && activeInstalledList.includes("chat") && isPro);
+                        : activeInstalledList.includes(app.id)) ||
+                    (app.id === "chat-agent" && activeInstalledList.includes("chat"));
+                  const isFreeApp = app.id === "store" || app.id === "links" || app.id === "link-in-bio";
+                  const cardUpgradeRequired = !isInstalled && showUpgrade && !isFreeApp;
                   const isInstalling = installingApp.value === app.id;
                   return (
                     <AppsDashboardCard

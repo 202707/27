@@ -6,12 +6,16 @@ import { component$, useStyles$, useVisibleTask$, $ } from "@builder.io/qwik";
 import { Link, useLocation } from "@builder.io/qwik-city";
 import { LuBot, LuBarChart3, LuTerminal, LuWrench } from "@qwikest/icons/lucide";
 import { MobileDock } from "~/components/MobileDock";
-import { getAgentAnalytics, listChatSessions } from "~/lib/ipc";
+import { getAgentAnalytics, listChatSessions, listAgentCommands, listAgentTools } from "~/lib/ipc";
 import {
   getCachedAgentAnalytics,
   setCachedAgentAnalytics,
   getCachedSessionsList,
   setCachedSessionsList,
+  getCachedCommandsList,
+  setCachedCommandsList,
+  getCachedToolsList,
+  setCachedToolsList,
 } from "~/lib/agent-config";
 
 const TAB_STYLES = `
@@ -47,7 +51,7 @@ export const AgentTabs = component$(() => {
   const loc = useLocation();
   const path = loc.url.pathname;
 
-  // Pre-warm analytics & sessions immediately as soon as AgentTabs mounts in topbar
+  // Pre-warm analytics, sessions, commands & tools immediately as soon as AgentTabs mounts in topbar
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(() => {
     if (!getCachedAgentAnalytics()) {
@@ -58,6 +62,16 @@ export const AgentTabs = component$(() => {
     if (!getCachedSessionsList()) {
       listChatSessions().then((list) => {
         setCachedSessionsList(list);
+      }).catch(() => {});
+    }
+    if (!getCachedCommandsList()) {
+      listAgentCommands().then((cmds) => {
+        setCachedCommandsList(cmds);
+      }).catch(() => {});
+    }
+    if (!getCachedToolsList()) {
+      listAgentTools().then((tools) => {
+        setCachedToolsList(tools);
       }).catch(() => {});
     }
   });
@@ -73,6 +87,18 @@ export const AgentTabs = component$(() => {
       if (!getCachedSessionsList()) {
         listChatSessions().then((list) => {
           setCachedSessionsList(list);
+        }).catch(() => {});
+      }
+    } else if (href === "/dashboard/agents/commands/") {
+      if (!getCachedCommandsList()) {
+        listAgentCommands().then((cmds) => {
+          setCachedCommandsList(cmds);
+        }).catch(() => {});
+      }
+    } else if (href === "/dashboard/agents/tools/") {
+      if (!getCachedToolsList()) {
+        listAgentTools().then((tools) => {
+          setCachedToolsList(tools);
         }).catch(() => {});
       }
     }

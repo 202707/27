@@ -140,18 +140,65 @@ const BUILTIN_COMMANDS: &[BuiltinSeed] = &[
         domain_tags: &["system"],
         required_tools: &["system_get_capabilities"],
     },
+    BuiltinSeed {
+        id: "cmd_create_page",
+        name: "Create Website Page",
+        slash: "/create-page",
+        description: "Draft a new landing page or website page with title and slug",
+        prompt_template: Some("/create-page "),
+        domain_tags: &["pages"],
+        required_tools: &["page_create"],
+    },
+    BuiltinSeed {
+        id: "cmd_publish_page",
+        name: "Publish Website Page",
+        slash: "/publish-page",
+        description: "Publish a page or toggle draft status for website",
+        prompt_template: Some("/publish-page "),
+        domain_tags: &["pages"],
+        required_tools: &["page_publish"],
+    },
+    BuiltinSeed {
+        id: "cmd_list_pages",
+        name: "List Website Pages",
+        slash: "/list-pages",
+        description: "List all website pages, slugs, and publication statuses",
+        prompt_template: Some("/list-pages "),
+        domain_tags: &["pages"],
+        required_tools: &["page_list"],
+    },
 ];
 
 /// Ensures default built-in commands exist in the database for the active profile.
 pub async fn ensure_builtin_commands(conn: &TursoConn, profile_id: &str) -> Result<(), String> {
+    // Check if built-in commands already exist for this profile to prevent redundant writes on every load
+    let count_q = "SELECT COUNT(*) FROM agent_commands WHERE profile_id = ?1 AND is_builtin = 1";
+    if let Ok(mut rows) = conn.query(count_q, crate::turso_params![profile_id]).await {
+        if let Ok(Some(row)) = rows.next().await {
+            let count: i64 = row.get(0).unwrap_or(0);
+            if count >= BUILTIN_COMMANDS.len() as i64 {
+                return Ok(());
+            }
+        }
+    }
+
     for seed in BUILTIN_COMMANDS {
         let domain_tags_json = serde_json::to_string(&seed.domain_tags).unwrap_or_else(|_| "[]".into());
         let required_tools_json = serde_json::to_string(&seed.required_tools).unwrap_or_else(|_| "[]".into());
 
         conn.execute(
-            "INSERT OR IGNORE INTO agent_commands \
+            "INSERT INTO agent_commands \
              (id, profile_id, name, slash, description, prompt_template, domain_tags, required_tools, is_builtin, created_at, updated_at) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 1, strftime('%s','now'), strftime('%s','now'))",
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 1, strftime('%s','now'), strftime('%s','now')) \
+             ON CONFLICT(id) DO UPDATE SET \
+               name = excluded.name, \
+               slash = excluded.slash, \
+               description = excluded.description, \
+               prompt_template = excluded.prompt_template, \
+               domain_tags = excluded.domain_tags, \
+               required_tools = excluded.required_tools, \
+               is_builtin = 1, \
+               updated_at = strftime('%s','now')",
             crate::turso_params![
                 seed.id,
                 profile_id,

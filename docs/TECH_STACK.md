@@ -12,6 +12,10 @@
 | **Editor** | TipTap | `3.27.3` | Extensible rich-text editor for CMS content, email builders, and posts. |
 | **Document Export** | `html2pdf.js` | `0.14.0` | Client-side thermal and A4 Tax Invoice / Estimate PDF rendering and printing. |
 | **QR Code Engine** | `qrcode` | `1.5.4` | Dynamic QR generation for UPI payments, e-Invoice IRNs, and stay/event check-in gates. |
+| **Terminal Emulator** | `xterm` & `xterm-addon-fit` | `^5.3.0` / `^0.8.0` | High-performance ANSI terminal frontend for interactive agent PTY sessions. |
+| **Pseudo-Terminal (PTY)** | `portable-pty` | `0.8` | Cross-platform Rust native PTY manager (desktop builds only). |
+| **Agent Protocol** | MCP (JSON-RPC 2.0) | Standard stdio | Standalone stdio server exposing toolbelt to external coding CLIs (`--mcp`). |
+| **LLM Streaming Runtime** | Multi-Provider Engine | Native HTTP SSE | Resilient SSE streaming for Anthropic Claude, OpenAI, Gemini, DeepSeek, Ollama, Groq, OpenRouter. |
 
 ---
 
@@ -45,4 +49,3 @@
 - **Rust**: `>= 1.77.2`
 - **Tauri CLI**: `2.6.2+`
 - **Android SDK**: `Platform Tools (adb)` installed with `adb reverse` support for dev tunneling.
-

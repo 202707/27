@@ -40,6 +40,7 @@ Analyze my entire codebase and create these 5 files in `docs/`:
 - Version constraints to be aware of (Node >=18, Rust 1.77.2+, Tauri 2.11+, Qwik 1.20+)
 
 Rules:
+
 - Be specific to THIS codebase (Tauri v2 + Qwik multi-platform app), not generic
 - Keep each file concise to save tokens
 - Use short bullet points, not long paragraphs

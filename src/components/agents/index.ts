@@ -34,5 +34,4 @@ export {
   DEFAULT_CATALOG_TOOLS,
   TOOL_DOMAIN_INFO,
 } from "./AgentToolsPicker";
-
-
+export { CommandSelector, type CommandSelectorProps } from "./CommandSelector";

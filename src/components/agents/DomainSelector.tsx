@@ -1,9 +1,11 @@
 // src/components/agents/DomainSelector.tsx
 // Reusable stroke-only domain selector trigger & popover dropdown with icons.
+// Only shows options that are default (system, crm, content, pages) or on-demand if installed.
 
 import { component$, type Signal, type PropFunction, $ } from "@builder.io/qwik";
 import { LuChevronDown, LuCheck } from "@qwikest/icons/lucide";
-import { DOMAIN_OPTIONS, getDomainIcon } from "./agent-commands";
+import { useAppContext } from "~/lib/app-context";
+import { DOMAIN_OPTIONS, getDomainIcon, isDomainAvailable } from "./agent-commands";
 
 export interface DomainSelectorProps {
   selectedDomain: Signal<string>;
@@ -20,7 +22,10 @@ export const DomainSelector = component$<DomainSelectorProps>(({
   align = "right",
   buttonStyle = "height:1.875rem;padding:0 0.5rem;border-radius:0.375rem;background:transparent;border:1px solid var(--border);color:var(--text-primary);display:inline-flex;align-items:center;gap:0.35rem;font-size:0.75rem;font-weight:500;cursor:pointer;transition:border-color 0.15s ease;",
 }) => {
-  const currentDomain = DOMAIN_OPTIONS.find((d) => d.id === selectedDomain.value) || DOMAIN_OPTIONS[0];
+  const ctx = useAppContext();
+  const installed = ctx.installedApps.value;
+  const visibleDomains = DOMAIN_OPTIONS.filter((d) => isDomainAvailable(d.id, installed));
+  const currentDomain = visibleDomains.find((d) => d.id === selectedDomain.value) || visibleDomains[0] || DOMAIN_OPTIONS[0];
   const CurrentIcon = getDomainIcon(currentDomain.id);
 
   return (
@@ -44,7 +49,7 @@ export const DomainSelector = component$<DomainSelectorProps>(({
           data-agent-popover="true"
           style={`position:absolute;${align === "left" ? "left:0;" : "right:0;"}top:calc(100% + 6px);width:175px;background:var(--surface-2);border:1px solid var(--border);border-radius:0.5rem;box-shadow:0 12px 32px rgba(0,0,0,0.22);z-index:100;padding:0.25rem;display:flex;flex-direction:column;gap:2px;`}
         >
-          {DOMAIN_OPTIONS.map((d) => {
+          {visibleDomains.map((d) => {
             const isSelected = d.id === selectedDomain.value;
             const Icon = getDomainIcon(d.id);
             return (

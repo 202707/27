@@ -18,7 +18,6 @@ import {
   LuFileText,
   LuUserCheck,
   LuPenTool,
-  LuLayers,
   LuSparkles,
   LuAlertCircle,
   LuCheck,
@@ -31,7 +30,6 @@ import {
   LuMessageSquare,
   LuImage,
   LuSettings,
-  LuUsers,
   LuRotateCcw,
   LuAlertTriangle,
 } from "@qwikest/icons/lucide";
@@ -83,13 +81,13 @@ import type {
 } from "~/lib/types";
 import {
   SLASH_CATEGORIES,
-  SLASH_COMMANDS,
   FOLLOWUP_CHIPS,
   getCommandInputText,
   resolveCommandIdFromText,
   detectDomainFromCommand,
   detectDomainFromRoute,
   resolveDefaultDomain,
+  isDomainAvailable,
   MarkdownRenderer,
   ToolResultCard,
   DomainSelector,
@@ -247,6 +245,7 @@ const STYLES = `
   }
 
   .agent-input-container {
+    position: relative;
     background: var(--surface-1);
     border: 1px solid var(--border);
     border-radius: 0.625rem;
@@ -425,7 +424,7 @@ export const AgentChatSidebar = component$(() => {
   const modelSwitcherOpen = useSignal(false);
   const autoMenuOpen = useSignal(false);
   const slashMenuOpen = useSignal(false);
-  const slashTab = useSignal<"shop" | "content" | "crm">("shop");
+  const slashTab = useSignal<string>("crm");
   const copiedIndex = useSignal<number | null>(null);
   const attachedFile = useSignal<{ name: string; type: string; previewUrl?: string; dataBase64?: string } | null>(null);
   const fileInputRef = useSignal<HTMLInputElement>();
@@ -470,7 +469,7 @@ export const AgentChatSidebar = component$(() => {
 
   const autoDetectDomainFromText = $((text: string) => {
     const domain = detectDomainFromCommand(text);
-    if (domain && selectedDomain.value !== domain) {
+    if (domain && selectedDomain.value !== domain && isDomainAvailable(domain, appCtx.installedApps.value)) {
       selectedDomain.value = domain;
       slashTab.value = domain;
       try {
@@ -1451,19 +1450,15 @@ export const AgentChatSidebar = component$(() => {
     autoMenuOpen.value = false;
 
     // Auto-sync Domain Selector if explicit domain command is used
-    const trimmed = text.trim().toLowerCase();
-    if (trimmed.startsWith("/add-inventory-from-invoice") || trimmed.startsWith("/check-stock") || trimmed.startsWith("/adjust-stock") || trimmed.startsWith("/create-invoice") || trimmed.startsWith("/send-invoice")) {
-      selectedDomain.value = "shop";
-      slashTab.value = "shop";
-      localStorage.setItem("bk-agent-domain", "shop");
-    } else if (trimmed.startsWith("/add-contact") || trimmed.startsWith("/update-contact") || trimmed.startsWith("/create-lead")) {
-      selectedDomain.value = "crm";
-      slashTab.value = "crm";
-      localStorage.setItem("bk-agent-domain", "crm");
-    } else if (trimmed.startsWith("/draft-post") || trimmed.startsWith("/publish-page")) {
-      selectedDomain.value = "content";
-      slashTab.value = "content";
-      localStorage.setItem("bk-agent-domain", "content");
+    const detectedDomain = detectDomainFromCommand(text);
+    if (detectedDomain && isDomainAvailable(detectedDomain, appCtx.installedApps.value)) {
+      selectedDomain.value = detectedDomain;
+      slashTab.value = detectedDomain;
+      try {
+        localStorage.setItem("bk-agent-domain", detectedDomain);
+      } catch {
+        // ignore storage error
+      }
     }
 
     // Add user message to UI immediately
@@ -2100,88 +2095,7 @@ export const AgentChatSidebar = component$(() => {
 
         {/* ── Chat Composer Area ─────────────────────────────────────────────── */}
         <div class="agent-composer">
-          {/* Slash Commands Dropdown Popover (Shop | Content | CRM Tabs matching SettingTabs) */}
-          {slashMenuOpen.value && (
-            <div
-              data-agent-popover="true"
-              style="position:absolute;left:0.875rem;bottom:calc(100% + 8px);width:315px;max-width:calc(100vw - 2rem);background:var(--surface-2);border:1px solid var(--border);border-radius:0.625rem;box-shadow:0 12px 32px rgba(0,0,0,0.22);z-index:100;overflow:hidden;display:flex;flex-direction:column;"
-            >
-              {/* Category Selection Tabs (Styled matching SettingTabs.tsx) */}
-              <div style="display:flex;gap:0.25rem;background:var(--surface-3);padding:3px;border-bottom:1px solid var(--border);height:36px;box-sizing:border-box;align-items:center;">
-                {SLASH_CATEGORIES.map((c) => {
-                  const isActive = slashTab.value === c.id;
-                  return (
-                    <button
-                      key={c.id}
-                      type="button"
-                      onClick$={$(() => (slashTab.value = c.id))}
-                      style={`flex:1;padding:0 0.5rem;border-radius:0.375rem;font-size:0.8125rem;font-weight:500;border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:0.375rem;height:100%;box-sizing:border-box;transition:all 0.15s;text-transform:capitalize;${isActive ? 'background:var(--surface-2);color:var(--text-primary);box-shadow:0 1px 3px rgba(0,0,0,0.1);font-weight:600;' : 'background:transparent;color:var(--text-secondary);'}`}
-                    >
-                      {c.id === "shop" ? (
-                        <LuPackage style="width:0.875rem;height:0.875rem;flex-shrink:0;" />
-                      ) : c.id === "content" ? (
-                        <LuPenTool style="width:0.875rem;height:0.875rem;flex-shrink:0;" />
-                      ) : (
-                        <LuUsers style="width:0.875rem;height:0.875rem;flex-shrink:0;" />
-                      )}
-                      <span>{c.name}</span>
-                    </button>
-                  );
-                })}
-              </div>
 
-              {/* Commands List for Selected Category (Clean Title + Description only, no icon stroke/fill) */}
-              <div style="overflow-y:auto;padding:0.375rem;display:flex;flex-direction:column;gap:2px;max-height:260px;">
-                {SLASH_COMMANDS.filter((cmd) => cmd.category === slashTab.value).map((cmd) => {
-                  return (
-                    <button
-                      key={cmd.id}
-                      type="button"
-                      onClick$={$(() => {
-                        slashMenuOpen.value = false;
-                        setComposerText(getCommandInputText(cmd.slash), cmd.id);
-                      })}
-                      style="width:100%;text-align:left;padding:0.5rem 0.625rem;border-radius:0.375rem;border:1px solid transparent;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:0.75rem;transition:all 0.15s;background:transparent;color:var(--text-secondary);box-sizing:border-box;"
-                      class="agent-cmd-item"
-                    >
-                      <div style="display:flex;align-items:center;gap:0.625rem;min-width:0;flex:1;">
-                        <div style="display:flex;align-items:center;justify-content:center;color:var(--text-secondary);flex-shrink:0;">
-                          {cmd.category === "shop" ? (
-                            cmd.id.includes("invoice") ? (
-                              <LuFileText style="width:1rem;height:1rem;" />
-                            ) : cmd.id.includes("adjust") ? (
-                              <LuLayers style="width:1rem;height:1rem;" />
-                            ) : (
-                              <LuPackage style="width:1rem;height:1rem;" />
-                            )
-                          ) : cmd.category === "content" ? (
-                            cmd.id.includes("post") ? (
-                              <LuPenTool style="width:1rem;height:1rem;" />
-                            ) : (
-                              <LuSparkles style="width:1rem;height:1rem;" />
-                            )
-                          ) : (
-                            <LuUserCheck style="width:1rem;height:1rem;" />
-                          )}
-                        </div>
-
-                        <div style="display:flex;flex-direction:column;min-width:0;flex:1;gap:1px;">
-                          <span style="font-size:0.8125rem;font-weight:500;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
-                            {cmd.name}
-                          </span>
-                          <span style="font-size:0.6875rem;color:var(--text-secondary);opacity:0.8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
-                            {cmd.desc}
-                          </span>
-                        </div>
-                      </div>
-
-                      <LuArrowRight style="width:0.75rem;height:0.75rem;color:var(--text-secondary);opacity:0.4;flex-shrink:0;" />
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
 
           {/* Model Switcher Popover (Opens Bottom Up Above Model Pill) */}
           {modelSwitcherOpen.value && (
@@ -2509,8 +2423,16 @@ export const AgentChatSidebar = component$(() => {
               reasoningEffort={reasoningEffort}
               autoMode={autoMode}
               textareaRef={textareaRef}
+              slashMenuOpen={slashMenuOpen}
+              slashTab={slashTab}
+              onSelectCommand$={$((s, id) => setComposerText(s, id))}
               onToggleSlash$={$(() => {
-                if (selectedDomain.value !== "all") slashTab.value = selectedDomain.value as any;
+                const avail = SLASH_CATEGORIES.filter((c) => isDomainAvailable(c.id, appCtx.installedApps.value));
+                if (selectedDomain.value !== "all" && isDomainAvailable(selectedDomain.value, appCtx.installedApps.value)) {
+                  slashTab.value = selectedDomain.value as any;
+                } else if (!avail.some((c) => c.id === slashTab.value)) {
+                  slashTab.value = (avail[0]?.id as any) || "crm";
+                }
                 slashMenuOpen.value = !slashMenuOpen.value;
                 modelSwitcherOpen.value = false;
                 autoMenuOpen.value = false;
@@ -2567,8 +2489,16 @@ export const AgentChatSidebar = component$(() => {
                 reasoningEffort={reasoningEffort}
                 autoMode={autoMode}
                 textareaRef={textareaRef}
+                slashMenuOpen={slashMenuOpen}
+                slashTab={slashTab}
+                onSelectCommand$={$((s, id) => setComposerText(s, id))}
                 onToggleSlash$={$(() => {
-                  if (selectedDomain.value !== "all") slashTab.value = selectedDomain.value as any;
+                  const avail = SLASH_CATEGORIES.filter((c) => isDomainAvailable(c.id, appCtx.installedApps.value));
+                  if (selectedDomain.value !== "all" && isDomainAvailable(selectedDomain.value, appCtx.installedApps.value)) {
+                    slashTab.value = selectedDomain.value as any;
+                  } else if (!avail.some((c) => c.id === slashTab.value)) {
+                    slashTab.value = (avail[0]?.id as any) || "crm";
+                  }
                   slashMenuOpen.value = !slashMenuOpen.value;
                   modelSwitcherOpen.value = false;
                   autoMenuOpen.value = false;

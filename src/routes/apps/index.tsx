@@ -555,15 +555,15 @@ export default component$(() => {
 
   const renderAppCard = (app: AppItem, index: number, layout: "grid" | "list") => {
     if (app.id) {
-      const isFreeApp = app.id === "store" || app.id === "links" || app.id === "link-in-bio";
-      const cardUpgradeRequired = showUpgrade && !isFreeApp;
       const isInstalled =
         (app.id === "store"
           ? isStoreInstalled
           : app.id === "links" || app.id === "link-in-bio"
             ? isLinksInstalled
-            : (installedAppsList.value.includes(app.id) && isPro)) ||
-        (app.id === "chat-agent" && installedAppsList.value.includes("chat") && isPro);
+            : installedAppsList.value.includes(app.id)) ||
+        (app.id === "chat-agent" && installedAppsList.value.includes("chat"));
+      const isFreeApp = app.id === "store" || app.id === "links" || app.id === "link-in-bio";
+      const cardUpgradeRequired = !isInstalled && showUpgrade && !isFreeApp;
       const isInstalling = installingApp.value === app.id;
       return (
         <AppsDashboardCard

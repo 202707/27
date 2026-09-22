@@ -19,6 +19,7 @@ import {
   LuUsers,
   LuFileText,
   LuCpu,
+  LuLaptop,
   LuZap,
   LuSearch,
   LuChevronDown,
@@ -29,7 +30,7 @@ import {
 export interface ToolCatalogItem {
   name: string;
   label: string;
-  domain: "shop" | "crm" | "content" | "system";
+  domain: "shop" | "crm" | "content" | "system" | "pages";
   description: string;
   tokens: number;
   inputSchema?: any;
@@ -41,42 +42,42 @@ export const DEFAULT_CATALOG_TOOLS: ToolCatalogItem[] = [
     name: "inventory_receive_purchase_invoice",
     label: "Receive Stock from Invoice",
     domain: "shop",
-    description: "OCR & parse purchase invoices, match items, and restock batches with buy/sell pricing",
-    tokens: 1103,
-  },
-  {
-    name: "inventory_add_stock",
-    label: "Adjust Inventory Quantity",
-    domain: "shop",
-    description: "Audit variances, damage write-offs, and manual stock adjustments",
-    tokens: 221,
-  },
-  {
-    name: "inventory_get_levels",
-    label: "Query Stock Levels",
-    domain: "shop",
-    description: "Check stock availability, batch locations, and low-stock reorder levels",
-    tokens: 66,
+    description: "Parse vendor invoice PDF/bill and auto-restock inventory into shop",
+    tokens: 185,
   },
   {
     name: "product_update_pricing",
     label: "Update Product Pricing",
     domain: "shop",
-    description: "Update buy price, selling price, and profit margin percentage formulas",
-    tokens: 236,
+    description: "Update selling price, cost price, and default margins for products",
+    tokens: 95,
+  },
+  {
+    name: "inventory_add_stock",
+    label: "Adjust Stock Quantity",
+    domain: "shop",
+    description: "Record inventory adjustments, damages, audits, and manual restocks",
+    tokens: 90,
+  },
+  {
+    name: "inventory_get_levels",
+    label: "Check Inventory Levels",
+    domain: "shop",
+    description: "Query current stock quantities, batches, and reorder levels",
+    tokens: 82,
   },
   {
     name: "invoice_create",
-    label: "Create Sales Invoice",
+    label: "Create Customer Invoice",
     domain: "shop",
-    description: "Draft customer invoices with line items and automatic tax splits",
-    tokens: 121,
+    description: "Draft customer invoices, POS receipts, and wholesale bills",
+    tokens: 110,
   },
   {
     name: "invoice_send",
     label: "Send Customer Invoice",
     domain: "shop",
-    description: "Transmit invoices via customer email or external sharing link",
+    description: "Dispatch finalized invoice to client via email or download link",
     tokens: 86,
   },
   // CRM tools
@@ -102,6 +103,28 @@ export const DEFAULT_CATALOG_TOOLS: ToolCatalogItem[] = [
     description: "Draft markdown blog posts, articles, and CMS documentation",
     tokens: 92,
   },
+  // Pages tools
+  {
+    name: "page_create",
+    label: "Create Website Page",
+    domain: "pages",
+    description: "Draft or create a new landing page or website page with title and slug",
+    tokens: 88,
+  },
+  {
+    name: "page_publish",
+    label: "Publish Website Page",
+    domain: "pages",
+    description: "Toggle published or draft status for a website page",
+    tokens: 72,
+  },
+  {
+    name: "page_list",
+    label: "List Website Pages",
+    domain: "pages",
+    description: "List all website pages, URLs, slugs, and publication statuses",
+    tokens: 76,
+  },
   // System tools
   {
     name: "system_get_capabilities",
@@ -116,6 +139,7 @@ export const TOOL_DOMAIN_INFO: Record<string, { label: string; color: string; bg
   shop:    { label: "Shop & Stock", color: "#3B82F6", bg: "rgba(59,130,246,0.1)", icon: LuPackage },
   crm:     { label: "CRM & Leads", color: "#10B981", bg: "rgba(16,185,129,0.1)", icon: LuUsers },
   content: { label: "Content & CMS", color: "#8B5CF6", bg: "rgba(139,92,246,0.1)", icon: LuFileText },
+  pages:   { label: "Website & Pages", color: "#0EA5E9", bg: "rgba(14,165,233,0.1)", icon: LuLaptop },
   system:  { label: "System", color: "#64748B", bg: "rgba(100,116,139,0.1)", icon: LuCpu },
 };
 

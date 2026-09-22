@@ -47,6 +47,8 @@ const STYLES = `
   .chat-textarea::placeholder { color: var(--text-muted); }
 `;
 
+import { CommandSelector } from "./CommandSelector";
+
 export interface ChatComposeProps {
   inputValue: Signal<string>;
   isStreaming: Signal<boolean>;
@@ -59,6 +61,9 @@ export interface ChatComposeProps {
   reasoningEffort: Signal<"low" | "medium" | "high" | "extra" | "max">;
   autoMode: Signal<"auto" | "ask" | "off">;
   textareaRef?: Signal<HTMLTextAreaElement | undefined>;
+  slashMenuOpen?: Signal<boolean>;
+  slashTab?: Signal<string>;
+  onSelectCommand$?: PropFunction<(cmdSlash: string, cmdId: string) => void>;
   onToggleSlash$: PropFunction<() => void>;
   onToggleModelSwitcher$: PropFunction<() => void>;
   onToggleEffort$: PropFunction<() => void>;
@@ -88,6 +93,15 @@ export const ChatCompose = component$<ChatComposeProps>((props) => {
 
   return (
     <>
+      {/* Reusable Command Selector popover */}
+      {props.slashMenuOpen && props.slashTab && props.onSelectCommand$ && (
+        <CommandSelector
+          isOpen={props.slashMenuOpen}
+          slashTab={props.slashTab}
+          onSelectCommand$={props.onSelectCommand$}
+        />
+      )}
+
       {/* Attached file chip */}
       {attachedFile.value && (
         <div style="display:inline-flex;align-items:center;gap:0.375rem;padding:2px 8px;border-radius:0.375rem;background:var(--surface-3);border:1px solid var(--border);width:max-content;max-width:100%;">
