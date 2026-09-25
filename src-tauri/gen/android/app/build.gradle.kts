@@ -21,15 +21,15 @@ val keystoreProperties = Properties().apply {
 }
 
 android {
-    compileSdk = 35
+    compileSdk = 36
     namespace = "io.businesskit.desktop"
     defaultConfig {
         manifestPlaceholders["usesCleartextTraffic"] = "false"
         applicationId = "io.businesskit.desktop"
         minSdk = 24
-        targetSdk = 34
-        versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
-        versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
+        targetSdk = 36
+        versionCode = tauriProperties.getProperty("tauri.android.versionCode", "20").toInt().coerceAtLeast(20)
+        versionName = tauriProperties.getProperty("tauri.android.versionName", "0.0.20")
     }
     signingConfigs {
         create("release") {
