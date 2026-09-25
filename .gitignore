@@ -9,6 +9,7 @@ node_modules
 .env
 *.local
 /node_modules
+/secret
 /test-files
 /tmp        
 /z
