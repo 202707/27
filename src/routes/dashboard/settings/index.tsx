@@ -239,17 +239,19 @@ export default component$(() => {
                       {ctx.profiles.value
                         .filter(p => !org.value?.id || !p.organization_id || p.organization_id === org.value.id)
                         .map(p => {
-                        const isProfPro = (p.allocated_plan || "FREE").toUpperCase() !== "FREE";
+                        const isProfPaid = (p.allocated_plan || "FREE").toUpperCase() !== "FREE";
                         const now = Date.now() / 1000;
-                        const locked = p.plan_allocated_at && (now - p.plan_allocated_at < 2592000);
+                        const locked = isProfPaid && Boolean(p.plan_allocated_at && (now - p.plan_allocated_at < 2592000));
                         const daysLeft = locked ? Math.ceil((2592000 - (now - p.plan_allocated_at!)) / 86400) : 0;
                         const isAssigning = assigningProfile.value === p.id;
                         const isActive = ctx.activeProfileId.value === p.id;
-                        const targetPlanName = planAllocations.value?.current_plan || subscriptionPlan || "PRO";
+                        const currentTier = (planAllocations.value?.current_plan || subscriptionPlan || "").toUpperCase();
+                        const targetPlanName = currentTier && currentTier !== "FREE" ? currentTier : "PRO";
                         const targetPlanDetails = getPlanDetails(targetPlanName);
+                        const hasAvailableSlots = Boolean(planAllocations.value && planAllocations.value.available_slots > 0);
                         
                         return (
-                          <div key={p.id} class="workspace-alloc-item" style={{ opacity: isActive ? 1 : 0.65 }}>
+                          <div key={p.id} class="workspace-alloc-item" style={{ opacity: isActive ? 1 : 0.85 }}>
                             <div class="workspace-alloc-left">
                               <div style="width:2.5rem; height:2.5rem; border-radius:0.5rem; background:var(--muted); display:flex; align-items:center; justify-content:center; font-weight:600; color:var(--text-primary); overflow:hidden; flex-shrink:0;">
                                 {p.avatar_url ? (
@@ -264,48 +266,50 @@ export default component$(() => {
                                   {isActive && <span style="font-size:0.65rem; background:var(--muted); padding:0.125rem 0.375rem; border-radius:1rem; text-transform:uppercase;">Active</span>}
                                 </div>
                                 <div style="font-size:0.75rem; color:var(--text-secondary); margin-top:0.125rem;">
-                                  Currently: <span style={{ fontWeight: 600, color: isProfPro ? (getPlanDetails(p.allocated_plan || "PRO").color) : "var(--text-secondary)" }}>{(p.allocated_plan || "FREE").toUpperCase()}</span>
+                                  Currently: <span style={{ fontWeight: 600, color: isProfPaid ? (getPlanDetails(p.allocated_plan || "PRO").color) : "var(--text-secondary)" }}>{(p.allocated_plan || "FREE").toUpperCase()}</span>
                                 </div>
                               </div>
                             </div>
                             <div class="workspace-alloc-right">
                               {!isOrgAdminOrOwner ? (
                                 <div style="font-size:0.75rem; color:var(--text-secondary);">Managed by organization admin or owner</div>
-                              ) : !isActive ? (
-                                <div style="font-size:0.75rem; color:var(--text-secondary);">Switch workspace to manage plan</div>
-                              ) : locked ? (
-                                <div style="font-size:0.75rem; color:var(--text-secondary); display:flex; align-items:center; gap:0.375rem;" title="Plan was changed recently.">
-                                  <LuCalendarClock class="w-3.5 h-3.5" />
-                                  Locked ({daysLeft}d)
-                                </div>
-                              ) : isProfPro ? (
-                                <button
-                                  type="button"
-                                  onClick$={() => handleAssignPlan(p.id, "FREE")}
-                                  disabled={isAssigning}
-                                  class="button-secondary"
-                                  style="padding:0.375rem 0.75rem; font-size:0.75rem;"
-                                >
-                                  {isAssigning ? "..." : "Downgrade to FREE"}
-                                </button>
+                              ) : isProfPaid ? (
+                                locked ? (
+                                  <div style="font-size:0.75rem; color:var(--text-secondary); display:flex; align-items:center; gap:0.375rem;" title="Paid plans can only be changed once every 30 days.">
+                                    <LuCalendarClock class="w-3.5 h-3.5" />
+                                    Locked ({daysLeft}d)
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick$={() => handleAssignPlan(p.id, "FREE")}
+                                    disabled={isAssigning}
+                                    class="button-secondary"
+                                    style="padding:0.375rem 0.75rem; font-size:0.75rem;"
+                                  >
+                                    {isAssigning ? "..." : "Downgrade to FREE"}
+                                  </button>
+                                )
                               ) : (
                                 <button
                                   type="button"
                                   onClick$={() => {
-                                    if (planAllocations.value && planAllocations.value.available_slots > 0) {
+                                    if (hasAvailableSlots) {
                                       handleAssignPlan(p.id, targetPlanName);
                                     } else {
-                                      alert("No available premium slots.");
+                                      alert(`No available ${targetPlanDetails.name} slots.`);
                                     }
                                   }}
-                                  disabled={isAssigning || (planAllocations.value?.available_slots === 0)}
+                                  disabled={isAssigning || !hasAvailableSlots}
                                   class="button-primary"
+                                  title={!hasAvailableSlots ? `No available ${targetPlanDetails.name} slots.` : `Upgrade workspace to ${targetPlanDetails.name}`}
                                   style={{
                                     padding: "0.375rem 0.75rem",
                                     fontSize: "0.75rem",
-                                    background: planAllocations.value?.available_slots ? targetPlanDetails.color : "var(--muted)",
-                                    color: planAllocations.value?.available_slots ? "white" : "var(--text-secondary)",
-                                    opacity: planAllocations.value?.available_slots ? 1 : 0.5
+                                    background: hasAvailableSlots ? targetPlanDetails.color : "var(--muted)",
+                                    color: hasAvailableSlots ? "white" : "var(--text-secondary)",
+                                    opacity: hasAvailableSlots ? 1 : 0.5,
+                                    cursor: hasAvailableSlots ? "pointer" : "not-allowed",
                                   }}
                                 >
                                   {isAssigning ? "..." : `Upgrade to ${targetPlanDetails.name}`}

@@ -591,9 +591,17 @@ export const AgentChatSidebar = component$(() => {
     try {
       const list = await listChatSessions();
       sessions.value = list;
-      if (list.length > 0 && !currentSessionId.value) {
-        await selectSession(list[0].id);
-      } else if (list.length === 0 && !currentSessionId.value) {
+      // At start, always open in standard AI chat mode (mode="chat").
+      // Only auto-select a regular non-CLI, non-PTY chat session; never auto-switch to CLI or PTY on start!
+      const firstChatSession = list.find((s) => 
+        s.mode !== "pty" && 
+        s.mode !== "cli" && 
+        !s.id.startsWith("pty-") && 
+        !s.provider?.startsWith("cli")
+      );
+      if (firstChatSession && !currentSessionId.value) {
+        await selectSession(firstChatSession.id);
+      } else if (!currentSessionId.value) {
         await handleNewChat();
       }
     } catch (err: any) {
@@ -645,10 +653,10 @@ export const AgentChatSidebar = component$(() => {
         providerTab.value = prov;
         persistPtyTabs(ptyTabs.value, sess.id);
         return;
+      } else if (sess.mode === "cli" || sess.provider?.startsWith("cli")) {
+        sidebarNewChatMode.value = (sess.provider as any) || "cli_claude";
       } else {
-        if (sidebarNewChatMode.value.startsWith("cli_terminal")) {
-          sidebarNewChatMode.value = sess.provider?.startsWith("cli") ? (sess.provider as any) : "chat";
-        }
+        sidebarNewChatMode.value = "chat";
       }
     }
 
@@ -716,15 +724,9 @@ export const AgentChatSidebar = component$(() => {
       let prov = providerOverride || selectedProvider.value;
       let mdl = modelOverride || selectedModel.value;
 
-      if (prov.startsWith("cli")) {
-        sidebarNewChatMode.value = prov as any;
-        localStorage.setItem("bk-sidebar-newchat-mode", prov);
-      } else {
+      if (!providerOverride) {
         sidebarNewChatMode.value = "chat";
         localStorage.setItem("bk-sidebar-newchat-mode", "chat");
-      }
-
-      if (!providerOverride) {
         // If current provider is CLI, switch to default connection or cloud provider
         if (prov.startsWith("cli") || mdl.startsWith("cli:")) {
           try {
@@ -762,6 +764,14 @@ export const AgentChatSidebar = component$(() => {
           } catch (e) {
             console.warn("Could not load connection defaults for new chat:", e);
           }
+        }
+      } else {
+        if (providerOverride.startsWith("cli")) {
+          sidebarNewChatMode.value = providerOverride as any;
+          localStorage.setItem("bk-sidebar-newchat-mode", providerOverride);
+        } else {
+          sidebarNewChatMode.value = "chat";
+          localStorage.setItem("bk-sidebar-newchat-mode", "chat");
         }
       }
 
@@ -1044,12 +1054,11 @@ export const AgentChatSidebar = component$(() => {
     // AI Thinking is strictly OFF by default
     thinkingEnabled.value = false;
 
-    const savedSidebarMode = localStorage.getItem("bk-sidebar-newchat-mode") as "chat" | "cli_antigravity" | "cli_claude" | "cli_codex" | "cli_terminal_claude" | "cli_terminal_codex" | "cli_terminal_antigravity" | null;
-    if (savedSidebarMode && ["chat", "cli_antigravity", "cli_claude", "cli_codex", "cli_terminal_claude", "cli_terminal_codex", "cli_terminal_antigravity"].includes(savedSidebarMode)) {
-      sidebarNewChatMode.value = savedSidebarMode;
-    }
+    // At start, user must always open in mode="chat"
+    sidebarNewChatMode.value = "chat";
+    localStorage.setItem("bk-sidebar-newchat-mode", "chat");
 
-    // Restore PTY tabs and session state on app reload
+    // Restore PTY tabs and session state on app reload (in background, but keep initial view in mode="chat")
     try {
       const storedTabs = localStorage.getItem("bk-sidebar-pty-tabs");
       const storedActiveId = localStorage.getItem("bk-sidebar-pty-active-tab");
@@ -1070,34 +1079,9 @@ export const AgentChatSidebar = component$(() => {
         const activeTab = restoredTabs.find((t) => t.id === storedActiveId) || restoredTabs[0];
         activePtyTabId.value = activeTab.id;
         ptySessionId.value = activeTab.id;
-        const mode = `cli_terminal_${activeTab.cli === "antigravity" ? "antigravity" : activeTab.cli}` as any;
-        sidebarNewChatMode.value = mode;
-        selectedProvider.value = activeTab.provider;
-        selectedModel.value = activeTab.model || getDefaultModelForProvider(activeTab.provider);
-        providerTab.value = activeTab.provider;
-      } else if (savedSidebarMode && savedSidebarMode.startsWith("cli_terminal_")) {
-        const cliType = savedSidebarMode === "cli_terminal_antigravity" ? "antigravity" : savedSidebarMode === "cli_terminal_codex" ? "codex" : "claude";
-        const prov = cliType === "antigravity" ? "cli_antigravity" : cliType === "codex" ? "cli_codex" : "cli_claude";
-        const lbl = cliType === "antigravity" ? "Antigravity" : cliType === "codex" ? "Codex" : "Claude Code";
-        const initId = `pty-${cliType}-${Date.now()}`;
-        const defaultModel = getDefaultModelForProvider(prov);
-        const initTab: PtyTab = {
-          id: initId,
-          cli: cliType,
-          provider: prov,
-          label: lbl,
-          isExited: false,
-          model: defaultModel,
-        };
-        ptyTabs.value = [initTab];
-        activePtyTabId.value = initId;
-        ptySessionId.value = initId;
-        sidebarNewChatMode.value = savedSidebarMode;
-        selectedProvider.value = prov;
-        selectedModel.value = defaultModel;
-        providerTab.value = prov;
-        localStorage.setItem("bk-sidebar-pty-tabs", JSON.stringify([initTab]));
-        localStorage.setItem("bk-sidebar-pty-active-tab", initId);
+        // Do NOT set sidebarNewChatMode.value to terminal mode here!
+        // At start when user opens, it must open in mode="chat".
+        // The tabs remain restored in background so they are ready when terminal mode is explicitly chosen.
       }
     } catch {
       // ignore
@@ -1115,24 +1099,26 @@ export const AgentChatSidebar = component$(() => {
         return;
       }
 
-      const isManual = localStorage.getItem("bk-agent-model-manual") === "true";
-      const savedModel = localStorage.getItem("bk-agent-model");
-      const savedProvider = localStorage.getItem("bk-agent-provider");
-
-      if (savedProvider && savedProvider.startsWith("cli") && cliStatuses && cliStatuses[savedProvider]) {
-        const activeCli = cliStatuses[savedProvider];
-        selectedProvider.value = savedProvider;
-        selectedModel.value = activeCli.model_id;
-        providerTab.value = savedProvider;
-        if (activeCli.active_effort && ["low", "medium", "high", "extra", "max"].includes(activeCli.active_effort)) {
-          reasoningEffort.value = activeCli.active_effort as any;
+      // If in CLI mode, sync the CLI status
+      if (sidebarNewChatMode.value.startsWith("cli_")) {
+        if (cliStatuses && cliStatuses[selectedProvider.value]) {
+          selectedModel.value = cliStatuses[selectedProvider.value].model_id;
+          const activeCli = cliStatuses[selectedProvider.value];
+          if (activeCli.active_effort && ["low", "medium", "high", "extra", "max"].includes(activeCli.active_effort)) {
+            reasoningEffort.value = activeCli.active_effort as any;
+          }
         }
         return;
       }
 
-      if (isManual && savedModel) {
+      // In standard Chat mode, strictly resolve cloud connection defaults (never CLI!)
+      const isManual = localStorage.getItem("bk-agent-model-manual") === "true";
+      const savedModel = localStorage.getItem("bk-agent-model");
+      const savedProvider = localStorage.getItem("bk-agent-provider");
+
+      if (isManual && savedProvider && !savedProvider.startsWith("cli") && savedModel && !savedModel.startsWith("cli:")) {
         selectedModel.value = savedModel;
-        selectedProvider.value = savedProvider || findProviderForModel(savedModel);
+        selectedProvider.value = savedProvider;
         providerTab.value = selectedProvider.value;
         return;
       }
@@ -1152,11 +1138,19 @@ export const AgentChatSidebar = component$(() => {
         // ignore connection load error
       }
 
-      if (savedModel) {
+      if (savedProvider && !savedProvider.startsWith("cli") && savedModel && !savedModel.startsWith("cli:")) {
         selectedModel.value = savedModel;
-        selectedProvider.value = savedProvider || findProviderForModel(savedModel);
+        selectedProvider.value = savedProvider;
         providerTab.value = selectedProvider.value;
+        return;
       }
+
+      // Fallback default for Chat mode
+      selectedProvider.value = "openrouter";
+      selectedModel.value = "google/gemini-3.5-flash-lite";
+      providerTab.value = "openrouter";
+      localStorage.setItem("bk-agent-provider", "openrouter");
+      localStorage.setItem("bk-agent-model", "google/gemini-3.5-flash-lite");
     };
 
     syncConnectionDefaults();
@@ -1531,6 +1525,7 @@ export const AgentChatSidebar = component$(() => {
     e.preventDefault();
     const startX = e.clientX;
     const startW = appCtx.agentChatWidth.value;
+    document.body.classList.add("agent-resizing");
 
     const onMouseMove = (moveEvent: MouseEvent) => {
       const deltaX = startX - moveEvent.clientX;
@@ -1539,6 +1534,7 @@ export const AgentChatSidebar = component$(() => {
     };
 
     const onMouseUp = () => {
+      document.body.classList.remove("agent-resizing");
       window.removeEventListener("mousemove", onMouseMove);
       window.removeEventListener("mouseup", onMouseUp);
       localStorage.setItem("bk-agent-chat-width", String(appCtx.agentChatWidth.value));

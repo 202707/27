@@ -806,9 +806,13 @@ impl CentralDb {
         let conn = self.conn()?;
         let mut rows = conn
             .query(
-                "SELECT id, user_id, slug, title, bio, avatar_url, organization_id,
-                        created_at, updated_at, allocated_plan, plan_allocated_at
-                 FROM profiles WHERE user_id = ?1 ORDER BY created_at ASC",
+                "SELECT DISTINCT p.id, p.user_id, p.slug, p.title, p.bio, p.avatar_url, p.organization_id,
+                        p.created_at, p.updated_at, p.allocated_plan, p.plan_allocated_at
+                 FROM profiles p
+                 LEFT JOIN organizations o ON o.id = p.organization_id
+                 LEFT JOIN team_members tm ON tm.team_id = p.id
+                 WHERE p.user_id = ?1 OR o.owner_user_id = ?1 OR (tm.user_id = ?1 AND tm.status = 'accepted')
+                 ORDER BY p.created_at ASC",
                 crate::turso_params![user_id],
             )
             .await?;
@@ -854,8 +858,8 @@ impl CentralDb {
                  FROM profiles p
                  LEFT JOIN organizations o ON o.id = p.organization_id
                  LEFT JOIN team_members tm ON tm.team_id = p.id
-                 WHERE (p.organization_id = ?1 AND (o.owner_user_id = ?2 OR (tm.user_id = ?2 AND tm.status = 'accepted')))
-                    OR (p.organization_id IS NULL AND p.user_id = ?2)
+                 WHERE (p.organization_id = ?1 AND (p.user_id = ?2 OR o.owner_user_id = ?2 OR (tm.user_id = ?2 AND tm.status = 'accepted')))
+                    OR p.user_id = ?2
                  ORDER BY p.created_at ASC",
                 crate::turso_params![org_id, user_id],
             )

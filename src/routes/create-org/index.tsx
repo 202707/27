@@ -9,6 +9,7 @@ import type { DocumentHead } from "@builder.io/qwik-city";
 import { createOrganization, getUserOrganizations, switchOrganization } from "~/lib/ipc";
 import { AppContext } from "~/lib/app-context";
 import { LuLoader2, LuArrowRight, LuBuilding } from "@qwikest/icons/lucide";
+import businesskitIcon from "~/assets/businesskit-icon.svg?url";
 
 export default component$(() => {
   const ctx = useContext(AppContext);
@@ -45,15 +46,17 @@ export default component$(() => {
   });
 
   return (
-    <div class="auth-screen" style="align-items:flex-start;padding-top:40px">
+    <div class="auth-screen">
       <div class="auth-card" style="max-width:520px">
         {/* Logo */}
         <div class="auth-logo">
-          <div class="auth-logo-icon">
-            <svg width="24" height="24" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <path d="M14 4.66683C12.3892 4.66683 11.0833 5.97267 11.0833 7.5835C11.0833 9.19433 12.3892 10.5002 14 10.5002C15.6108 10.5002 16.9167 9.19433 16.9167 7.5835C16.9167 5.97267 15.6108 4.66683 14 4.66683ZM14 4.66683V2.3335M24.5 17.4272C21.9347 20.3337 18.1814 22.1668 14 22.1668C9.81858 22.1668 6.06531 20.3337 3.5 17.4272M12.5356 10.1055L3.5 25.6668M15.4644 10.1055L24.5 25.6668" stroke="#D97757" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
-          </div>
+          <img
+            src={businesskitIcon}
+            alt="BusinessKit"
+            width={32}
+            height={32}
+            style="width:32px;height:32px;border-radius:var(--radius-sm);object-fit:cover;flex-shrink:0"
+          />
           <span style="font-size:1rem;font-weight:700;color:var(--text-primary)">
             BusinessKit Setup
           </span>

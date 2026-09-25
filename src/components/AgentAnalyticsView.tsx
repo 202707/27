@@ -651,28 +651,18 @@ export const AgentAnalyticsView = component$<AgentAnalyticsViewProps>(
                         <div style="display: flex; align-items: center; gap: 0.5rem; min-width: 0; flex: 1;">
                           <ProviderIcon model={item.name} provider={prov} size="1.125rem" />
                           <span
-                            style="font-weight: 500; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"
+                            style="font-weight: 500; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"
                             title={item.name}
                           >
                             {displayName}
                           </span>
-                          {isCli ? (
-                            <span
-                              style="display: inline-flex; align-items: center; gap: 0.25rem; font-size: 0.625rem; font-weight: 600; padding: 1px 6px; border-radius: 0.5rem; background: rgba(59,130,246,0.15); border: 1px solid rgba(59,130,246,0.3); color: #3b82f6; flex-shrink: 0; white-space: nowrap;"
-                              title={`Local CLI (${prov})`}
-                            >
-                              <ProviderIcon provider={prov} size="0.6875rem" />
-                              <span>{badgeLabel}</span>
-                            </span>
-                          ) : (
-                            <span
-                              style="display: inline-flex; align-items: center; gap: 0.25rem; font-size: 0.625rem; font-weight: 500; padding: 1px 6px; border-radius: 0.5rem; background: var(--surface-3); border: 1px solid var(--border); color: var(--text-secondary); flex-shrink: 0; white-space: nowrap;"
-                              title={`Provider: ${badgeLabel}`}
-                            >
-                              <ProviderIcon provider={prov} size="0.6875rem" />
-                              <span>{badgeLabel}</span>
-                            </span>
-                          )}
+                          <span
+                            style="display: inline-flex; align-items: center; gap: 0.25rem; font-size: 0.625rem; font-weight: 500; padding: 1px 5px; border-radius: 0.25rem; background: transparent; border: 1px solid var(--border); color: var(--text-secondary); opacity: 0.7; flex-shrink: 0; white-space: nowrap;"
+                            title={isCli ? `Local CLI (${prov})` : `Provider: ${badgeLabel}`}
+                          >
+                            <ProviderIcon provider={prov} size="0.6875rem" />
+                            <span>{badgeLabel}</span>
+                          </span>
                         </div>
                         <span style="color: var(--text-secondary); font-size: 0.8125rem; flex-shrink: 0;">
                           {item.sessions} sess · {formatTokens(item.tokens)} · {formatCost(item.cost)}
@@ -710,7 +700,7 @@ export const AgentAnalyticsView = component$<AgentAnalyticsViewProps>(
                             {providerDisplayName}
                           </span>
                           {isCliProvider && (
-                            <span style="font-size: 0.625rem; font-weight: 600; padding: 1px 6px; border-radius: 0.5rem; background: rgba(59,130,246,0.15); border: 1px solid rgba(59,130,246,0.3); color: #3b82f6; flex-shrink: 0;">
+                            <span style="font-size: 0.625rem; font-weight: 500; padding: 1px 5px; border-radius: 0.25rem; background: transparent; border: 1px solid var(--border); color: var(--text-secondary); opacity: 0.7; flex-shrink: 0;">
                               CLI
                             </span>
                           )}

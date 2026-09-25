@@ -19,6 +19,7 @@ import { authStatus, signIn } from "~/lib/ipc";
 import type { AuthInfo } from "~/lib/types";
 import { LuLoader2 } from "@qwikest/icons/lucide";
 import { version } from "../../../package.json";
+import businesskitIcon from "~/assets/businesskit-icon.svg?url";
 
 export default component$(() => {
   const nav = useNavigate();
@@ -27,11 +28,29 @@ export default component$(() => {
   const error = useSignal<string | null>(null);
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async ({ cleanup }) => {
+    const navigateAfterAuth = async () => {
+      try {
+        const { getProjects } = await import("~/lib/ipc");
+        let projects = await getProjects().catch(() => []);
+        if (projects.length === 0) {
+          await new Promise((r) => setTimeout(r, 250));
+          projects = await getProjects().catch(() => []);
+        }
+        if (projects.length === 0) {
+          nav("/onboarding", { replaceState: true });
+        } else {
+          nav("/dashboard", { replaceState: true });
+        }
+      } catch {
+        nav("/onboarding", { replaceState: true });
+      }
+    };
+
     try {
       // auth_status() reads keychain — instant, no network
       const info = await authStatus();
       if (info) {
-        nav("/dashboard", { replaceState: true });
+        await navigateAfterAuth();
         return;
       }
     } catch {
@@ -41,9 +60,9 @@ export default component$(() => {
     }
 
     // Listen for auth-changed event (Rust fires after successful login)
-    const unlisten = await listen<AuthInfo>("auth-changed", () => {
+    const unlisten = await listen<AuthInfo>("auth-changed", async () => {
       unlisten();
-      nav("/dashboard", { replaceState: true });
+      await navigateAfterAuth();
     });
 
     // Listen for auth errors from Rust
@@ -81,21 +100,23 @@ export default component$(() => {
     <div class="auth-screen">
       <div class="auth-card">
         {/* Logo */}
-        <div class="auth-logo">
-          <div class="auth-logo-icon">
-            <svg width="24" height="24" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <path d="M14 4.66683C12.3892 4.66683 11.0833 5.97267 11.0833 7.5835C11.0833 9.19433 12.3892 10.5002 14 10.5002C15.6108 10.5002 16.9167 9.19433 16.9167 7.5835C16.9167 5.97267 15.6108 4.66683 14 4.66683ZM14 4.66683V2.3335M24.5 17.4272C21.9347 20.3337 18.1814 22.1668 14 22.1668C9.81858 22.1668 6.06531 20.3337 3.5 17.4272M12.5356 10.1055L3.5 25.6668M15.4644 10.1055L24.5 25.6668" stroke="#D97757" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
-          </div>
+        <div class="auth-logo" style="display:flex;align-items:center;justify-content:center;gap:0.625rem;margin-bottom:1.5rem">
+          <img
+            src={businesskitIcon}
+            alt="BusinessKit"
+            width={36}
+            height={36}
+            style="width:36px;height:36px;border-radius:var(--radius-sm);object-fit:cover;flex-shrink:0"
+          />
           <span style="font-size:1.125rem;font-weight:700;color:var(--text-primary);letter-spacing:-0.02em">
             BusinessKit
           </span>
         </div>
 
-        <h1 style="font-size:1.5rem;font-weight:700;letter-spacing:-0.03em;color:var(--text-primary);margin-bottom:6px">
+        <h1 style="font-size:1.5rem;font-weight:700;letter-spacing:-0.03em;color:var(--text-primary);margin-bottom:6px;text-align:center">
           Welcome back
         </h1>
-        <p style="font-size:0.875rem;color:var(--text-secondary);margin-bottom:32px;line-height:1.6">
+        <p style="font-size:0.875rem;color:var(--text-secondary);margin-bottom:28px;line-height:1.6;text-align:center">
           Sign in to continue managing your business tools.
         </p>
 

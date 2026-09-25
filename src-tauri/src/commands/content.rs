@@ -222,21 +222,14 @@ pub async fn list_cms(state: State<'_, Arc<AppState>>) -> Result<Vec<CmsRow>, St
         ("cc55cc55-0001-4000-8000-000000000005", "Store", "store", "Store list", "cat_5"),
     ];
 
-    let mut seeded = false;
-    for (id, title, slug, desc, cat_id) in cms_pages {
-        let res = conn.execute(
-            "INSERT OR IGNORE INTO cms (id, profile_id, title, slug, description, category_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            crate::turso_params![id.to_string(), profile_id.clone(), title.to_string(), slug.to_string(), desc.to_string(), cat_id.to_string()],
-        ).await;
-        if let Ok(count) = res {
-            if count > 0 {
-                seeded = true;
-            }
+    if items.is_empty() {
+        for (id, title, slug, desc, cat_id) in cms_pages {
+            let _ = conn.execute(
+                "INSERT OR IGNORE INTO cms (id, profile_id, title, slug, description, category_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                crate::turso_params![id.to_string(), profile_id.clone(), title.to_string(), slug.to_string(), desc.to_string(), cat_id.to_string()],
+            ).await;
         }
-    }
 
-    if seeded || items.is_empty() {
-        items.clear();
         let mut new_rows = conn
             .query(
                 "SELECT id, profile_id, slug, title, description, category_id,

@@ -27,10 +27,40 @@ import {
   LuBarChart3,
   LuSettings,
   LuTerminal,
+  LuCheck,
+  LuSlidersHorizontal,
+  LuMessageSquare,
+  LuCode,
 } from "@qwikest/icons/lucide";
 import { ProviderIcon } from "~/components/common/ProviderIcon";
 import { getModelDisplayName, findProviderForModel } from "~/lib/agent-config";
+import { useAppContext } from "~/lib/app-context";
+import {
+  DOMAIN_OPTIONS,
+  getDomainIcon,
+  isDomainAvailable,
+} from "./agent-commands";
 import type { ChatSession } from "~/lib/types";
+
+export const MODE_FILTER_OPTIONS = [
+  { id: "all", label: "ALL", buttonLabel: "Mode" },
+  { id: "chat", label: "Chat", buttonLabel: "Chat" },
+  { id: "cli", label: "CLI", buttonLabel: "CLI" },
+  { id: "pty", label: "PTY", buttonLabel: "PTY" },
+] as const;
+
+export function getModeIcon(modeId: string) {
+  switch (modeId) {
+    case "chat":
+      return LuMessageSquare;
+    case "cli":
+      return LuCode;
+    case "pty":
+      return LuTerminal;
+    default:
+      return LuSlidersHorizontal;
+  }
+}
 
 export function fmtWhen(timestamp: number): string {
   if (!timestamp) return "";
@@ -274,7 +304,7 @@ const SIDEBAR_STYLES = `
     width: 100%;
     height: 2rem;
     padding-left: 1.875rem;
-    padding-right: 3.5rem;
+    padding-right: 7.25rem;
     font-size: 0.8125rem;
     background: var(--surface-1);
     border: 1px solid var(--border);
@@ -302,6 +332,7 @@ const SIDEBAR_STYLES = `
     transform: translateY(-50%);
     display: flex;
     align-items: center;
+    gap: 0.2rem;
     z-index: 2;
   }
 
@@ -311,7 +342,7 @@ const SIDEBAR_STYLES = `
     }
   }
 
-  .session-mode-filter-select {
+  .session-filter-btn {
     height: 1.5rem;
     font-size: 0.6875rem;
     font-weight: 600;
@@ -325,27 +356,17 @@ const SIDEBAR_STYLES = `
     line-height: 1.5rem;
     display: inline-flex;
     align-items: center;
+    gap: 0.25rem;
     text-align: center;
-    appearance: none !important;
-    -webkit-appearance: none !important;
-    -moz-appearance: none !important;
     border-radius: 0.25rem;
     transition: all 0.15s ease;
   }
 
-  .session-mode-filter-select::-ms-expand {
-    display: none;
-  }
-
-  .session-mode-filter-select:hover,
-  .session-mode-filter-select:focus {
+  .session-filter-btn:hover,
+  .session-filter-btn:focus,
+  .session-filter-btn.is-open {
     color: var(--text-primary);
     background: var(--surface-3);
-  }
-
-  .session-mode-filter-select option {
-    background: var(--surface-2, #1e1e24);
-    color: var(--text-primary, #fff);
   }
 `;
 
@@ -354,6 +375,7 @@ export interface AgentSessionsSidebarProps {
   currentSessionId?: string | null;
   loadingSessions?: boolean;
   selectedModel?: string;
+  selectedDomain?: string;
   class?: string;
   onSelectSession$: PropFunction<(sessionId: string) => void>;
   onTogglePin$?: PropFunction<(sessionId: string, currentVal: boolean) => void>;
@@ -376,13 +398,30 @@ export const AgentSessionsSidebar = component$<AgentSessionsSidebarProps>((props
     onDelete$,
   } = props;
 
+  const ctx = useAppContext();
+  const installed = ctx.installedApps.value;
+  const visibleDomains = DOMAIN_OPTIONS.filter((d) => isDomainAvailable(d.id, installed));
+
   const searchQuery = useSignal("");
   const sessionLimit = useSignal(30);
   const sessionMenuOpenId = useSignal<string | null>(null);
+  const modeDropdownOpen = useSignal(false);
+  const domainDropdownOpen = useSignal(false);
   const renamingSessionId = useSignal<string | null>(null);
   const renamingTitle = useSignal("");
   const isMobileOrTablet = useSignal(false);
   const sessionModeFilter = useSignal<"all" | "chat" | "cli" | "pty">("all");
+  const sessionDomainFilter = useSignal<string>(props.selectedDomain || "all");
+  const hasUserChangedDomainFilter = useSignal(false);
+
+  // Sync default domain from DomainSelector if user hasn't manually filtered
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(({ track }) => {
+    const parentDomain = track(() => props.selectedDomain);
+    if (!hasUserChangedDomainFilter.value && parentDomain) {
+      sessionDomainFilter.value = parentDomain;
+    }
+  });
 
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(({ cleanup }) => {
@@ -403,6 +442,8 @@ export const AgentSessionsSidebar = component$<AgentSessionsSidebarProps>((props
         return;
       }
       sessionMenuOpenId.value = null;
+      modeDropdownOpen.value = false;
+      domainDropdownOpen.value = false;
     };
     window.addEventListener("pointerdown", handlePointerDown);
     cleanup(() => {
@@ -424,6 +465,14 @@ export const AgentSessionsSidebar = component$<AgentSessionsSidebarProps>((props
         if (!isPty) return false;
       }
     }
+
+    if (sessionDomainFilter.value !== "all") {
+      const sessionDomain = (s.domain || "").trim().toLowerCase();
+      if (sessionDomain !== sessionDomainFilter.value.trim().toLowerCase()) {
+        return false;
+      }
+    }
+
     return s.title ? s.title.toLowerCase().includes(searchQuery.value.toLowerCase()) : true;
   });
 
@@ -453,20 +502,133 @@ export const AgentSessionsSidebar = component$<AgentSessionsSidebarProps>((props
           />
           {!isMobileOrTablet.value && (
             <div class="session-mode-filter-wrap">
-              <select
-                value={sessionModeFilter.value}
-                onChange$={(e) => {
-                  sessionModeFilter.value = (e.target as HTMLSelectElement).value as "all" | "chat" | "cli" | "pty";
-                }}
-                title="Filter sessions by type"
-                class="session-mode-filter-select"
-                style="border:none !important;outline:none !important;background:transparent;appearance:none;-webkit-appearance:none;-moz-appearance:none;box-shadow:none;cursor:pointer;"
-              >
-                <option value="all">ALL</option>
-                <option value="chat">Chat</option>
-                <option value="cli">CLI</option>
-                <option value="pty">PTY</option>
-              </select>
+              {/* 1. Domain Selector Filter Pill (No 'v' icon) */}
+              {(() => {
+                const currentDomainOption = visibleDomains.find((d) => d.id === sessionDomainFilter.value) || DOMAIN_OPTIONS[0];
+                const DomainIcon = getDomainIcon(currentDomainOption.id);
+                const domainLabel = sessionDomainFilter.value === "all" ? "Domain" : currentDomainOption.shortName;
+
+                return (
+                  <div style="position:relative;">
+                    <button
+                      type="button"
+                      data-agent-trigger="true"
+                      onClick$={(e) => {
+                        e.stopPropagation();
+                        domainDropdownOpen.value = !domainDropdownOpen.value;
+                        modeDropdownOpen.value = false;
+                        sessionMenuOpenId.value = null;
+                      }}
+                      class={`session-filter-btn ${domainDropdownOpen.value ? "is-open" : ""}`}
+                      title={`Filter sessions by domain (Current: ${currentDomainOption.name})`}
+                    >
+                      <DomainIcon style="width:0.6875rem;height:0.6875rem;color:var(--text-secondary);flex-shrink:0;" />
+                      <span>{domainLabel}</span>
+                    </button>
+
+                    {domainDropdownOpen.value && (
+                      <div
+                        data-agent-popover="true"
+                        style="position:absolute;right:0;top:calc(100% + 4px);width:165px;max-height:260px;overflow-y:auto;background:var(--surface-2);border:1px solid var(--border);border-radius:0.5rem;box-shadow:0 10px 25px rgba(0,0,0,0.28);z-index:210;padding:0.25rem;display:flex;flex-direction:column;gap:1px;"
+                      >
+                        {visibleDomains.map((d) => {
+                          const isSelected = d.id === sessionDomainFilter.value;
+                          const Icon = getDomainIcon(d.id);
+                          return (
+                            <button
+                              key={d.id}
+                              type="button"
+                              onClick$={() => {
+                                sessionDomainFilter.value = d.id;
+                                hasUserChangedDomainFilter.value = true;
+                                domainDropdownOpen.value = false;
+                              }}
+                              style={`width:100%;text-align:left;padding:0.35rem 0.5rem;border-radius:0.375rem;font-size:0.75rem;border:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:0.4rem;transition:background 0.12s;background:${
+                                isSelected ? "rgba(99,102,241,0.1)" : "transparent"
+                              };color:${
+                                isSelected ? "var(--accent, #6366f1)" : "var(--text-primary)"
+                              };font-weight:${isSelected ? "600" : "500"};`}
+                              class="session-menu-item"
+                            >
+                              <div style="display:flex;align-items:center;gap:0.4rem;min-width:0;overflow:hidden;">
+                                <Icon style="width:0.75rem;height:0.75rem;color:var(--text-secondary);flex-shrink:0;" />
+                                <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{d.name}</span>
+                              </div>
+                              {isSelected && (
+                                <LuCheck style="width:0.75rem;height:0.75rem;color:var(--accent, #6366f1);flex-shrink:0;" />
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {/* 2. Mode Selector Filter Pill (No 'v' icon, with Mode Icon) */}
+              {(() => {
+                const currentModeOpt = MODE_FILTER_OPTIONS.find((m) => m.id === sessionModeFilter.value) || MODE_FILTER_OPTIONS[0];
+                const ModeIcon = getModeIcon(currentModeOpt.id);
+                const modeLabel = currentModeOpt.buttonLabel;
+
+                return (
+                  <div style="position:relative;">
+                    <button
+                      type="button"
+                      data-agent-trigger="true"
+                      onClick$={(e) => {
+                        e.stopPropagation();
+                        modeDropdownOpen.value = !modeDropdownOpen.value;
+                        domainDropdownOpen.value = false;
+                        sessionMenuOpenId.value = null;
+                      }}
+                      class={`session-filter-btn ${modeDropdownOpen.value ? "is-open" : ""}`}
+                      title={`Filter sessions by mode (Current: ${currentModeOpt.label})`}
+                    >
+                      <ModeIcon style="width:0.6875rem;height:0.6875rem;color:var(--text-secondary);flex-shrink:0;" />
+                      <span>{modeLabel}</span>
+                    </button>
+
+                    {modeDropdownOpen.value && (
+                      <div
+                        data-agent-popover="true"
+                        style="position:absolute;right:0;top:calc(100% + 4px);width:115px;background:var(--surface-2);border:1px solid var(--border);border-radius:0.5rem;box-shadow:0 10px 25px rgba(0,0,0,0.28);z-index:210;padding:0.25rem;display:flex;flex-direction:column;gap:1px;"
+                      >
+                        {MODE_FILTER_OPTIONS.map((opt) => {
+                          const isSelected = sessionModeFilter.value === opt.id;
+                          const Icon = getModeIcon(opt.id);
+                          const targetMode = opt.id;
+                          return (
+                            <button
+                              key={targetMode}
+                              type="button"
+                              onClick$={() => {
+                                sessionModeFilter.value = targetMode as any;
+                                modeDropdownOpen.value = false;
+                              }}
+                              style={`width:100%;text-align:left;padding:0.35rem 0.5rem;border-radius:0.375rem;font-size:0.75rem;border:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:0.4rem;transition:background 0.12s;background:${
+                                isSelected ? "rgba(99,102,241,0.1)" : "transparent"
+                              };color:${
+                                isSelected ? "var(--accent, #6366f1)" : "var(--text-primary)"
+                              };font-weight:${isSelected ? "600" : "500"};`}
+                              class="session-menu-item"
+                            >
+                              <div style="display:flex;align-items:center;gap:0.4rem;min-width:0;overflow:hidden;">
+                                <Icon style="width:0.75rem;height:0.75rem;color:var(--text-secondary);flex-shrink:0;" />
+                                <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{opt.label}</span>
+                              </div>
+                              {isSelected && (
+                                <LuCheck style="width:0.75rem;height:0.75rem;color:var(--accent, #6366f1);flex-shrink:0;" />
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
           )}
         </div>

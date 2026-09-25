@@ -179,10 +179,49 @@ pub async fn get_projects(state: State<'_, Arc<AppState>>) -> Result<Vec<Profile
         }
     }
 
-    if profiles.is_empty() && org_id.is_empty() {
+    // Fallback: If active org has no profiles, fetch all profiles accessible to user
+    if profiles.is_empty() {
         if let Ok(user_p_list) = db.get_profiles_for_user(&users_id).await {
-            profiles = user_p_list;
+            if !user_p_list.is_empty() {
+                profiles = user_p_list;
+                // Auto-sync active organization to the first profile's organization
+                if let Some(first_prof) = profiles.first() {
+                    if let Some(ref prof_org_id) = first_prof.organization_id {
+                        if prof_org_id != &org_id {
+                            if let Ok(synced_org) = db.get_organization_by_id(prof_org_id).await {
+                                *state.organization.write().await = Some(synced_org);
+                            }
+                        }
+                    }
+                }
+            }
         }
+    }
+
+    // Check cached/active profile from disk or state — ensure it is present in the profiles list
+    let cached_pid = state
+        .active_profile_id
+        .read()
+        .await
+        .clone()
+        .or_else(|| crate::license::load_cached_profile_id());
+
+    if let Some(ref pid) = cached_pid {
+        if !profiles.iter().any(|p| &p.id == pid) {
+            if let Ok(prof) = db.get_profile_by_id(pid).await {
+                if let Some(ref prof_org_id) = prof.organization_id {
+                    if let Ok(synced_org) = db.get_organization_by_id(prof_org_id).await {
+                        *state.organization.write().await = Some(synced_org);
+                    }
+                }
+                profiles.push(prof);
+            }
+        }
+    }
+
+    let curr_org = state.organization.read().await.clone();
+    if let Some(ref o) = curr_org {
+        auto_heal_first_profile_plan(&mut profiles, o, &db, &state).await;
     }
 
     Ok(profiles)
@@ -436,6 +475,121 @@ pub async fn switch_project(
     Ok(())
 }
 
+/// Resolves the effective subscription plan for an organization owner.
+/// Accounts for active trials (7-day trial grants PRO tier) and active paid subscriptions.
+pub fn resolve_effective_plan(
+    lic: Option<&crate::LicenseStatus>,
+    org: &crate::Organization,
+    now: i64,
+) -> String {
+    // 1. Direct active plan from Central DB license query
+    let lic_plan = lic
+        .map(|l| l.plan.trim().to_uppercase())
+        .filter(|p| p != "FREE" && !p.is_empty());
+
+    if let Some(p) = lic_plan {
+        return p;
+    }
+
+    // 2. Active 7-day trial check (status == 'trial' or unexpired org trial)
+    let is_trial_active = if let Some(l) = lic {
+        (l.status.to_lowercase() == "trial" || l.status.to_lowercase() == "active")
+            && l.expires_at.map(|exp| exp as i64 > now).unwrap_or(true)
+    } else {
+        false
+    } || org.subscription_expires_at.map(|exp| exp > now).unwrap_or(false);
+
+    if is_trial_active {
+        return "PRO".to_string();
+    }
+
+    // 3. Organization plan column fallback
+    if let Some(ref op) = org.plan {
+        let op_upper = op.trim().to_uppercase();
+        if op_upper != "FREE" && op_upper != "STARTER" && !op_upper.is_empty() {
+            return op_upper;
+        }
+    }
+
+    "FREE".to_string()
+}
+
+/// Returns the maximum allowed premium profile slots for a given tier.
+pub fn get_max_premium_slots(plan: &str) -> usize {
+    match plan.to_uppercase().as_str() {
+        "BUSINESS" => 10,
+        "PRO" => 2,
+        "BASIC" => 1,
+        _ => 0, // FREE tier has 0 premium slots
+    }
+}
+
+/// Auto-heals first/lone profile: if trial or paid plan is valid and no profiles have claimed
+/// the premium slot yet, automatically allocates PRO/paid tier to the first profile.
+pub async fn auto_heal_first_profile_plan(
+    profiles: &mut [crate::Profile],
+    org: &crate::Organization,
+    cdb: &crate::db::central::CentralDb,
+    state: &crate::AppState,
+) {
+    if profiles.is_empty() {
+        return;
+    }
+
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+
+    let lic_opt = cdb.get_license_status(&org.owner_user_id).await.ok();
+    let effective_tier = resolve_effective_plan(lic_opt.as_ref(), org, now);
+    let max_slots = get_max_premium_slots(&effective_tier);
+
+    if effective_tier == "FREE" || max_slots == 0 {
+        return;
+    }
+
+    let used_premium_slots = profiles
+        .iter()
+        .filter(|p| p.allocated_plan.as_deref().unwrap_or("FREE").to_uppercase() == effective_tier)
+        .count();
+
+    if used_premium_slots == 0 {
+        if let Some(first_prof) = profiles.first_mut() {
+            let cur = first_prof.allocated_plan.as_deref().unwrap_or("FREE").to_uppercase();
+            if cur == "FREE" {
+                let prof_id = first_prof.id.clone();
+                if let Ok(conn) = cdb.conn() {
+                    let _ = conn.execute(
+                        "UPDATE profiles SET allocated_plan = ?1, plan_allocated_at = ?2 WHERE id = ?3",
+                        crate::turso_params![effective_tier.clone(), now, prof_id.clone()],
+                    ).await;
+                }
+                if let Ok(user_db) = state.require_user_db().await {
+                    if let Ok(uconn) = user_db.conn() {
+                        let _ = uconn.execute(
+                            "UPDATE profiles SET allocated_plan = ?1, plan_allocated_at = ?2 WHERE id = ?3",
+                            crate::turso_params![effective_tier.clone(), now, prof_id.clone()],
+                        ).await;
+                    }
+                }
+                first_prof.allocated_plan = Some(effective_tier.clone());
+                first_prof.plan_allocated_at = Some(now);
+
+                if state.active_profile_id.read().await.as_deref() == Some(&prof_id) {
+                    *state.license.write().await = crate::LicenseStatus {
+                        status: "active".to_string(),
+                        plan: effective_tier.clone(),
+                        expires_at: lic_opt.as_ref().and_then(|l| l.expires_at),
+                        checked_at: now,
+                        grace_until: None,
+                    };
+                }
+            }
+        }
+    }
+}
+
 /// Creates a new profile (project) in Central DB.
 #[tauri::command]
 pub async fn create_project(
@@ -469,44 +623,52 @@ pub async fn create_project(
         .await
         .map_err(|e| e.to_string())?;
 
-    let plan = {
-        let lic = state.license.read().await;
-        lic.plan.clone()
-    };
-
-    let current_plan = plan.to_uppercase();
-    let max_premium_slots = match current_plan.as_str() {
-        "BUSINESS" => 10,
-        "PRO" => 2,
-        _ => 1,
-    };
-
-    let used_premium_slots = profiles
-        .iter()
-        .filter(|p| p.allocated_plan.as_deref().unwrap_or("FREE").to_uppercase() == current_plan)
-        .count();
-
-    let allocated_plan = if used_premium_slots < max_premium_slots {
-        &current_plan
-    } else {
-        "FREE"
-    };
-
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_secs() as i64;
 
+    let lic_opt = cdb.get_license_status(&org.owner_user_id).await.ok();
+    if let Some(ref fresh) = lic_opt {
+        *state.license.write().await = fresh.clone();
+    }
+
+    let effective_tier = resolve_effective_plan(lic_opt.as_ref(), &org, now);
+    let max_premium_slots = get_max_premium_slots(&effective_tier);
+
+    let used_premium_slots = if effective_tier == "FREE" {
+        0
+    } else {
+        profiles
+            .iter()
+            .filter(|p| p.allocated_plan.as_deref().unwrap_or("FREE").to_uppercase() == effective_tier)
+            .count()
+    };
+
+    let allocated_plan = if effective_tier != "FREE" && used_premium_slots < max_premium_slots {
+        effective_tier.as_str()
+    } else {
+        "FREE"
+    };
+
+    let current_user_id = state.get_current_user_id().await;
+    let creator_id = if !current_user_id.is_empty() && current_user_id != "owner" {
+        current_user_id
+    } else {
+        org.owner_user_id.clone()
+    };
+
+    let plan_alloc_ts = if allocated_plan == "FREE" { 0 } else { now };
     let id = Uuid::new_v4().to_string();
     let profile = cdb
         .create_profile(
             &id,
-            &org.owner_user_id,
+            &creator_id,
             &slug,
             &name,
             &org.id,
             allocated_plan,
-            now,
+            plan_alloc_ts,
         )
         .await
         .map_err(|e| {
@@ -521,6 +683,16 @@ pub async fn create_project(
     // Set active profile in Rust backend AppState & persistent cache
     *state.active_profile_id.write().await = Some(profile.id.clone());
     crate::license::save_profile_id(&profile.id);
+
+    if allocated_plan != "FREE" {
+        *state.license.write().await = crate::LicenseStatus {
+            status: "active".to_string(),
+            plan: allocated_plan.to_string(),
+            expires_at: lic_opt.as_ref().and_then(|l| l.expires_at),
+            checked_at: now,
+            grace_until: None,
+        };
+    }
 
     Ok(profile)
 }
@@ -617,36 +789,29 @@ pub async fn get_plan_allocations(
             .collect();
     }
 
-    let lic = if let Ok(l) = cdb.get_license_status(&org.owner_user_id).await {
-        l
+    let lic_opt = cdb.get_license_status(&org.owner_user_id).await.ok();
+    if let Some(ref fresh) = lic_opt {
+        *state.license.write().await = fresh.clone();
+    }
+
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+
+    let current_plan = resolve_effective_plan(lic_opt.as_ref(), &org, now);
+    let max_premium_slots = get_max_premium_slots(&current_plan);
+
+    auto_heal_first_profile_plan(&mut profiles, &org, &cdb, &state).await;
+
+    let used_premium_slots = if current_plan == "FREE" {
+        0
     } else {
-        state.license.read().await.clone()
+        profiles
+            .iter()
+            .filter(|p| p.allocated_plan.as_deref().unwrap_or("FREE").to_uppercase() == current_plan)
+            .count()
     };
-
-    let plan = if lic.plan.to_uppercase() != "FREE" && !lic.plan.is_empty() {
-        lic.plan.clone()
-    } else if let Some(ref p) = org.plan {
-        let p_upper = p.trim().to_uppercase();
-        if !p_upper.is_empty() && p_upper != "STARTER" && p_upper != "FREE" {
-            p_upper
-        } else {
-            "FREE".to_string()
-        }
-    } else {
-        "FREE".to_string()
-    };
-
-    let current_plan = plan.to_uppercase();
-    let max_premium_slots = match current_plan.as_str() {
-        "BUSINESS" => 10,
-        "PRO" => 2,
-        _ => 1,
-    };
-
-    let used_premium_slots = profiles
-        .iter()
-        .filter(|p| p.allocated_plan.as_deref().unwrap_or("FREE").to_uppercase() == current_plan)
-        .count();
 
     Ok(PlanAllocations {
         total_slots: max_premium_slots,
@@ -713,16 +878,8 @@ pub async fn assign_profile_plan(
     }
 
     if target != "FREE" {
-        let lic = cdb.get_license_status(&org.owner_user_id).await.ok();
-        let lic_plan = lic.as_ref().map(|l| l.plan.as_str()).unwrap_or("").to_uppercase();
-        let org_plan_str = org.plan.as_deref().unwrap_or("").to_uppercase();
-        let effective_tier = if lic_plan != "FREE" && !lic_plan.is_empty() {
-            lic_plan
-        } else if !org_plan_str.is_empty() && org_plan_str != "STARTER" && org_plan_str != "FREE" {
-            org_plan_str
-        } else {
-            state.license.read().await.plan.to_uppercase()
-        };
+        let lic_opt = cdb.get_license_status(&org.owner_user_id).await.ok();
+        let effective_tier = resolve_effective_plan(lic_opt.as_ref(), &org, now);
 
         if target != effective_tier && effective_tier != "FREE" {
             return Err(
@@ -730,11 +887,7 @@ pub async fn assign_profile_plan(
             );
         }
 
-        let max_slots = match target.as_str() {
-            "BUSINESS" => 10,
-            "PRO" => 2,
-            _ => 1,
-        };
+        let max_slots = get_max_premium_slots(&target);
 
         let used_slots = profiles
             .iter()
@@ -752,10 +905,11 @@ pub async fn assign_profile_plan(
         }
     }
 
+    let alloc_ts = if target == "FREE" { 0 } else { now };
     let conn = cdb.conn().map_err(|e| e.to_string())?;
     conn.execute(
         "UPDATE profiles SET allocated_plan = ?1, plan_allocated_at = ?2 WHERE id = ?3",
-        crate::turso_params![target.clone(), now, profile_id.clone()],
+        crate::turso_params![target.clone(), alloc_ts, profile_id.clone()],
     )
     .await
     .map_err(|e| e.to_string())?;
@@ -765,7 +919,7 @@ pub async fn assign_profile_plan(
             let _ = uconn
                 .execute(
                     "UPDATE profiles SET allocated_plan = ?1, plan_allocated_at = ?2 WHERE id = ?3",
-                    crate::turso_params![target.clone(), now, profile_id.clone()],
+                    crate::turso_params![target.clone(), alloc_ts, profile_id.clone()],
                 )
                 .await;
         }

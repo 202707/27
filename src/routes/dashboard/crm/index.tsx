@@ -1,7 +1,7 @@
 import { component$, $, useSignal, useStylesScoped$, useVisibleTask$ } from "@builder.io/qwik";
 import { type DocumentHead, useNavigate } from "@builder.io/qwik-city";
 import { invoke } from "@tauri-apps/api/core";
-import { LuSearch, LuPlus, LuUser } from "@qwikest/icons/lucide";
+import { LuSearch, LuPlus, LuUser, LuRefreshCw } from "@qwikest/icons/lucide";
 
 import { AddContact } from "~/components/crm/AddContact";
 import { ContactDetails } from "~/components/crm/ContactDetails";
@@ -61,6 +61,38 @@ const STYLES = `
     height: 100%;
     background: var(--accent);
   }
+  @keyframes crm-spin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+  }
+  .crm-refresh-btn {
+    height: 2.25rem;
+    width: 2.25rem;
+    padding: 0;
+    border-radius: 0.375rem;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    color: var(--text-secondary);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    flex-shrink: 0;
+    box-sizing: border-box;
+  }
+  .crm-refresh-btn:hover:not(:disabled) {
+    background: var(--surface-3);
+    color: var(--text-primary);
+    border-color: var(--text-secondary);
+  }
+  .crm-refresh-btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+  .crm-refresh-spinning {
+    animation: crm-spin 0.8s linear infinite;
+  }
 `;
 
 const thL = {
@@ -112,6 +144,7 @@ export default component$(() => {
 
   const isAddOpen = useSignal(false);
   const selectedContact = useSignal<ContactRow | null>(null);
+  const isRefreshing = useSignal(false);
 
   const fetchContacts = $(async () => {
     if (crmContactsSessionCache.current) {
@@ -136,6 +169,27 @@ export default component$(() => {
     }
   });
 
+  const handleRefresh = $(async () => {
+    if (isRefreshing.value) return;
+    isRefreshing.value = true;
+    try {
+      crmContactsSessionCache.current = null;
+      const [contactsData, groupsData] = await Promise.all([
+        invoke<ContactRow[]>("list_contacts", { opts: { limit: 100 } }).catch(() => []),
+        invoke<GroupRow[]>("list_crm_groups").catch(() => []),
+      ]);
+      contacts.value = contactsData || [];
+      groups.value = groupsData || [];
+      crmContactsSessionCache.current = { contacts: contacts.value, groups: groups.value };
+    } catch (err) {
+      console.error("Failed to refresh contacts:", err);
+    } finally {
+      setTimeout(() => {
+        isRefreshing.value = false;
+      }, 400);
+    }
+  });
+
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async () => {
     await fetchContacts();
@@ -157,7 +211,7 @@ export default component$(() => {
 
   return (
     <div class="crm-main">
-      {/* ── Toolbar: [Search] ----------- [Status & ICP Filters | Add Contact] ── */}
+      {/* ── Toolbar: [Search & Refresh] ----------- [Status & ICP Filters | Add Contact] ── */}
       <div style={{ display: "flex", alignItems: "center", gap: "0.625rem", marginBottom: "1rem", flexWrap: "wrap" }}>
         {/* Search on left */}
         <div class="filter-input-wrap">
@@ -182,6 +236,21 @@ export default component$(() => {
             onInput$={(e) => (searchQuery.value = (e.target as HTMLInputElement).value)}
           />
         </div>
+
+        {/* Refresh button next to search */}
+        <button
+          type="button"
+          onClick$={handleRefresh}
+          disabled={isRefreshing.value}
+          class="crm-refresh-btn"
+          title="Refresh contacts"
+          aria-label="Refresh contacts"
+        >
+          <LuRefreshCw
+            style={{ width: "0.9375rem", height: "0.9375rem" }}
+            class={isRefreshing.value ? "crm-refresh-spinning" : ""}
+          />
+        </button>
 
         {/* Spacer */}
         <div style={{ flex: 1 }} />

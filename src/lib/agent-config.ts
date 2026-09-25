@@ -503,6 +503,11 @@ export function getCliProviderForSession(params: {
   newChatMode?: string;
   activePtyTabProvider?: string;
 }): "cli_claude" | "cli_antigravity" | "cli_codex" | null {
+  // If explicitly in Chat mode, it is strictly Cloud AI (not CLI, not PTY)
+  if (params.newChatMode === "chat") {
+    return null;
+  }
+
   // 1. Prioritize active PTY tab provider if present
   if (params.activePtyTabProvider) {
     const raw = params.activePtyTabProvider.startsWith("cli:")

@@ -18,6 +18,10 @@ target*/
 **/target-*/
 *.key
 *.key.pub
+*.jks
+*.keystore
+key.properties
+keystore.properties
 *.sqlite
 centraldb.sqlite
 user_db.sqlite

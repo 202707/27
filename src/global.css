@@ -20,6 +20,16 @@
 @import "@fontsource/inter/latin-600.css";
 @import "@fontsource/inter/latin-700.css";
 
+/* ─── BusinessKitSerif Font — Editorial Serif Typography ────────────────────── */
+@font-face {
+  font-family: "BusinessKitSerif";
+  src: url("/fonts/BusinessKitSerif.woff2") format("woff2"),
+       url("./assets/fonts/BusinessKitSerif.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
 @import "tailwindcss";
 
 /* ─── Light Theme (default) — matches businesskit-web design-system.ts ─────── */
@@ -86,6 +96,7 @@
 
   /* Typography */
   --font-family: "Inter", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, Roboto, sans-serif;
+  --font-serif: "BusinessKitSerif", Georgia, Cambria, "Times New Roman", Times, serif;
   --font-mono: "JetBrains Mono", "Fira Code", Consolas, monospace;
 
   /* Spacing */
@@ -141,7 +152,7 @@
   --border: #444444;
   --border-strong: #555555;
   --muted: #242424;
-  --field-fill: #1E1E1E;
+  --field-fill: #242424;
   --toggle-knob-active: #18181b;
   --toggle-knob-off: #a1a1aa;
 
@@ -534,11 +545,11 @@ body {
     display: flex !important;
     position: fixed !important;
     bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px)) !important;
-    left: 50% !important;
+    left: calc(var(--sidebar-width, 0px) + (100vw - var(--sidebar-width, 0px) - var(--agent-panel-width, 0px)) / 2) !important;
     transform: translateX(-50%) !important;
     z-index: 90 !important;
     width: max-content !important;
-    max-width: calc(100vw - 1.5rem) !important;
+    max-width: calc(100vw - var(--sidebar-width, 0px) - var(--agent-panel-width, 0px) - 1.5rem) !important;
     background: var(--surface-3) !important;
     padding: 4px 4px !important;
     border-radius: 0.625rem !important;
@@ -547,7 +558,7 @@ body {
     box-sizing: border-box !important;
     align-items: center !important;
     box-shadow: var(--shadow-lg, 0 4px 12px rgba(0,0,0,0.25)) !important;
-    transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.25s ease, left 0.2s ease, width 0.2s ease, bottom 0.2s ease !important;
+    transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.25s ease, left 0.15s ease, width 0.15s ease, bottom 0.2s ease !important;
   }
   .tabs-mobile-dock.dock-hidden {
     transform: translate(-50%, calc(100% + 2rem + env(safe-area-inset-bottom, 0px))) !important;
@@ -569,6 +580,65 @@ body {
   .has-android-3button .app-sidebar > div:last-child {
     padding-bottom: calc(4rem + env(safe-area-inset-bottom, 0px)) !important;
   }
+}
+
+/* 2. Container query: when middle workspace area is narrower than 768px (e.g. agent sidebar open or screen got smaller) */
+@container app-main (max-width: 768px) {
+  .tabs-desktop,
+  .pt-desktop,
+  .rt-desktop,
+  .at-desktop,
+  .tt-desktop,
+  .st-desktop,
+  .jt-desktop,
+  .format-tabs-desktop {
+    display: none !important;
+  }
+  .tabs-mobile-dock {
+    display: flex !important;
+    position: fixed !important;
+    bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px)) !important;
+    left: calc(var(--sidebar-width, 0px) + (100vw - var(--sidebar-width, 0px) - var(--agent-panel-width, 0px)) / 2) !important;
+    transform: translateX(-50%) !important;
+    z-index: 90 !important;
+    width: max-content !important;
+    max-width: calc(100vw - var(--sidebar-width, 0px) - var(--agent-panel-width, 0px) - 1.5rem) !important;
+    background: var(--surface-3) !important;
+    padding: 4px 4px !important;
+    border-radius: 0.625rem !important;
+    height: 40px !important;
+    border: 1px solid var(--border) !important;
+    box-sizing: border-box !important;
+    align-items: center !important;
+    box-shadow: var(--shadow-lg, 0 4px 12px rgba(0,0,0,0.25)) !important;
+    transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.25s ease, left 0.15s ease, width 0.15s ease, bottom 0.2s ease !important;
+  }
+  .tabs-mobile-dock.dock-hidden {
+    transform: translate(-50%, calc(100% + 2rem + env(safe-area-inset-bottom, 0px))) !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
+  }
+  .has-android-3button .tabs-mobile-dock {
+    bottom: calc(4rem + env(safe-area-inset-bottom, 0px)) !important;
+  }
+  .has-android-3button .tabs-mobile-dock.dock-hidden {
+    transform: translate(-50%, calc(100% + 5rem + env(safe-area-inset-bottom, 0px))) !important;
+  }
+  .app-content:not(:has(> .page-full)) {
+    padding-bottom: calc(5rem + env(safe-area-inset-bottom, 0px)) !important;
+  }
+}
+
+/* 3. Smooth dragging state for AgentChatSidebar resizing */
+body.agent-resizing,
+body.agent-resizing * {
+  user-select: none !important;
+  cursor: col-resize !important;
+}
+body.agent-resizing .app-main,
+body.agent-resizing .agent-sidebar-panel,
+body.agent-resizing .tabs-mobile-dock {
+  transition: none !important;
 }
 
 /* ─── ShopMoreMenu Popover Placement ──────────────────────────────────── */
@@ -1359,6 +1429,10 @@ body {
   align-items: center;
   justify-content: center;
   min-height: 100vh;
+  min-height: 100dvh;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 1.5rem;
   background: var(--surface-1);
 }
 
@@ -1368,8 +1442,9 @@ body {
   background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  padding: var(--space-2xl);
+  padding: 2rem;
   box-shadow: var(--shadow-xl);
+  box-sizing: border-box;
 }
 
 @media (max-width: 640px) {
@@ -1378,7 +1453,7 @@ body {
   }
 
   .auth-card {
-    padding: 2rem;
+    padding: 1rem;
   }
 }
 

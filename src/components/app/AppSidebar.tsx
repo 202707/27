@@ -312,7 +312,7 @@ export default component$(() => {
   const p = palette.value;
 
   // Active profile for avatar display
-  const activeProfile = ctx.profiles.value.find(pr => pr.id === ctx.activeProfileId.value);
+  const activeProfile = ctx.profiles.value.find(pr => pr.id === ctx.activeProfileId.value) || ctx.profiles.value[0];
   const profileInitials = activeProfile?.title?.slice(0, 2).toUpperCase() ?? userInitials.value;
 
   // Check license (Global license must be active for ANY premium plan to work)

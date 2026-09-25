@@ -15,7 +15,7 @@
 //               C. Important Links (Settings, Profile, Tax if installed, Deploy, Status)
 //               D. Workspace & Invites (Team management, Public store URL + Copy)
 
-import { component$, useSignal, useVisibleTask$, $, type QRL } from "@builder.io/qwik";
+import { component$, useSignal, useComputed$, useVisibleTask$, $, type QRL } from "@builder.io/qwik";
 import { Link, useNavigate } from "@builder.io/qwik-city";
 import type { DocumentHead } from "@builder.io/qwik-city";
 import { invoke } from "@tauri-apps/api/core";
@@ -49,6 +49,7 @@ import { getProfileAnalytics, checkForUpdates } from "~/lib/ipc";
 import type { ProfileAnalytics } from "~/lib/types";
 import { AppsDashboardCard } from "~/components/AppsDashboardCard";
 import { MobileAppDock } from "~/components/MobileAppDock";
+import { NoProfileModal } from "~/components/NoProfileModal";
 
 interface SettingsData {
   id?: string;
@@ -148,6 +149,10 @@ export default component$(() => {
   const deployLoading = useSignal(true);
   const businessLoading = useSignal(true);
   const copiedUrl = useSignal(false);
+  const noProfileDismissed = useSignal(false);
+  const showNoProfileModal = useComputed$(() => {
+    return !ctx.loading.value && ctx.profiles.value.length === 0 && !noProfileDismissed.value;
+  });
 
   // In-Memory Session Cache (Profile Scoped) — 0ms instant render on revisit with background revalidation
   // eslint-disable-next-line qwik/no-use-visible-task
@@ -864,6 +869,11 @@ export default component$(() => {
 
       {/* iPhone 4-Icon Mobile Dock (mobile breakpoint only) */}
       <MobileAppDock active="home" />
+
+      {/* Prompt popup when no profile is created */}
+      {showNoProfileModal.value && (
+        <NoProfileModal onDismiss$={$(() => { noProfileDismissed.value = true; })} />
+      )}
     </div>
   );
 });

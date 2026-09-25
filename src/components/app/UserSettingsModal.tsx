@@ -31,7 +31,7 @@ const STYLES = `
     -webkit-backdrop-filter: blur(6px);
   }
   .modal-content {
-    background: var(--surface, #1e1e1e);
+    background: var(--surface-2, #2c2c2c);
     border: 1px solid var(--border, #333);
     border-radius: 0.75rem;
     width: 100%;

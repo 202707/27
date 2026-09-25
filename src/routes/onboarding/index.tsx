@@ -16,6 +16,7 @@ import { AppContext } from "~/lib/app-context";
 import { triggerHaptic } from "~/lib/haptics";
 import { LuLoader2, LuArrowRight, LuDatabase, LuFolderOpen } from "@qwikest/icons/lucide";
 import type { Profile } from "~/lib/types";
+import businesskitIcon from "~/assets/businesskit-icon.svg?url";
 
 type Step = 1 | 2;
 
@@ -217,7 +218,7 @@ export default component$(() => {
   });
 
   return (
-    <div class="auth-screen" style="align-items:flex-start;padding-top:40px">
+    <div class="auth-screen">
       <div
         class="auth-card"
         style={{
@@ -229,11 +230,13 @@ export default component$(() => {
       >
         {/* Logo */}
         <div class="auth-logo">
-          <div class="auth-logo-icon">
-            <svg width="24" height="24" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <path d="M14 4.66683C12.3892 4.66683 11.0833 5.97267 11.0833 7.5835C11.0833 9.19433 12.3892 10.5002 14 10.5002C15.6108 10.5002 16.9167 9.19433 16.9167 7.5835C16.9167 5.97267 15.6108 4.66683 14 4.66683ZM14 4.66683V2.3335M24.5 17.4272C21.9347 20.3337 18.1814 22.1668 14 22.1668C9.81858 22.1668 6.06531 20.3337 3.5 17.4272M12.5356 10.1055L3.5 25.6668M15.4644 10.1055L24.5 25.6668" stroke="#D97757" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
-          </div>
+          <img
+            src={businesskitIcon}
+            alt="BusinessKit"
+            width={32}
+            height={32}
+            style="width:32px;height:32px;border-radius:var(--radius-sm);object-fit:cover;flex-shrink:0"
+          />
           <span style="font-size:1rem;font-weight:700;color:var(--text-primary)">
             BusinessKit Setup
           </span>
@@ -289,18 +292,18 @@ export default component$(() => {
 
             <div class="form-group">
               <label class="form-label">URL slug</label>
-              <div style="display:flex;align-items:center;gap:0">
-                <div style="height:36px;padding:0 10px;background:var(--surface-3);border:1px solid var(--border);border-right:none;border-radius:var(--radius-sm) 0 0 var(--radius-sm);display:flex;align-items:center;font-size:0.8125rem;color:var(--text-muted);white-space:nowrap">
-                  businesskit.io/
-                </div>
+              <div style="display:flex;align-items:center;gap:0;position:relative">
                 <input
                   class="form-input"
                   type="text"
                   placeholder="my-business"
                   value={projectSlug.value}
-                  style="border-radius:0 var(--radius-sm) var(--radius-sm) 0"
+                  style="border-radius:var(--radius-sm) 0 0 var(--radius-sm);border-right:none;position:relative;z-index:1"
                   onInput$={(e) => (projectSlug.value = (e.target as HTMLInputElement).value)}
                 />
+                <div style="height:36px;padding:0 12px;background:var(--surface-3);border:1px solid var(--border);border-left:none;border-radius:0 var(--radius-sm) var(--radius-sm) 0;display:flex;align-items:center;font-size:0.8125rem;color:var(--text-muted);white-space:nowrap;user-select:none;flex-shrink:0">
+                  .businesskit.io
+                </div>
               </div>
             </div>
 

@@ -150,6 +150,17 @@ const ALL_APPS: ReadonlyArray<AppItem> = [
   // ── Content / Blog ──────────────────────────────────────────────────────────
   {
     category: "Content / Blog",
+    name: "Content",
+    description: "Manage content hubs, blogs, docs & notes",
+    tagline: "Manage your content hubs",
+    iconId: "blog",
+    href: "/dashboard/content/",
+    color: "#10B981",
+    status: "live",
+    liveCaption: "Open content hubs",
+  },
+  {
+    category: "Content / Blog",
     name: "Blog",
     description: "Write posts and grow your audience",
     iconId: "blog",

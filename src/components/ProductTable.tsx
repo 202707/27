@@ -1,5 +1,5 @@
 import { type PropFunction, type Signal, $, component$, useSignal, useComputed$, Slot, useTask$ } from "@builder.io/qwik";
-import { LuPencil, LuExternalLink, LuTrash2, LuSearch, LuChevronLeft, LuChevronRight, LuTrendingUp } from "@qwikest/icons/lucide";
+import { LuPencil, LuExternalLink, LuTrash2, LuSearch, LuChevronLeft, LuChevronRight, LuTrendingUp, LuEye } from "@qwikest/icons/lucide";
 import { SingleProductAnalytics } from "~/components/SingleProductAnalytics";
 
 export type ProductItem = {
@@ -28,6 +28,7 @@ type ProductTableProps = {
   onEdit$: PropFunction<(id: string) => void>;
   onDelete$?: PropFunction<(id: string) => void>;
   onToggleStatus$?: PropFunction<(id: string, published: boolean) => void>;
+  onView$?: PropFunction<(id: string, item: ProductItem) => void>;
   showPrice?: boolean;
   showSales?: boolean;
   showStatus?: boolean;
@@ -42,6 +43,8 @@ type ProductTableProps = {
   extraActions$?: PropFunction<(item: ProductItem) => any>;
   onRowClick$?: PropFunction<(item: ProductItem) => void>;
   searchPlaceholder?: string;
+  hideToolbar?: boolean;
+  externalSearchQuery?: Signal<string>;
 };
 
 
@@ -53,6 +56,7 @@ export const ProductTable = component$<ProductTableProps>(({
   onEdit$,
   onDelete$,
   onToggleStatus$,
+  onView$,
   showPrice = true,
   showSales = false,
   showStatus = true,
@@ -66,6 +70,8 @@ export const ProductTable = component$<ProductTableProps>(({
   extraActions$,
   onRowClick$,
   searchPlaceholder = "Search products...",
+  hideToolbar = false,
+  externalSearchQuery,
 }) => {
   const handleDelete$ = $(async (id: string) => {
     if (onDelete$) {
@@ -86,9 +92,9 @@ export const ProductTable = component$<ProductTableProps>(({
   const itemsPerPage = 25;
 
   const filteredProducts = useComputed$(() => {
-    if (!searchQuery.value) return products.value;
-    const query = searchQuery.value.toLowerCase();
-    return products.value.filter((p) => p.title.toLowerCase().includes(query));
+    const q = (externalSearchQuery ? externalSearchQuery.value : searchQuery.value).trim().toLowerCase();
+    if (!q) return products.value;
+    return products.value.filter((p) => p.title.toLowerCase().includes(q));
   });
 
   const totalPages = useComputed$(() => Math.ceil(filteredProducts.value.length / itemsPerPage));
@@ -98,29 +104,32 @@ export const ProductTable = component$<ProductTableProps>(({
     return filteredProducts.value.slice(start, start + itemsPerPage);
   });
 
-  // Reset page to 1 when search changes
+  // Reset page to 1 when search or products change
   useTask$(({ track }) => {
-    track(() => searchQuery.value);
+    track(() => (externalSearchQuery ? externalSearchQuery.value : searchQuery.value));
+    track(() => products.value);
     currentPage.value = 1;
   });
 
   return (
     <div style="display: flex; flex-direction: column; gap: 1rem;">
       <style>{PRODUCT_TABLE_STYLES}</style>
-      <div style="display: flex; gap: 1rem; align-items: center; justify-content: space-between;">
-        <div style="position: relative; flex: 1; max-width: 400px;">
-          <div style="position: absolute; left: 0.75rem; top: 50%; transform: translateY(-50%); color: var(--text-secondary); display: flex; align-items: center; justify-content: center; pointer-events: none;">
-            <LuSearch style="width: 1rem; height: 1rem;" />
+      {!hideToolbar && (
+        <div style="display: flex; gap: 1rem; align-items: center; justify-content: space-between;">
+          <div style="position: relative; flex: 1; max-width: 400px;">
+            <div style="position: absolute; left: 0.75rem; top: 50%; transform: translateY(-50%); color: var(--text-secondary); display: flex; align-items: center; justify-content: center; pointer-events: none;">
+              <LuSearch style="width: 1rem; height: 1rem;" />
+            </div>
+            <input
+              type="text"
+              placeholder={searchPlaceholder}
+              bind:value={searchQuery}
+              style="width: 100%; padding: 0.5rem 1rem 0.5rem 2.25rem; background: var(--surface-1); border: 1px solid var(--divider, rgba(255, 255, 255, 0.1)); border-radius: 0.5rem; color: var(--text-primary); font-size: 0.875rem;"
+            />
           </div>
-          <input
-            type="text"
-            placeholder={searchPlaceholder}
-            bind:value={searchQuery}
-            style="width: 100%; padding: 0.5rem 1rem 0.5rem 2.25rem; background: var(--surface-1); border: 1px solid var(--divider, rgba(255, 255, 255, 0.1)); border-radius: 0.5rem; color: var(--text-primary); font-size: 0.875rem;"
-          />
+          <Slot name="headerActions" />
         </div>
-        <Slot name="headerActions" />
-      </div>
+      )}
 
       <div style="overflow-x: auto; background: var(--surface-2); border-radius: 0.75rem;">
         <table style="width: 100%; border-collapse: collapse; font-size: 0.875rem;">
@@ -195,6 +204,16 @@ export const ProductTable = component$<ProductTableProps>(({
                   <td style="padding: 0.75rem 0.5rem; padding-right: 1rem;">
                     <div style="display: flex; align-items: center; justify-content: flex-end; gap: 0.5rem;">
                       {extraActions$ && extraActions$(product)}
+                      {onView$ && (
+                        <button
+                          type="button"
+                          onClick$={() => onView$(product.id, product)}
+                          title="View"
+                          style="padding: 0.375rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 0.5rem; cursor: pointer; display: flex; color: var(--text-secondary);"
+                        >
+                          <LuEye style="width: 1rem; height: 1rem;" />
+                        </button>
+                      )}
                       {showEdit && (
                         <button type="button" onClick$={() => onEdit$(product.id)} title="Edit" style="padding: 0.375rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 0.5rem; cursor: pointer; display: flex; color: var(--text-secondary);">
                           <LuPencil style="width: 1rem; height: 1rem;" />

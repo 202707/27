@@ -75,7 +75,7 @@ export const darkTheme: Theme = {
     accentSoft:              "#383838",
     border:                  "#444444",
     muted:                   "#323232",
-    fieldFill:               "#383838",
+    fieldFill:               "#242424",
     success:                 "#10B981",
     warning:                 "#F59E0B",
     error:                   "#EF4444",

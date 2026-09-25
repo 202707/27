@@ -335,18 +335,14 @@ export default component$(() => {
   });
 
 
-  // Boot sequence — runs once on mount
+  // Boot sequence — runs once on mount and on auth-changed
   // eslint-disable-next-line qwik/no-use-visible-task
-  useVisibleTask$(async () => {
-    // Listen for auth state change from Rust (e.g. after login completes)
-    import("@tauri-apps/api/event").then(({ listen }) => {
-      listen("auth-changed", () => {
-        nav("/dashboard", { replaceState: true });
-      });
-    });
+  useVisibleTask$(async ({ cleanup }) => {
+    let unlistenAuth: (() => void) | undefined;
 
-    const path = loc.url.pathname;
-    const isPublic = PUBLIC_ROUTES.some((r) => path.startsWith(r));
+    const runBoot = async (isAuthTriggered = false) => {
+      const path = loc.url.pathname;
+      const isPublic = PUBLIC_ROUTES.some((r) => path.startsWith(r));
 
     try {
       // ── Step 1: Check keychain session (instant, no network) ────────────────
@@ -488,7 +484,10 @@ export default component$(() => {
               getLicenseStatus().catch(() => null),
             ]);
             if (syncedOrg) org.value = syncedOrg;
-            if (syncedProfiles.length > 0) profiles.value = syncedProfiles;
+            if (syncedProfiles.length > 0) {
+              finalProfiles = syncedProfiles;
+              profiles.value = syncedProfiles;
+            }
             if (syncedLic) license.value = syncedLic;
           }
         } catch (e) {
@@ -562,37 +561,58 @@ export default component$(() => {
         window.history.replaceState({}, "", window.location.pathname);
       }
 
-      // Only redirect to /onboarding when no profiles exist.
-      // If profiles loaded, the user has data — don't send them to onboarding.
-      if (finalProfiles.length === 0 && !isPublic) {
-        if (session) {
-          try {
-            const { getProjects: refetchProjects } = await import("~/lib/ipc");
-            const freshProjects = await refetchProjects();
-            if (freshProjects.length > 0) {
-              finalProfiles = freshProjects;
+        // Only redirect to /onboarding when no profiles exist.
+        // If profiles loaded, the user has data — don't send them to onboarding.
+        if (finalProfiles.length === 0 && (!isPublic || isAuthTriggered)) {
+          if (session) {
+            try {
+              const { getProjects: refetchProjects } = await import("~/lib/ipc");
+              const freshProjects = await refetchProjects();
+              if (freshProjects.length > 0) {
+                finalProfiles = freshProjects;
+                profiles.value = freshProjects;
+                if (!activeProfileId.value) {
+                  activeProfileId.value = freshProjects[0].id;
+                }
+              }
+            } catch (e) {
+              console.error("[boot] Profile refetch failed:", e);
             }
-          } catch (e) {
-            console.error("[boot] Profile refetch failed:", e);
+          }
+
+          if (finalProfiles.length === 0) {
+            nav("/onboarding", { replaceState: true });
+            return;
           }
         }
 
-        if (finalProfiles.length === 0) {
-          nav("/onboarding");
-          return;
+        // ── Step 5: Route ────────────────────────────────────────────────────────
+        if ((!isPublic && (path === "/" || path === "")) || isAuthTriggered) {
+          nav("/dashboard", { replaceState: true });
         }
+      } catch (e) {
+        console.error("Boot error:", e);
+        if (!isPublic) nav("/login", { replaceState: true });
+      } finally {
+        loading.value = false;
       }
+    };
 
-      // ── Step 5: Route ────────────────────────────────────────────────────────
-      if (!isPublic && (path === "/" || path === "")) {
-        nav("/dashboard", { replaceState: true });
-      }
-    } catch (e) {
-      console.error("Boot error:", e);
-      if (!isPublic) nav("/login", { replaceState: true });
-    } finally {
-      loading.value = false;
-    }
+    // Listen for auth state change from Rust (e.g. after login completes)
+    import("@tauri-apps/api/event").then(({ listen }) => {
+      listen("auth-changed", async () => {
+        loading.value = true;
+        await runBoot(true);
+      }).then((u) => {
+        unlistenAuth = u;
+      });
+    });
+
+    await runBoot(false);
+
+    cleanup(() => {
+      if (unlistenAuth) unlistenAuth();
+    });
   });
 
 

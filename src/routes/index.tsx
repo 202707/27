@@ -21,7 +21,17 @@ export default component$(() => {
       }
       const lic = await getLicenseStatus();
       if (isLicenseActive(lic)) {
-        nav("/dashboard", { replaceState: true });
+        const { getProjects } = await import("~/lib/ipc");
+        let projects = await getProjects().catch(() => []);
+        if (projects.length === 0) {
+          await new Promise((r) => setTimeout(r, 200));
+          projects = await getProjects().catch(() => []);
+        }
+        if (projects.length === 0) {
+          nav("/onboarding", { replaceState: true });
+        } else {
+          nav("/dashboard", { replaceState: true });
+        }
       } else {
         nav("/login", { replaceState: true });
       }
