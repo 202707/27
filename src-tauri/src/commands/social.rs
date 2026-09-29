@@ -325,10 +325,18 @@ fn message_from_row(row: &crate::db::turso::TursoRow) -> Result<SocialMessageRow
 pub async fn list_social_accounts(
     state: State<'_, Arc<AppState>>,
 ) -> Result<Vec<SocialAccountRow>, String> {
-    state.require_license().await?;
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
-    let conn = db.conn().map_err(|e| e.to_string())?;
+    let profile_id = match state.require_profile().await {
+        Ok(p) => p,
+        Err(_) => return Ok(Vec::new()),
+    };
+    let db = match state.require_user_db().await {
+        Ok(d) => d,
+        Err(_) => return Ok(Vec::new()),
+    };
+    let conn = match db.conn() {
+        Ok(c) => c,
+        Err(_) => return Ok(Vec::new()),
+    };
 
     let mut rows = conn.query(
         "SELECT a.id, a.profile_id, a.platform, a.platform_user_id, a.platform_username, a.platform_display_name,

@@ -224,6 +224,59 @@ pub const ACCOUNTS_SCHEMA: &[&str] = &[
   )"#,
     r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_fin_gateway_txn_provider_ref
      ON fin_gateway_transactions (profile_id, provider, provider_txn_id)"#,
+    // ── fin_accounts_analytics ──────────────────────────────────────────────
+    // One row per profile. Aggregate P&L totals, balance sheet metrics,
+    // and 6m / 12m P&L time series for double-entry accounts app.
+    r#"CREATE TABLE IF NOT EXISTS fin_accounts_analytics (
+    id                    TEXT PRIMARY KEY,
+    profile_id            TEXT NOT NULL UNIQUE,
+
+    total_income          REAL NOT NULL DEFAULT 0,
+    total_expenses        REAL NOT NULL DEFAULT 0,
+    net_profit            REAL NOT NULL DEFAULT 0,
+    profit_margin_pct     REAL NOT NULL DEFAULT 0,
+
+    total_assets          REAL NOT NULL DEFAULT 0,
+    total_liabilities     REAL NOT NULL DEFAULT 0,
+    total_equity          REAL NOT NULL DEFAULT 0,
+
+    unreconciled_txns     INTEGER NOT NULL DEFAULT 0,
+    active_accounts_count INTEGER NOT NULL DEFAULT 0,
+
+    -- Individual Metric Time-Series JSON arrays: [{"date":"YYYY-MM-DD","value":0}] / [{"month":"YYYY-MM","value":0}]
+    income_7d             TEXT NOT NULL DEFAULT '[]',
+    income_30d            TEXT NOT NULL DEFAULT '[]',
+    income_12m            TEXT NOT NULL DEFAULT '[]',
+
+    expense_7d            TEXT NOT NULL DEFAULT '[]',
+    expense_30d           TEXT NOT NULL DEFAULT '[]',
+    expense_12m           TEXT NOT NULL DEFAULT '[]',
+
+    profit_7d             TEXT NOT NULL DEFAULT '[]',
+    profit_30d            TEXT NOT NULL DEFAULT '[]',
+    profit_12m            TEXT NOT NULL DEFAULT '[]',
+
+    -- Composite P&L Time-Series JSON arrays: [{"date":"YYYY-MM-DD","income":0,"expenses":0,"profit":0}]
+    pnl_7d                TEXT NOT NULL DEFAULT '[]',
+    pnl_30d               TEXT NOT NULL DEFAULT '[]',
+    pnl_6m                TEXT NOT NULL DEFAULT '[]',
+    pnl_12m               TEXT NOT NULL DEFAULT '[]',
+
+    -- Lifetime breakdown objects e.g. {"2025":150000,"2026":300000}
+    income_lifetime       TEXT NOT NULL DEFAULT '{}',
+    expense_lifetime      TEXT NOT NULL DEFAULT '{}',
+    profit_lifetime       TEXT NOT NULL DEFAULT '{}',
+    pnl_lifetime          TEXT NOT NULL DEFAULT '{}',
+
+    -- Expense breakdown by category object e.g. {"Rent":5000,"Salaries":12000}
+    expense_breakdown     TEXT NOT NULL DEFAULT '{}',
+
+    last_aggregated_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+    created_at            TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+    updated_at            TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
+  )"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_fin_accounts_analytics_profile
+     ON fin_accounts_analytics (profile_id)"#,
 ];
 use super::Migration;
 

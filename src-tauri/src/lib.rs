@@ -841,6 +841,7 @@ pub fn run() {
             commands::window::toggle_fullscreen,
             commands::window::open_profile_window,
             // App install system
+            commands::app_commands::get_profile_apps,
             commands::app_commands::get_installed_apps,
             commands::app_commands::install_app,
             commands::app_commands::uninstall_app,
@@ -1050,6 +1051,8 @@ pub fn run() {
             commands::fin::tax::fin_seed_gst_rates,
             commands::fin::tax::fin_set_default_tax_rate,
             commands::fin::tax::fin_get_default_tax_rate,
+            commands::fin::tax::fin_get_tax_analytics,
+            commands::fin::tax::fin_aggregate_tax_analytics,
             // ── Phase 4: Money Matters — Chart of Accounts ────────────────────
             commands::fin::accounts::fin_seed_default_accounts,
             commands::fin::accounts::fin_list_accounts,
@@ -1073,6 +1076,8 @@ pub fn run() {
             commands::fin::reports::fin_get_profit_and_loss,
             commands::fin::reports::fin_get_balance_sheet,
             commands::fin::reports::fin_get_trial_balance,
+            commands::fin::reports::fin_get_accounts_analytics,
+            commands::fin::reports::fin_aggregate_accounts_analytics,
             // ── Phase 4: Money Matters — Currency Rates ─────────────────────
             commands::fin::currency::fin_list_currency_rates,
             commands::fin::currency::fin_set_currency_rate,
@@ -1159,27 +1164,41 @@ async fn setup_app(
     // Keychain miss → calls /api/user/db-token (requires network + login).
     // Errors are non-fatal — user can trigger reconnect via UI if needed.
     if let Some(profile_id) = license::load_cached_profile_id() {
-        // Restore active_profile_id so require_profile() works without a sidebar click
-        *state.active_profile_id.write().await = Some(profile_id.clone());
+        let cached_uid = license::load_cached_user_id();
+        let mut is_valid = true;
 
-        // Synchronize active organization and license to the active profile's organization
         if let Ok(db) = state.cdb().await {
             if let Ok(profile) = db.get_profile_by_id(&profile_id).await {
-                if let Some(ref org_id) = profile.organization_id {
-                    if let Ok(org) = db.get_organization_by_id(org_id).await {
-                        if let Ok(license) = db.get_license_status(&org.owner_user_id).await {
-                            *state.license.write().await = license;
-                        }
-                        *state.organization.write().await = Some(org.clone());
-                        log::info!("Pre-loaded organization '{}' for profile {}", org.name, profile_id);
+                if let Some(ref uid) = cached_uid {
+                    if &profile.user_id != uid {
+                        log::warn!("Boot: cached profile {} does not belong to cached user {}", profile_id, uid);
+                        is_valid = false;
+                        license::clear_profile_id();
                     }
                 }
+                if is_valid {
+                    if let Some(ref org_id) = profile.organization_id {
+                        if let Ok(org) = db.get_organization_by_id(org_id).await {
+                            if let Ok(license) = db.get_license_status(&org.owner_user_id).await {
+                                *state.license.write().await = license;
+                            }
+                            *state.organization.write().await = Some(org.clone());
+                            log::info!("Pre-loaded organization '{}' for profile {}", org.name, profile_id);
+                        }
+                    }
+                }
+            } else {
+                is_valid = false;
+                license::clear_profile_id();
             }
         }
 
-        match commands::organization::connect_from_keychain_pub(state.clone(), &profile_id).await {
-            Ok(()) => log::info!("User DB connected at boot for profile {}", profile_id),
-            Err(e) => log::warn!("Could not connect User DB at boot: {}", e),
+        if is_valid {
+            *state.active_profile_id.write().await = Some(profile_id.clone());
+            match commands::organization::connect_from_keychain_pub(state.clone(), &profile_id).await {
+                Ok(()) => log::info!("User DB connected at boot for profile {}", profile_id),
+                Err(e) => log::warn!("Could not connect User DB at boot: {}", e),
+            }
         }
     }
 

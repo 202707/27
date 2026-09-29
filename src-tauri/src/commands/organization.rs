@@ -198,7 +198,7 @@ pub async fn get_projects(state: State<'_, Arc<AppState>>) -> Result<Vec<Profile
         }
     }
 
-    // Check cached/active profile from disk or state — ensure it is present in the profiles list
+    // Validate active/cached profile: strictly verify it belongs to this authenticated user!
     let cached_pid = state
         .active_profile_id
         .read()
@@ -207,21 +207,47 @@ pub async fn get_projects(state: State<'_, Arc<AppState>>) -> Result<Vec<Profile
         .or_else(|| crate::license::load_cached_profile_id());
 
     if let Some(ref pid) = cached_pid {
-        if !profiles.iter().any(|p| &p.id == pid) {
-            if let Ok(prof) = db.get_profile_by_id(pid).await {
-                if let Some(ref prof_org_id) = prof.organization_id {
-                    if let Ok(synced_org) = db.get_organization_by_id(prof_org_id).await {
-                        *state.organization.write().await = Some(synced_org);
+        if let Ok(prof) = db.get_profile_by_id(pid).await {
+            let user_has_access = prof.user_id == users_id
+                || (prof.organization_id.as_ref().is_some() && {
+                    if let Ok(orgs) = db.get_user_and_invited_organizations(&users_id).await {
+                        orgs.iter().any(|o| Some(&o.id) == prof.organization_id.as_ref())
+                    } else {
+                        false
                     }
+                });
+
+            if user_has_access {
+                if !profiles.iter().any(|p| &p.id == pid) {
+                    if let Some(ref prof_org_id) = prof.organization_id {
+                        if let Ok(synced_org) = db.get_organization_by_id(prof_org_id).await {
+                            *state.organization.write().await = Some(synced_org);
+                        }
+                    }
+                    profiles.push(prof);
                 }
-                profiles.push(prof);
+            } else {
+                // Security: Profile belongs to another user account — purge from memory and disk!
+                log::warn!("Purging cached profile {} belonging to different user", pid);
+                *state.active_profile_id.write().await = None;
+                crate::license::clear_profile_id();
             }
+        } else {
+            *state.active_profile_id.write().await = None;
+            crate::license::clear_profile_id();
         }
     }
 
-    let curr_org = state.organization.read().await.clone();
-    if let Some(ref o) = curr_org {
-        auto_heal_first_profile_plan(&mut profiles, o, &db, &state).await;
+    if profiles.is_empty() {
+        *state.active_profile_id.write().await = None;
+        crate::license::clear_profile_id();
+    } else {
+        let curr_org = state.organization.read().await.clone();
+        if let Some(ref o) = curr_org {
+            if o.owner_user_id == users_id {
+                auto_heal_first_profile_plan(&mut profiles, o, &db, &state).await;
+            }
+        }
     }
 
     Ok(profiles)

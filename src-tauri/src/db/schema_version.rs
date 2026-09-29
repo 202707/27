@@ -1,4 +1,4 @@
-pub const SCHEMA_VERSION: &str = "2026-09-22a";
+pub const SCHEMA_VERSION: &str = "2026-09-29a";
 
 pub const CORE_MIGRATIONS: &[crate::db::schema::Migration] = &[
     crate::db::schema::Migration {
@@ -25,6 +25,36 @@ pub const CORE_MIGRATIONS: &[crate::db::schema::Migration] = &[
         id: "agent_commands_v1",
         table: "agent_commands",
         sql: "CREATE TABLE IF NOT EXISTS agent_commands (id TEXT PRIMARY KEY, profile_id TEXT NOT NULL, name TEXT NOT NULL, slash TEXT NOT NULL, description TEXT, prompt_template TEXT, domain_tags TEXT NOT NULL DEFAULT '[]', required_tools TEXT NOT NULL DEFAULT '[]', is_builtin INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL DEFAULT (strftime('%s','now')), updated_at INTEGER NOT NULL DEFAULT (strftime('%s','now')))",
+    },
+    crate::db::schema::Migration {
+        id: "shop_daily_analytics_tax_snapshot_v1",
+        table: "shop_daily_analytics",
+        sql: "ALTER TABLE shop_daily_analytics ADD COLUMN tax_snapshot TEXT NOT NULL DEFAULT '{}'",
+    },
+    crate::db::schema::Migration {
+        id: "shop_daily_analytics_account_snapshot_v1",
+        table: "shop_daily_analytics",
+        sql: "ALTER TABLE shop_daily_analytics ADD COLUMN account_snapshot TEXT NOT NULL DEFAULT '{}'",
+    },
+    crate::db::schema::Migration {
+        id: "shop_monthly_analytics_tax_snapshot_v1",
+        table: "shop_monthly_analytics",
+        sql: "ALTER TABLE shop_monthly_analytics ADD COLUMN tax_snapshot TEXT NOT NULL DEFAULT '{}'",
+    },
+    crate::db::schema::Migration {
+        id: "shop_monthly_analytics_account_snapshot_v1",
+        table: "shop_monthly_analytics",
+        sql: "ALTER TABLE shop_monthly_analytics ADD COLUMN account_snapshot TEXT NOT NULL DEFAULT '{}'",
+    },
+    crate::db::schema::Migration {
+        id: "fin_tax_analytics_table_v1",
+        table: "fin_tax_analytics",
+        sql: "CREATE TABLE IF NOT EXISTS fin_tax_analytics (id TEXT PRIMARY KEY, profile_id TEXT NOT NULL UNIQUE, total_tax_collected REAL NOT NULL DEFAULT 0, total_taxable_amount REAL NOT NULL DEFAULT 0, total_itc_claimed REAL NOT NULL DEFAULT 0, net_tax_liability REAL NOT NULL DEFAULT 0, total_tax_invoices INTEGER NOT NULL DEFAULT 0, tax_7d TEXT NOT NULL DEFAULT '[]', tax_30d TEXT NOT NULL DEFAULT '[]', tax_6m TEXT NOT NULL DEFAULT '[]', tax_12m TEXT NOT NULL DEFAULT '[]', liability_7d TEXT NOT NULL DEFAULT '[]', liability_30d TEXT NOT NULL DEFAULT '[]', liability_6m TEXT NOT NULL DEFAULT '[]', liability_12m TEXT NOT NULL DEFAULT '[]', tax_lifetime TEXT NOT NULL DEFAULT '{}', liability_lifetime TEXT NOT NULL DEFAULT '{}', itc_lifetime TEXT NOT NULL DEFAULT '{}', slab_breakdown TEXT NOT NULL DEFAULT '{}', last_aggregated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')), created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')), updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')))",
+    },
+    crate::db::schema::Migration {
+        id: "fin_accounts_analytics_table_v1",
+        table: "fin_accounts_analytics",
+        sql: "CREATE TABLE IF NOT EXISTS fin_accounts_analytics (id TEXT PRIMARY KEY, profile_id TEXT NOT NULL UNIQUE, total_income REAL NOT NULL DEFAULT 0, total_expenses REAL NOT NULL DEFAULT 0, net_profit REAL NOT NULL DEFAULT 0, profit_margin_pct REAL NOT NULL DEFAULT 0, total_assets REAL NOT NULL DEFAULT 0, total_liabilities REAL NOT NULL DEFAULT 0, total_equity REAL NOT NULL DEFAULT 0, unreconciled_txns INTEGER NOT NULL DEFAULT 0, active_accounts_count INTEGER NOT NULL DEFAULT 0, income_7d TEXT NOT NULL DEFAULT '[]', income_30d TEXT NOT NULL DEFAULT '[]', income_12m TEXT NOT NULL DEFAULT '[]', expense_7d TEXT NOT NULL DEFAULT '[]', expense_30d TEXT NOT NULL DEFAULT '[]', expense_12m TEXT NOT NULL DEFAULT '[]', profit_7d TEXT NOT NULL DEFAULT '[]', profit_30d TEXT NOT NULL DEFAULT '[]', profit_12m TEXT NOT NULL DEFAULT '[]', pnl_7d TEXT NOT NULL DEFAULT '[]', pnl_30d TEXT NOT NULL DEFAULT '[]', pnl_6m TEXT NOT NULL DEFAULT '[]', pnl_12m TEXT NOT NULL DEFAULT '[]', income_lifetime TEXT NOT NULL DEFAULT '{}', expense_lifetime TEXT NOT NULL DEFAULT '{}', profit_lifetime TEXT NOT NULL DEFAULT '{}', pnl_lifetime TEXT NOT NULL DEFAULT '{}', expense_breakdown TEXT NOT NULL DEFAULT '{}', last_aggregated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')), created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')), updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')))",
     },
 ];
 

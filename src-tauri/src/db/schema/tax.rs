@@ -301,4 +301,43 @@ pub const TAX_SCHEMA: &[&str] = &[
   )"#,
     r#"CREATE UNIQUE INDEX IF NOT EXISTS idx_fin_currency_rates_date
      ON fin_currency_rates (profile_id, from_currency, to_currency, rate_date)"#,
+    // ── fin_tax_analytics ───────────────────────────────────────────────────
+    // One row per profile. Pre-aggregated lifetime KPIs + 6m / 12m time-series.
+    // Mirrors shop_billing_analytics / cms_analytics pattern.
+    r#"CREATE TABLE IF NOT EXISTS fin_tax_analytics (
+    id                    TEXT PRIMARY KEY,
+    profile_id            TEXT NOT NULL UNIQUE,
+
+    total_tax_collected   REAL NOT NULL DEFAULT 0,
+    total_taxable_amount  REAL NOT NULL DEFAULT 0,
+    total_itc_claimed     REAL NOT NULL DEFAULT 0,
+    net_tax_liability     REAL NOT NULL DEFAULT 0,
+    total_tax_invoices    INTEGER NOT NULL DEFAULT 0,
+
+    -- Output Tax Collected JSON arrays: [{"date":"YYYY-MM-DD","tax":0}] / [{"month":"YYYY-MM","label":"MMM","tax":0}]
+    tax_7d                TEXT NOT NULL DEFAULT '[]',
+    tax_30d               TEXT NOT NULL DEFAULT '[]',
+    tax_6m                TEXT NOT NULL DEFAULT '[]',
+    tax_12m               TEXT NOT NULL DEFAULT '[]',
+
+    -- Net Tax Liability JSON arrays: [{"date":"YYYY-MM-DD","liability":0}] / [{"month":"YYYY-MM","label":"MMM","liability":0}]
+    liability_7d          TEXT NOT NULL DEFAULT '[]',
+    liability_30d         TEXT NOT NULL DEFAULT '[]',
+    liability_6m          TEXT NOT NULL DEFAULT '[]',
+    liability_12m         TEXT NOT NULL DEFAULT '[]',
+
+    -- Lifetime breakdown objects e.g. {"2025":50000,"2026":120000}
+    tax_lifetime          TEXT NOT NULL DEFAULT '{}',
+    liability_lifetime    TEXT NOT NULL DEFAULT '{}',
+    itc_lifetime          TEXT NOT NULL DEFAULT '{}',
+
+    -- Breakdown by tax rate slab JSON object e.g. {"18%":4500,"5%":1200}
+    slab_breakdown        TEXT NOT NULL DEFAULT '{}',
+
+    last_aggregated_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+    created_at            TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+    updated_at            TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
+  )"#,
+    r#"CREATE INDEX IF NOT EXISTS idx_fin_tax_analytics_profile
+     ON fin_tax_analytics (profile_id)"#,
 ];

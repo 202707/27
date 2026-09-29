@@ -1689,9 +1689,22 @@ body.agent-resizing .tabs-mobile-dock {
 }
 
 /* ─── Dashboard Specific Component Styles ───────────────────────────────────── */
+.dashboard-root {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg, 1.5rem);
+  width: 100%;
+}
+
+@media (max-width: 768px) {
+  .dashboard-root {
+    gap: 1rem !important;
+  }
+}
+
 .welcome-card-wrap {
   width: 100%;
-  margin-bottom: var(--space-lg);
+  margin-bottom: 0;
 }
 .welcome-card {
   display: flex;
@@ -1721,6 +1734,11 @@ body.agent-resizing .tabs-mobile-dock {
     flex: 1;
     justify-content: center;
   }
+}
+
+.dash-big-stats-wrap {
+  width: 100%;
+  margin: 0;
 }
 
 /* Stats Grid with Responsive Auto-fit */
@@ -1795,8 +1813,7 @@ body.agent-resizing .tabs-mobile-dock {
 /* Bottom Grid with Responsive Auto-fit */
 .bottom-grid-wrap {
   width: 100%;
-  margin-top: var(--space-lg);
-  margin-bottom: 0;
+  margin: 0;
 }
 .bottom-grid {
   display: grid;

@@ -11,7 +11,7 @@
 //        Eye icon uses catCtx.profileSlug if set, falls back to active profile.slug.
 //        No prop drilling. No data fetching.
 
-import { component$, Slot, $, useSignal, useVisibleTask$, useContext } from "@builder.io/qwik";
+import { component$, $, useSignal, useVisibleTask$, useContext } from "@builder.io/qwik";
 import { useLocation, useNavigate, Link } from "@builder.io/qwik-city";
 import { LuLayoutGrid, LuList, LuEye, LuRefreshCw, LuBarChart2, LuPanelLeft, LuBot, LuDatabase, LuSearch, LuX, LuMenu } from "@qwikest/icons/lucide";
 import { useAppContext } from "~/lib/app-context";
@@ -185,7 +185,7 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
   const isCrm = loc.url.pathname.startsWith("/dashboard/crm");
   const isCrmDeals = loc.url.pathname === "/dashboard/crm/deals" || loc.url.pathname === "/dashboard/crm/deals/";
   const isPagesEdit = loc.url.pathname.includes("/dashboard/pages/") && loc.url.pathname.includes("/edit");
-  const isAccounts = loc.url.pathname.startsWith("/dashboard/accounts");
+  const isAccounts = loc.url.pathname.startsWith("/dashboard/accounts") || loc.url.pathname.startsWith("/dashboard/shop/accounts");
   const isTax = loc.url.pathname.startsWith("/dashboard/tax") || loc.url.pathname.startsWith("/dashboard/shop/tax");
 
   // Safe: root layout always provides this context
@@ -527,7 +527,6 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
 
         {/* Center — tabs per section */}
         <div style="display:flex;justify-content:center;">
-          <Slot />
           {loc.url.pathname.startsWith("/dashboard/store") && (
             <StoreTabs />
           )}
@@ -558,12 +557,11 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
             <RestaurantTabs />
           ) : isTax ? (
             <TaxTabs />
+          ) : isAccounts ? (
+            <AccountTabs />
           ) : loc.url.pathname.startsWith("/dashboard/shop") && loc.url.pathname.replace(/\/$/, "") !== "/dashboard/shop" ? (
             <ProductTabs />
           ) : null}
-          {isAccounts && (
-            <AccountTabs />
-          )}
           {loc.url.pathname.startsWith("/dashboard/media") && (
             <MediaTabs />
           )}
@@ -792,11 +790,8 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
                   <span>Update {latestReleaseTag.value}</span>
                 </button>
               )}
-              <Slot name="actions" />
             </div>
-          ) : (
-            <Slot name="actions" />
-          )}
+          ) : null}
 
           {/* Secret / Invisible SQL Runner Launcher Button (on Settings/Status and Deploy pages, placed right BEFORE Apps icon) */}
           {(loc.url.pathname.includes("/settings/status") || loc.url.pathname.includes("/dashboard/deploy")) && (

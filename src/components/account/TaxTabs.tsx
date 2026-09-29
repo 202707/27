@@ -11,6 +11,7 @@ import { component$, useStyles$ } from "@builder.io/qwik";
 import { Link, useLocation } from "@builder.io/qwik-city";
 import {
   LuLayoutDashboard,
+  LuBarChart3,
   LuSettings,
   LuClipboardList,
   LuFileText,
@@ -49,29 +50,32 @@ const tabItemStyle = (isActive: boolean) =>
      : "background: transparent; color: var(--text-secondary);"
    }`;
 
-const BASE_TABS = [
-  { label: "Overview",  href: "/dashboard/tax/",          icon: LuLayoutDashboard },
-  { label: "Settings",  href: "/dashboard/tax/settings/", icon: LuSettings        },
-] as const;
-
-const COMPLIANCE_TABS = [
-  { label: "GST Returns", href: "/dashboard/tax/gst/",      icon: LuClipboardList },
-  { label: "E-Invoice",   href: "/dashboard/tax/einvoice/", icon: LuFileText      },
-  { label: "E-Way Bill",  href: "/dashboard/tax/eway/",     icon: LuTruck         },
-  { label: "TDS / TCS",  href: "/dashboard/tax/tds/",      icon: LuScissors      },
-] as const;
-
-const ALL_TABS = [...BASE_TABS, ...COMPLIANCE_TABS];
-
 export const TaxTabs = component$(() => {
   useStyles$(TAB_STYLES);
 
-  const loc        = useLocation();
-  const path       = loc.url.pathname.replace(/\/$/, "");
+  const loc = useLocation();
+  const path = loc.url.pathname.replace(/\/$/, "");
+  const isShopPath = path.startsWith("/dashboard/shop/tax");
+  const base = isShopPath ? "/dashboard/shop/tax" : "/dashboard/tax";
+
+  const baseTabs = [
+    { label: "Overview",  href: `${base}/`,           icon: LuLayoutDashboard },
+    { label: "Analytics", href: `${base}/analytics/`, icon: LuBarChart3 },
+    { label: "Settings",  href: `${base}/settings/`,  icon: LuSettings },
+  ];
+
+  const complianceTabs = [
+    { label: "GST Returns", href: `${base}/gst/`,      icon: LuClipboardList },
+    { label: "E-Invoice",   href: `${base}/einvoice/`, icon: LuFileText },
+    { label: "E-Way Bill",  href: `${base}/eway/`,     icon: LuTruck },
+    { label: "TDS / TCS",  href: `${base}/tds/`,      icon: LuScissors },
+  ];
+
+  const allTabs = [...baseTabs, ...complianceTabs];
 
   const isActive = (href: string) => {
     const clean = href.replace(/\/$/, "");
-    if (clean === "/dashboard/tax") return path === clean;
+    if (clean === base) return path === clean;
     return path === clean || path.startsWith(clean + "/");
   };
 
@@ -79,8 +83,8 @@ export const TaxTabs = component$(() => {
     <div class="tt-container">
       {/* Desktop pill tabs */}
       <div class="tt-desktop">
-        {/* Base: Overview + Settings */}
-        {BASE_TABS.map(tab => {
+        {/* Base: Overview + Analytics + Settings */}
+        {baseTabs.map(tab => {
           const active = isActive(tab.href);
           const Icon   = tab.icon;
           return (
@@ -95,7 +99,7 @@ export const TaxTabs = component$(() => {
         <div class="tt-sep" />
 
         {/* Compliance: GST Returns · E-Invoice · E-Way Bill · TDS/TCS */}
-        {COMPLIANCE_TABS.map(tab => {
+        {complianceTabs.map(tab => {
           const active = isActive(tab.href);
           const Icon   = tab.icon;
           return (
@@ -110,7 +114,7 @@ export const TaxTabs = component$(() => {
       {/* Mobile Floating macOS Dock Slider */}
       <MobileDock>
         <div class="tabs-dock-slider">
-          {ALL_TABS.map(tab => {
+          {allTabs.map(tab => {
             const active = isActive(tab.href);
             const Icon   = tab.icon;
             return (

@@ -20,6 +20,7 @@ import {
 import { Link, useLocation, useNavigate } from "@builder.io/qwik-city";
 import { invoke } from "@tauri-apps/api/core";
 import {
+  LuLayoutDashboard,
   LuBarChart2,
   LuDatabase,
   LuDollarSign,
@@ -102,6 +103,7 @@ const PALETTE = {
 // ── Nav items ──
 const NAV_ITEMS = [
   { id: "apps", icon: "apps", href: "/apps", label: "Apps" },
+  { id: "insights", icon: "insights", href: "/dashboard/insights", label: "Insights" },
   { id: "crm", icon: "crm", href: "/dashboard/crm", label: "CRM" },
   { id: "media", icon: "media", href: "/dashboard/media", label: "Media" },
   { id: "subscribers", icon: "mail", href: "/dashboard/content/subscribers", label: "Subscribers" },
@@ -218,10 +220,8 @@ export default component$(() => {
   const palette = useComputed$(() => PALETTE[ctx.theme.value === "dark" ? "dark" : "light"]);
 
   const activeId = NAV_ITEMS.find((item) =>
-    item.href === "/dashboard"
-      ? loc.url.pathname === "/dashboard" || loc.url.pathname === "/dashboard/"
-      : loc.url.pathname.startsWith(item.href)
-  )?.id ?? "dashboard";
+    loc.url.pathname.startsWith(item.href)
+  )?.id ?? "";
 
   const toggleTheme = $(() => {
     const next = ctx.theme.value === "light" ? "dark" : "light";
@@ -306,6 +306,26 @@ export default component$(() => {
   const handleSignOut = $(async () => {
     menuOpen.value = false;
     try { await signOut(); } catch { /* ignore */ }
+    if (typeof localStorage !== "undefined") {
+      localStorage.removeItem("bk-active-profile");
+      localStorage.removeItem("bk-active-org");
+      localStorage.removeItem("bk-window-profile");
+      localStorage.removeItem("bk-user-session");
+      for (let i = localStorage.length - 1; i >= 0; i--) {
+        const key = localStorage.key(i);
+        if (key && (key.startsWith("bk-") || key.startsWith("provisioned-"))) {
+          localStorage.removeItem(key);
+        }
+      }
+    }
+    if (typeof sessionStorage !== "undefined") {
+      sessionStorage.clear();
+    }
+    ctx.profiles.value = [];
+    ctx.activeProfileId.value = "";
+    ctx.org.value = null;
+    ctx.organizations.value = [];
+    ctx.installedApps.value = [];
     nav("/login", { replaceState: true });
   });
 
@@ -930,7 +950,7 @@ export default component$(() => {
           if (userAccess.value && userAccess.value.role !== "owner") {
             const apps = userAccess.value.app_access;
             if (!apps.includes("*")) {
-              const defaultApps = ["apps", "links", "store", "content", "crm"];
+              const defaultApps = ["dashboard", "apps", "insights", "links", "store", "content", "crm", "media", "subscribers", "affiliate"];
               if (!defaultApps.includes(id)) {
                 const mappedId = id === "sales" ? "crm" : id;
                 if (!apps.includes(mappedId)) {
@@ -943,7 +963,9 @@ export default component$(() => {
           const color = hasAccess ? (isActive ? p.iconActive : p.iconInactive) : "var(--muted-foreground, #a1a1aa)";
 
           const iconEl = (() => {
+            if (icon === "dashboard") return <LuLayoutDashboard style="width:1rem;height:1rem;stroke-width:1.5px;flex-shrink:0;" />;
             if (icon === "apps") return <AppsIcon style="width:1rem;height:1rem;flex-shrink:0;" />;
+            if (icon === "insights") return <LuBarChart2 style="width:1rem;height:1rem;stroke-width:1.5px;flex-shrink:0;" />;
             if (icon === "db") return <DatabaseLinkIcon style="width:1rem;height:1rem;flex-shrink:0;" />;
             if (icon === "store") return <LuShoppingBag style="width:1rem;height:1rem;stroke-width:1.5px;flex-shrink:0;" />;
             if (icon === "crm") return <LuUsers style="width:1rem;height:1rem;stroke-width:1.5px;flex-shrink:0;" />;
@@ -973,7 +995,9 @@ export default component$(() => {
               key={id}
               href={href}
               title={label}
-              onClick$={() => { ctx.mobileSidebarOpen.value = false; }}
+              onClick$={$(() => {
+                ctx.mobileSidebarOpen.value = false;
+              })}
               style={isExpanded
                 ? `display:flex;align-items:center;gap:0.625rem;width:100%;padding:0.45rem 0.625rem;border-radius:0.375rem;color:${color};background-color:${bg};text-decoration:none;transition:background-color 0.15s;box-sizing:border-box;`
                 : `${BTN} color:${color}; background-color:${bg};`}

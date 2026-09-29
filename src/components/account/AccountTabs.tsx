@@ -20,6 +20,7 @@ import {
   LuScroll,
   LuLandmark,
   LuReceipt,
+  LuFileSpreadsheet,
   LuBarChart3,
 } from "@qwikest/icons/lucide";
 import { MobileDock } from "~/components/MobileDock";
@@ -49,23 +50,26 @@ const tabItemStyle = (isActive: boolean) =>
      : "background: transparent; color: var(--text-secondary);"
    }`;
 
-const TABS = [
-  { label: "Accounts",  href: "/dashboard/accounts/",           icon: LuBookOpen,  soon: false },
-  { label: "Journal",   href: "/dashboard/accounts/journal/",   icon: LuScroll,    soon: false },
-  { label: "Bank",      href: "/dashboard/accounts/bank/",      icon: LuLandmark,  soon: false },
-  { label: "Expenses",  href: "/dashboard/accounts/expenses/",  icon: LuReceipt,   soon: false },
-  { label: "Reports",   href: "/dashboard/accounts/reports/",   icon: LuBarChart3, soon: false },
-] as const;
-
 export const AccountTabs = component$(() => {
   useStyles$(TAB_STYLES);
 
-  const loc        = useLocation();
-  const path       = loc.url.pathname.replace(/\/$/, "");
+  const loc = useLocation();
+  const path = loc.url.pathname.replace(/\/$/, "");
+  const isShopPath = path.startsWith("/dashboard/shop/accounts");
+  const base = isShopPath ? "/dashboard/shop/accounts" : "/dashboard/accounts";
+
+  const tabs = [
+    { label: "Accounts",  href: `${base}/`,           icon: LuBookOpen },
+    { label: "Journal",   href: `${base}/journal/`,   icon: LuScroll },
+    { label: "Bank",      href: `${base}/bank/`,      icon: LuLandmark },
+    { label: "Expenses",  href: `${base}/expenses/`,  icon: LuReceipt },
+    { label: "Reports",   href: `${base}/reports/`,   icon: LuFileSpreadsheet },
+    { label: "Analytics", href: `${base}/analytics/`, icon: LuBarChart3 },
+  ];
 
   const isActive = (href: string) => {
     const clean = href.replace(/\/$/, "");
-    if (clean === "/dashboard/accounts") {
+    if (clean === base) {
       return path === clean;
     }
     return path === clean || path.startsWith(clean + "/");
@@ -75,7 +79,7 @@ export const AccountTabs = component$(() => {
     <div class="at-container">
       {/* Desktop pill tabs */}
       <div class="at-desktop">
-        {TABS.map(tab => {
+        {tabs.map(tab => {
           const active = isActive(tab.href);
           const Icon   = tab.icon;
           return (
@@ -90,7 +94,7 @@ export const AccountTabs = component$(() => {
       {/* Mobile Floating macOS Dock Slider */}
       <MobileDock>
         <div class="tabs-dock-slider">
-          {TABS.map(tab => {
+          {tabs.map(tab => {
             const active = isActive(tab.href);
             const Icon   = tab.icon;
             return (

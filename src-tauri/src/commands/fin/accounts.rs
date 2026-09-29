@@ -8,6 +8,7 @@
 //   fin_create_account        — add a custom account
 //   fin_get_account           — fetch one account by id
 
+use crate::db::turso::TursoConn;
 use crate::AppState;
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
@@ -42,284 +43,289 @@ pub struct Account {
 
 // ── fin_seed_default_accounts ─────────────────────────────────────────────────
 
-#[tauri::command]
-pub async fn fin_seed_default_accounts(
-    state: State<'_, Arc<AppState>>,
-) -> Result<Vec<Account>, String> {
-    let profile_id = state.require_profile().await?;
-    let db = state.require_user_db().await?;
-    let conn = db.conn().map_err(|e| e.to_string())?;
+pub const DEFAULT_ACCOUNTS: &[(&str, &str, &str, &str, Option<&str>, &str, i64)] = &[
+    // (id_suffix, code, name, type, subtype, description, sort)
+    (
+        "cash",
+        "1001",
+        "Cash",
+        "asset",
+        Some("cash"),
+        "Physical cash on hand",
+        10,
+    ),
+    (
+        "bank",
+        "1002",
+        "Bank Account",
+        "asset",
+        Some("bank"),
+        "Business bank account balance",
+        20,
+    ),
+    (
+        "ar",
+        "1100",
+        "Accounts Receivable",
+        "asset",
+        Some("receivable"),
+        "Money customers owe you",
+        30,
+    ),
+    (
+        "ar_agg",
+        "1250",
+        "Accounts Receivable — Aggregator",
+        "asset",
+        Some("receivable"),
+        "Money food aggregators and OTAs owe you net of commission",
+        32,
+    ),
+    (
+        "inv",
+        "1200",
+        "Inventory",
+        "asset",
+        Some("inventory"),
+        "Value of stock held",
+        40,
+    ),
+    (
+        "ap",
+        "2001",
+        "Accounts Payable",
+        "liability",
+        Some("payable"),
+        "Money you owe suppliers",
+        50,
+    ),
+    (
+        "tax_in",
+        "1300",
+        "Tax / VAT Input Credit",
+        "asset",
+        Some("receivable"),
+        "Tax / VAT paid on business purchases and expenses",
+        34,
+    ),
+    (
+        "gstpy",
+        "2100",
+        "Tax / VAT / GST Output Payable",
+        "liability",
+        Some("tax_payable"),
+        "Tax collected on sales, owed to govt",
+        60,
+    ),
+    (
+        "cgst_out",
+        "2110",
+        "CGST Output Payable",
+        "liability",
+        Some("tax_payable"),
+        "Central GST collected on intra-state sales",
+        61,
+    ),
+    (
+        "sgst_out",
+        "2120",
+        "SGST Output Payable",
+        "liability",
+        Some("tax_payable"),
+        "State GST collected on intra-state sales",
+        62,
+    ),
+    (
+        "igst_out",
+        "2130",
+        "IGST Output Payable",
+        "liability",
+        Some("tax_payable"),
+        "Integrated GST collected on inter-state sales",
+        63,
+    ),
+    (
+        "store_credit",
+        "2150",
+        "Store Credit Liability",
+        "liability",
+        Some("payable"),
+        "Unredeemed customer store credits / advance deposits",
+        65,
+    ),
+    (
+        "cgst_in",
+        "1310",
+        "CGST Input Credit",
+        "asset",
+        Some("receivable"),
+        "Central GST paid on intra-state purchases",
+        35,
+    ),
+    (
+        "sgst_in",
+        "1320",
+        "SGST Input Credit",
+        "asset",
+        Some("receivable"),
+        "State GST paid on intra-state purchases",
+        36,
+    ),
+    (
+        "igst_in",
+        "1330",
+        "IGST Input Credit",
+        "asset",
+        Some("receivable"),
+        "Integrated GST paid on inter-state purchases",
+        37,
+    ),
+    (
+        "loan",
+        "2200",
+        "Loans Payable",
+        "liability",
+        Some("loan"),
+        "Bank loans and borrowings",
+        70,
+    ),
+    (
+        "cap",
+        "3001",
+        "Owner's Capital",
+        "equity",
+        None,
+        "Capital invested by owner",
+        80,
+    ),
+    (
+        "re",
+        "3100",
+        "Retained Earnings",
+        "equity",
+        None,
+        "Accumulated profits / losses",
+        90,
+    ),
+    (
+        "sales",
+        "4001",
+        "Sales Revenue",
+        "income",
+        Some("revenue"),
+        "Revenue from sales and services",
+        100,
+    ),
+    (
+        "oinc",
+        "4100",
+        "Other Income",
+        "income",
+        Some("other_income"),
+        "Interest, commissions, misc income",
+        110,
+    ),
+    (
+        "cogs",
+        "5001",
+        "Cost of Goods Sold",
+        "expense",
+        Some("cogs"),
+        "Direct cost of items sold",
+        120,
+    ),
+    (
+        "rent",
+        "5100",
+        "Rent Expense",
+        "expense",
+        Some("operating"),
+        "Office / shop rent",
+        130,
+    ),
+    (
+        "sal",
+        "5200",
+        "Salary & Wages",
+        "expense",
+        Some("operating"),
+        "Staff salaries",
+        140,
+    ),
+    (
+        "util",
+        "5300",
+        "Utilities",
+        "expense",
+        Some("operating"),
+        "Electricity, water, internet",
+        150,
+    ),
+    (
+        "agg_comm",
+        "5350",
+        "Aggregator Commission Expense",
+        "expense",
+        Some("operating"),
+        "Commissions and platform service fees charged by food aggregators and OTAs",
+        155,
+    ),
+    (
+        "mktg",
+        "5400",
+        "Marketing & Ads",
+        "expense",
+        Some("operating"),
+        "Advertising and promotion",
+        160,
+    ),
+    (
+        "travel",
+        "5500",
+        "Travel & Transport",
+        "expense",
+        Some("operating"),
+        "Fuel, fares, travel costs",
+        170,
+    ),
+    (
+        "misc",
+        "5900",
+        "Miscellaneous Expense",
+        "expense",
+        Some("admin"),
+        "Other business expenses",
+        180,
+    ),
+    (
+        "roundoff",
+        "5950",
+        "Round Off / Adjustment",
+        "expense",
+        Some("admin"),
+        "Rounding differences on invoices and payments",
+        185,
+    ),
+];
+
+/// Ensures default accounts exist in the database without performing redundant writes on every query.
+pub async fn ensure_default_accounts(
+    conn: &TursoConn,
+    profile_id: &str,
+) -> Result<(), String> {
+    let count_q = "SELECT COUNT(*) FROM fin_accounts WHERE profile_id = ?1 AND is_active = 1";
+    if let Ok(mut rows) = conn.query(count_q, crate::turso_params![profile_id]).await {
+        if let Ok(Some(row)) = rows.next().await {
+            let count: i64 = row.get(0).unwrap_or(0);
+            if count >= DEFAULT_ACCOUNTS.len() as i64 {
+                return Ok(());
+            }
+        }
+    }
+
     let now = Utc::now().timestamp();
 
-    // Default chart of accounts — any profession can use these
-    let defaults: &[(&str, &str, &str, &str, Option<&str>, &str, i64)] = &[
-        // (id_suffix, code, name, type, subtype, description, sort)
-        (
-            "cash",
-            "1001",
-            "Cash",
-            "asset",
-            Some("cash"),
-            "Physical cash on hand",
-            10,
-        ),
-        (
-            "bank",
-            "1002",
-            "Bank Account",
-            "asset",
-            Some("bank"),
-            "Business bank account balance",
-            20,
-        ),
-        (
-            "ar",
-            "1100",
-            "Accounts Receivable",
-            "asset",
-            Some("receivable"),
-            "Money customers owe you",
-            30,
-        ),
-        (
-            "ar_agg",
-            "1250",
-            "Accounts Receivable — Aggregator",
-            "asset",
-            Some("receivable"),
-            "Money food aggregators and OTAs owe you net of commission",
-            32,
-        ),
-        (
-            "inv",
-            "1200",
-            "Inventory",
-            "asset",
-            Some("inventory"),
-            "Value of stock held",
-            40,
-        ),
-        (
-            "ap",
-            "2001",
-            "Accounts Payable",
-            "liability",
-            Some("payable"),
-            "Money you owe suppliers",
-            50,
-        ),
-        (
-            "tax_in",
-            "1300",
-            "Tax / VAT Input Credit",
-            "asset",
-            Some("receivable"),
-            "Tax / VAT paid on business purchases and expenses",
-            34,
-        ),
-        (
-            "gstpy",
-            "2100",
-            "Tax / VAT / GST Output Payable",
-            "liability",
-            Some("tax_payable"),
-            "Tax collected on sales, owed to govt",
-            60,
-        ),
-        (
-            "cgst_out",
-            "2110",
-            "CGST Output Payable",
-            "liability",
-            Some("tax_payable"),
-            "Central GST collected on intra-state sales",
-            61,
-        ),
-        (
-            "sgst_out",
-            "2120",
-            "SGST Output Payable",
-            "liability",
-            Some("tax_payable"),
-            "State GST collected on intra-state sales",
-            62,
-        ),
-        (
-            "igst_out",
-            "2130",
-            "IGST Output Payable",
-            "liability",
-            Some("tax_payable"),
-            "Integrated GST collected on inter-state sales",
-            63,
-        ),
-        (
-            "store_credit",
-            "2150",
-            "Store Credit Liability",
-            "liability",
-            Some("payable"),
-            "Unredeemed customer store credits / advance deposits",
-            65,
-        ),
-        (
-            "cgst_in",
-            "1310",
-            "CGST Input Credit",
-            "asset",
-            Some("receivable"),
-            "Central GST paid on intra-state purchases",
-            35,
-        ),
-        (
-            "sgst_in",
-            "1320",
-            "SGST Input Credit",
-            "asset",
-            Some("receivable"),
-            "State GST paid on intra-state purchases",
-            36,
-        ),
-        (
-            "igst_in",
-            "1330",
-            "IGST Input Credit",
-            "asset",
-            Some("receivable"),
-            "Integrated GST paid on inter-state purchases",
-            37,
-        ),
-        (
-            "loan",
-            "2200",
-            "Loans Payable",
-            "liability",
-            Some("loan"),
-            "Bank loans and borrowings",
-            70,
-        ),
-        (
-            "cap",
-            "3001",
-            "Owner's Capital",
-            "equity",
-            None,
-            "Capital invested by owner",
-            80,
-        ),
-        (
-            "re",
-            "3100",
-            "Retained Earnings",
-            "equity",
-            None,
-            "Accumulated profits / losses",
-            90,
-        ),
-        (
-            "sales",
-            "4001",
-            "Sales Revenue",
-            "income",
-            Some("revenue"),
-            "Revenue from sales and services",
-            100,
-        ),
-        (
-            "oinc",
-            "4100",
-            "Other Income",
-            "income",
-            Some("other_income"),
-            "Interest, commissions, misc income",
-            110,
-        ),
-        (
-            "cogs",
-            "5001",
-            "Cost of Goods Sold",
-            "expense",
-            Some("cogs"),
-            "Direct cost of items sold",
-            120,
-        ),
-        (
-            "rent",
-            "5100",
-            "Rent Expense",
-            "expense",
-            Some("operating"),
-            "Office / shop rent",
-            130,
-        ),
-        (
-            "sal",
-            "5200",
-            "Salary & Wages",
-            "expense",
-            Some("operating"),
-            "Staff salaries",
-            140,
-        ),
-        (
-            "util",
-            "5300",
-            "Utilities",
-            "expense",
-            Some("operating"),
-            "Electricity, water, internet",
-            150,
-        ),
-        (
-            "agg_comm",
-            "5350",
-            "Aggregator Commission Expense",
-            "expense",
-            Some("operating"),
-            "Commissions and platform service fees charged by food aggregators and OTAs",
-            155,
-        ),
-        (
-            "mktg",
-            "5400",
-            "Marketing & Ads",
-            "expense",
-            Some("operating"),
-            "Advertising and promotion",
-            160,
-        ),
-        (
-            "travel",
-            "5500",
-            "Travel & Transport",
-            "expense",
-            Some("operating"),
-            "Fuel, fares, travel costs",
-            170,
-        ),
-        (
-            "misc",
-            "5900",
-            "Miscellaneous Expense",
-            "expense",
-            Some("admin"),
-            "Other business expenses",
-            180,
-        ),
-        (
-            "roundoff",
-            "5950",
-            "Round Off / Adjustment",
-            "expense",
-            Some("admin"),
-            "Rounding differences on invoices and payments",
-            185,
-        ),
-    ];
-
-    let mut created = Vec::new();
-
-    for (suffix, code, name, acc_type, subtype, desc, sort) in defaults {
+    for (suffix, code, name, acc_type, subtype, desc, sort) in DEFAULT_ACCOUNTS {
         let id = format!("{}_{}", profile_id, suffix);
 
         conn.execute(
@@ -337,8 +343,8 @@ pub async fn fin_seed_default_accounts(
                is_active=1,
                sort_order=excluded.sort_order",
             crate::turso_params![
-                id.clone(),
-                profile_id.clone(),
+                id,
+                profile_id,
                 *name,
                 *code,
                 *acc_type,
@@ -350,32 +356,20 @@ pub async fn fin_seed_default_accounts(
         )
         .await
         .map_err(|e| e.to_string())?;
-
-        created.push(Account {
-            id,
-            profile_id: profile_id.clone(),
-            parent_id: None,
-            name: name.to_string(),
-            account_code: Some(code.to_string()),
-            account_type: acc_type.to_string(),
-            account_subtype: subtype.map(|s| s.to_string()),
-            description: Some(desc.to_string()),
-            is_system: 1,
-            is_active: 1,
-            sort_order: *sort,
-        });
     }
 
-    Ok(created)
+    Ok(())
 }
 
-// ── fin_list_accounts ─────────────────────────────────────────────────────────
-
 #[tauri::command]
-pub async fn fin_list_accounts(state: State<'_, Arc<AppState>>) -> Result<Vec<Account>, String> {
+pub async fn fin_seed_default_accounts(
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<Account>, String> {
     let profile_id = state.require_profile().await?;
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
+
+    ensure_default_accounts(&conn, &profile_id).await?;
 
     let stmt = conn
         .prepare(
@@ -409,8 +403,68 @@ pub async fn fin_list_accounts(state: State<'_, Arc<AppState>>) -> Result<Vec<Ac
         });
     }
 
+    Ok(out)
+}
+
+// ── fin_list_accounts ─────────────────────────────────────────────────────────
+
+#[tauri::command]
+pub async fn fin_list_accounts(state: State<'_, Arc<AppState>>) -> Result<Vec<Account>, String> {
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let stmt = conn
+        .prepare(
+            "SELECT id, profile_id, parent_id, name, account_code, account_type,
+                    account_subtype, description, is_system, is_active, sort_order
+             FROM fin_accounts WHERE profile_id = ?1 AND is_active = 1
+             ORDER BY account_type, sort_order, name",
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let mut rows = stmt
+        .query(crate::turso_params![profile_id.clone()])
+        .await
+        .map_err(|e| e.to_string())?;
+    let mut out = Vec::new();
+
+    while let Ok(Some(row)) = rows.next().await {
+        out.push(Account {
+            id: row.get::<String>(0).unwrap_or_default(),
+            profile_id: row.get::<String>(1).unwrap_or_default(),
+            parent_id: row.get::<String>(2).ok(),
+            name: row.get::<String>(3).unwrap_or_default(),
+            account_code: row.get::<String>(4).ok(),
+            account_type: row.get::<String>(5).unwrap_or_default(),
+            account_subtype: row.get::<String>(6).ok(),
+            description: row.get::<String>(7).ok(),
+            is_system: row.get::<i64>(8).unwrap_or(0),
+            is_active: row.get::<i64>(9).unwrap_or(1),
+            sort_order: row.get::<i64>(10).unwrap_or(0),
+        });
+    }
+
     if out.is_empty() {
-        return fin_seed_default_accounts(state).await;
+        let _ = ensure_default_accounts(&conn, &profile_id).await;
+        if let Ok(mut r) = stmt.query(crate::turso_params![profile_id]).await {
+            while let Ok(Some(row)) = r.next().await {
+                out.push(Account {
+                    id: row.get::<String>(0).unwrap_or_default(),
+                    profile_id: row.get::<String>(1).unwrap_or_default(),
+                    parent_id: row.get::<String>(2).ok(),
+                    name: row.get::<String>(3).unwrap_or_default(),
+                    account_code: row.get::<String>(4).ok(),
+                    account_type: row.get::<String>(5).unwrap_or_default(),
+                    account_subtype: row.get::<String>(6).ok(),
+                    description: row.get::<String>(7).ok(),
+                    is_system: row.get::<i64>(8).unwrap_or(0),
+                    is_active: row.get::<i64>(9).unwrap_or(1),
+                    sort_order: row.get::<i64>(10).unwrap_or(0),
+                });
+            }
+        }
     }
 
     Ok(out)

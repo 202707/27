@@ -14,7 +14,7 @@ import {
   QRL,
 } from "@builder.io/qwik";
 import { invoke } from "@tauri-apps/api/core";
-import { AccountTabs } from "~/components/account/AccountTabs";
+import { getCachedAccountsState, setCachedAccountsState } from "~/lib/accounts-cache";
 
 export interface AccountsCtxState {
   accounts: any[];
@@ -31,13 +31,16 @@ export interface AccountsCtxState {
 export const AccountsCtx = createContextId<AccountsCtxState>("accounts-ctx");
 
 export default component$(() => {
+  const cached = getCachedAccountsState();
+  const hasCache = !!cached.accounts && cached.accounts.length > 0;
+
   const store = useStore<AccountsCtxState>({
-    accounts: [],
-    journalEntries: [],
-    expenses: [],
-    bankAccounts: [],
-    bankTxns: [],
-    loading: true,
+    accounts: cached.accounts || [],
+    journalEntries: cached.journalEntries || [],
+    expenses: cached.expenses || [],
+    bankAccounts: cached.bankAccounts || [],
+    bankTxns: cached.bankTxns || [],
+    loading: !hasCache,
     error: null,
     loadData: $(async () => {}),
     refresh: $(async () => {}),
@@ -59,13 +62,22 @@ export default component$(() => {
       store.bankAccounts = Array.isArray(banks) ? banks : [];
       store.loading = false;
 
+      setCachedAccountsState({
+        accounts: store.accounts,
+        journalEntries: store.journalEntries,
+        expenses: store.expenses,
+        bankAccounts: store.bankAccounts,
+      });
+
       // Step 2: Fetch bank transactions if any bank accounts exist
       if (store.bankAccounts.length > 0) {
         invoke<any[]>("fin_list_bank_transactions", {
           bankAccountId: store.bankAccounts[0].id,
           unmatchedOnly: false,
         }).then((txns) => {
-          store.bankTxns = Array.isArray(txns) ? txns : [];
+          const list = Array.isArray(txns) ? txns : [];
+          store.bankTxns = list;
+          setCachedAccountsState({ bankTxns: list });
         }).catch(() => {});
       }
     } catch (e: any) {
@@ -93,24 +105,5 @@ export default component$(() => {
     await fetchData();
   });
 
-  return (
-    <div style={{ minHeight: "100%", background: "var(--bg)" }}>
-      {/* Tab bar — same topbar pattern as Product / Billing pages */}
-      <div style={{
-        borderBottom: "1px solid var(--border)",
-        background: "var(--surface-1)",
-        padding: "0 1.5rem",
-        display: "flex",
-        alignItems: "center",
-        height: "48px",
-        gap: "1rem",
-      }}>
-        <AccountTabs />
-      </div>
-
-      <div style={{ width: "100%", boxSizing: "border-box" }}>
-        <Slot />
-      </div>
-    </div>
-  );
+  return <Slot />;
 });

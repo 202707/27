@@ -45,6 +45,39 @@ use crate::db::schema::tax::TAX_SCHEMA;
 
 // ─────────────────────────────────────────────────────────────────────────────
 
+#[derive(serde::Serialize, serde::Deserialize, Default, Clone, Debug)]
+pub struct ProfileAppsRow {
+    pub installed: Vec<String>,
+    pub pinned: Vec<String>,
+}
+
+/// Return both installed and pinned app slugs for the active profile from `profile_apps`.
+#[tauri::command]
+pub async fn get_profile_apps(state: State<'_, Arc<AppState>>) -> Result<ProfileAppsRow, String> {
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+
+    let mut rows = conn
+        .query(
+            "SELECT installed, pinned FROM profile_apps WHERE profile_id = ?",
+            crate::turso_params![profile_id.clone()],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+
+    if let Ok(Some(row)) = rows.next().await {
+        let installed_json: String = row.get(0).unwrap_or_else(|_| "[]".to_string());
+        let pinned_json: String = row.get(1).unwrap_or_else(|_| "[]".to_string());
+        let installed: Vec<String> = serde_json::from_str(&installed_json).unwrap_or_default();
+        let pinned: Vec<String> = serde_json::from_str(&pinned_json).unwrap_or_default();
+
+        Ok(ProfileAppsRow { installed, pinned })
+    } else {
+        Ok(ProfileAppsRow::default())
+    }
+}
+
 /// Return the list of installed app slugs for the active profile.
 /// Returns an empty Vec if the profile has no row in profile_apps yet.
 #[tauri::command]

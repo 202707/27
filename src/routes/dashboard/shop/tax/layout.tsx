@@ -15,7 +15,6 @@ import {
 } from "@builder.io/qwik";
 import { invoke } from "@tauri-apps/api/core";
 import { setGlobalCurrency } from "~/lib/fin-format";
-import { TaxTabs } from "~/components/account/TaxTabs";
 
 export interface TaxCtxState {
   config: any | null;
@@ -106,41 +105,5 @@ export default component$(() => {
     await fetchData();
   });
 
-  return (
-    <div style={{ minHeight: "100%", background: "var(--bg)" }}>
-      {/* Tab bar */}
-      <div style={{
-        borderBottom: "1px solid var(--border)",
-        background: "var(--surface-1)",
-        padding: "0 1.5rem",
-        display: "flex",
-        alignItems: "center",
-        height: "48px",
-        gap: "1rem",
-      }}>
-        <TaxTabs />
-
-        {/* Regime badge */}
-        {store.config?.regime && (
-          <span style={{
-            marginLeft: "auto",
-            fontSize: "0.7rem",
-            fontWeight: 700,
-            padding: "0.2rem 0.625rem",
-            borderRadius: "999px",
-            background: "var(--surface-3)",
-            color: "var(--text-secondary)",
-            border: "1px solid var(--border)",
-            letterSpacing: "0.04em",
-          }}>
-            {store.config.regime} · {store.config.currency}
-          </span>
-        )}
-      </div>
-
-      <div style={{ width: "100%", boxSizing: "border-box" }}>
-        <Slot />
-      </div>
-    </div>
-  );
+  return <Slot />;
 });

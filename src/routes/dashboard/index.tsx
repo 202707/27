@@ -48,6 +48,7 @@ import { useAppContext } from "~/lib/app-context";
 import { getProfileAnalytics, checkForUpdates } from "~/lib/ipc";
 import type { ProfileAnalytics } from "~/lib/types";
 import { AppsDashboardCard } from "~/components/AppsDashboardCard";
+import { DashboardInsightsCard } from "~/components/insights";
 import { MobileAppDock } from "~/components/MobileAppDock";
 import { NoProfileModal } from "~/components/NoProfileModal";
 
@@ -161,7 +162,7 @@ export default component$(() => {
 
     if (!profileId) return; // wait for layout boot to set profile
 
-    // 1. Instant Cache Hydration
+    // 1. Instant Cache Hydration (0ms load on revisit, avoid re-hammering SQLite)
     if (dashboardSessionCache.has(profileId)) {
       const cached = dashboardSessionCache.get(profileId)!;
       analytics.value = cached.analytics;
@@ -172,38 +173,43 @@ export default component$(() => {
       statsLoading.value = false;
       deployLoading.value = false;
       businessLoading.value = false;
-    } else {
-      statsLoading.value = true;
-      deployLoading.value = true;
-      businessLoading.value = true;
+      return;
     }
 
-    // 2. Background Revalidation (Stale-While-Revalidate)
-    const [fetchedAnalytics, fetchedUpdate, fetchedSettings, fetchedTaxConfig, fetchedApps] = await Promise.all([
-      getProfileAnalytics().catch(() => null),
-      checkForUpdates().catch(() => null),
-      invoke<SettingsData>("get_settings").catch(() => null),
-      invoke<TaxConfigData>("fin_get_tax_config").catch(() => null),
-      invoke<string[]>("get_installed_apps").catch(() => []),
-    ]);
+    statsLoading.value = true;
+    deployLoading.value = true;
+    businessLoading.value = true;
 
-    if (fetchedAnalytics) analytics.value = fetchedAnalytics;
-    if (fetchedUpdate) updateInfo.value = fetchedUpdate;
-    if (fetchedSettings) settings.value = fetchedSettings;
-    if (fetchedTaxConfig) taxConfig.value = fetchedTaxConfig;
-    installedAppsList.value = Array.isArray(fetchedApps) ? fetchedApps : [];
+    // 2. Fetch with safe timeout protection
+    try {
+      const [fetchedAnalytics, fetchedUpdate, fetchedSettings, fetchedTaxConfig, fetchedApps] = await Promise.all([
+        Promise.race([getProfileAnalytics().catch(() => null), new Promise((r) => setTimeout(() => r(null), 1500))]),
+        Promise.race([checkForUpdates().catch(() => null), new Promise((r) => setTimeout(() => r(null), 1500))]),
+        Promise.race([invoke<SettingsData>("get_settings").catch(() => null), new Promise((r) => setTimeout(() => r(null), 1500))]),
+        Promise.race([invoke<TaxConfigData>("fin_get_tax_config").catch(() => null), new Promise((r) => setTimeout(() => r(null), 1500))]),
+        Promise.race([invoke<string[]>("get_installed_apps").catch(() => []), new Promise((r) => setTimeout(() => r([]), 1500))]),
+      ]);
 
-    dashboardSessionCache.set(profileId, {
-      analytics: analytics.value,
-      updateInfo: updateInfo.value,
-      settings: settings.value,
-      taxConfig: taxConfig.value,
-      installedAppsList: installedAppsList.value,
-    });
+      if (fetchedAnalytics) analytics.value = fetchedAnalytics as any;
+      if (fetchedUpdate) updateInfo.value = fetchedUpdate as any;
+      if (fetchedSettings) settings.value = fetchedSettings as any;
+      if (fetchedTaxConfig) taxConfig.value = fetchedTaxConfig as any;
+      installedAppsList.value = Array.isArray(fetchedApps) ? fetchedApps as string[] : [];
 
-    statsLoading.value = false;
-    deployLoading.value = false;
-    businessLoading.value = false;
+      dashboardSessionCache.set(profileId, {
+        analytics: analytics.value,
+        updateInfo: updateInfo.value,
+        settings: settings.value,
+        taxConfig: taxConfig.value,
+        installedAppsList: installedAppsList.value,
+      });
+    } catch {
+      /* noop */
+    } finally {
+      statsLoading.value = false;
+      deployLoading.value = false;
+      businessLoading.value = false;
+    }
   });
 
   const org = ctx.org.value;
@@ -304,48 +310,10 @@ export default component$(() => {
         </div>
       </div>
 
-      {/* Stats grid */}
-      <div class="stats-grid-wrap">
-        {statsLoading.value ? (
-          <div class="stats-grid">
-            {[0, 1, 2, 3].map(i => (
-              <div key={i} class="stat-card">
-                <div class="skeleton" style="height:14px;width:80px;margin-bottom:12px" />
-                <div class="skeleton" style="height:32px;width:60px" />
-              </div>
-            ))}
-          </div>
-        ) : (
-          <div class="stats-grid">
-            <StatCard
-              icon={LuTrendingUp}
-              label="Total visits"
-              value={fmt(stats?.total_visits)}
-              color="var(--accent)"
-            />
-            <StatCard
-              icon={LuLink}
-              label="Link clicks"
-              value={fmt(stats?.total_link_clicks)}
-              color="var(--success)"
-            />
-            <StatCard
-              icon={LuShoppingBag}
-              label="Revenue"
-              value={fmtCents(stats?.total_revenue)}
-              color="var(--warning)"
-            />
-            <StatCard
-              icon={LuUsers}
-              label="Unique visitors"
-              value={fmt(stats?.unique_visits)}
-              color="var(--accent)"
-            />
-          </div>
-        )}
-      </div>
+      {/* Dynamic 4-Card Telemetry & Insights Widget */}
+      <DashboardInsightsCard limit={4} />
 
-      {/* Apps Grid — 8 cards: installed installable apps first, filled by default/free SaaS apps */}
+      {/* Apps Grid — installed installable apps first, then default core apps (CRM, Content, Agents) */}
       {(() => {
         const activeInstalledList = ctx.installedApps.value || installedAppsList.value || [];
         const activeProfile = ctx.profiles.value.find(p => p.id === ctx.activeProfileId.value);
@@ -383,19 +351,19 @@ export default component$(() => {
           store: { id: "store", name: "Store (Digital)", description: "Sell digital products, courses & services", tagline: "Sell downloads, courses & events.", iconId: "digital-download", href: "/dashboard/store", color: "#F59E0B", isInstallable: true },
         };
 
-        // Free / Default always-open SaaS apps list
+        // Free / Default SaaS apps (CRM, Content, Website, Agents prioritized)
         const defaultSaasApps: Array<{
           id: string; name: string; description: string; tagline: string;
           iconId: any; href: string; color: string; isInstallable: false;
         }> = [
-            { id: "website", name: "Website", description: "Publish your website in minutes", tagline: "Edit your site", iconId: "website", href: "/dashboard/pages/", color: "#0EA5E9", isInstallable: false },
             { id: "crm", name: "CRM", description: "Manage your customers and deals", tagline: "Manage Your Leads", iconId: "crm", href: "/dashboard/crm/", color: "#14B8A6", isInstallable: false },
+            { id: "content", name: "Content", description: "Manage blogs, newsletters & docs", tagline: "Manage your content hubs", iconId: "blog", href: "/dashboard/content/", color: "#10B981", isInstallable: false },
+            { id: "website", name: "Website", description: "Publish your website in minutes", tagline: "Edit your site", iconId: "website", href: "/dashboard/pages/", color: "#0EA5E9", isInstallable: false },
             { id: "agents", name: "Agents", description: "Custom AI agents & automations", tagline: "Autonomous AI agents", iconId: "agents", href: "/dashboard/agents", color: "#06B6D4", isInstallable: false },
             { id: "blog", name: "Blog", description: "Write posts and grow your audience", tagline: "Write a post", iconId: "blog", href: "/dashboard/content/blog/", color: "#22C55E", isInstallable: false },
             { id: "newsletter", name: "Newsletter", description: "Send updates to subscribers", tagline: "Open workspace", iconId: "newsletter", href: "/dashboard/content/n/", color: "#F43F5E", isInstallable: false },
             { id: "notes", name: "Notes", description: "Write and organize personal notes", tagline: "Open workspace", iconId: "notes", href: "/dashboard/content/notes/", color: "#EAB308", isInstallable: false },
             { id: "docs", name: "Docs", description: "Build public documentation", tagline: "Open workspace", iconId: "docs", href: "/dashboard/content/docs/", color: "#6366F1", isInstallable: false },
-            { id: "directory", name: "Directory", description: "Build a directory with listings", tagline: "Open directory", iconId: "directory", href: "/dashboard/content/", color: "#A855F7", isInstallable: false },
           ];
 
         // 1. Top priority: Agents app card (free & default, always 1st slot)
@@ -424,8 +392,8 @@ export default component$(() => {
         const displayCards = [agentsCard, ...installedCards, ...fillCards].slice(0, 8);
 
         return (
-          <div class="dash-apps-wrap" style="width: 100%; margin-bottom: 0;">
-            <div class="dash-apps-slider" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1rem; width: 100%;">
+          <div class="dash-apps-wrap">
+            <div class="dash-apps-slider">
               {displayCards.map(app => {
                 if (app.isInstallable) {
                   const isInstalled =
@@ -484,8 +452,8 @@ export default component$(() => {
       })()}
 
       {/* Bottom 4-column Grid */}
-      <div class="bottom-grid-wrap" style="width: 100%; margin-top: var(--space-lg); margin-bottom: 0;">
-        <div class="bottom-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1rem; width: 100%;">
+      <div class="bottom-grid-wrap">
+        <div class="bottom-grid">
 
           {/* Card A: Business Details */}
           <div class="dash-bottom-card" style="display: flex; flex-direction: column; justify-content: space-between; padding: 1.25rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-md); min-height: 280px; height: 100%; box-sizing: border-box;">

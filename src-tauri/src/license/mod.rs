@@ -194,6 +194,11 @@ pub fn save_profile_id(profile_id: &str) {
     let _ = write_secure_file(&file, profile_id);
 }
 
+pub fn clear_profile_id() {
+    let dir = get_app_storage_dir();
+    let _ = std::fs::remove_file(dir.join("profile_id.txt"));
+}
+
 pub fn load_cached_profile_id() -> Option<String> {
     let dir = get_app_storage_dir();
     if let Ok(content) = std::fs::read_to_string(dir.join("profile_id.txt")) {
@@ -214,6 +219,11 @@ pub fn save_user_id(user_id: &str) {
 pub fn clear_user_id() {
     let dir = get_app_storage_dir();
     let _ = std::fs::remove_file(dir.join("user_id.txt"));
+}
+
+pub fn clear_license_cache() {
+    let dir = get_app_storage_dir();
+    let _ = std::fs::remove_file(dir.join(CACHE_FILE));
 }
 
 pub fn load_cached_user_id() -> Option<String> {

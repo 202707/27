@@ -37,11 +37,20 @@ export default component$(() => {
           projects = await getProjects().catch(() => []);
         }
         if (projects.length === 0) {
+          if (typeof localStorage !== "undefined") {
+            localStorage.removeItem("bk-active-profile");
+          }
+          if (typeof sessionStorage !== "undefined") {
+            sessionStorage.removeItem("bk-window-profile");
+          }
           nav("/onboarding", { replaceState: true });
         } else {
           nav("/dashboard", { replaceState: true });
         }
       } catch {
+        if (typeof localStorage !== "undefined") {
+          localStorage.removeItem("bk-active-profile");
+        }
         nav("/onboarding", { replaceState: true });
       }
     };

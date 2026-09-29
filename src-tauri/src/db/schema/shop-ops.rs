@@ -1084,6 +1084,8 @@ pub const SHOP_OPS_SCHEMA: &[&str] = &[
     net_revenue      REAL NOT NULL DEFAULT 0,
     new_customers    INTEGER NOT NULL DEFAULT 0,
     repeat_customers INTEGER NOT NULL DEFAULT 0,
+    tax_snapshot     TEXT NOT NULL DEFAULT '{}',
+    account_snapshot TEXT NOT NULL DEFAULT '{}',
     created_at       INTEGER NOT NULL DEFAULT (strftime('%s','now')),
     updated_at       INTEGER NOT NULL DEFAULT (strftime('%s','now'))
   )"#,
@@ -1107,6 +1109,8 @@ pub const SHOP_OPS_SCHEMA: &[&str] = &[
     tax_collected    REAL NOT NULL DEFAULT 0,
     refunds          REAL NOT NULL DEFAULT 0,
     net_revenue      REAL NOT NULL DEFAULT 0,
+    tax_snapshot     TEXT NOT NULL DEFAULT '{}',
+    account_snapshot TEXT NOT NULL DEFAULT '{}',
     created_at       INTEGER NOT NULL DEFAULT (strftime('%s','now')),
     updated_at       INTEGER NOT NULL DEFAULT (strftime('%s','now'))
   )"#,

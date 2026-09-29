@@ -311,6 +311,12 @@ async fn complete_login(
         org_id,
     };
 
+    // Detach any previous active profile or DB connection so state never leaks across logins
+    *state.active_profile_id.write().await = None;
+    *state.user_db.write().await = None;
+    state.ready_profiles.write().await.clear();
+    crate::license::clear_profile_id();
+
     // Store in RAM
     *state.auth_session.write().await = Some(info.clone());
 
@@ -465,14 +471,21 @@ pub async fn auth_status(state: State<'_, Arc<AppState>>) -> Result<Option<AuthI
 pub async fn sign_out(state: State<'_, Arc<AppState>>) -> Result<(), String> {
     clear_session_fallback();
     crate::license::clear_user_id();
+    crate::license::clear_profile_id();
+    crate::license::clear_license_cache();
 
-    // 1. Purge all cached userdb credentials from credential directories
+    // 1. Purge all cached userdb credentials and id files from credential directories
     for dir in crate::commands::organization::get_cred_cache_dirs() {
         if let Ok(entries) = std::fs::read_dir(&dir) {
             for entry in entries.flatten() {
                 let path = entry.path();
                 if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
-                    if name.starts_with("userdb_") && name.ends_with(".dat") {
+                    if (name.starts_with("userdb_") && name.ends_with(".dat"))
+                        || name == "profile_id.txt"
+                        || name == "user_id.txt"
+                        || name == "license_cache.json"
+                        || name == "org_id.txt"
+                    {
                         let _ = std::fs::remove_file(&path);
                     }
                 }

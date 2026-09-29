@@ -2,7 +2,7 @@
 // Tax overview — rate list + compliance shortcuts + quick setup CTA if no regime set.
 
 import { component$, useContext, $ } from "@builder.io/qwik";
-import { useNavigate } from "@builder.io/qwik-city";
+import { useNavigate, Link } from "@builder.io/qwik-city";
 import { invoke } from "@tauri-apps/api/core";
 import { TaxCtx } from "./layout";
 
@@ -119,12 +119,12 @@ export default component$(() => {
               { href: "/dashboard/tax/eway/",     icon: "🚚", label: "E-Way Bill",  desc: "Goods movement log",     hidden: !cfg.eway_enabled },
               { href: "/dashboard/tax/tds/",      icon: "✂️", label: "TDS / TCS",  desc: "Deductions & collections" },
             ].filter(i => !i.hidden).map(item => (
-              <a key={item.href} href={item.href}
+              <Link key={item.href} href={item.href}
                 style={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.75rem", padding: "1rem", textDecoration: "none", display: "block", transition: "border-color 150ms" }}>
                 <div style={{ fontSize: "1.25rem", marginBottom: "0.375rem" }}>{item.icon}</div>
                 <div style={{ fontWeight: 600, color: "var(--text-primary)", fontSize: "0.875rem", marginBottom: "0.2rem" }}>{item.label}</div>
                 <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>{item.desc}</div>
-              </a>
+              </Link>
             ))}
           </div>
         </div>

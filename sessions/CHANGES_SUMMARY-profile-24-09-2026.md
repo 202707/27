@@ -159,8 +159,49 @@ When a user created a profile (and created a blog post), reloading the app redir
 
 ---
 
-## 7. Verification & Build Status
+---
+
+## 7. Multi-Account Isolation & Sign-Out Cache Purge
+
+### The Issue
+When logging out of one account (`greyscover@gmail.com`) and registering/signing into a brand new account (`awpoint9@gmail.com`), the previous account's workspace profile (*"Alex Hormozi"*) was appearing in the sidebar and topbar of the new account, and the new account was bypassed straight to `/dashboard` instead of showing `/onboarding`.
+
+### Root Causes
+1. **Unchecked Profile Injection in `get_projects`**:
+   In `src-tauri/src/commands/organization.rs`, `get_projects` attempted to ensure active profiles were not lost by reading `load_cached_profile_id()` from disk (`profile_id.txt`) and pushing it into `profiles` **without checking if the profile belonged to the currently authenticated `users_id`**.
+2. **Missing Profile & License Cache Deletion on Sign Out**:
+   - `sign_out` in `src-tauri/src/commands/auth.rs` called `clear_user_id()`, but never deleted `profile_id.txt`, `org_id.txt`, or `license_cache.json`.
+   - The previous account's profile ID persisted on disk.
+3. **Frontend Storage Not Purged on Sign Out**:
+   `handleSignOut` in `src/components/app/AppSidebar.tsx` did not purge `localStorage` (`bk-active-profile`, `bk-active-org`) or `sessionStorage` (`bk-window-profile`), nor did it clear context signals.
+4. **Boot-Time Profile Restoration**:
+   `src-tauri/src/lib.rs` pre-loaded `cached_pid` at boot without verifying whether the cached profile's `user_id` matched the authenticated user.
+
+### Changes Applied
+
+#### 1. Strict Ownership Enforcement in `get_projects` (`src-tauri/src/commands/organization.rs`)
+- If `cached_pid` exists, it verifies that `prof.user_id == users_id` or that `users_id` belongs to `prof.organization_id`.
+- If the cached profile belongs to a different account, it **immediately purges** `state.active_profile_id` to `None` and deletes `profile_id.txt` from disk via `clear_profile_id()`. It never injects unowned profiles.
+- If `profiles.is_empty()`, `state.active_profile_id` is guaranteed `None` and `profile_id.txt` is removed.
+
+#### 2. Complete Sign-Out & Login Sanitization (`src-tauri/src/commands/auth.rs` & `src-tauri/src/license/mod.rs`)
+- Added `clear_profile_id()` and `clear_license_cache()` to `license/mod.rs`.
+- `sign_out` now purges `profile_id.txt`, `user_id.txt`, `license_cache.json`, and `org_id.txt` across all app storage directories.
+- `auth_callback` (sign in / sign up) immediately clears `state.active_profile_id`, `state.user_db`, and deletes any leftover `profile_id.txt` from previous sessions before attaching the new account.
+
+#### 3. Boot-Time Verification (`src-tauri/src/lib.rs`)
+- `setup_app` now checks `profile.user_id == cached_uid` before pre-loading any cached profile. If mismatched, it calls `clear_profile_id()`.
+
+#### 4. Frontend Sign-Out & Router Isolation (`src/components/app/AppSidebar.tsx`, `src/routes/layout.tsx`, `src/routes/login/index.tsx`)
+- `handleSignOut`: Clears all `bk-*` keys from `localStorage` and `sessionStorage`, and resets `profiles.value = []`, `activeProfileId.value = ""`, `org.value = null`, and `organizations.value = []`.
+- `layout.tsx`: `resolvedId` is strictly restricted to IDs present in `finalProfiles`. If `finalProfiles` is empty, storage keys are cleaned up.
+- `login/index.tsx`: When `projects.length === 0`, removes stale `bk-active-profile` and navigates to `/onboarding`.
+
+---
+
+## 8. Verification & Build Status
 - **TypeScript**: `npm run build.types` passed with 0 errors.
 - **Rust Backend**: `cargo check --manifest-path src-tauri/Cargo.toml` and hot rebuild in `tauri dev` succeeded cleanly with 0 errors.
 - **Runtime**: `target/debug/businesskit` running and functional.
+
 

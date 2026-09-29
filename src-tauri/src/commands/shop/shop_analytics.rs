@@ -664,28 +664,50 @@ pub async fn shop_aggregate_daily_analytics(
         total_tax += tax;
         total_profit += prf;
 
+        let tax_snap = serde_json::json!({
+            "tax_collected": tax,
+            "orders": cnt,
+        }).to_string();
+        let acc_snap = serde_json::json!({
+            "revenue": rev,
+            "profit": prf,
+            "discount": disc,
+        }).to_string();
+
         let sid = format!("sda-{}-{}-all-{}", profile_id, start_of_day, smode);
         let _ = conn.execute(
             "INSERT INTO shop_daily_analytics \
-             (id, profile_id, snapshot_date, item_type, service_mode, orders_count, revenue, gross_margin, discount_given, tax_collected, net_revenue, updated_at) \
-             VALUES (?1, ?2, ?3, 'all', ?4, ?5, ?6, ?7, ?8, ?9, ?10, unixepoch()) \
+             (id, profile_id, snapshot_date, item_type, service_mode, orders_count, revenue, gross_margin, discount_given, tax_collected, net_revenue, tax_snapshot, account_snapshot, updated_at) \
+             VALUES (?1, ?2, ?3, 'all', ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, unixepoch()) \
              ON CONFLICT (profile_id, snapshot_date, item_type, service_mode) DO UPDATE SET \
              orders_count = excluded.orders_count, revenue = excluded.revenue, gross_margin = excluded.gross_margin, \
-             discount_given = excluded.discount_given, tax_collected = excluded.tax_collected, net_revenue = excluded.net_revenue, updated_at = unixepoch()",
-            crate::turso_params![sid, profile_id.clone(), start_of_day, smode, cnt, rev, prf, disc, tax, rev - disc],
+             discount_given = excluded.discount_given, tax_collected = excluded.tax_collected, net_revenue = excluded.net_revenue, \
+             tax_snapshot = excluded.tax_snapshot, account_snapshot = excluded.account_snapshot, updated_at = unixepoch()",
+            crate::turso_params![sid, profile_id.clone(), start_of_day, smode, cnt, rev, prf, disc, tax, rev - disc, tax_snap, acc_snap],
         ).await;
     }
 
     // 3. Insert grand total row ('all', 'all')
+    let total_tax_snap = serde_json::json!({
+        "tax_collected": total_tax,
+        "orders": total_orders,
+    }).to_string();
+    let total_acc_snap = serde_json::json!({
+        "revenue": total_revenue,
+        "profit": total_profit,
+        "discount": total_disc,
+    }).to_string();
+
     let total_id = format!("sda-{}-{}-all-all", profile_id, start_of_day);
     let _ = conn.execute(
         "INSERT INTO shop_daily_analytics \
-         (id, profile_id, snapshot_date, item_type, service_mode, orders_count, revenue, gross_margin, discount_given, tax_collected, net_revenue, updated_at) \
-         VALUES (?1, ?2, ?3, 'all', 'all', ?4, ?5, ?6, ?7, ?8, ?9, unixepoch()) \
+         (id, profile_id, snapshot_date, item_type, service_mode, orders_count, revenue, gross_margin, discount_given, tax_collected, net_revenue, tax_snapshot, account_snapshot, updated_at) \
+         VALUES (?1, ?2, ?3, 'all', 'all', ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, unixepoch()) \
          ON CONFLICT (profile_id, snapshot_date, item_type, service_mode) DO UPDATE SET \
          orders_count = excluded.orders_count, revenue = excluded.revenue, gross_margin = excluded.gross_margin, \
-         discount_given = excluded.discount_given, tax_collected = excluded.tax_collected, net_revenue = excluded.net_revenue, updated_at = unixepoch()",
-        crate::turso_params![total_id, profile_id.clone(), start_of_day, total_orders, total_revenue, total_profit, total_disc, total_tax, total_revenue - total_disc],
+         discount_given = excluded.discount_given, tax_collected = excluded.tax_collected, net_revenue = excluded.net_revenue, \
+         tax_snapshot = excluded.tax_snapshot, account_snapshot = excluded.account_snapshot, updated_at = unixepoch()",
+        crate::turso_params![total_id, profile_id.clone(), start_of_day, total_orders, total_revenue, total_profit, total_disc, total_tax, total_revenue - total_disc, total_tax_snap, total_acc_snap],
     ).await;
 
     Ok(())
@@ -758,15 +780,27 @@ pub async fn shop_aggregate_monthly_analytics(
         let ref_amt: f64 = row.get(8).unwrap_or(0.0);
         let net_rev: f64 = row.get(9).unwrap_or(0.0);
 
+        let m_tax_snap = serde_json::json!({
+            "tax_collected": tax,
+            "orders": cnt,
+        }).to_string();
+        let m_acc_snap = serde_json::json!({
+            "revenue": rev,
+            "cost": cst,
+            "gross_margin": gm,
+            "net_revenue": net_rev,
+        }).to_string();
+
         let mid = format!("sma-{}-{}-{}-{}", profile_id, start_of_month, itype, smode);
         let _ = conn.execute(
             "INSERT INTO shop_monthly_analytics \
-             (id, profile_id, snapshot_month, item_type, service_mode, orders_count, revenue, cost, gross_margin, discount_given, tax_collected, refunds, net_revenue, updated_at) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, unixepoch()) \
+             (id, profile_id, snapshot_month, item_type, service_mode, orders_count, revenue, cost, gross_margin, discount_given, tax_collected, refunds, net_revenue, tax_snapshot, account_snapshot, updated_at) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, unixepoch()) \
              ON CONFLICT (profile_id, snapshot_month, item_type, service_mode) DO UPDATE SET \
              orders_count = excluded.orders_count, revenue = excluded.revenue, cost = excluded.cost, gross_margin = excluded.gross_margin, \
-             discount_given = excluded.discount_given, tax_collected = excluded.tax_collected, refunds = excluded.refunds, net_revenue = excluded.net_revenue, updated_at = unixepoch()",
-            crate::turso_params![mid, profile_id.clone(), start_of_month, itype, smode, cnt, rev, cst, gm, disc, tax, ref_amt, net_rev],
+             discount_given = excluded.discount_given, tax_collected = excluded.tax_collected, refunds = excluded.refunds, net_revenue = excluded.net_revenue, \
+             tax_snapshot = excluded.tax_snapshot, account_snapshot = excluded.account_snapshot, updated_at = unixepoch()",
+            crate::turso_params![mid, profile_id.clone(), start_of_month, itype, smode, cnt, rev, cst, gm, disc, tax, ref_amt, net_rev, m_tax_snap, m_acc_snap],
         ).await;
     }
 

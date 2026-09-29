@@ -55,6 +55,7 @@ const PUBLIC_ROUTES = ["/login", "/auth", "/onboarding"];
 const ROUTE_LABELS: Record<string, string> = {
   "/dashboard":                  "Dashboard",
   "/apps":                       "Apps",
+  "/dashboard/insights":         "Insights",
   "/dashboard/profile":          "Links",
   "/dashboard/c/links":          "Links",
   "/dashboard/store":            "Store",
@@ -80,6 +81,12 @@ const ROUTE_LABELS: Record<string, string> = {
   "/dashboard/crm":              "CRM",
   "/dashboard/social":           "Social",
   "/dashboard/accounts":         "Accounts",
+  "/dashboard/tax":              "Tax",
+  "/dashboard/shop":             "Shop",
+  "/dashboard/shop/tax":         "Tax",
+  "/dashboard/shop/accounts":    "Accounts",
+  "/dashboard/shop/restaurant":  "Restaurant",
+  "/dashboard/shop/stays":       "Hotel / Stays",
   "/dashboard/settings":         "Settings",
   "/dashboard/settings/profile": "Profile Settings",
   "/dashboard/settings/status":  "UserDB Status",
@@ -114,6 +121,7 @@ export default component$(() => {
   const sqlRunnerInitialQuery = useSignal("");
   const appsSearchQuery = useSignal("");
   const mobileSidebarOpen = useSignal(false);
+  const analytics = useSignal<import("~/lib/app-context").RealAnalyticsState | null>(null);
   const bootStep = useSignal("Initializing...");
 
   // eslint-disable-next-line qwik/no-use-visible-task
@@ -162,7 +170,7 @@ export default component$(() => {
 
   // Provide AppContext to all children
   useContextProvider(AppContext, {
-    license, org, organizations, profiles, activeProfileId, installedApps, theme, loading, viewMode, sidebarMode, agentChatOpen, agentChatWidth, sqlRunnerOpen, sqlRunnerInitialQuery, appsSearchQuery, mobileSidebarOpen,
+    license, org, organizations, profiles, activeProfileId, installedApps, theme, loading, viewMode, sidebarMode, agentChatOpen, agentChatWidth, sqlRunnerOpen, sqlRunnerInitialQuery, appsSearchQuery, mobileSidebarOpen, analytics,
   } satisfies AppContextState);
 
   // ── CategoryCtx — shared between category pages and AppTopbar ────────────
@@ -448,7 +456,7 @@ export default component$(() => {
       const storedId = localStorage.getItem("bk-active-profile");
 
       const resolvedId =
-        requestedId ??
+        (requestedId && finalProfiles.find(p => p.id === requestedId) ? requestedId : null) ??
         (rustActiveId && finalProfiles.find(p => p.id === rustActiveId) ? rustActiveId : null) ??
         (storedId   && finalProfiles.find(p => p.id === storedId)   ? storedId   : null) ??
         finalProfiles[0]?.id ?? null;
@@ -457,6 +465,9 @@ export default component$(() => {
       if (resolvedId) {
         if (typeof sessionStorage !== "undefined") sessionStorage.setItem("bk-window-profile", resolvedId);
         localStorage.setItem("bk-active-profile", resolvedId);
+      } else {
+        if (typeof sessionStorage !== "undefined") sessionStorage.removeItem("bk-window-profile");
+        localStorage.removeItem("bk-active-profile");
       }
 
       license.value = lic;

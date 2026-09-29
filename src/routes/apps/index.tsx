@@ -9,7 +9,7 @@
 //
 // IPC commands used: get_installed_apps, install_app
 
-import { component$, useSignal, useStylesScoped$, $, type QRL, useComputed$ } from "@builder.io/qwik";
+import { component$, useSignal, useStylesScoped$, $, type QRL, useComputed$, useVisibleTask$ } from "@builder.io/qwik";
 import { useNavigate } from "@builder.io/qwik-city";
 import type { DocumentHead } from "@builder.io/qwik-city";
 import { LuSearch, LuX } from "@qwikest/icons/lucide";
@@ -482,15 +482,19 @@ const PAGE_STYLE = `
   }
 `;
 
+const appsSessionCache: { current: string[] | null } = { current: null };
+
 export default component$(() => {
   useStylesScoped$(PAGE_STYLE);
   const ctx = useAppContext();
   const viewMode = ctx.viewMode.value;
   const nav = useNavigate();
 
-  // ── Installed apps state ──────────────────────────────────────────────────
+  // ── Installed apps state (using module session cache for 0ms hydration) ───
   const installingApp = useSignal<string | null>(null);
-  const installedAppsList = useComputed$(() => ctx.installedApps.value || []);
+  const installedAppsList = useSignal<string[]>(
+    appsSessionCache.current || ctx.installedApps.value || []
+  );
 
   const searchQuery = useComputed$(() => (ctx.appsSearchQuery.value || "").toLowerCase().trim());
 
@@ -538,6 +542,8 @@ export default component$(() => {
       installingApp.value = appId;
       try {
         const updated = await invoke<string[]>("install_app", { appId });
+        installedAppsList.value = updated;
+        appsSessionCache.current = updated;
         ctx.installedApps.value = updated;
         // Navigate to the app after install
         nav(href);
@@ -547,6 +553,32 @@ export default component$(() => {
         installingApp.value = null;
       }
     });
+
+  // Proactively fetch installed apps with timeout & session cache (never freezes UI)
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(async () => {
+    if (appsSessionCache.current && appsSessionCache.current.length > 0) {
+      installedAppsList.value = appsSessionCache.current;
+      return;
+    }
+    if (ctx.installedApps.value && ctx.installedApps.value.length > 0) {
+      installedAppsList.value = ctx.installedApps.value;
+      appsSessionCache.current = ctx.installedApps.value;
+      return;
+    }
+    try {
+      const apps = await Promise.race([
+        invoke<string[]>("get_installed_apps"),
+        new Promise<string[]>((resolve) => setTimeout(() => resolve([]), 1500)),
+      ]);
+      if (Array.isArray(apps) && apps.length > 0) {
+        installedAppsList.value = apps;
+        appsSessionCache.current = apps;
+      }
+    } catch (e) {
+      console.error("[apps] Failed to load installed apps:", e);
+    }
+  });
 
   const activeProfile = ctx.profiles.value.find(p => p.id === ctx.activeProfileId.value);
   const profileAllocatedPlan = (activeProfile?.allocated_plan || "").trim().toUpperCase();
@@ -560,7 +592,7 @@ export default component$(() => {
     : (isLicActive && globalPlan !== "" && globalPlan !== "FREE");
 
   const showUpgrade = !isPro;
-  const isShopInstalled = installedAppsList.value.includes("shop") && isPro;
+  const isShopInstalled = installedAppsList.value.includes("shop");
   const isStoreInstalled = installedAppsList.value.includes("store") || installedAppsList.value.includes("store-digital") || installedAppsList.value.includes("store_digital");
   const isLinksInstalled = installedAppsList.value.includes("links") || installedAppsList.value.includes("link-in-bio") || installedAppsList.value.includes("link_in_bio");
 

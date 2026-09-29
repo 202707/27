@@ -1,0 +1,7 @@
+// src/routes/dashboard/accounts/analytics/index.tsx
+import { component$ } from "@builder.io/qwik";
+import { AccountAnalytics } from "~/components/account/AccountAnalytics";
+
+export default component$(() => {
+  return <AccountAnalytics backUrl="/dashboard/accounts/" />;
+});
