@@ -13,13 +13,14 @@ import {
 } from "@qwikest/icons/lucide";
 import { StaysContext } from "~/routes/dashboard/shop/stays/layout";
 import { NewReservationSlideOver } from "~/components/shop/stays/NewReservationSlideOver";
+import { toLocalDateStr } from "~/lib/fin-format";
 
 export default component$(() => {
   const ctx = useContext(StaysContext);
   const filterStatus = useSignal("all");
   const showNewResModal = useSignal(false);
 
-  const todayStr = new Date().toISOString().split("T")[0];
+  const todayStr = toLocalDateStr();
 
   const roomLocationIds = new Set(ctx.rooms.map((r) => r.id));
   const roomReservations = ctx.reservations.filter((r) => {
@@ -30,12 +31,12 @@ export default component$(() => {
   });
 
   const todayCheckIns = roomReservations.filter((r) => {
-    const d = new Date(r.slot_start * 1000).toISOString().split("T")[0];
+    const d = toLocalDateStr(r.slot_start);
     return d === todayStr && r.status !== "cancelled";
   }).length;
 
   const todayCheckOuts = roomReservations.filter((r) => {
-    const d = new Date(r.slot_end * 1000).toISOString().split("T")[0];
+    const d = toLocalDateStr(r.slot_end);
     return d === todayStr && r.status !== "cancelled";
   }).length;
 

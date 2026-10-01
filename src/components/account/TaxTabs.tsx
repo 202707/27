@@ -55,8 +55,7 @@ export const TaxTabs = component$(() => {
 
   const loc = useLocation();
   const path = loc.url.pathname.replace(/\/$/, "");
-  const isShopPath = path.startsWith("/dashboard/shop/tax");
-  const base = isShopPath ? "/dashboard/shop/tax" : "/dashboard/tax";
+  const base = "/dashboard/tax";
 
   const baseTabs = [
     { label: "Overview",  href: `${base}/`,           icon: LuLayoutDashboard },

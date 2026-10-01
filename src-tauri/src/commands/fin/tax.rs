@@ -627,11 +627,9 @@ pub struct TaxAnalytics {
     pub total_tax_invoices: i64,
     pub tax_7d: String,
     pub tax_30d: String,
-    pub tax_6m: String,
     pub tax_12m: String,
     pub liability_7d: String,
     pub liability_30d: String,
-    pub liability_6m: String,
     pub liability_12m: String,
     pub tax_lifetime: String,
     pub liability_lifetime: String,
@@ -829,14 +827,16 @@ pub async fn fin_aggregate_tax_analytics(
     // 5. Daily 7d and 30d queries
     let mut tax_7d_vec: Vec<DailyTaxPoint> = Vec::new();
     let mut tax_30d_vec: Vec<DailyTaxPoint> = Vec::new();
+    let offset_secs = chrono::Local::now().offset().local_minus_utc();
+    let tz_mod = format!("{:+}", offset_secs) + " seconds";
 
     if let Ok(dstmt) = conn.prepare(
-        "SELECT date(doc_date, 'unixepoch') AS d, COALESCE(SUM(tax_amount), 0), COALESCE(SUM(taxable_amt), 0), COUNT(*)
+        "SELECT date(doc_date, 'unixepoch', ?3) AS d, COALESCE(SUM(tax_amount), 0), COALESCE(SUM(taxable_amt), 0), COUNT(*)
          FROM shop_documents
          WHERE profile_id = ?1 AND doc_type IN ('invoice', 'pos', 'sales_order') AND status IN ('confirmed', 'paid', 'partial') AND doc_date >= ?2
          GROUP BY d ORDER BY d"
     ).await {
-        if let Ok(mut drows) = dstmt.query(crate::turso_params![profile_id.clone(), ts_30d]).await {
+        if let Ok(mut drows) = dstmt.query(crate::turso_params![profile_id.clone(), ts_30d, tz_mod]).await {
             while let Ok(Some(row)) = drows.next().await {
                 let d = row.get::<String>(0).unwrap_or_default();
                 let tax = row.get::<f64>(1).unwrap_or(0.0);
@@ -914,19 +914,16 @@ pub async fn fin_aggregate_tax_analytics(
     let liability_7d = serde_json::to_string(&tax_7d_vec.iter().map(|p| serde_json::json!({"date": p.date, "liability": p.liability})).collect::<Vec<_>>()).unwrap_or_else(|_| "[]".into());
     let liability_30d = serde_json::to_string(&tax_30d_vec.iter().map(|p| serde_json::json!({"date": p.date, "liability": p.liability})).collect::<Vec<_>>()).unwrap_or_else(|_| "[]".into());
 
-    let tax_12m = serde_json::to_string(&monthly_points.iter().map(|p| serde_json::json!({"month": p.month, "label": p.label, "tax": p.tax})).collect::<Vec<_>>()).unwrap_or_else(|_| "[]".into());
-    let tax_6m = if monthly_points.len() >= 6 {
-        serde_json::to_string(&monthly_points[monthly_points.len() - 6..].iter().map(|p| serde_json::json!({"month": p.month, "label": p.label, "tax": p.tax})).collect::<Vec<_>>()).unwrap_or_else(|_| "[]".into())
-    } else {
-        tax_12m.clone()
-    };
-
+    let tax_12m = serde_json::to_string(&monthly_points.iter().map(|p| serde_json::json!({
+        "month": p.month,
+        "label": p.label,
+        "tax": p.tax,
+        "taxable": p.taxable,
+        "itc": p.itc,
+        "liability": p.liability,
+        "invoices": p.invoices
+    })).collect::<Vec<_>>()).unwrap_or_else(|_| "[]".into());
     let liability_12m = serde_json::to_string(&monthly_points.iter().map(|p| serde_json::json!({"month": p.month, "label": p.label, "liability": p.liability})).collect::<Vec<_>>()).unwrap_or_else(|_| "[]".into());
-    let liability_6m = if monthly_points.len() >= 6 {
-        serde_json::to_string(&monthly_points[monthly_points.len() - 6..].iter().map(|p| serde_json::json!({"month": p.month, "label": p.label, "liability": p.liability})).collect::<Vec<_>>()).unwrap_or_else(|_| "[]".into())
-    } else {
-        liability_12m.clone()
-    };
 
     let tax_lifetime = serde_json::to_string(&yearly_map).unwrap_or_else(|_| "{}".into());
     let liability_lifetime = serde_json::to_string(&yearly_liab_map).unwrap_or_else(|_| "{}".into());
@@ -936,11 +933,11 @@ pub async fn fin_aggregate_tax_analytics(
     conn.execute(
         "INSERT INTO fin_tax_analytics
            (id, profile_id, total_tax_collected, total_taxable_amount, total_itc_claimed,
-            net_tax_liability, total_tax_invoices, tax_7d, tax_30d, tax_6m, tax_12m,
-            liability_7d, liability_30d, liability_6m, liability_12m,
+            net_tax_liability, total_tax_invoices, tax_7d, tax_30d, tax_12m,
+            liability_7d, liability_30d, liability_12m,
             tax_lifetime, liability_lifetime, itc_lifetime, slab_breakdown,
             last_aggregated_at, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?20, ?20)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?18, ?18)
          ON CONFLICT(profile_id) DO UPDATE SET
            total_tax_collected = excluded.total_tax_collected,
            total_taxable_amount = excluded.total_taxable_amount,
@@ -949,11 +946,9 @@ pub async fn fin_aggregate_tax_analytics(
            total_tax_invoices = excluded.total_tax_invoices,
            tax_7d = excluded.tax_7d,
            tax_30d = excluded.tax_30d,
-           tax_6m = excluded.tax_6m,
            tax_12m = excluded.tax_12m,
            liability_7d = excluded.liability_7d,
            liability_30d = excluded.liability_30d,
-           liability_6m = excluded.liability_6m,
            liability_12m = excluded.liability_12m,
            tax_lifetime = excluded.tax_lifetime,
            liability_lifetime = excluded.liability_lifetime,
@@ -971,11 +966,9 @@ pub async fn fin_aggregate_tax_analytics(
             total_tax_invoices,
             tax_7d.clone(),
             tax_30d.clone(),
-            tax_6m.clone(),
             tax_12m.clone(),
             liability_7d.clone(),
             liability_30d.clone(),
-            liability_6m.clone(),
             liability_12m.clone(),
             tax_lifetime.clone(),
             liability_lifetime.clone(),
@@ -997,11 +990,9 @@ pub async fn fin_aggregate_tax_analytics(
         total_tax_invoices,
         tax_7d,
         tax_30d,
-        tax_6m,
         tax_12m,
         liability_7d,
         liability_30d,
-        liability_6m,
         liability_12m,
         tax_lifetime,
         liability_lifetime,
@@ -1023,10 +1014,8 @@ pub async fn fin_get_tax_analytics(
         .prepare(
             "SELECT id, profile_id, total_tax_collected, total_taxable_amount, total_itc_claimed,
                     net_tax_liability, total_tax_invoices,
-                    COALESCE(tax_7d, '[]'), COALESCE(tax_30d, '[]'),
-                    COALESCE(tax_6m, '[]'), COALESCE(tax_12m, '[]'),
-                    COALESCE(liability_7d, '[]'), COALESCE(liability_30d, '[]'),
-                    COALESCE(liability_6m, '[]'), COALESCE(liability_12m, '[]'),
+                    COALESCE(tax_7d, '[]'), COALESCE(tax_30d, '[]'), COALESCE(tax_12m, '[]'),
+                    COALESCE(liability_7d, '[]'), COALESCE(liability_30d, '[]'), COALESCE(liability_12m, '[]'),
                     COALESCE(tax_lifetime, '{}'), COALESCE(liability_lifetime, '{}'), COALESCE(itc_lifetime, '{}'),
                     slab_breakdown,
                     last_aggregated_at
@@ -1052,17 +1041,15 @@ pub async fn fin_get_tax_analytics(
             total_tax_invoices: row.get::<i64>(6).unwrap_or(0),
             tax_7d: row.get::<String>(7).unwrap_or_else(|_| "[]".into()),
             tax_30d: row.get::<String>(8).unwrap_or_else(|_| "[]".into()),
-            tax_6m: row.get::<String>(9).unwrap_or_else(|_| "[]".into()),
-            tax_12m: row.get::<String>(10).unwrap_or_else(|_| "[]".into()),
-            liability_7d: row.get::<String>(11).unwrap_or_else(|_| "[]".into()),
-            liability_30d: row.get::<String>(12).unwrap_or_else(|_| "[]".into()),
-            liability_6m: row.get::<String>(13).unwrap_or_else(|_| "[]".into()),
-            liability_12m: row.get::<String>(14).unwrap_or_else(|_| "[]".into()),
-            tax_lifetime: row.get::<String>(15).unwrap_or_else(|_| "{}".into()),
-            liability_lifetime: row.get::<String>(16).unwrap_or_else(|_| "{}".into()),
-            itc_lifetime: row.get::<String>(17).unwrap_or_else(|_| "{}".into()),
-            slab_breakdown: row.get::<String>(18).unwrap_or_else(|_| "{}".into()),
-            last_aggregated_at: row.get::<String>(19).unwrap_or_default(),
+            tax_12m: row.get::<String>(9).unwrap_or_else(|_| "[]".into()),
+            liability_7d: row.get::<String>(10).unwrap_or_else(|_| "[]".into()),
+            liability_30d: row.get::<String>(11).unwrap_or_else(|_| "[]".into()),
+            liability_12m: row.get::<String>(12).unwrap_or_else(|_| "[]".into()),
+            tax_lifetime: row.get::<String>(13).unwrap_or_else(|_| "{}".into()),
+            liability_lifetime: row.get::<String>(14).unwrap_or_else(|_| "{}".into()),
+            itc_lifetime: row.get::<String>(15).unwrap_or_else(|_| "{}".into()),
+            slab_breakdown: row.get::<String>(16).unwrap_or_else(|_| "{}".into()),
+            last_aggregated_at: row.get::<String>(17).unwrap_or_default(),
         })
     } else {
         // Not aggregated yet — run aggregate on demand

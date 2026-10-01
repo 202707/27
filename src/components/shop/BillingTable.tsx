@@ -239,7 +239,8 @@ export const BillingTable = component$<BillingTableProps>(({
           </thead>
           <tbody>
             {invoices.map((inv) => {
-              const d = new Date(inv.doc_date * 1000);
+              const rawDate = inv.doc_date || inv.created_at || 0;
+              const d = new Date(rawDate > 20000000000 ? rawDate : rawDate * 1000);
               const dateStr = d.toLocaleDateString("en-IN", {
                 day: "2-digit",
                 month: "short",

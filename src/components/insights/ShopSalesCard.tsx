@@ -7,27 +7,43 @@ import { component$, useSignal } from "@builder.io/qwik";
 import { LuTrendingUp, LuShoppingBag } from "@qwikest/icons/lucide";
 import {
   type RealAnalyticsState,
+  type AnalyticsTimeRange,
   type MiniMetric,
   type BarDataPoint,
   getCurrencySymbol,
+  resolveTimeSeriesData,
 } from "./types";
 
-export const ShopSalesCard = component$<{ state?: RealAnalyticsState }>(({ state }) => {
+export const ShopSalesCard = component$<{ state?: RealAnalyticsState; timeRange?: AnalyticsTimeRange }>(({ state, timeRange = "7d" }) => {
   const hoveredBar = useSignal<number | null>(null);
 
   const sym = state?.currencySymbol || (state?.currency ? getCurrencySymbol(state.currency) : "$");
   const rawRev = state?.totalRevenue ?? 0;
-  const displayRevenue = `${sym}${(rawRev / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-  const real7d = state?.revenue7d && state.revenue7d.length === 7 ? state.revenue7d : [0, 0, 0, 0, 0, 0, 0];
-  const maxVal = Math.max(...real7d, 1);
+  const timeSeries = resolveTimeSeriesData(
+    timeRange,
+    state?.revenue7d,
+    state?.revenue30d,
+    state?.revenue12m,
+    state?.revenueLifetime,
+    rawRev / 100
+  );
 
-  const days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-  const barData: BarDataPoint[] = days.map((d, i) => {
-    const v = real7d[i] ?? 0;
+  const periodSales = timeRange === "all"
+    ? rawRev / 100
+    : timeSeries.values.reduce((sum: number, v: number) => sum + v, 0);
+
+  const displayRevenue = `${sym}${periodSales.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+  const dataVals = timeSeries.values;
+  const maxVal = Math.max(...dataVals, 1);
+  const n = dataVals.length;
+
+  const barData: BarDataPoint[] = dataVals.map((v, i) => {
     const isZero = v === 0;
+    const label = timeSeries.labels[i] || `P${i + 1}`;
     return {
-      label: d,
+      label,
       value: v,
       heightPct: isZero ? 4 : Math.min(100, Math.max(12, Math.round((v / maxVal) * 90))),
       displayVal: `${sym}${v >= 1000 ? (v / 1000).toFixed(1) + "k" : v.toLocaleString()}`,
@@ -52,7 +68,7 @@ export const ShopSalesCard = component$<{ state?: RealAnalyticsState }>(({ state
         <div class="card-top-header">
           <div class="header-text-group">
             <span class="card-date-range">Shop Sales</span>
-            <span class="card-date-sub">Current 7-Day Performance</span>
+            <span class="card-date-sub">{timeSeries.subtitle}</span>
           </div>
           <div class="header-app-chip" aria-label="Shop">
             <span class="chip-app-name">Shop</span>
@@ -63,13 +79,13 @@ export const ShopSalesCard = component$<{ state?: RealAnalyticsState }>(({ state
         <div class="main-metric-section">
           <div class="metric-label-row">
             <span class="metric-title-text">Gross Sales</span>
-            <span class="metric-subtitle-tag">(Live Telemetry)</span>
+            <span class="metric-subtitle-tag">({timeSeries.subtitle})</span>
           </div>
           <div class="metric-value-row">
             <span class="metric-big-number">{displayRevenue}</span>
-            <span class={`pill-badge ${rawRev > 0 ? "positive" : ""}`}>
+            <span class={`pill-badge ${periodSales > 0 ? "positive" : ""}`}>
               <LuTrendingUp style="width:11px;height:11px" />
-              {rawRev > 0 ? "+100%" : "0.0%"}
+              {periodSales > 0 ? "+100%" : "0.0%"}
             </span>
           </div>
         </div>
@@ -92,33 +108,56 @@ export const ShopSalesCard = component$<{ state?: RealAnalyticsState }>(({ state
               <div class="chart-grid-line" />
             </div>
 
-            <div class="bars-flex-row">
-              {barData.map((bar, idx) => (
-                <div
-                  key={bar.label}
-                  class="bar-column-wrap"
-                  onMouseEnter$={() => (hoveredBar.value = idx)}
-                  onMouseLeave$={() => (hoveredBar.value = null)}
-                >
-                  {hoveredBar.value === idx && (
-                    <div class="bar-tooltip">{bar.displayVal}</div>
-                  )}
-                  <div class="bar-track">
-                    <div
-                      class="bar-fill"
+            <div class="bars-flex-row" style={{ gap: n > 14 ? "3px" : "8px" }}>
+              {barData.map((bar, idx) => {
+                const showLabel = n === 12
+                  ? (idx % 2 === 0)
+                  : (n < 12 || idx === 0 || idx === n - 1 || idx % 5 === 0);
+                return (
+                  <div
+                    key={`${bar.label}-${idx}`}
+                    class="bar-column-wrap"
+                    style={{ overflow: "visible", position: "relative" }}
+                    onMouseEnter$={() => (hoveredBar.value = idx)}
+                    onMouseLeave$={() => (hoveredBar.value = null)}
+                  >
+                    {hoveredBar.value === idx && (
+                      <div
+                        class="bar-tooltip"
+                        style={{
+                          top: "-28px",
+                          left: idx === 0 ? "0" : idx === n - 1 ? "auto" : "50%",
+                          right: idx === n - 1 ? "0" : "auto",
+                          transform: idx === 0 || idx === n - 1 ? "none" : "translateX(-50%)",
+                          zIndex: 9999,
+                        }}
+                      >
+                        {bar.displayVal}
+                      </div>
+                    )}
+                    <div class="bar-track">
+                      <div
+                        class="bar-fill"
+                        style={{
+                          height: `${bar.heightPct}%`,
+                          background: bar.value > 0
+                            ? (idx === 2 ? "linear-gradient(180deg, #059669 0%, #047857 100%)" : "linear-gradient(180deg, #10B981 0%, #047857 100%)")
+                            : "var(--border)",
+                        }}
+                      />
+                    </div>
+                    <span
+                      class={`bar-x-label ${hoveredBar.value === idx ? "active" : ""}`}
                       style={{
-                        height: `${bar.heightPct}%`,
-                        background: bar.value > 0
-                          ? (idx === 2 ? "linear-gradient(180deg, #059669 0%, #047857 100%)" : "linear-gradient(180deg, #10B981 0%, #047857 100%)")
-                          : "var(--border)",
+                        visibility: showLabel ? "visible" : "hidden",
+                        fontSize: n > 12 ? "0.68rem" : "0.75rem",
                       }}
-                    />
+                    >
+                      {bar.label}
+                    </span>
                   </div>
-                  <span class={`bar-x-label ${hoveredBar.value === idx ? "active" : ""}`}>
-                    {bar.label}
-                  </span>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         </div>

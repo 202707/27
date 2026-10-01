@@ -8,6 +8,7 @@ import { CountrySelect } from "~/components/common/Country";
 import { CountryCurrencySelect } from "~/components/common/CountryCurrency";
 import { MediaPickerModal, type MediaItem } from "~/components/media/MediaPickerModal";
 import { LuTrash2, LuPrinter, LuBuilding, LuReceipt, LuFolderOpen } from "@qwikest/icons/lucide";
+import { toLocalDateStr } from "~/lib/fin-format";
 
 const REGIMES = [
   {
@@ -114,7 +115,7 @@ export default component$(() => {
         form.phone               = c.phone ?? "";
         form.state_code          = c.state_code ?? "";
         form.lut_number          = c.lut_number ?? "";
-        form.lut_valid_until     = c.lut_valid_until ? new Date(c.lut_valid_until * 1000).toISOString().slice(0, 10) : "";
+        form.lut_valid_until     = c.lut_valid_until ? toLocalDateStr(c.lut_valid_until) : "";
         form.default_bill_design = c.default_bill_design ?? "dotmatrix";
         form.header_top_text     = c.header_top_text ?? "[ OM ]";
         form.invoice_title_text  = c.invoice_title_text ?? "[ GST INVOICE ]";
@@ -149,7 +150,7 @@ export default component$(() => {
     saving.value = true;
     err.value    = null;
     try {
-      const lutTimestamp = form.lut_valid_until ? Math.floor(new Date(form.lut_valid_until).getTime() / 1000) : null;
+      const lutTimestamp = form.lut_valid_until ? Math.floor(new Date(form.lut_valid_until + "T00:00:00").getTime() / 1000) : null;
       await invoke("fin_set_tax_regime", {
         args: {
           regime:              form.regime,

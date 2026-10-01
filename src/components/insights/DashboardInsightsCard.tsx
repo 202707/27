@@ -12,6 +12,7 @@ import { useAppContext } from "~/lib/app-context";
 import cardStyles from "./insights.css?inline";
 import {
   type RealAnalyticsState,
+  type AnalyticsTimeRange,
   createDefaultAnalyticsState,
   getCachedAnalyticsState,
   setCachedAnalyticsState,
@@ -57,33 +58,33 @@ export function getCardCanonicalKey(appId: string): string {
   return norm;
 }
 
-export function renderCardByAppId(appId: string, state: RealAnalyticsState, keyPrefix = "") {
+export function renderCardByAppId(appId: string, state: RealAnalyticsState, keyPrefix = "", timeRange?: AnalyticsTimeRange) {
   const canonical = getCardCanonicalKey(appId);
   switch (canonical) {
     case "links":
-      return <LinkInBioCard key={`${keyPrefix}links`} state={state} />;
+      return <LinkInBioCard key={`${keyPrefix}links`} state={state} timeRange={timeRange} />;
     case "subscribers":
-      return <SubscribersCard key={`${keyPrefix}subscribers`} state={state} />;
+      return <SubscribersCard key={`${keyPrefix}subscribers`} state={state} timeRange={timeRange} />;
     case "shop-sales":
-      return <ShopSalesCard key={`${keyPrefix}shop-sales`} state={state} />;
+      return <ShopSalesCard key={`${keyPrefix}shop-sales`} state={state} timeRange={timeRange} />;
     case "shop-orders":
-      return <ShopOrdersCard key={`${keyPrefix}shop-orders`} state={state} />;
+      return <ShopOrdersCard key={`${keyPrefix}shop-orders`} state={state} timeRange={timeRange} />;
     case "accounts":
-      return <AccountsCard key={`${keyPrefix}accounts`} state={state} />;
+      return <AccountsCard key={`${keyPrefix}accounts`} state={state} timeRange={timeRange} />;
     case "tax":
-      return <TaxCard key={`${keyPrefix}tax`} state={state} />;
+      return <TaxCard key={`${keyPrefix}tax`} state={state} timeRange={timeRange} />;
     case "website":
-      return <WebsiteTrafficCard key={`${keyPrefix}website`} state={state} />;
+      return <WebsiteTrafficCard key={`${keyPrefix}website`} state={state} timeRange={timeRange} />;
     case "crm":
-      return <CrmCard key={`${keyPrefix}crm`} state={state} />;
+      return <CrmCard key={`${keyPrefix}crm`} state={state} timeRange={timeRange} />;
     case "content":
-      return <ContentCard key={`${keyPrefix}content`} state={state} />;
+      return <ContentCard key={`${keyPrefix}content`} state={state} timeRange={timeRange} />;
     case "agents":
-      return <AgentsCard key={`${keyPrefix}agents`} state={state} />;
+      return <AgentsCard key={`${keyPrefix}agents`} state={state} timeRange={timeRange} />;
     case "community":
-      return <CommunityCard key={`${keyPrefix}community`} state={state} />;
+      return <CommunityCard key={`${keyPrefix}community`} state={state} timeRange={timeRange} />;
     case "social":
-      return <SocialCard key={`${keyPrefix}social`} state={state} />;
+      return <SocialCard key={`${keyPrefix}social`} state={state} timeRange={timeRange} />;
     default:
       return null;
   }

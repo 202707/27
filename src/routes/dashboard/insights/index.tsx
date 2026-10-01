@@ -11,7 +11,6 @@ import { component$, useSignal, useStyles$, useVisibleTask$, $ } from "@builder.
 import type { DocumentHead } from "@builder.io/qwik-city";
 import {
   LuRefreshCw,
-  LuTrendingUp,
   LuLayers,
   LuCheck,
   LuShoppingBag,
@@ -20,6 +19,10 @@ import {
   LuBookOpen,
   LuBot,
   LuLandmark,
+  LuReceipt,
+  LuMail,
+  LuShare2,
+  LuMessageSquare,
   LuSearch,
   LuX,
 } from "@qwikest/icons/lucide";
@@ -42,6 +45,7 @@ import {
   setCachedAnalyticsState,
   safeInvoke,
   type RealAnalyticsState,
+  type AnalyticsTimeRange,
 } from "~/components/insights";
 import { MobileAppDock } from "~/components/MobileAppDock";
 import { useAppContext } from "~/lib/app-context";
@@ -61,7 +65,7 @@ export default component$(() => {
   useStyles$(cardStyles);
   const ctx = useAppContext();
   const activeCategory = useSignal<string>("all");
-  const searchQuery = useSignal<string>("");
+  const selectedTimeRange = useSignal<AnalyticsTimeRange>("7d");
   const isRefreshing = useSignal(false);
   const refreshSuccess = useSignal(false);
 
@@ -96,21 +100,50 @@ export default component$(() => {
 
     // 2. Non-blocking deferred background fetch (after app startup / routing completes)
     const runDeferredFetch = async () => {
-      if (!isMounted) return;
       try {
         const installed = ctx.installedApps.value || [];
+
+        // 60-minute recomputation window: only recompute CTEs automatically on visit once every 60 minutes
+        const RECOMPUTE_INTERVAL_MS = 60 * 60 * 1000; // 60 min
+        const lastRecompute = typeof window !== "undefined"
+          ? Number(localStorage.getItem("bk-insights-last-recompute") || 0)
+          : 0;
+        const now = Date.now();
+        const shouldRecompute = (now - lastRecompute) >= RECOMPUTE_INTERVAL_MS;
+
+        if (shouldRecompute) {
+          if (isMounted) isRefreshing.value = true;
+          if (typeof window !== "undefined") {
+            localStorage.setItem("bk-insights-last-recompute", String(now));
+          }
+
+          // Force all active domain aggregation CTEs to recompute against latest transactions
+          // Runs to completion on the Tauri runtime even if user navigates away
+          await Promise.allSettled([
+            safeInvoke("aggregate_analytics", { forceRefresh: true, force_refresh: true }, null, 5000),
+            safeInvoke("aggregate_content_analytics", undefined, null, 5000),
+            safeInvoke("aggregate_agent_analytics_cmd", undefined, null, 5000),
+            safeInvoke("aggregate_crm_analytics", undefined, null, 5000),
+            safeInvoke("shop_aggregate_billing_analytics", undefined, null, 5000),
+            safeInvoke("fin_aggregate_accounts_analytics", undefined, null, 5000),
+            safeInvoke("fin_aggregate_tax_analytics", undefined, null, 5000),
+            safeInvoke("aggregate_community_analytics", undefined, null, 5000),
+          ]);
+        }
+
         const [profileAppsData, fresh] = await Promise.all([
           safeInvoke<{ installed: string[]; pinned: string[] }>("get_profile_apps", undefined, { installed, pinned: [] }, 1500),
           fetchGlobalAnalytics(installed, true),
         ]);
 
-        if (!isMounted) return;
         const pinned = profileAppsData?.pinned || [];
         const inst = profileAppsData?.installed || installed;
 
-        pinnedApps.value = pinned;
-        installedAppsList.value = inst;
-        analyticsState.value = fresh;
+        if (isMounted) {
+          pinnedApps.value = pinned;
+          installedAppsList.value = inst;
+          analyticsState.value = fresh;
+        }
         setCachedAnalyticsState(fresh);
 
         insightsSessionCache.current = {
@@ -118,8 +151,25 @@ export default component$(() => {
           pinned,
           installed: inst,
         };
+
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("analytics-refresh"));
+        }
+
+        if (shouldRecompute && isMounted) {
+          refreshSuccess.value = true;
+          setTimeout(() => {
+            if (isMounted) refreshSuccess.value = false;
+          }, 2000);
+        }
       } catch (err) {
         console.error("[insights] deferred fetch error:", err);
+      } finally {
+        if (isMounted) {
+          setTimeout(() => {
+            if (isMounted) isRefreshing.value = false;
+          }, 300);
+        }
       }
     };
 
@@ -137,6 +187,7 @@ export default component$(() => {
     try {
       insightsSessionCache.current = null;
       const currentInstalled = ctx.installedApps.value || [];
+
       const [profileAppsData, freshData] = await Promise.all([
         safeInvoke<{ installed: string[]; pinned: string[] }>("get_profile_apps", undefined, { installed: currentInstalled, pinned: [] }, 1500),
         fetchGlobalAnalytics(currentInstalled, true),
@@ -155,16 +206,20 @@ export default component$(() => {
         installed: inst,
       };
 
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("analytics-refresh"));
+      }
+
       refreshSuccess.value = true;
       setTimeout(() => {
         refreshSuccess.value = false;
-      }, 2500);
+      }, 1500);
     } catch (e) {
       console.error("[insights] refresh failed:", e);
     } finally {
       setTimeout(() => {
         isRefreshing.value = false;
-      }, 400);
+      }, 250);
     }
   });
 
@@ -193,7 +248,7 @@ export default component$(() => {
   const renderInstalledAndDefaultCards = () => {
     const st = analyticsState.value;
     const cat = activeCategory.value;
-    const query = searchQuery.value.toLowerCase().trim();
+    const query = ctx.insightsSearchQuery.value.toLowerCase().trim();
 
     // Priority ordering: Pinned Apps -> Installed Apps -> Default Core Apps
     const orderedCardKeys: string[] = [];
@@ -217,13 +272,17 @@ export default component$(() => {
 
     const isEligibleCategory = (cardType: string) => {
       if (cat === "all") return true;
-      if (cat === "finance") return cardType === "accounts" || cardType === "tax";
-      if (cat === "sales") return cardType === "shop-sales" || cardType === "shop-orders";
-      if (cat === "traffic") return cardType === "website" || cardType === "social" || cardType === "links" || cardType === "subscribers";
-      if (cat === "crm") return cardType === "crm" || cardType === "shop-sales";
-      if (cat === "content") return cardType === "content" || cardType === "subscribers" || cardType === "website";
-      if (cat === "agents") return cardType === "agents" || cardType === "community";
-      return true;
+      if (cat === "shop") return cardType === "shop-sales" || cardType === "shop-orders";
+      if (cat === "accounts") return cardType === "accounts";
+      if (cat === "tax") return cardType === "tax";
+      if (cat === "crm") return cardType === "crm";
+      if (cat === "website") return cardType === "website" || cardType === "links";
+      if (cat === "agents") return cardType === "agents";
+      if (cat === "content") return cardType === "content";
+      if (cat === "subscribers") return cardType === "subscribers";
+      if (cat === "social") return cardType === "social";
+      if (cat === "community") return cardType === "community";
+      return cardType === cat;
     };
 
     const matchesSearch = (cardKey: string, cardTitle: string, keywords: string[] = []) => {
@@ -241,62 +300,62 @@ export default component$(() => {
       switch (cardKey) {
         case "shop-sales":
           if (matchesSearch("shop-sales", "Shop Sales & Revenue", ["sales", "revenue", "orders", "store", "ecommerce", "income", "gmv", "gross", "shop"])) {
-            renderedCards.push(<ShopSalesCard key="shop-sales" state={st} />);
+            renderedCards.push(<ShopSalesCard key="shop-sales" state={st} timeRange={selectedTimeRange.value} />);
           }
           break;
         case "shop-orders":
           if (matchesSearch("shop-orders", "Shop Orders & Spend", ["orders", "fulfillment", "store", "units", "inventory", "shipping", "spend", "purchases", "cost", "shop", "ads"])) {
-            renderedCards.push(<ShopOrdersCard key="shop-orders" state={st} />);
+            renderedCards.push(<ShopOrdersCard key="shop-orders" state={st} timeRange={selectedTimeRange.value} />);
           }
           break;
         case "accounts":
           if (matchesSearch("accounts", "Accounts & Financial Books", ["accounts", "finance", "books", "invoices", "expenses", "cashflow", "balance", "bank", "payroll", "profit", "assets", "liabilities"])) {
-            renderedCards.push(<AccountsCard key="accounts" state={st} />);
+            renderedCards.push(<AccountsCard key="accounts" state={st} timeRange={selectedTimeRange.value} />);
           }
           break;
         case "tax":
           if (matchesSearch("tax", "Tax & VAT Liability", ["tax", "vat", "gst", "liability", "deductions", "filing", "compliance", "itc", "einvoice", "eway"])) {
-            renderedCards.push(<TaxCard key="tax" state={st} />);
+            renderedCards.push(<TaxCard key="tax" state={st} timeRange={selectedTimeRange.value} />);
           }
           break;
         case "links":
           if (matchesSearch("links", "Link in Bio", ["links", "link in bio", "bio", "clicks", "landing", "profile", "urls", "buttons", "actions", "biolinks"])) {
-            renderedCards.push(<LinkInBioCard key="links" state={st} />);
+            renderedCards.push(<LinkInBioCard key="links" state={st} timeRange={selectedTimeRange.value} />);
           }
           break;
         case "website":
           if (matchesSearch("website", "Website Traffic & Reach", ["website", "traffic", "visitors", "pageviews", "analytics", "views", "sessions", "web", "reach"])) {
-            renderedCards.push(<WebsiteTrafficCard key="website" state={st} />);
+            renderedCards.push(<WebsiteTrafficCard key="website" state={st} timeRange={selectedTimeRange.value} />);
           }
           break;
         case "crm":
           if (matchesSearch("crm", "CRM & Sales Pipeline", ["crm", "pipeline", "deals", "contacts", "leads", "customers", "opportunities", "sales"])) {
-            renderedCards.push(<CrmCard key="crm" state={st} />);
+            renderedCards.push(<CrmCard key="crm" state={st} timeRange={selectedTimeRange.value} />);
           }
           break;
         case "content":
           if (matchesSearch("content", "Content & Publishing", ["content", "blog", "posts", "articles", "newsletter", "docs", "media", "publishing", "views"])) {
-            renderedCards.push(<ContentCard key="content" state={st} />);
+            renderedCards.push(<ContentCard key="content" state={st} timeRange={selectedTimeRange.value} />);
           }
           break;
         case "subscribers":
           if (matchesSearch("subscribers", "Subscribers & Audience", ["subscribers", "subscriber", "newsletter", "email", "audience", "opens", "bounces", "health", "reach"])) {
-            renderedCards.push(<SubscribersCard key="subscribers" state={st} />);
+            renderedCards.push(<SubscribersCard key="subscribers" state={st} timeRange={selectedTimeRange.value} />);
           }
           break;
         case "agents":
           if (matchesSearch("agents", "AI Agents & Automations", ["agents", "ai", "automations", "commands", "tools", "tasks", "bot", "chat", "sessions", "tokens", "cost", "models"])) {
-            renderedCards.push(<AgentsCard key="agents" state={st} />);
+            renderedCards.push(<AgentsCard key="agents" state={st} timeRange={selectedTimeRange.value} />);
           }
           break;
         case "community":
           if (matchesSearch("community", "Community & Forums", ["community", "forums", "members", "discussions", "engagement", "posts", "threads"])) {
-            renderedCards.push(<CommunityCard key="community" state={st} />);
+            renderedCards.push(<CommunityCard key="community" state={st} timeRange={selectedTimeRange.value} />);
           }
           break;
         case "social":
           if (matchesSearch("social", "Social Media & Growth", ["social", "media", "channels", "followers", "reach", "growth", "posts", "accounts"])) {
-            renderedCards.push(<SocialCard key="social" state={st} />);
+            renderedCards.push(<SocialCard key="social" state={st} timeRange={selectedTimeRange.value} />);
           }
           break;
       }
@@ -307,19 +366,19 @@ export default component$(() => {
         <div class="insights-empty-wrap">
           <LuSearch style="width: 28px; height: 28px; color: var(--text-secondary); opacity: 0.5;" />
           <p class="insights-empty-title">
-            {query ? `No cards found matching "${searchQuery.value}"` : "No telemetry cards in this category"}
+            {query ? `No cards found matching "${ctx.insightsSearchQuery.value}"` : "No telemetry cards in this category"}
           </p>
           <p class="insights-empty-subtitle">
             {query
               ? 'Try searching for other metrics such as "sales", "tax", "traffic", "crm", or "agents".'
-              : "Switch to 'All Active' to view all telemetry cards."}
+              : "Switch to 'All' to view all telemetry cards."}
           </p>
           {(query || cat !== "all") && (
             <button
               type="button"
               class="insights-empty-reset-btn"
               onClick$={() => {
-                searchQuery.value = "";
+                ctx.insightsSearchQuery.value = "";
                 activeCategory.value = "all";
               }}
             >
@@ -335,22 +394,6 @@ export default component$(() => {
 
   return (
     <div class="insights-page-root">
-      {/* Top Header Card */}
-      <div class="insights-header-card">
-        <div class="header-left">
-          <div class="header-title-row">
-            <h1 class="header-title">Insights & Telemetry</h1>
-            <span class="header-badge">
-              <LuTrendingUp style="width:12px;height:12px" />
-              Live Pulse
-            </span>
-          </div>
-          <p class="header-subtitle">
-            Omnichannel performance, sales, financial books, traffic & AI automation metrics for your workspace.
-          </p>
-        </div>
-      </div>
-
       {/* Category Toggle Filter Bar with Search & Refresh at Right End */}
       <div class="filter-bar-container">
         {/* Toggle Group (AgentTabs styling with 0.5rem radius) */}
@@ -361,34 +404,34 @@ export default component$(() => {
             onClick$={() => { activeCategory.value = "all"; }}
           >
             <LuLayers style="width:13px;height:13px" />
-            All Active
+            All
           </button>
 
           <button
             type="button"
-            class={`toggle-tab-btn ${activeCategory.value === "finance" ? "active" : ""}`}
-            onClick$={() => { activeCategory.value = "finance"; }}
-          >
-            <LuLandmark style="width:13px;height:13px" />
-            Finance & Tax
-          </button>
-
-          <button
-            type="button"
-            class={`toggle-tab-btn ${activeCategory.value === "sales" ? "active" : ""}`}
-            onClick$={() => { activeCategory.value = "sales"; }}
+            class={`toggle-tab-btn ${activeCategory.value === "shop" ? "active" : ""}`}
+            onClick$={() => { activeCategory.value = "shop"; }}
           >
             <LuShoppingBag style="width:13px;height:13px" />
-            Sales & Spend
+            Shop
           </button>
 
           <button
             type="button"
-            class={`toggle-tab-btn ${activeCategory.value === "traffic" ? "active" : ""}`}
-            onClick$={() => { activeCategory.value = "traffic"; }}
+            class={`toggle-tab-btn ${activeCategory.value === "accounts" ? "active" : ""}`}
+            onClick$={() => { activeCategory.value = "accounts"; }}
           >
-            <LuGlobe style="width:13px;height:13px" />
-            Audience & Traffic
+            <LuLandmark style="width:13px;height:13px" />
+            Accounts
+          </button>
+
+          <button
+            type="button"
+            class={`toggle-tab-btn ${activeCategory.value === "tax" ? "active" : ""}`}
+            onClick$={() => { activeCategory.value = "tax"; }}
+          >
+            <LuReceipt style="width:13px;height:13px" />
+            Tax
           </button>
 
           <button
@@ -397,16 +440,16 @@ export default component$(() => {
             onClick$={() => { activeCategory.value = "crm"; }}
           >
             <LuUsers style="width:13px;height:13px" />
-            CRM & Pipeline
+            CRM
           </button>
 
           <button
             type="button"
-            class={`toggle-tab-btn ${activeCategory.value === "content" ? "active" : ""}`}
-            onClick$={() => { activeCategory.value = "content"; }}
+            class={`toggle-tab-btn ${activeCategory.value === "website" ? "active" : ""}`}
+            onClick$={() => { activeCategory.value = "website"; }}
           >
-            <LuBookOpen style="width:13px;height:13px" />
-            Content & Media
+            <LuGlobe style="width:13px;height:13px" />
+            Website
           </button>
 
           <button
@@ -415,34 +458,103 @@ export default component$(() => {
             onClick$={() => { activeCategory.value = "agents"; }}
           >
             <LuBot style="width:13px;height:13px" />
-            AI & Community
+            Agents
+          </button>
+
+          <button
+            type="button"
+            class={`toggle-tab-btn ${activeCategory.value === "content" ? "active" : ""}`}
+            onClick$={() => { activeCategory.value = "content"; }}
+          >
+            <LuBookOpen style="width:13px;height:13px" />
+            Content
+          </button>
+
+          <button
+            type="button"
+            class={`toggle-tab-btn ${activeCategory.value === "subscribers" ? "active" : ""}`}
+            onClick$={() => { activeCategory.value = "subscribers"; }}
+          >
+            <LuMail style="width:13px;height:13px" />
+            Subscribers
+          </button>
+
+          <button
+            type="button"
+            class={`toggle-tab-btn ${activeCategory.value === "social" ? "active" : ""}`}
+            onClick$={() => { activeCategory.value = "social"; }}
+          >
+            <LuShare2 style="width:13px;height:13px" />
+            Social
+          </button>
+
+          <button
+            type="button"
+            class={`toggle-tab-btn ${activeCategory.value === "community" ? "active" : ""}`}
+            onClick$={() => { activeCategory.value = "community"; }}
+          >
+            <LuMessageSquare style="width:13px;height:13px" />
+            Community
           </button>
         </div>
 
-        {/* Right-aligned Search Bar and Refresh Button */}
+        {/* Right-aligned Search Bar, Time Range & Refresh Button */}
         <div class="filter-right-actions">
+          {/* Search bar (mobile only on page; on desktop/tablet it lives in AppTopbar) */}
           <div class="filter-search-wrap">
             <LuSearch class="filter-search-icon" />
             <input
               type="text"
               class="filter-search-input"
-              placeholder="Search metrics or cards..."
-              value={searchQuery.value}
+              placeholder="Search..."
+              value={ctx.insightsSearchQuery.value}
               onInput$={(e) => {
-                searchQuery.value = (e.target as HTMLInputElement).value;
+                ctx.insightsSearchQuery.value = (e.target as HTMLInputElement).value;
               }}
               aria-label="Search telemetry cards"
             />
-            {searchQuery.value && (
+            {ctx.insightsSearchQuery.value && (
               <button
                 type="button"
                 class="filter-search-clear-btn"
-                onClick$={() => { searchQuery.value = ""; }}
+                onClick$={() => { ctx.insightsSearchQuery.value = ""; }}
                 aria-label="Clear search"
               >
                 <LuX style="width: 13px; height: 13px;" />
               </button>
             )}
+          </div>
+
+          {/* Time Horizon Segmented Control (ALL | 7D | 30D | 12M) directly before refresh button */}
+          <div class="time-range-toggle-group" role="group" aria-label="Time horizon filter">
+            <button
+              type="button"
+              class={`time-range-btn ${selectedTimeRange.value === "all" ? "active" : ""}`}
+              onClick$={() => { selectedTimeRange.value = "all"; }}
+            >
+              ALL
+            </button>
+            <button
+              type="button"
+              class={`time-range-btn ${selectedTimeRange.value === "7d" ? "active" : ""}`}
+              onClick$={() => { selectedTimeRange.value = "7d"; }}
+            >
+              7D
+            </button>
+            <button
+              type="button"
+              class={`time-range-btn ${selectedTimeRange.value === "30d" ? "active" : ""}`}
+              onClick$={() => { selectedTimeRange.value = "30d"; }}
+            >
+              30D
+            </button>
+            <button
+              type="button"
+              class={`time-range-btn ${selectedTimeRange.value === "12m" ? "active" : ""}`}
+              onClick$={() => { selectedTimeRange.value = "12m"; }}
+            >
+              12M
+            </button>
           </div>
 
           <button
@@ -463,7 +575,7 @@ export default component$(() => {
       </div>
 
       {/* Cards Grid: Render direct imported cards dynamically by priority */}
-      <div class={["insights-cards-grid", ctx.agentChatOpen?.value ? "agent-open" : ""]}>
+      <div class={`insights-cards-grid ${isRefreshing.value ? "is-refreshing" : ""}`}>
         {renderInstalledAndDefaultCards()}
       </div>
 

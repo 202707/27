@@ -192,12 +192,13 @@ export default component$(() => {
 
     // Group invoices
     for (const inv of ctx.invoices) {
-      const d = new Date(inv.doc_date * 1000);
+      const ts = inv.doc_date ? (inv.doc_date > 20000000000 ? inv.doc_date : inv.doc_date * 1000) : (inv.created_at ? (inv.created_at > 20000000000 ? inv.created_at : inv.created_at * 1000) : 0);
+      const d = new Date(ts);
       let key = "";
       if (timeRange.value === "7d" || timeRange.value === "30d") {
-        key = d.toISOString().slice(5, 10); // MM-DD
+        key = `${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; // MM-DD
       } else if (timeRange.value === "12m") {
-        key = d.toISOString().slice(0, 7); // YYYY-MM
+        key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; // YYYY-MM
       } else {
         key = d.getFullYear().toString(); // YYYY
       }
@@ -212,12 +213,13 @@ export default component$(() => {
 
     // Group KOTs
     for (const kot of ctx.kots) {
-      const d = new Date(kot.created_at * 1000);
+      const ts = kot.created_at ? (kot.created_at > 20000000000 ? kot.created_at : kot.created_at * 1000) : 0;
+      const d = new Date(ts);
       let key = "";
       if (timeRange.value === "7d" || timeRange.value === "30d") {
-        key = d.toISOString().slice(5, 10);
+        key = `${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
       } else if (timeRange.value === "12m") {
-        key = d.toISOString().slice(0, 7);
+        key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
       } else {
         key = d.getFullYear().toString();
       }

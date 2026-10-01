@@ -14,13 +14,14 @@ import {
 } from "@qwikest/icons/lucide";
 import { RestaurantContext } from "~/routes/dashboard/shop/restaurant/layout";
 import { NewReservationSlideOver } from "~/components/shop/stays/NewReservationSlideOver";
+import { toLocalDateStr } from "~/lib/fin-format";
 
 export default component$(() => {
   const ctx = useContext(RestaurantContext);
   const filterStatus = useSignal("all");
   const showNewResModal = useSignal(false);
 
-  const todayStr = new Date().toISOString().split("T")[0];
+  const todayStr = toLocalDateStr();
 
   const tableLocationIds = new Set(ctx.tables.map((t) => t.id));
   const restaurantReservations = ctx.reservations.filter((r) => {
@@ -31,7 +32,7 @@ export default component$(() => {
   });
 
   const todayReservations = restaurantReservations.filter((r) => {
-    const d = new Date(r.slot_start * 1000).toISOString().split("T")[0];
+    const d = toLocalDateStr(r.slot_start);
     return d === todayStr && r.status !== "cancelled";
   });
 

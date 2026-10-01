@@ -190,12 +190,13 @@ export default component$(() => {
     // Group reservations by date
     for (const res of ctx.reservations) {
       if (!res.created_at) continue;
-      const d = new Date(res.created_at * 1000);
+      const ts = res.created_at > 20000000000 ? res.created_at : res.created_at * 1000;
+      const d = new Date(ts);
       let key = "";
       if (timeRange.value === "7d" || timeRange.value === "30d") {
-        key = d.toISOString().slice(5, 10); // MM-DD
+        key = `${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; // MM-DD
       } else if (timeRange.value === "12m") {
-        key = d.toISOString().slice(0, 7); // YYYY-MM
+        key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; // YYYY-MM
       } else {
         key = d.getFullYear().toString(); // YYYY
       }
@@ -210,12 +211,13 @@ export default component$(() => {
     // Group folios by date
     for (const fol of ctx.folios) {
       if (!fol.created_at) continue;
-      const d = new Date(fol.created_at * 1000);
+      const ts = fol.created_at > 20000000000 ? fol.created_at : fol.created_at * 1000;
+      const d = new Date(ts);
       let key = "";
       if (timeRange.value === "7d" || timeRange.value === "30d") {
-        key = d.toISOString().slice(5, 10);
+        key = `${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
       } else if (timeRange.value === "12m") {
-        key = d.toISOString().slice(0, 7);
+        key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
       } else {
         key = d.getFullYear().toString();
       }

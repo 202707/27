@@ -48,12 +48,23 @@ export default component$(() => {
     state.loading = true;
     state.error   = "";
     try {
-      const data: any = await invoke("shop_get_billing_analytics", {});
+      let data: any = await invoke("shop_get_billing_analytics", {});
       state.analytics = data ?? null;
+      state.loading = false;
+
+      // Deferred background check: if never aggregated or older than 60m, re-aggregate
+      const lastAgg = data?.last_aggregated_at && data.last_aggregated_at !== "never"
+        ? new Date(data.last_aggregated_at).getTime()
+        : 0;
+      const isStale = !lastAgg || isNaN(lastAgg) || (Date.now() - lastAgg > 60 * 60 * 1000);
+      if (isStale) {
+        await invoke("shop_aggregate_billing_analytics", {});
+        data = await invoke("shop_get_billing_analytics", {});
+        state.analytics = data ?? null;
+      }
     } catch (e) {
       console.error("[BillingLayout] get failed:", e);
       state.error = String(e);
-    } finally {
       state.loading = false;
     }
   });

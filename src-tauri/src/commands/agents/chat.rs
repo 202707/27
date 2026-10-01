@@ -11,7 +11,7 @@
 // - Tool calls dispatch via `super::tools::execute`.
 
 use crate::AppState;
-use super::analytics::{aggregate_agent_analytics, estimate_cost, estimate_tokens};
+use super::analytics::{aggregate_agent_analytics, estimate_cost_breakdown, estimate_tokens};
 use super::tools::{self, ToolCtx};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -78,6 +78,10 @@ pub struct ChatSession {
     pub total_tokens: i64,
     pub prompt_tokens: i64,
     pub completion_tokens: i64,
+    pub reasoning_tokens: i64,
+    pub prompt_cost: f64,
+    pub completion_cost: f64,
+    pub reasoning_cost: f64,
     pub total_cost: f64,
     pub message_count: i64,
     pub tool_call_count: i64,
@@ -840,6 +844,7 @@ fn get_openai_tools(tools_list: &[tools::ToolSpec]) -> Vec<Value> {
 
 struct TurnResult {
     assistant_text: String,
+    reasoning_text: String,
     tool_use_blocks: Vec<ToolUseBlock>,
     extra_content: Option<Value>,
 }
@@ -910,8 +915,8 @@ async fn run_openai_compatible_turn(
 
     if is_openrouter {
         req = req
-            .header("HTTP-Referer", "https://businesskit.io")
-            .header("X-Title", "BusinessKit AI");
+            .header("HTTP-Referer", "https://businesskit.ai")
+            .header("X-Title", "BusinessKit");
     }
 
     let resp = req
@@ -929,6 +934,7 @@ async fn run_openai_compatible_turn(
     let mut buffer = String::new();
 
     let mut assistant_text = String::new();
+    let mut reasoning_text = String::new();
     let mut extra_content: Option<Value> = None;
     // Map tool_call index -> (id, name, accumulated_args)
     let mut tool_calls_map: HashMap<usize, (String, String, String)> = HashMap::new();
@@ -965,6 +971,18 @@ async fn run_openai_compatible_turn(
                             if let Some(delta) = choice.get("delta") {
                                 if let Some(ec) = delta.get("extra_content") {
                                     extra_content = Some(ec.clone());
+                                }
+
+                                // 0. Reasoning / thinking token delta
+                                if let Some(r) = delta
+                                    .get("reasoning_content")
+                                    .or_else(|| delta.get("reasoning"))
+                                    .or_else(|| delta.get("thinking"))
+                                    .and_then(Value::as_str)
+                                {
+                                    if !r.is_empty() {
+                                        reasoning_text.push_str(r);
+                                    }
                                 }
 
                                 // 1. Text token delta
@@ -1041,6 +1059,7 @@ async fn run_openai_compatible_turn(
 
     Ok(TurnResult {
         assistant_text,
+        reasoning_text,
         tool_use_blocks,
         extra_content,
     })
@@ -1112,6 +1131,7 @@ async fn run_anthropic_turn(
     let mut buffer = String::new();
 
     let mut assistant_text = String::new();
+    let mut reasoning_text = String::new();
     let mut current_block_type = String::new();
     let mut current_tool_id = String::new();
     let mut current_tool_name = String::new();
@@ -1165,6 +1185,10 @@ async fn run_anthropic_turn(
                                             },
                                         );
                                     }
+                                } else if delta_type == "thinking_delta" {
+                                    if let Some(t) = delta.get("thinking").and_then(Value::as_str) {
+                                        reasoning_text.push_str(t);
+                                    }
                                 } else if delta_type == "input_json_delta" {
                                     if let Some(p) = delta.get("partial_json").and_then(Value::as_str) {
                                         current_tool_json.push_str(p);
@@ -1193,6 +1217,7 @@ async fn run_anthropic_turn(
 
     Ok(TurnResult {
         assistant_text,
+        reasoning_text,
         tool_use_blocks,
         extra_content: None,
     })
@@ -1291,6 +1316,10 @@ pub async fn start_chat_session(
                     total_tokens: 0,
                     prompt_tokens: 0,
                     completion_tokens: 0,
+                    reasoning_tokens: 0,
+                    prompt_cost: 0.0,
+                    completion_cost: 0.0,
+                    reasoning_cost: 0.0,
                     total_cost: 0.0,
                     message_count: 0,
                     tool_call_count: 0,
@@ -1305,8 +1334,8 @@ pub async fn start_chat_session(
     }
 
     conn.execute(
-        "INSERT INTO agent_chat_sessions (id, profile_id, user_id, staff_id, title, model, provider, mode, domain, cli_resume_ref, total_tokens, prompt_tokens, completion_tokens, total_cost, message_count, tool_call_count, last_message_preview, created_at, updated_at) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, NULL, 0, 0, 0, 0.0, 0, 0, NULL, strftime('%s','now'), strftime('%s','now'))",
+        "INSERT INTO agent_chat_sessions (id, profile_id, user_id, staff_id, title, model, provider, mode, domain, cli_resume_ref, total_tokens, prompt_tokens, completion_tokens, reasoning_tokens, prompt_cost, completion_cost, reasoning_cost, total_cost, message_count, tool_call_count, last_message_preview, created_at, updated_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, NULL, 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0, 0, NULL, strftime('%s','now'), strftime('%s','now'))",
         crate::turso_params![
             session_id.clone(),
             profile_id.clone(),
@@ -1336,6 +1365,10 @@ pub async fn start_chat_session(
         total_tokens: 0,
         prompt_tokens: 0,
         completion_tokens: 0,
+        reasoning_tokens: 0,
+        prompt_cost: 0.0,
+        completion_cost: 0.0,
+        reasoning_cost: 0.0,
         total_cost: 0.0,
         message_count: 0,
         tool_call_count: 0,
@@ -1366,7 +1399,7 @@ pub async fn list_chat_sessions(
 
     let mut rows = conn
         .query(
-            "SELECT id, profile_id, user_id, staff_id, title, model, provider, COALESCE(mode, 'hosted'), domain, cli_resume_ref, total_tokens, prompt_tokens, completion_tokens, total_cost, message_count, tool_call_count, last_message_preview, COALESCE(is_pinned, 0), COALESCE(is_saved, 0), created_at, updated_at \
+            "SELECT id, profile_id, user_id, staff_id, title, model, provider, COALESCE(mode, 'hosted'), domain, cli_resume_ref, total_tokens, prompt_tokens, completion_tokens, COALESCE(reasoning_tokens, 0), COALESCE(prompt_cost, 0.0), COALESCE(completion_cost, 0.0), COALESCE(reasoning_cost, 0.0), total_cost, message_count, tool_call_count, last_message_preview, COALESCE(is_pinned, 0), COALESCE(is_saved, 0), created_at, updated_at \
              FROM agent_chat_sessions WHERE profile_id = ?1 AND (message_count > 0 OR is_pinned = 1) ORDER BY is_pinned DESC, updated_at DESC LIMIT 100",
             crate::turso_params![profile_id],
         )
@@ -1389,14 +1422,18 @@ pub async fn list_chat_sessions(
             total_tokens: row.get::<i64>(10).unwrap_or(0),
             prompt_tokens: row.get::<i64>(11).unwrap_or(0),
             completion_tokens: row.get::<i64>(12).unwrap_or(0),
-            total_cost: row.get::<f64>(13).unwrap_or(0.0),
-            message_count: row.get::<i64>(14).unwrap_or(0),
-            tool_call_count: row.get::<i64>(15).unwrap_or(0),
-            last_message_preview: row.get(16).unwrap_or(None),
-            is_pinned: row.get::<i64>(17).unwrap_or(0) == 1,
-            is_saved: row.get::<i64>(18).unwrap_or(0) == 1,
-            created_at: row.get::<i64>(19).unwrap_or(0),
-            updated_at: row.get::<i64>(20).unwrap_or(0),
+            reasoning_tokens: row.get::<i64>(13).unwrap_or(0),
+            prompt_cost: row.get::<f64>(14).unwrap_or(0.0),
+            completion_cost: row.get::<f64>(15).unwrap_or(0.0),
+            reasoning_cost: row.get::<f64>(16).unwrap_or(0.0),
+            total_cost: row.get::<f64>(17).unwrap_or(0.0),
+            message_count: row.get::<i64>(18).unwrap_or(0),
+            tool_call_count: row.get::<i64>(19).unwrap_or(0),
+            last_message_preview: row.get(20).unwrap_or(None),
+            is_pinned: row.get::<i64>(21).unwrap_or(0) == 1,
+            is_saved: row.get::<i64>(22).unwrap_or(0) == 1,
+            created_at: row.get::<i64>(23).unwrap_or(0),
+            updated_at: row.get::<i64>(24).unwrap_or(0),
         });
     }
 
@@ -1879,6 +1916,7 @@ pub async fn send_chat_message(
     };
 
     let mut total_assistant_text = String::new();
+    let mut total_reasoning_text = String::new();
     let mut all_tool_results = Vec::new();
     let mut iteration = 0;
 
@@ -1958,6 +1996,9 @@ pub async fn send_chat_message(
 
         if !turn_res.assistant_text.is_empty() {
             total_assistant_text.push_str(&turn_res.assistant_text);
+        }
+        if !turn_res.reasoning_text.is_empty() {
+            total_reasoning_text.push_str(&turn_res.reasoning_text);
         }
 
         // If no tool calls, turn is finished!
@@ -2171,10 +2212,18 @@ pub async fn send_chat_message(
     };
 
     let prompt_tokens = estimate_tokens(&system_prompt) + estimate_tokens(&message);
-    let completion_tokens = estimate_tokens(&total_assistant_text)
+    let reasoning_tokens = estimate_tokens(&total_reasoning_text);
+    let standard_comp_tokens = estimate_tokens(&total_assistant_text)
         + if let Some(ref tj) = tool_calls_json { estimate_tokens(tj) } else { 0 };
+    let completion_tokens = standard_comp_tokens + reasoning_tokens;
     let total_turn_tokens = prompt_tokens + completion_tokens;
-    let turn_cost = estimate_cost(&eff_model, &eff_provider, prompt_tokens, completion_tokens);
+    let (prompt_cost, comp_cost, reasoning_cost, turn_cost) = estimate_cost_breakdown(
+        &eff_model,
+        &eff_provider,
+        prompt_tokens,
+        completion_tokens,
+        reasoning_tokens,
+    );
     let preview = if total_assistant_text.chars().count() > 120 {
         format!("{}...", total_assistant_text.chars().take(117).collect::<String>())
     } else {
@@ -2193,6 +2242,10 @@ pub async fn send_chat_message(
             message_count = message_count + 2, \
             tool_call_count = tool_call_count + ?8, \
             last_message_preview = ?9, \
+            reasoning_tokens = reasoning_tokens + ?10, \
+            prompt_cost = prompt_cost + ?11, \
+            completion_cost = completion_cost + ?12, \
+            reasoning_cost = reasoning_cost + ?13, \
             updated_at = strftime('%s','now') \
          WHERE id = ?1",
         crate::turso_params![
@@ -2205,6 +2258,10 @@ pub async fn send_chat_message(
             turn_cost,
             tool_count,
             preview,
+            reasoning_tokens,
+            prompt_cost,
+            comp_cost,
+            reasoning_cost,
         ],
     ).await;
 

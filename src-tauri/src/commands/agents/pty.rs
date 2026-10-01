@@ -25,7 +25,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, Manager, State};
 use crate::AppState;
-use super::analytics::{aggregate_agent_analytics, estimate_cost};
+use super::analytics::{aggregate_agent_analytics, estimate_cost_breakdown};
 use super::cli::{find_cli_binary, get_profile_workspace_dir, read_active_agy_model};
 
 // ── Session state ──────────────────────────────────────────────────────────────
@@ -344,21 +344,26 @@ pub async fn sync_pty_session_stats(
     let prompt_tokens = ((prompt_chars as f64) / 3.8).ceil() as i64;
     let completion_tokens = ((completion_chars as f64) / 3.8).ceil() as i64;
     let total_tokens = prompt_tokens + completion_tokens;
-    let total_cost = estimate_cost(model, provider, prompt_tokens, completion_tokens);
+    let (prompt_cost, completion_cost, reasoning_cost, total_cost) =
+        estimate_cost_breakdown(model, provider, prompt_tokens, completion_tokens, 0);
     let eff_message_count = if total_tokens > 0 && message_count == 0 { 1 } else { message_count as i64 };
 
     let _ = conn.execute(
         "INSERT INTO agent_chat_sessions (
             id, profile_id, title, model, provider, mode,
-            prompt_tokens, completion_tokens, total_tokens, total_cost, message_count,
+            prompt_tokens, completion_tokens, total_tokens,
+            prompt_cost, completion_cost, reasoning_cost, total_cost, message_count,
             last_message_preview, created_at, updated_at
-        ) VALUES (?1, ?2, ?3, ?4, ?5, 'pty', ?6, ?7, ?8, ?9, ?10, ?11, strftime('%s','now'), strftime('%s','now'))
+        ) VALUES (?1, ?2, ?3, ?4, ?5, 'pty', ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, strftime('%s','now'), strftime('%s','now'))
         ON CONFLICT(id) DO UPDATE SET
             model = excluded.model,
             provider = excluded.provider,
             prompt_tokens = excluded.prompt_tokens,
             completion_tokens = excluded.completion_tokens,
             total_tokens = excluded.total_tokens,
+            prompt_cost = excluded.prompt_cost,
+            completion_cost = excluded.completion_cost,
+            reasoning_cost = excluded.reasoning_cost,
             total_cost = excluded.total_cost,
             message_count = MAX(agent_chat_sessions.message_count, excluded.message_count),
             last_message_preview = COALESCE(excluded.last_message_preview, agent_chat_sessions.last_message_preview),
@@ -372,6 +377,9 @@ pub async fn sync_pty_session_stats(
             prompt_tokens,
             completion_tokens,
             total_tokens,
+            prompt_cost,
+            completion_cost,
+            reasoning_cost,
             total_cost,
             eff_message_count,
             last_preview,

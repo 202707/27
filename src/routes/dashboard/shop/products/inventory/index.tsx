@@ -512,7 +512,11 @@ export default component$(() => {
   );
 
   const todayPurchases = useComputed$(() =>
-    receipts.value.filter(r => (r.doc_date || r.created_at) >= todayTs)
+    receipts.value.filter(r => {
+      const raw = r.doc_date || r.created_at || 0;
+      const sec = raw > 20000000000 ? raw / 1000 : raw;
+      return sec >= todayTs;
+    })
   );
   const todayPurchasesTotal = useComputed$(() =>
     todayPurchases.value.reduce((s, r) => s + (r.grand_total || 0), 0)

@@ -4,7 +4,7 @@
 import { component$, useSignal, useContext, useVisibleTask$, useComputed$, $ } from "@builder.io/qwik";
 import { invoke } from "@tauri-apps/api/core";
 import { LuDownload, LuInfo, LuFileSpreadsheet, LuCheckCircle2 } from "@qwikest/icons/lucide";
-import { fmtMoney as fmt, downloadFile } from "~/lib/fin-format";
+import { fmtMoney as fmt, downloadFile, toLocalDateStr } from "~/lib/fin-format";
 import { TaxCtx } from "../layout";
 
 function getLast6Periods(): string[] {
@@ -67,7 +67,7 @@ export default component$(() => {
     const [selM, selY] = selectedPeriod.value.split("-").map(Number);
     return store.invoices.filter((doc: any) => {
       if (!doc.doc_date) return false;
-      const d = new Date(doc.doc_date * 1000);
+      const d = new Date(doc.doc_date > 20000000000 ? doc.doc_date : doc.doc_date * 1000);
       return (d.getMonth() + 1) === selM && d.getFullYear() === selY;
     });
   });
@@ -82,7 +82,7 @@ export default component$(() => {
     csv += `Invoices for Period ${selectedPeriod.value}\r\n`;
     csv += `Doc Number,Date,Customer Name,Taxable Amount,Tax Amount,Grand Total,Status\r\n`;
     for (const inv of periodInvoices.value) {
-      const dStr = inv.doc_date ? new Date(inv.doc_date * 1000).toISOString().split("T")[0] : "";
+      const dStr = inv.doc_date ? toLocalDateStr(inv.doc_date) : "";
       csv += `"${inv.doc_number || inv.id}","${dStr}","${(inv.customer_name || "").replace(/"/g, '""')}","${inv.taxable_amt || 0}","${inv.tax_amount || 0}","${inv.grand_total || 0}","${inv.status || ""}"\r\n`;
     }
 
@@ -101,7 +101,7 @@ export default component$(() => {
       summary: s,
       invoices: periodInvoices.value.map((inv: any) => ({
         doc_number: inv.doc_number || inv.id,
-        doc_date: inv.doc_date ? new Date(inv.doc_date * 1000).toISOString().split("T")[0] : null,
+        doc_date: inv.doc_date ? toLocalDateStr(inv.doc_date) : null,
         customer_name: inv.customer_name || "Walk-in",
         taxable_amount: inv.taxable_amt || 0,
         tax_amount: inv.tax_amount || 0,

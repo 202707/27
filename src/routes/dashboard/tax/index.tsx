@@ -1,4 +1,4 @@
-// src/routes/dashboard/shop/tax/index.tsx
+// src/routes/dashboard/tax/index.tsx
 // Tax overview — rate list + compliance shortcuts + quick setup CTA if no regime set.
 
 import { component$, useContext, $ } from "@builder.io/qwik";

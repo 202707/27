@@ -211,7 +211,10 @@ export default component$(() => {
   todayStart.setHours(0, 0, 0, 0);
   const todayTs = todayStart.getTime() / 1000;
 
-  const todayInvoices = ctx.invoices.filter((i: any) => i.doc_date >= todayTs);
+  const todayInvoices = ctx.invoices.filter((i: any) => {
+    const docSec = i.doc_date ? (i.doc_date > 20000000000 ? i.doc_date / 1000 : i.doc_date) : (i.created_at ? (i.created_at > 20000000000 ? i.created_at / 1000 : i.created_at) : 0);
+    return docSec >= todayTs;
+  });
   const todaySales = todayInvoices.reduce((s: number, i: any) => s + i.grand_total, 0);
   const todayPaid = todayInvoices.reduce((s: number, i: any) => s + i.amount_paid, 0);
 

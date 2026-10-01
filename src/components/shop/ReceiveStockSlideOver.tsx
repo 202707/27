@@ -38,6 +38,7 @@ import { MediaPickerModal } from "~/components/media/MediaPickerModal";
 import { MediaModal } from "~/components/media/MediaModal";
 import { ShopStaffSelector } from "~/components/shop/ShopStaffSelector";
 import type { ShopStaffMember } from "~/components/shop/AddStaffSlideOver";
+import { toLocalDateStr } from "~/lib/fin-format";
 
 interface Warehouse { id: string; name: string; is_default: number; }
 
@@ -275,8 +276,7 @@ export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ o
       const dateVal = doc.doc_date || summary.doc_date || doc.vendor_bill_date || summary.vendor_bill_date;
       if (dateVal) {
         if (typeof dateVal === "number") {
-          const d = new Date(dateVal * 1000);
-          vendorBillDate.value = d.toISOString().split("T")[0];
+          vendorBillDate.value = toLocalDateStr(dateVal);
         } else {
           vendorBillDate.value = String(dateVal);
         }
@@ -326,8 +326,7 @@ export const ReceiveStockSlideOver = component$<ReceiveStockSlideOverProps>(({ o
           let expiryStr = "";
           if (l.expiry_date) {
             try {
-              const expD = new Date(typeof l.expiry_date === "number" ? l.expiry_date * 1000 : l.expiry_date);
-              expiryStr = expD.toISOString().split("T")[0];
+              expiryStr = toLocalDateStr(l.expiry_date);
             } catch {
               // ignore invalid date
             }

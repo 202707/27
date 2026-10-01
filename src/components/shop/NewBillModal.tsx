@@ -1941,7 +1941,7 @@ export const NewBillModal = component$<NewBillModalProps>(({
         hsn_sac_code: l.item.hsn_sac_code || null,
         hsn: l.item.hsn_sac_code || null,
         batch_no: l.batch?.batch_no || null,
-        expiry_date: l.batch?.expiry_date ? new Date(l.batch.expiry_date).toLocaleDateString("en-IN", { month: "2-digit", year: "2-digit" }) : null,
+        expiry_date: l.batch?.expiry_date ? new Date(l.batch.expiry_date > 20000000000 ? l.batch.expiry_date : l.batch.expiry_date * 1000).toLocaleDateString("en-IN", { month: "2-digit", year: "2-digit" }) : null,
         mrp: l.batch?.mrp || l.item.default_mrp || 0,
         extra_discount: l.extra_discount || 0,
         discount2: l.extra_discount || 0,

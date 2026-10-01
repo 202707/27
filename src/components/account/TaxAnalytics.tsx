@@ -224,7 +224,8 @@ export const TaxAnalytics = component$<TaxAnalyticsProps>(({ backUrl = "/dashboa
     }
 
     if (timeRange.value === "6m") {
-      return parseJson(d.tax_6m, []);
+      const all12 = parseJson(d.tax_12m, []);
+      return all12.slice(-6);
     }
 
     // 12m

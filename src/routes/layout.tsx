@@ -83,8 +83,6 @@ const ROUTE_LABELS: Record<string, string> = {
   "/dashboard/accounts":         "Accounts",
   "/dashboard/tax":              "Tax",
   "/dashboard/shop":             "Shop",
-  "/dashboard/shop/tax":         "Tax",
-  "/dashboard/shop/accounts":    "Accounts",
   "/dashboard/shop/restaurant":  "Restaurant",
   "/dashboard/shop/stays":       "Hotel / Stays",
   "/dashboard/settings":         "Settings",
@@ -120,6 +118,7 @@ export default component$(() => {
   const sqlRunnerOpen = useSignal(false);
   const sqlRunnerInitialQuery = useSignal("");
   const appsSearchQuery = useSignal("");
+  const insightsSearchQuery = useSignal("");
   const mobileSidebarOpen = useSignal(false);
   const analytics = useSignal<import("~/lib/app-context").RealAnalyticsState | null>(null);
   const bootStep = useSignal("Initializing...");
@@ -170,7 +169,7 @@ export default component$(() => {
 
   // Provide AppContext to all children
   useContextProvider(AppContext, {
-    license, org, organizations, profiles, activeProfileId, installedApps, theme, loading, viewMode, sidebarMode, agentChatOpen, agentChatWidth, sqlRunnerOpen, sqlRunnerInitialQuery, appsSearchQuery, mobileSidebarOpen, analytics,
+    license, org, organizations, profiles, activeProfileId, installedApps, theme, loading, viewMode, sidebarMode, agentChatOpen, agentChatWidth, sqlRunnerOpen, sqlRunnerInitialQuery, appsSearchQuery, insightsSearchQuery, mobileSidebarOpen, analytics,
   } satisfies AppContextState);
 
   // ── CategoryCtx — shared between category pages and AppTopbar ────────────

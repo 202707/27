@@ -3,14 +3,17 @@
 // App: Tax (/dashboard/tax)
 // Card: Tax & Compliance (Regime, GSTIN, 6-Month Collection & Liability, ITC)
 
-import { component$ } from "@builder.io/qwik";
+import { component$, useSignal } from "@builder.io/qwik";
 import { LuCheck, LuReceipt } from "@qwikest/icons/lucide";
 import {
   type RealAnalyticsState,
+  type AnalyticsTimeRange,
   getCurrencySymbol,
+  resolveTimeSeriesData,
 } from "./types";
 
-export const TaxCard = component$<{ state?: RealAnalyticsState }>(({ state }) => {
+export const TaxCard = component$<{ state?: RealAnalyticsState; timeRange?: AnalyticsTimeRange }>(({ state, timeRange = "7d" }) => {
+  const hoveredBar = useSignal<number | null>(null);
   const sym = state?.currencySymbol || (state?.currency ? getCurrencySymbol(state.currency) : "$");
 
   const regime = state?.taxRegime && state.taxRegime !== "None" ? state.taxRegime : "Unconfigured";
@@ -20,19 +23,40 @@ export const TaxCard = component$<{ state?: RealAnalyticsState }>(({ state }) =>
   const totalItc = state?.totalItcClaimed ?? 0;
   const invoicesCount = state?.totalTaxInvoices ?? 0;
 
-  const tax6m = state?.tax6m && state.tax6m.length > 0 ? state.tax6m : [
-    { month: "2026-05", label: "May", tax: 0, taxable: 0, itc: 0, liability: 0, invoices: 0 },
-    { month: "2026-06", label: "Jun", tax: 0, taxable: 0, itc: 0, liability: 0, invoices: 0 },
-    { month: "2026-07", label: "Jul", tax: 0, taxable: 0, itc: 0, liability: 0, invoices: 0 },
-    { month: "2026-08", label: "Aug", tax: 0, taxable: 0, itc: 0, liability: 0, invoices: 0 },
-    { month: "2026-09", label: "Sep", tax: 0, taxable: 0, itc: 0, liability: 0, invoices: 0 },
-    { month: "2026-10", label: "Oct", tax: 0, taxable: 0, itc: 0, liability: 0, invoices: 0 },
-  ];
+  const taxSeries = resolveTimeSeriesData(
+    timeRange,
+    state?.tax7d,
+    state?.tax30d,
+    state?.tax12m,
+    state?.taxLifetime,
+    totalTaxCollected
+  );
 
-  // Calculate highest metric among all 6 months to dynamically scale bars
+  const liabSeries = resolveTimeSeriesData(
+    timeRange,
+    state?.liability7d,
+    state?.liability30d,
+    (state?.liability12m && state.liability12m.some(v => v > 0)) ? state.liability12m : state?.tax12m,
+    state?.liabilityLifetime ?? state?.taxLifetime,
+    netTaxLiability
+  );
+
+  const rawTaxSum = taxSeries.values.reduce((sum, v) => sum + v, 0);
+  const rawLiabSum = liabSeries.values.reduce((sum, v) => sum + v, 0);
+
+  const periodTaxCollected = timeRange === "all"
+    ? totalTaxCollected
+    : (rawTaxSum > 0 ? rawTaxSum : (timeRange === "12m" && totalTaxCollected > 0 ? totalTaxCollected : rawTaxSum));
+
+  const periodLiability = timeRange === "all"
+    ? netTaxLiability
+    : (rawLiabSum > 0 ? rawLiabSum : (timeRange === "12m" && netTaxLiability > 0 ? netTaxLiability : rawLiabSum));
+
+  const n = taxSeries.values.length;
   const maxVal = Math.max(
-    ...tax6m.map((pt) => Math.max(pt.tax, pt.liability, pt.itc)),
-    totalTaxCollected > 0 ? totalTaxCollected : 100
+    ...taxSeries.values,
+    ...liabSeries.values,
+    1
   );
 
   const formatYAxis = (val: number) => {
@@ -47,7 +71,7 @@ export const TaxCard = component$<{ state?: RealAnalyticsState }>(({ state }) =>
         <div class="card-top-header">
           <div class="header-text-group">
             <span class="card-date-range">Tax & Compliance</span>
-            <span class="card-date-sub">6-Month Collection & Liability</span>
+            <span class="card-date-sub">{taxSeries.subtitle}</span>
           </div>
           <div class="header-app-chip" aria-label="Tax">
             <span class="chip-app-name">Tax</span>
@@ -57,12 +81,12 @@ export const TaxCard = component$<{ state?: RealAnalyticsState }>(({ state }) =>
 
         <div class="main-metric-section">
           <div class="metric-label-row">
-            <span class="metric-title-text uppercase-tracking">Total Tax Collected</span>
-            <span class="metric-subtitle-tag">(Net Due: {sym}{netTaxLiability.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })})</span>
+            <span class="metric-title-text uppercase-tracking">Tax Collected</span>
+            <span class="metric-subtitle-tag">(Net Due: {sym}{periodLiability.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })})</span>
           </div>
           <div class="metric-value-row">
             <span class="metric-big-number">
-              {sym}{totalTaxCollected.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              {sym}{periodTaxCollected.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </span>
             <span class={`pill-badge ${isConfigured ? "positive" : ""}`}>
               {isConfigured ? (
@@ -92,35 +116,70 @@ export const TaxCard = component$<{ state?: RealAnalyticsState }>(({ state }) =>
               <span class="text-xs text-muted font-medium">ITC: {sym}{totalItc.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
             </div>
 
-            <div class="customer-bars-flex">
-              {tax6m.map((pt) => {
-                const taxPct = totalTaxCollected > 0 && pt.tax > 0
-                  ? Math.min(100, Math.max(12, (pt.tax / maxVal) * 100))
+            <div class="customer-bars-flex" style={{ gap: n > 14 ? "4px" : "10px" }}>
+              {taxSeries.labels.map((lbl, idx) => {
+                const taxVal = taxSeries.values[idx] || 0;
+                const liabVal = liabSeries.values[idx] || 0;
+                const showLabel = n === 12
+                  ? (idx % 2 === 0)
+                  : (n < 12 || idx === 0 || idx === n - 1 || idx % 5 === 0);
+
+                const taxPct = maxVal > 0 && taxVal > 0
+                  ? Math.min(100, Math.max(12, Math.round((taxVal / maxVal) * 90)))
                   : 4;
-                const liabPct = (netTaxLiability > 0 || totalTaxCollected > 0) && pt.liability > 0
-                  ? Math.min(100, Math.max(10, (pt.liability / maxVal) * 100))
+                const liabPct = maxVal > 0 && liabVal > 0
+                  ? Math.min(100, Math.max(10, Math.round((liabVal / maxVal) * 90)))
                   : 4;
 
                 return (
-                  <div key={pt.month} class="customer-bar-col" title={`${pt.label}: Collected ${sym}${pt.tax.toFixed(2)}, Liability ${sym}${pt.liability.toFixed(2)}`}>
+                  <div
+                    key={`${lbl}-${idx}`}
+                    class="customer-bar-col"
+                    style={{ position: "relative", overflow: "visible" }}
+                    onMouseEnter$={() => (hoveredBar.value = idx)}
+                    onMouseLeave$={() => (hoveredBar.value = null)}
+                  >
+                    {hoveredBar.value === idx && (
+                      <div
+                        class="bar-tooltip"
+                        style={{
+                          top: "-28px",
+                          left: idx === 0 ? "0" : idx === n - 1 ? "auto" : "50%",
+                          right: idx === n - 1 ? "0" : "auto",
+                          transform: idx === 0 || idx === n - 1 ? "none" : "translateX(-50%)",
+                          whiteSpace: "nowrap",
+                          zIndex: 9999,
+                        }}
+                      >
+                        {lbl}: {sym}{taxVal.toFixed(2)} Tax · {sym}{liabVal.toFixed(2)} Due
+                      </div>
+                    )}
                     <div class="bar-pair-track">
                       <div
                         class="cbar primary"
                         style={{
                           height: `${taxPct}%`,
-                          background: pt.tax > 0 ? "linear-gradient(180deg, #10B981 0%, #059669 100%)" : "var(--border)",
+                          background: taxVal > 0 ? "linear-gradient(180deg, #10B981 0%, #059669 100%)" : "var(--border)",
                         }}
                       />
                       <div
                         class="cbar secondary"
                         style={{
                           height: `${liabPct}%`,
-                          background: pt.liability > 0 ? "linear-gradient(180deg, #F59E0B 0%, #D97706 100%)" : "var(--border)",
+                          background: liabVal > 0 ? "linear-gradient(180deg, #F59E0B 0%, #D97706 100%)" : "var(--border)",
                           opacity: "1",
                         }}
                       />
                     </div>
-                    <span class="bar-x-label">{pt.label}</span>
+                    <span
+                      class="bar-x-label"
+                      style={{
+                        visibility: showLabel ? "visible" : "hidden",
+                        fontSize: n > 12 ? "0.68rem" : "0.75rem",
+                      }}
+                    >
+                      {lbl}
+                    </span>
                   </div>
                 );
               })}

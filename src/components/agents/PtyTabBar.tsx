@@ -54,7 +54,7 @@ const STYLES = `
     color: var(--text-primary);
   }
   .pty-tab.active {
-    background: var(--surface-1);
+    background: var(--surface-2);
     color: var(--text-primary);
     font-weight: 600;
   }

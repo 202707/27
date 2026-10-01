@@ -1095,6 +1095,7 @@ body.agent-resizing .tabs-mobile-dock {
   grid-template-columns: repeat(2, 1fr) !important;
 }
 
+
 @media (max-width: 520px) {
   .app-layout.agent-open .stats-grid,
   .app-main.agent-open .stats-grid,
@@ -1810,7 +1811,7 @@ body.agent-resizing .tabs-mobile-dock {
   }
 }
 
-/* Bottom Grid with Responsive Auto-fit */
+/* Bottom Grid with Responsive 4 -> 2 -> 1 */
 .bottom-grid-wrap {
   width: 100%;
   margin: 0;
@@ -1820,6 +1821,24 @@ body.agent-resizing .tabs-mobile-dock {
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
   gap: 1rem;
   width: 100%;
+}
+
+@container app-content (max-width: 560px) {
+  .bottom-grid {
+    grid-template-columns: repeat(1, minmax(0, 1fr));
+  }
+}
+
+@container app-content (min-width: 561px) and (max-width: 1180px) {
+  .bottom-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container app-content (min-width: 1181px) {
+  .bottom-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
 
 /* Dashboard Bottom Card Base */

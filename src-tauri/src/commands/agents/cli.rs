@@ -10,7 +10,7 @@
 // - Emits identical Tauri events: 'chat-token', 'chat-tool-call', 'chat-done', 'chat-error'.
 // - Processes cancel flag cooperatively and terminates child subprocesses.
 
-use super::analytics::{aggregate_agent_analytics, estimate_cost, estimate_tokens};
+use super::analytics::{aggregate_agent_analytics, estimate_cost_breakdown, estimate_tokens};
 use crate::commands::agents::chat::{DoneEvent, ErrorEvent, TokenEvent, ToolCallEvent};
 use crate::AppState;
 use serde::{Deserialize, Serialize};
@@ -1506,7 +1506,8 @@ pub async fn run_cli_turn(
         + if let Some(ref tj) = tool_calls_json { estimate_tokens(tj) } else { 0 };
     let total_turn_tokens = prompt_tokens + completion_tokens;
     let eff_model = model.unwrap_or(provider);
-    let turn_cost = estimate_cost(eff_model, provider, prompt_tokens, completion_tokens);
+    let (prompt_cost, completion_cost, reasoning_cost, turn_cost) =
+        estimate_cost_breakdown(eff_model, provider, prompt_tokens, completion_tokens, 0);
     let preview = if total_assistant_text.chars().count() > 120 {
         format!("{}...", total_assistant_text.chars().take(117).collect::<String>())
     } else {
@@ -1527,6 +1528,9 @@ pub async fn run_cli_turn(
             message_count = message_count + 2, \
             tool_call_count = tool_call_count + ?9, \
             last_message_preview = ?10, \
+            prompt_cost = prompt_cost + ?11, \
+            completion_cost = completion_cost + ?12, \
+            reasoning_cost = reasoning_cost + ?13, \
             updated_at = strftime('%s','now') \
          WHERE id = ?1",
         crate::turso_params![
@@ -1540,6 +1544,9 @@ pub async fn run_cli_turn(
             turn_cost,
             tool_count,
             preview,
+            prompt_cost,
+            completion_cost,
+            reasoning_cost,
         ],
     ).await;
 

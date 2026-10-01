@@ -7,10 +7,12 @@ import { component$, useSignal } from "@builder.io/qwik";
 import { LuLink, LuTrendingUp } from "@qwikest/icons/lucide";
 import {
   type RealAnalyticsState,
+  type AnalyticsTimeRange,
   type MiniMetric,
+  resolveTimeSeriesData,
 } from "./types";
 
-export const LinkInBioCard = component$<{ state?: RealAnalyticsState }>(({ state }) => {
+export const LinkInBioCard = component$<{ state?: RealAnalyticsState; timeRange?: AnalyticsTimeRange }>(({ state, timeRange = "7d" }) => {
   const hoveredBar = useSignal<number | null>(null);
 
   const totalClicks = state?.totalLinkClicks ?? 0;
@@ -21,18 +23,24 @@ export const LinkInBioCard = component$<{ state?: RealAnalyticsState }>(({ state
 
   const ctr = totalVisits > 0 ? ((totalClicks / totalVisits) * 100).toFixed(1) + "%" : (totalClicks > 0 ? "100%" : "0.0%");
 
-  const realClicks7d = state?.linkClicks7d && state.linkClicks7d.length === 7
-    ? state.linkClicks7d
-    : [0, 0, 0, 0, 0, 0, 0];
+  const timeSeries = resolveTimeSeriesData(
+    timeRange,
+    state?.linkClicks7d,
+    state?.linkClicks30d,
+    state?.linkClicks12m,
+    state?.linkClicksLifetime,
+    totalClicks
+  );
 
-  const maxClicks = Math.max(...realClicks7d, totalClicks > 0 ? Math.ceil(totalClicks / 7) : 10);
-  const days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+  const dataVals = timeSeries.values;
+  const maxClicks = Math.max(...dataVals, totalClicks > 0 ? Math.ceil(totalClicks / Math.max(dataVals.length, 1)) : 10);
+  const n = dataVals.length;
 
-  const barData = days.map((day, idx) => {
-    const val = realClicks7d[idx] ?? (totalClicks > 0 ? Math.round(totalClicks / 7) : 0);
+  const barData = dataVals.map((val, idx) => {
     const heightPct = maxClicks > 0 ? Math.max(Math.round((val / maxClicks) * 100), val > 0 ? 8 : 4) : 4;
+    const label = timeSeries.labels[idx] || `P${idx + 1}`;
     return {
-      label: day,
+      label,
       value: val,
       heightPct: Math.min(heightPct, 100),
       displayVal: val.toLocaleString(),
@@ -57,7 +65,7 @@ export const LinkInBioCard = component$<{ state?: RealAnalyticsState }>(({ state
         <div class="card-top-header">
           <div class="header-text-group">
             <span class="card-date-range">Link in Bio</span>
-            <span class="card-date-sub">Bio Links & Action Clicks</span>
+            <span class="card-date-sub">{timeSeries.subtitle}</span>
           </div>
           <div class="header-app-chip" aria-label="Links">
             <span class="chip-app-name">Links</span>
@@ -68,7 +76,7 @@ export const LinkInBioCard = component$<{ state?: RealAnalyticsState }>(({ state
         <div class="main-metric-section">
           <div class="metric-label-row">
             <span class="metric-title-text uppercase-tracking">Total Link Clicks</span>
-            <span class="metric-subtitle-tag">(Live 7-Day Pulse)</span>
+            <span class="metric-subtitle-tag">({timeSeries.subtitle})</span>
           </div>
           <div class="metric-value-row">
             <span class="metric-big-number">{totalClicks.toLocaleString()}</span>
@@ -96,32 +104,43 @@ export const LinkInBioCard = component$<{ state?: RealAnalyticsState }>(({ state
               <div class="chart-grid-line" />
             </div>
 
-            <div class="bars-flex-row">
-              {barData.map((b, idx) => (
-                <div
-                  key={b.label}
-                  class="bar-column-wrap"
-                  onMouseEnter$={() => (hoveredBar.value = idx)}
-                  onMouseLeave$={() => (hoveredBar.value = null)}
-                >
-                  {hoveredBar.value === idx && (
-                    <div class="bar-tooltip">
-                      {b.displayVal} clicks ({b.label})
+            <div class="bars-flex-row" style={{ gap: n > 14 ? "3px" : "8px" }}>
+              {barData.map((b, idx) => {
+                const showLabel = n === 12
+                  ? (idx % 2 === 0)
+                  : (n < 12 || idx === 0 || idx === n - 1 || idx % 5 === 0);
+                return (
+                  <div
+                    key={`${b.label}-${idx}`}
+                    class="bar-column-wrap"
+                    onMouseEnter$={() => (hoveredBar.value = idx)}
+                    onMouseLeave$={() => (hoveredBar.value = null)}
+                  >
+                    {hoveredBar.value === idx && (
+                      <div class="bar-tooltip">
+                        {b.displayVal} clicks ({b.label})
+                      </div>
+                    )}
+
+                    <div class="bar-track">
+                      <div
+                        class="bar-fill"
+                        style={`height: ${b.heightPct}%; background: linear-gradient(180deg, #3B82F6 0%, #1D4ED8 100%);`}
+                      />
                     </div>
-                  )}
 
-                  <div class="bar-track">
-                    <div
-                      class="bar-fill"
-                      style={`height: ${b.heightPct}%; background: linear-gradient(180deg, #3B82F6 0%, #1D4ED8 100%);`}
-                    />
+                    <span
+                      class={`bar-x-label ${hoveredBar.value === idx ? "active" : ""}`}
+                      style={{
+                        visibility: showLabel ? "visible" : "hidden",
+                        fontSize: n > 12 ? "0.68rem" : "0.75rem",
+                      }}
+                    >
+                      {b.label}
+                    </span>
                   </div>
-
-                  <span class={`bar-x-label ${hoveredBar.value === idx ? "active" : ""}`}>
-                    {b.label}
-                  </span>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         </div>

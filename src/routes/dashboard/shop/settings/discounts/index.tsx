@@ -29,6 +29,7 @@ import {
   LuCheckCircle2,
 } from "@qwikest/icons/lucide";
 import { SlideOver } from "~/components/SlideOver";
+import { toLocalDateStr } from "~/lib/fin-format";
 
 export type DiscountType =
   | "amount_off_products"
@@ -285,8 +286,8 @@ export default component$(() => {
     formMaxDiscount.value = c.max_discount ? String(c.max_discount) : "";
     formUsageLimit.value = c.usage_limit ? String(c.usage_limit) : "";
     formPerCustomerLimit.value = String(c.per_customer_limit || 1);
-    formValidFrom.value = c.valid_from ? new Date(c.valid_from * 1000).toISOString().slice(0, 10) : "";
-    formValidUntil.value = c.valid_until ? new Date(c.valid_until * 1000).toISOString().slice(0, 10) : "";
+    formValidFrom.value = c.valid_from ? toLocalDateStr(c.valid_from) : "";
+    formValidUntil.value = c.valid_until ? toLocalDateStr(c.valid_until) : "";
     formIsActive.value = c.is_active === 1;
 
     try {
@@ -348,7 +349,7 @@ export default component$(() => {
     const perCustLim = parseInt(formPerCustomerLimit.value, 10) || 1;
 
     const validFromTs = formValidFrom.value
-      ? Math.floor(new Date(formValidFrom.value).getTime() / 1000)
+      ? Math.floor(new Date(formValidFrom.value + "T00:00:00").getTime() / 1000)
       : null;
     const validUntilTs = formValidUntil.value
       ? Math.floor(new Date(formValidUntil.value + "T23:59:59").getTime() / 1000)

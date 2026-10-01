@@ -317,13 +317,11 @@ pub const TAX_SCHEMA: &[&str] = &[
     -- Output Tax Collected JSON arrays: [{"date":"YYYY-MM-DD","tax":0}] / [{"month":"YYYY-MM","label":"MMM","tax":0}]
     tax_7d                TEXT NOT NULL DEFAULT '[]',
     tax_30d               TEXT NOT NULL DEFAULT '[]',
-    tax_6m                TEXT NOT NULL DEFAULT '[]',
     tax_12m               TEXT NOT NULL DEFAULT '[]',
 
     -- Net Tax Liability JSON arrays: [{"date":"YYYY-MM-DD","liability":0}] / [{"month":"YYYY-MM","label":"MMM","liability":0}]
     liability_7d          TEXT NOT NULL DEFAULT '[]',
     liability_30d         TEXT NOT NULL DEFAULT '[]',
-    liability_6m          TEXT NOT NULL DEFAULT '[]',
     liability_12m         TEXT NOT NULL DEFAULT '[]',
 
     -- Lifetime breakdown objects e.g. {"2025":50000,"2026":120000}

@@ -8,10 +8,12 @@ import { Link } from "@builder.io/qwik-city";
 import { LuTrendingUp, LuUsers, LuKey, LuCheck, LuPencil } from "@qwikest/icons/lucide";
 import {
   type RealAnalyticsState,
+  type AnalyticsTimeRange,
   getCurrencySymbol,
+  resolveTimeSeriesData,
 } from "./types";
 
-export const CrmCard = component$<{ state?: RealAnalyticsState }>(({ state }) => {
+export const CrmCard = component$<{ state?: RealAnalyticsState; timeRange?: AnalyticsTimeRange }>(({ state, timeRange = "7d" }) => {
   const sym = state?.currencySymbol || (state?.currency ? getCurrencySymbol(state.currency) : "$");
 
   const contactsCount = state?.totalContacts ?? 0;
@@ -23,8 +25,25 @@ export const CrmCard = component$<{ state?: RealAnalyticsState }>(({ state }) =>
     ? `${sym}${(state.dealsPipelineValue / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
     : `${sym}0.00`;
 
-  const days = ["M", "T", "W", "T", "F", "S", "S"];
-  const maxBar = Math.max(contactsCount, dealsCount, 1);
+  const contactsSeries = resolveTimeSeriesData(
+    timeRange,
+    state?.contacts7d,
+    state?.contacts30d,
+    state?.contacts12m,
+    state?.contactsLifetime,
+    contactsCount
+  );
+  const dealsSeries = resolveTimeSeriesData(
+    timeRange,
+    state?.deals7d,
+    state?.deals30d,
+    state?.deals12m,
+    state?.dealsLifetime,
+    dealsCount
+  );
+
+  const n = contactsSeries.values.length;
+  const maxBar = Math.max(...contactsSeries.values, ...dealsSeries.values, 1);
 
   return (
     <div class="dash-big-card">
@@ -32,7 +51,7 @@ export const CrmCard = component$<{ state?: RealAnalyticsState }>(({ state }) =>
         <div class="card-top-header">
           <div class="header-text-group">
             <span class="card-date-range">CRM & Pipeline</span>
-            <span class="card-date-sub">Contacts & Deal Flow</span>
+            <span class="card-date-sub">{contactsSeries.subtitle}</span>
           </div>
           <div class="header-app-chip" aria-label="CRM">
             <span class="chip-app-name">CRM</span>
@@ -68,17 +87,28 @@ export const CrmCard = component$<{ state?: RealAnalyticsState }>(({ state }) =>
               <span class="text-xs text-muted font-medium">{contactsCount} Contacts</span>
             </div>
 
-            <div class="customer-bars-flex">
-              {days.map((d, idx) => {
-                const valA = contactsCount > 0 ? Math.max(4, Math.round((contactsCount / 7) * (idx % 2 === 0 ? 1.2 : 0.8))) : 0;
-                const valB = dealsCount > 0 ? Math.max(2, Math.round((dealsCount / 7) * (idx % 2 === 0 ? 0.9 : 1.1))) : 0;
+            <div class="customer-bars-flex" style={{ gap: n > 14 ? "4px" : "10px" }}>
+              {contactsSeries.labels.map((d, idx) => {
+                const valA = contactsSeries.values[idx] || 0;
+                const valB = dealsSeries.values[idx] || 0;
+                const showLabel = n === 12
+                  ? (idx % 2 === 0)
+                  : (n < 12 || idx === 0 || idx === n - 1 || idx % 5 === 0);
                 return (
                   <div key={idx} class="customer-bar-col">
                     <div class="bar-pair-track">
                       <div class="cbar primary" style={{ height: contactsCount > 0 ? `${Math.min(100, Math.max(10, (valA / maxBar) * 100))}%` : "4px" }} />
                       <div class="cbar secondary" style={{ height: dealsCount > 0 ? `${Math.min(100, Math.max(10, (valB / maxBar) * 100))}%` : "4px" }} />
                     </div>
-                    <span class="bar-x-label">{d}</span>
+                    <span
+                      class="bar-x-label"
+                      style={{
+                        visibility: showLabel ? "visible" : "hidden",
+                        fontSize: n > 12 ? "0.68rem" : "0.75rem",
+                      }}
+                    >
+                      {d}
+                    </span>
                   </div>
                 );
               })}

@@ -29,7 +29,7 @@ import {
 import { invoke } from "@tauri-apps/api/core";
 import type { InvoiceDetail } from "./InvoiceDetailSlideOver";
 import { WhatsAppIcon, openWhatsAppInvoice, type PrintFormat } from "./InvoicePrintModal";
-import { fmtMoney } from "~/lib/fin-format";
+import { fmtMoney, toLocalDateStr } from "~/lib/fin-format";
 
 export interface DemoBillGeneratorProps {
   open: Signal<boolean>;
@@ -613,7 +613,7 @@ export const DemoBillGenerator = component$<DemoBillGeneratorProps>(({
     } catch { /* noop */ }
 
     docNumber.value = detail.doc_number;
-    docDate.value = new Date(detail.doc_date * 1000).toISOString().split("T")[0];
+    docDate.value = toLocalDateStr(detail.doc_date);
     paymentMode.value = detail.payment_mode || "cash";
     customerName.value = detail.customer_name || "";
     customerPhone.value = detail.customer_phone || "";
@@ -786,7 +786,7 @@ export const DemoBillGenerator = component$<DemoBillGeneratorProps>(({
     if (!invoiceDetail) return;
     const detail = invoiceDetail;
     docNumber.value = detail.doc_number;
-    docDate.value = new Date(detail.doc_date * 1000).toISOString().split("T")[0];
+    docDate.value = toLocalDateStr(detail.doc_date);
     paymentMode.value = detail.payment_mode || "cash";
     customerName.value = detail.customer_name || "";
     customerPhone.value = detail.customer_phone || "";
@@ -936,7 +936,7 @@ export const DemoBillGenerator = component$<DemoBillGeneratorProps>(({
       const payload = {
         original_invoice_id: invoiceDetail?.id || null,
         doc_number: docNumber.value || "DEMO-BILL",
-        doc_date: docDate.value ? Math.floor(new Date(docDate.value).getTime() / 1000) : Math.floor(Date.now() / 1000),
+        doc_date: docDate.value ? Math.floor(new Date(docDate.value.includes("T") ? docDate.value : docDate.value + "T00:00:00").getTime() / 1000) : Math.floor(Date.now() / 1000),
         payment_mode: paymentMode.value || "cash",
         customer_name: customerName.value || null,
         customer_phone: customerPhone.value || null,
@@ -1081,7 +1081,7 @@ export const DemoBillGenerator = component$<DemoBillGeneratorProps>(({
     try {
       const fakeInv = {
         doc_number: docNumber.value,
-        doc_date: Math.floor(new Date(docDate.value || Date.now()).getTime() / 1000),
+        doc_date: Math.floor(new Date(docDate.value ? (docDate.value.includes("T") ? docDate.value : docDate.value + "T00:00:00") : Date.now()).getTime() / 1000),
         subtotal: totals.value.grossTotal,
         discount_amt: totals.value.totalDiscount,
         tax_amount: totals.value.totalTax,

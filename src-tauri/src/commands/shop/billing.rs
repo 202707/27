@@ -1382,15 +1382,16 @@ pub async fn shop_today_profit(state: State<'_, Arc<AppState>>) -> Result<f64, S
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    // Unix timestamp for start of today (local midnight expressed in UTC seconds)
-    let today_start = {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs() as i64;
-        // Subtract seconds into the current day (floor to midnight UTC)
-        now - (now % 86400)
-    };
+    // Unix timestamp for start of today in local timezone
+    let today_start = chrono::Local::now()
+        .date_naive()
+        .and_hms_opt(0, 0, 0)
+        .and_then(|t| t.and_local_timezone(chrono::Local).single())
+        .map(|dt| dt.timestamp())
+        .unwrap_or_else(|| {
+            let now = chrono::Utc::now().timestamp();
+            now - (now % 86400)
+        });
 
     let mut rows = conn
         .query(

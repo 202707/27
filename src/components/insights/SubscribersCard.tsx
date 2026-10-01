@@ -7,10 +7,12 @@ import { component$, useSignal } from "@builder.io/qwik";
 import { LuMail, LuTrendingUp } from "@qwikest/icons/lucide";
 import {
   type RealAnalyticsState,
+  type AnalyticsTimeRange,
   type MiniMetric,
+  resolveTimeSeriesData,
 } from "./types";
 
-export const SubscribersCard = component$<{ state?: RealAnalyticsState }>(({ state }) => {
+export const SubscribersCard = component$<{ state?: RealAnalyticsState; timeRange?: AnalyticsTimeRange }>(({ state, timeRange = "7d" }) => {
   const hoveredBar = useSignal<number | null>(null);
 
   const totalSubs = state?.totalSubscribers ?? 0;
@@ -23,18 +25,24 @@ export const SubscribersCard = component$<{ state?: RealAnalyticsState }>(({ sta
   const openRate = sent > 0 ? ((opens / sent) * 100).toFixed(1) + "%" : (opens > 0 ? "100%" : "0.0%");
   const clickRate = opens > 0 ? ((clicks / opens) * 100).toFixed(1) + "%" : (clicks > 0 ? "100%" : "0.0%");
 
-  const realSubs7d = state?.subscribers7d && state.subscribers7d.length === 7
-    ? state.subscribers7d
-    : [0, 0, 0, 0, 0, 0, 0];
+  const timeSeries = resolveTimeSeriesData(
+    timeRange,
+    state?.subscribers7d,
+    state?.subscribers30d,
+    state?.subscribers12m,
+    state?.subscribersLifetime,
+    activeSubs
+  );
 
-  const maxSubs = Math.max(...realSubs7d, activeSubs > 0 ? Math.ceil(activeSubs / 7) : 10);
-  const days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+  const dataVals = timeSeries.values;
+  const maxSubs = Math.max(...dataVals, activeSubs > 0 ? Math.ceil(activeSubs / Math.max(dataVals.length, 1)) : 10);
+  const n = dataVals.length;
 
-  const barData = days.map((day, idx) => {
-    const val = realSubs7d[idx] ?? (activeSubs > 0 ? Math.round(activeSubs / 7) : 0);
+  const barData = dataVals.map((val, idx) => {
     const heightPct = maxSubs > 0 ? Math.max(Math.round((val / maxSubs) * 100), val > 0 ? 8 : 4) : 4;
+    const label = timeSeries.labels[idx] || `P${idx + 1}`;
     return {
-      label: day,
+      label,
       value: val,
       heightPct: Math.min(heightPct, 100),
       displayVal: val.toLocaleString(),
@@ -79,7 +87,7 @@ export const SubscribersCard = component$<{ state?: RealAnalyticsState }>(({ sta
         <div class="card-top-header">
           <div class="header-text-group">
             <span class="card-date-range">Subscribers & Audience</span>
-            <span class="card-date-sub">Newsletter & Email Community</span>
+            <span class="card-date-sub">{timeSeries.subtitle}</span>
           </div>
           <div class="header-app-chip" aria-label="Subscribers">
             <span class="chip-app-name">Subscribers</span>
@@ -90,7 +98,7 @@ export const SubscribersCard = component$<{ state?: RealAnalyticsState }>(({ sta
         <div class="main-metric-section">
           <div class="metric-label-row">
             <span class="metric-title-text uppercase-tracking">Active Subscribers</span>
-            <span class="metric-subtitle-tag">(Email Audience Pulse)</span>
+            <span class="metric-subtitle-tag">({timeSeries.subtitle})</span>
           </div>
           <div class="metric-value-row">
             <span class="metric-big-number">{activeSubs.toLocaleString()}</span>
@@ -118,32 +126,43 @@ export const SubscribersCard = component$<{ state?: RealAnalyticsState }>(({ sta
               <div class="chart-grid-line" />
             </div>
 
-            <div class="bars-flex-row">
-              {barData.map((b, idx) => (
-                <div
-                  key={b.label}
-                  class="bar-column-wrap"
-                  onMouseEnter$={() => (hoveredBar.value = idx)}
-                  onMouseLeave$={() => (hoveredBar.value = null)}
-                >
-                  {hoveredBar.value === idx && (
-                    <div class="bar-tooltip">
-                      {b.displayVal} subscribers ({b.label})
+            <div class="bars-flex-row" style={{ gap: n > 14 ? "3px" : "8px" }}>
+              {barData.map((b, idx) => {
+                const showLabel = n === 12
+                  ? (idx % 2 === 0)
+                  : (n < 12 || idx === 0 || idx === n - 1 || idx % 5 === 0);
+                return (
+                  <div
+                    key={`${b.label}-${idx}`}
+                    class="bar-column-wrap"
+                    onMouseEnter$={() => (hoveredBar.value = idx)}
+                    onMouseLeave$={() => (hoveredBar.value = null)}
+                  >
+                    {hoveredBar.value === idx && (
+                      <div class="bar-tooltip">
+                        {b.displayVal} subscribers ({b.label})
+                      </div>
+                    )}
+
+                    <div class="bar-track">
+                      <div
+                        class="bar-fill"
+                        style={`height: ${b.heightPct}%; background: linear-gradient(180deg, #8B5CF6 0%, #6D28D9 100%);`}
+                      />
                     </div>
-                  )}
 
-                  <div class="bar-track">
-                    <div
-                      class="bar-fill"
-                      style={`height: ${b.heightPct}%; background: linear-gradient(180deg, #8B5CF6 0%, #6D28D9 100%);`}
-                    />
+                    <span
+                      class={`bar-x-label ${hoveredBar.value === idx ? "active" : ""}`}
+                      style={{
+                        visibility: showLabel ? "visible" : "hidden",
+                        fontSize: n > 12 ? "0.68rem" : "0.75rem",
+                      }}
+                    >
+                      {b.label}
+                    </span>
                   </div>
-
-                  <span class={`bar-x-label ${hoveredBar.value === idx ? "active" : ""}`}>
-                    {b.label}
-                  </span>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         </div>

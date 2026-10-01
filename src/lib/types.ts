@@ -2014,6 +2014,10 @@ export interface ChatSession {
   total_tokens?: number;
   prompt_tokens?: number;
   completion_tokens?: number;
+  reasoning_tokens?: number;
+  prompt_cost?: number;
+  completion_cost?: number;
+  reasoning_cost?: number;
   total_cost?: number;
   message_count?: number;
   tool_call_count?: number;
@@ -2065,6 +2069,7 @@ export interface AgentAnalytics {
   totalToolCalls: number;
   totalPromptTokens: number;
   totalCompletionTokens: number;
+  totalReasoningTokens?: number;
   totalTokens: number;
   totalCost: number;
   sessions7d: number[];
@@ -2079,6 +2084,10 @@ export interface AgentAnalytics {
   tokens30d: number[];
   tokens12m: number[];
   tokensLifetime: Record<string, number>;
+  toolCalls7d?: number[];
+  toolCalls30d?: number[];
+  toolCalls12m?: number[];
+  toolCallsLifetime?: Record<string, number>;
   modelBreakdown: Record<string, { sessions: number; tokens: number; cost: number }>;
   providerBreakdown: Record<string, { sessions: number; tokens: number; cost: number }>;
   toolBreakdown: Record<string, number>;

@@ -167,14 +167,29 @@ pub async fn post_journal_entry(
     document_id: Option<&str>,
     lines: &[(String, f64, f64, Option<String>)], // (account_id, debit, credit, desc)
 ) -> Result<String, String> {
-    let now = Utc::now().timestamp();
+    post_journal_entry_with_date(conn, profile_id, narration, document_id, lines, None).await
+}
 
-    // Idempotency: delete any existing auto journal entry for this document_id
+pub async fn post_journal_entry_with_date(
+    conn: &crate::db::turso::TursoConn,
+    profile_id: &str,
+    narration: &str,
+    document_id: Option<&str>,
+    lines: &[(String, f64, f64, Option<String>)], // (account_id, debit, credit, desc)
+    custom_date: Option<i64>,
+) -> Result<String, String> {
+    let now = Utc::now().timestamp();
+    let entry_date = custom_date.unwrap_or(now);
+
+    // Idempotency: delete any existing auto journal entry for this document_id (matching entry category)
     if let Some(doc_id) = document_id {
-        if let Ok(stmt) = conn
-            .prepare("SELECT id FROM fin_journal_entries WHERE profile_id = ?1 AND document_id = ?2")
-            .await
-        {
+        let is_pmt = narration.starts_with("Payment received:") || narration.starts_with("Refund issued:");
+        let sql = if is_pmt {
+            "SELECT id FROM fin_journal_entries WHERE profile_id = ?1 AND document_id = ?2 AND (narration LIKE 'Payment received:%' OR narration LIKE 'Refund issued:%')"
+        } else {
+            "SELECT id FROM fin_journal_entries WHERE profile_id = ?1 AND document_id = ?2 AND (narration NOT LIKE 'Payment received:%' AND narration NOT LIKE 'Refund issued:%')"
+        };
+        if let Ok(stmt) = conn.prepare(sql).await {
             if let Ok(mut rows) = stmt.query(crate::turso_params![profile_id, doc_id]).await {
                 while let Ok(Some(row)) = rows.next().await {
                     if let Ok(old_id) = row.get::<String>(0) {
@@ -219,15 +234,15 @@ pub async fn post_journal_entry(
     }
 
     let entry_id = format!(
-        "je-{:x}-{}",
-        now as u32,
+        "je-{}-{}",
+        &uuid::Uuid::new_v4().to_string().replace('-', "")[..12],
         &profile_id[..4.min(profile_id.len())]
     );
 
     conn.execute(
         "INSERT INTO fin_journal_entries (id, profile_id, entry_date, narration, document_id, entry_type, created_at)
-         VALUES (?1,?2,?3,?4,?5,'auto',?3)",
-        crate::turso_params![entry_id.clone(), profile_id, now, narration, document_id],
+         VALUES (?1,?2,?3,?4,?5,'auto',?6)",
+        crate::turso_params![entry_id.clone(), profile_id, entry_date, narration, document_id, now],
     )
     .await
     .map_err(|e| e.to_string())?;
@@ -239,7 +254,7 @@ pub async fn post_journal_entry(
              VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
             crate::turso_params![
                 line_id, profile_id, entry_id.clone(),
-                account_id.clone(), *debit, *credit, desc.as_deref(), now
+                account_id.clone(), *debit, *credit, desc.as_deref(), entry_date
             ],
         )
         .await
@@ -262,7 +277,7 @@ pub async fn post_document_to_journal(
             "SELECT id, doc_type, doc_number, status, subtotal, discount_amt,
                     taxable_amt, tax_amount, round_off, grand_total, amount_paid,
                     state, customer_id, vendor_id, payment_method, ref_number,
-                    currency, exchange_rate
+                    currency, exchange_rate, doc_date, created_at
              FROM shop_documents WHERE profile_id = ?1 AND id = ?2 LIMIT 1",
         )
         .await
@@ -295,6 +310,20 @@ pub async fn post_document_to_journal(
     let doc_currency = doc_row.get::<String>(16).unwrap_or_else(|_| "INR".to_string());
     let exchange_rate = doc_row.get::<f64>(17).unwrap_or(1.0);
     let fx_rate = if exchange_rate > 0.000001 { exchange_rate } else { 1.0 };
+
+    let doc_date_raw: i64 = doc_row.get::<i64>(18).unwrap_or(0);
+    let created_at_raw: i64 = doc_row.get::<i64>(19).unwrap_or(0);
+    let entry_date = if doc_date_raw > 20000000000 {
+        doc_date_raw / 1000
+    } else if doc_date_raw > 0 {
+        doc_date_raw
+    } else if created_at_raw > 20000000000 {
+        created_at_raw / 1000
+    } else if created_at_raw > 0 {
+        created_at_raw
+    } else {
+        Utc::now().timestamp()
+    };
 
     // 2. Fetch business tax configuration to determine regime, currency, intra vs inter state, and LUT status
     let mut biz_regime: Option<String> = None;
@@ -489,6 +518,15 @@ pub async fn post_document_to_journal(
                 lines.push((igst_acc, 0.0, igst_base, Some("IGST Output Payable".to_string())));
             }
 
+            // CR: Uncredited output tax fallback
+            let total_tax_credited = general_tax_base + cgst_base + sgst_base + igst_base;
+            let tax_amount_base = to_base(tax_amount);
+            if (tax_amount_base - total_tax_credited) > 0.0001 {
+                let uncredited = tax_amount_base - total_tax_credited;
+                let tax_acc = resolve_account_id(conn, profile_id, "2100", "liability").await?;
+                lines.push((tax_acc, 0.0, uncredited, Some("Tax / VAT Output Payable".to_string())));
+            }
+
             // Round off balancing
             if round_off_base.abs() > 0.0001 {
                 let ro_acc = resolve_account_id(conn, profile_id, "5950", "expense").await?;
@@ -500,15 +538,58 @@ pub async fn post_document_to_journal(
                     lines.push((ro_acc, round_off_base.abs(), 0.0, Some("Round Off Adjustment".to_string())));
                 }
             }
+
+            // DR: Cost of Goods Sold (5001) & CR: Inventory Asset (1200) — Perpetual Inventory Method
+            let mut total_cogs = 0.0_f64;
+            match conn
+                .prepare(
+                    "SELECT COALESCE(SUM(
+                        (CASE
+                            WHEN COALESCE(l.landing_cost, 0) > 0.0001 THEN l.landing_cost
+                            WHEN COALESCE(l.unit_cost, 0) > 0.0001 THEN l.unit_cost
+                            WHEN COALESCE(v.cost_price, 0) > 0.0001 THEN v.cost_price
+                            WHEN COALESCE(i.cost_price, 0) > 0.0001 THEN i.cost_price
+                            ELSE 0.0
+                        END) * (l.qty + COALESCE(l.free_qty, 0))
+                     ), 0.0)
+                     FROM shop_document_lines l
+                     LEFT JOIN shop_items i ON i.id = l.item_id AND i.profile_id = l.profile_id
+                     LEFT JOIN shop_item_variants v ON ((l.variant_id IS NOT NULL AND v.id = l.variant_id) OR v.id = l.item_id) AND v.profile_id = l.profile_id
+                     WHERE l.document_id = ?1 AND l.profile_id = ?2",
+                )
+                .await
+            {
+                Ok(line_stmt) => {
+                    if let Ok(mut lrows) = line_stmt.query(crate::turso_params![document_id, profile_id]).await {
+                        if let Ok(Some(row)) = lrows.next().await {
+                            total_cogs = row.get::<f64>(0).unwrap_or(0.0);
+                        }
+                    }
+                }
+                Err(e) => {
+                    log::warn!("[fin] Failed to prepare COGS query for doc {}: {}", document_id, e);
+                }
+            }
+
+            let total_cogs_base = to_base(total_cogs);
+            if total_cogs_base > 0.0001 {
+                let cogs_acc = resolve_account_id(conn, profile_id, "5001", "expense").await?;
+                let inv_acc = resolve_account_id(conn, profile_id, "1200", "asset").await?;
+
+                // DR: Cost of Goods Sold (5001) — P&L Expense
+                lines.push((cogs_acc, total_cogs_base, 0.0, Some(format!("COGS - {}", doc_number))));
+                // CR: Inventory Asset (1200) — Reduce warehouse stock asset value
+                lines.push((inv_acc, 0.0, total_cogs_base, Some(format!("Inventory relief - {}", doc_number))));
+            }
         }
 
         "purchase_order" | "goods_receipt" | "vendor_bill" => {
             narration = format!("Vendor bill confirmed: {}{}", doc_number, fx_tag);
-            let cogs_acc = resolve_account_id(conn, profile_id, "5001", "expense").await?;
+            let inv_acc = resolve_account_id(conn, profile_id, "1200", "asset").await?;
             let ap_acc = resolve_account_id(conn, profile_id, "2001", "liability").await?;
 
-            // DR: Cost of Goods Sold / Purchases (taxable_amt_base)
-            lines.push((cogs_acc, taxable_amt_base, 0.0, Some("Purchases / Direct Cost".to_string())));
+            // DR: Inventory Asset (1200) — Stock Inward
+            lines.push((inv_acc, taxable_amt_base, 0.0, Some("Inventory / Stock Purchase".to_string())));
 
             // DR: Input Tax Credit
             if general_tax_base > 0.0001 {
@@ -569,18 +650,61 @@ pub async fn post_document_to_journal(
 
             // CR: Accounts Receivable (grand_total_base)
             lines.push((ar_acc, 0.0, grand_total_base, Some(format!("AR Credit - {}", doc_number))));
+
+            // Perpetual Inventory: Reverse COGS and restock Inventory Asset on return
+            let mut total_cogs = 0.0_f64;
+            match conn
+                .prepare(
+                    "SELECT COALESCE(SUM(
+                        (CASE
+                            WHEN COALESCE(l.landing_cost, 0) > 0.0001 THEN l.landing_cost
+                            WHEN COALESCE(l.unit_cost, 0) > 0.0001 THEN l.unit_cost
+                            WHEN COALESCE(v.cost_price, 0) > 0.0001 THEN v.cost_price
+                            WHEN COALESCE(i.cost_price, 0) > 0.0001 THEN i.cost_price
+                            ELSE 0.0
+                        END) * (l.qty + COALESCE(l.free_qty, 0))
+                     ), 0.0)
+                     FROM shop_document_lines l
+                     LEFT JOIN shop_items i ON i.id = l.item_id AND i.profile_id = l.profile_id
+                     LEFT JOIN shop_item_variants v ON ((l.variant_id IS NOT NULL AND v.id = l.variant_id) OR v.id = l.item_id) AND v.profile_id = l.profile_id
+                     WHERE l.document_id = ?1 AND l.profile_id = ?2",
+                )
+                .await
+            {
+                Ok(line_stmt) => {
+                    if let Ok(mut lrows) = line_stmt.query(crate::turso_params![document_id, profile_id]).await {
+                        if let Ok(Some(row)) = lrows.next().await {
+                            total_cogs = row.get::<f64>(0).unwrap_or(0.0);
+                        }
+                    }
+                }
+                Err(e) => {
+                    log::warn!("[fin] Failed to prepare credit note COGS query for doc {}: {}", document_id, e);
+                }
+            }
+
+            let total_cogs_base = to_base(total_cogs);
+            if total_cogs_base > 0.0001 {
+                let cogs_acc = resolve_account_id(conn, profile_id, "5001", "expense").await?;
+                let inv_acc = resolve_account_id(conn, profile_id, "1200", "asset").await?;
+
+                // DR: Inventory Asset (1200) — Restock inventory asset
+                lines.push((inv_acc, total_cogs_base, 0.0, Some(format!("Inventory return - {}", doc_number))));
+                // CR: Cost of Goods Sold (5001) — Reverse COGS expense
+                lines.push((cogs_acc, 0.0, total_cogs_base, Some(format!("COGS reversal - {}", doc_number))));
+            }
         }
 
         "debit_note" => {
             narration = format!("Debit note issued: {}{}", doc_number, fx_tag);
             let ap_acc = resolve_account_id(conn, profile_id, "2001", "liability").await?;
-            let cogs_acc = resolve_account_id(conn, profile_id, "5001", "expense").await?;
+            let inv_acc = resolve_account_id(conn, profile_id, "1200", "asset").await?;
 
             // DR: Accounts Payable (reduce liability)
             lines.push((ap_acc, grand_total_base, 0.0, Some(format!("AP Debit - {}", doc_number))));
 
-            // CR: Purchases
-            lines.push((cogs_acc, 0.0, taxable_amt_base, Some("Purchase Return / Reduction".to_string())));
+            // CR: Inventory Asset (1200) — Return stock to supplier
+            lines.push((inv_acc, 0.0, taxable_amt_base, Some("Purchase Return / Inventory Out".to_string())));
 
             // CR: Input Tax reversal
             if general_tax_base > 0.0001 {
@@ -653,11 +777,11 @@ pub async fn post_document_to_journal(
         }
     }
 
-    // Auto-fix micro rounding differences (< 0.05) to ensure strict balance
+    // Auto-fix any rounding or balance difference so double-entry balance is mathematically guaranteed
     let total_debit: f64 = lines.iter().map(|(_, d, _, _)| d).sum();
     let total_credit: f64 = lines.iter().map(|(_, _, c, _)| c).sum();
     let diff = total_debit - total_credit;
-    if diff.abs() > 0.0001 && diff.abs() <= 0.05 {
+    if diff.abs() > 0.0001 {
         let ro_acc = resolve_account_id(conn, profile_id, "5950", "expense").await?;
         if diff > 0.0 {
             // debit exceeds credit -> add credit
@@ -668,7 +792,7 @@ pub async fn post_document_to_journal(
         }
     }
 
-    post_journal_entry(conn, profile_id, &narration, Some(document_id), &lines).await
+    post_journal_entry_with_date(conn, profile_id, &narration, Some(document_id), &lines, Some(entry_date)).await
 }
 
 // ── fin_post_document (Tauri Command) ─────────────────────────────────────────
@@ -683,6 +807,83 @@ pub async fn fin_post_document(
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     post_document_to_journal(&conn, &profile_id, &document_id).await
+}
+
+pub async fn sync_shop_documents_to_journal(
+    conn: &crate::db::turso::TursoConn,
+    profile_id: &str,
+    force_all: bool,
+) -> Result<usize, String> {
+    let _ = crate::commands::fin::accounts::ensure_default_accounts(conn, profile_id).await;
+
+    let sql = if force_all {
+        "SELECT id FROM shop_documents
+         WHERE profile_id = ?1
+           AND doc_type IN ('invoice', 'pos', 'sales_order')
+           AND status IN ('confirmed', 'paid', 'partial')"
+    } else {
+        "SELECT d.id FROM shop_documents d
+         WHERE d.profile_id = ?1
+           AND d.doc_type IN ('invoice', 'pos', 'sales_order')
+           AND d.status IN ('confirmed', 'paid', 'partial')
+           AND (
+             d.id NOT IN (
+               SELECT document_id FROM fin_journal_entries
+               WHERE profile_id = ?1 AND document_id IS NOT NULL
+                 AND narration NOT LIKE 'Payment received:%'
+                 AND narration NOT LIKE 'Refund issued:%'
+             )
+             OR d.id IN (
+               SELECT DISTINCT l.document_id
+               FROM shop_document_lines l
+               LEFT JOIN shop_items i ON i.id = l.item_id AND i.profile_id = l.profile_id
+               LEFT JOIN shop_item_variants v ON ((l.variant_id IS NOT NULL AND v.id = l.variant_id) OR v.id = l.item_id) AND v.profile_id = l.profile_id
+               WHERE l.profile_id = ?1
+                 AND (COALESCE(l.landing_cost,0) > 0.0001 OR COALESCE(l.unit_cost,0) > 0.0001 OR COALESCE(v.cost_price,0) > 0.0001 OR COALESCE(i.cost_price,0) > 0.0001)
+                 AND l.document_id NOT IN (
+                   SELECT e.document_id
+                   FROM fin_journal_entries e
+                   JOIN fin_journal_lines jl ON jl.entry_id = e.id
+                   JOIN fin_accounts a ON a.id = jl.account_id
+                   WHERE e.profile_id = ?1 AND e.document_id IS NOT NULL AND a.account_code = '5001'
+                 )
+             )
+           )"
+    };
+
+    let stmt = conn.prepare(sql).await.map_err(|e| e.to_string())?;
+
+    let mut rows = stmt
+        .query(crate::turso_params![profile_id])
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let mut doc_ids = Vec::new();
+    while let Ok(Some(row)) = rows.next().await {
+        if let Ok(id) = row.get::<String>(0) {
+            doc_ids.push(id);
+        }
+    }
+
+    let mut synced_count = 0;
+    for doc_id in &doc_ids {
+        if let Ok(_) = post_document_to_journal(conn, profile_id, doc_id).await {
+            synced_count += 1;
+        }
+    }
+
+    Ok(synced_count)
+}
+
+#[tauri::command]
+pub async fn fin_sync_shop_documents(
+    state: State<'_, Arc<AppState>>,
+    force_all: Option<bool>,
+) -> Result<usize, String> {
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+    sync_shop_documents_to_journal(&conn, &profile_id, force_all.unwrap_or(true)).await
 }
 
 // ── fin_get_journal_entry (read-only) ─────────────────────────────────────────

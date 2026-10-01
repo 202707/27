@@ -389,11 +389,12 @@ pub async fn shop_record_payment(
             )
         };
 
+        let pmt_ref = format!("pmt:{}", payment_id);
         let _ = post_journal_entry(
             &conn,
             &profile_id,
             &narration,
-            Some(&data.invoice_id),
+            Some(&pmt_ref),
             &lines,
         )
         .await;

@@ -7,9 +7,10 @@ import { component$ } from "@builder.io/qwik";
 import { LuTrendingUp, LuMessageSquare } from "@qwikest/icons/lucide";
 import {
   type RealAnalyticsState,
+  type AnalyticsTimeRange,
 } from "./types";
 
-export const CommunityCard = component$<{ state?: RealAnalyticsState }>(({ state }) => {
+export const CommunityCard = component$<{ state?: RealAnalyticsState; timeRange?: AnalyticsTimeRange }>(({ state }) => {
 
   const membersCount = state?.totalCommunityMembers ?? 0;
   const postsCount = state?.totalCommunityPosts ?? 0;

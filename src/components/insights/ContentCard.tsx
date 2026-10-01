@@ -7,9 +7,10 @@ import { component$ } from "@builder.io/qwik";
 import { LuTrendingUp, LuBookOpen } from "@qwikest/icons/lucide";
 import {
   type RealAnalyticsState,
+  type AnalyticsTimeRange,
 } from "./types";
 
-export const ContentCard = component$<{ state?: RealAnalyticsState }>(({ state }) => {
+export const ContentCard = component$<{ state?: RealAnalyticsState; timeRange?: AnalyticsTimeRange }>(({ state }) => {
 
   const postsCount = state?.totalContentPosts ?? 0;
   const viewsCount = state?.totalContentViews ?? 0;

@@ -171,8 +171,9 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
 
   const isDashboard = loc.url.pathname === "/dashboard" || loc.url.pathname === "/dashboard/";
   const isApps = loc.url.pathname.startsWith("/apps");
+  const isInsights = loc.url.pathname.startsWith("/dashboard/insights") || loc.url.pathname === "/dashboard/analytics" || loc.url.pathname === "/dashboard/analytics/";
   const isCatPage = loc.url.pathname.startsWith("/dashboard/c/");
-  const isAnalytics = loc.url.pathname.includes("/analytics");
+  const isAnalytics = loc.url.pathname.includes("/analytics") && !isInsights;
   const isBillingAnalytics = loc.url.pathname.includes("/billing/analytics");
   const isForms = loc.url.pathname.startsWith("/dashboard/forms");
   // Forms detail sub-routes
@@ -185,8 +186,8 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
   const isCrm = loc.url.pathname.startsWith("/dashboard/crm");
   const isCrmDeals = loc.url.pathname === "/dashboard/crm/deals" || loc.url.pathname === "/dashboard/crm/deals/";
   const isPagesEdit = loc.url.pathname.includes("/dashboard/pages/") && loc.url.pathname.includes("/edit");
-  const isAccounts = loc.url.pathname.startsWith("/dashboard/accounts") || loc.url.pathname.startsWith("/dashboard/shop/accounts");
-  const isTax = loc.url.pathname.startsWith("/dashboard/tax") || loc.url.pathname.startsWith("/dashboard/shop/tax");
+  const isAccounts = loc.url.pathname.startsWith("/dashboard/accounts");
+  const isTax = loc.url.pathname.startsWith("/dashboard/tax");
 
   // Safe: root layout always provides this context
   const rootBuilder = useFormsBuilderCtx();
@@ -281,41 +282,60 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
   });
 
   // eslint-disable-next-line qwik/no-use-visible-task
-  useVisibleTask$(async ({ track }) => {
+  useVisibleTask$(async ({ track, cleanup }) => {
     const currentPath = track(() => loc.url.pathname);
-    if (!currentPath.includes("/analytics")) return;
-    try {
-      const { invoke } = await import("@tauri-apps/api/core");
-      if (isBillingAnalytics) {
-        // Get last_aggregated_at from billing analytics row
-        const data: any = await invoke("shop_get_billing_analytics", {});
-        if (data && data.last_aggregated_at && data.last_aggregated_at !== "never") {
-          const dt = new Date(data.last_aggregated_at);
-          const fDate = dt.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
-          const fTime = dt.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true });
-          lastUpdated.value = `${fDate}, ${fTime}`;
+    const isInsightsPage = currentPath.startsWith("/dashboard/insights") || currentPath === "/dashboard/analytics" || currentPath === "/dashboard/analytics/";
+    if (!currentPath.includes("/analytics") && !isInsightsPage) {
+      lastUpdated.value = null;
+      return;
+    }
+
+    const fetchLastUpdated = async () => {
+      try {
+        const { invoke } = await import("@tauri-apps/api/core");
+        if (isBillingAnalytics) {
+          // Get last_aggregated_at from billing analytics row
+          const data: any = await invoke("shop_get_billing_analytics", {});
+          if (data && data.last_aggregated_at && data.last_aggregated_at !== "never") {
+            const dt = new Date(data.last_aggregated_at);
+            const fDate = dt.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+            const fTime = dt.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true });
+            lastUpdated.value = `${fDate}, ${fTime}`;
+          } else {
+            lastUpdated.value = null;
+          }
         } else {
-          lastUpdated.value = null;
-        }
-      } else {
-        const profileData: any = await invoke("get_profile_analytics");
-        if (profileData) {
-          if (profileData.last_aggregated_at && profileData.last_aggregated_at > 0) {
+          const profileData: any = await invoke("get_profile_analytics");
+          if (profileData && profileData.last_aggregated_at && profileData.last_aggregated_at > 0) {
             const date = new Date(profileData.last_aggregated_at * 1000);
             const formattedDate = date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
             const formattedTime = date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true });
             lastUpdated.value = `${formattedDate}, ${formattedTime}`;
           } else {
-            lastUpdated.value = "Never aggregated";
+            const now = new Date();
+            const formattedDate = now.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+            const formattedTime = now.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true });
+            lastUpdated.value = `${formattedDate}, ${formattedTime}`;
           }
-        } else {
-          lastUpdated.value = "No data yet";
         }
+      } catch (e: any) {
+        console.error(e);
+        const now = new Date();
+        const formattedDate = now.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+        const formattedTime = now.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true });
+        lastUpdated.value = `${formattedDate}, ${formattedTime}`;
       }
-    } catch (e: any) {
-      console.error(e);
-      lastUpdated.value = null;
-    }
+    };
+
+    await fetchLastUpdated();
+
+    const handleRefreshEvent = () => {
+      fetchLastUpdated();
+    };
+    window.addEventListener("analytics-refresh", handleRefreshEvent);
+    cleanup(() => {
+      window.removeEventListener("analytics-refresh", handleRefreshEvent);
+    });
   });
 
 
@@ -463,6 +483,35 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
                 )}
               </div>
             </div>
+          ) : isInsights ? (
+            <div style="display:flex;align-items:center;gap:0.75rem;">
+              <h1 style="font-size:1rem;font-weight:600;color:var(--text-primary);margin:0;white-space:nowrap;">
+                Insights
+              </h1>
+              {/* Search bar on desktop/tablet only */}
+              <div class="hide-on-mobile" style="position:relative;display:flex;align-items:center;">
+                <LuSearch style="position:absolute;left:0.55rem;width:0.85rem;height:0.85rem;color:var(--text-secondary);pointer-events:none;" />
+                <input
+                  type="text"
+                  placeholder="Search insights..."
+                  value={ctx.insightsSearchQuery.value}
+                  onInput$={(e) => { ctx.insightsSearchQuery.value = (e.target as HTMLInputElement).value; }}
+                  style="height:2rem;width:180px;padding:0 1.6rem 0 1.75rem;border-radius:0.5rem;border:1px solid var(--border);background:var(--surface-1);color:var(--text-primary);font-size:0.78rem;outline:none;transition:all 0.2s ease;box-sizing:border-box;"
+                  onFocus$={(e: any) => { e.target.style.width = "230px"; e.target.style.borderColor = "var(--primary, #3b82f6)"; }}
+                  onBlur$={(e: any) => { e.target.style.width = "180px"; e.target.style.borderColor = "var(--border)"; }}
+                />
+                {ctx.insightsSearchQuery.value && (
+                  <button
+                    type="button"
+                    onClick$={() => { ctx.insightsSearchQuery.value = ""; }}
+                    style="position:absolute;right:0.35rem;background:transparent;border:none;color:var(--text-secondary);cursor:pointer;display:flex;align-items:center;justify-content:center;padding:2px;border-radius:9999px;"
+                    title="Clear search"
+                  >
+                    <LuX style="width:0.75rem;height:0.75rem;" />
+                  </button>
+                )}
+              </div>
+            </div>
           ) : isCatPage && !isAnalytics && categorySlug !== "all" && categorySlug !== "about" ? (
             <div style="display:flex;gap:0.25rem;background:var(--surface-3);padding:2px;border-radius:0.5rem;height:32px;align-items:center;box-sizing:border-box;">
               <button
@@ -573,67 +622,81 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
         {/* Right — route-specific actions */}
         <div style="display:flex;gap:0.5rem;align-items:center;justify-content:flex-end;">
 
-          {isAnalytics && (
+          {(isAnalytics || isInsights) && (
             <div style="display:flex;align-items:center;gap:0.75rem;">
               {lastUpdated.value && (
                 <span style="font-size:0.75rem;color:var(--text-secondary);white-space:nowrap;">
                   <span class="hide-on-mobile">Last updated: {lastUpdated.value}</span>
                   <span class="show-on-mobile">
-                    {lastUpdated.value.includes(", ")
+                    Updated: {lastUpdated.value.includes(", ")
                       ? lastUpdated.value.split(", ").slice(1).join(", ")
                       : lastUpdated.value}
                   </span>
                 </span>
               )}
-              <button
-                type="button"
-                onClick$={$(async () => {
-                  if (isRefreshing.value) return;
-                  isRefreshing.value = true;
-                  try {
-                    const { invoke } = await import("@tauri-apps/api/core");
-                    if (isBillingAnalytics) {
-                      // Await aggregate so spinner stays on while it runs
-                      await invoke("shop_aggregate_billing_analytics", {});
-                      // Re-read fresh data and update topbar date
-                      const data: any = await invoke("shop_get_billing_analytics", {});
-                      if (data && data.last_aggregated_at && data.last_aggregated_at !== "never") {
-                        const dt2 = new Date(data.last_aggregated_at);
-                        const fDate2 = dt2.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
-                        const fTime2 = dt2.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true });
-                        lastUpdated.value = `${fDate2}, ${fTime2}`;
+              {(isAnalytics || isInsights) && (
+                <button
+                  type="button"
+                  onClick$={$(async () => {
+                    if (isRefreshing.value) return;
+                    isRefreshing.value = true;
+                    try {
+                      const { invoke } = await import("@tauri-apps/api/core");
+                      if (isBillingAnalytics) {
+                        // Await aggregate so spinner stays on while it runs
+                        await invoke("shop_aggregate_billing_analytics", {});
+                        // Re-read fresh data and update topbar date
+                        const data: any = await invoke("shop_get_billing_analytics", {});
+                        if (data && data.last_aggregated_at && data.last_aggregated_at !== "never") {
+                          const dt2 = new Date(data.last_aggregated_at);
+                          const fDate2 = dt2.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+                          const fTime2 = dt2.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true });
+                          lastUpdated.value = `${fDate2}, ${fTime2}`;
+                        }
+                        // Signal layout to update its context with fresh data
+                        window.dispatchEvent(new CustomEvent("analytics-refresh"));
+                      } else if (isSocial) {
+                        const profileId = localStorage.getItem("bk-active-profile");
+                        if (profileId) {
+                          await invoke("sync_social_analytics", { profileId });
+                          await invoke("sync_social_posts_analytics", { profileId });
+                        }
+                        await nav(loc.url.pathname, { forceReload: true });
+                      } else {
+                        await Promise.allSettled([
+                          invoke("aggregate_analytics", { forceRefresh: true, force_refresh: true }),
+                          invoke("shop_aggregate_billing_analytics", {}),
+                          invoke("fin_aggregate_accounts_analytics", {}),
+                          invoke("fin_aggregate_tax_analytics", {}),
+                          invoke("aggregate_crm_analytics", {}),
+                          invoke("aggregate_agent_analytics_cmd", {}),
+                          invoke("aggregate_content_analytics", {}),
+                          invoke("aggregate_community_analytics", {}),
+                        ]);
+                        const profileData: any = await invoke("get_profile_analytics");
+                        if (profileData && profileData.last_aggregated_at && profileData.last_aggregated_at > 0) {
+                          const date = new Date(profileData.last_aggregated_at * 1000);
+                          const formattedDate = date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+                          const formattedTime = date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true });
+                          lastUpdated.value = `${formattedDate}, ${formattedTime}`;
+                        }
+                        if (typeof window !== "undefined") {
+                          window.dispatchEvent(new CustomEvent("analytics-refresh"));
+                        }
+                        await nav(loc.url.pathname, { forceReload: true });
                       }
-                      // Signal layout to update its context with fresh data
-                      window.dispatchEvent(new CustomEvent("analytics-refresh"));
-                    } else if (isSocial) {
-                      const profileId = localStorage.getItem("bk-active-profile");
-                      if (profileId) {
-                        await invoke("sync_social_analytics", { profileId });
-                        await invoke("sync_social_posts_analytics", { profileId });
-                      }
-                      await nav(loc.url.pathname, { forceReload: true });
-                    } else {
-                      await invoke("aggregate_analytics", { forceRefresh: true, force_refresh: true });
-                      const profileData: any = await invoke("get_profile_analytics");
-                      if (profileData && profileData.last_aggregated_at && profileData.last_aggregated_at > 0) {
-                        const date = new Date(profileData.last_aggregated_at * 1000);
-                        const formattedDate = date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
-                        const formattedTime = date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true });
-                        lastUpdated.value = `${formattedDate}, ${formattedTime}`;
-                      }
-                      await nav(loc.url.pathname, { forceReload: true });
+                    } catch (e: any) {
+                      console.error("Refresh failed:", e);
+                    } finally {
+                      isRefreshing.value = false;
                     }
-                  } catch (e: any) {
-                    console.error("Refresh failed:", e);
-                  } finally {
-                    isRefreshing.value = false;
-                  }
-                })}
-                style="display:inline-flex;align-items:center;height:2rem;width:2rem;justify-content:center;border-radius:0.5rem;cursor:pointer;border:1px solid var(--border);background:var(--surface-1);color:var(--text-secondary);transition:all 0.2s;"
-                title={isBillingAnalytics ? "Refresh Billing Analytics" : isSocial ? "Sync Social Analytics" : "Force Refresh Analytics"}
-              >
-                <LuRefreshCw style={`width:1rem;height:1rem; transition: transform 0.3s; ${isRefreshing.value ? 'animation: spin 1s linear infinite;' : ''}`} />
-              </button>
+                  })}
+                  style="display:inline-flex;align-items:center;height:2rem;width:2rem;justify-content:center;border-radius:0.5rem;cursor:pointer;border:1px solid var(--border);background:var(--surface-1);color:var(--text-secondary);transition:all 0.2s;"
+                  title={isBillingAnalytics ? "Refresh Billing Analytics" : isSocial ? "Sync Social Analytics" : "Force Refresh Analytics"}
+                >
+                  <LuRefreshCw style={`width:1rem;height:1rem; transition: transform 0.3s; ${isRefreshing.value ? 'animation: spin 1s linear infinite;' : ''}`} />
+                </button>
+              )}
             </div>
           )}
 

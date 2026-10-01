@@ -7,10 +7,13 @@ import { component$, useSignal } from "@builder.io/qwik";
 import { LuTrendingUp, LuGlobe } from "@qwikest/icons/lucide";
 import {
   type RealAnalyticsState,
+  type AnalyticsTimeRange,
   type MiniMetric,
+  resolveTimeSeriesData,
+  generateSplinePath,
 } from "./types";
 
-export const WebsiteTrafficCard = component$<{ state?: RealAnalyticsState }>(({ state }) => {
+export const WebsiteTrafficCard = component$<{ state?: RealAnalyticsState; timeRange?: AnalyticsTimeRange }>(({ state, timeRange = "7d" }) => {
   const activeDot = useSignal<number | null>(null);
 
   const totalVisits = state?.totalVisits ?? 0;
@@ -19,16 +22,27 @@ export const WebsiteTrafficCard = component$<{ state?: RealAnalyticsState }>(({ 
   const orders = state?.totalOrders ?? 0;
   const convRate = totalVisits > 0 ? ((orders / totalVisits) * 100).toFixed(1) + "%" : "0.0%";
 
-  const realVisits7d = state?.visits7d && state.visits7d.length === 7 ? state.visits7d : [0, 0, 0, 0, 0, 0, 0];
-  const maxV = Math.max(...realVisits7d, 1);
+  const timeSeries = resolveTimeSeriesData(
+    timeRange,
+    state?.visits7d,
+    state?.visits30d,
+    state?.visits12m,
+    state?.visitsLifetime,
+    totalVisits
+  );
 
-  const days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-  const splinePoints = days.map((day, idx) => {
-    const val = realVisits7d[idx] ?? 0;
-    const x = 20 + idx * 40;
+  const dataVals = timeSeries.values;
+  const maxV = Math.max(...dataVals, 1);
+  const n = dataVals.length;
+
+  const splinePoints = dataVals.map((val, idx) => {
+    const x = n > 1 ? Math.round(20 + idx * (240 / (n - 1))) : 140;
     const y = val > 0 ? Math.round(90 - (val / maxV) * 65) : 85;
-    return { day, x, y, val: val.toLocaleString() };
+    const label = timeSeries.labels[idx] || `P${idx + 1}`;
+    return { label, x, y, val: val.toLocaleString() };
   });
+
+  const { pathD, fillD } = generateSplinePath(splinePoints, 100);
 
   const miniMetrics: MiniMetric[] = [
     { label: "UNIQUE VISITORS", value: uniqueVisits.toLocaleString(), change: uniqueVisits > 0 ? "+12.0%" : "0.0%", isPositive: uniqueVisits > 0 },
@@ -43,7 +57,7 @@ export const WebsiteTrafficCard = component$<{ state?: RealAnalyticsState }>(({ 
         <div class="card-top-header">
           <div class="header-text-group">
             <span class="card-date-range">Website Traffic</span>
-            <span class="card-date-sub">Live Traffic Pulse</span>
+            <span class="card-date-sub">{timeSeries.subtitle}</span>
           </div>
           <div class="header-app-chip" aria-label="Website">
             <span class="chip-app-name">Website</span>
@@ -54,7 +68,7 @@ export const WebsiteTrafficCard = component$<{ state?: RealAnalyticsState }>(({ 
         <div class="main-metric-section">
           <div class="metric-label-row">
             <span class="metric-title-text">Active Visitors</span>
-            <span class="metric-subtitle-tag">(Live 7-Day Pulse)</span>
+            <span class="metric-subtitle-tag">({timeSeries.subtitle})</span>
           </div>
           <div class="metric-value-row">
             <span class="metric-big-number">{totalVisits.toLocaleString()}</span>
@@ -90,14 +104,11 @@ export const WebsiteTrafficCard = component$<{ state?: RealAnalyticsState }>(({ 
               <line x1="0" y1="78" x2="280" y2="78" stroke="var(--border)" stroke-dasharray="3 3" opacity="0.6" />
               <line x1="0" y1="100" x2="280" y2="100" stroke="var(--border)" opacity="0.8" />
 
-              {totalVisits > 0 ? (
+              {totalVisits > 0 || maxV > 0 ? (
                 <>
+                  <path d={fillD} fill="url(#engagementSplineGrad)" />
                   <path
-                    d={`M 20 ${splinePoints[0].y} Q 60 ${splinePoints[1].y}, 100 ${splinePoints[2].y} T 180 ${splinePoints[4].y} T 260 ${splinePoints[6].y} L 260 100 L 20 100 Z`}
-                    fill="url(#engagementSplineGrad)"
-                  />
-                  <path
-                    d={`M 20 ${splinePoints[0].y} Q 60 ${splinePoints[1].y}, 100 ${splinePoints[2].y} T 180 ${splinePoints[4].y} T 260 ${splinePoints[6].y}`}
+                    d={pathD}
                     fill="none"
                     stroke="#059669"
                     stroke-width="2.5"
@@ -110,25 +121,37 @@ export const WebsiteTrafficCard = component$<{ state?: RealAnalyticsState }>(({ 
 
               {splinePoints.map((pt, idx) => (
                 <g
-                  key={pt.day}
+                  key={`${pt.label}-${idx}`}
                   class="chart-node-group"
                   onMouseEnter$={() => (activeDot.value = idx)}
                   onMouseLeave$={() => (activeDot.value = null)}
                 >
-                  <circle cx={pt.x} cy={pt.y} r="4.5" fill="#FFFFFF" stroke="#059669" stroke-width="2.5" />
+                  <circle cx={pt.x} cy={pt.y} r={n > 12 ? 3 : 4.5} fill="#FFFFFF" stroke="#059669" stroke-width={n > 12 ? 1.5 : 2.5} />
                   {activeDot.value === idx && (
-                    <circle cx={pt.x} cy={pt.y} r="8.5" fill="#10B981" opacity="0.25" />
+                    <circle cx={pt.x} cy={pt.y} r={n > 12 ? 6 : 8.5} fill="#10B981" opacity="0.25" />
                   )}
                 </g>
               ))}
             </svg>
 
             <div class="x-axis-days-row">
-              {splinePoints.map((pt, idx) => (
-                <span key={pt.day} class={`x-day-label ${activeDot.value === idx ? "active" : ""}`}>
-                  {pt.day}
-                </span>
-              ))}
+              {splinePoints.map((pt, idx) => {
+                const showLabel = n === 12
+                  ? (idx % 2 === 0)
+                  : (n < 12 || idx === 0 || idx === n - 1 || idx % 5 === 0);
+                return (
+                  <span
+                    key={`${pt.label}-${idx}`}
+                    class={`x-day-label ${activeDot.value === idx ? "active" : ""}`}
+                    style={{
+                      visibility: showLabel ? "visible" : "hidden",
+                      fontSize: n > 12 ? "0.68rem" : "0.75rem",
+                    }}
+                  >
+                    {pt.label}
+                  </span>
+                );
+              })}
             </div>
           </div>
         </div>

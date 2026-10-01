@@ -1,11 +1,11 @@
 // src/components/account/AccountTabs.tsx
 //
 // Sub-navigation tabs for all Account module routes:
-//   Accounts   → /dashboard/shop/accounts/
-//   Journal    → /dashboard/shop/accounts/journal/
-//   Bank       → /dashboard/shop/accounts/bank/
-//   Expenses   → /dashboard/shop/accounts/expenses/
-//   Reports    → /dashboard/shop/accounts/reports/
+//   Accounts   → /dashboard/accounts/
+//   Journal    → /dashboard/accounts/journal/
+//   Bank       → /dashboard/accounts/bank/
+//   Expenses   → /dashboard/accounts/expenses/
+//   Reports    → /dashboard/accounts/reports/
 //
 // Follows the exact same pattern as ProductTabs.tsx:
 //   - Desktop pill tabs inside a surface-3 pill container
@@ -55,8 +55,7 @@ export const AccountTabs = component$(() => {
 
   const loc = useLocation();
   const path = loc.url.pathname.replace(/\/$/, "");
-  const isShopPath = path.startsWith("/dashboard/shop/accounts");
-  const base = isShopPath ? "/dashboard/shop/accounts" : "/dashboard/accounts";
+  const base = "/dashboard/accounts";
 
   const tabs = [
     { label: "Accounts",  href: `${base}/`,           icon: LuBookOpen },

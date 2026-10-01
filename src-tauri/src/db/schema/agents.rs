@@ -19,6 +19,7 @@ pub const SCHEMA_SQL: &[&str] = &[
     
     total_prompt_tokens INTEGER NOT NULL DEFAULT 0,
     total_completion_tokens INTEGER NOT NULL DEFAULT 0,
+    total_reasoning_tokens INTEGER NOT NULL DEFAULT 0,
     total_tokens INTEGER NOT NULL DEFAULT 0,
     total_cost REAL NOT NULL DEFAULT 0.0,
     
@@ -36,6 +37,11 @@ pub const SCHEMA_SQL: &[&str] = &[
     tokens_30d TEXT NOT NULL DEFAULT '[]',
     tokens_12m TEXT NOT NULL DEFAULT '[]',
     tokens_lifetime TEXT NOT NULL DEFAULT '{}',
+
+    tool_calls_7d TEXT NOT NULL DEFAULT '[]',
+    tool_calls_30d TEXT NOT NULL DEFAULT '[]',
+    tool_calls_12m TEXT NOT NULL DEFAULT '[]',
+    tool_calls_lifetime TEXT NOT NULL DEFAULT '{}',
     
     model_breakdown TEXT NOT NULL DEFAULT '{}',
     provider_breakdown TEXT NOT NULL DEFAULT '{}',
@@ -62,6 +68,10 @@ pub const SCHEMA_SQL: &[&str] = &[
     total_tokens         INTEGER NOT NULL DEFAULT 0,
     prompt_tokens        INTEGER NOT NULL DEFAULT 0,
     completion_tokens    INTEGER NOT NULL DEFAULT 0,
+    reasoning_tokens     INTEGER NOT NULL DEFAULT 0,
+    prompt_cost          REAL NOT NULL DEFAULT 0.0,
+    completion_cost      REAL NOT NULL DEFAULT 0.0,
+    reasoning_cost       REAL NOT NULL DEFAULT 0.0,
     total_cost           REAL NOT NULL DEFAULT 0.0,
     message_count        INTEGER NOT NULL DEFAULT 0,
     tool_call_count      INTEGER NOT NULL DEFAULT 0,

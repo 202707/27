@@ -232,6 +232,9 @@ pub const ACCOUNTS_SCHEMA: &[&str] = &[
     profile_id            TEXT NOT NULL UNIQUE,
 
     total_income          REAL NOT NULL DEFAULT 0,
+    total_cogs            REAL NOT NULL DEFAULT 0,
+    gross_profit          REAL NOT NULL DEFAULT 0,
+    gross_margin_pct      REAL NOT NULL DEFAULT 0,
     total_expenses        REAL NOT NULL DEFAULT 0,
     net_profit            REAL NOT NULL DEFAULT 0,
     profit_margin_pct     REAL NOT NULL DEFAULT 0,
@@ -248,6 +251,10 @@ pub const ACCOUNTS_SCHEMA: &[&str] = &[
     income_30d            TEXT NOT NULL DEFAULT '[]',
     income_12m            TEXT NOT NULL DEFAULT '[]',
 
+    cogs_7d               TEXT NOT NULL DEFAULT '[]',
+    cogs_30d              TEXT NOT NULL DEFAULT '[]',
+    cogs_12m              TEXT NOT NULL DEFAULT '[]',
+
     expense_7d            TEXT NOT NULL DEFAULT '[]',
     expense_30d           TEXT NOT NULL DEFAULT '[]',
     expense_12m           TEXT NOT NULL DEFAULT '[]',
@@ -256,14 +263,14 @@ pub const ACCOUNTS_SCHEMA: &[&str] = &[
     profit_30d            TEXT NOT NULL DEFAULT '[]',
     profit_12m            TEXT NOT NULL DEFAULT '[]',
 
-    -- Composite P&L Time-Series JSON arrays: [{"date":"YYYY-MM-DD","income":0,"expenses":0,"profit":0}]
+    -- Composite P&L Time-Series JSON arrays: [{"date":"YYYY-MM-DD","income":0,"cogs":0,"gross_profit":0,"expenses":0,"profit":0}]
     pnl_7d                TEXT NOT NULL DEFAULT '[]',
     pnl_30d               TEXT NOT NULL DEFAULT '[]',
-    pnl_6m                TEXT NOT NULL DEFAULT '[]',
     pnl_12m               TEXT NOT NULL DEFAULT '[]',
 
     -- Lifetime breakdown objects e.g. {"2025":150000,"2026":300000}
     income_lifetime       TEXT NOT NULL DEFAULT '{}',
+    cogs_lifetime         TEXT NOT NULL DEFAULT '{}',
     expense_lifetime      TEXT NOT NULL DEFAULT '{}',
     profit_lifetime       TEXT NOT NULL DEFAULT '{}',
     pnl_lifetime          TEXT NOT NULL DEFAULT '{}',
@@ -282,5 +289,11 @@ use super::Migration;
 
 /// ALTER TABLE migrations for fin_accounts tables.
 pub const MIGRATIONS_SQL: &[Migration] = &[
-    // placeholder — add column migrations here as schema evolves
+    Migration { id: "fin_accounts_analytics_cogs_v1", table: "fin_accounts_analytics", sql: "ALTER TABLE fin_accounts_analytics ADD COLUMN total_cogs REAL NOT NULL DEFAULT 0;" },
+    Migration { id: "fin_accounts_analytics_gross_profit_v1", table: "fin_accounts_analytics", sql: "ALTER TABLE fin_accounts_analytics ADD COLUMN gross_profit REAL NOT NULL DEFAULT 0;" },
+    Migration { id: "fin_accounts_analytics_gross_margin_v1", table: "fin_accounts_analytics", sql: "ALTER TABLE fin_accounts_analytics ADD COLUMN gross_margin_pct REAL NOT NULL DEFAULT 0;" },
+    Migration { id: "fin_accounts_analytics_cogs_7d_v1", table: "fin_accounts_analytics", sql: "ALTER TABLE fin_accounts_analytics ADD COLUMN cogs_7d TEXT NOT NULL DEFAULT '[]';" },
+    Migration { id: "fin_accounts_analytics_cogs_30d_v1", table: "fin_accounts_analytics", sql: "ALTER TABLE fin_accounts_analytics ADD COLUMN cogs_30d TEXT NOT NULL DEFAULT '[]';" },
+    Migration { id: "fin_accounts_analytics_cogs_12m_v1", table: "fin_accounts_analytics", sql: "ALTER TABLE fin_accounts_analytics ADD COLUMN cogs_12m TEXT NOT NULL DEFAULT '[]';" },
+    Migration { id: "fin_accounts_analytics_cogs_lifetime_v1", table: "fin_accounts_analytics", sql: "ALTER TABLE fin_accounts_analytics ADD COLUMN cogs_lifetime TEXT NOT NULL DEFAULT '{}';" },
 ];

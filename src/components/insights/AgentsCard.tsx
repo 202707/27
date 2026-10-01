@@ -8,9 +8,12 @@ import { Link } from "@builder.io/qwik-city";
 import { LuBot, LuSparkles, LuExternalLink } from "@qwikest/icons/lucide";
 import {
   type RealAnalyticsState,
+  type AnalyticsTimeRange,
+  resolveTimeSeriesData,
+  generateSplinePath,
 } from "./types";
 
-export const AgentsCard = component$<{ state?: RealAnalyticsState }>(({ state }) => {
+export const AgentsCard = component$<{ state?: RealAnalyticsState; timeRange?: AnalyticsTimeRange }>(({ state, timeRange = "7d" }) => {
 
   const runsCount = state?.totalAgentRuns ?? 0;
   const sessionsCount = state?.totalAgentSessions ?? 0;
@@ -27,7 +30,39 @@ export const AgentsCard = component$<{ state?: RealAnalyticsState }>(({ state })
       ? `${(tokensCount / 1000).toFixed(1)}k`
       : tokensCount.toLocaleString();
 
-  const maxPlot = Math.max(runsCount, sessionsCount);
+  const timeSeries = resolveTimeSeriesData(
+    timeRange,
+    state?.agentRuns7d ?? state?.agentToolCalls7d,
+    state?.agentRuns30d ?? state?.agentToolCalls30d,
+    state?.agentRuns12m ?? state?.agentToolCalls12m,
+    state?.agentRunsLifetime ?? state?.agentToolCallsLifetime,
+    runsCount
+  );
+
+  const dataVals = timeSeries.values;
+  const maxDaily = Math.max(...dataVals, 0);
+  const maxPlot = Math.max(maxDaily, runsCount > 0 ? Math.min(runsCount, 10) : 5);
+  const n = dataVals.length;
+
+  const splinePoints = dataVals.map((val, idx) => {
+    const x = n > 1 ? Math.round(20 + idx * (240 / (n - 1))) : 140;
+    const y = val > 0 ? Math.round(72 - (val / (maxPlot || 1)) * 52) : 72;
+    const label = timeSeries.labels[idx] || `P${idx + 1}`;
+    return { label, x, y, val };
+  });
+
+  const hasData = runsCount > 0 || sessionsCount > 0 || maxDaily > 0;
+  const { pathD: splinePathD, fillD: splineFillD } = generateSplinePath(splinePoints, 85);
+
+  let peakIdx = splinePoints.length - 1;
+  let peakVal = -1;
+  for (let i = 0; i < splinePoints.length; i++) {
+    if (splinePoints[i].val >= peakVal) {
+      peakVal = splinePoints[i].val;
+      peakIdx = i;
+    }
+  }
+  const highlightPoint = splinePoints[peakIdx];
 
   return (
     <div class="dash-big-card">
@@ -35,7 +70,7 @@ export const AgentsCard = component$<{ state?: RealAnalyticsState }>(({ state })
         <div class="card-top-header">
           <div class="header-text-group">
             <span class="card-date-range">Agents & Automations</span>
-            <span class="card-date-sub">Workflows & Agent Runs</span>
+            <span class="card-date-sub">{timeSeries.subtitle}</span>
           </div>
           <div class="header-app-chip" aria-label="Agents">
             <span class="chip-app-name">Agents</span>
@@ -78,33 +113,52 @@ export const AgentsCard = component$<{ state?: RealAnalyticsState }>(({ state })
                   <stop offset="100%" stop-color="#06B6D4" stop-opacity="0.0" />
                 </linearGradient>
               </defs>
-              {runsCount > 0 || sessionsCount > 0 ? (
+              {hasData ? (
                 <>
                   <path
-                    d="M 10 65 Q 60 20, 110 50 T 210 25 T 270 15 L 270 85 L 10 85 Z"
+                    d={maxDaily > 0 ? splineFillD : "M 10 65 Q 60 20, 110 50 T 210 25 T 270 15 L 270 85 L 10 85 Z"}
                     fill="url(#agentGrad)"
                   />
                   <path
-                    d="M 10 65 Q 60 20, 110 50 T 210 25 T 270 15"
+                    d={maxDaily > 0 ? splinePathD : "M 10 65 Q 60 20, 110 50 T 210 25 T 270 15"}
                     fill="none"
                     stroke="#0891B2"
                     stroke-width="2.5"
+                    stroke-linecap="round"
                   />
-                  <circle cx="210" cy="25" r="4" fill="#0891B2" stroke="#FFFFFF" stroke-width="1.5" />
+                  {highlightPoint && (
+                    <circle
+                      cx={maxDaily > 0 ? highlightPoint.x : 210}
+                      cy={maxDaily > 0 ? highlightPoint.y : 25}
+                      r="4"
+                      fill="#0891B2"
+                      stroke="#FFFFFF"
+                      stroke-width="1.5"
+                    />
+                  )}
                 </>
               ) : (
-                <line x1="10" y1="75" x2="270" y2="75" stroke="var(--border)" stroke-width="2" />
+                <line x1="20" y1="72" x2="260" y2="72" stroke="var(--border)" stroke-width="2" stroke-dasharray="4 4" />
               )}
             </svg>
 
             <div class="x-axis-days-row">
-              <span>Mon</span>
-              <span>Tue</span>
-              <span>Wed</span>
-              <span>Thu</span>
-              <span>Fri</span>
-              <span>Sat</span>
-              <span>Sun</span>
+              {splinePoints.map((pt, idx) => {
+                const showLabel = n === 12
+                  ? (idx % 2 === 0)
+                  : (n < 12 || idx === 0 || idx === n - 1 || idx % 5 === 0);
+                return (
+                  <span
+                    key={`${pt.label}-${idx}`}
+                    style={{
+                      visibility: showLabel ? "visible" : "hidden",
+                      fontSize: n > 12 ? "0.68rem" : "0.75rem",
+                    }}
+                  >
+                    {pt.label}
+                  </span>
+                );
+              })}
             </div>
           </div>
         </div>

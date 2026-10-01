@@ -23,6 +23,7 @@ pub struct AgentAnalyticsRow {
     pub total_tool_calls: i64,
     pub total_prompt_tokens: i64,
     pub total_completion_tokens: i64,
+    pub total_reasoning_tokens: i64,
     pub total_tokens: i64,
     pub total_cost: f64,
     pub sessions_7d: Value,
@@ -37,6 +38,10 @@ pub struct AgentAnalyticsRow {
     pub tokens_30d: Value,
     pub tokens_12m: Value,
     pub tokens_lifetime: Value,
+    pub tool_calls_7d: Value,
+    pub tool_calls_30d: Value,
+    pub tool_calls_12m: Value,
+    pub tool_calls_lifetime: Value,
     pub model_breakdown: Value,
     pub provider_breakdown: Value,
     pub tool_breakdown: Value,
@@ -54,7 +59,13 @@ pub fn estimate_tokens(text: &str) -> i64 {
     ((char_count as f64) / 3.8).ceil() as i64
 }
 
-pub fn estimate_cost(model: &str, _provider: &str, prompt_tokens: i64, completion_tokens: i64) -> f64 {
+pub fn estimate_cost_breakdown(
+    model: &str,
+    _provider: &str,
+    prompt_tokens: i64,
+    completion_tokens: i64,
+    reasoning_tokens: i64,
+) -> (f64, f64, f64, f64) {
     let m = model.to_lowercase();
     let (p_rate, c_rate) = if m.contains("terra") || m.contains("gpt-5.6-terra") {
         (2.00 / 1_000_000.0, 8.00 / 1_000_000.0)
@@ -112,7 +123,17 @@ pub fn estimate_cost(model: &str, _provider: &str, prompt_tokens: i64, completio
         (0.50 / 1_000_000.0, 2.00 / 1_000_000.0)
     };
 
-    (prompt_tokens as f64 * p_rate) + (completion_tokens as f64 * c_rate)
+    let prompt_cost = prompt_tokens as f64 * p_rate;
+    let reasoning_cost = reasoning_tokens as f64 * c_rate;
+    let standard_comp = (completion_tokens - reasoning_tokens).max(0);
+    let comp_cost = standard_comp as f64 * c_rate;
+    let total_cost = prompt_cost + reasoning_cost + comp_cost;
+    (prompt_cost, comp_cost, reasoning_cost, total_cost)
+}
+
+pub fn estimate_cost(model: &str, provider: &str, prompt_tokens: i64, completion_tokens: i64) -> f64 {
+    let (_, _, _, total) = estimate_cost_breakdown(model, provider, prompt_tokens, completion_tokens, 0);
+    total
 }
 
 pub async fn aggregate_agent_analytics(
@@ -151,14 +172,15 @@ pub async fn aggregate_agent_analytics(
         .query(
             "SELECT COUNT(id), COALESCE(SUM(total_tokens), 0), COALESCE(SUM(prompt_tokens), 0), \
                     COALESCE(SUM(completion_tokens), 0), COALESCE(SUM(total_cost), 0.0), \
-                    COALESCE(SUM(message_count), 0), COALESCE(SUM(tool_call_count), 0) \
+                    COALESCE(SUM(message_count), 0), COALESCE(SUM(tool_call_count), 0), \
+                    COALESCE(SUM(reasoning_tokens), 0) \
              FROM agent_chat_sessions WHERE profile_id = ?1 OR profile_id = '' OR profile_id IS NULL",
             crate::turso_params![profile_id],
         )
         .await
         .map_err(|e| e.to_string())?;
 
-    let (mut tot_sessions, mut tot_tokens, tot_prompt_tokens, tot_comp_tokens, mut tot_cost, tot_messages, tot_tool_calls) =
+    let (mut tot_sessions, mut tot_tokens, tot_prompt_tokens, tot_comp_tokens, mut tot_cost, tot_messages, tot_tool_calls, tot_reasoning_tokens) =
         if let Ok(Some(row)) = sess_totals.next().await {
             (
                 row.get::<i64>(0).unwrap_or(0),
@@ -168,9 +190,10 @@ pub async fn aggregate_agent_analytics(
                 row.get::<f64>(4).unwrap_or(0.0),
                 row.get::<i64>(5).unwrap_or(0),
                 row.get::<i64>(6).unwrap_or(0),
+                row.get::<i64>(7).unwrap_or(0),
             )
         } else {
-            (0, 0, 0, 0, 0.0, 0, 0)
+            (0, 0, 0, 0, 0.0, 0, 0, 0)
         };
 
     // Preserve lifetime totals across 90-day retention pruning
@@ -191,7 +214,7 @@ pub async fn aggregate_agent_analytics(
                 COALESCE(SUM(CASE WHEN m.role = 'assistant' THEN 1 ELSE 0 END), 0) \
              FROM agent_chat_messages m \
              JOIN agent_chat_sessions s ON s.id = m.session_id \
-             WHERE s.profile_id = ?1",
+             WHERE s.profile_id = ?1 OR s.profile_id = '' OR s.profile_id IS NULL",
             crate::turso_params![profile_id],
         )
         .await
@@ -217,7 +240,7 @@ pub async fn aggregate_agent_analytics(
                     COALESCE(NULLIF(TRIM(s.staff_id), ''), NULLIF(TRIM(s.user_id), ''), 'Primary User (Owner)') as staff_name, \
                     COUNT(s.id), SUM(s.total_tokens), SUM(s.total_cost), SUM(s.message_count) \
              FROM agent_chat_sessions s \
-             WHERE s.profile_id = ?1 \
+             WHERE s.profile_id = ?1 OR s.profile_id = '' OR s.profile_id IS NULL \
              GROUP BY s.model, s.provider, staff_name",
             crate::turso_params![profile_id],
         )
@@ -279,15 +302,16 @@ pub async fn aggregate_agent_analytics(
     let now = chrono::Utc::now().timestamp();
 
     // 5. Build Time Series (7d, 30d, 12m, lifetime)
-    let mut daily_map: HashMap<String, (i64, i64, i64, f64)> = HashMap::new();
+    let mut daily_map: HashMap<String, (i64, i64, i64, f64, i64)> = HashMap::new();
     let thirty_days_ago = now - (30 * 86400);
 
     if let Ok(mut daily_rows) = conn
         .query(
             "SELECT strftime('%Y-%m-%d', datetime(created_at, 'unixepoch')), \
-                    COUNT(id), SUM(message_count), SUM(total_tokens), SUM(total_cost) \
+                    COUNT(id), SUM(message_count), SUM(total_tokens), SUM(total_cost), \
+                    COALESCE(SUM(tool_call_count), 0) \
              FROM agent_chat_sessions \
-             WHERE profile_id = ?1 AND created_at >= ?2 \
+             WHERE (profile_id = ?1 OR profile_id = '' OR profile_id IS NULL) AND created_at >= ?2 \
              GROUP BY strftime('%Y-%m-%d', datetime(created_at, 'unixepoch')) \
              ORDER BY created_at ASC",
             crate::turso_params![profile_id, thirty_days_ago],
@@ -300,8 +324,9 @@ pub async fn aggregate_agent_analytics(
             let m: i64 = row.get(2).unwrap_or(0);
             let t: i64 = row.get(3).unwrap_or(0);
             let c: f64 = row.get(4).unwrap_or(0.0);
+            let tc: i64 = row.get(5).unwrap_or(0);
             if !dt.is_empty() {
-                daily_map.insert(dt, (s, m, t, c));
+                daily_map.insert(dt, (s, m, t, c, tc));
             }
         }
     }
@@ -309,40 +334,46 @@ pub async fn aggregate_agent_analytics(
     let mut ts_7d = Vec::new();
     let mut cost_7d = Vec::new();
     let mut tokens_7d = Vec::new();
+    let mut tool_calls_7d = Vec::new();
     for i in (0..7).rev() {
         let day_ts = now - (i * 86400);
         let dt = chrono::DateTime::from_timestamp(day_ts, 0)
             .map(|d| d.format("%Y-%m-%d").to_string())
             .unwrap_or_default();
-        let (s, m, t, c) = daily_map.get(&dt).copied().unwrap_or((0, 0, 0, 0.0));
-        ts_7d.push(json!({ "date": dt.clone(), "sessions": s, "messages": m, "tokens": t, "cost": c }));
+        let (s, m, t, c, tc) = daily_map.get(&dt).copied().unwrap_or((0, 0, 0, 0.0, 0));
+        ts_7d.push(json!({ "date": dt.clone(), "sessions": s, "messages": m, "tokens": t, "cost": c, "tool_calls": tc }));
         cost_7d.push(json!({ "date": dt.clone(), "cost": c }));
-        tokens_7d.push(json!({ "date": dt, "tokens": t }));
+        tokens_7d.push(json!({ "date": dt.clone(), "tokens": t }));
+        tool_calls_7d.push(json!({ "date": dt, "count": tc }));
     }
 
     let mut ts_30d = Vec::new();
     let mut cost_30d = Vec::new();
     let mut tokens_30d = Vec::new();
+    let mut tool_calls_30d = Vec::new();
     for i in (0..30).rev() {
         let day_ts = now - (i * 86400);
         let dt = chrono::DateTime::from_timestamp(day_ts, 0)
             .map(|d| d.format("%Y-%m-%d").to_string())
             .unwrap_or_default();
-        let (s, m, t, c) = daily_map.get(&dt).copied().unwrap_or((0, 0, 0, 0.0));
-        ts_30d.push(json!({ "date": dt.clone(), "sessions": s, "messages": m, "tokens": t, "cost": c }));
+        let (s, m, t, c, tc) = daily_map.get(&dt).copied().unwrap_or((0, 0, 0, 0.0, 0));
+        ts_30d.push(json!({ "date": dt.clone(), "sessions": s, "messages": m, "tokens": t, "cost": c, "tool_calls": tc }));
         cost_30d.push(json!({ "date": dt.clone(), "cost": c }));
-        tokens_30d.push(json!({ "date": dt, "tokens": t }));
+        tokens_30d.push(json!({ "date": dt.clone(), "tokens": t }));
+        tool_calls_30d.push(json!({ "date": dt, "count": tc }));
     }
 
     let mut ts_12m = Vec::new();
     let mut cost_12m = Vec::new();
     let mut tokens_12m = Vec::new();
+    let mut tool_calls_12m = Vec::new();
     if let Ok(mut monthly_rows) = conn
         .query(
             "SELECT strftime('%Y-%m', datetime(created_at, 'unixepoch')), \
-                    COUNT(id), SUM(message_count), SUM(total_tokens), SUM(total_cost) \
+                    COUNT(id), SUM(message_count), SUM(total_tokens), SUM(total_cost), \
+                    COALESCE(SUM(tool_call_count), 0) \
              FROM agent_chat_sessions \
-             WHERE profile_id = ?1 \
+             WHERE profile_id = ?1 OR profile_id = '' OR profile_id IS NULL \
              GROUP BY strftime('%Y-%m', datetime(created_at, 'unixepoch')) \
              ORDER BY created_at ASC",
             crate::turso_params![profile_id],
@@ -355,10 +386,12 @@ pub async fn aggregate_agent_analytics(
             let m: i64 = row.get(2).unwrap_or(0);
             let t: i64 = row.get(3).unwrap_or(0);
             let c: f64 = row.get(4).unwrap_or(0.0);
+            let tc: i64 = row.get(5).unwrap_or(0);
             if !dt.is_empty() {
-                ts_12m.push(json!({ "date": dt.clone(), "sessions": s, "messages": m, "tokens": t, "cost": c }));
+                ts_12m.push(json!({ "date": dt.clone(), "sessions": s, "messages": m, "tokens": t, "cost": c, "tool_calls": tc }));
                 cost_12m.push(json!({ "date": dt.clone(), "cost": c }));
-                tokens_12m.push(json!({ "date": dt, "tokens": t }));
+                tokens_12m.push(json!({ "date": dt.clone(), "tokens": t }));
+                tool_calls_12m.push(json!({ "date": dt, "count": tc }));
             }
         }
     }
@@ -367,12 +400,14 @@ pub async fn aggregate_agent_analytics(
     let mut cost_lifetime: HashMap<String, f64> = HashMap::new();
     let mut tokens_lifetime: HashMap<String, i64> = HashMap::new();
     let mut sessions_lifetime: HashMap<String, i64> = HashMap::new();
+    let mut tool_calls_lifetime: HashMap<String, i64> = HashMap::new();
     if let Ok(mut yearly_rows) = conn
         .query(
             "SELECT strftime('%Y', datetime(created_at, 'unixepoch')), \
-                    COUNT(id), SUM(message_count), SUM(total_tokens), SUM(total_cost) \
+                    COUNT(id), SUM(message_count), SUM(total_tokens), SUM(total_cost), \
+                    COALESCE(SUM(tool_call_count), 0) \
              FROM agent_chat_sessions \
-             WHERE profile_id = ?1 \
+             WHERE profile_id = ?1 OR profile_id = '' OR profile_id IS NULL \
              GROUP BY strftime('%Y', datetime(created_at, 'unixepoch')) \
              ORDER BY created_at ASC",
             crate::turso_params![profile_id],
@@ -385,11 +420,13 @@ pub async fn aggregate_agent_analytics(
             let m: i64 = row.get(2).unwrap_or(0);
             let t: i64 = row.get(3).unwrap_or(0);
             let c: f64 = row.get(4).unwrap_or(0.0);
+            let tc: i64 = row.get(5).unwrap_or(0);
             if !yr.is_empty() {
-                ts_lifetime.push(json!({ "date": yr.clone(), "sessions": s, "messages": m, "tokens": t, "cost": c }));
+                ts_lifetime.push(json!({ "date": yr.clone(), "sessions": s, "messages": m, "tokens": t, "cost": c, "tool_calls": tc }));
                 cost_lifetime.insert(yr.clone(), c);
                 tokens_lifetime.insert(yr.clone(), t);
-                sessions_lifetime.insert(yr, s);
+                sessions_lifetime.insert(yr.clone(), s);
+                tool_calls_lifetime.insert(yr, tc);
             }
         }
     }
@@ -406,36 +443,61 @@ pub async fn aggregate_agent_analytics(
     let t_30d_json = json!(tokens_30d).to_string();
     let t_12m_json = json!(tokens_12m).to_string();
     let t_life_json = json!(tokens_lifetime).to_string();
+    let tc_7d_json = json!(tool_calls_7d).to_string();
+    let tc_30d_json = json!(tool_calls_30d).to_string();
+    let tc_12m_json = json!(tool_calls_12m).to_string();
+    let tc_life_json = json!(tool_calls_lifetime).to_string();
 
+    let insert_upsert_sql = r#"
+        INSERT INTO agent_analytics (
+            id, profile_id, total_sessions, total_messages, total_user_messages,
+            total_assistant_messages, total_tool_calls, total_prompt_tokens,
+            total_completion_tokens, total_tokens, total_cost, sessions_7d,
+            sessions_30d, sessions_12m, sessions_lifetime, cost_7d, cost_30d,
+            cost_12m, cost_lifetime, tokens_7d, tokens_30d, tokens_12m,
+            tokens_lifetime, model_breakdown, provider_breakdown, tool_breakdown,
+            staff_breakdown, last_aggregated_at, created_at, updated_at,
+            total_reasoning_tokens, tool_calls_7d, tool_calls_30d, tool_calls_12m,
+            tool_calls_lifetime
+        ) VALUES (
+            hex(randomblob(16)), ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10,
+            ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22,
+            ?23, ?24, '{}', ?25, ?26, ?26, ?26, ?27, ?28, ?29, ?30, ?31
+        ) ON CONFLICT(profile_id) DO UPDATE SET
+            total_sessions = excluded.total_sessions,
+            total_messages = excluded.total_messages,
+            total_user_messages = excluded.total_user_messages,
+            total_assistant_messages = excluded.total_assistant_messages,
+            total_tool_calls = excluded.total_tool_calls,
+            total_prompt_tokens = excluded.total_prompt_tokens,
+            total_completion_tokens = excluded.total_completion_tokens,
+            total_tokens = excluded.total_tokens,
+            total_cost = excluded.total_cost,
+            sessions_7d = excluded.sessions_7d,
+            sessions_30d = excluded.sessions_30d,
+            sessions_12m = excluded.sessions_12m,
+            sessions_lifetime = excluded.sessions_lifetime,
+            cost_7d = excluded.cost_7d,
+            cost_30d = excluded.cost_30d,
+            cost_12m = excluded.cost_12m,
+            cost_lifetime = excluded.cost_lifetime,
+            tokens_7d = excluded.tokens_7d,
+            tokens_30d = excluded.tokens_30d,
+            tokens_12m = excluded.tokens_12m,
+            tokens_lifetime = excluded.tokens_lifetime,
+            model_breakdown = excluded.model_breakdown,
+            provider_breakdown = excluded.provider_breakdown,
+            staff_breakdown = excluded.staff_breakdown,
+            last_aggregated_at = excluded.last_aggregated_at,
+            updated_at = excluded.updated_at,
+            total_reasoning_tokens = excluded.total_reasoning_tokens,
+            tool_calls_7d = excluded.tool_calls_7d,
+            tool_calls_30d = excluded.tool_calls_30d,
+            tool_calls_12m = excluded.tool_calls_12m,
+            tool_calls_lifetime = excluded.tool_calls_lifetime
+    "#;
     let _ = conn.execute(
-        "UPDATE agent_analytics SET \
-            total_sessions = ?2, \
-            total_messages = ?3, \
-            total_user_messages = ?4, \
-            total_assistant_messages = ?5, \
-            total_tool_calls = ?6, \
-            total_prompt_tokens = ?7, \
-            total_completion_tokens = ?8, \
-            total_tokens = ?9, \
-            total_cost = ?10, \
-            sessions_7d = ?11, \
-            sessions_30d = ?12, \
-            sessions_12m = ?13, \
-            sessions_lifetime = ?14, \
-            cost_7d = ?15, \
-            cost_30d = ?16, \
-            cost_12m = ?17, \
-            cost_lifetime = ?18, \
-            tokens_7d = ?19, \
-            tokens_30d = ?20, \
-            tokens_12m = ?21, \
-            tokens_lifetime = ?22, \
-            model_breakdown = ?23, \
-            provider_breakdown = ?24, \
-            staff_breakdown = ?25, \
-            last_aggregated_at = ?26, \
-            updated_at = ?26 \
-         WHERE profile_id = ?1",
+        insert_upsert_sql,
         crate::turso_params![
             profile_id,
             tot_sessions,
@@ -463,6 +525,11 @@ pub async fn aggregate_agent_analytics(
             provider_json.clone(),
             staff_json.clone(),
             now,
+            tot_reasoning_tokens,
+            tc_7d_json,
+            tc_30d_json,
+            tc_12m_json,
+            tc_life_json,
         ],
     )
     .await;
@@ -488,6 +555,7 @@ pub async fn aggregate_agent_analytics(
         total_tool_calls: tot_tool_calls,
         total_prompt_tokens: tot_prompt_tokens,
         total_completion_tokens: tot_comp_tokens,
+        total_reasoning_tokens: tot_reasoning_tokens,
         total_tokens: tot_tokens,
         total_cost: tot_cost,
         sessions_7d: json!(ts_7d),
@@ -502,6 +570,10 @@ pub async fn aggregate_agent_analytics(
         tokens_30d: json!(tokens_30d),
         tokens_12m: json!(tokens_12m),
         tokens_lifetime: json!(tokens_lifetime),
+        tool_calls_7d: json!(tool_calls_7d),
+        tool_calls_30d: json!(tool_calls_30d),
+        tool_calls_12m: json!(tool_calls_12m),
+        tool_calls_lifetime: json!(tool_calls_lifetime),
         model_breakdown: serde_json::from_str(&model_json).unwrap_or(json!({})),
         provider_breakdown: serde_json::from_str(&provider_json).unwrap_or(json!({})),
         tool_breakdown: json!({}),
@@ -510,6 +582,16 @@ pub async fn aggregate_agent_analytics(
         created_at: now,
         updated_at: now,
     })
+}
+
+#[tauri::command]
+pub async fn aggregate_agent_analytics_cmd(
+    state: State<'_, Arc<AppState>>,
+) -> Result<(), String> {
+    let profile_id = state.require_profile().await?;
+    let db = state.require_user_db().await?;
+    let conn = db.conn().map_err(|e| e.to_string())?;
+    aggregate_agent_analytics(&conn, &profile_id).await.map(|_| ())
 }
 
 #[tauri::command]
@@ -539,48 +621,55 @@ pub async fn get_agent_analytics(
                     sessions_30d, sessions_12m, sessions_lifetime, cost_7d, cost_30d, \
                     cost_12m, cost_lifetime, tokens_7d, tokens_30d, tokens_12m, \
                     tokens_lifetime, model_breakdown, provider_breakdown, tool_breakdown, \
-                    staff_breakdown, last_aggregated_at, created_at, updated_at \
-             FROM agent_analytics WHERE profile_id = ?1 LIMIT 1",
+                    staff_breakdown, last_aggregated_at, created_at, updated_at, \
+                    COALESCE(total_reasoning_tokens, 0), COALESCE(tool_calls_7d, '[]'), \
+                    COALESCE(tool_calls_30d, '[]'), COALESCE(tool_calls_12m, '[]'), \
+                    COALESCE(tool_calls_lifetime, '{}') \
+             FROM agent_analytics \
+             WHERE profile_id = ?1 OR profile_id = '' OR profile_id IS NULL \
+             ORDER BY (CASE WHEN profile_id = ?1 THEN 1 ELSE 0 END) DESC LIMIT 1",
             crate::turso_params![&profile_id],
         )
         .await
     {
         if let Ok(Some(row)) = rows.next().await {
-            let last_agg: i64 = row.get(27).unwrap_or(0);
-            if last_agg > 0 {
-                return Ok(Some(AgentAnalyticsRow {
-                    id: row.get(0).unwrap_or_else(|_| format!("aa_{}", profile_id)),
-                    profile_id: row.get(1).unwrap_or_else(|_| profile_id.clone()),
-                    total_sessions: row.get(2).unwrap_or(0),
-                    total_messages: row.get(3).unwrap_or(0),
-                    total_user_messages: row.get(4).unwrap_or(0),
-                    total_assistant_messages: row.get(5).unwrap_or(0),
-                    total_tool_calls: row.get(6).unwrap_or(0),
-                    total_prompt_tokens: row.get(7).unwrap_or(0),
-                    total_completion_tokens: row.get(8).unwrap_or(0),
-                    total_tokens: row.get(9).unwrap_or(0),
-                    total_cost: row.get(10).unwrap_or(0.0),
-                    sessions_7d: row.get::<String>(11).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(json!([])),
-                    sessions_30d: row.get::<String>(12).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(json!([])),
-                    sessions_12m: row.get::<String>(13).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(json!([])),
-                    sessions_lifetime: row.get::<String>(14).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(json!({})),
-                    cost_7d: row.get::<String>(15).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(json!([])),
-                    cost_30d: row.get::<String>(16).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(json!([])),
-                    cost_12m: row.get::<String>(17).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(json!([])),
-                    cost_lifetime: row.get::<String>(18).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(json!({})),
-                    tokens_7d: row.get::<String>(19).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(json!([])),
-                    tokens_30d: row.get::<String>(20).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(json!([])),
-                    tokens_12m: row.get::<String>(21).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(json!([])),
-                    tokens_lifetime: row.get::<String>(22).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(json!({})),
-                    model_breakdown: row.get::<String>(23).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(json!({})),
-                    provider_breakdown: row.get::<String>(24).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(json!({})),
-                    tool_breakdown: row.get::<String>(25).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(json!({})),
-                    staff_breakdown: row.get::<String>(26).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(json!({})),
-                    last_aggregated_at: last_agg,
-                    created_at: row.get(28).unwrap_or(0),
-                    updated_at: row.get(29).unwrap_or(0),
-                }));
-            }
+            return Ok(Some(AgentAnalyticsRow {
+                id: row.get(0).unwrap_or_else(|_| format!("aa_{}", profile_id)),
+                profile_id: row.get(1).unwrap_or_else(|_| profile_id.clone()),
+                total_sessions: row.get(2).unwrap_or(0),
+                total_messages: row.get(3).unwrap_or(0),
+                total_user_messages: row.get(4).unwrap_or(0),
+                total_assistant_messages: row.get(5).unwrap_or(0),
+                total_tool_calls: row.get(6).unwrap_or(0),
+                total_prompt_tokens: row.get(7).unwrap_or(0),
+                total_completion_tokens: row.get(8).unwrap_or(0),
+                total_tokens: row.get(9).unwrap_or(0),
+                total_cost: row.get(10).unwrap_or(0.0),
+                sessions_7d: row.get::<String>(11).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(json!([])),
+                sessions_30d: row.get::<String>(12).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(json!([])),
+                sessions_12m: row.get::<String>(13).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(json!([])),
+                sessions_lifetime: row.get::<String>(14).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(json!({})),
+                cost_7d: row.get::<String>(15).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(json!([])),
+                cost_30d: row.get::<String>(16).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(json!([])),
+                cost_12m: row.get::<String>(17).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(json!([])),
+                cost_lifetime: row.get::<String>(18).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(json!({})),
+                tokens_7d: row.get::<String>(19).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(json!([])),
+                tokens_30d: row.get::<String>(20).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(json!([])),
+                tokens_12m: row.get::<String>(21).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(json!([])),
+                tokens_lifetime: row.get::<String>(22).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(json!({})),
+                tool_calls_7d: row.get::<String>(31).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(json!([])),
+                tool_calls_30d: row.get::<String>(32).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(json!([])),
+                tool_calls_12m: row.get::<String>(33).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(json!([])),
+                tool_calls_lifetime: row.get::<String>(34).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(json!({})),
+                model_breakdown: row.get::<String>(23).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(json!({})),
+                provider_breakdown: row.get::<String>(24).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(json!({})),
+                tool_breakdown: row.get::<String>(25).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(json!({})),
+                staff_breakdown: row.get::<String>(26).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(json!({})),
+                last_aggregated_at: row.get(27).unwrap_or(0),
+                created_at: row.get(28).unwrap_or(0),
+                updated_at: row.get(29).unwrap_or(0),
+                total_reasoning_tokens: row.get(30).unwrap_or(0),
+            }));
         }
     }
 
@@ -600,6 +689,7 @@ pub async fn get_agent_analytics(
                 total_tool_calls: 0,
                 total_prompt_tokens: 0,
                 total_completion_tokens: 0,
+                total_reasoning_tokens: 0,
                 total_tokens: 0,
                 total_cost: 0.0,
                 sessions_7d: json!([]),
@@ -614,6 +704,10 @@ pub async fn get_agent_analytics(
                 tokens_30d: json!([]),
                 tokens_12m: json!([]),
                 tokens_lifetime: json!({}),
+                tool_calls_7d: json!([]),
+                tool_calls_30d: json!([]),
+                tool_calls_12m: json!([]),
+                tool_calls_lifetime: json!({}),
                 model_breakdown: json!({}),
                 provider_breakdown: json!({}),
                 tool_breakdown: json!({}),

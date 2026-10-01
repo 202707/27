@@ -23,11 +23,12 @@ const STYLES = `
   .aa-wrap { max-width: 1080px; margin: 0 auto; }
   .aa-stat-grid {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(5, 1fr);
     gap: 1rem;
     margin-bottom: 1.5rem;
   }
-  @media (max-width: 900px) { .aa-stat-grid { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 1100px) { .aa-stat-grid { grid-template-columns: repeat(3, 1fr); } }
+  @media (max-width: 768px) { .aa-stat-grid { grid-template-columns: repeat(2, 1fr); } }
   @media (max-width: 540px) { .aa-stat-grid { grid-template-columns: 1fr; } }
   .aa-stat-card {
     padding: 1.25rem;
@@ -126,6 +127,8 @@ interface PnlDataPoint {
   month?: string;
   label?: string;
   income?: number;
+  cogs?: number;
+  gross_profit?: number;
   expenses?: number;
   profit?: number;
 }
@@ -145,7 +148,7 @@ export const AccountAnalytics = component$<AccountAnalyticsProps>(({ backUrl = "
   const analytics = useSignal<any | null>(null);
 
   const timeRange = useSignal<"7d" | "30d" | "6m" | "12m" | "lifetime">("6m");
-  const metricType = useSignal<"income" | "expenses" | "profit">("income");
+  const metricType = useSignal<"income" | "cogs" | "gross_profit" | "expenses" | "profit">("income");
 
   const loadData = $(async () => {
     loading.value = true;
@@ -186,43 +189,74 @@ export const AccountAnalytics = component$<AccountAnalyticsProps>(({ backUrl = "
     if (!d) return [];
     if (timeRange.value === "lifetime") {
       const incObj: Record<string, number> = parseJson(d.income_lifetime, {});
+      const cogsObj: Record<string, number> = parseJson(d.cogs_lifetime, {});
       const expObj: Record<string, number> = parseJson(d.expense_lifetime, {});
       const prfObj: Record<string, number> = parseJson(d.profit_lifetime, {});
-      const yrs = [...new Set([...Object.keys(incObj), ...Object.keys(expObj), ...Object.keys(prfObj)])].sort();
-      return yrs.map((y) => ({
-        date: y,
-        income: incObj[y] ?? 0,
-        expenses: expObj[y] ?? 0,
-        profit: prfObj[y] ?? 0,
-      }));
+      const yrs = [...new Set([...Object.keys(incObj), ...Object.keys(cogsObj), ...Object.keys(expObj), ...Object.keys(prfObj)])].sort();
+      return yrs.map((y) => {
+        const inc = incObj[y] ?? 0;
+        const cogs = cogsObj[y] ?? 0;
+        const gp = inc - cogs;
+        const exp = expObj[y] ?? 0;
+        const prf = prfObj[y] ?? (gp - exp);
+        return {
+          date: y,
+          income: inc,
+          cogs,
+          gross_profit: gp,
+          expenses: exp,
+          profit: prf,
+        };
+      });
     }
 
     if (timeRange.value === "7d") {
       const i7: PnlDataPoint[] = parseJson(d.income_7d, []);
+      const c7: PnlDataPoint[] = parseJson(d.cogs_7d, []);
       const e7: PnlDataPoint[] = parseJson(d.expense_7d, []);
       const p7: PnlDataPoint[] = parseJson(d.profit_7d, []);
-      return i7.map((pt, i) => ({
-        date: pt.date || `D${i + 1}`,
-        income: pt.income ?? 0,
-        expenses: e7[i]?.expenses ?? 0,
-        profit: p7[i]?.profit ?? 0,
-      }));
+      return i7.map((pt, i) => {
+        const inc = pt.income ?? 0;
+        const cogs = c7[i]?.cogs ?? 0;
+        const exp = e7[i]?.expenses ?? 0;
+        const gp = inc - cogs;
+        const prf = p7[i]?.profit ?? (gp - exp);
+        return {
+          date: pt.date || `D${i + 1}`,
+          income: inc,
+          cogs,
+          gross_profit: gp,
+          expenses: exp,
+          profit: prf,
+        };
+      });
     }
 
     if (timeRange.value === "30d") {
       const i30: PnlDataPoint[] = parseJson(d.income_30d, []);
+      const c30: PnlDataPoint[] = parseJson(d.cogs_30d, []);
       const e30: PnlDataPoint[] = parseJson(d.expense_30d, []);
       const p30: PnlDataPoint[] = parseJson(d.profit_30d, []);
-      return i30.map((pt, i) => ({
-        date: pt.date || `D${i + 1}`,
-        income: pt.income ?? 0,
-        expenses: e30[i]?.expenses ?? 0,
-        profit: p30[i]?.profit ?? 0,
-      }));
+      return i30.map((pt, i) => {
+        const inc = pt.income ?? 0;
+        const cogs = c30[i]?.cogs ?? 0;
+        const exp = e30[i]?.expenses ?? 0;
+        const gp = inc - cogs;
+        const prf = p30[i]?.profit ?? (gp - exp);
+        return {
+          date: pt.date || `D${i + 1}`,
+          income: inc,
+          cogs,
+          gross_profit: gp,
+          expenses: exp,
+          profit: prf,
+        };
+      });
     }
 
     if (timeRange.value === "6m") {
-      return parseJson(d.pnl_6m, []);
+      const all12: PnlDataPoint[] = parseJson(d.pnl_12m, []);
+      return all12.slice(-6);
     }
 
     // 12m
@@ -231,6 +265,8 @@ export const AccountAnalytics = component$<AccountAnalyticsProps>(({ backUrl = "
 
   const maxVal = Math.max(
     ...chartPoints.map((p) => {
+      if (metricType.value === "cogs") return p.cogs ?? 0;
+      if (metricType.value === "gross_profit") return Math.abs(p.gross_profit ?? 0);
       if (metricType.value === "expenses") return p.expenses ?? 0;
       if (metricType.value === "profit") return Math.abs(p.profit ?? 0);
       return p.income ?? 0;
@@ -253,15 +289,25 @@ export const AccountAnalytics = component$<AccountAnalyticsProps>(({ backUrl = "
   const yearlyPnl: PnlDataPoint[] = (() => {
     if (!d) return [];
     const incObj: Record<string, number> = parseJson(d.income_lifetime, {});
+    const cogsObj: Record<string, number> = parseJson(d.cogs_lifetime, {});
     const expObj: Record<string, number> = parseJson(d.expense_lifetime, {});
     const prfObj: Record<string, number> = parseJson(d.profit_lifetime, {});
-    const yrs = [...new Set([...Object.keys(incObj), ...Object.keys(expObj), ...Object.keys(prfObj)])].sort();
-    return yrs.map((y) => ({
-      date: y,
-      income: incObj[y] ?? 0,
-      expenses: expObj[y] ?? 0,
-      profit: prfObj[y] ?? 0,
-    }));
+    const yrs = [...new Set([...Object.keys(incObj), ...Object.keys(cogsObj), ...Object.keys(expObj), ...Object.keys(prfObj)])].sort();
+    return yrs.map((y) => {
+      const inc = incObj[y] ?? 0;
+      const cogs = cogsObj[y] ?? 0;
+      const gp = inc - cogs;
+      const exp = expObj[y] ?? 0;
+      const prf = prfObj[y] ?? (gp - exp);
+      return {
+        date: y,
+        income: inc,
+        cogs,
+        gross_profit: gp,
+        expenses: exp,
+        profit: prf,
+      };
+    });
   })();
 
   const isProfitable = (d?.net_profit ?? 0) >= 0;
@@ -327,8 +373,8 @@ export const AccountAnalytics = component$<AccountAnalyticsProps>(({ backUrl = "
         {/* Skeletons */}
         {loading.value ? (
           <div>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: "1rem", marginBottom: "1.25rem" }}>
-              {[1, 2, 3, 4].map((i) => (
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(5,1fr)", gap: "1rem", marginBottom: "1.25rem" }}>
+              {[1, 2, 3, 4, 5].map((i) => (
                 <div key={i} class="skeleton" style={{ height: "100px", animationDelay: `${i * 120}ms` }} />
               ))}
             </div>
@@ -341,57 +387,70 @@ export const AccountAnalytics = component$<AccountAnalyticsProps>(({ backUrl = "
           </div>
         ) : d ? (
           <>
-            {/* Stat Cards */}
+            {/* Multi-Step Stat Cards (QuickBooks Style) */}
             <div class="aa-stat-grid">
-              {/* Total Revenue / Income */}
+              {/* 1. Total Revenue / Income */}
               <div class="aa-stat-card" style="background: linear-gradient(145deg, rgba(16,185,129,0.12), rgba(16,185,129,0.04)); border-color: rgba(16,185,129,0.3);">
                 <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", color: "#10b981", fontSize: "0.8125rem", marginBottom: "0.5rem" }}>
-                  <LuReceipt style="width:0.875rem;height:0.875rem;" /> Total Income (Revenue)
+                  <LuReceipt style="width:0.875rem;height:0.875rem;" /> Revenue (Sales)
                 </div>
-                <div style={{ fontSize: "1.625rem", fontWeight: "700", color: "#10b981", fontVariantNumeric: "tabular-nums" }}>
+                <div style={{ fontSize: "1.5rem", fontWeight: "700", color: "#10b981", fontVariantNumeric: "tabular-nums" }}>
                   {fmtMoney(d.total_income ?? 0, currency)}
                 </div>
                 <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.25rem" }}>
-                  {d.active_accounts_count ?? 0} active ledger accounts
+                  {d.active_accounts_count ?? 0} active accounts
                 </div>
               </div>
 
-              {/* Total Expenses */}
+              {/* 2. Cost of Goods Sold (COGS) */}
+              <div class="aa-stat-card" style="background: linear-gradient(145deg, rgba(249,115,22,0.12), rgba(249,115,22,0.04)); border-color: rgba(249,115,22,0.3);">
+                <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", color: "#f97316", fontSize: "0.8125rem", marginBottom: "0.5rem" }}>
+                  <LuReceipt style="width:0.875rem;height:0.875rem;" /> Cost of Goods (COGS)
+                </div>
+                <div style={{ fontSize: "1.5rem", fontWeight: "700", color: "#f97316", fontVariantNumeric: "tabular-nums" }}>
+                  {fmtMoney(d.total_cogs ?? 0, currency)}
+                </div>
+                <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.25rem" }}>
+                  Account 5001 • Merchandise
+                </div>
+              </div>
+
+              {/* 3. Gross Profit & Margin */}
+              <div class="aa-stat-card" style="background: linear-gradient(145deg, rgba(6,182,212,0.12), rgba(6,182,212,0.04)); border-color: rgba(6,182,212,0.3);">
+                <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", color: "#06b6d4", fontSize: "0.8125rem", marginBottom: "0.5rem" }}>
+                  <LuTrendingUp style="width:0.875rem;height:0.875rem;" /> Gross Profit
+                </div>
+                <div style={{ fontSize: "1.5rem", fontWeight: "700", color: "#06b6d4", fontVariantNumeric: "tabular-nums" }}>
+                  {fmtMoney(d.gross_profit ?? ((d.total_income ?? 0) - (d.total_cogs ?? 0)), currency)}
+                </div>
+                <div style={{ fontSize: "0.75rem", color: "#06b6d4", marginTop: "0.25rem", fontWeight: 600 }}>
+                  {d.gross_margin_pct ? `${d.gross_margin_pct.toFixed(1)}% margin` : "0.0% margin"}
+                </div>
+              </div>
+
+              {/* 4. Operating Expenses */}
               <div class="aa-stat-card" style="background: linear-gradient(145deg, rgba(245,158,11,0.12), rgba(245,158,11,0.04)); border-color: rgba(245,158,11,0.3);">
                 <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", color: "#f59e0b", fontSize: "0.8125rem", marginBottom: "0.5rem" }}>
-                  <LuTrendingDown style="width:0.875rem;height:0.875rem;" /> Total Expenses
+                  <LuTrendingDown style="width:0.875rem;height:0.875rem;" /> Operating Expenses
                 </div>
-                <div style={{ fontSize: "1.625rem", fontWeight: "700", color: "#f59e0b", fontVariantNumeric: "tabular-nums" }}>
+                <div style={{ fontSize: "1.5rem", fontWeight: "700", color: "#f59e0b", fontVariantNumeric: "tabular-nums" }}>
                   {fmtMoney(d.total_expenses ?? 0, currency)}
                 </div>
                 <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.25rem" }}>
-                  {expEntries.length} expense categories tracked
+                  {expEntries.length} expense categories
                 </div>
               </div>
 
-              {/* Net Profit & Margin */}
-              <div class="aa-stat-card" style={`background: linear-gradient(145deg, ${isProfitable ? "rgba(16,185,129,0.08)" : "rgba(239,68,68,0.08)"}, var(--surface-2));`}>
+              {/* 5. Net Profit & Margin */}
+              <div class="aa-stat-card" style={`background: linear-gradient(145deg, ${isProfitable ? "rgba(16,185,129,0.08)" : "rgba(239,68,68,0.08)"}, var(--surface-2)); border-color: ${isProfitable ? "rgba(16,185,129,0.3)" : "rgba(239,68,68,0.3)"};`}>
                 <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", color: isProfitable ? "#10b981" : "#ef4444", fontSize: "0.8125rem", marginBottom: "0.5rem" }}>
                   {isProfitable ? <LuTrendingUp style="width:0.875rem;height:0.875rem;" /> : <LuTrendingDown style="width:0.875rem;height:0.875rem;" />} Net Profit
                 </div>
-                <div style={{ fontSize: "1.625rem", fontWeight: "700", color: isProfitable ? "var(--text-primary)" : "#ef4444", fontVariantNumeric: "tabular-nums" }}>
+                <div style={{ fontSize: "1.5rem", fontWeight: "700", color: isProfitable ? "var(--text-primary)" : "#ef4444", fontVariantNumeric: "tabular-nums" }}>
                   {fmtMoney(d.net_profit ?? 0, currency)}
                 </div>
                 <div style={{ fontSize: "0.75rem", color: isProfitable ? "#10b981" : "#ef4444", marginTop: "0.25rem", fontWeight: 600 }}>
                   {d.profit_margin_pct ? `${d.profit_margin_pct.toFixed(1)}% margin` : "0.0% margin"}
-                </div>
-              </div>
-
-              {/* Balance Sheet Assets */}
-              <div class="aa-stat-card">
-                <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", color: "var(--text-secondary)", fontSize: "0.8125rem", marginBottom: "0.5rem" }}>
-                  <LuLandmark style="width:0.875rem;height:0.875rem;" /> Total Assets
-                </div>
-                <div style={{ fontSize: "1.625rem", fontWeight: "700", color: "var(--text-primary)", fontVariantNumeric: "tabular-nums" }}>
-                  {fmtMoney(d.total_assets ?? 0, currency)}
-                </div>
-                <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.25rem" }}>
-                  {d.unreconciled_txns > 0 ? `${d.unreconciled_txns} bank txns to reconcile` : "All bank feeds matched"}
                 </div>
               </div>
             </div>
@@ -402,7 +461,11 @@ export const AccountAnalytics = component$<AccountAnalyticsProps>(({ backUrl = "
                 <div>
                   <h3 style={{ fontSize: "1rem", fontWeight: "600", margin: 0, color: "var(--text-primary)" }}>
                     {metricType.value === "income"
-                      ? "Revenue & Income"
+                      ? "Revenue & Sales"
+                      : metricType.value === "cogs"
+                      ? "Cost of Goods Sold (COGS)"
+                      : metricType.value === "gross_profit"
+                      ? "Gross Profit"
                       : metricType.value === "expenses"
                       ? "Operating Expenses"
                       : "Net Profit / (Loss)"}{" "}
@@ -421,8 +484,10 @@ export const AccountAnalytics = component$<AccountAnalyticsProps>(({ backUrl = "
                       metricType.value = (e.target as HTMLSelectElement).value as any;
                     }}
                   >
-                    <option value="income">Income / Revenue</option>
-                    <option value="expenses">Expenses</option>
+                    <option value="income">Revenue / Sales</option>
+                    <option value="cogs">Cost of Goods (COGS)</option>
+                    <option value="gross_profit">Gross Profit</option>
+                    <option value="expenses">Operating Expenses</option>
                     <option value="profit">Net Profit</option>
                   </select>
 
@@ -448,7 +513,11 @@ export const AccountAnalytics = component$<AccountAnalyticsProps>(({ backUrl = "
                     <div class="aa-bars">
                       {chartPoints.map((pt, idx) => {
                         const val =
-                          metricType.value === "expenses"
+                          metricType.value === "cogs"
+                            ? pt.cogs ?? 0
+                            : metricType.value === "gross_profit"
+                            ? pt.gross_profit ?? 0
+                            : metricType.value === "expenses"
                             ? pt.expenses ?? 0
                             : metricType.value === "profit"
                             ? pt.profit ?? 0
@@ -459,7 +528,13 @@ export const AccountAnalytics = component$<AccountAnalyticsProps>(({ backUrl = "
                         const dateLabel = pt.date || pt.label || `M${idx + 1}`;
 
                         const bg =
-                          metricType.value === "expenses"
+                          metricType.value === "cogs"
+                            ? "linear-gradient(180deg, #f97316 0%, rgba(249,115,22,0.25) 100%)"
+                            : metricType.value === "gross_profit"
+                            ? val >= 0
+                              ? "linear-gradient(180deg, #06b6d4 0%, rgba(6,182,212,0.25) 100%)"
+                              : "linear-gradient(180deg, #ef4444 0%, rgba(239,68,68,0.25) 100%)"
+                            : metricType.value === "expenses"
                             ? "linear-gradient(180deg, #f59e0b 0%, rgba(245,158,11,0.25) 100%)"
                             : metricType.value === "profit"
                             ? val >= 0
@@ -468,7 +543,13 @@ export const AccountAnalytics = component$<AccountAnalyticsProps>(({ backUrl = "
                             : "linear-gradient(180deg, var(--accent) 0%, rgba(99,102,241,0.25) 100%)";
 
                         const borderCol =
-                          metricType.value === "expenses"
+                          metricType.value === "cogs"
+                            ? "#f97316"
+                            : metricType.value === "gross_profit"
+                            ? val >= 0
+                              ? "#06b6d4"
+                              : "#ef4444"
+                            : metricType.value === "expenses"
                             ? "#f59e0b"
                             : metricType.value === "profit"
                             ? val >= 0
@@ -521,7 +602,7 @@ export const AccountAnalytics = component$<AccountAnalyticsProps>(({ backUrl = "
                 <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "1rem" }}>
                   <LuPieChart style="width:1rem;height:1rem;color:#f59e0b;" />
                   <h3 style={{ fontSize: "0.9375rem", fontWeight: 600, margin: 0, color: "var(--text-primary)" }}>
-                    Expense Categories
+                    Operating Expense Categories
                   </h3>
                 </div>
 
@@ -544,7 +625,7 @@ export const AccountAnalytics = component$<AccountAnalyticsProps>(({ backUrl = "
                   </div>
                 ) : (
                   <p style={{ color: "var(--text-secondary)", fontSize: "0.8125rem", margin: 0 }}>
-                    No expense transactions logged yet
+                    No operating expense transactions logged yet
                   </p>
                 )}
               </div>
@@ -597,18 +678,23 @@ export const AccountAnalytics = component$<AccountAnalyticsProps>(({ backUrl = "
                     <thead>
                       <tr style={{ borderBottom: "1px solid var(--border)" }}>
                         <th style={{ textAlign: "left", padding: "0.4rem 0.5rem", fontSize: "0.75rem", fontWeight: 600, color: "var(--text-secondary)", textTransform: "uppercase" }}>Year</th>
-                        <th style={{ textAlign: "right", padding: "0.4rem 0.5rem", fontSize: "0.75rem", fontWeight: 600, color: "var(--text-secondary)", textTransform: "uppercase" }}>Income</th>
-                        <th style={{ textAlign: "right", padding: "0.4rem 0.5rem", fontSize: "0.75rem", fontWeight: 600, color: "var(--text-secondary)", textTransform: "uppercase" }}>Expenses</th>
-                        <th style={{ textAlign: "right", padding: "0.4rem 0.5rem", fontSize: "0.75rem", fontWeight: 600, color: "var(--text-secondary)", textTransform: "uppercase" }}>Profit</th>
+                        <th style={{ textAlign: "right", padding: "0.4rem 0.5rem", fontSize: "0.75rem", fontWeight: 600, color: "var(--text-secondary)", textTransform: "uppercase" }}>Revenue</th>
+                        <th style={{ textAlign: "right", padding: "0.4rem 0.5rem", fontSize: "0.75rem", fontWeight: 600, color: "#f97316", textTransform: "uppercase" }}>COGS</th>
+                        <th style={{ textAlign: "right", padding: "0.4rem 0.5rem", fontSize: "0.75rem", fontWeight: 600, color: "#06b6d4", textTransform: "uppercase" }}>Gross</th>
+                        <th style={{ textAlign: "right", padding: "0.4rem 0.5rem", fontSize: "0.75rem", fontWeight: 600, color: "#f59e0b", textTransform: "uppercase" }}>Expenses</th>
+                        <th style={{ textAlign: "right", padding: "0.4rem 0.5rem", fontSize: "0.75rem", fontWeight: 600, color: "var(--text-secondary)", textTransform: "uppercase" }}>Net Profit</th>
                       </tr>
                     </thead>
                     <tbody>
                       {[...yearlyPnl].reverse().map((pt, i) => {
                         const prf = pt.profit ?? 0;
+                        const gp = pt.gross_profit ?? 0;
                         return (
                           <tr key={i} style={{ borderBottom: "1px solid var(--border)" }}>
                             <td style={{ padding: "0.5rem", fontWeight: 600 }}>{pt.date}</td>
                             <td style={{ padding: "0.5rem", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{fmtMoney(pt.income ?? 0, currency)}</td>
+                            <td style={{ padding: "0.5rem", textAlign: "right", color: "#f97316", fontVariantNumeric: "tabular-nums" }}>{fmtMoney(pt.cogs ?? 0, currency)}</td>
+                            <td style={{ padding: "0.5rem", textAlign: "right", color: "#06b6d4", fontVariantNumeric: "tabular-nums" }}>{fmtMoney(gp, currency)}</td>
                             <td style={{ padding: "0.5rem", textAlign: "right", color: "#f59e0b", fontVariantNumeric: "tabular-nums" }}>{fmtMoney(pt.expenses ?? 0, currency)}</td>
                             <td style={{ padding: "0.5rem", textAlign: "right", color: prf >= 0 ? "#10b981" : "#ef4444", fontVariantNumeric: "tabular-nums" }}>{fmtMoney(prf, currency)}</td>
                           </tr>

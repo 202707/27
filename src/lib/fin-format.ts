@@ -42,16 +42,37 @@ export function fmtMoney(amount: number, currency?: string): string {
   }
 }
 
+/** Formats a Date or timestamp into local YYYY-MM-DD string without UTC skew */
+export function toLocalDateStr(val: Date | number = new Date()): string {
+  if (typeof val === "number") {
+    if (!val) return "";
+    const ms = val > 20_000_000_000 ? val : val * 1000;
+    const d = new Date(ms);
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${year}-${month}-${day}`;
+  }
+  const year = val.getFullYear();
+  const month = String(val.getMonth() + 1).padStart(2, "0");
+  const day = String(val.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
 /** Short date: "27 Jul 2026" */
 export function fmtDate(ts: number): string {
-  return new Date(ts * 1000).toLocaleDateString(undefined, {
+  if (!ts) return "—";
+  const ms = ts > 20_000_000_000 ? ts : ts * 1000;
+  return new Date(ms).toLocaleDateString(undefined, {
     day: "numeric", month: "short", year: "numeric",
   });
 }
 
 /** Short datetime: "27 Jul 2026, 3:30 PM" */
 export function fmtDateTime(ts: number): string {
-  return new Date(ts * 1000).toLocaleString(undefined, {
+  if (!ts) return "—";
+  const ms = ts > 20_000_000_000 ? ts : ts * 1000;
+  return new Date(ms).toLocaleString(undefined, {
     day: "numeric", month: "short", year: "numeric",
     hour: "2-digit", minute: "2-digit",
   });

@@ -13,6 +13,7 @@ import { SlideOver } from "~/components/SlideOver";
 import type { StayRoom, StayReservation } from "./RoomLayoutGrid";
 import type { CustomerBasic } from "../CustomerLookupSlideOver";
 import type { StayPricingCalculation } from "~/lib/types";
+import { toLocalDateStr } from "~/lib/fin-format";
 
 interface NewReservationSlideOverProps {
   open: Signal<boolean>;
@@ -60,11 +61,11 @@ export const NewReservationSlideOver = component$<NewReservationSlideOverProps>(
     const selectedCustomerId = useSignal("");
     const guestName = useSignal("");
     const bookingType = useSignal<"nightly" | "hourly">(defaultBookingType || (isTableMode ? "hourly" : "nightly"));
-    const checkInDate = useSignal(new Date().toISOString().split("T")[0]);
-    const checkOutDate = useSignal(
-      new Date(Date.now() + 86400000).toISOString().split("T")[0]
-    );
-    const bookingDate = useSignal(new Date().toISOString().split("T")[0]);
+    const checkInDate = useSignal(toLocalDateStr());
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const checkOutDate = useSignal(toLocalDateStr(tomorrow));
+    const bookingDate = useSignal(toLocalDateStr());
     const startTime = useSignal("12:00");
     const endTime = useSignal("14:00");
     const partySize = useSignal("2");

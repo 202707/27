@@ -21,8 +21,13 @@ pub struct ProfitAndLoss {
     pub from_ts: i64,
     pub to_ts: i64,
     pub revenue: Vec<AccountBalance>,
+    pub cogs: Vec<AccountBalance>,
+    pub operating_expenses: Vec<AccountBalance>,
     pub expenses: Vec<AccountBalance>,
     pub total_revenue: f64,
+    pub total_cogs: f64,
+    pub gross_profit: f64,
+    pub gross_margin_pct: f64,
     pub total_expenses: f64,
     pub net_profit: f64,
 }
@@ -47,7 +52,7 @@ pub struct TrialBalance {
     pub is_balanced: bool,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AccountBalance {
     pub account_id: String,
     pub account_name: String,
@@ -70,19 +75,25 @@ pub struct TrialBalanceRow {
 async fn sum_by_account_type(
     conn: &crate::db::turso::TursoConn,
     profile_id: &str,
-    account_types: &str, // e.g. "'income'" or "'asset','liability'"
+    account_types: &str, // e.g. "'income'" or "'expense'"
     from_ts: i64,
     to_ts: i64,
 ) -> Result<Vec<AccountBalance>, String> {
+    // Index-driven: Starts with fin_journal_entries filtered by (profile_id, entry_date),
+    // then joins lines and accounts. Scales gracefully to 1M+ journal rows.
     let sql = format!(
         "SELECT a.id, a.name, a.account_code,
-                COALESCE(SUM(l.credit), 0) - COALESCE(SUM(l.debit), 0) as net
-         FROM fin_accounts a
-         LEFT JOIN fin_journal_lines l ON l.account_id = a.id
-         LEFT JOIN fin_journal_entries e ON e.id = l.entry_id
+                SUM(l.credit - l.debit) as net
+         FROM fin_journal_entries e
+         JOIN fin_journal_lines l ON l.entry_id = e.id
+         JOIN fin_accounts a ON a.id = l.account_id
+         WHERE e.profile_id = ?1
            AND e.entry_date BETWEEN ?2 AND ?3
-         WHERE a.profile_id = ?1 AND a.account_type IN ({}) AND a.is_active = 1
-         GROUP BY a.id ORDER BY a.sort_order, a.name",
+           AND a.account_type IN ({})
+           AND a.is_active = 1
+         GROUP BY a.id, a.name, a.account_code
+         HAVING ABS(SUM(l.credit - l.debit)) > 0.001
+         ORDER BY a.sort_order, a.name",
         account_types
     );
 
@@ -95,9 +106,6 @@ async fn sum_by_account_type(
 
     while let Ok(Some(row)) = rows.next().await {
         let net: f64 = row.get::<f64>(3).unwrap_or(0.0);
-        if net.abs() < 0.001 {
-            continue;
-        } // skip zero-balance accounts
         out.push(AccountBalance {
             account_id: row.get::<String>(0).unwrap_or_default(),
             account_name: row.get::<String>(1).unwrap_or_default(),
@@ -115,15 +123,20 @@ async fn sum_asset_liability(
     account_type: &str,
     as_of: i64,
 ) -> Result<Vec<AccountBalance>, String> {
-    // For balance sheet: all transactions up to as_of date
+    // For balance sheet: index-driven for all transactions up to as_of date
     let sql = format!(
         "SELECT a.id, a.name, a.account_code,
-                COALESCE(SUM(l.debit), 0) - COALESCE(SUM(l.credit), 0) as net
-         FROM fin_accounts a
-         LEFT JOIN fin_journal_lines l ON l.account_id = a.id
-         LEFT JOIN fin_journal_entries e ON e.id = l.entry_id AND e.entry_date <= ?2
-         WHERE a.profile_id = ?1 AND a.account_type = '{}' AND a.is_active = 1
-         GROUP BY a.id ORDER BY a.sort_order, a.name",
+                SUM(l.debit - l.credit) as net
+         FROM fin_journal_entries e
+         JOIN fin_journal_lines l ON l.entry_id = e.id
+         JOIN fin_accounts a ON a.id = l.account_id
+         WHERE e.profile_id = ?1
+           AND e.entry_date <= ?2
+           AND a.account_type = '{}'
+           AND a.is_active = 1
+         GROUP BY a.id, a.name, a.account_code
+         HAVING ABS(SUM(l.debit - l.credit)) > 0.001
+         ORDER BY a.sort_order, a.name",
         account_type
     );
 
@@ -136,9 +149,6 @@ async fn sum_asset_liability(
 
     while let Ok(Some(row)) = rows.next().await {
         let net: f64 = row.get::<f64>(3).unwrap_or(0.0);
-        if net.abs() < 0.001 {
-            continue;
-        }
         out.push(AccountBalance {
             account_id: row.get::<String>(0).unwrap_or_default(),
             account_name: row.get::<String>(1).unwrap_or_default(),
@@ -163,21 +173,48 @@ pub async fn fin_get_profit_and_loss(
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let revenue = sum_by_account_type(&conn, &profile_id, "'income'", from_ts, to_ts).await?;
-    let expenses = sum_by_account_type(&conn, &profile_id, "'expense'", from_ts, to_ts).await?;
+    let all_expenses = sum_by_account_type(&conn, &profile_id, "'expense'", from_ts, to_ts).await?;
+
+    let mut cogs = Vec::new();
+    let mut operating_expenses = Vec::new();
+
+    for acc in all_expenses {
+        let is_cogs = acc.account_code.as_deref() == Some("5001")
+            || acc.account_name.to_lowercase().contains("cost of goods")
+            || acc.account_name.to_lowercase().contains("cogs");
+        if is_cogs {
+            cogs.push(acc);
+        } else {
+            operating_expenses.push(acc);
+        }
+    }
 
     // Revenue: net credit on income accounts = positive
     let total_revenue: f64 = revenue.iter().map(|a| a.balance).filter(|&b| b > 0.0).sum();
-    // Expenses: net debit on expense accounts (stored as negative net_credit) → flip sign
-    let total_expenses: f64 = expenses.iter().map(|a| a.balance.abs()).sum();
-    let net_profit = total_revenue - total_expenses;
+    // COGS: direct item purchase/manufacturing cost (stored as negative net_credit) → flip sign
+    let total_cogs: f64 = cogs.iter().map(|a| a.balance.abs()).sum();
+    let gross_profit = total_revenue - total_cogs;
+    let gross_margin_pct = if total_revenue > 0.0001 {
+        (gross_profit / total_revenue * 100.0 * 100.0).round() / 100.0
+    } else {
+        0.0
+    };
+    // Operating Expenses: overhead (rent, electricity, salaries, travel, office)
+    let total_operating_expenses: f64 = operating_expenses.iter().map(|a| a.balance.abs()).sum();
+    let net_profit = gross_profit - total_operating_expenses;
 
     Ok(ProfitAndLoss {
         from_ts,
         to_ts,
         revenue,
-        expenses,
+        cogs,
+        operating_expenses: operating_expenses.clone(),
+        expenses: operating_expenses,
         total_revenue,
-        total_expenses,
+        total_cogs,
+        gross_profit,
+        gross_margin_pct,
+        total_expenses: total_operating_expenses,
         net_profit,
     })
 }
@@ -226,12 +263,15 @@ pub async fn fin_get_trial_balance(
     let stmt = conn
         .prepare(
             "SELECT a.id, a.name, a.account_code,
-                    COALESCE(SUM(l.debit), 0), COALESCE(SUM(l.credit), 0)
-             FROM fin_accounts a
-             LEFT JOIN fin_journal_lines l ON l.account_id = a.id
-             LEFT JOIN fin_journal_entries e ON e.id = l.entry_id AND e.entry_date <= ?2
-             WHERE a.profile_id = ?1 AND a.is_active = 1
-             GROUP BY a.id ORDER BY a.account_type, a.sort_order, a.name",
+                    SUM(l.debit) as total_deb,
+                    SUM(l.credit) as total_cred
+             FROM fin_journal_entries e
+             JOIN fin_journal_lines l ON l.entry_id = e.id
+             JOIN fin_accounts a ON a.id = l.account_id
+             WHERE e.profile_id = ?1 AND e.entry_date <= ?2 AND a.is_active = 1
+             GROUP BY a.id, a.name, a.account_code, a.account_type, a.sort_order
+             HAVING (ABS(SUM(l.debit)) > 0.001 OR ABS(SUM(l.credit)) > 0.001)
+             ORDER BY a.account_type, a.sort_order, a.name",
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -282,6 +322,9 @@ pub struct AccountsAnalytics {
     pub id: String,
     pub profile_id: String,
     pub total_income: f64,
+    pub total_cogs: f64,
+    pub gross_profit: f64,
+    pub gross_margin_pct: f64,
     pub total_expenses: f64,
     pub net_profit: f64,
     pub profit_margin_pct: f64,
@@ -293,6 +336,9 @@ pub struct AccountsAnalytics {
     pub income_7d: String,
     pub income_30d: String,
     pub income_12m: String,
+    pub cogs_7d: String,
+    pub cogs_30d: String,
+    pub cogs_12m: String,
     pub expense_7d: String,
     pub expense_30d: String,
     pub expense_12m: String,
@@ -301,9 +347,9 @@ pub struct AccountsAnalytics {
     pub profit_12m: String,
     pub pnl_7d: String,
     pub pnl_30d: String,
-    pub pnl_6m: String,
     pub pnl_12m: String,
     pub income_lifetime: String,
+    pub cogs_lifetime: String,
     pub expense_lifetime: String,
     pub profit_lifetime: String,
     pub pnl_lifetime: String,
@@ -316,6 +362,8 @@ pub struct MonthlyPnlPoint {
     pub month: String,      // "2026-05"
     pub label: String,      // "May"
     pub income: f64,
+    pub cogs: f64,
+    pub gross_profit: f64,
     pub expenses: f64,
     pub profit: f64,
 }
@@ -324,6 +372,8 @@ pub struct MonthlyPnlPoint {
 pub struct DailyPnlPoint {
     pub date: String,       // "YYYY-MM-DD"
     pub income: f64,
+    pub cogs: f64,
+    pub gross_profit: f64,
     pub expenses: f64,
     pub profit: f64,
 }
@@ -375,6 +425,8 @@ pub async fn fin_aggregate_accounts_analytics(
             month: m_str,
             label,
             income: 0.0,
+            cogs: 0.0,
+            gross_profit: 0.0,
             expenses: 0.0,
             profit: 0.0,
         });
@@ -386,6 +438,9 @@ pub async fn fin_aggregate_accounts_analytics(
             "SELECT
                strftime('%Y-%m', e.entry_date, 'unixepoch') AS m,
                a.account_type,
+               COALESCE(a.account_code, '') AS code,
+               COALESCE(a.account_subtype, '') AS subtype,
+               COALESCE(a.name, '') AS name,
                COALESCE(SUM(l.credit) - SUM(l.debit), 0) AS net_credit,
                COALESCE(SUM(l.debit) - SUM(l.credit), 0) AS net_debit
              FROM fin_journal_lines l
@@ -393,7 +448,7 @@ pub async fn fin_aggregate_accounts_analytics(
              JOIN fin_accounts a ON a.id = l.account_id
              WHERE e.profile_id = ?1
                AND a.account_type IN ('income', 'expense')
-             GROUP BY m, a.account_type",
+             GROUP BY m, a.account_type, a.id",
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -404,13 +459,17 @@ pub async fn fin_aggregate_accounts_analytics(
         .map_err(|e| e.to_string())?;
 
     let mut total_income = 0.0;
+    let mut total_cogs = 0.0;
     let mut total_expenses = 0.0;
 
     while let Ok(Some(row)) = pnl_rows.next().await {
         let m = row.get::<String>(0).unwrap_or_default();
         let atype = row.get::<String>(1).unwrap_or_default();
-        let net_cr = row.get::<f64>(2).unwrap_or(0.0);
-        let net_dr = row.get::<f64>(3).unwrap_or(0.0);
+        let code = row.get::<String>(2).unwrap_or_default();
+        let subtype = row.get::<String>(3).unwrap_or_default();
+        let name = row.get::<String>(4).unwrap_or_default();
+        let net_cr = row.get::<f64>(5).unwrap_or(0.0);
+        let net_dr = row.get::<f64>(6).unwrap_or(0.0);
 
         if atype == "income" {
             let inc = net_cr.max(0.0);
@@ -419,16 +478,27 @@ pub async fn fin_aggregate_accounts_analytics(
                 pt.income += inc;
             }
         } else if atype == "expense" {
+            let is_cogs = code == "5001"
+                || subtype == "cogs"
+                || name.to_lowercase().contains("cost of goods")
+                || name.to_lowercase().contains("cogs");
             let exp = net_dr.max(0.0);
-            total_expenses += exp;
-            if let Some(pt) = monthly_points.iter_mut().find(|p| p.month == m) {
-                pt.expenses += exp;
+            if is_cogs {
+                total_cogs += exp;
+                if let Some(pt) = monthly_points.iter_mut().find(|p| p.month == m) {
+                    pt.cogs += exp;
+                }
+            } else {
+                total_expenses += exp;
+                if let Some(pt) = monthly_points.iter_mut().find(|p| p.month == m) {
+                    pt.expenses += exp;
+                }
             }
         }
     }
 
     // Direct expenses fallback check if journal lines had 0 expenses
-    if total_expenses == 0.0 {
+    if total_expenses == 0.0 && total_cogs == 0.0 {
         let exp_stmt = conn
             .prepare(
                 "SELECT
@@ -484,10 +554,18 @@ pub async fn fin_aggregate_accounts_analytics(
     }
 
     for pt in monthly_points.iter_mut() {
-        pt.profit = pt.income - pt.expenses;
+        pt.gross_profit = pt.income - pt.cogs;
+        pt.profit = pt.gross_profit - pt.expenses;
     }
 
-    let net_profit = total_income - total_expenses;
+    let gross_profit = total_income - total_cogs;
+    let gross_margin_pct = if total_income > 0.0 {
+        (gross_profit / total_income) * 100.0
+    } else {
+        0.0
+    };
+
+    let net_profit = gross_profit - total_expenses;
     let profit_margin_pct = if total_income > 0.0 {
         (net_profit / total_income) * 100.0
     } else {
@@ -553,30 +631,38 @@ pub async fn fin_aggregate_accounts_analytics(
         }
     }
 
-    // 5. Daily 7d and 30d queries
+    // 5. Daily 7d and 30d queries (distinguishing income, COGS 5001, and operating expenses)
     let mut pnl_30d_vec: Vec<DailyPnlPoint> = Vec::new();
     let mut pnl_7d_vec: Vec<DailyPnlPoint> = Vec::new();
+    let offset_secs = chrono::Local::now().offset().local_minus_utc();
+    let tz_mod = format!("{:+}", offset_secs) + " seconds";
 
     if let Ok(dstmt) = conn.prepare(
-        "SELECT date(e.entry_date, 'unixepoch') AS d,
+        "SELECT date(e.entry_date, 'unixepoch', ?3) AS d,
                 COALESCE(SUM(CASE WHEN a.account_type = 'income' THEN (l.credit - l.debit) ELSE 0 END), 0) AS inc,
-                COALESCE(SUM(CASE WHEN a.account_type = 'expense' THEN (l.debit - l.credit) ELSE 0 END), 0) AS exp
+                COALESCE(SUM(CASE WHEN a.account_type = 'expense' AND (a.account_code = '5001' OR a.account_subtype = 'cogs' OR LOWER(a.name) LIKE '%cost of goods%' OR LOWER(a.name) LIKE '%cogs%') THEN (l.debit - l.credit) ELSE 0 END), 0) AS cogs,
+                COALESCE(SUM(CASE WHEN a.account_type = 'expense' AND NOT (a.account_code = '5001' OR a.account_subtype = 'cogs' OR LOWER(a.name) LIKE '%cost of goods%' OR LOWER(a.name) LIKE '%cogs%') THEN (l.debit - l.credit) ELSE 0 END), 0) AS exp
          FROM fin_journal_lines l
          JOIN fin_journal_entries e ON e.id = l.entry_id
          JOIN fin_accounts a ON a.id = l.account_id
          WHERE e.profile_id = ?1 AND e.entry_date >= ?2
          GROUP BY d ORDER BY d"
     ).await {
-        if let Ok(mut drows) = dstmt.query(crate::turso_params![profile_id.clone(), ts_30d]).await {
+        if let Ok(mut drows) = dstmt.query(crate::turso_params![profile_id.clone(), ts_30d, tz_mod]).await {
             while let Ok(Some(row)) = drows.next().await {
                 let d = row.get::<String>(0).unwrap_or_default();
                 let inc = row.get::<f64>(1).unwrap_or(0.0).max(0.0);
-                let exp = row.get::<f64>(2).unwrap_or(0.0).max(0.0);
+                let cogs = row.get::<f64>(2).unwrap_or(0.0).max(0.0);
+                let exp = row.get::<f64>(3).unwrap_or(0.0).max(0.0);
+                let gp = inc - cogs;
+                let prf = gp - exp;
                 let pt = DailyPnlPoint {
                     date: d.clone(),
                     income: inc,
+                    cogs,
+                    gross_profit: gp,
                     expenses: exp,
-                    profit: inc - exp,
+                    profit: prf,
                 };
                 pnl_30d_vec.push(pt.clone());
                 if let Ok(entry_ts) = chrono::NaiveDate::parse_from_str(&d, "%Y-%m-%d") {
@@ -590,13 +676,15 @@ pub async fn fin_aggregate_accounts_analytics(
 
     // 6. Yearly lifetime map
     let mut yearly_inc = std::collections::HashMap::new();
+    let mut yearly_cogs = std::collections::HashMap::new();
     let mut yearly_exp = std::collections::HashMap::new();
     let mut yearly_prf = std::collections::HashMap::new();
 
     if let Ok(ystmt) = conn.prepare(
         "SELECT strftime('%Y', e.entry_date, 'unixepoch') AS y,
                 COALESCE(SUM(CASE WHEN a.account_type = 'income' THEN (l.credit - l.debit) ELSE 0 END), 0) AS inc,
-                COALESCE(SUM(CASE WHEN a.account_type = 'expense' THEN (l.debit - l.credit) ELSE 0 END), 0) AS exp
+                COALESCE(SUM(CASE WHEN a.account_type = 'expense' AND (a.account_code = '5001' OR a.account_subtype = 'cogs' OR LOWER(a.name) LIKE '%cost of goods%' OR LOWER(a.name) LIKE '%cogs%') THEN (l.debit - l.credit) ELSE 0 END), 0) AS cogs,
+                COALESCE(SUM(CASE WHEN a.account_type = 'expense' AND NOT (a.account_code = '5001' OR a.account_subtype = 'cogs' OR LOWER(a.name) LIKE '%cost of goods%' OR LOWER(a.name) LIKE '%cogs%') THEN (l.debit - l.credit) ELSE 0 END), 0) AS exp
          FROM fin_journal_lines l
          JOIN fin_journal_entries e ON e.id = l.entry_id
          JOIN fin_accounts a ON a.id = l.account_id
@@ -607,17 +695,45 @@ pub async fn fin_aggregate_accounts_analytics(
             while let Ok(Some(row)) = yrows.next().await {
                 let y = row.get::<String>(0).unwrap_or_default();
                 let inc = row.get::<f64>(1).unwrap_or(0.0).max(0.0);
-                let exp = row.get::<f64>(2).unwrap_or(0.0).max(0.0);
+                let cogs = row.get::<f64>(2).unwrap_or(0.0).max(0.0);
+                let exp = row.get::<f64>(3).unwrap_or(0.0).max(0.0);
                 if !y.is_empty() {
                     yearly_inc.insert(y.clone(), inc);
+                    yearly_cogs.insert(y.clone(), cogs);
                     yearly_exp.insert(y.clone(), exp);
-                    yearly_prf.insert(y, inc - exp);
+                    yearly_prf.insert(y, inc - cogs - exp);
                 }
             }
         }
     }
 
-    // 7. Expense breakdown by category
+    // 7. Expense breakdown by category: from fin_accounts/journal lines where account_type = 'expense', supplemented by fin_expenses
+    let mut expense_map = std::collections::HashMap::new();
+
+    let j_exp_stmt = conn
+        .prepare(
+            "SELECT a.name, COALESCE(SUM(l.debit - l.credit), 0) AS amt
+             FROM fin_accounts a
+             JOIN fin_journal_lines l ON l.account_id = a.id
+             JOIN fin_journal_entries e ON e.id = l.entry_id
+             WHERE e.profile_id = ?1 AND a.account_type = 'expense'
+             GROUP BY a.id, a.name",
+        )
+        .await;
+
+    if let Ok(stmt) = j_exp_stmt {
+        if let Ok(mut jrows) = stmt.query(crate::turso_params![profile_id.clone()]).await {
+            while let Ok(Some(row)) = jrows.next().await {
+                let name = row.get::<String>(0).unwrap_or_default();
+                let amt = row.get::<f64>(1).unwrap_or(0.0);
+                if amt > 0.001 {
+                    expense_map.insert(name, amt);
+                }
+            }
+        }
+    }
+
+    // Direct expenses fallback for categories not in journal lines
     let exp_cat_stmt = conn
         .prepare(
             "SELECT category, COALESCE(SUM(total_amount), 0)
@@ -627,14 +743,13 @@ pub async fn fin_aggregate_accounts_analytics(
         )
         .await;
 
-    let mut expense_map = std::collections::HashMap::new();
     if let Ok(stmt) = exp_cat_stmt {
         if let Ok(mut erows) = stmt.query(crate::turso_params![profile_id.clone()]).await {
             while let Ok(Some(row)) = erows.next().await {
                 let cat = row.get::<String>(0).unwrap_or_default();
                 let amt = row.get::<f64>(1).unwrap_or(0.0);
-                if !cat.is_empty() {
-                    expense_map.insert(cat, amt);
+                if !cat.is_empty() && amt > 0.001 {
+                    expense_map.entry(cat).or_insert(amt);
                 }
             }
         }
@@ -643,6 +758,10 @@ pub async fn fin_aggregate_accounts_analytics(
     let income_7d = serde_json::to_string(&pnl_7d_vec.iter().map(|p| serde_json::json!({"date": p.date, "income": p.income})).collect::<Vec<_>>()).unwrap_or_else(|_| "[]".into());
     let income_30d = serde_json::to_string(&pnl_30d_vec.iter().map(|p| serde_json::json!({"date": p.date, "income": p.income})).collect::<Vec<_>>()).unwrap_or_else(|_| "[]".into());
     let income_12m = serde_json::to_string(&monthly_points.iter().map(|p| serde_json::json!({"month": p.month, "label": p.label, "income": p.income})).collect::<Vec<_>>()).unwrap_or_else(|_| "[]".into());
+
+    let cogs_7d = serde_json::to_string(&pnl_7d_vec.iter().map(|p| serde_json::json!({"date": p.date, "cogs": p.cogs})).collect::<Vec<_>>()).unwrap_or_else(|_| "[]".into());
+    let cogs_30d = serde_json::to_string(&pnl_30d_vec.iter().map(|p| serde_json::json!({"date": p.date, "cogs": p.cogs})).collect::<Vec<_>>()).unwrap_or_else(|_| "[]".into());
+    let cogs_12m = serde_json::to_string(&monthly_points.iter().map(|p| serde_json::json!({"month": p.month, "label": p.label, "cogs": p.cogs})).collect::<Vec<_>>()).unwrap_or_else(|_| "[]".into());
 
     let expense_7d = serde_json::to_string(&pnl_7d_vec.iter().map(|p| serde_json::json!({"date": p.date, "expenses": p.expenses})).collect::<Vec<_>>()).unwrap_or_else(|_| "[]".into());
     let expense_30d = serde_json::to_string(&pnl_30d_vec.iter().map(|p| serde_json::json!({"date": p.date, "expenses": p.expenses})).collect::<Vec<_>>()).unwrap_or_else(|_| "[]".into());
@@ -655,13 +774,9 @@ pub async fn fin_aggregate_accounts_analytics(
     let pnl_7d = serde_json::to_string(&pnl_7d_vec).unwrap_or_else(|_| "[]".into());
     let pnl_30d = serde_json::to_string(&pnl_30d_vec).unwrap_or_else(|_| "[]".into());
     let pnl_12m = serde_json::to_string(&monthly_points).unwrap_or_else(|_| "[]".into());
-    let pnl_6m = if monthly_points.len() >= 6 {
-        serde_json::to_string(&monthly_points[monthly_points.len() - 6..]).unwrap_or_else(|_| "[]".into())
-    } else {
-        pnl_12m.clone()
-    };
 
     let income_lifetime = serde_json::to_string(&yearly_inc).unwrap_or_else(|_| "{}".into());
+    let cogs_lifetime = serde_json::to_string(&yearly_cogs).unwrap_or_else(|_| "{}".into());
     let expense_lifetime = serde_json::to_string(&yearly_exp).unwrap_or_else(|_| "{}".into());
     let profit_lifetime = serde_json::to_string(&yearly_prf).unwrap_or_else(|_| "{}".into());
     let pnl_lifetime = serde_json::to_string(&yearly_prf).unwrap_or_else(|_| "{}".into());
@@ -670,15 +785,22 @@ pub async fn fin_aggregate_accounts_analytics(
     // 8. Upsert into fin_accounts_analytics
     conn.execute(
         "INSERT INTO fin_accounts_analytics
-           (id, profile_id, total_income, total_expenses, net_profit, profit_margin_pct,
+           (id, profile_id, total_income, total_cogs, gross_profit, gross_margin_pct,
+            total_expenses, net_profit, profit_margin_pct,
             total_assets, total_liabilities, total_equity, unreconciled_txns, active_accounts_count,
-            income_7d, income_30d, income_12m, expense_7d, expense_30d, expense_12m,
-            profit_7d, profit_30d, profit_12m, pnl_7d, pnl_30d, pnl_6m, pnl_12m,
-            income_lifetime, expense_lifetime, profit_lifetime, pnl_lifetime,
+            income_7d, income_30d, income_12m,
+            cogs_7d, cogs_30d, cogs_12m,
+            expense_7d, expense_30d, expense_12m,
+            profit_7d, profit_30d, profit_12m,
+            pnl_7d, pnl_30d, pnl_12m,
+            income_lifetime, cogs_lifetime, expense_lifetime, profit_lifetime, pnl_lifetime,
             expense_breakdown, last_aggregated_at, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?30, ?30)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?36, ?36)
          ON CONFLICT(profile_id) DO UPDATE SET
            total_income = excluded.total_income,
+           total_cogs = excluded.total_cogs,
+           gross_profit = excluded.gross_profit,
+           gross_margin_pct = excluded.gross_margin_pct,
            total_expenses = excluded.total_expenses,
            net_profit = excluded.net_profit,
            profit_margin_pct = excluded.profit_margin_pct,
@@ -690,6 +812,9 @@ pub async fn fin_aggregate_accounts_analytics(
            income_7d = excluded.income_7d,
            income_30d = excluded.income_30d,
            income_12m = excluded.income_12m,
+           cogs_7d = excluded.cogs_7d,
+           cogs_30d = excluded.cogs_30d,
+           cogs_12m = excluded.cogs_12m,
            expense_7d = excluded.expense_7d,
            expense_30d = excluded.expense_30d,
            expense_12m = excluded.expense_12m,
@@ -698,9 +823,9 @@ pub async fn fin_aggregate_accounts_analytics(
            profit_12m = excluded.profit_12m,
            pnl_7d = excluded.pnl_7d,
            pnl_30d = excluded.pnl_30d,
-           pnl_6m = excluded.pnl_6m,
            pnl_12m = excluded.pnl_12m,
            income_lifetime = excluded.income_lifetime,
+           cogs_lifetime = excluded.cogs_lifetime,
            expense_lifetime = excluded.expense_lifetime,
            profit_lifetime = excluded.profit_lifetime,
            pnl_lifetime = excluded.pnl_lifetime,
@@ -711,6 +836,9 @@ pub async fn fin_aggregate_accounts_analytics(
             analytics_id.clone(),
             profile_id.clone(),
             total_income,
+            total_cogs,
+            gross_profit,
+            gross_margin_pct,
             total_expenses,
             net_profit,
             profit_margin_pct,
@@ -722,6 +850,9 @@ pub async fn fin_aggregate_accounts_analytics(
             income_7d.clone(),
             income_30d.clone(),
             income_12m.clone(),
+            cogs_7d.clone(),
+            cogs_30d.clone(),
+            cogs_12m.clone(),
             expense_7d.clone(),
             expense_30d.clone(),
             expense_12m.clone(),
@@ -730,9 +861,9 @@ pub async fn fin_aggregate_accounts_analytics(
             profit_12m.clone(),
             pnl_7d.clone(),
             pnl_30d.clone(),
-            pnl_6m.clone(),
             pnl_12m.clone(),
             income_lifetime.clone(),
+            cogs_lifetime.clone(),
             expense_lifetime.clone(),
             profit_lifetime.clone(),
             pnl_lifetime.clone(),
@@ -747,6 +878,9 @@ pub async fn fin_aggregate_accounts_analytics(
         id: analytics_id,
         profile_id,
         total_income,
+        total_cogs,
+        gross_profit,
+        gross_margin_pct,
         total_expenses,
         net_profit,
         profit_margin_pct,
@@ -758,6 +892,9 @@ pub async fn fin_aggregate_accounts_analytics(
         income_7d,
         income_30d,
         income_12m,
+        cogs_7d,
+        cogs_30d,
+        cogs_12m,
         expense_7d,
         expense_30d,
         expense_12m,
@@ -766,9 +903,9 @@ pub async fn fin_aggregate_accounts_analytics(
         profit_12m,
         pnl_7d,
         pnl_30d,
-        pnl_6m,
         pnl_12m,
         income_lifetime,
+        cogs_lifetime,
         expense_lifetime,
         profit_lifetime,
         pnl_lifetime,
@@ -787,15 +924,18 @@ pub async fn fin_get_accounts_analytics(
 
     let stmt = conn
         .prepare(
-            "SELECT id, profile_id, total_income, total_expenses, net_profit, profit_margin_pct,
-                    total_assets, total_liabilities, total_equity, unreconciled_txns, active_accounts_count,
+            "SELECT id, profile_id,
+                    COALESCE(total_income, 0.0), COALESCE(total_cogs, 0.0), COALESCE(gross_profit, 0.0), COALESCE(gross_margin_pct, 0.0),
+                    COALESCE(total_expenses, 0.0), COALESCE(net_profit, 0.0), COALESCE(profit_margin_pct, 0.0),
+                    COALESCE(total_assets, 0.0), COALESCE(total_liabilities, 0.0), COALESCE(total_equity, 0.0),
+                    COALESCE(unreconciled_txns, 0), COALESCE(active_accounts_count, 0),
                     COALESCE(income_7d, '[]'), COALESCE(income_30d, '[]'), COALESCE(income_12m, '[]'),
+                    COALESCE(cogs_7d, '[]'), COALESCE(cogs_30d, '[]'), COALESCE(cogs_12m, '[]'),
                     COALESCE(expense_7d, '[]'), COALESCE(expense_30d, '[]'), COALESCE(expense_12m, '[]'),
                     COALESCE(profit_7d, '[]'), COALESCE(profit_30d, '[]'), COALESCE(profit_12m, '[]'),
-                    COALESCE(pnl_7d, '[]'), COALESCE(pnl_30d, '[]'),
-                    COALESCE(pnl_6m, '[]'), COALESCE(pnl_12m, '[]'),
-                    COALESCE(income_lifetime, '{}'), COALESCE(expense_lifetime, '{}'), COALESCE(profit_lifetime, '{}'), COALESCE(pnl_lifetime, '{}'),
-                    expense_breakdown, last_aggregated_at
+                    COALESCE(pnl_7d, '[]'), COALESCE(pnl_30d, '[]'), COALESCE(pnl_12m, '[]'),
+                    COALESCE(income_lifetime, '{}'), COALESCE(cogs_lifetime, '{}'), COALESCE(expense_lifetime, '{}'), COALESCE(profit_lifetime, '{}'), COALESCE(pnl_lifetime, '{}'),
+                    COALESCE(expense_breakdown, '{}'), COALESCE(last_aggregated_at, '')
              FROM fin_accounts_analytics
              WHERE profile_id = ?1 LIMIT 1",
         )
@@ -812,33 +952,39 @@ pub async fn fin_get_accounts_analytics(
             id: row.get::<String>(0).unwrap_or_default(),
             profile_id: row.get::<String>(1).unwrap_or_default(),
             total_income: row.get::<f64>(2).unwrap_or(0.0),
-            total_expenses: row.get::<f64>(3).unwrap_or(0.0),
-            net_profit: row.get::<f64>(4).unwrap_or(0.0),
-            profit_margin_pct: row.get::<f64>(5).unwrap_or(0.0),
-            total_assets: row.get::<f64>(6).unwrap_or(0.0),
-            total_liabilities: row.get::<f64>(7).unwrap_or(0.0),
-            total_equity: row.get::<f64>(8).unwrap_or(0.0),
-            unreconciled_txns: row.get::<i64>(9).unwrap_or(0),
-            active_accounts_count: row.get::<i64>(10).unwrap_or(0),
-            income_7d: row.get::<String>(11).unwrap_or_else(|_| "[]".into()),
-            income_30d: row.get::<String>(12).unwrap_or_else(|_| "[]".into()),
-            income_12m: row.get::<String>(13).unwrap_or_else(|_| "[]".into()),
-            expense_7d: row.get::<String>(14).unwrap_or_else(|_| "[]".into()),
-            expense_30d: row.get::<String>(15).unwrap_or_else(|_| "[]".into()),
-            expense_12m: row.get::<String>(16).unwrap_or_else(|_| "[]".into()),
-            profit_7d: row.get::<String>(17).unwrap_or_else(|_| "[]".into()),
-            profit_30d: row.get::<String>(18).unwrap_or_else(|_| "[]".into()),
-            profit_12m: row.get::<String>(19).unwrap_or_else(|_| "[]".into()),
-            pnl_7d: row.get::<String>(20).unwrap_or_else(|_| "[]".into()),
-            pnl_30d: row.get::<String>(21).unwrap_or_else(|_| "[]".into()),
-            pnl_6m: row.get::<String>(22).unwrap_or_else(|_| "[]".into()),
-            pnl_12m: row.get::<String>(23).unwrap_or_else(|_| "[]".into()),
-            income_lifetime: row.get::<String>(24).unwrap_or_else(|_| "{}".into()),
-            expense_lifetime: row.get::<String>(25).unwrap_or_else(|_| "{}".into()),
-            profit_lifetime: row.get::<String>(26).unwrap_or_else(|_| "{}".into()),
-            pnl_lifetime: row.get::<String>(27).unwrap_or_else(|_| "{}".into()),
-            expense_breakdown: row.get::<String>(28).unwrap_or_else(|_| "{}".into()),
-            last_aggregated_at: row.get::<String>(29).unwrap_or_default(),
+            total_cogs: row.get::<f64>(3).unwrap_or(0.0),
+            gross_profit: row.get::<f64>(4).unwrap_or(0.0),
+            gross_margin_pct: row.get::<f64>(5).unwrap_or(0.0),
+            total_expenses: row.get::<f64>(6).unwrap_or(0.0),
+            net_profit: row.get::<f64>(7).unwrap_or(0.0),
+            profit_margin_pct: row.get::<f64>(8).unwrap_or(0.0),
+            total_assets: row.get::<f64>(9).unwrap_or(0.0),
+            total_liabilities: row.get::<f64>(10).unwrap_or(0.0),
+            total_equity: row.get::<f64>(11).unwrap_or(0.0),
+            unreconciled_txns: row.get::<i64>(12).unwrap_or(0),
+            active_accounts_count: row.get::<i64>(13).unwrap_or(0),
+            income_7d: row.get::<String>(14).unwrap_or_else(|_| "[]".into()),
+            income_30d: row.get::<String>(15).unwrap_or_else(|_| "[]".into()),
+            income_12m: row.get::<String>(16).unwrap_or_else(|_| "[]".into()),
+            cogs_7d: row.get::<String>(17).unwrap_or_else(|_| "[]".into()),
+            cogs_30d: row.get::<String>(18).unwrap_or_else(|_| "[]".into()),
+            cogs_12m: row.get::<String>(19).unwrap_or_else(|_| "[]".into()),
+            expense_7d: row.get::<String>(20).unwrap_or_else(|_| "[]".into()),
+            expense_30d: row.get::<String>(21).unwrap_or_else(|_| "[]".into()),
+            expense_12m: row.get::<String>(22).unwrap_or_else(|_| "[]".into()),
+            profit_7d: row.get::<String>(23).unwrap_or_else(|_| "[]".into()),
+            profit_30d: row.get::<String>(24).unwrap_or_else(|_| "[]".into()),
+            profit_12m: row.get::<String>(25).unwrap_or_else(|_| "[]".into()),
+            pnl_7d: row.get::<String>(26).unwrap_or_else(|_| "[]".into()),
+            pnl_30d: row.get::<String>(27).unwrap_or_else(|_| "[]".into()),
+            pnl_12m: row.get::<String>(28).unwrap_or_else(|_| "[]".into()),
+            income_lifetime: row.get::<String>(29).unwrap_or_else(|_| "{}".into()),
+            cogs_lifetime: row.get::<String>(30).unwrap_or_else(|_| "{}".into()),
+            expense_lifetime: row.get::<String>(31).unwrap_or_else(|_| "{}".into()),
+            profit_lifetime: row.get::<String>(32).unwrap_or_else(|_| "{}".into()),
+            pnl_lifetime: row.get::<String>(33).unwrap_or_else(|_| "{}".into()),
+            expense_breakdown: row.get::<String>(34).unwrap_or_else(|_| "{}".into()),
+            last_aggregated_at: row.get::<String>(35).unwrap_or_default(),
         })
     } else {
         // Not aggregated yet — run aggregate on demand

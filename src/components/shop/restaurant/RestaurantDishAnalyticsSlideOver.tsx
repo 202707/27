@@ -20,6 +20,7 @@ import {
   LuArmchair,
   LuShoppingBag,
 } from "@qwikest/icons/lucide";
+import { toLocalDateStr } from "~/lib/fin-format";
 import type { ShopKOT } from "~/components/shop/restaurant/KOTQueueCard";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -332,7 +333,7 @@ export const RestaurantDishAnalyticsSlideOver = component$<Props>(({ itemId, ite
             const margin = d.total_revenue > 0 ? (d.total_profit / d.total_revenue) * 100 : 0;
 
             // Today's data from 7d array (or 30d fallback)
-            const todayKey = new Date().toISOString().slice(0, 10);
+            const todayKey = toLocalDateStr();
             const todayPt = (() => {
               const arr7: Pt[] = parseJ(d.revenue_7d, []);
               const t = arr7.find((p: Pt) => p.date === todayKey);

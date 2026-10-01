@@ -757,6 +757,7 @@ pub fn run() {
             commands::agents::get_brand_foundation,
             commands::agents::save_brand_foundation,
             commands::agents::get_agent_analytics,
+            commands::agents::aggregate_agent_analytics_cmd,
             commands::agents::rename_chat_session,
             commands::agents::toggle_pin_chat_session,
             commands::agents::toggle_save_chat_session,
@@ -1061,6 +1062,7 @@ pub fn run() {
             commands::fin::journal::fin_list_journal_entries,
             commands::fin::journal::fin_get_journal_entry,
             commands::fin::journal::fin_post_document,
+            commands::fin::journal::fin_sync_shop_documents,
             // ── Phase 4: Money Matters — Bank Reconciliation ──────────────────
             commands::fin::bank::fin_create_bank_account,
             commands::fin::bank::fin_list_bank_accounts,
