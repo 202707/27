@@ -38,6 +38,7 @@ tsconfig.tsbuildinfo
 businesskit-router
 businesskit-web
 businesskit-cloud
+businesskit-app-*
 
 # Logs
 logs

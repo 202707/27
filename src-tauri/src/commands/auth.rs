@@ -179,16 +179,27 @@ async fn complete_login(
     api_key: &str,
     code: &str,
 ) -> Result<AuthInfo, String> {
+    if api_key.trim().is_empty() {
+        return Err("WORKOS_API_KEY is not configured in this app binary. Please ensure WORKOS_API_KEY is set in build environment.".to_string());
+    }
+
     let client = crate::db::turso::create_shared_http_client();
 
-    let resp = client
+    let mut req = client
         .post("https://api.workos.com/user_management/authenticate")
         .json(&json!({
             "client_id": client_id,
             "client_secret": api_key,
             "grant_type": "authorization_code",
             "code": code,
-        }))
+            "redirect_uri": REDIRECT_URI,
+        }));
+
+    if !api_key.trim().is_empty() {
+        req = req.header("Authorization", format!("Bearer {}", api_key.trim()));
+    }
+
+    let resp = req
         .send()
         .await
         .map_err(|e| format!("WorkOS request failed: {} (details: {:?})", e, e))?;
@@ -206,6 +217,7 @@ async fn complete_login(
             .as_str()
             .or_else(|| body["error_description"].as_str())
             .unwrap_or("authentication failed");
+        log::error!("WorkOS authentication rejected: {} (client_id: {}, api_key_set: {})", msg, client_id, !api_key.trim().is_empty());
         return Err(format!("WorkOS: {}", msg));
     }
 

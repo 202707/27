@@ -46,6 +46,55 @@ impl DynamicDnsResolver {
     }
 }
 
+async fn resolve_via_doh(host: &str) -> Vec<SocketAddr> {
+    let urls = [
+        format!("https://1.1.1.1/dns-query?name={}&type=A", host),
+        format!("https://8.8.8.8/resolve?name={}&type=A", host),
+    ];
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(3))
+        .build();
+
+    if let Ok(c) = client {
+        for url in urls {
+            let res = c.get(&url)
+                .header("accept", "application/dns-json")
+                .send()
+                .await;
+            if let Ok(resp) = res {
+                if resp.status().is_success() {
+                    if let Ok(val) = resp.json::<serde_json::Value>().await {
+                        if let Some(answers) = val["Answer"].as_array() {
+                            let mut addrs = Vec::new();
+                            for ans in answers {
+                                if let Some(ip_str) = ans["data"].as_str() {
+                                    if let Ok(ip) = ip_str.parse::<std::net::IpAddr>() {
+                                        addrs.push(SocketAddr::new(ip, 443));
+                                    }
+                                }
+                            }
+                            if !addrs.is_empty() {
+                                return addrs;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Vec::new()
+}
+
+fn static_fallback_ips(host: &str) -> Vec<SocketAddr> {
+    match host {
+        "api.workos.com" => vec![
+            SocketAddr::new(std::net::IpAddr::V4(std::net::Ipv4Addr::new(172, 64, 146, 140)), 443),
+            SocketAddr::new(std::net::IpAddr::V4(std::net::Ipv4Addr::new(104, 18, 41, 116)), 443),
+        ],
+        _ => Vec::new(),
+    }
+}
+
 impl Resolve for DynamicDnsResolver {
     fn resolve(&self, name: Name) -> reqwest::dns::Resolving {
         let clean_domain = name.as_str().trim_end_matches('.').to_string();
@@ -60,12 +109,25 @@ impl Resolve for DynamicDnsResolver {
                 }
             }
 
-            // 2. Fallback to hickory multi-provider public DNS (Google, Cloudflare, Quad9)
+            // 2. Fallback to hickory multi-provider public DNS (Google, Cloudflare, Quad9 UDP)
             if let Ok(lookup) = resolver.lookup_ip(&host).await {
                 let addrs: Vec<SocketAddr> = lookup.into_iter().map(|ip| SocketAddr::new(ip, 443)).collect();
                 if !addrs.is_empty() {
                     return Ok(Box::new(addrs.into_iter()) as Addrs);
                 }
+            }
+
+            // 3. Fallback: Query Cloudflare & Google DoH (DNS-over-HTTPS) via raw IP (1.1.1.1 / 8.8.8.8)
+            // Essential for cellular data (Jio, Airtel, Vi) where ISP blocks UDP port 53.
+            let doh_addrs = resolve_via_doh(&host).await;
+            if !doh_addrs.is_empty() {
+                return Ok(Box::new(doh_addrs.into_iter()) as Addrs);
+            }
+
+            // 4. Static known fallback IPs for critical domains
+            let static_addrs = static_fallback_ips(&host);
+            if !static_addrs.is_empty() {
+                return Ok(Box::new(static_addrs.into_iter()) as Addrs);
             }
 
             Err(Box::new(std::io::Error::new(

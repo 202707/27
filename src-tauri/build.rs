@@ -91,6 +91,11 @@ fn main() {
         }
     }
 
+    let has_workos_key = values.get("WORKOS_API_KEY").map(|s| !s.trim().is_empty()).unwrap_or(false);
+    if !has_workos_key {
+        println!("cargo:warning=WORKOS_API_KEY is not set in build environment; WorkOS code exchange will fail at runtime.");
+    }
+
     // Re-run build.rs when frontend dist, .env or any of the secrets change
     println!("cargo:rerun-if-changed=../dist");
     println!("cargo:rerun-if-changed=../.env");
