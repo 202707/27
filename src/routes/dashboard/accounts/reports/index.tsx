@@ -81,65 +81,94 @@ export default component$(() => {
 
   return (
     <div style={{ maxWidth: "1200px", margin: "0 auto" }}>
-      {/* Header */}
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "1.25rem", flexWrap: "wrap", gap: "0.75rem" }}>
-        <div>
-          <h1 style={{ fontSize: "1.25rem", fontWeight: 700, margin: "0 0 0.25rem 0", color: "var(--text-primary)" }}>
-            Financial Reports
-          </h1>
-          <p style={{ color: "var(--text-secondary)", fontSize: "0.8125rem", margin: 0 }}>
-            Live dynamic statements computed directly from double-entry ledger entries for {currentPeriodLabel.toLowerCase()}.
-          </p>
+      <style>{`
+        .rep-controls-bar {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          margin-bottom: 1.25rem;
+          flex-wrap: wrap;
+          gap: 0.75rem;
+        }
+        .rep-toggle-group {
+          display: flex;
+          background: var(--surface-2);
+          border-radius: 0.5rem;
+          padding: 3px;
+          gap: 3px;
+          border: 1px solid var(--border);
+        }
+        .rep-toggle-btn {
+          padding: 0.375rem 0.875rem;
+          border: none;
+          border-radius: 0.375rem;
+          cursor: pointer;
+          font-size: 0.8125rem;
+          transition: all 150ms;
+          white-space: nowrap;
+          text-align: center;
+        }
+        @media (max-width: 768px) {
+          .rep-controls-bar {
+            flex-direction: column;
+            align-items: stretch;
+            gap: 0.75rem;
+            width: 100%;
+          }
+          .rep-toggle-group {
+            width: 100%;
+            box-sizing: border-box;
+            display: flex;
+          }
+          .rep-toggle-btn {
+            flex: 1;
+            min-width: 0;
+            padding: 0.5rem 0.2rem;
+            font-size: clamp(0.6875rem, 2.4vw, 0.75rem);
+            white-space: nowrap;
+            text-align: center;
+          }
+        }
+      `}</style>
+
+      {/* Top Controls Bar: P&L toggle on left end, Period toggle on right end */}
+      <div class="rep-controls-bar">
+        {/* Left End: Report Tab Switcher */}
+        <div class="rep-toggle-group">
+          {tabs.map(t => (
+            <button
+              key={t.key}
+              type="button"
+              class="rep-toggle-btn"
+              onClick$={() => handleTab(t.key)}
+              style={{
+                background: activeTab.value === t.key ? "var(--text-primary)" : "transparent",
+                color: activeTab.value === t.key ? "var(--surface-1)" : "var(--text-secondary)",
+                fontWeight: activeTab.value === t.key ? 600 : 400,
+              }}
+            >
+              {t.label}
+            </button>
+          ))}
         </div>
 
-        {/* Tab Switcher & Period Selector */}
-        <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
-          <div style={{ display: "flex", background: "var(--surface-2)", borderRadius: "0.5rem", padding: "3px", gap: "3px", border: "1px solid var(--border)" }}>
-            {tabs.map(t => (
-              <button
-                key={t.key}
-                type="button"
-                onClick$={() => handleTab(t.key)}
-                style={{
-                  padding: "0.375rem 0.875rem",
-                  border: "none",
-                  borderRadius: "0.375rem",
-                  background: activeTab.value === t.key ? "var(--text-primary)" : "transparent",
-                  color: activeTab.value === t.key ? "var(--surface-1)" : "var(--text-secondary)",
-                  fontWeight: activeTab.value === t.key ? 600 : 400,
-                  cursor: "pointer",
-                  fontSize: "0.8125rem",
-                  transition: "all 150ms",
-                }}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
-
-          <div style={{ display: "flex", gap: "0.375rem" }}>
-            {PERIODS.map(p => (
-              <button
-                key={p.key}
-                type="button"
-                onClick$={() => handlePeriod(p.key)}
-                style={{
-                  padding: "0.375rem 0.75rem",
-                  border: "1px solid",
-                  borderColor: activePeriod.value === p.key ? "var(--accent)" : "var(--border)",
-                  borderRadius: "0.375rem",
-                  background: activePeriod.value === p.key ? "rgba(99,102,241,0.12)" : "var(--surface-2)",
-                  color: activePeriod.value === p.key ? "var(--accent)" : "var(--text-secondary)",
-                  fontWeight: activePeriod.value === p.key ? 600 : 400,
-                  cursor: "pointer",
-                  fontSize: "0.8125rem",
-                  transition: "all 150ms",
-                }}
-              >
-                {p.label}
-              </button>
-            ))}
-          </div>
+        {/* Right End: Period Selector (same segmented toggle design as P&L toggle) */}
+        <div class="rep-toggle-group">
+          {PERIODS.map(p => (
+            <button
+              key={p.key}
+              type="button"
+              class="rep-toggle-btn"
+              onClick$={() => handlePeriod(p.key)}
+              style={{
+                background: activePeriod.value === p.key ? "var(--text-primary)" : "transparent",
+                color: activePeriod.value === p.key ? "var(--surface-1)" : "var(--text-secondary)",
+                fontWeight: activePeriod.value === p.key ? 600 : 400,
+              }}
+            >
+              {p.label}
+            </button>
+          ))}
         </div>
       </div>
 

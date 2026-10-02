@@ -253,42 +253,51 @@ pub async fn fin_get_vendor_itc_summary(
         .await
         .map_err(|e| e.to_string())?;
 
-    let mut out = Vec::new();
-    while let Ok(Some(row)) = rows.next().await {
-        let itc_total: f64 = row.get::<f64>(7).unwrap_or(0.0);
-        let vendor_id = row.get::<String>(0).unwrap_or_default();
-        let mut cgst_itc = 0.0;
-        let mut sgst_itc = 0.0;
-        let mut igst_itc = 0.0;
+    // Pre-fetch all vendor journal tax breakdown lines in a single batch query (O(1) network roundtrips)
+    let mut vendor_tax_map: std::collections::HashMap<String, (f64, f64, f64)> = std::collections::HashMap::new();
+    let lstmt = conn
+        .prepare(
+            "SELECT d.vendor_id, a.account_code, COALESCE(SUM(l.debit), 0)
+             FROM fin_journal_lines l
+             JOIN fin_journal_entries e ON e.id = l.entry_id
+             JOIN shop_documents d ON d.id = e.document_id
+             JOIN fin_accounts a ON a.id = l.account_id
+             WHERE e.profile_id = ?1
+               AND d.vendor_id IS NOT NULL
+               AND a.account_code IN ('1310', '1320', '1330')
+               AND e.entry_date BETWEEN ?2 AND ?3
+             GROUP BY d.vendor_id, a.account_code",
+        )
+        .await;
 
-        let lstmt = conn
-            .prepare(
-                "SELECT a.account_code, COALESCE(SUM(l.debit), 0)
-                 FROM fin_journal_lines l
-                 JOIN fin_journal_entries e ON e.id = l.entry_id
-                 JOIN shop_documents d ON d.id = e.document_id
-                 JOIN fin_accounts a ON a.id = l.account_id
-                 WHERE e.profile_id = ?1 AND d.vendor_id = ?2
-                   AND a.account_code IN ('1310', '1320', '1330')
-                   AND e.entry_date BETWEEN ?3 AND ?4
-                 GROUP BY a.account_code",
-            )
-            .await;
-
-        if let Ok(lstmt) = lstmt {
-            if let Ok(mut lrows) = lstmt.query(crate::turso_params![profile_id.clone(), vendor_id.clone(), from, to]).await {
-                while let Ok(Some(lr)) = lrows.next().await {
-                    let code: String = lr.get::<String>(0).unwrap_or_default();
-                    let amt: f64 = lr.get::<f64>(1).unwrap_or(0.0);
+    if let Ok(lstmt) = lstmt {
+        if let Ok(mut lrows) = lstmt.query(crate::turso_params![profile_id.clone(), from, to]).await {
+            while let Ok(Some(lr)) = lrows.next().await {
+                if let (Ok(vid), Ok(code), Ok(amt)) = (
+                    lr.get::<String>(0),
+                    lr.get::<String>(1),
+                    lr.get::<f64>(2),
+                ) {
+                    let entry = vendor_tax_map.entry(vid).or_insert((0.0, 0.0, 0.0));
                     match code.as_str() {
-                        "1310" => cgst_itc = amt,
-                        "1320" => sgst_itc = amt,
-                        "1330" => igst_itc = amt,
+                        "1310" => entry.0 += amt,
+                        "1320" => entry.1 += amt,
+                        "1330" => entry.2 += amt,
                         _ => {}
                     }
                 }
             }
         }
+    }
+
+    let mut out = Vec::new();
+    while let Ok(Some(row)) = rows.next().await {
+        let itc_total: f64 = row.get::<f64>(7).unwrap_or(0.0);
+        let vendor_id = row.get::<String>(0).unwrap_or_default();
+        let (mut cgst_itc, mut sgst_itc, igst_itc) = vendor_tax_map
+            .get(&vendor_id)
+            .copied()
+            .unwrap_or((0.0, 0.0, 0.0));
 
         if cgst_itc == 0.0 && sgst_itc == 0.0 && igst_itc == 0.0 && itc_total > 0.0 {
             cgst_itc = itc_total / 2.0;

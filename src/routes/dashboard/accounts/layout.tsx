@@ -47,21 +47,29 @@ export default component$(() => {
 
   const fetchData = $(async () => {
     try {
-      const [accs, journals, exps, banks] = await Promise.all([
-        invoke<any[]>("fin_list_accounts").catch(() => []),
-        invoke<any[]>("fin_list_journal_entries", { fromTs: null, toTs: null, limit: 150 }).catch(() => []),
+      // 1. Fetch primary accounts immediately so Chart of Accounts unblocks and renders in <100ms
+      invoke<any[]>("fin_list_accounts")
+        .then((accs) => {
+          store.accounts = Array.isArray(accs) ? accs : [];
+          store.loading = false;
+          setCachedAccountsState({ accounts: store.accounts });
+        })
+        .catch(() => {
+          store.loading = false;
+        });
+
+      // 2. Fetch the remaining tabs in parallel without holding up the accounts screen
+      const [journals, exps, banks] = await Promise.all([
+        invoke<any[]>("fin_list_journal_entries", { fromTs: null, toTs: null, limit: 100 }).catch(() => []),
         invoke<any[]>("fin_list_expenses", { fromTs: null, toTs: null, category: null }).catch(() => []),
         invoke<any[]>("fin_list_bank_accounts").catch(() => []),
       ]);
 
-      store.accounts = Array.isArray(accs) ? accs : [];
       store.journalEntries = Array.isArray(journals) ? journals : [];
       store.expenses = Array.isArray(exps) ? exps : [];
       store.bankAccounts = Array.isArray(banks) ? banks : [];
-      store.loading = false;
 
       setCachedAccountsState({
-        accounts: store.accounts,
         journalEntries: store.journalEntries,
         expenses: store.expenses,
         bankAccounts: store.bankAccounts,

@@ -46,6 +46,7 @@ export interface RealAnalyticsState {
   linkClicks12m?: number[];
   linkClicksLifetime?: Record<string, number>;
   // Accounts / Finance
+  totalIncome?: number;
   totalExpenses: number;
   totalCogs?: number;
   grossProfit?: number;

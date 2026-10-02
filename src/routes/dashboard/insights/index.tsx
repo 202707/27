@@ -10,7 +10,7 @@
 import { component$, useSignal, useStyles$, useVisibleTask$, $ } from "@builder.io/qwik";
 import type { DocumentHead } from "@builder.io/qwik-city";
 import {
-  LuRefreshCw,
+  LuRotateCw,
   LuLayers,
   LuCheck,
   LuShoppingBag,
@@ -82,7 +82,66 @@ export default component$(() => {
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async ({ cleanup }) => {
     let isMounted = true;
-    cleanup(() => { isMounted = false; });
+
+    // Helper to fetch and apply fresh analytics to state & caches
+    const syncFreshData = async () => {
+      insightsSessionCache.current = null;
+      const currentInstalled = ctx.installedApps.value || [];
+      const [profileAppsData, freshData] = await Promise.all([
+        safeInvoke<{ installed: string[]; pinned: string[] }>("get_profile_apps", undefined, { installed: currentInstalled, pinned: [] }, 1500),
+        fetchGlobalAnalytics(currentInstalled, true),
+      ]);
+      const pinned = profileAppsData?.pinned || [];
+      const inst = profileAppsData?.installed || currentInstalled;
+
+      if (isMounted) {
+        pinnedApps.value = pinned;
+        installedAppsList.value = inst;
+        analyticsState.value = freshData;
+        refreshSuccess.value = true;
+        setTimeout(() => {
+          if (isMounted) refreshSuccess.value = false;
+        }, 1500);
+      }
+      setCachedAnalyticsState(freshData);
+      insightsSessionCache.current = {
+        analytics: freshData,
+        pinned,
+        installed: inst,
+      };
+    };
+
+    const handleSyncStart = () => {
+      if (isMounted) isRefreshing.value = true;
+    };
+
+    const handleAnalyticsRefresh = async (e?: any) => {
+      if (e?.detail?.source === "insights") return;
+      if (isMounted) isRefreshing.value = true;
+      try {
+        if (typeof window !== "undefined") {
+          localStorage.setItem("bk-insights-last-recompute", String(Date.now()));
+        }
+        await syncFreshData();
+      } catch (err) {
+        console.error("[insights] sync on analytics-refresh failed:", err);
+      } finally {
+        if (isMounted) {
+          setTimeout(() => {
+            if (isMounted) isRefreshing.value = false;
+          }, 250);
+        }
+      }
+    };
+
+    window.addEventListener("analytics-sync-start", handleSyncStart);
+    window.addEventListener("analytics-refresh", handleAnalyticsRefresh);
+
+    cleanup(() => {
+      isMounted = false;
+      window.removeEventListener("analytics-sync-start", handleSyncStart);
+      window.removeEventListener("analytics-refresh", handleAnalyticsRefresh);
+    });
 
     // 1. Instant synchronous hydration if session cache or global cache already has populated data
     if (insightsSessionCache.current && insightsSessionCache.current.analytics.loaded) {
@@ -153,7 +212,7 @@ export default component$(() => {
         };
 
         if (typeof window !== "undefined") {
-          window.dispatchEvent(new CustomEvent("analytics-refresh"));
+          window.dispatchEvent(new CustomEvent("analytics-refresh", { detail: { source: "insights" } }));
         }
 
         if (shouldRecompute && isMounted) {
@@ -188,6 +247,18 @@ export default component$(() => {
       insightsSessionCache.current = null;
       const currentInstalled = ctx.installedApps.value || [];
 
+      // Force all active domain aggregation CTEs to recompute against latest transactions
+      await Promise.allSettled([
+        safeInvoke("aggregate_analytics", { forceRefresh: true, force_refresh: true }, null, 5000),
+        safeInvoke("aggregate_content_analytics", undefined, null, 5000),
+        safeInvoke("aggregate_agent_analytics_cmd", undefined, null, 5000),
+        safeInvoke("aggregate_crm_analytics", undefined, null, 5000),
+        safeInvoke("shop_aggregate_billing_analytics", undefined, null, 5000),
+        safeInvoke("fin_aggregate_accounts_analytics", undefined, null, 5000),
+        safeInvoke("fin_aggregate_tax_analytics", undefined, null, 5000),
+        safeInvoke("aggregate_community_analytics", undefined, null, 5000),
+      ]);
+
       const [profileAppsData, freshData] = await Promise.all([
         safeInvoke<{ installed: string[]; pinned: string[] }>("get_profile_apps", undefined, { installed: currentInstalled, pinned: [] }, 1500),
         fetchGlobalAnalytics(currentInstalled, true),
@@ -207,7 +278,8 @@ export default component$(() => {
       };
 
       if (typeof window !== "undefined") {
-        window.dispatchEvent(new CustomEvent("analytics-refresh"));
+        localStorage.setItem("bk-insights-last-recompute", String(Date.now()));
+        window.dispatchEvent(new CustomEvent("analytics-refresh", { detail: { source: "insights" } }));
       }
 
       refreshSuccess.value = true;
@@ -568,7 +640,7 @@ export default component$(() => {
             {refreshSuccess.value ? (
               <LuCheck style="width:14px;height:14px;color:var(--success)" />
             ) : (
-              <LuRefreshCw style={`width:14px;height:14px;${isRefreshing.value ? "animation:spin 1s linear infinite" : ""}`} />
+              <LuRotateCw style={`width:14px;height:14px;${isRefreshing.value ? "animation:spin 1s linear infinite" : ""}`} />
             )}
           </button>
         </div>

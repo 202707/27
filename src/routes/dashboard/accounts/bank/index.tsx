@@ -116,12 +116,37 @@ export default component$(() => {
           </p>
         </div>
         <div style={{ display: "flex", gap: "0.5rem" }}>
-          <button type="button" class="btn btn-secondary"
-            onClick$={() => { showNewBank.value = !showNewBank.value; }}>
+          <button
+            type="button"
+            class="btn btn-primary"
+            style={{
+              height: "38px",
+              padding: "0 1rem",
+              border: "1px solid var(--border)",
+              borderRadius: "0.5rem",
+              fontWeight: 600,
+              whiteSpace: "nowrap",
+            }}
+            onClick$={() => { showNewBank.value = !showNewBank.value; }}
+          >
             {showNewBank.value ? "✕ Cancel" : "+ Add Bank Account"}
           </button>
           {store.bankAccounts.length > 0 && (
-            <button type="button" class="btn btn-primary" onClick$={handleImportCSV} disabled={importing.value}>
+            <button
+              type="button"
+              class="btn btn-secondary"
+              onClick$={handleImportCSV}
+              disabled={importing.value}
+              style={{
+                height: "38px",
+                padding: "0 1rem",
+                borderRadius: "0.5rem",
+                fontWeight: 600,
+                whiteSpace: "nowrap",
+                background: "var(--surface-3)",
+                border: "1px solid var(--border)",
+              }}
+            >
               {importing.value ? "Importing…" : "⬆ Import CSV Statement"}
             </button>
           )}
@@ -269,11 +294,21 @@ export default component$(() => {
               </table>
 
               {filteredTransactions.length > visibleLimit.value && (
-                <div style={{ textAlign: "center", padding: "0.75rem", background: "var(--surface-2)", borderTop: "1px solid var(--border)" }}>
+                <div style={{ textAlign: "center", padding: "1rem", background: "var(--surface-2)", borderTop: "1px solid var(--border)" }}>
                   <button
                     type="button"
-                    class="btn btn-secondary btn-sm"
                     onClick$={() => { visibleLimit.value += 30; }}
+                    style={{
+                      padding: "0.625rem 1.75rem",
+                      fontSize: "0.8125rem",
+                      fontWeight: 600,
+                      background: "var(--surface-3)",
+                      border: "1px solid var(--border)",
+                      borderRadius: "0.5rem",
+                      color: "var(--text-primary)",
+                      cursor: "pointer",
+                      transition: "all 150ms",
+                    }}
                   >
                     + Load More (Showing {displayedTransactions.length} of {filteredTransactions.length})
                   </button>

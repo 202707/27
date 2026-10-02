@@ -31,4 +31,5 @@ pub mod sliders;
 pub mod social;
 pub mod subscribers;
 pub mod team;
+pub mod updater;
 pub mod window;

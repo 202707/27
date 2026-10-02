@@ -149,6 +149,9 @@ pub async fn fin_seed_currency_rates(
 
     if let Some(rates_map) = fetched_rates {
         // Live API rates successful
+        let mut placeholders = Vec::new();
+        let mut params: Vec<crate::db::turso::TursoParam> = Vec::new();
+
         for &code in &target_currencies {
             if code == base {
                 continue;
@@ -159,18 +162,31 @@ pub async fn fin_seed_currency_rates(
                     let rate_in_base = 1.0 / rate_vs_base;
                     let id = format!("{}_{}_{}", profile_id, code, base);
 
-                    conn.execute(
-                        "INSERT INTO fin_currency_rates (id, profile_id, from_currency, to_currency, rate, rate_date, source, created_at)
-                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'live_api', ?6)
-                         ON CONFLICT(id) DO UPDATE SET rate = excluded.rate, rate_date = excluded.rate_date, source = excluded.source",
-                        crate::turso_params![id, profile_id.clone(), code, base.clone(), rate_in_base, now],
-                    )
-                    .await
-                    .map_err(|e| e.to_string())?;
-
+                    placeholders.push("(?, ?, ?, ?, ?, ?, 'live_api', ?)");
+                    params.extend(vec![
+                        crate::db::turso::TursoParam::from(id),
+                        crate::db::turso::TursoParam::from(profile_id.clone()),
+                        crate::db::turso::TursoParam::from(code),
+                        crate::db::turso::TursoParam::from(base.clone()),
+                        crate::db::turso::TursoParam::from(rate_in_base),
+                        crate::db::turso::TursoParam::from(now),
+                        crate::db::turso::TursoParam::from(now),
+                    ]);
                     seeded += 1;
                 }
             }
+        }
+
+        if !placeholders.is_empty() {
+            let sql = format!(
+                "INSERT INTO fin_currency_rates (id, profile_id, from_currency, to_currency, rate, rate_date, source, created_at) \
+                 VALUES {} \
+                 ON CONFLICT(id) DO UPDATE SET rate = excluded.rate, rate_date = excluded.rate_date, source = excluded.source",
+                placeholders.join(", ")
+            );
+            conn.execute(&sql, params)
+                .await
+                .map_err(|e| e.to_string())?;
         }
     } else {
         // Fallback preset rates relative to USD (USD = 1.0)
@@ -207,6 +223,9 @@ pub async fn fin_seed_currency_rates(
             .map(|(_, r)| *r)
             .unwrap_or(1.0);
 
+        let mut placeholders = Vec::new();
+        let mut params: Vec<crate::db::turso::TursoParam> = Vec::new();
+
         for &(curr, usd_rate) in usd_rates {
             if curr == base {
                 continue;
@@ -214,16 +233,29 @@ pub async fn fin_seed_currency_rates(
             let rate = base_vs_usd / usd_rate;
             let id = format!("{}_{}_{}", profile_id, curr, base);
 
-            conn.execute(
-                "INSERT INTO fin_currency_rates (id, profile_id, from_currency, to_currency, rate, rate_date, source, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'preset', ?6)
-                 ON CONFLICT(id) DO UPDATE SET rate = excluded.rate, rate_date = excluded.rate_date, source = excluded.source",
-                crate::turso_params![id, profile_id.clone(), curr, base.clone(), rate, now],
-            )
-            .await
-            .map_err(|e| e.to_string())?;
-
+            placeholders.push("(?, ?, ?, ?, ?, ?, 'preset', ?)");
+            params.extend(vec![
+                crate::db::turso::TursoParam::from(id),
+                crate::db::turso::TursoParam::from(profile_id.clone()),
+                crate::db::turso::TursoParam::from(curr),
+                crate::db::turso::TursoParam::from(base.clone()),
+                crate::db::turso::TursoParam::from(rate),
+                crate::db::turso::TursoParam::from(now),
+                crate::db::turso::TursoParam::from(now),
+            ]);
             seeded += 1;
+        }
+
+        if !placeholders.is_empty() {
+            let sql = format!(
+                "INSERT INTO fin_currency_rates (id, profile_id, from_currency, to_currency, rate, rate_date, source, created_at) \
+                 VALUES {} \
+                 ON CONFLICT(id) DO UPDATE SET rate = excluded.rate, rate_date = excluded.rate_date, source = excluded.source",
+                placeholders.join(", ")
+            );
+            conn.execute(&sql, params)
+                .await
+                .map_err(|e| e.to_string())?;
         }
     }
 

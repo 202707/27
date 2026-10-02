@@ -163,7 +163,7 @@ pub async fn install_app(
         }
     }
 
-    // 3. Seed defaults when installing "shop"
+    // 3. Seed defaults when installing apps
     if app_id == "shop" {
         seed_shop_defaults(&conn, &profile_id).await;
         // Migration: add `published` column if it doesn't exist yet (safe to fail)
@@ -173,6 +173,10 @@ pub async fn install_app(
                 crate::turso_params![],
             )
             .await;
+    } else if app_id == "accounts" {
+        if let Err(e) = crate::commands::fin::accounts::ensure_default_accounts(&conn, &profile_id).await {
+            log::warn!("[app_install] failed to seed default accounts: {}", e);
+        }
     }
 
     // 4. Read current installed list

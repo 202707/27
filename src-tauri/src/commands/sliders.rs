@@ -191,23 +191,34 @@ pub async fn sliders_create(
     .await
     .map_err(|e| e.to_string())?;
 
-    for (pos, item_input) in data.items.into_iter().enumerate() {
-        let item_id = new_id("slide_item");
-        conn.execute(
-            "INSERT INTO slider_items (id, profile_id, slider_id, media_id, position, caption, link, created_at) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, strftime('%s','now'))",
-            crate::turso_params![
-                item_id,
-                profile_id.clone(),
-                slider_id.clone(),
-                item_input.media_id,
-                pos as i64,
-                item_input.caption,
-                item_input.link
-            ],
-        )
-        .await
-        .map_err(|e| e.to_string())?;
+    if !data.items.is_empty() {
+        let mut placeholders_list = Vec::with_capacity(data.items.len());
+        let mut params: Vec<crate::db::turso::TursoParam> = Vec::with_capacity(data.items.len() * 7);
+
+        for (pos, item_input) in data.items.into_iter().enumerate() {
+            let item_id = new_id("slide_item");
+            placeholders_list.push("(?, ?, ?, ?, ?, ?, ?, strftime('%s','now'))");
+            params.extend(vec![
+                crate::db::turso::TursoParam::from(item_id),
+                crate::db::turso::TursoParam::from(profile_id.clone()),
+                crate::db::turso::TursoParam::from(slider_id.clone()),
+                crate::db::turso::TursoParam::from(item_input.media_id),
+                crate::db::turso::TursoParam::from(pos as i64),
+                crate::db::turso::TursoParam::from(item_input.caption),
+                crate::db::turso::TursoParam::from(item_input.link),
+            ]);
+        }
+
+        let sql = format!(
+            "INSERT INTO slider_items \
+             (id, profile_id, slider_id, media_id, position, caption, link, created_at) \
+             VALUES {}",
+            placeholders_list.join(", ")
+        );
+
+        conn.execute(&sql, params)
+            .await
+            .map_err(|e| e.to_string())?;
     }
 
     sliders_get(slider_id, state).await
@@ -242,23 +253,34 @@ pub async fn sliders_update(
         .await
         .map_err(|e| e.to_string())?;
 
-        for (pos, item_input) in items.into_iter().enumerate() {
-            let item_id = new_id("slide_item");
-            conn.execute(
-                "INSERT INTO slider_items (id, profile_id, slider_id, media_id, position, caption, link, created_at) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, strftime('%s','now'))",
-                crate::turso_params![
-                    item_id,
-                    profile_id.clone(),
-                    slider_id.clone(),
-                    item_input.media_id,
-                    pos as i64,
-                    item_input.caption,
-                    item_input.link
-                ],
-            )
-            .await
-            .map_err(|e| e.to_string())?;
+        if !items.is_empty() {
+            let mut placeholders_list = Vec::with_capacity(items.len());
+            let mut params: Vec<crate::db::turso::TursoParam> = Vec::with_capacity(items.len() * 7);
+
+            for (pos, item_input) in items.into_iter().enumerate() {
+                let item_id = new_id("slide_item");
+                placeholders_list.push("(?, ?, ?, ?, ?, ?, ?, strftime('%s','now'))");
+                params.extend(vec![
+                    crate::db::turso::TursoParam::from(item_id),
+                    crate::db::turso::TursoParam::from(profile_id.clone()),
+                    crate::db::turso::TursoParam::from(slider_id.clone()),
+                    crate::db::turso::TursoParam::from(item_input.media_id),
+                    crate::db::turso::TursoParam::from(pos as i64),
+                    crate::db::turso::TursoParam::from(item_input.caption),
+                    crate::db::turso::TursoParam::from(item_input.link),
+                ]);
+            }
+
+            let sql = format!(
+                "INSERT INTO slider_items \
+                 (id, profile_id, slider_id, media_id, position, caption, link, created_at) \
+                 VALUES {}",
+                placeholders_list.join(", ")
+            );
+
+            conn.execute(&sql, params)
+                .await
+                .map_err(|e| e.to_string())?;
         }
     }
 

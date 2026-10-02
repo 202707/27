@@ -477,44 +477,54 @@ pub async fn update_form_questions(
     .await
     .map_err(|e| e.to_string())?;
 
-    // Re-insert in order
-    for (i, q) in questions.iter().enumerate() {
-        let is_temp =
-            q.id.as_deref()
-                .map(|s| s.starts_with("temp_"))
-                .unwrap_or(true);
-        let qid = if is_temp {
-            Uuid::new_v4().to_string()
-        } else {
-            q.id.clone().unwrap_or_else(|| Uuid::new_v4().to_string())
-        };
+    // Re-insert in order (batch multi-row INSERT)
+    if !questions.is_empty() {
+        let mut placeholders_list = Vec::with_capacity(questions.len());
+        let mut params: Vec<crate::db::turso::TursoParam> = Vec::with_capacity(questions.len() * 14);
 
-        let options_str = q.options.clone().unwrap_or_else(|| "[]".into());
+        for (i, q) in questions.iter().enumerate() {
+            let is_temp =
+                q.id.as_deref()
+                    .map(|s| s.starts_with("temp_"))
+                    .unwrap_or(true);
+            let qid = if is_temp {
+                Uuid::new_v4().to_string()
+            } else {
+                q.id.clone().unwrap_or_else(|| Uuid::new_v4().to_string())
+            };
 
-        conn.execute(
-            "INSERT INTO questions
-               (id, form_id, type, title, label, description, position,
-                options, required, placeholder, button_text, image_url, embed_url, settings)
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
-            crate::turso_params![
-                qid,
-                form_id.clone(),
-                q.question_type.clone(),
-                q.title.clone(),
-                q.label.clone(),
-                q.description.clone(),
-                i as i64,
-                options_str,
-                q.required.unwrap_or(false) as i64,
-                q.placeholder.clone(),
-                q.button_text.clone(),
-                q.image_url.clone(),
-                q.embed_url.clone(),
-                q.settings.clone()
-            ],
-        )
-        .await
-        .map_err(|e| e.to_string())?;
+            let options_str = q.options.clone().unwrap_or_else(|| "[]".into());
+
+            placeholders_list.push("(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+            params.extend(vec![
+                crate::db::turso::TursoParam::from(qid),
+                crate::db::turso::TursoParam::from(form_id.clone()),
+                crate::db::turso::TursoParam::from(q.question_type.clone()),
+                crate::db::turso::TursoParam::from(q.title.clone()),
+                crate::db::turso::TursoParam::from(q.label.clone()),
+                crate::db::turso::TursoParam::from(q.description.clone()),
+                crate::db::turso::TursoParam::from(i as i64),
+                crate::db::turso::TursoParam::from(options_str),
+                crate::db::turso::TursoParam::from(q.required.unwrap_or(false) as i64),
+                crate::db::turso::TursoParam::from(q.placeholder.clone()),
+                crate::db::turso::TursoParam::from(q.button_text.clone()),
+                crate::db::turso::TursoParam::from(q.image_url.clone()),
+                crate::db::turso::TursoParam::from(q.embed_url.clone()),
+                crate::db::turso::TursoParam::from(q.settings.clone()),
+            ]);
+        }
+
+        let sql = format!(
+            "INSERT INTO questions \
+             (id, form_id, type, title, label, description, position, \
+              options, required, placeholder, button_text, image_url, embed_url, settings) \
+             VALUES {}",
+            placeholders_list.join(", ")
+        );
+
+        conn.execute(&sql, params)
+            .await
+            .map_err(|e| e.to_string())?;
     }
 
     // Bump form updated_at

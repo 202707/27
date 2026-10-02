@@ -17,9 +17,14 @@ export const AccountsCard = component$<{ state?: RealAnalyticsState; timeRange?:
   const sym = state?.currencySymbol || (state?.currency ? getCurrencySymbol(state.currency) : "$");
 
   const totalRev = (state?.totalRevenue ?? 0) / 100;
+  const totalInc = typeof state?.totalIncome === "number" && state.totalIncome > 0
+    ? state.totalIncome
+    : (state?.incomeLifetime && Object.values(state.incomeLifetime).some(v => v > 0)
+        ? Object.values(state.incomeLifetime).reduce((a, b) => a + (Number(b) || 0), 0)
+        : totalRev);
   const totalCogs = state?.totalCogs ?? 0;
   const totalOpex = state?.totalExpenses ?? 0;
-  const netProfit = state?.netProfit ?? (totalRev - totalCogs - totalOpex);
+  const netProfit = state?.netProfit ?? (totalInc - totalCogs - totalOpex);
   const accountsCount = state?.totalAccounts ?? 0;
 
   // Resolve time-series data for each financial statement line
@@ -29,7 +34,7 @@ export const AccountsCard = component$<{ state?: RealAnalyticsState; timeRange?:
     (state?.income30d && state.income30d.some(v => v > 0)) ? state.income30d : state?.revenue30d,
     (state?.income12m && state.income12m.some(v => v > 0)) ? state.income12m : state?.revenue12m,
     (state?.incomeLifetime && Object.values(state.incomeLifetime).some(v => v > 0)) ? state.incomeLifetime : state?.revenueLifetime,
-    totalRev
+    totalInc
   );
 
   const cogsSeries = resolveTimeSeriesData(
@@ -65,7 +70,7 @@ export const AccountsCard = component$<{ state?: RealAnalyticsState; timeRange?:
   const expSum = expSeries.values.reduce((s, v) => s + v, 0);
   const profitSum = profitSeries.values.reduce((s, v) => s + v, 0);
 
-  const rangeRev = timeRange === "all" ? totalRev : incSum;
+  const rangeRev = timeRange === "all" ? (totalInc > 0 ? totalInc : incSum) : incSum;
   const rangeCogs = timeRange === "all" ? totalCogs : cogsSum;
   const rangeOpex = timeRange === "all" ? totalOpex : expSum;
   const rangeNetProfit = timeRange === "all" ? netProfit : (profitSum !== 0 ? profitSum : (rangeRev - rangeCogs - rangeOpex));

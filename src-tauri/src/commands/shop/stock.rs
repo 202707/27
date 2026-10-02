@@ -14,6 +14,7 @@
 
 use crate::AppState;
 use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use tauri::State;
 
@@ -723,12 +724,52 @@ pub async fn shop_receive_stock(
         .ok();
     }
 
-    // Step 4: insert ledger rows (one at a time, each get_balance call is scoped internally)
+    // Step 4: batch fetch stock balance for all unique items in 1 HTTP roundtrip
+    let mut bal_map: HashMap<String, f64> = HashMap::new();
+    if !data.lines.is_empty() {
+        let unique_ids: Vec<String> = data
+            .lines
+            .iter()
+            .map(|l| l.item_id.clone())
+            .collect::<HashSet<_>>()
+            .into_iter()
+            .collect();
+        let placeholders = vec!["?"; unique_ids.len()].join(", ");
+        let mut params = vec![crate::db::turso::TursoParam::from(warehouse_id.clone())];
+        for id in &unique_ids {
+            params.push(crate::db::turso::TursoParam::from(id.clone()));
+        }
+        let sql = format!(
+            "SELECT item_id, COALESCE(SUM(qty_in) - SUM(qty_out), 0.0) \
+             FROM shop_stock_ledger WHERE warehouse_id = ? AND item_id IN ({}) GROUP BY item_id",
+            placeholders
+        );
+        if let Ok(mut rows) = conn.query(&sql, params).await {
+            while let Ok(Some(row)) = rows.next().await {
+                if let (Ok(item_id), Ok(bal)) = (row.get::<String>(0), row.get::<f64>(1)) {
+                    bal_map.insert(item_id, bal);
+                }
+            }
+        }
+    }
+
+    let mut ledger_values: Vec<String> = Vec::new();
+    let mut ledger_params: Vec<crate::db::turso::TursoParam> = Vec::new();
+
+    let mut batch_values: Vec<String> = Vec::new();
+    let mut batch_params: Vec<crate::db::turso::TursoParam> = Vec::new();
+
+    let mut doc_line_values: Vec<String> = Vec::new();
+    let mut doc_line_params: Vec<crate::db::turso::TursoParam> = Vec::new();
+
+    let mut pipeline_reqs: Vec<serde_json::Value> = Vec::new();
+
     for line in &data.lines {
         let free = line.free_qty.unwrap_or(0.0);
         let total_in = line.qty + free; // billed + free = physical units received
-        let balance = get_balance(&conn, &line.item_id, &warehouse_id).await;
+        let balance = *bal_map.entry(line.item_id.clone()).or_insert(0.0);
         let new_balance = balance + total_in;
+        bal_map.insert(line.item_id.clone(), new_balance);
         let ledger_id = new_id("sl");
         let cost = line.cost.unwrap_or(0.0);
 
@@ -741,151 +782,199 @@ pub async fn shop_receive_stock(
             }
         });
 
-        conn.execute(
-            "INSERT INTO shop_stock_ledger \
-             (id, profile_id, item_id, warehouse_id, movement_type, qty_in, qty_out, \
-              balance_after, unit_cost, document_id) \
-             VALUES (?, ?, ?, ?, 'purchase', ?, 0, ?, ?, ?)",
-            crate::turso_params![
-                ledger_id,
-                profile_id.clone(),
-                line.item_id.clone(),
-                warehouse_id.clone(),
-                total_in,
-                new_balance,
-                landing_cost,
-                doc_id.clone()
-            ],
-        )
-        .await
-        .map_err(|e| format!("insert ledger: {}", e))?;
+        // 4a: Ledger row
+        ledger_values.push("(?, ?, ?, ?, 'purchase', ?, 0, ?, ?, ?)".to_string());
+        ledger_params.extend(vec![
+            crate::db::turso::TursoParam::from(ledger_id),
+            crate::db::turso::TursoParam::from(profile_id.clone()),
+            crate::db::turso::TursoParam::from(line.item_id.clone()),
+            crate::db::turso::TursoParam::from(warehouse_id.clone()),
+            crate::db::turso::TursoParam::from(total_in),
+            crate::db::turso::TursoParam::from(new_balance),
+            crate::db::turso::TursoParam::from(landing_cost),
+            crate::db::turso::TursoParam::from(doc_id.clone()),
+        ]);
 
-        // If this item is a variant, update shop_item_variants.stock_qty
-        let _ = conn.execute(
-            "UPDATE shop_item_variants SET stock_qty = stock_qty + ?1 WHERE id = ?2 AND profile_id = ?3",
-            crate::turso_params![total_in, line.item_id.clone(), profile_id.clone()],
-        ).await;
+        // 4b: Update shop_item_variants if variant
+        pipeline_reqs.push(serde_json::json!({
+            "type": "execute",
+            "stmt": {
+                "sql": "UPDATE shop_item_variants SET stock_qty = stock_qty + ?1 WHERE id = ?2 AND profile_id = ?3",
+                "args": [
+                    { "type": "float", "value": total_in },
+                    { "type": "text", "value": line.item_id.clone() },
+                    { "type": "text", "value": profile_id.clone() },
+                ]
+            }
+        }));
 
-        // Step 4b: insert/track batch record in shop_item_batches if batch_no is provided
+        // 4c: Batch record in shop_item_batches if batch_no provided
         let mut batch_id_opt: Option<String> = None;
         if let Some(ref batch_no) = line.batch_no {
             let b_trimmed = batch_no.trim();
             if !b_trimmed.is_empty() {
                 let batch_id = new_id("batch");
-                conn.execute(
-                    "INSERT INTO shop_item_batches \
-                     (id, profile_id, item_id, batch_no, expiry_date, qty_received, qty_remaining, \
-                      purchase_price, mrp, landing_cost, pack_size, conversion_factor, warehouse_id, shelf_location, is_active) \
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
-                    crate::turso_params![
-                        batch_id.clone(),
-                        profile_id.clone(),
-                        line.item_id.clone(),
-                        b_trimmed.to_string(),
-                        line.expiry_date,
-                        total_in,
-                        total_in,
-                        cost,
-                        line.mrp.unwrap_or(0.0),
-                        landing_cost,
-                        line.pack_size.clone(),
-                        line.conversion_factor.unwrap_or(1.0),
-                        warehouse_id.clone(),
-                        line.shelf_location.clone()
-                    ],
-                )
-                .await
-                .ok(); // batch creation is non-blocking for ledger
+                batch_values.push("(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)".to_string());
+                batch_params.extend(vec![
+                    crate::db::turso::TursoParam::from(batch_id.clone()),
+                    crate::db::turso::TursoParam::from(profile_id.clone()),
+                    crate::db::turso::TursoParam::from(line.item_id.clone()),
+                    crate::db::turso::TursoParam::from(b_trimmed.to_string()),
+                    crate::db::turso::TursoParam::from(line.expiry_date),
+                    crate::db::turso::TursoParam::from(total_in),
+                    crate::db::turso::TursoParam::from(total_in),
+                    crate::db::turso::TursoParam::from(cost),
+                    crate::db::turso::TursoParam::from(line.mrp.unwrap_or(0.0)),
+                    crate::db::turso::TursoParam::from(landing_cost),
+                    crate::db::turso::TursoParam::from(line.pack_size.clone()),
+                    crate::db::turso::TursoParam::from(line.conversion_factor.unwrap_or(1.0)),
+                    crate::db::turso::TursoParam::from(warehouse_id.clone()),
+                    crate::db::turso::TursoParam::from(line.shelf_location.clone()),
+                ]);
                 batch_id_opt = Some(batch_id);
             }
         }
 
-        // Step 4c: record document line item
+        // 4d: Document line item
         let doc_line_id = new_id("docl");
         let line_total = line.qty * cost;
-        let _ = conn.execute(
-            "INSERT INTO shop_document_lines \
-             (id, profile_id, document_id, item_id, description, batch_id, qty, free_qty, unit_cost, landing_cost, mrp, \
-              pack_size, conversion_factor, scheme_on, scheme_free, line_total, pricing_snapshot) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            crate::turso_params![
-                doc_line_id,
-                profile_id.clone(),
-                doc_id.clone(),
-                line.item_id.clone(),
-                line.item_name.clone(),
-                batch_id_opt,
-                line.qty,
-                free,
-                cost,
-                landing_cost,
-                line.mrp.unwrap_or(0.0),
-                line.pack_size.clone(),
-                line.conversion_factor.unwrap_or(1.0),
-                line.scheme_on.unwrap_or(0.0),
-                line.scheme_free.unwrap_or(0.0),
-                line_total,
-                line.pricing_snapshot.clone()
-            ],
-        ).await;
+        doc_line_values.push("(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)".to_string());
+        doc_line_params.extend(vec![
+            crate::db::turso::TursoParam::from(doc_line_id),
+            crate::db::turso::TursoParam::from(profile_id.clone()),
+            crate::db::turso::TursoParam::from(doc_id.clone()),
+            crate::db::turso::TursoParam::from(line.item_id.clone()),
+            crate::db::turso::TursoParam::from(line.item_name.clone()),
+            crate::db::turso::TursoParam::from(batch_id_opt),
+            crate::db::turso::TursoParam::from(line.qty),
+            crate::db::turso::TursoParam::from(free),
+            crate::db::turso::TursoParam::from(cost),
+            crate::db::turso::TursoParam::from(landing_cost),
+            crate::db::turso::TursoParam::from(line.mrp.unwrap_or(0.0)),
+            crate::db::turso::TursoParam::from(line.pack_size.clone()),
+            crate::db::turso::TursoParam::from(line.conversion_factor.unwrap_or(1.0)),
+            crate::db::turso::TursoParam::from(line.scheme_on.unwrap_or(0.0)),
+            crate::db::turso::TursoParam::from(line.scheme_free.unwrap_or(0.0)),
+            crate::db::turso::TursoParam::from(line_total),
+            crate::db::turso::TursoParam::from(line.pricing_snapshot.clone()),
+        ]);
 
-        // Step 4d: Update master shop_items table with latest selling_price, cost_price, mrp, pack_size, schemes
+        // 4e: Master shop_items update
+        let mut set_clauses = vec!["updated_at = strftime('%s','now')".to_string()];
+        let mut item_args = Vec::new();
+        let mut arg_idx = 1;
+
         if let Some(sp) = line.selling_price {
             if sp > 0.0 {
-                conn.execute(
-                    "UPDATE shop_items SET price = ?1, updated_at = strftime('%s','now') WHERE id = ?2 AND profile_id = ?3",
-                    crate::turso_params![sp, line.item_id.clone(), profile_id.clone()],
-                ).await.ok();
+                set_clauses.push(format!("price = ?{}", arg_idx));
+                item_args.push(serde_json::json!({ "type": "float", "value": sp }));
+                arg_idx += 1;
             }
         }
         if let Some(c) = line.cost {
             if c > 0.0 {
-                conn.execute(
-                    "UPDATE shop_items SET cost_price = ?1, updated_at = strftime('%s','now') WHERE id = ?2 AND profile_id = ?3",
-                    crate::turso_params![c, line.item_id.clone(), profile_id.clone()],
-                ).await.ok();
+                set_clauses.push(format!("cost_price = ?{}", arg_idx));
+                item_args.push(serde_json::json!({ "type": "float", "value": c }));
+                arg_idx += 1;
             }
         }
         if let Some(m) = line.mrp {
             if m > 0.0 {
-                conn.execute(
-                    "UPDATE shop_items SET default_mrp = ?1, updated_at = strftime('%s','now') WHERE id = ?2 AND profile_id = ?3",
-                    crate::turso_params![m, line.item_id.clone(), profile_id.clone()],
-                ).await.ok();
+                set_clauses.push(format!("default_mrp = ?{}", arg_idx));
+                item_args.push(serde_json::json!({ "type": "float", "value": m }));
+                arg_idx += 1;
             }
         }
         if let Some(ref ps) = line.pack_size {
-            if !ps.trim().is_empty() {
-                conn.execute(
-                    "UPDATE shop_items SET pack_size = ?1, updated_at = strftime('%s','now') WHERE id = ?2 AND profile_id = ?3",
-                    crate::turso_params![ps.clone(), line.item_id.clone(), profile_id.clone()],
-                ).await.ok();
+            let ps_trimmed = ps.trim();
+            if !ps_trimmed.is_empty() {
+                set_clauses.push(format!("pack_size = ?{}", arg_idx));
+                item_args.push(serde_json::json!({ "type": "text", "value": ps_trimmed }));
+                arg_idx += 1;
             }
         }
         if let Some(cf) = line.conversion_factor {
             if cf > 0.0 {
-                conn.execute(
-                    "UPDATE shop_items SET conversion_factor = ?1, updated_at = strftime('%s','now') WHERE id = ?2 AND profile_id = ?3",
-                    crate::turso_params![cf, line.item_id.clone(), profile_id.clone()],
-                ).await.ok();
+                set_clauses.push(format!("conversion_factor = ?{}", arg_idx));
+                item_args.push(serde_json::json!({ "type": "float", "value": cf }));
+                arg_idx += 1;
             }
         }
         if let Some(so) = line.scheme_on {
             if so > 0.0 {
-                conn.execute(
-                    "UPDATE shop_items SET scheme_on = ?1, updated_at = strftime('%s','now') WHERE id = ?2 AND profile_id = ?3",
-                    crate::turso_params![so, line.item_id.clone(), profile_id.clone()],
-                ).await.ok();
+                set_clauses.push(format!("scheme_on = ?{}", arg_idx));
+                item_args.push(serde_json::json!({ "type": "float", "value": so }));
+                arg_idx += 1;
             }
         }
         if let Some(sf) = line.scheme_free {
             if sf > 0.0 {
-                conn.execute(
-                    "UPDATE shop_items SET scheme_free = ?1, updated_at = strftime('%s','now') WHERE id = ?2 AND profile_id = ?3",
-                    crate::turso_params![sf, line.item_id.clone(), profile_id.clone()],
-                ).await.ok();
+                set_clauses.push(format!("scheme_free = ?{}", arg_idx));
+                item_args.push(serde_json::json!({ "type": "float", "value": sf }));
+                arg_idx += 1;
             }
         }
+
+        if set_clauses.len() > 1 {
+            let where_item_idx = arg_idx;
+            let where_prof_idx = arg_idx + 1;
+            item_args.push(serde_json::json!({ "type": "text", "value": line.item_id.clone() }));
+            item_args.push(serde_json::json!({ "type": "text", "value": profile_id.clone() }));
+            let sql = format!(
+                "UPDATE shop_items SET {} WHERE id = ?{} AND profile_id = ?{}",
+                set_clauses.join(", "),
+                where_item_idx,
+                where_prof_idx
+            );
+            pipeline_reqs.push(serde_json::json!({
+                "type": "execute",
+                "stmt": {
+                    "sql": sql,
+                    "args": item_args
+                }
+            }));
+        }
+    }
+
+    // Step 5: Execute batched inserts and pipeline updates in minimal roundtrips
+    if !ledger_values.is_empty() {
+        let sql = format!(
+            "INSERT INTO shop_stock_ledger \
+             (id, profile_id, item_id, warehouse_id, movement_type, qty_in, qty_out, \
+              balance_after, unit_cost, document_id) VALUES {}",
+            ledger_values.join(", ")
+        );
+        conn.execute(&sql, ledger_params)
+            .await
+            .map_err(|e| format!("insert ledger: {}", e))?;
+    }
+
+    if !batch_values.is_empty() {
+        let sql = format!(
+            "INSERT INTO shop_item_batches \
+             (id, profile_id, item_id, batch_no, expiry_date, qty_received, qty_remaining, \
+              purchase_price, mrp, landing_cost, pack_size, conversion_factor, warehouse_id, shelf_location, is_active) \
+             VALUES {}",
+            batch_values.join(", ")
+        );
+        conn.execute(&sql, batch_params).await.ok();
+    }
+
+    if !doc_line_values.is_empty() {
+        let sql = format!(
+            "INSERT INTO shop_document_lines \
+             (id, profile_id, document_id, item_id, description, batch_id, qty, free_qty, unit_cost, landing_cost, mrp, \
+              pack_size, conversion_factor, scheme_on, scheme_free, line_total, pricing_snapshot) \
+             VALUES {}",
+            doc_line_values.join(", ")
+        );
+        conn.execute(&sql, doc_line_params).await.ok();
+    }
+
+    if !pipeline_reqs.is_empty() {
+        pipeline_reqs.push(serde_json::json!({ "type": "close" }));
+        let body = serde_json::json!({ "requests": pipeline_reqs });
+        let _ = conn.send_pipeline_request(&body).await;
     }
 
     Ok(doc_id)

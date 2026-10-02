@@ -313,13 +313,28 @@ pub async fn create_community(
         ("Networking Zone", "networking", "🤝", 6, 1, 0),
         ("Challenge", "challenge", "🎯", 7, 1, 0),
     ];
+    let mut cat_placeholders = Vec::with_capacity(presets.len());
+    let mut cat_params: Vec<crate::db::turso::TursoParam> = Vec::with_capacity(presets.len() * 9);
     for (name, slug, icon, sort_order, allow_member_posts, is_default) in presets {
         let cat_id = Uuid::new_v4().to_string();
-        conn.execute(
-            "INSERT INTO community_categories (id, community_id, profile_id, name, slug, icon, sort_order, allow_member_posts, is_default) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-            crate::turso_params![cat_id, id.clone(), profile_id.clone(), name, slug, icon, sort_order, allow_member_posts, is_default]
-        ).await.ok();
+        cat_placeholders.push("(?, ?, ?, ?, ?, ?, ?, ?, ?)");
+        cat_params.extend(vec![
+            crate::db::turso::TursoParam::from(cat_id),
+            crate::db::turso::TursoParam::from(id.clone()),
+            crate::db::turso::TursoParam::from(profile_id.clone()),
+            crate::db::turso::TursoParam::from(name),
+            crate::db::turso::TursoParam::from(slug),
+            crate::db::turso::TursoParam::from(icon),
+            crate::db::turso::TursoParam::from(sort_order as i64),
+            crate::db::turso::TursoParam::from(allow_member_posts as i64),
+            crate::db::turso::TursoParam::from(is_default as i64),
+        ]);
     }
+    let cat_sql = format!(
+        "INSERT INTO community_categories (id, community_id, profile_id, name, slug, icon, sort_order, allow_member_posts, is_default) VALUES {}",
+        cat_placeholders.join(", ")
+    );
+    conn.execute(&cat_sql, cat_params).await.ok();
 
     // Seed default badges
     let badge_presets = vec![
@@ -349,13 +364,27 @@ pub async fn create_community(
             Some("{\"type\":\"post_count\",\"threshold\":1}"),
         ),
     ];
+    let mut badge_placeholders = Vec::with_capacity(badge_presets.len());
+    let mut badge_params: Vec<crate::db::turso::TursoParam> = Vec::with_capacity(badge_presets.len() * 8);
     for (name, icon, color, is_auto, cond) in badge_presets {
         let b_id = Uuid::new_v4().to_string();
-        conn.execute(
-            "INSERT INTO community_badges (id, community_id, profile_id, name, icon, color, is_auto_award, auto_award_condition) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-            crate::turso_params![b_id, id.clone(), profile_id.clone(), name, icon, color, is_auto, cond]
-        ).await.ok();
+        badge_placeholders.push("(?, ?, ?, ?, ?, ?, ?, ?)");
+        badge_params.extend(vec![
+            crate::db::turso::TursoParam::from(b_id),
+            crate::db::turso::TursoParam::from(id.clone()),
+            crate::db::turso::TursoParam::from(profile_id.clone()),
+            crate::db::turso::TursoParam::from(name),
+            crate::db::turso::TursoParam::from(icon),
+            crate::db::turso::TursoParam::from(color),
+            crate::db::turso::TursoParam::from(is_auto as i64),
+            crate::db::turso::TursoParam::from(cond),
+        ]);
     }
+    let badge_sql = format!(
+        "INSERT INTO community_badges (id, community_id, profile_id, name, icon, color, is_auto_award, auto_award_condition) VALUES {}",
+        badge_placeholders.join(", ")
+    );
+    conn.execute(&badge_sql, badge_params).await.ok();
 
     // Fetch profile owner
     let profile = db

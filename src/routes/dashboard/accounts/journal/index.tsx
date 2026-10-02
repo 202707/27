@@ -135,12 +135,21 @@ export default component$(() => {
           })}
 
           {filteredEntries.length > visibleLimit.value && (
-            <div style={{ textAlign: "center", marginTop: "1rem" }}>
+            <div style={{ textAlign: "center", marginTop: "1.25rem" }}>
               <button
                 type="button"
-                class="btn btn-secondary"
                 onClick$={() => { visibleLimit.value += 30; }}
-                style={{ padding: "0.5rem 1.5rem", fontSize: "0.8125rem", fontWeight: 600 }}
+                style={{
+                  padding: "0.625rem 1.75rem",
+                  fontSize: "0.8125rem",
+                  fontWeight: 600,
+                  background: "var(--surface-3)",
+                  border: "1px solid var(--border)",
+                  borderRadius: "0.5rem",
+                  color: "var(--text-primary)",
+                  cursor: "pointer",
+                  transition: "all 150ms",
+                }}
               >
                 + Load More (Showing {displayedEntries.length} of {filteredEntries.length})
               </button>

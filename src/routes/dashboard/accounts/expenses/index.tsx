@@ -30,6 +30,7 @@ export default component$(() => {
   const err          = useSignal<string | null>(null);
   const searchQuery  = useSignal("");
   const visibleLimit = useSignal(30);
+  const expandedId   = useSignal<string | null>(null);
 
   const expenseAccounts = useComputed$(() => {
     const list = store.accounts.filter(
@@ -115,41 +116,67 @@ export default component$(() => {
 
   return (
     <div>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "1.25rem", flexWrap: "wrap", gap: "0.75rem" }}>
-        <div>
-          <h1 style={{ fontSize: "1.25rem", fontWeight: 700, margin: "0 0 0.25rem 0" }}>Expenses</h1>
-          <p style={{ color: "var(--text-secondary)", margin: 0, fontSize: "0.8125rem" }}>
-            Log direct expenses — auto-posts to General Ledger. Showing {displayedExpenses.length} of {filteredExpenses.length} expenses.
-          </p>
+      {/* 1. Stats Summary Cards Grid (placed at top) */}
+      {store.expenses.length > 0 && (
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(160px, 1fr))", gap: "0.75rem", marginBottom: "1.25rem" }}>
+          <div style={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.75rem", padding: "1rem" }}>
+            <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginBottom: "0.25rem", fontWeight: 600 }}>TOTAL</div>
+            <div style={{ fontSize: "1.25rem", fontWeight: 700, color: "#ef4444", fontVariantNumeric: "tabular-nums" }}>{fmt(totalExpenses)}</div>
+          </div>
+          {Object.entries(categoryTotals).map(([cat, total]) => (
+            <div key={cat} style={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.75rem", padding: "1rem" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "0.375rem", marginBottom: "0.25rem" }}>
+                <div style={{ width: "6px", height: "6px", borderRadius: "50%", background: getCatColor(cat) }} />
+                <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{cat.toUpperCase()}</div>
+              </div>
+              <div style={{ fontSize: "1rem", fontWeight: 700, fontVariantNumeric: "tabular-nums", color: "var(--text-primary)" }}>{fmt(total as number)}</div>
+            </div>
+          ))}
         </div>
-        <button type="button" class="btn btn-secondary"
-          onClick$={() => { showForm.value = !showForm.value; err.value = null; }}>
+      )}
+
+      {/* 2. Search Input Bar and Log Expense Button (below stats cards) */}
+      <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", marginBottom: "1.25rem" }}>
+        <div style={{ flex: 1 }}>
+          <input
+            type="text"
+            value={searchQuery.value}
+            onInput$={(e) => {
+              searchQuery.value = (e.target as HTMLInputElement).value;
+              visibleLimit.value = 30;
+            }}
+            placeholder="🔍 Search expenses by description, category, payment mode..."
+            style={{
+              width: "100%",
+              height: "38px",
+              padding: "0 0.875rem",
+              background: "var(--surface-2)",
+              border: "1px solid var(--border)",
+              borderRadius: "0.5rem",
+              color: "var(--text-primary)",
+              fontSize: "0.875rem",
+              boxSizing: "border-box",
+            }}
+          />
+        </div>
+        <button
+          type="button"
+          class="btn btn-primary"
+          style={{
+            height: "38px",
+            padding: "0 1rem",
+            border: "1px solid var(--border)",
+            borderRadius: "0.5rem",
+            fontWeight: 600,
+            whiteSpace: "nowrap",
+          }}
+          onClick$={() => { showForm.value = !showForm.value; err.value = null; }}
+        >
           {showForm.value ? "✕ Cancel" : "+ Log Expense"}
         </button>
       </div>
 
-      <div style={{ marginBottom: "1.25rem" }}>
-        <input
-          type="text"
-          value={searchQuery.value}
-          onInput$={(e) => {
-            searchQuery.value = (e.target as HTMLInputElement).value;
-            visibleLimit.value = 30;
-          }}
-          placeholder="🔍 Search expenses by description, category, payment mode..."
-          style={{
-            width: "100%",
-            padding: "0.625rem 0.875rem",
-            background: "var(--surface-2)",
-            border: "1px solid var(--border)",
-            borderRadius: "0.5rem",
-            color: "var(--text-primary)",
-            fontSize: "0.875rem",
-            boxSizing: "border-box",
-          }}
-        />
-      </div>
-
+      {/* 3. Log Expense Form (collapsible below search/add bar) */}
       {showForm.value && (
         <div style={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.75rem", padding: "1.25rem", marginBottom: "1.5rem" }}>
           <h3 style={{ fontSize: "0.9rem", fontWeight: 600, margin: "0 0 1rem 0" }}>Log an Expense</h3>
@@ -214,24 +241,7 @@ export default component$(() => {
         </div>
       )}
 
-      {store.expenses.length > 0 && (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(160px, 1fr))", gap: "0.75rem", marginBottom: "1.5rem" }}>
-          <div style={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.75rem", padding: "1rem" }}>
-            <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginBottom: "0.25rem", fontWeight: 600 }}>TOTAL</div>
-            <div style={{ fontSize: "1.25rem", fontWeight: 700, color: "#ef4444", fontVariantNumeric: "tabular-nums" }}>{fmt(totalExpenses)}</div>
-          </div>
-          {Object.entries(categoryTotals).map(([cat, total]) => (
-            <div key={cat} style={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.75rem", padding: "1rem" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: "0.375rem", marginBottom: "0.25rem" }}>
-                <div style={{ width: "6px", height: "6px", borderRadius: "50%", background: getCatColor(cat) }} />
-                <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{cat.toUpperCase()}</div>
-              </div>
-              <div style={{ fontSize: "1rem", fontWeight: 700, fontVariantNumeric: "tabular-nums", color: "var(--text-primary)" }}>{fmt(total as number)}</div>
-            </div>
-          ))}
-        </div>
-      )}
-
+      {/* 4. Expenses List / Empty State */}
       {filteredExpenses.length === 0 ? (
         <div style={{ textAlign: "center", padding: "3rem", color: "var(--text-secondary)", border: "1px dashed var(--border)", borderRadius: "0.75rem" }}>
           {searchQuery.value
@@ -239,33 +249,134 @@ export default component$(() => {
             : "No expenses yet. Log your first expense above."}
         </div>
       ) : (
-        <div style={{ display: "flex", flexDirection: "column", gap: "0.375rem" }}>
-          {displayedExpenses.map((e: any) => (
-            <div key={e.id}
-              style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0.75rem 1rem", background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.625rem", gap: "1rem" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
-                <div style={{ width: "8px", height: "8px", borderRadius: "50%", background: getCatColor(e.category), flexShrink: 0 }} />
-                <div>
-                  <div style={{ fontWeight: 500, fontSize: "0.875rem" }}>{e.description ?? e.category}</div>
-                  <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
-                    {e.category} · {fmtDate(e.expense_date)} · {e.payment_mode}
-                    {e.journal_entry_id ? " · ✓ Journal" : ""}
+        <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+          {displayedExpenses.map((e: any) => {
+            const isOpen = expandedId.value === e.id;
+            const matchedAccount = expenseAccounts.value.find((a: any) => a.id === e.account_id || a.account_code === e.account_id || a.name === e.category);
+            return (
+              <div key={e.id} style={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.625rem", overflow: "hidden" }}>
+                <div
+                  onClick$={() => { expandedId.value = isOpen ? null : e.id; }}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    padding: "0.875rem 1rem",
+                    cursor: "pointer",
+                    userSelect: "none",
+                    gap: "1rem",
+                    transition: "background 150ms",
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", minWidth: 0 }}>
+                    <div style={{ width: "8px", height: "8px", borderRadius: "50%", background: getCatColor(e.category), flexShrink: 0 }} />
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontWeight: 500, fontSize: "0.875rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        {e.description ?? e.category}
+                      </div>
+                      <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
+                        {e.category} · {fmtDate(e.expense_date)} · {e.payment_mode ? e.payment_mode.toUpperCase() : "CASH"}
+                        {e.journal_entry_id ? " · ✓ Journal" : ""}
+                      </div>
+                    </div>
+                  </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", flexShrink: 0 }}>
+                    <div style={{ fontWeight: 700, fontSize: "0.9375rem", color: "#ef4444", fontVariantNumeric: "tabular-nums" }}>
+                      {fmt(e.total_amount)}
+                    </div>
+                    <span style={{ color: "var(--text-secondary)", fontSize: "0.75rem", width: "12px", textAlign: "center" }}>
+                      {isOpen ? "▲" : "▼"}
+                    </span>
                   </div>
                 </div>
+
+                {isOpen && (
+                  <div style={{
+                    borderTop: "1px solid var(--border)",
+                    padding: "1rem 1.25rem",
+                    background: "var(--surface-2)",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "0.75rem",
+                  }}>
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: "0.75rem" }}>
+                      <div>
+                        <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginBottom: "0.2rem" }}>Expense Account</div>
+                        <div style={{ fontWeight: 600, fontSize: "0.875rem", color: "var(--text-primary)" }}>
+                          {matchedAccount ? `${matchedAccount.account_code ? matchedAccount.account_code + ' — ' : ''}${matchedAccount.name}` : e.category}
+                        </div>
+                      </div>
+                      <div>
+                        <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginBottom: "0.2rem" }}>Base Amount</div>
+                        <div style={{ fontWeight: 600, fontSize: "0.875rem", fontVariantNumeric: "tabular-nums", color: "var(--text-primary)" }}>
+                          {fmt(e.amount ?? (e.total_amount - (e.tax_amount || 0)))}
+                        </div>
+                      </div>
+                      <div>
+                        <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginBottom: "0.2rem" }}>GST / Tax</div>
+                        <div style={{ fontWeight: 600, fontSize: "0.875rem", fontVariantNumeric: "tabular-nums", color: "var(--text-primary)" }}>
+                          {e.tax_amount ? fmt(e.tax_amount) : "₹0.00"}
+                        </div>
+                      </div>
+                      <div>
+                        <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginBottom: "0.2rem" }}>Total Paid</div>
+                        <div style={{ fontWeight: 700, fontSize: "0.9375rem", fontVariantNumeric: "tabular-nums", color: "#ef4444" }}>
+                          {fmt(e.total_amount)}
+                        </div>
+                      </div>
+                      <div>
+                        <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginBottom: "0.2rem" }}>Payment Mode</div>
+                        <div style={{ fontWeight: 600, fontSize: "0.875rem", textTransform: "capitalize", color: "var(--text-primary)" }}>
+                          {e.payment_mode || "Cash"}
+                        </div>
+                      </div>
+                      <div>
+                        <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginBottom: "0.2rem" }}>Expense Date</div>
+                        <div style={{ fontWeight: 600, fontSize: "0.875rem", color: "var(--text-primary)" }}>
+                          {fmtDate(e.expense_date)}
+                        </div>
+                      </div>
+                    </div>
+
+                    {e.description && (
+                      <div style={{ borderTop: "1px dashed var(--border)", paddingTop: "0.625rem" }}>
+                        <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginBottom: "0.2rem" }}>Notes / Description</div>
+                        <div style={{ fontSize: "0.875rem", color: "var(--text-primary)" }}>{e.description}</div>
+                      </div>
+                    )}
+
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", borderTop: "1px dashed var(--border)", paddingTop: "0.625rem", fontSize: "0.75rem", color: "var(--text-secondary)", flexWrap: "wrap", gap: "0.5rem" }}>
+                      <div>Expense ID: <code style={{ fontFamily: "monospace", color: "var(--text-primary)" }}>{e.id}</code></div>
+                      {e.journal_entry_id ? (
+                        <div style={{ color: "#10b981", fontWeight: 500, display: "flex", alignItems: "center", gap: "0.25rem" }}>
+                          <span>✓</span> Auto-posted to General Ledger (Entry: <code style={{ fontFamily: "monospace" }}>{e.journal_entry_id}</code>)
+                        </div>
+                      ) : (
+                        <div>No journal entry linked</div>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
-              <div style={{ fontWeight: 700, fontSize: "0.9375rem", color: "#ef4444", fontVariantNumeric: "tabular-nums", flexShrink: 0 }}>
-                {fmt(e.total_amount)}
-              </div>
-            </div>
-          ))}
+            );
+          })}
 
           {filteredExpenses.length > visibleLimit.value && (
-            <div style={{ textAlign: "center", marginTop: "1rem" }}>
+            <div style={{ textAlign: "center", marginTop: "1.25rem" }}>
               <button
                 type="button"
-                class="btn btn-secondary"
                 onClick$={() => { visibleLimit.value += 30; }}
-                style={{ padding: "0.5rem 1.5rem", fontSize: "0.8125rem", fontWeight: 600 }}
+                style={{
+                  padding: "0.625rem 1.75rem",
+                  fontSize: "0.8125rem",
+                  fontWeight: 600,
+                  background: "var(--surface-3)",
+                  border: "1px solid var(--border)",
+                  borderRadius: "0.5rem",
+                  color: "var(--text-primary)",
+                  cursor: "pointer",
+                  transition: "all 150ms",
+                }}
               >
                 + Load More (Showing {displayedExpenses.length} of {filteredExpenses.length})
               </button>

@@ -77,7 +77,7 @@ function isNewerVersion(latestTag: string, currentVer: string): boolean {
   return false;
 }
 
-function getOsDownloadInfo(tag = "v0.0.20", assets: any[] = []): { osName: string; url: string; ext: string } {
+function getOsDownloadInfo(tag = "v0.0.21", assets: any[] = []): { osName: string; url: string; ext: string } {
   const cleanTag = tag.startsWith("v") ? tag : `v${tag}`;
   const version = cleanTag.replace(/^v/, "");
 
@@ -92,7 +92,25 @@ function getOsDownloadInfo(tag = "v0.0.20", assets: any[] = []): { osName: strin
   const platform = (navigator as any).userAgentData?.platform?.toLowerCase() || navigator.platform?.toLowerCase() || "";
 
   if (ua.includes("mac") || platform.includes("mac")) {
-    const isIntel = ua.includes("intel") || platform.includes("macintel");
+    let isIntel = false;
+    try {
+      if (typeof document !== "undefined") {
+        const canvas = document.createElement("canvas");
+        const gl = canvas.getContext("webgl");
+        if (gl) {
+          const dbg = gl.getExtension("WEBGL_debug_renderer_info");
+          if (dbg) {
+            const renderer = gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL).toLowerCase();
+            if (renderer.includes("intel") && !renderer.includes("apple")) {
+              isIntel = true;
+            }
+          }
+        }
+      }
+    } catch {
+      // fallback
+    }
+
     const dmgAsset = assets.find((a: any) =>
       typeof a.name === "string" &&
       a.name.endsWith(".dmg") &&
@@ -169,7 +187,6 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
   const loc = useLocation();
   const nav = useNavigate();
 
-  const isDashboard = loc.url.pathname === "/dashboard" || loc.url.pathname === "/dashboard/";
   const isApps = loc.url.pathname.startsWith("/apps");
   const isInsights = loc.url.pathname.startsWith("/dashboard/insights") || loc.url.pathname === "/dashboard/analytics" || loc.url.pathname === "/dashboard/analytics/";
   const isCatPage = loc.url.pathname.startsWith("/dashboard/c/");
@@ -196,15 +213,39 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
   const isRefreshing = useSignal(false);
   const dynamicBreadcrumb = useSignal<string[] | null>(null);
   const topbarStaffId = useSignal<string | null>(null);
-  const currentAppVersion = useSignal("0.0.20");
+  const currentAppVersion = useSignal("0.0.21");
   const latestReleaseTag = useSignal<string | null>(null);
   const hasUpdate = useSignal(false);
   const latestReleaseAssets = useSignal<any[]>([]);
+  const nativeUpdateInfo = useSignal<{
+    os: string;
+    arch: string;
+    display_name: string;
+    file_name: string;
+    download_url: string;
+    latest_version: string;
+    current_version: string;
+    has_update: boolean;
+  } | null>(null);
 
   // Fetch running app version and check latest GitHub release
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async () => {
     try {
+      // Query native updater module (accurate OS + Arch detection from Rust)
+      try {
+        const { invoke } = await import("@tauri-apps/api/core");
+        const info: any = await invoke("get_update_download_info");
+        if (info) {
+          nativeUpdateInfo.value = info;
+          if (info.current_version) currentAppVersion.value = info.current_version;
+          if (info.latest_version) latestReleaseTag.value = info.latest_version;
+          if (info.has_update) hasUpdate.value = true;
+        }
+      } catch {
+        // browser / non-tauri context fallback
+      }
+
       try {
         const { getVersion } = await import("@tauri-apps/api/app");
         const ver = await getVersion();
@@ -640,6 +681,9 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
                   onClick$={$(async () => {
                     if (isRefreshing.value) return;
                     isRefreshing.value = true;
+                    if (typeof window !== "undefined") {
+                      window.dispatchEvent(new CustomEvent("analytics-sync-start"));
+                    }
                     try {
                       const { invoke } = await import("@tauri-apps/api/core");
                       if (isBillingAnalytics) {
@@ -654,12 +698,17 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
                           lastUpdated.value = `${fDate2}, ${fTime2}`;
                         }
                         // Signal layout to update its context with fresh data
-                        window.dispatchEvent(new CustomEvent("analytics-refresh"));
+                        if (typeof window !== "undefined") {
+                          window.dispatchEvent(new CustomEvent("analytics-refresh", { detail: { source: "topbar" } }));
+                        }
                       } else if (isSocial) {
                         const profileId = localStorage.getItem("bk-active-profile");
                         if (profileId) {
                           await invoke("sync_social_analytics", { profileId });
                           await invoke("sync_social_posts_analytics", { profileId });
+                        }
+                        if (typeof window !== "undefined") {
+                          window.dispatchEvent(new CustomEvent("analytics-refresh", { detail: { source: "topbar" } }));
                         }
                         await nav(loc.url.pathname, { forceReload: true });
                       } else {
@@ -681,9 +730,8 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
                           lastUpdated.value = `${formattedDate}, ${formattedTime}`;
                         }
                         if (typeof window !== "undefined") {
-                          window.dispatchEvent(new CustomEvent("analytics-refresh"));
+                          window.dispatchEvent(new CustomEvent("analytics-refresh", { detail: { source: "topbar" } }));
                         }
-                        await nav(loc.url.pathname, { forceReload: true });
                       }
                     } catch (e: any) {
                       console.error("Refresh failed:", e);
@@ -824,37 +872,37 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
             >
               + Add Deal
             </button>
-          ) : isDashboard ? (
-            <div style="display:flex;align-items:center;gap:0.5rem;">
-              {/* Direct OS-specific Download Update button on Desktop breakpoint (shown only when a newer version is available) */}
-              {hasUpdate.value && latestReleaseTag.value && (
-                <button
-                  type="button"
-                  class="hide-on-mobile"
-                  onClick$={$(async () => {
-                    const dl = getOsDownloadInfo(latestReleaseTag.value || "", latestReleaseAssets.value);
-                    try {
-                      const { invoke } = await import("@tauri-apps/api/core");
-                      await invoke("shop_open_url", { url: dl.url });
-                    } catch {
-                      if (typeof window !== "undefined") {
-                        window.open(dl.url, "_blank");
-                      }
-                    }
-                  })}
-                  title={`Direct download BusinessKit ${latestReleaseTag.value} for ${getOsDownloadInfo(latestReleaseTag.value || "", latestReleaseAssets.value).osName}`}
-                  style="display:inline-flex;align-items:center;gap:0.4rem;height:2rem;padding:0 0.65rem;border-radius:0.5rem;font-size:0.75rem;font-weight:600;background:rgba(245,158,11,0.12);color:#f59e0b;border:1px solid rgba(245,158,11,0.35);cursor:pointer;transition:all 0.15s ease;white-space:nowrap;"
-                >
-                  {/* Alert radio / pulsing indicator */}
-                  <span style="position:relative;display:inline-flex;align-items:center;justify-content:center;width:8px;height:8px;flex-shrink:0;">
-                    <span style="position:absolute;width:100%;height:100%;border-radius:9999px;background:#f59e0b;opacity:0.75;animation:bk-pulse 1.6s cubic-bezier(0,0,0.2,1) infinite;" />
-                    <span style="position:relative;width:5px;height:5px;border-radius:9999px;background:#f59e0b;" />
-                  </span>
-                  <span>Update {latestReleaseTag.value}</span>
-                </button>
-              )}
-            </div>
           ) : null}
+
+          {/* Direct OS-specific Download Update button (shown whenever a newer version is available across all pages) */}
+          {hasUpdate.value && latestReleaseTag.value && (
+            <button
+              type="button"
+              class="hide-on-mobile"
+              onClick$={$(async () => {
+                try {
+                  const { invoke } = await import("@tauri-apps/api/core");
+                  await invoke("start_update_download", {
+                    url: nativeUpdateInfo.value?.download_url || null,
+                  });
+                } catch {
+                  const fallback = nativeUpdateInfo.value?.download_url || getOsDownloadInfo(latestReleaseTag.value || "", latestReleaseAssets.value).url;
+                  if (typeof window !== "undefined") {
+                    window.open(fallback, "_blank");
+                  }
+                }
+              })}
+              title={`Direct download BusinessKit ${latestReleaseTag.value} for ${nativeUpdateInfo.value?.display_name || getOsDownloadInfo(latestReleaseTag.value || "", latestReleaseAssets.value).osName}`}
+              style="display:inline-flex;align-items:center;gap:0.4rem;height:2rem;padding:0 0.65rem;border-radius:0.5rem;font-size:0.75rem;font-weight:600;background:rgba(245,158,11,0.12);color:#f59e0b;border:1px solid rgba(245,158,11,0.35);cursor:pointer;transition:all 0.15s ease;white-space:nowrap;flex-shrink:0;"
+            >
+              {/* Alert radio / pulsing indicator */}
+              <span style="position:relative;display:inline-flex;align-items:center;justify-content:center;width:8px;height:8px;flex-shrink:0;">
+                <span style="position:absolute;width:100%;height:100%;border-radius:9999px;background:#f59e0b;opacity:0.75;animation:bk-pulse 1.6s cubic-bezier(0,0,0.2,1) infinite;" />
+                <span style="position:relative;width:5px;height:5px;border-radius:9999px;background:#f59e0b;" />
+              </span>
+              <span>Update {latestReleaseTag.value}</span>
+            </button>
+          )}
 
           {/* Secret / Invisible SQL Runner Launcher Button (on Settings/Status and Deploy pages, placed right BEFORE Apps icon) */}
           {(loc.url.pathname.includes("/settings/status") || loc.url.pathname.includes("/dashboard/deploy")) && (

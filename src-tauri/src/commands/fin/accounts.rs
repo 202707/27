@@ -12,6 +12,7 @@ use crate::db::turso::TursoConn;
 use crate::AppState;
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use std::sync::Arc;
 use tauri::State;
 
@@ -308,6 +309,62 @@ pub const DEFAULT_ACCOUNTS: &[(&str, &str, &str, &str, Option<&str>, &str, i64)]
     ),
 ];
 
+/// Seeds or updates the default chart of accounts in a single batch pipeline request.
+pub async fn seed_default_accounts_batch(
+    conn: &TursoConn,
+    profile_id: &str,
+) -> Result<(), String> {
+    let now = Utc::now().timestamp();
+    let mut requests = Vec::with_capacity(DEFAULT_ACCOUNTS.len() + 1);
+
+    for (suffix, code, name, acc_type, subtype, desc, sort) in DEFAULT_ACCOUNTS {
+        let id = format!("{}_{}", profile_id, suffix);
+        let subtype_arg = match subtype {
+            Some(s) => json!({ "type": "text", "value": s }),
+            None => json!({ "type": "null" }),
+        };
+
+        requests.push(json!({
+            "type": "execute",
+            "stmt": {
+                "sql": "INSERT INTO fin_accounts \
+                        (id, profile_id, name, account_code, account_type, account_subtype, \
+                         description, is_system, is_active, sort_order, created_at) \
+                        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, 1, ?8, ?9) \
+                        ON CONFLICT(id) DO UPDATE SET \
+                          name=excluded.name, \
+                          account_code=excluded.account_code, \
+                          account_type=excluded.account_type, \
+                          account_subtype=excluded.account_subtype, \
+                          description=excluded.description, \
+                          is_system=1, \
+                          is_active=1, \
+                          sort_order=excluded.sort_order",
+                "args": [
+                    { "type": "text", "value": id },
+                    { "type": "text", "value": profile_id },
+                    { "type": "text", "value": *name },
+                    { "type": "text", "value": *code },
+                    { "type": "text", "value": *acc_type },
+                    subtype_arg,
+                    { "type": "text", "value": *desc },
+                    { "type": "integer", "value": sort.to_string() },
+                    { "type": "integer", "value": now.to_string() },
+                ]
+            }
+        }));
+    }
+
+    requests.push(json!({ "type": "close" }));
+
+    let body = json!({ "requests": requests });
+    conn.send_pipeline_request(&body)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    Ok(())
+}
+
 /// Ensures default accounts exist in the database without performing redundant writes on every query.
 pub async fn ensure_default_accounts(
     conn: &TursoConn,
@@ -317,48 +374,13 @@ pub async fn ensure_default_accounts(
     if let Ok(mut rows) = conn.query(count_q, crate::turso_params![profile_id]).await {
         if let Ok(Some(row)) = rows.next().await {
             let count: i64 = row.get(0).unwrap_or(0);
-            if count >= DEFAULT_ACCOUNTS.len() as i64 {
+            if count > 0 {
                 return Ok(());
             }
         }
     }
 
-    let now = Utc::now().timestamp();
-
-    for (suffix, code, name, acc_type, subtype, desc, sort) in DEFAULT_ACCOUNTS {
-        let id = format!("{}_{}", profile_id, suffix);
-
-        conn.execute(
-            "INSERT INTO fin_accounts
-             (id, profile_id, name, account_code, account_type, account_subtype,
-              description, is_system, is_active, sort_order, created_at)
-             VALUES (?1,?2,?3,?4,?5,?6,?7,1,1,?8,?9)
-             ON CONFLICT(id) DO UPDATE SET
-               name=excluded.name,
-               account_code=excluded.account_code,
-               account_type=excluded.account_type,
-               account_subtype=excluded.account_subtype,
-               description=excluded.description,
-               is_system=1,
-               is_active=1,
-               sort_order=excluded.sort_order",
-            crate::turso_params![
-                id,
-                profile_id,
-                *name,
-                *code,
-                *acc_type,
-                *subtype,
-                *desc,
-                *sort,
-                now,
-            ],
-        )
-        .await
-        .map_err(|e| e.to_string())?;
-    }
-
-    Ok(())
+    seed_default_accounts_batch(conn, profile_id).await
 }
 
 #[tauri::command]
@@ -369,7 +391,7 @@ pub async fn fin_seed_default_accounts(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    ensure_default_accounts(&conn, &profile_id).await?;
+    seed_default_accounts_batch(&conn, &profile_id).await?;
 
     let stmt = conn
         .prepare(
@@ -425,7 +447,7 @@ pub async fn fin_list_accounts(state: State<'_, Arc<AppState>>) -> Result<Vec<Ac
         .map_err(|e| e.to_string())?;
 
     let mut rows = stmt
-        .query(crate::turso_params![profile_id.clone()])
+        .query(crate::turso_params![profile_id])
         .await
         .map_err(|e| e.to_string())?;
     let mut out = Vec::new();
@@ -444,27 +466,6 @@ pub async fn fin_list_accounts(state: State<'_, Arc<AppState>>) -> Result<Vec<Ac
             is_active: row.get::<i64>(9).unwrap_or(1),
             sort_order: row.get::<i64>(10).unwrap_or(0),
         });
-    }
-
-    if out.is_empty() {
-        let _ = ensure_default_accounts(&conn, &profile_id).await;
-        if let Ok(mut r) = stmt.query(crate::turso_params![profile_id]).await {
-            while let Ok(Some(row)) = r.next().await {
-                out.push(Account {
-                    id: row.get::<String>(0).unwrap_or_default(),
-                    profile_id: row.get::<String>(1).unwrap_or_default(),
-                    parent_id: row.get::<String>(2).ok(),
-                    name: row.get::<String>(3).unwrap_or_default(),
-                    account_code: row.get::<String>(4).ok(),
-                    account_type: row.get::<String>(5).unwrap_or_default(),
-                    account_subtype: row.get::<String>(6).ok(),
-                    description: row.get::<String>(7).ok(),
-                    is_system: row.get::<i64>(8).unwrap_or(0),
-                    is_active: row.get::<i64>(9).unwrap_or(1),
-                    sort_order: row.get::<i64>(10).unwrap_or(0),
-                });
-            }
-        }
     }
 
     Ok(out)

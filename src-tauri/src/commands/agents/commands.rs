@@ -182,37 +182,47 @@ pub async fn ensure_builtin_commands(conn: &TursoConn, profile_id: &str) -> Resu
         }
     }
 
+    let mut requests = Vec::with_capacity(BUILTIN_COMMANDS.len() + 1);
     for seed in BUILTIN_COMMANDS {
         let domain_tags_json = serde_json::to_string(&seed.domain_tags).unwrap_or_else(|_| "[]".into());
         let required_tools_json = serde_json::to_string(&seed.required_tools).unwrap_or_else(|_| "[]".into());
+        let prompt_template_arg = match seed.prompt_template {
+            Some(pt) => serde_json::json!({ "type": "text", "value": pt }),
+            None => serde_json::json!({ "type": "null" }),
+        };
 
-        conn.execute(
-            "INSERT INTO agent_commands \
-             (id, profile_id, name, slash, description, prompt_template, domain_tags, required_tools, is_builtin, created_at, updated_at) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 1, strftime('%s','now'), strftime('%s','now')) \
-             ON CONFLICT(id) DO UPDATE SET \
-               name = excluded.name, \
-               slash = excluded.slash, \
-               description = excluded.description, \
-               prompt_template = excluded.prompt_template, \
-               domain_tags = excluded.domain_tags, \
-               required_tools = excluded.required_tools, \
-               is_builtin = 1, \
-               updated_at = strftime('%s','now')",
-            crate::turso_params![
-                seed.id,
-                profile_id,
-                seed.name,
-                seed.slash,
-                seed.description,
-                seed.prompt_template,
-                domain_tags_json,
-                required_tools_json,
-            ],
-        )
-        .await
-        .map_err(|e| e.to_string())?;
+        requests.push(serde_json::json!({
+            "type": "execute",
+            "stmt": {
+                "sql": "INSERT INTO agent_commands \
+                        (id, profile_id, name, slash, description, prompt_template, domain_tags, required_tools, is_builtin, created_at, updated_at) \
+                        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 1, strftime('%s','now'), strftime('%s','now')) \
+                        ON CONFLICT(id) DO UPDATE SET \
+                          name = excluded.name, \
+                          slash = excluded.slash, \
+                          description = excluded.description, \
+                          prompt_template = excluded.prompt_template, \
+                          domain_tags = excluded.domain_tags, \
+                          required_tools = excluded.required_tools, \
+                          is_builtin = 1, \
+                          updated_at = strftime('%s','now')",
+                "args": [
+                    { "type": "text", "value": seed.id },
+                    { "type": "text", "value": profile_id },
+                    { "type": "text", "value": seed.name },
+                    { "type": "text", "value": seed.slash },
+                    { "type": "text", "value": seed.description },
+                    prompt_template_arg,
+                    { "type": "text", "value": domain_tags_json },
+                    { "type": "text", "value": required_tools_json },
+                ]
+            }
+        }));
     }
+    requests.push(serde_json::json!({ "type": "close" }));
+    let body = serde_json::json!({ "requests": requests });
+    let _ = conn.send_pipeline_request(&body).await;
+
     Ok(())
 }
 

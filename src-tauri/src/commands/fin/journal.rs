@@ -12,8 +12,10 @@
 //   post_document_to_journal  — auto-posts confirmed shop_documents to double-entry ledger
 
 use crate::AppState;
+use crate::db::turso::TursoParam;
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::sync::Arc;
 use tauri::State;
 
@@ -247,18 +249,31 @@ pub async fn post_journal_entry_with_date(
     .await
     .map_err(|e| e.to_string())?;
 
-    for (i, (account_id, debit, credit, desc)) in non_zero_lines.into_iter().enumerate() {
-        let line_id = format!("{}-{}", entry_id, i);
-        conn.execute(
-            "INSERT INTO fin_journal_lines (id, profile_id, entry_id, account_id, debit, credit, description, created_at)
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
-            crate::turso_params![
-                line_id, profile_id, entry_id.clone(),
-                account_id.clone(), *debit, *credit, desc.as_deref(), entry_date
-            ],
-        )
-        .await
-        .map_err(|e| e.to_string())?;
+    if !non_zero_lines.is_empty() {
+        let placeholders = non_zero_lines
+            .iter()
+            .map(|_| "(?, ?, ?, ?, ?, ?, ?, ?)")
+            .collect::<Vec<_>>()
+            .join(", ");
+        let sql = format!(
+            "INSERT INTO fin_journal_lines (id, profile_id, entry_id, account_id, debit, credit, description, created_at) VALUES {}",
+            placeholders
+        );
+
+        let mut params = Vec::with_capacity(non_zero_lines.len() * 8);
+        for (i, (account_id, debit, credit, desc)) in non_zero_lines.into_iter().enumerate() {
+            let line_id = format!("{}-{}", entry_id, i);
+            params.push(TursoParam::from(line_id));
+            params.push(TursoParam::from(profile_id.to_string()));
+            params.push(TursoParam::from(entry_id.clone()));
+            params.push(TursoParam::from(account_id.clone()));
+            params.push(TursoParam::from(*debit));
+            params.push(TursoParam::from(*credit));
+            params.push(TursoParam::from(desc.as_deref()));
+            params.push(TursoParam::from(entry_date));
+        }
+
+        conn.execute(&sql, params).await.map_err(|e| e.to_string())?;
     }
 
     Ok(entry_id)
@@ -1015,32 +1030,47 @@ pub async fn fin_list_journal_entries(
         });
     }
 
-    // Populate lines for each entry
-    for entry in &mut out {
-        let lstmt = conn
-            .prepare(
-                "SELECT l.id, l.account_id, a.name, l.debit, l.credit, l.description
-                 FROM fin_journal_lines l
-                 LEFT JOIN fin_accounts a ON a.id = l.account_id
-                 WHERE l.entry_id = ?1 ORDER BY l.rowid",
-            )
-            .await
-            .map_err(|e| e.to_string())?;
+    // Populate lines for all entries in a single query (replaces 150 sequential N+1 HTTP calls)
+    if !out.is_empty() {
+        let entry_ids: Vec<String> = out.iter().map(|e| e.id.clone()).collect();
+        let placeholders: Vec<String> = (1..=entry_ids.len()).map(|i| format!("?{}", i)).collect();
+        let sql = format!(
+            "SELECT l.id, l.entry_id, l.account_id, a.name, l.debit, l.credit, l.description
+             FROM fin_journal_lines l
+             LEFT JOIN fin_accounts a ON a.id = l.account_id
+             WHERE l.entry_id IN ({}) ORDER BY l.rowid",
+            placeholders.join(",")
+        );
 
-        let mut lrows = lstmt
-            .query(crate::turso_params![entry.id.clone()])
-            .await
-            .map_err(|e| e.to_string())?;
+        let params: Vec<crate::db::turso::TursoParam> = entry_ids.into_iter().map(Into::into).collect();
+        if let Ok(stmt) = conn.prepare(&sql).await {
+            if let Ok(mut lrows) = stmt.query(params).await {
+                let mut lines_map: HashMap<String, Vec<JournalLine>> = HashMap::new();
+                while let Ok(Some(lr)) = lrows.next().await {
+                    let line_id = lr.get::<String>(0).unwrap_or_default();
+                    let entry_id = lr.get::<String>(1).unwrap_or_default();
+                    let account_id = lr.get::<String>(2).unwrap_or_default();
+                    let account_name = lr.get::<String>(3).ok();
+                    let debit = lr.get::<f64>(4).unwrap_or(0.0);
+                    let credit = lr.get::<f64>(5).unwrap_or(0.0);
+                    let description = lr.get::<String>(6).ok();
 
-        while let Ok(Some(lr)) = lrows.next().await {
-            entry.lines.push(JournalLine {
-                id: lr.get::<String>(0).unwrap_or_default(),
-                account_id: lr.get::<String>(1).unwrap_or_default(),
-                account_name: lr.get::<String>(2).ok(),
-                debit: lr.get::<f64>(3).unwrap_or(0.0),
-                credit: lr.get::<f64>(4).unwrap_or(0.0),
-                description: lr.get::<String>(5).ok(),
-            });
+                    lines_map.entry(entry_id).or_default().push(JournalLine {
+                        id: line_id,
+                        account_id,
+                        account_name,
+                        debit,
+                        credit,
+                        description,
+                    });
+                }
+
+                for entry in &mut out {
+                    if let Some(lines) = lines_map.remove(&entry.id) {
+                        entry.lines = lines;
+                    }
+                }
+            }
         }
     }
 

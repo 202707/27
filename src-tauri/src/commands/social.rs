@@ -1313,6 +1313,21 @@ pub async fn zernio_list_inbox_conversations(
         }
     }
 
+    // Pre-fetch all external_account_ids grouped by connection_id in a single batch query (O(1) roundtrips)
+    let mut acc_map_by_conn: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
+    if let Ok(mut acc_rows) = conn.query(
+        "SELECT c.connection_id, c.external_account_id FROM social_accounts a JOIN social_account_connections c ON a.id = c.social_account_id WHERE a.profile_id = ?1 AND c.external_account_id IS NOT NULL AND a.platform IN ('instagram', 'facebook', 'googlebusiness')",
+        crate::turso_params![profile_id.clone()]
+    ).await {
+        while let Ok(Some(row)) = acc_rows.next().await {
+            if let (Ok(cid), Ok(z_acc_id)) = (row.get::<String>(0), row.get::<String>(1)) {
+                if !z_acc_id.is_empty() {
+                    acc_map_by_conn.entry(cid).or_default().push(z_acc_id);
+                }
+            }
+        }
+    }
+
     let mut conn_count = 0;
 
     for (conn_id, conn_name, api_key) in connections_to_process {
@@ -1323,20 +1338,12 @@ pub async fn zernio_list_inbox_conversations(
             api_key.len()
         );
 
-        let mut account_mappings = Vec::new();
-
-        // Query local social_accounts table for external_account_id linked to THIS connection
-        if let Ok(mut acc_rows) = conn.query(
-            "SELECT c.external_account_id FROM social_accounts a JOIN social_account_connections c ON a.id = c.social_account_id WHERE a.profile_id = ?1 AND c.connection_id = ?2 AND c.external_account_id IS NOT NULL AND a.platform IN ('instagram', 'facebook', 'googlebusiness')", 
-            crate::turso_params![profile_id.clone(), conn_id.clone()]
-        ).await {
-            while let Ok(Some(row)) = acc_rows.next().await {
-                if let Ok(z_acc_id) = row.get::<String>(0) {
-                    if !z_acc_id.is_empty() {
-                        account_mappings.push(z_acc_id);
-                    }
-                }
-            }
+        let mut account_mappings = acc_map_by_conn.get(&conn_id).cloned().unwrap_or_default();
+        if account_mappings.is_empty() && conn_id == "env_conn" {
+            // For env_conn fallback, collect all external accounts across connections
+            account_mappings = acc_map_by_conn.values().flatten().cloned().collect();
+            account_mappings.sort();
+            account_mappings.dedup();
         }
 
         if account_mappings.is_empty() {

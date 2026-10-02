@@ -13,6 +13,7 @@
 // RULES: No server$, pure Rust Tauri commands using AppState. Zero system keychain dependencies.
 
 use crate::AppState;
+use crate::db::turso::TursoParam;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -1497,79 +1498,186 @@ pub async fn shop_ingest_aggregator_order(
         ).await;
     }
 
-    // 7. Insert lines and deduct stock ledger if inventory tracked
-    for (idx, item) in data.items.iter().enumerate() {
-        let line_id = format!("dln-{}-{}", invoice_id, idx + 1);
-        let mut resolved_item_id = item.item_id.clone().unwrap_or_default();
-        let mut track_inv = 0_i64;
-
-        if !resolved_item_id.is_empty() {
-            let mut item_chk = conn.query(
-                "SELECT id, track_inventory FROM shop_items WHERE id = ? AND profile_id = ?",
-                crate::turso_params![resolved_item_id.clone(), profile_id.clone()],
-            ).await.ok();
-            if let Some(ref mut rows) = item_chk {
-                if let Ok(Some(row)) = rows.next().await {
-                    track_inv = row.get::<i64>(1).unwrap_or(0);
+    // 7. Insert lines and deduct stock ledger if inventory tracked (in batch)
+    if !data.items.is_empty() {
+        // Step A: Pre-resolve items and track_inventory flags in 1 query
+        let mut id_lookup: Vec<String> = Vec::new();
+        let mut name_lookup: Vec<String> = Vec::new();
+        for item in &data.items {
+            if let Some(ref id) = item.item_id {
+                if !id.is_empty() {
+                    id_lookup.push(id.clone());
                 }
             }
-        } else {
-            let mut item_chk = conn.query(
-                "SELECT id, track_inventory FROM shop_items WHERE LOWER(name) = LOWER(?) AND profile_id = ? LIMIT 1",
-                crate::turso_params![item.item_name.clone(), profile_id.clone()],
-            ).await.ok();
-            if let Some(ref mut rows) = item_chk {
-                if let Ok(Some(row)) = rows.next().await {
-                    resolved_item_id = row.get::<String>(0).unwrap_or_default();
-                    track_inv = row.get::<i64>(1).unwrap_or(0);
+            if !item.item_name.is_empty() {
+                name_lookup.push(item.item_name.to_lowercase());
+            }
+        }
+        id_lookup.sort();
+        id_lookup.dedup();
+        name_lookup.sort();
+        name_lookup.dedup();
+
+        let mut item_info_by_id: std::collections::HashMap<String, i64> = std::collections::HashMap::new();
+        let mut item_info_by_name: std::collections::HashMap<String, (String, i64)> = std::collections::HashMap::new();
+
+        let mut item_clauses = Vec::new();
+        let mut item_params = Vec::new();
+        item_params.push(TursoParam::from(profile_id.clone()));
+
+        if !id_lookup.is_empty() {
+            let ph = id_lookup.iter().map(|_| "?").collect::<Vec<_>>().join(",");
+            item_clauses.push(format!("id IN ({})", ph));
+            for id in id_lookup {
+                item_params.push(TursoParam::from(id));
+            }
+        }
+        if !name_lookup.is_empty() {
+            let ph = name_lookup.iter().map(|_| "?").collect::<Vec<_>>().join(",");
+            item_clauses.push(format!("LOWER(name) IN ({})", ph));
+            for n in name_lookup {
+                item_params.push(TursoParam::from(n));
+            }
+        }
+
+        if !item_clauses.is_empty() {
+            let item_sql = format!(
+                "SELECT id, LOWER(name), track_inventory FROM shop_items WHERE profile_id = ? AND ({})",
+                item_clauses.join(" OR ")
+            );
+            if let Ok(mut irows) = conn.query(&item_sql, item_params).await {
+                while let Ok(Some(r)) = irows.next().await {
+                    let iid: String = r.get(0).unwrap_or_default();
+                    let iname: String = r.get(1).unwrap_or_default();
+                    let tinv: i64 = r.get(2).unwrap_or(0);
+                    item_info_by_id.insert(iid.clone(), tinv);
+                    item_info_by_name.insert(iname, (iid, tinv));
                 }
             }
         }
 
-        if resolved_item_id.is_empty() {
-            resolved_item_id = format!("agg-item-{}", idx + 1);
+        // Step B: Resolve items and prepare document lines
+        struct ResolvedLine {
+            line_id: String,
+            resolved_item_id: String,
+            item_name: String,
+            qty: f64,
+            unit_price: f64,
+            discount_pct: f64,
+            line_total: f64,
+            notes: Option<String>,
+            track_inv: i64,
         }
 
-        let line_total = (item.qty * item.unit_price) * (1.0 - item.discount_pct.unwrap_or(0.0) / 100.0);
+        let mut resolved_lines = Vec::with_capacity(data.items.len());
+        for (idx, item) in data.items.iter().enumerate() {
+            let line_id = format!("dln-{}-{}", invoice_id, idx + 1);
+            let mut resolved_item_id = item.item_id.clone().unwrap_or_default();
+            let mut track_inv = 0_i64;
 
-        conn.execute(
-            "INSERT INTO shop_document_lines \
-             (id, profile_id, document_id, line_number, item_id, description, qty, unit_price, discount_pct, line_total, notes) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            crate::turso_params![
+            if !resolved_item_id.is_empty() {
+                if let Some(&t) = item_info_by_id.get(&resolved_item_id) {
+                    track_inv = t;
+                }
+            } else if let Some((iid, t)) = item_info_by_name.get(&item.item_name.to_lowercase()) {
+                resolved_item_id = iid.clone();
+                track_inv = *t;
+            }
+
+            if resolved_item_id.is_empty() {
+                resolved_item_id = format!("agg-item-{}", idx + 1);
+            }
+
+            let disc = item.discount_pct.unwrap_or(0.0);
+            let line_total = (item.qty * item.unit_price) * (1.0 - disc / 100.0);
+
+            resolved_lines.push(ResolvedLine {
                 line_id,
-                profile_id.clone(),
-                invoice_id.clone(),
-                (idx + 1) as i64,
-                resolved_item_id.clone(),
-                item.item_name.clone(),
-                item.qty,
-                item.unit_price,
-                item.discount_pct.unwrap_or(0.0),
+                resolved_item_id,
+                item_name: item.item_name.clone(),
+                qty: item.qty,
+                unit_price: item.unit_price,
+                discount_pct: disc,
                 line_total,
-                item.notes.clone(),
-            ],
-        ).await.map_err(|e| e.to_string())?;
+                notes: item.notes.clone(),
+                track_inv,
+            });
+        }
 
-        // Deduct inventory stock if track_inventory = 1
-        if track_inv == 1 {
-            let mut cur_bal = 0.0_f64;
-            let mut bal_rows = conn.query(
-                "SELECT balance_after FROM shop_stock_ledger WHERE profile_id = ? AND item_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1",
-                crate::turso_params![profile_id.clone(), resolved_item_id.clone()],
-            ).await.ok();
-            if let Some(ref mut rows) = bal_rows {
-                if let Ok(Some(row)) = rows.next().await {
-                    cur_bal = row.get::<f64>(0).unwrap_or(0.0);
+        // Step C: Multi-row insert for document lines in 1 call
+        let line_ph = resolved_lines.iter().map(|_| "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").collect::<Vec<_>>().join(", ");
+        let line_sql = format!(
+            "INSERT INTO shop_document_lines (id, profile_id, document_id, line_number, item_id, description, qty, unit_price, discount_pct, line_total, notes) VALUES {}",
+            line_ph
+        );
+        let mut line_params = Vec::with_capacity(resolved_lines.len() * 11);
+        for (idx, l) in resolved_lines.iter().enumerate() {
+            line_params.push(TursoParam::from(l.line_id.clone()));
+            line_params.push(TursoParam::from(profile_id.clone()));
+            line_params.push(TursoParam::from(invoice_id.clone()));
+            line_params.push(TursoParam::from((idx + 1) as i64));
+            line_params.push(TursoParam::from(l.resolved_item_id.clone()));
+            line_params.push(TursoParam::from(l.item_name.clone()));
+            line_params.push(TursoParam::from(l.qty));
+            line_params.push(TursoParam::from(l.unit_price));
+            line_params.push(TursoParam::from(l.discount_pct));
+            line_params.push(TursoParam::from(l.line_total));
+            line_params.push(TursoParam::from(l.notes.clone()));
+        }
+        let _ = conn.execute(&line_sql, line_params).await;
+
+        // Step D: Batch deduct inventory stock for lines with track_inv == 1
+        let inv_lines: Vec<&ResolvedLine> = resolved_lines.iter().filter(|l| l.track_inv == 1).collect();
+        if !inv_lines.is_empty() {
+            let mut distinct_inv_ids: Vec<String> = inv_lines.iter().map(|l| l.resolved_item_id.clone()).collect();
+            distinct_inv_ids.sort();
+            distinct_inv_ids.dedup();
+
+            let placeholders = distinct_inv_ids.iter().map(|_| "?").collect::<Vec<_>>().join(",");
+            let bal_sql = format!(
+                "SELECT item_id, balance_after FROM (
+                    SELECT item_id, balance_after,
+                           ROW_NUMBER() OVER (PARTITION BY item_id ORDER BY created_at DESC, rowid DESC) as rn
+                    FROM shop_stock_ledger
+                    WHERE profile_id = ? AND item_id IN ({})
+                ) WHERE rn = 1",
+                placeholders
+            );
+            let mut bal_params = Vec::with_capacity(1 + distinct_inv_ids.len());
+            bal_params.push(TursoParam::from(profile_id.clone()));
+            for id in distinct_inv_ids {
+                bal_params.push(TursoParam::from(id));
+            }
+
+            let mut latest_bal: std::collections::HashMap<String, f64> = std::collections::HashMap::new();
+            if let Ok(mut bal_rows) = conn.query(&bal_sql, bal_params).await {
+                while let Ok(Some(r)) = bal_rows.next().await {
+                    if let (Ok(iid), Ok(bal)) = (r.get::<String>(0), r.get::<f64>(1)) {
+                        latest_bal.insert(iid, bal);
+                    }
                 }
             }
 
-            let sl_id = format!("sl-{}", now_micros());
-            let _ = conn.execute(
-                "INSERT INTO shop_stock_ledger (id, profile_id, item_id, warehouse_id, movement_type, qty_in, qty_out, balance_after, document_id, notes, created_at) \
-                 VALUES (?, ?, ?, 'wh_default', 'sale', 0, ?, ?, ?, 'Aggregator Sale', unixepoch())",
-                crate::turso_params![sl_id, profile_id.clone(), resolved_item_id.clone(), item.qty, cur_bal - item.qty, invoice_id.clone()],
-            ).await;
+            let sl_ph = inv_lines.iter().map(|_| "(?, ?, ?, 'wh_default', 'sale', 0, ?, ?, ?, 'Aggregator Sale', unixepoch())").collect::<Vec<_>>().join(", ");
+            let sl_sql = format!(
+                "INSERT INTO shop_stock_ledger (id, profile_id, item_id, warehouse_id, movement_type, qty_in, qty_out, balance_after, document_id, notes, created_at) VALUES {}",
+                sl_ph
+            );
+            let mut sl_params = Vec::with_capacity(inv_lines.len() * 6);
+            for (idx, l) in inv_lines.into_iter().enumerate() {
+                let cur = latest_bal.get(&l.resolved_item_id).copied().unwrap_or(0.0);
+                let new_bal = cur - l.qty;
+                latest_bal.insert(l.resolved_item_id.clone(), new_bal);
+
+                let sl_id = format!("sl-{}-{}", now_micros(), idx);
+                sl_params.push(TursoParam::from(sl_id));
+                sl_params.push(TursoParam::from(profile_id.clone()));
+                sl_params.push(TursoParam::from(l.resolved_item_id.clone()));
+                sl_params.push(TursoParam::from(l.qty));
+                sl_params.push(TursoParam::from(new_bal));
+                sl_params.push(TursoParam::from(invoice_id.clone()));
+            }
+            let _ = conn.execute(&sl_sql, sl_params).await;
         }
     }
 
@@ -1774,28 +1882,74 @@ pub async fn shop_cancel_aggregator_order(
             crate::turso_params![profile_id.clone(), doc_id.clone()],
         ).await.map_err(|e| e.to_string())?;
 
+        let mut items_to_return: Vec<(String, String, f64)> = Vec::new();
         while let Ok(Some(sl_row)) = sl_rows.next().await {
             let item_id: String = sl_row.get(0).unwrap_or_default();
             let wh_id: String = sl_row.get(1).unwrap_or_else(|_| "wh_default".into());
             let qty: f64 = sl_row.get(2).unwrap_or(0.0);
+            if !item_id.is_empty() && qty > 0.0 {
+                items_to_return.push((item_id, wh_id, qty));
+            }
+        }
 
-            let mut cur_bal = 0.0_f64;
-            let mut bal_rows = conn.query(
-                "SELECT balance_after FROM shop_stock_ledger WHERE profile_id = ? AND item_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1",
-                crate::turso_params![profile_id.clone(), item_id.clone()],
-            ).await.ok();
-            if let Some(ref mut rows) = bal_rows {
-                if let Ok(Some(r)) = rows.next().await {
-                    cur_bal = r.get::<f64>(0).unwrap_or(0.0);
+        if !items_to_return.is_empty() {
+            let mut distinct_ids: Vec<String> = items_to_return.iter().map(|(id, _, _)| id.clone()).collect();
+            distinct_ids.sort();
+            distinct_ids.dedup();
+
+            let placeholders = distinct_ids.iter().map(|_| "?").collect::<Vec<_>>().join(",");
+            let sql = format!(
+                "SELECT item_id, balance_after FROM (
+                    SELECT item_id, balance_after,
+                           ROW_NUMBER() OVER (PARTITION BY item_id ORDER BY created_at DESC, rowid DESC) as rn
+                    FROM shop_stock_ledger
+                    WHERE profile_id = ? AND item_id IN ({})
+                ) WHERE rn = 1",
+                placeholders
+            );
+
+            let mut params = Vec::with_capacity(1 + distinct_ids.len());
+            params.push(TursoParam::from(profile_id.clone()));
+            for id in distinct_ids {
+                params.push(TursoParam::from(id));
+            }
+
+            let mut latest_bal: std::collections::HashMap<String, f64> = std::collections::HashMap::new();
+            if let Ok(mut bal_rows) = conn.query(&sql, params).await {
+                while let Ok(Some(r)) = bal_rows.next().await {
+                    if let (Ok(iid), Ok(bal)) = (r.get::<String>(0), r.get::<f64>(1)) {
+                        latest_bal.insert(iid, bal);
+                    }
                 }
             }
 
-            let ret_sl_id = format!("sl-{}", now_micros());
-            let _ = conn.execute(
-                "INSERT INTO shop_stock_ledger (id, profile_id, item_id, warehouse_id, movement_type, qty_in, qty_out, balance_after, document_id, notes, created_at) \
-                 VALUES (?, ?, ?, ?, 'return', ?, 0, ?, ?, 'Aggregator Order Cancellation Return', unixepoch())",
-                crate::turso_params![ret_sl_id, profile_id.clone(), item_id, wh_id, qty, cur_bal + qty, doc_id.clone()],
-            ).await;
+            let val_placeholders = items_to_return
+                .iter()
+                .map(|_| "(?, ?, ?, ?, 'return', ?, 0, ?, ?, 'Aggregator Order Cancellation Return', unixepoch())")
+                .collect::<Vec<_>>()
+                .join(", ");
+            let insert_sql = format!(
+                "INSERT INTO shop_stock_ledger (id, profile_id, item_id, warehouse_id, movement_type, qty_in, qty_out, balance_after, document_id, notes, created_at) VALUES {}",
+                val_placeholders
+            );
+
+            let mut insert_params = Vec::with_capacity(items_to_return.len() * 7);
+            for (idx, (item_id, wh_id, qty)) in items_to_return.into_iter().enumerate() {
+                let cur = latest_bal.get(&item_id).copied().unwrap_or(0.0);
+                let new_bal = cur + qty;
+                latest_bal.insert(item_id.clone(), new_bal);
+
+                let ret_sl_id = format!("sl-{}-{}", now_micros(), idx);
+                insert_params.push(TursoParam::from(ret_sl_id));
+                insert_params.push(TursoParam::from(profile_id.clone()));
+                insert_params.push(TursoParam::from(item_id));
+                insert_params.push(TursoParam::from(wh_id));
+                insert_params.push(TursoParam::from(qty));
+                insert_params.push(TursoParam::from(new_bal));
+                insert_params.push(TursoParam::from(doc_id.clone()));
+            }
+
+            let _ = conn.execute(&insert_sql, insert_params).await;
         }
 
         Ok(())

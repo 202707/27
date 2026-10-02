@@ -53,7 +53,7 @@ export default component$(() => {
         <div style={{ fontSize: "3rem", marginBottom: "1rem" }}>📒</div>
         <h2 style={{ fontSize: "1.25rem", fontWeight: 700, marginBottom: "0.75rem" }}>Chart of Accounts</h2>
         <p style={{ color: "var(--text-secondary)", marginBottom: "1.5rem", fontSize: "0.9rem" }}>
-          No accounts yet. Seed the standard 18 accounts to get started.
+          No accounts yet. Seed the default chart of accounts to get started.
         </p>
         <button class="btn btn-primary" type="button" onClick$={handleSeed} disabled={seeding.value}>
           {seeding.value ? "Seeding…" : "Seed Default Accounts"}
@@ -82,62 +82,65 @@ export default component$(() => {
 
   return (
     <div>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "1.25rem", flexWrap: "wrap", gap: "0.75rem" }}>
-        <div>
-          <h1 style={{ fontSize: "1.25rem", fontWeight: 700, margin: 0 }}>Chart of Accounts</h1>
-          <p style={{ color: "var(--text-secondary)", fontSize: "0.8125rem", margin: "0.25rem 0 0 0" }}>
-            Showing {displayedAccounts.length} of {filteredAccounts.length} accounts
-          </p>
+      {/* Search Input Bar and Add Account Button */}
+      <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", marginBottom: "1.25rem" }}>
+        <div style={{ flex: 1 }}>
+          <input
+            type="text"
+            value={searchQuery.value}
+            onInput$={(e) => {
+              searchQuery.value = (e.target as HTMLInputElement).value;
+              visibleLimit.value = 30; // reset visible count on search
+            }}
+            placeholder="🔍 Search accounts by name, code, or category..."
+            style={{
+              width: "100%",
+              height: "38px",
+              padding: "0 0.875rem",
+              background: "var(--surface-2)",
+              border: "1px solid var(--border)",
+              borderRadius: "0.5rem",
+              color: "var(--text-primary)",
+              fontSize: "0.875rem",
+              boxSizing: "border-box",
+            }}
+          />
         </div>
-        <div style={{ display: "flex", gap: "0.5rem" }}>
-          <button class="btn btn-secondary" type="button"
-            onClick$={() => { showNewForm.value = !showNewForm.value; }}>
-            {showNewForm.value ? "✕ Cancel" : "+ Add Account"}
-          </button>
-        </div>
-      </div>
-
-      {/* Search Input Bar */}
-      <div style={{ marginBottom: "1.25rem" }}>
-        <input
-          type="text"
-          value={searchQuery.value}
-          onInput$={(e) => {
-            searchQuery.value = (e.target as HTMLInputElement).value;
-            visibleLimit.value = 30; // reset visible count on search
-          }}
-          placeholder="🔍 Search accounts by name, code, or category..."
+        <button
+          type="button"
+          class="btn btn-primary"
           style={{
-            width: "100%",
-            padding: "0.625rem 0.875rem",
-            background: "var(--surface-2)",
+            height: "38px",
+            padding: "0 1rem",
             border: "1px solid var(--border)",
             borderRadius: "0.5rem",
-            color: "var(--text-primary)",
-            fontSize: "0.875rem",
-            boxSizing: "border-box",
+            fontWeight: 600,
+            whiteSpace: "nowrap",
           }}
-        />
+          onClick$={() => { showNewForm.value = !showNewForm.value; }}
+        >
+          {showNewForm.value ? "✕ Cancel" : "+ Add Account"}
+        </button>
       </div>
 
       {showNewForm.value && (
         <div style={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.75rem", padding: "1.25rem", marginBottom: "1.5rem", display: "grid", gridTemplateColumns: "1fr auto auto", gap: "0.75rem", alignItems: "end" }}>
           <div>
-            <label style={{ display: "block", fontSize: "0.8125rem", color: "var(--text-secondary)", marginBottom: "0.25rem" }}>Account Name</label>
+            <label style={{ display: "block", fontSize: "0.8125rem", color: "var(--text-secondary)", marginBottom: "0.25rem" }}>Account Name *</label>
             <input value={newName.value}
               onInput$={(e) => { newName.value = (e.target as HTMLInputElement).value; }}
               placeholder="e.g. Office Supplies"
-              style={{ width: "100%", padding: "0.5rem 0.75rem", border: "1px solid var(--border)", borderRadius: "0.375rem", background: "var(--field-fill, var(--surface-3))", color: "var(--text-primary)", fontSize: "0.875rem", boxSizing: "border-box" }} />
+              style={{ width: "100%", height: "38px", padding: "0 0.75rem", border: "1px solid var(--border)", borderRadius: "0.375rem", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.875rem", boxSizing: "border-box" }} />
           </div>
           <div>
             <label style={{ display: "block", fontSize: "0.8125rem", color: "var(--text-secondary)", marginBottom: "0.25rem" }}>Type</label>
             <select value={newType.value}
               onChange$={(e) => { newType.value = (e.target as HTMLSelectElement).value; }}
-              style={{ padding: "0.5rem 0.75rem", border: "1px solid var(--border)", borderRadius: "0.375rem", background: "var(--field-fill, var(--surface-3))", color: "var(--text-primary)", fontSize: "0.875rem", height: "38px" }}>
+              style={{ padding: "0 0.75rem", border: "1px solid var(--border)", borderRadius: "0.375rem", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: "0.875rem", height: "38px" }}>
               {TYPE_ORDER.map(t => <option key={t} value={t}>{TYPE_LABELS[t]}</option>)}
             </select>
           </div>
-          <button class="btn btn-primary btn-sm" type="button" onClick$={handleAdd}>Add</button>
+          <button class="btn btn-primary" style={{ height: "38px", padding: "0 1.25rem", border: "1px solid var(--border)", borderRadius: "0.375rem", fontWeight: 600 }} type="button" onClick$={handleAdd}>Save Account</button>
         </div>
       )}
 
@@ -190,12 +193,21 @@ export default component$(() => {
           })}
 
           {filteredAccounts.length > visibleLimit.value && (
-            <div style={{ textAlign: "center", marginTop: "1rem" }}>
+            <div style={{ textAlign: "center", marginTop: "1.25rem" }}>
               <button
                 type="button"
-                class="btn btn-secondary"
                 onClick$={() => { visibleLimit.value += 30; }}
-                style={{ padding: "0.5rem 1.5rem", fontSize: "0.8125rem", fontWeight: 600 }}
+                style={{
+                  padding: "0.625rem 1.75rem",
+                  fontSize: "0.8125rem",
+                  fontWeight: 600,
+                  background: "var(--surface-3)",
+                  border: "1px solid var(--border)",
+                  borderRadius: "0.5rem",
+                  color: "var(--text-primary)",
+                  cursor: "pointer",
+                  transition: "all 150ms",
+                }}
               >
                 + Load More (Showing {displayedAccounts.length} of {filteredAccounts.length})
               </button>

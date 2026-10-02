@@ -342,21 +342,36 @@ async fn seed_gst_rates_internal(
         ("gst_28", "GST 28%", 28.0, r#"{"cgst":14,"sgst":14}"#),
     ];
 
+    let mut requests = Vec::with_capacity(presets.len() + 1);
     for (slug, name, rate, components) in presets {
         let rate_id = format!("{}_{}", profile_id, slug);
-        conn.execute(
-            "INSERT INTO fin_tax_rates (id, profile_id, name, rate_pct, components, is_active, created_at)
-             VALUES (?1,?2,?3,?4,?5,1,?6)
-             ON CONFLICT(id) DO UPDATE SET
-               name=excluded.name,
-               rate_pct=excluded.rate_pct,
-               components=excluded.components,
-               is_active=1",
-            crate::turso_params![rate_id, profile_id, name, rate, components, now],
-        )
+        requests.push(serde_json::json!({
+            "type": "execute",
+            "stmt": {
+                "sql": "INSERT INTO fin_tax_rates (id, profile_id, name, rate_pct, components, is_active, created_at) \
+                        VALUES (?1, ?2, ?3, ?4, ?5, 1, ?6) \
+                        ON CONFLICT(id) DO UPDATE SET \
+                          name=excluded.name, \
+                          rate_pct=excluded.rate_pct, \
+                          components=excluded.components, \
+                          is_active=1",
+                "args": [
+                    { "type": "text", "value": rate_id },
+                    { "type": "text", "value": profile_id },
+                    { "type": "text", "value": name },
+                    { "type": "float", "value": rate },
+                    { "type": "text", "value": components },
+                    { "type": "integer", "value": now.to_string() },
+                ]
+            }
+        }));
+    }
+    requests.push(serde_json::json!({ "type": "close" }));
+    let body = serde_json::json!({ "requests": requests });
+    conn.send_pipeline_request(&body)
         .await
         .map_err(|e| e.to_string())?;
-    }
+
     Ok(())
 }
 

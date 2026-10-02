@@ -498,6 +498,9 @@ pub fn run() {
             commands::window::app_toggle_maximize_window,
             commands::window::app_close_window,
             commands::window::app_is_maximized,
+            // App Updates & Direct OS Downloads
+            commands::updater::get_update_download_info,
+            commands::updater::start_update_download,
             // Auth (exempt from license gate)
             commands::auth::sign_in,
             commands::auth::auth_status,
