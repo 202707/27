@@ -320,7 +320,7 @@ mod tests {
             })
             .collect();
 
-        assert_eq!(mcp_tools.len(), 10);
+        assert_eq!(mcp_tools.len(), 13);
         for t in &mcp_tools {
             assert!(t.get("name").is_some());
             assert!(t.get("description").is_some());
