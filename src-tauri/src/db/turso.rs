@@ -52,7 +52,7 @@ async fn resolve_via_doh(host: &str) -> Vec<SocketAddr> {
         format!("https://8.8.8.8/resolve?name={}&type=A", host),
     ];
     let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(3))
+        .timeout(std::time::Duration::from_secs(6))
         .build();
 
     if let Ok(c) = client {
@@ -85,16 +85,6 @@ async fn resolve_via_doh(host: &str) -> Vec<SocketAddr> {
     Vec::new()
 }
 
-fn static_fallback_ips(host: &str) -> Vec<SocketAddr> {
-    match host {
-        "api.workos.com" => vec![
-            SocketAddr::new(std::net::IpAddr::V4(std::net::Ipv4Addr::new(172, 64, 146, 140)), 443),
-            SocketAddr::new(std::net::IpAddr::V4(std::net::Ipv4Addr::new(104, 18, 41, 116)), 443),
-        ],
-        _ => Vec::new(),
-    }
-}
-
 impl Resolve for DynamicDnsResolver {
     fn resolve(&self, name: Name) -> reqwest::dns::Resolving {
         let clean_domain = name.as_str().trim_end_matches('.').to_string();
@@ -122,12 +112,6 @@ impl Resolve for DynamicDnsResolver {
             let doh_addrs = resolve_via_doh(&host).await;
             if !doh_addrs.is_empty() {
                 return Ok(Box::new(doh_addrs.into_iter()) as Addrs);
-            }
-
-            // 4. Static known fallback IPs for critical domains
-            let static_addrs = static_fallback_ips(&host);
-            if !static_addrs.is_empty() {
-                return Ok(Box::new(static_addrs.into_iter()) as Addrs);
             }
 
             Err(Box::new(std::io::Error::new(

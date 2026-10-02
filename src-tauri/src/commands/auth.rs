@@ -184,25 +184,37 @@ async fn complete_login(
     }
 
     let client = crate::db::turso::create_shared_http_client();
+    let mut last_err = String::new();
+    let mut resp_opt = None;
 
-    let mut req = client
-        .post("https://api.workos.com/user_management/authenticate")
-        .json(&json!({
-            "client_id": client_id,
-            "client_secret": api_key,
-            "grant_type": "authorization_code",
-            "code": code,
-            "redirect_uri": REDIRECT_URI,
-        }));
+    // Retry once in case of transient cellular socket drops (code 103 ConnectionAborted)
+    for attempt in 1..=2 {
+        let req = client
+            .post("https://api.workos.com/user_management/authenticate")
+            .json(&json!({
+                "client_id": client_id.trim(),
+                "client_secret": api_key.trim(),
+                "grant_type": "authorization_code",
+                "code": code,
+                "redirect_uri": REDIRECT_URI,
+            }));
 
-    if !api_key.trim().is_empty() {
-        req = req.header("Authorization", format!("Bearer {}", api_key.trim()));
+        match req.send().await {
+            Ok(r) => {
+                resp_opt = Some(r);
+                break;
+            }
+            Err(e) => {
+                last_err = format!("WorkOS request failed: {} (details: {:?})", e, e);
+                log::warn!("WorkOS request attempt {} failed: {}", attempt, last_err);
+                if attempt == 1 {
+                    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                }
+            }
+        }
     }
 
-    let resp = req
-        .send()
-        .await
-        .map_err(|e| format!("WorkOS request failed: {} (details: {:?})", e, e))?;
+    let resp = resp_opt.ok_or(last_err)?;
 
     let status = resp.status();
     let text = resp
