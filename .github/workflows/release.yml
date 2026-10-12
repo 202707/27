@@ -255,8 +255,6 @@ jobs:
           track: internal
 
   release-win7:
-    needs: [release]
-    if: always() && (needs.release.result == 'success' || needs.release.result == 'skipped' || github.event_name == 'workflow_dispatch')
     permissions:
       contents: write
     runs-on: windows-latest
