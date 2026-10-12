@@ -35,7 +35,11 @@ fn main() {
 
     #[cfg(windows)]
     {
-        if std::env::var_os("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").is_none() {
+        // Only disable GPU hardware acceleration on legacy Windows 7 / 8 to prevent Intel HD driver hangs.
+        // Modern Windows 10 and 11 keep full GPU hardware acceleration.
+        if app_lib::commands::updater::is_windows_7()
+            && std::env::var_os("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").is_none()
+        {
             std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--disable-gpu");
         }
 
