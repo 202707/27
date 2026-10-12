@@ -352,17 +352,17 @@ jobs:
             Copy-Item $_.FullName -Destination "src-tauri\target\release\bundle\win7-release\$newName"
           }
 
-          # Handle updater zip & signature artifacts
-          $zipFile = Get-ChildItem -Path "src-tauri\target\release\bundle\nsis\*.nsis.zip" | Select-Object -First 1
-          if ($zipFile) {
-            $win7ZipName = $zipFile.Name -replace "-setup\.nsis\.zip$", "-win7-setup.nsis.zip"
-            Copy-Item $zipFile.FullName -Destination "src-tauri\target\release\bundle\win7-release\$win7ZipName"
+          # Handle updater signature & manifest artifacts
+          $exeFile = Get-ChildItem -Path "src-tauri\target\release\bundle\nsis\*.exe" | Select-Object -First 1
+          $sigFile = Get-ChildItem -Path "src-tauri\target\release\bundle\nsis\*.exe.sig" | Select-Object -First 1
+          if ($exeFile) {
+            $win7ExeName = $exeFile.Name -replace "-setup\.exe$", "-win7-setup.exe"
+            if ($win7ExeName -eq $exeFile.Name) { $win7ExeName = $exeFile.BaseName + "-win7" + $exeFile.Extension }
 
-            $sigFile = Get-ChildItem -Path "$($zipFile.FullName).sig" -ErrorAction SilentlyContinue
             $sigContent = ""
             if ($sigFile) {
               $sigContent = (Get-Content $sigFile.FullName -Raw).Trim()
-              Copy-Item $sigFile.FullName -Destination "src-tauri\target\release\bundle\win7-release\$win7ZipName.sig"
+              Copy-Item $sigFile.FullName -Destination "src-tauri\target\release\bundle\win7-release\$win7ExeName.sig"
             }
 
             $tag = "${{ steps.resolve_tag.outputs.tag }}"
@@ -374,7 +374,7 @@ jobs:
               platforms = @{
                 "windows-x86_64" = @{
                   signature = $sigContent
-                  url = "https://github.com/businesskitai/businesskit/releases/download/$tag/$win7ZipName"
+                  url = "https://github.com/businesskitai/businesskit/releases/download/$tag/$win7ExeName"
                 }
               }
             } | ConvertTo-Json -Depth 5
