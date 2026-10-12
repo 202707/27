@@ -25,6 +25,8 @@ The application backend (Rust, Tokio async runtime, Hickory DNS, TLS encryption,
 | **`GetSystemTimePreciseAsFileTime` Error** | Win32 API added in Windows 8; physically missing in Windows 7 `kernel32.dll` | Intercepted via **VxKex** with `/WINVERSPOOF:NONE` so Windows 7 DWM compatibility is preserved |
 | **`Could not find webview runtime`** | The 109 CAB archive extracted with a double-nested directory structure, hiding `msedgewebview2.exe` | Added directory flattening in CI and recursive runtime detection up to 4 directory levels in `main.rs` |
 | **`0x800705B4` Timeout (White Screen)** | Legacy Intel HD Graphics driver froze when Chromium 109 attempted D3D11 hardware acceleration | Automatically injected `--disable-gpu` via `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` in `main.rs` |
+| **SlideOver Bottom Overflow** | `container-type: inline-size` on `.app-main` and `.app-content` created layout containment in Chromium, trapping `position: fixed` below `AppTopbar` | Removed `container-type` from root layout elements in `global.css`; converted to `@media` and `.app-layout.agent-open` rules |
+| **Frameless Window Looking Naked on Win 7** | `set_decorations(false)` stripped the iconic Windows 7 Aero Glass titlebar and borders | Kept `set_decorations(true)` on Windows 7/8 in `lib.rs` and `tauri.win7.conf.json`, and hid HTML `TitleBar.tsx` via `.is-win7` |
 
 ---
 
