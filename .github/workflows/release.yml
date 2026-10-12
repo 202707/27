@@ -315,6 +315,14 @@ jobs:
           }
           Remove-Item "src-tauri\wv2.cab" -Force
 
+          # Flatten double-nested folder if the archive extracted an internal root directory with the same name
+          $nestedDir = "src-tauri\Microsoft.WebView2.FixedVersionRuntime.109.0.1518.78.x64\Microsoft.WebView2.FixedVersionRuntime.109.0.1518.78.x64"
+          if (Test-Path $nestedDir) {
+            Write-Host "Flattening double-nested WebView2 directory..."
+            Get-ChildItem -Path $nestedDir | Move-Item -Destination "src-tauri\Microsoft.WebView2.FixedVersionRuntime.109.0.1518.78.x64" -Force
+            Remove-Item $nestedDir -Force -Recurse
+          }
+
       - name: install frontend dependencies
         run: npm install --legacy-peer-deps
 

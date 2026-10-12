@@ -36,19 +36,31 @@ fn main() {
     #[cfg(windows)]
     {
         if std::env::var_os("WEBVIEW2_BROWSER_EXECUTABLE_FOLDER").is_none() {
-            if let Ok(exe_path) = std::env::current_exe() {
-                if let Some(exe_dir) = exe_path.parent() {
-                    if exe_dir.join("msedgewebview2.exe").exists() {
-                        std::env::set_var("WEBVIEW2_BROWSER_EXECUTABLE_FOLDER", exe_dir);
-                    } else if let Ok(entries) = std::fs::read_dir(exe_dir) {
-                        for entry in entries.flatten() {
-                            if let Ok(file_type) = entry.file_type() {
-                                if file_type.is_dir() && entry.path().join("msedgewebview2.exe").exists() {
-                                    std::env::set_var("WEBVIEW2_BROWSER_EXECUTABLE_FOLDER", entry.path());
-                                    break;
+            fn find_wv2(dir: &std::path::Path, depth: usize) -> Option<std::path::PathBuf> {
+                if depth > 4 {
+                    return None;
+                }
+                if dir.join("msedgewebview2.exe").exists() {
+                    return Some(dir.to_path_buf());
+                }
+                if let Ok(entries) = std::fs::read_dir(dir) {
+                    for entry in entries.flatten() {
+                        if let Ok(ft) = entry.file_type() {
+                            if ft.is_dir() {
+                                if let Some(found) = find_wv2(&entry.path(), depth + 1) {
+                                    return Some(found);
                                 }
                             }
                         }
+                    }
+                }
+                None
+            }
+
+            if let Ok(exe_path) = std::env::current_exe() {
+                if let Some(exe_dir) = exe_path.parent() {
+                    if let Some(wv2_dir) = find_wv2(exe_dir, 0) {
+                        std::env::set_var("WEBVIEW2_BROWSER_EXECUTABLE_FOLDER", &wv2_dir);
                     }
                 }
             }
