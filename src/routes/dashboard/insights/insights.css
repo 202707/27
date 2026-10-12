@@ -67,12 +67,12 @@
   gap: 0.75rem;
   width: 100%;
   box-sizing: border-box;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
 
-/* Toggle Container (AgentTabs style with surface-2 background) */
+/* Toggle Container (AgentTabs style with surface-2 background, fits ~9 items on screen then smoothly scrolls) */
 .category-toggle-container {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 0.25rem;
   background: var(--surface-2);
@@ -82,9 +82,12 @@
   box-sizing: border-box;
   border: 1px solid var(--border);
   overflow-x: auto;
+  overflow-y: hidden;
   scrollbar-width: none;
+  -ms-overflow-style: none;
   -webkit-overflow-scrolling: touch;
-  max-width: 100%;
+  flex: 1;
+  min-width: 0;
 }
 
 .category-toggle-container::-webkit-scrollbar {
@@ -219,60 +222,6 @@
 @media (min-width: 769px) {
   .filter-search-wrap {
     display: none !important;
-  }
-}
-
-@media (max-width: 768px) {
-  .filter-bar-container {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 0.5rem;
-  }
-  .category-toggle-container {
-    width: 100%;
-  }
-  .filter-right-actions {
-    width: 100%;
-    display: flex;
-    flex-direction: row;
-    flex-wrap: nowrap;
-    align-items: center;
-    gap: 0.35rem;
-    box-sizing: border-box;
-  }
-  .filter-search-wrap {
-    flex: 1;
-    min-width: 0;
-    height: 34px;
-  }
-  .filter-search-input {
-    width: 100%;
-    height: 34px;
-    min-width: 0;
-    padding-left: 1.85rem;
-    padding-right: 1.5rem;
-    font-size: 0.78rem;
-  }
-  .filter-search-icon {
-    left: 0.6rem;
-    width: 13px;
-    height: 13px;
-  }
-  .time-range-toggle-group {
-    flex-shrink: 0;
-    height: 34px;
-    padding: 2px;
-    gap: 1px;
-  }
-  .time-range-btn {
-    padding: 0 6px;
-    min-width: 28px;
-    font-size: 0.72rem;
-  }
-  .chip-refresh-btn {
-    flex-shrink: 0;
-    width: 34px;
-    height: 34px;
   }
 }
 

@@ -468,12 +468,24 @@ export default component$(() => {
     <div class="insights-page-root">
       {/* Category Toggle Filter Bar with Search & Refresh at Right End */}
       <div class="filter-bar-container">
-        {/* Toggle Group (AgentTabs styling with 0.5rem radius) */}
-        <div class="category-toggle-container" role="tablist" aria-label="Insights category filter">
+        {/* Toggle Group (AgentTabs styling with 0.5rem radius, fits ~9 items on screen then smoothly scrolls) */}
+        <div
+          class="category-toggle-container"
+          role="tablist"
+          aria-label="Insights category filter"
+          onWheel$={(e, target) => {
+            if (e.deltaY !== 0 && target.scrollWidth > target.clientWidth) {
+              target.scrollLeft += e.deltaY;
+            }
+          }}
+        >
           <button
             type="button"
             class={`toggle-tab-btn ${activeCategory.value === "all" ? "active" : ""}`}
-            onClick$={() => { activeCategory.value = "all"; }}
+            onClick$={(e, target) => {
+              activeCategory.value = "all";
+              target.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
+            }}
           >
             <LuLayers style="width:13px;height:13px" />
             All
@@ -482,7 +494,10 @@ export default component$(() => {
           <button
             type="button"
             class={`toggle-tab-btn ${activeCategory.value === "shop" ? "active" : ""}`}
-            onClick$={() => { activeCategory.value = "shop"; }}
+            onClick$={(e, target) => {
+              activeCategory.value = "shop";
+              target.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
+            }}
           >
             <LuShoppingBag style="width:13px;height:13px" />
             Shop
@@ -491,7 +506,10 @@ export default component$(() => {
           <button
             type="button"
             class={`toggle-tab-btn ${activeCategory.value === "accounts" ? "active" : ""}`}
-            onClick$={() => { activeCategory.value = "accounts"; }}
+            onClick$={(e, target) => {
+              activeCategory.value = "accounts";
+              target.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
+            }}
           >
             <LuLandmark style="width:13px;height:13px" />
             Accounts
@@ -500,7 +518,10 @@ export default component$(() => {
           <button
             type="button"
             class={`toggle-tab-btn ${activeCategory.value === "tax" ? "active" : ""}`}
-            onClick$={() => { activeCategory.value = "tax"; }}
+            onClick$={(e, target) => {
+              activeCategory.value = "tax";
+              target.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
+            }}
           >
             <LuReceipt style="width:13px;height:13px" />
             Tax
@@ -509,7 +530,10 @@ export default component$(() => {
           <button
             type="button"
             class={`toggle-tab-btn ${activeCategory.value === "crm" ? "active" : ""}`}
-            onClick$={() => { activeCategory.value = "crm"; }}
+            onClick$={(e, target) => {
+              activeCategory.value = "crm";
+              target.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
+            }}
           >
             <LuUsers style="width:13px;height:13px" />
             CRM
@@ -518,7 +542,10 @@ export default component$(() => {
           <button
             type="button"
             class={`toggle-tab-btn ${activeCategory.value === "website" ? "active" : ""}`}
-            onClick$={() => { activeCategory.value = "website"; }}
+            onClick$={(e, target) => {
+              activeCategory.value = "website";
+              target.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
+            }}
           >
             <LuGlobe style="width:13px;height:13px" />
             Website
@@ -527,7 +554,10 @@ export default component$(() => {
           <button
             type="button"
             class={`toggle-tab-btn ${activeCategory.value === "agents" ? "active" : ""}`}
-            onClick$={() => { activeCategory.value = "agents"; }}
+            onClick$={(e, target) => {
+              activeCategory.value = "agents";
+              target.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
+            }}
           >
             <LuBot style="width:13px;height:13px" />
             Agents
@@ -536,7 +566,10 @@ export default component$(() => {
           <button
             type="button"
             class={`toggle-tab-btn ${activeCategory.value === "content" ? "active" : ""}`}
-            onClick$={() => { activeCategory.value = "content"; }}
+            onClick$={(e, target) => {
+              activeCategory.value = "content";
+              target.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
+            }}
           >
             <LuBookOpen style="width:13px;height:13px" />
             Content
@@ -545,7 +578,10 @@ export default component$(() => {
           <button
             type="button"
             class={`toggle-tab-btn ${activeCategory.value === "subscribers" ? "active" : ""}`}
-            onClick$={() => { activeCategory.value = "subscribers"; }}
+            onClick$={(e, target) => {
+              activeCategory.value = "subscribers";
+              target.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
+            }}
           >
             <LuMail style="width:13px;height:13px" />
             Subscribers
@@ -554,7 +590,10 @@ export default component$(() => {
           <button
             type="button"
             class={`toggle-tab-btn ${activeCategory.value === "social" ? "active" : ""}`}
-            onClick$={() => { activeCategory.value = "social"; }}
+            onClick$={(e, target) => {
+              activeCategory.value = "social";
+              target.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
+            }}
           >
             <LuShare2 style="width:13px;height:13px" />
             Social
@@ -563,7 +602,10 @@ export default component$(() => {
           <button
             type="button"
             class={`toggle-tab-btn ${activeCategory.value === "community" ? "active" : ""}`}
-            onClick$={() => { activeCategory.value = "community"; }}
+            onClick$={(e, target) => {
+              activeCategory.value = "community";
+              target.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
+            }}
           >
             <LuMessageSquare style="width:13px;height:13px" />
             Community
