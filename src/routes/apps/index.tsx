@@ -410,6 +410,21 @@ const PAGE_STYLE = `
     }
   }
 
+  /* Fallback & explicit override when AgentChatSidebar is open on screens up to 1550px */
+  @media (max-width: 1550px) {
+    .app-layout.agent-open .apps-grid,
+    .app-main.agent-open .apps-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    }
+  }
+
+  @media (max-width: 900px) {
+    .app-layout.agent-open .apps-grid,
+    .app-main.agent-open .apps-grid {
+      grid-template-columns: repeat(1, minmax(0, 1fr)) !important;
+    }
+  }
+
   .section-title {
     font-size: 0.75rem;
     font-weight: 700;

@@ -369,6 +369,21 @@
   }
 }
 
+/* Fallback & explicit override when AgentChatSidebar is open on screens up to 1550px */
+@media (max-width: 1550px) {
+  .app-layout.agent-open .insights-cards-grid,
+  .app-main.agent-open .insights-cards-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+
+@media (max-width: 900px) {
+  .app-layout.agent-open .insights-cards-grid,
+  .app-main.agent-open .insights-cards-grid {
+    grid-template-columns: repeat(1, minmax(0, 1fr)) !important;
+  }
+}
+
 @media (max-width: 560px) {
   .insights-cards-grid {
     grid-template-columns: repeat(1, minmax(0, 1fr));

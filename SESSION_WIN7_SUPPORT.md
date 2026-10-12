@@ -285,3 +285,21 @@ To run BusinessKit on a clean Windows 7 SP1 PC:
    *(Setting `/WINVERSPOOF:NONE` is mandatory: it supplies missing kernel time functions while keeping Windows 7 DWM window rendering intact).*
 3. **Launch the Application:**
    Double-click the desktop shortcut or `businesskit.exe`. Software rendering and runtime path detection engage automatically.
+
+---
+
+## 5. UI Adaptability & Edge-to-Edge Windows Presentation
+
+### 1. SlideOver Edge-to-Edge Without Containment Traps
+- Top-level layout elements (`.app-layout`, `.app-main`, `.app-content`) do not use `container-type: inline-size`.
+- This ensures fixed-positioned overlay drawers like `<SlideOver>` render edge-to-edge covering the full viewport height and width.
+
+### 2. Scoped Container Queries & Responsive Reflow
+- Container queries are scoped strictly to the specific widget wrappers that do not contain modals:
+  - `.dash-stats-wrapper` (`container-name: dash-stats`)
+  - `.bottom-grid-wrap` (`container-name: bottom-grid-wrap`)
+- Breakpoints:
+  - `> 1050px`: 4 columns (`repeat(4, minmax(0, 1fr))`)
+  - `561px – 1050px`: 2 columns (`repeat(2, minmax(0, 1fr))`)
+  - `<= 560px`: 1 column (`repeat(1, minmax(0, 1fr))`)
+- Added explicit fallback `.app-layout.agent-open` and `.app-main.agent-open` overrides so when `AgentChatSidebar` opens on screens up to 1550px, the 4 stats cards and 4 bottom cards reflow cleanly into 2 columns (or 1 column on <= 900px screens) without horizontal squeezing or clipping.

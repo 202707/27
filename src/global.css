@@ -1755,6 +1755,25 @@ body.agent-resizing .tabs-mobile-dock {
   }
 }
 
+@media (max-width: 1100px) {
+  .app-layout.agent-open .welcome-card,
+  .app-main.agent-open .welcome-card {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 1rem;
+  }
+  .app-layout.agent-open .welcome-card-buttons,
+  .app-main.agent-open .welcome-card-buttons {
+    width: 100%;
+    margin-top: 0.25rem;
+  }
+  .app-layout.agent-open .welcome-card-buttons .btn,
+  .app-main.agent-open .welcome-card-buttons .btn {
+    flex: 1;
+    justify-content: center;
+  }
+}
+
 .dash-big-stats-wrap {
   width: 100%;
   margin: 0;
@@ -1833,6 +1852,8 @@ body.agent-resizing .tabs-mobile-dock {
 .bottom-grid-wrap {
   width: 100%;
   margin: 0;
+  container-type: inline-size;
+  container-name: bottom-grid-wrap;
 }
 .bottom-grid {
   display: grid;
@@ -1856,6 +1877,40 @@ body.agent-resizing .tabs-mobile-dock {
 @media (min-width: 1181px) {
   .bottom-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+/* Scoped Container Queries for Bottom Grid (seamless reflow on sidebar open / resize) */
+@container bottom-grid-wrap (max-width: 560px) {
+  .bottom-grid {
+    grid-template-columns: repeat(1, minmax(0, 1fr));
+  }
+}
+
+@container bottom-grid-wrap (min-width: 561px) and (max-width: 1050px) {
+  .bottom-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container bottom-grid-wrap (min-width: 1051px) {
+  .bottom-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+/* Fallback & explicit override when AgentChatSidebar is open on screens up to 1550px */
+@media (max-width: 1550px) {
+  .app-layout.agent-open .bottom-grid,
+  .app-main.agent-open .bottom-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+
+@media (max-width: 900px) {
+  .app-layout.agent-open .bottom-grid,
+  .app-main.agent-open .bottom-grid {
+    grid-template-columns: repeat(1, minmax(0, 1fr)) !important;
   }
 }
 
