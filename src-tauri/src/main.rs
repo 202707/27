@@ -35,6 +35,10 @@ fn main() {
 
     #[cfg(windows)]
     {
+        if std::env::var_os("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").is_none() {
+            std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--disable-gpu");
+        }
+
         if std::env::var_os("WEBVIEW2_BROWSER_EXECUTABLE_FOLDER").is_none() {
             fn find_wv2(dir: &std::path::Path, depth: usize) -> Option<std::path::PathBuf> {
                 if depth > 4 {
