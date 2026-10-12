@@ -19,47 +19,47 @@
 }
 
 /* Dashboard home page: 4 -> 2 -> 1 columns (4x1 -> 2x2 -> 1x4) */
-@container app-content (max-width: 560px) {
+@media (max-width: 560px) {
   .dash-stats-wrapper.mode-dashboard .dash-stats-cards-grid {
     grid-template-columns: repeat(1, minmax(0, 1fr));
   }
 }
 
-@container app-content (min-width: 561px) and (max-width: 1180px) {
+@media (min-width: 561px) and (max-width: 1180px) {
   .dash-stats-wrapper.mode-dashboard .dash-stats-cards-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-@container app-content (min-width: 1181px) {
+@media (min-width: 1181px) {
   .dash-stats-wrapper.mode-dashboard .dash-stats-cards-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 
 /* All / Insights mode: 4 -> 3 -> 2 -> 1 columns */
-@container app-content (max-width: 560px) {
+@media (max-width: 560px) {
   .dash-stats-wrapper.mode-all .dash-stats-cards-grid,
   .dash-stats-cards-grid.mode-all-grid {
     grid-template-columns: repeat(1, minmax(0, 1fr));
   }
 }
 
-@container app-content (min-width: 561px) and (max-width: 860px) {
+@media (min-width: 561px) and (max-width: 860px) {
   .dash-stats-wrapper.mode-all .dash-stats-cards-grid,
   .dash-stats-cards-grid.mode-all-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-@container app-content (min-width: 861px) and (max-width: 1180px) {
+@media (min-width: 861px) and (max-width: 1180px) {
   .dash-stats-wrapper.mode-all .dash-stats-cards-grid,
   .dash-stats-cards-grid.mode-all-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
-@container app-content (min-width: 1181px) {
+@media (min-width: 1181px) {
   .dash-stats-wrapper.mode-all .dash-stats-cards-grid,
   .dash-stats-cards-grid.mode-all-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));

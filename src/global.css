@@ -338,8 +338,6 @@ body {
   min-height: 0;
   overflow: hidden;
   min-width: 0;
-  container-type: inline-size;
-  container-name: app-main;
 }
 
 @media (max-width: 768px) {
@@ -376,8 +374,6 @@ body {
   padding: 1.5rem;
   background: var(--surface-1);
   box-sizing: border-box;
-  container-type: inline-size;
-  container-name: app-content;
 }
 
 .show-on-mobile {
@@ -432,25 +428,33 @@ body {
   }
 }
 
-/* ─── Container queries: responsive middle screen when agent sidebar is open ── */
-@media (min-width: 769px) {
-  @container app-main (max-width: 860px) {
-    .hide-on-mobile {
-      display: none !important;
-    }
-    .app-topbar {
-      --topbar-padding-x: 0.75rem;
-      padding-left: 0.75rem !important;
-      padding-right: 0.75rem !important;
-    }
-    .app-content:not(:has(> .page-full)) {
-      padding: 1rem !important;
-    }
+/* ─── Responsive middle screen when agent sidebar is open or viewport is narrow ── */
+@media (max-width: 860px) {
+  .hide-on-mobile {
+    display: none !important;
+  }
+  .app-topbar {
+    --topbar-padding-x: 0.75rem;
+    padding-left: 0.75rem !important;
+    padding-right: 0.75rem !important;
+  }
+  .app-content:not(:has(> .page-full)) {
+    padding: 1rem !important;
   }
 }
 
-.app-layout.agent-open .app-topbar .hide-on-mobile {
+.app-layout.agent-open .hide-on-mobile {
   display: none !important;
+}
+
+.app-layout.agent-open .app-topbar {
+  --topbar-padding-x: 0.75rem;
+  padding-left: 0.75rem !important;
+  padding-right: 0.75rem !important;
+}
+
+.app-layout.agent-open .app-content:not(:has(> .page-full)) {
+  padding: 1rem !important;
 }
 
 /* ─── macOS Mobile Dock Slider (Exact Tabs Design) ───────────────────── */
@@ -582,51 +586,49 @@ body {
   }
 }
 
-/* 2. Container query: when middle workspace area is narrower than 768px (e.g. agent sidebar open or screen got smaller) */
-@container app-main (max-width: 768px) {
-  .tabs-desktop,
-  .pt-desktop,
-  .rt-desktop,
-  .at-desktop,
-  .tt-desktop,
-  .st-desktop,
-  .jt-desktop,
-  .format-tabs-desktop {
-    display: none !important;
-  }
-  .tabs-mobile-dock {
-    display: flex !important;
-    position: fixed !important;
-    bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px)) !important;
-    left: calc(var(--sidebar-width, 0px) + (100vw - var(--sidebar-width, 0px) - var(--agent-panel-width, 0px)) / 2) !important;
-    transform: translateX(-50%) !important;
-    z-index: 90 !important;
-    width: max-content !important;
-    max-width: calc(100vw - var(--sidebar-width, 0px) - var(--agent-panel-width, 0px) - 1.5rem) !important;
-    background: var(--surface-3) !important;
-    padding: 4px 4px !important;
-    border-radius: 0.625rem !important;
-    height: 40px !important;
-    border: 1px solid var(--border) !important;
-    box-sizing: border-box !important;
-    align-items: center !important;
-    box-shadow: var(--shadow-lg, 0 4px 12px rgba(0,0,0,0.25)) !important;
-    transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.25s ease, left 0.15s ease, width 0.15s ease, bottom 0.2s ease !important;
-  }
-  .tabs-mobile-dock.dock-hidden {
-    transform: translate(-50%, calc(100% + 2rem + env(safe-area-inset-bottom, 0px))) !important;
-    opacity: 0 !important;
-    pointer-events: none !important;
-  }
-  .has-android-3button .tabs-mobile-dock {
-    bottom: calc(4rem + env(safe-area-inset-bottom, 0px)) !important;
-  }
-  .has-android-3button .tabs-mobile-dock.dock-hidden {
-    transform: translate(-50%, calc(100% + 5rem + env(safe-area-inset-bottom, 0px))) !important;
-  }
-  .app-content:not(:has(> .page-full)) {
-    padding-bottom: calc(5rem + env(safe-area-inset-bottom, 0px)) !important;
-  }
+/* 2. Responsive dock: when agent sidebar is open or workspace is narrower */
+.app-layout.agent-open .tabs-desktop,
+.app-layout.agent-open .pt-desktop,
+.app-layout.agent-open .rt-desktop,
+.app-layout.agent-open .at-desktop,
+.app-layout.agent-open .tt-desktop,
+.app-layout.agent-open .st-desktop,
+.app-layout.agent-open .jt-desktop,
+.app-layout.agent-open .format-tabs-desktop {
+  display: none !important;
+}
+.app-layout.agent-open .tabs-mobile-dock {
+  display: flex !important;
+  position: fixed !important;
+  bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px)) !important;
+  left: calc(var(--sidebar-width, 0px) + (100vw - var(--sidebar-width, 0px) - var(--agent-panel-width, 0px)) / 2) !important;
+  transform: translateX(-50%) !important;
+  z-index: 90 !important;
+  width: max-content !important;
+  max-width: calc(100vw - var(--sidebar-width, 0px) - var(--agent-panel-width, 0px) - 1.5rem) !important;
+  background: var(--surface-3) !important;
+  padding: 4px 4px !important;
+  border-radius: 0.625rem !important;
+  height: 40px !important;
+  border: 1px solid var(--border) !important;
+  box-sizing: border-box !important;
+  align-items: center !important;
+  box-shadow: var(--shadow-lg, 0 4px 12px rgba(0,0,0,0.25)) !important;
+  transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.25s ease, left 0.15s ease, width 0.15s ease, bottom 0.2s ease !important;
+}
+.app-layout.agent-open .tabs-mobile-dock.dock-hidden {
+  transform: translate(-50%, calc(100% + 2rem + env(safe-area-inset-bottom, 0px))) !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+.app-layout.agent-open .has-android-3button .tabs-mobile-dock {
+  bottom: calc(4rem + env(safe-area-inset-bottom, 0px)) !important;
+}
+.app-layout.agent-open .has-android-3button .tabs-mobile-dock.dock-hidden {
+  transform: translate(-50%, calc(100% + 5rem + env(safe-area-inset-bottom, 0px))) !important;
+}
+.app-layout.agent-open .app-content:not(:has(> .page-full)) {
+  padding-bottom: calc(5rem + env(safe-area-inset-bottom, 0px)) !important;
 }
 
 /* 3. Smooth dragging state for AgentChatSidebar resizing */
@@ -1823,19 +1825,19 @@ body.agent-resizing .tabs-mobile-dock {
   width: 100%;
 }
 
-@container app-content (max-width: 560px) {
+@media (max-width: 560px) {
   .bottom-grid {
     grid-template-columns: repeat(1, minmax(0, 1fr));
   }
 }
 
-@container app-content (min-width: 561px) and (max-width: 1180px) {
+@media (min-width: 561px) and (max-width: 1180px) {
   .bottom-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-@container app-content (min-width: 1181px) {
+@media (min-width: 1181px) {
   .bottom-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }

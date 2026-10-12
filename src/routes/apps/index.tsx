@@ -386,25 +386,25 @@ const PAGE_STYLE = `
     box-sizing: border-box;
   }
 
-  @container app-content (max-width: 560px) {
+  @media (max-width: 560px) {
     .apps-grid {
       grid-template-columns: repeat(1, minmax(0, 1fr));
     }
   }
 
-  @container app-content (min-width: 561px) and (max-width: 860px) {
+  @media (min-width: 561px) and (max-width: 860px) {
     .apps-grid {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
 
-  @container app-content (min-width: 861px) and (max-width: 1180px) {
+  @media (min-width: 861px) and (max-width: 1180px) {
     .apps-grid {
       grid-template-columns: repeat(3, minmax(0, 1fr));
     }
   }
 
-  @container app-content (min-width: 1181px) {
+  @media (min-width: 1181px) {
     .apps-grid {
       grid-template-columns: repeat(4, minmax(0, 1fr));
     }

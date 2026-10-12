@@ -276,7 +276,7 @@
   }
 }
 
-@container app-content (max-width: 768px) {
+@media (max-width: 768px) {
   .filter-bar-container {
     flex-direction: column;
     align-items: stretch;
@@ -330,7 +330,7 @@
   }
 }
 
-/* Grid Layout: 4 to 3 to 2 to 1 columns responsive via @container app-content */
+/* Grid Layout: 4 to 3 to 2 to 1 columns responsive via @media */
 .insights-cards-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
@@ -345,25 +345,25 @@
   opacity: 0.78;
 }
 
-@container app-content (max-width: 560px) {
+@media (max-width: 560px) {
   .insights-cards-grid {
     grid-template-columns: repeat(1, minmax(0, 1fr));
   }
 }
 
-@container app-content (min-width: 561px) and (max-width: 860px) {
+@media (min-width: 561px) and (max-width: 860px) {
   .insights-cards-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-@container app-content (min-width: 861px) and (max-width: 1180px) {
+@media (min-width: 861px) and (max-width: 1180px) {
   .insights-cards-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
-@container app-content (min-width: 1181px) {
+@media (min-width: 1181px) {
   .insights-cards-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }

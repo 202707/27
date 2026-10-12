@@ -49,8 +49,11 @@ const STYLES = `
     top: 0;
     bottom: 0;
     height: 100%;
+    height: 100vh;
     height: 100dvh;
+    max-height: 100vh;
     max-height: 100dvh;
+    box-sizing: border-box;
     background: var(--surface-2);
     display: flex;
     flex-direction: column;
