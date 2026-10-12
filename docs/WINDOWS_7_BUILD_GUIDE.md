@@ -22,7 +22,7 @@ This build is isolated from the main release pipeline:
 
 2. **Fixed WebView2 Runtime 109 CAB File**:
    * Download the official Microsoft archive:
-     [Microsoft.WebView2.FixedVersionRuntime.109.0.1518.78.x64.cab](https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/0612444b-4a57-41a4-9662-79013dfeb8bb/Microsoft.WebView2.FixedVersionRuntime.109.0.1518.78.x64.cab) (~130 MB).
+     [Microsoft.WebView2.FixedVersionRuntime.109.0.1518.78.x64.cab](https://github.com/westinyang/WebView2RuntimeArchive/releases/download/109.0.1518.78/Microsoft.WebView2.FixedVersionRuntime.109.0.1518.78.x64.cab) (~130 MB).
 
 ---
 

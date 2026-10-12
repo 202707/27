@@ -4,9 +4,23 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      target_job:
+        description: 'Target build job to run'
+        required: false
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - win7-only
+      tag_name:
+        description: 'Release tag name (e.g. v0.0.22)'
+        required: false
+        default: 'v0.0.22'
 
 jobs:
   release:
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.target_job != 'win7-only')
     permissions:
       contents: write
     strategy:
@@ -96,6 +110,7 @@ jobs:
 
   release-android:
     needs: [release]
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.target_job != 'win7-only')
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -241,6 +256,7 @@ jobs:
 
   release-win7:
     needs: [release]
+    if: always() && (needs.release.result == 'success' || needs.release.result == 'skipped' || github.event_name == 'workflow_dispatch')
     permissions:
       contents: write
     runs-on: windows-latest
@@ -273,10 +289,17 @@ jobs:
       - name: Download & Extract Fixed WebView2 Runtime 109
         shell: pwsh
         run: |
-          $wv2Url = "https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/0612444b-4a57-41a4-9662-79013dfeb8bb/Microsoft.WebView2.FixedVersionRuntime.109.0.1518.78.x64.cab"
-          Invoke-WebRequest -Uri $wv2Url -OutFile "src-tauri\wv2.cab"
-          expand "src-tauri\wv2.cab" -F:* "src-tauri\Microsoft.WebView2.FixedVersionRuntime.109.0.1518.78.x64"
-          Remove-Item "src-tauri\wv2.cab"
+          New-Item -ItemType Directory -Force -Path "src-tauri\Microsoft.WebView2.FixedVersionRuntime.109.0.1518.78.x64" | Out-Null
+          $wv2Url = "https://github.com/westinyang/WebView2RuntimeArchive/releases/download/109.0.1518.78/Microsoft.WebView2.FixedVersionRuntime.109.0.1518.78.x64.cab"
+          Write-Host "Downloading Fixed WebView2 109 Runtime from $wv2Url..."
+          Invoke-WebRequest -Uri $wv2Url -OutFile "src-tauri\wv2.cab" -UserAgent "Mozilla/5.0"
+          Write-Host "Extracting CAB archive..."
+          if (Get-Command 7z -ErrorAction SilentlyContinue) {
+            7z x "src-tauri\wv2.cab" -o"src-tauri\Microsoft.WebView2.FixedVersionRuntime.109.0.1518.78.x64" -y
+          } else {
+            expand.exe "src-tauri\wv2.cab" -F:* "src-tauri\Microsoft.WebView2.FixedVersionRuntime.109.0.1518.78.x64"
+          }
+          Remove-Item "src-tauri\wv2.cab" -Force
 
       - name: install frontend dependencies
         run: npm install --legacy-peer-deps
@@ -328,7 +351,7 @@ jobs:
               Copy-Item $sigFile.FullName -Destination "src-tauri\target\release\bundle\win7-release\$win7ZipName.sig"
             }
 
-            $tag = "${{ github.ref_name }}"
+            $tag = if ("${{ inputs.tag_name }}" -ne "") { "${{ inputs.tag_name }}" } elseif ("${{ github.ref_name }}" -eq "main") { "v0.0.22" } else { "${{ github.ref_name }}" }
             $date = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
             $manifest = @{
               version = $tag
@@ -346,11 +369,11 @@ jobs:
 
       - name: Upload Windows 7 Installer and Updater to Release
         uses: softprops/action-gh-release@v2
-        if: startsWith(github.ref, 'refs/tags/')
+        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
         with:
           repository: businesskitai/businesskit
           token: ${{ secrets.GH_RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
-          tag_name: ${{ github.ref_name }}
+          tag_name: ${{ inputs.tag_name || (github.ref_name == 'main' && 'v0.0.22' || github.ref_name) }}
           draft: false
           files: |
             src-tauri/target/release/bundle/win7-release/*

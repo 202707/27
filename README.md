@@ -86,8 +86,9 @@ Start-Process -FilePath "$env:TEMP\vc_redist.x64.exe" -ArgumentList "/passive", 
 
 # 3. Download the last compatible Fixed-Version WebView2 Runtime (Chromium 109 for Win 7/8)
 
-$wv2Url = "https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/0612444b-4a57-41a4-9662-79013dfeb8bb/Microsoft.WebView2.FixedVersionRuntime.109.0.1518.78.x64.cab"
-Invoke-WebRequest -Uri $wv2Url -OutFile "$env:TEMP\wv2.cab"
+$wv2Url = "https://github.com/westinyang/WebView2RuntimeArchive/releases/download/109.0.1518.78/Microsoft.WebView2.FixedVersionRuntime.109.0.1518.78.x64.cab"
+Invoke-WebRequest -Uri $wv2Url -OutFile "$env:TEMP\wv2.cab" -UserAgent "Mozilla/5.0"
+New-Item -ItemType Directory -Force -Path "$env:ProgramFiles\Microsoft\EdgeWebView" | Out-Null
 expand "$env:TEMP\wv2.cab" -F:* "$env:ProgramFiles\Microsoft\EdgeWebView"
 
 # Register the fixed WebView2 runtime path globally for apps to locate
