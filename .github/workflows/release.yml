@@ -280,6 +280,11 @@ jobs:
           Write-Host "Resolved release tag: $tag"
           "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
+      - name: Use Windows 7 Compatible Lockfile
+        shell: pwsh
+        run: |
+          Copy-Item "src-tauri\Cargo.win7.lock" -Destination "src-tauri\Cargo.lock" -Force
+
       - name: install node
         uses: actions/setup-node@v4
         with:
