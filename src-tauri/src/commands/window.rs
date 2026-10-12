@@ -60,6 +60,11 @@ pub async fn app_is_maximized(#[allow(unused_variables)] window: WebviewWindow) 
     }
 }
 
+#[tauri::command]
+pub async fn app_is_windows_7() -> Result<bool, String> {
+    Ok(crate::commands::updater::is_windows_7())
+}
+
 /// Open a new native desktop window bound to a specific profile/project.
 #[tauri::command]
 pub async fn open_profile_window(

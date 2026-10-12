@@ -61,6 +61,10 @@ const STYLES = `
       display: none !important;
     }
   }
+
+  :global(.is-win7) .app-titlebar {
+    display: none !important;
+  }
 `;
 
 export default component$<TitleBarProps>(({ title }) => {
@@ -73,6 +77,7 @@ export default component$<TitleBarProps>(({ title }) => {
   const isDesktop = useSignal(true);
   const showControls = useSignal(false);
   const isMaximized = useSignal(false);
+  const isWin7 = useSignal(false);
 
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async () => {
@@ -87,6 +92,24 @@ export default component$<TitleBarProps>(({ title }) => {
 
     const isMac = userAgent.includes("Mac") || platform.includes("Mac");
     showControls.value = !isTouchOrMobile && !isMac;
+
+    // Detect Windows 7 / 8
+    const win7Detected = /Windows NT 6\.[123]/i.test(userAgent);
+    if (win7Detected) {
+      isWin7.value = true;
+      document.documentElement.classList.add("is-win7");
+    }
+
+    try {
+      const { invoke } = await import("@tauri-apps/api/core");
+      const win7 = await invoke("app_is_windows_7") as boolean;
+      if (win7) {
+        isWin7.value = true;
+        document.documentElement.classList.add("is-win7");
+      }
+    } catch {
+      // Running outside Tauri or web preview
+    }
 
     try {
       const { invoke } = await import("@tauri-apps/api/core");
@@ -156,6 +179,10 @@ export default component$<TitleBarProps>(({ title }) => {
       }
     }
   });
+
+  if (isWin7.value) {
+    return null;
+  }
 
   return (
     <div class="app-titlebar" data-tauri-drag-region>

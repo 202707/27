@@ -254,6 +254,22 @@ body {
   --topbar-padding-x: 1.5rem;
 }
 
+:root.is-win7 {
+  --titlebar-height: 0px !important;
+}
+
+.is-win7 .app-titlebar {
+  display: none !important;
+}
+
+.is-win7 .app-layout {
+  padding-top: 0 !important;
+}
+
+.is-win7 .app-sidebar {
+  top: 0 !important;
+}
+
 @media (max-width: 768px), (hover: none) and (pointer: coarse) {
   :root {
     --titlebar-height: 0px;

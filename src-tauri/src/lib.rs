@@ -416,7 +416,18 @@ pub fn run() {
 
             #[cfg(any(target_os = "windows", target_os = "linux"))]
             if let Some(window) = app.get_webview_window("main") {
-                let _ = window.set_decorations(false);
+                #[cfg(target_os = "windows")]
+                {
+                    if crate::commands::updater::is_windows_7() {
+                        let _ = window.set_decorations(true);
+                    } else {
+                        let _ = window.set_decorations(false);
+                    }
+                }
+                #[cfg(not(target_os = "windows"))]
+                {
+                    let _ = window.set_decorations(false);
+                }
             }
 
             // Cleanup any legacy exposed ~/creds or ~/files/creds directories
@@ -498,6 +509,7 @@ pub fn run() {
             commands::window::app_toggle_maximize_window,
             commands::window::app_close_window,
             commands::window::app_is_maximized,
+            commands::window::app_is_windows_7,
             // App Updates & Direct OS Downloads
             commands::updater::get_update_download_info,
             commands::updater::start_update_download,

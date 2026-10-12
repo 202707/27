@@ -150,6 +150,23 @@ export default component$(() => {
     updateNavDetection();
     window.addEventListener("resize", updateNavDetection, { passive: true });
 
+    // Windows 7 / 8 detection (native Aero titlebar mode)
+    const isWin7 = /Windows NT 6\.[123]/i.test(navigator.userAgent);
+    if (isWin7) {
+      document.documentElement.classList.add("is-win7");
+    }
+    (async () => {
+      try {
+        const { invoke } = await import("@tauri-apps/api/core");
+        const win7 = await invoke("app_is_windows_7") as boolean;
+        if (win7) {
+          document.documentElement.classList.add("is-win7");
+        }
+      } catch {
+        // Outside Tauri or web preview
+      }
+    })();
+
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
       // Cmd+Shift+K / Ctrl+Shift+K / Cmd+Shift+E to toggle SQL Runner
       if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === "K" || e.key === "k" || e.key === "E" || e.key === "e")) {
