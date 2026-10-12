@@ -70,9 +70,9 @@
   flex-wrap: nowrap;
 }
 
-/* Toggle Container (AgentTabs style with surface-2 background, fits ~9 items on screen then smoothly scrolls) */
+/* Toggle Container (AgentTabs style with surface-2 background, hugs content tightly with no empty space then smoothly scrolls when constrained) */
 .category-toggle-container {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 0.25rem;
   background: var(--surface-2);
@@ -86,7 +86,9 @@
   scrollbar-width: none;
   -ms-overflow-style: none;
   -webkit-overflow-scrolling: touch;
-  flex: 1;
+  flex: 0 1 auto;
+  width: max-content;
+  max-width: 100%;
   min-width: 0;
 }
 
@@ -232,7 +234,8 @@
     gap: 0.5rem;
   }
   .category-toggle-container {
-    width: 100%;
+    width: max-content;
+    max-width: 100%;
   }
   .filter-right-actions {
     width: 100%;
