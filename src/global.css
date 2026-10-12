@@ -1914,6 +1914,21 @@ body.agent-resizing .tabs-mobile-dock {
   }
 }
 
+/* Apps Page Grid Responsive Reflow when AgentChatSidebar is open */
+@media (max-width: 1550px) {
+  .app-layout.agent-open .apps-grid,
+  .app-main.agent-open .apps-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+
+@media (max-width: 900px) {
+  .app-layout.agent-open .apps-grid,
+  .app-main.agent-open .apps-grid {
+    grid-template-columns: repeat(1, minmax(0, 1fr)) !important;
+  }
+}
+
 /* Dashboard Bottom Card Base */
 .dash-bottom-card {
   display: flex;

@@ -9,7 +9,7 @@
 //
 // IPC commands used: get_installed_apps, install_app
 
-import { component$, useSignal, useStylesScoped$, $, type QRL, useComputed$, useVisibleTask$ } from "@builder.io/qwik";
+import { component$, useSignal, useStyles$, $, type QRL, useComputed$, useVisibleTask$ } from "@builder.io/qwik";
 import { useNavigate } from "@builder.io/qwik-city";
 import type { DocumentHead } from "@builder.io/qwik-city";
 import { LuSearch, LuX } from "@qwikest/icons/lucide";
@@ -378,6 +378,14 @@ const CATEGORIES = [
 const LIVE_LABELS = ["LIVE NOW", "TRY NOW", "NEW EVENT"] as const;
 
 const PAGE_STYLE = `
+  .apps-grid-wrap,
+  .category-section {
+    width: 100%;
+    box-sizing: border-box;
+    container-type: inline-size;
+    container-name: apps-grid-wrap;
+  }
+
   .apps-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
@@ -407,6 +415,31 @@ const PAGE_STYLE = `
   @media (min-width: 1181px) {
     .apps-grid {
       grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+
+  /* Scoped Container Queries for apps-grid-wrap (seamless reflow on sidebar open / resize) */
+  @container apps-grid-wrap (max-width: 560px) {
+    .apps-grid {
+      grid-template-columns: repeat(1, minmax(0, 1fr)) !important;
+    }
+  }
+
+  @container apps-grid-wrap (min-width: 561px) and (max-width: 860px) {
+    .apps-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    }
+  }
+
+  @container apps-grid-wrap (min-width: 861px) and (max-width: 1180px) {
+    .apps-grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    }
+  }
+
+  @container apps-grid-wrap (min-width: 1181px) {
+    .apps-grid {
+      grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
     }
   }
 
@@ -500,7 +533,7 @@ const PAGE_STYLE = `
 const appsSessionCache: { current: string[] | null } = { current: null };
 
 export default component$(() => {
-  useStylesScoped$(PAGE_STYLE);
+  useStyles$(PAGE_STYLE);
   const ctx = useAppContext();
   const viewMode = ctx.viewMode.value;
   const nav = useNavigate();
@@ -734,11 +767,13 @@ export default component$(() => {
           </button>
         </div>
       ) : viewMode === "grid" ? (
-        <section class="apps-grid">
-          {filteredApps.value.map((app, index) => renderAppCard(app, index, "grid"))}
-        </section>
+        <div class="apps-grid-wrap">
+          <section class="apps-grid">
+            {filteredApps.value.map((app, index) => renderAppCard(app, index, "grid"))}
+          </section>
+        </div>
       ) : (
-        <div>
+        <div class="apps-grid-wrap">
           {CATEGORIES.map((category) => {
             const categoryApps = filteredApps.value.filter((a) => a.category === category);
             const isBusinessPos = category === "Business & POS";
