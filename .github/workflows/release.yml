@@ -14,9 +14,9 @@ on:
           - all
           - win7-only
       tag_name:
-        description: 'Release tag name (e.g. v0.0.22)'
+        description: 'Release tag name (optional, auto-detected from tag or Cargo.toml if blank)'
         required: false
-        default: 'v0.0.22'
+        default: ''
 
 jobs:
   release:
@@ -264,6 +264,23 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: false
+          fetch-depth: 0
+
+      - name: Resolve Release Tag
+        id: resolve_tag
+        shell: pwsh
+        run: |
+          $inputTag = "${{ inputs.tag_name }}".Trim()
+          if (-not [string]::IsNullOrEmpty($inputTag)) {
+            $tag = $inputTag
+          } elseif ($env:GITHUB_REF_TYPE -eq 'tag') {
+            $tag = $env:GITHUB_REF_NAME
+          } else {
+            $cargoVer = (Get-Content "src-tauri\Cargo.toml" | Select-String '^version\s*=\s*"([^"]+)"').Matches.Groups[1].Value.Trim()
+            $tag = "v$cargoVer"
+          }
+          Write-Host "Resolved release tag: $tag"
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
       - name: install node
         uses: actions/setup-node@v4
@@ -351,7 +368,7 @@ jobs:
               Copy-Item $sigFile.FullName -Destination "src-tauri\target\release\bundle\win7-release\$win7ZipName.sig"
             }
 
-            $tag = if ("${{ inputs.tag_name }}" -ne "") { "${{ inputs.tag_name }}" } elseif ("${{ github.ref_name }}" -eq "main") { "v0.0.22" } else { "${{ github.ref_name }}" }
+            $tag = "${{ steps.resolve_tag.outputs.tag }}"
             $date = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
             $manifest = @{
               version = $tag
@@ -373,7 +390,7 @@ jobs:
         with:
           repository: businesskitai/businesskit
           token: ${{ secrets.GH_RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
-          tag_name: ${{ inputs.tag_name || (github.ref_name == 'main' && 'v0.0.22' || github.ref_name) }}
+          tag_name: ${{ steps.resolve_tag.outputs.tag }}
           draft: false
           files: |
             src-tauri/target/release/bundle/win7-release/*
