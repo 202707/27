@@ -117,17 +117,8 @@ if (fs.existsSync(mcpServerPath)) {
   console.log(`\x1b[32m✓\x1b[0m src-tauri/src/commands/agents/mcp_server.rs (${newVersion})`);
 }
 
-// 7. src-tauri/src/commands/updater.rs
-const updaterPath = path.join(ROOT_DIR, 'src-tauri', 'src', 'commands', 'updater.rs');
-if (fs.existsSync(updaterPath)) {
-  let updaterContent = fs.readFileSync(updaterPath, 'utf8');
-  updaterContent = updaterContent.replace(
-    /const FALLBACK_VERSION:\s*&str\s*=\s*"[^"]+";/,
-    `const FALLBACK_VERSION: &str = "${newVersion}";`
-  );
-  fs.writeFileSync(updaterPath, updaterContent, 'utf8');
-  console.log(`\x1b[32m✓\x1b[0m src-tauri/src/commands/updater.rs (FALLBACK_VERSION: ${newVersion})`);
-}
+// 7. src-tauri/src/commands/updater.rs (uses env!("CARGO_PKG_VERSION") dynamically)
+console.log(`\x1b[32m✓\x1b[0m src-tauri/src/commands/updater.rs (dynamic CARGO_PKG_VERSION: ${newVersion})`);
 
 // 8. src/components/app/AppTopbar.tsx
 const topbarPath = path.join(ROOT_DIR, 'src', 'components', 'app', 'AppTopbar.tsx');

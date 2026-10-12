@@ -239,3 +239,122 @@ jobs:
           releaseFiles: src-tauri/gen/android/app/build/outputs/bundle/**/*.aab
           track: internal
 
+  release-win7:
+    needs: [release]
+    permissions:
+      contents: write
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+
+      - name: install node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: install Rust 1.77.2
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.77.2
+          targets: x86_64-pc-windows-msvc
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          key: win7-x86_64-pc-windows-msvc
+
+      - name: Install NASM
+        run: |
+          choco install nasm
+          echo "C:\Program Files\NASM" >> $env:GITHUB_PATH
+
+      - name: Download & Extract Fixed WebView2 Runtime 109
+        shell: pwsh
+        run: |
+          $wv2Url = "https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/0612444b-4a57-41a4-9662-79013dfeb8bb/Microsoft.WebView2.FixedVersionRuntime.109.0.1518.78.x64.cab"
+          Invoke-WebRequest -Uri $wv2Url -OutFile "src-tauri\wv2.cab"
+          expand "src-tauri\wv2.cab" -F:* "src-tauri\Microsoft.WebView2.FixedVersionRuntime.109.0.1518.78.x64"
+          Remove-Item "src-tauri\wv2.cab"
+
+      - name: install frontend dependencies
+        run: npm install --legacy-peer-deps
+
+      - name: Build Windows 7 Bundle
+        env:
+          GITHUB_TOKEN: ${{ secrets.GH_RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY || secrets.TAURI_PRIVATE_KEY }}
+          TAURI_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY || secrets.TAURI_PRIVATE_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          WORKOS_API_KEY: ${{ secrets.WORKOS_API_KEY }}
+          WORKOS_CLIENT_ID: ${{ secrets.WORKOS_CLIENT_ID }}
+          WORKOS_REDIRECT_URI: ${{ secrets.WORKOS_REDIRECT_URI }}
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+          ENCRYPTION_SECRET: ${{ secrets.ENCRYPTION_SECRET }}
+          SES_REGION: ${{ secrets.SES_REGION }}
+          SES_ACCESS_KEY: ${{ secrets.SES_ACCESS_KEY }}
+          SES_SECRET_KEY: ${{ secrets.SES_SECRET_KEY }}
+          SES_FROM_EMAIL: ${{ secrets.SES_FROM_EMAIL }}
+          SES_FROM_NAME: ${{ secrets.SES_FROM_NAME }}
+          PADDLE_ENVIRONMENT: ${{ secrets.PADDLE_ENVIRONMENT }}
+          PADDLE_API_KEY: ${{ secrets.PADDLE_API_KEY }}
+          PADDLE_CHECKOUT_URL: ${{ secrets.PADDLE_CHECKOUT_URL }}
+        run: npm run build:win7
+
+      - name: Rename and Prepare Win7 Artifacts
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "src-tauri\target\release\bundle\win7-release" | Out-Null
+          
+          # Copy and rename .exe installers
+          Get-ChildItem -Path "src-tauri\target\release\bundle\nsis\*.exe" | ForEach-Object {
+            $newName = $_.Name -replace "-setup\.exe$", "-win7-setup.exe"
+            if ($newName -eq $_.Name) { $newName = $_.BaseName + "-win7" + $_.Extension }
+            Copy-Item $_.FullName -Destination "src-tauri\target\release\bundle\win7-release\$newName"
+          }
+
+          # Handle updater zip & signature artifacts
+          $zipFile = Get-ChildItem -Path "src-tauri\target\release\bundle\nsis\*.nsis.zip" | Select-Object -First 1
+          if ($zipFile) {
+            $win7ZipName = $zipFile.Name -replace "-setup\.nsis\.zip$", "-win7-setup.nsis.zip"
+            Copy-Item $zipFile.FullName -Destination "src-tauri\target\release\bundle\win7-release\$win7ZipName"
+
+            $sigFile = Get-ChildItem -Path "$($zipFile.FullName).sig" -ErrorAction SilentlyContinue
+            $sigContent = ""
+            if ($sigFile) {
+              $sigContent = (Get-Content $sigFile.FullName -Raw).Trim()
+              Copy-Item $sigFile.FullName -Destination "src-tauri\target\release\bundle\win7-release\$win7ZipName.sig"
+            }
+
+            $tag = "${{ github.ref_name }}"
+            $date = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+            $manifest = @{
+              version = $tag
+              notes = "BusinessKit Windows 7 Release $tag"
+              pub_date = $date
+              platforms = @{
+                "windows-x86_64" = @{
+                  signature = $sigContent
+                  url = "https://github.com/businesskitai/businesskit/releases/download/$tag/$win7ZipName"
+                }
+              }
+            } | ConvertTo-Json -Depth 5
+            Set-Content -Path "src-tauri\target\release\bundle\win7-release\latest-win7.json" -Value $manifest
+          }
+
+      - name: Upload Windows 7 Installer and Updater to Release
+        uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          repository: businesskitai/businesskit
+          token: ${{ secrets.GH_RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          tag_name: ${{ github.ref_name }}
+          draft: false
+          files: |
+            src-tauri/target/release/bundle/win7-release/*
+          fail_on_unmatched_files: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GH_RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+

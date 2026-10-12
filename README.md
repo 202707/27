@@ -66,3 +66,44 @@ npm run tauri dev
 See [docs/CONTEXT.md](docs/CONTEXT.md) for full development, build, and mobile deployment instructions.
 
 **Note:** always test and verify all the changes then we can say its done
+
+Use the official Debian 12 "Netinst" ISO (x86_64):
+<https://www.debian.org/distrib/>
+Download: debian-12.x.x-amd64-netinst.iso
+During installation, when prompted at the Software selection screen:
+Check: Debian desktop environment & XFCE
+Check: standard system utilities
+Uncheck: GNOME
+
+# 1. Ensure TLS 1.2 is enabled for downloads
+
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+
+# 2. Download and install Microsoft Visual C++ Redistributable (Required by Rust binaries)
+
+Invoke-WebRequest -Uri "<https://aka.ms/vs/17/release/vc_redist.x64.exe>" -OutFile "$env:TEMP\vc_redist.x64.exe"
+Start-Process -FilePath "$env:TEMP\vc_redist.x64.exe" -ArgumentList "/passive", "/norestart" -Wait
+
+# 3. Download the last compatible Fixed-Version WebView2 Runtime (Chromium 109 for Win 7/8)
+
+$wv2Url = "https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/0612444b-4a57-41a4-9662-79013dfeb8bb/Microsoft.WebView2.FixedVersionRuntime.109.0.1518.78.x64.cab"
+Invoke-WebRequest -Uri $wv2Url -OutFile "$env:TEMP\wv2.cab"
+expand "$env:TEMP\wv2.cab" -F:* "$env:ProgramFiles\Microsoft\EdgeWebView"
+
+# Register the fixed WebView2 runtime path globally for apps to locate
+
+[Environment]::SetEnvironmentVariable("WEBVIEW2_BROWSER_EXECUTABLE_FOLDER", "$env:ProgramFiles\Microsoft\EdgeWebView", "Machine")
+
+# 4. Download and Install VxKex (Windows 7/8 API Compatibility Extension)
+
+# This intercepts Windows 10 API calls from your compiled app and shims them on Win 7
+
+$vxkexUrl = "https://github.com/vxiiduu/VxKex/releases/download/Version1.1.1.1340/VxKexLdr-1.1.1.1340.exe"
+Invoke-WebRequest -Uri $vxkexUrl -OutFile "$env:TEMP\vxkex.exe"
+Start-Process -FilePath "$env:TEMP\vxkex.exe" -ArgumentList "/SILENT" -Wait
+
+# 5. Enable VxKex API Emulation on your BusinessKit executable
+
+# (Replace the path with where BusinessKit.exe is placed)
+
+& "C:\Program Files\VxKex\VxKexLdr.exe" /enable "C:\Program Files\BusinessKit\BusinessKit.exe" /os win10

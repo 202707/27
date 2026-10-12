@@ -1,6 +1,6 @@
 {
   "name": "businesskit",
-  "version": "0.0.21",
+  "version": "0.0.22",
   "description": "Blank project with routing included",
   "engines": {
     "node": "^18.17.0 || ^20.3.0 || >=21.0.0"
@@ -32,7 +32,8 @@
     "android:dev:device": "export PATH=\"$HOME/.cargo/bin:$PATH\"; /Users/2.o/Library/Android/sdk/platform-tools/adb reverse tcp:5175 tcp:5175 && cargo tauri android dev -c src-tauri/tauri.android.conf.json",
     "android:build": "export PATH=\"$HOME/.cargo/bin:$PATH\"; cargo tauri android build --target aarch64 --apk",
     "android:build:aab": "export PATH=\"$HOME/.cargo/bin:$PATH\"; cargo tauri android build --target aarch64 --aab",
-    "build:desktop": "export PATH=\"$HOME/.cargo/bin:$PATH\"; export $(grep -v '^#' .env | xargs) && cargo tauri build"
+    "build:desktop": "export PATH=\"$HOME/.cargo/bin:$PATH\"; export $(grep -v '^#' .env | xargs) && cargo tauri build",
+    "build:win7": "npm run tauri build -- --config src-tauri/tauri.win7.conf.json"
   },
   "devDependencies": {
     "@builder.io/qwik": "^1.20.0",

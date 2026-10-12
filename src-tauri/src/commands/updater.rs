@@ -36,12 +36,24 @@ pub struct UpdateDownloadInfo {
 
 const REPO_OWNER: &str = "businesskitai";
 const REPO_NAME: &str = "businesskit";
-const FALLBACK_VERSION: &str = "0.0.21";
 
 /// Compares two semver strings (e.g. "0.0.21" vs "0.0.20"). Returns true if `latest` is strictly newer than `current`.
 pub fn is_newer_version(latest_tag: &str, current_ver: &str) -> bool {
-    let clean_latest = latest_tag.trim_start_matches('v').trim();
-    let clean_current = current_ver.trim_start_matches('v').trim();
+    let clean_latest = latest_tag
+        .trim_start_matches('v')
+        .trim()
+        .split('-')
+        .next()
+        .unwrap_or("")
+        .trim();
+    let clean_current = current_ver
+        .trim_start_matches('v')
+        .trim()
+        .split('-')
+        .next()
+        .unwrap_or("")
+        .trim();
+
     if clean_latest.is_empty() || clean_current.is_empty() || clean_latest == clean_current {
         return false;
     }
@@ -66,6 +78,67 @@ pub fn is_newer_version(latest_tag: &str, current_ver: &str) -> bool {
             return false;
         }
     }
+    false
+}
+
+/// Detects whether the app is running on or packaged for Windows 7 / 8 / 8.1.
+pub fn is_windows_7() -> bool {
+    // 1. Check if the fixed runtime folder exists next to the current executable
+    if let Ok(exe_path) = std::env::current_exe() {
+        if let Some(parent) = exe_path.parent() {
+            if parent
+                .join("Microsoft.WebView2.FixedVersionRuntime.109.0.1518.78.x64")
+                .exists()
+            {
+                return true;
+            }
+            if let Ok(entries) = std::fs::read_dir(parent) {
+                for entry in entries.flatten() {
+                    let name = entry.file_name().to_string_lossy().to_lowercase();
+                    if name.contains("109.0")
+                        || (name.contains("fixedversion") && name.contains("webview2"))
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. Check if WEBVIEW2_BROWSER_EXECUTABLE_FOLDER explicitly points to fixed 109 runtime
+    if let Ok(var) = std::env::var("WEBVIEW2_BROWSER_EXECUTABLE_FOLDER") {
+        let var_lower = var.to_lowercase();
+        if var_lower.contains("109.")
+            || (var_lower.contains("fixedversion") && var_lower.contains("webview2"))
+        {
+            return true;
+        }
+    }
+
+    // 3. Query OS version on Windows (6.1 = Windows 7, 6.2/6.3 = Windows 8/8.1)
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        let cmd_exe = std::env::var("ComSpec").unwrap_or_else(|_| "cmd".to_string());
+        if let Ok(output) = std::process::Command::new(&cmd_exe)
+            .args(["/c", "ver"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+        {
+            let ver_str = String::from_utf8_lossy(&output.stdout).to_lowercase();
+            if ver_str.contains(" 6.1.")
+                || ver_str.contains(" 6.2.")
+                || ver_str.contains(" 6.3.")
+                || ver_str.contains("version 6.1")
+                || ver_str.contains("version 6.2")
+                || ver_str.contains("version 6.3")
+            {
+                return true;
+            }
+        }
+    }
+
     false
 }
 
@@ -134,14 +207,49 @@ pub fn resolve_os_download(
             (display_name, file_name, url)
         }
         ("windows", _) => {
-            let display_name = "Windows (x64)".to_string();
-            let matched = assets.iter().find(|a| {
-                let name = a.name.to_lowercase();
-                name.ends_with(".exe") && !name.ends_with(".sig")
-            });
+            let win7 = is_windows_7();
+            let (display_name, fallback_file) = if win7 {
+                (
+                    "Windows 7/8 (x64)".to_string(),
+                    format!("BusinessKit_{}_x64-win7-setup.exe", version),
+                )
+            } else {
+                (
+                    "Windows 10/11 (x64)".to_string(),
+                    format!("BusinessKit_{}_x64-setup.exe", version),
+                )
+            };
+
+            let matched = assets
+                .iter()
+                .find(|a| {
+                    let name = a.name.to_lowercase();
+                    if !name.ends_with(".exe") || name.ends_with(".sig") {
+                        return false;
+                    }
+                    if win7 {
+                        name.contains("win7") && name.contains("setup")
+                    } else {
+                        !name.contains("win7") && name.contains("setup")
+                    }
+                })
+                .or_else(|| {
+                    assets.iter().find(|a| {
+                        let name = a.name.to_lowercase();
+                        if !name.ends_with(".exe") || name.ends_with(".sig") {
+                            return false;
+                        }
+                        if win7 {
+                            name.contains("win7")
+                        } else {
+                            !name.contains("win7")
+                        }
+                    })
+                });
+
             let file_name = matched
                 .map(|a| a.name.clone())
-                .unwrap_or_else(|| format!("BusinessKit_{}_x64-setup.exe", version));
+                .unwrap_or(fallback_file);
             let url = matched
                 .map(|a| a.browser_download_url.clone())
                 .unwrap_or_else(|| {
@@ -239,7 +347,7 @@ pub async fn get_update_download_info(tag: Option<String>) -> Result<UpdateDownl
     }
 
     if resolved_tag.is_empty() {
-        resolved_tag = format!("v{}", FALLBACK_VERSION);
+        resolved_tag = format!("v{}", env!("CARGO_PKG_VERSION"));
     }
 
     let has_update = is_newer_version(&resolved_tag, &current_version);
@@ -271,3 +379,4 @@ pub async fn start_update_download(url: Option<String>) -> Result<String, String
     open::that(&target_url).map_err(|e| format!("Failed to open download URL: {}", e))?;
     Ok(target_url)
 }
+
