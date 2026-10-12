@@ -320,7 +320,6 @@ jobs:
 
       - name: Build Windows 7 Bundle
         env:
-          RUSTFLAGS: "-C link-arg=/SUBSYSTEM:WINDOWS,6.1"
           GITHUB_TOKEN: ${{ secrets.GH_RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY || secrets.TAURI_PRIVATE_KEY }}
           TAURI_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY || secrets.TAURI_PRIVATE_KEY }}
