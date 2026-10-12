@@ -484,12 +484,12 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
           >
             <div style="width:1.85rem;height:1.85rem;border-radius:0.55rem;overflow:hidden;display:flex;align-items:center;justify-content:center;">
               <svg width="24" height="24" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:100%;">
-                <rect width="512" height="512" fill="url(#bk_logo_grad_topbar)"/>
-                <path d="M256 128C233.909 128 216 145.909 216 168C216 190.091 233.909 208 256 208C278.091 208 296 190.091 296 168C296 145.909 278.091 128 256 128ZM256 128V96M400 303C364.819 342.86 313.345 368 256 368C198.655 368 147.181 342.86 112 303M235.917 202.587L112 416M276.083 202.587L400 416" stroke="#F4F4F4" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/>
+                <rect width="512" height="512" fill="url(#bk_logo_grad_topbar)" />
+                <path d="M256 128C233.909 128 216 145.909 216 168C216 190.091 233.909 208 256 208C278.091 208 296 190.091 296 168C296 145.909 278.091 128 256 128ZM256 128V96M400 303C364.819 342.86 313.345 368 256 368C198.655 368 147.181 342.86 112 303M235.917 202.587L112 416M276.083 202.587L400 416" stroke="#F4F4F4" stroke-width="36" stroke-linecap="round" stroke-linejoin="round" />
                 <defs>
                   <linearGradient id="bk_logo_grad_topbar" x1="256" y1="0" x2="256" y2="512" gradientUnits="userSpaceOnUse">
-                    <stop stop-color="#BF2F00"/>
-                    <stop offset="1" stop-color="#D97757"/>
+                    <stop stop-color="#BF2F00" />
+                    <stop offset="1" stop-color="#D97757" />
                   </linearGradient>
                 </defs>
               </svg>
@@ -600,17 +600,17 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
                     : isAccounts ? "Accounts"
                       : isTax ? "Tax"
                         : loc.url.pathname.startsWith("/dashboard/shop") ? (
-                            <Link href="/dashboard/shop" style="color:inherit;text-decoration:none;" class="hover:underline">
-                              Shop
-                            </Link>
-                          )
+                          <Link href="/dashboard/shop" style="color:inherit;text-decoration:none;" class="hover:underline">
+                            Shop
+                          </Link>
+                        )
                           : loc.url.pathname.startsWith("/dashboard/agents") ? "Agents"
-                          : loc.url.pathname.startsWith("/dashboard/media") ? "Media Library"
-                            : loc.url.pathname.startsWith("/dashboard/pages") ? "Pages"
-                            : loc.url.pathname.startsWith("/dashboard/content/subscribers") ? "Subscribers"
-                              : loc.url.pathname.startsWith("/dashboard/content/n") ? "Newsletter"
-                                : title === "n" || title === "N" ? "Newsletter"
-                                  : title}
+                            : loc.url.pathname.startsWith("/dashboard/media") ? "Media Library"
+                              : loc.url.pathname.startsWith("/dashboard/pages") ? "Pages"
+                                : loc.url.pathname.startsWith("/dashboard/content/subscribers") ? "Subscribers"
+                                  : loc.url.pathname.startsWith("/dashboard/content/n") ? "Newsletter"
+                                    : title === "n" || title === "N" ? "Newsletter"
+                                      : title}
             </h1>
           )}
         </div>

@@ -129,16 +129,17 @@ Pushing `git push origin v0.0.22` triggers [`.github/workflows/release.yml`](.gi
 flowchart LR
     A["git push origin v0.0.22"] --> B["GitHub Actions CI"]
     B --> C["Build macOS DMGs (ARM64 & x64)"]
-    B --> D["Build Windows Setup (.exe)"]
-    B --> E["Build Linux (.AppImage & .deb)"]
-    B --> F["Build Android APK & AAB"]
-    F --> G["Upload Release Assets to GitHub"]
-    F --> H["Auto-Publish AAB to Google Play Internal Track"]
+    B --> D["Build Windows 10/11 Setup (.exe)"]
+    B --> E["Build Windows 7 Bundle (Fixed WebView2 109)"]
+    B --> F["Build Linux (.AppImage & .deb)"]
+    B --> G["Build Android APK & AAB"]
+    C & D & E & F & G --> H["Upload Release Assets to GitHub"]
+    G --> I["Auto-Publish AAB to Google Play Internal Track"]
 ```
 
 1. **GitHub Release**:
    - Publishes drafted release under tag `v0.0.22`.
-   - Attaches `.dmg`, `.exe`, `.AppImage`, and universal `.apk` files for direct user download from GitHub and the app's topbar update notification.
+   - Attaches `.dmg` (ARM64 & x64), `-setup.exe` (Win 10/11), `-win7-setup.exe` & `latest-win7.json` (Win 7), `.AppImage`, `.deb`, and universal `.apk` files for direct user download from GitHub and the app's topbar update notification.
 2. **Google Play Console**:
    - Uses `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` secret to publish `src-tauri/gen/android/app/build/outputs/bundle/**/*.aab` directly to the `internal` testing track.
 
