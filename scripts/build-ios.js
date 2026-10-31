@@ -57,6 +57,21 @@ exec /usr/bin/xcrun "$@"
 `;
   fs.writeFileSync(xcrunShim, shimContent, { mode: 0o755 });
   process.env.PATH = `${shimDir}${path.delimiter}${process.env.PATH || ''}`;
+
+  // Ensure cargo-tauri is available for Xcode Build Rust Code phase
+  const tauriJs = path.join(ROOT_DIR, 'node_modules', '@tauri-apps', 'cli', 'tauri.js');
+  const cargoTauriShim = `#!/bin/sh
+if [ "$1" = "tauri" ]; then
+  shift
+fi
+if [ -f "${tauriJs}" ]; then
+  exec node "${tauriJs}" "$@"
+fi
+exec npx @tauri-apps/cli "$@"
+`;
+  fs.mkdirSync(cargoBin, { recursive: true });
+  fs.writeFileSync(path.join(cargoBin, 'cargo-tauri'), cargoTauriShim, { mode: 0o755 });
+  fs.writeFileSync(path.join(shimDir, 'cargo-tauri'), cargoTauriShim, { mode: 0o755 });
 } catch {}
 
 // 2. Load .env safely

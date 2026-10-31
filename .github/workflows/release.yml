@@ -389,6 +389,21 @@ jobs:
         env:
           APPLE_DEVELOPMENT_TEAM: '2C77ZB7Z5U'
         run: |
+          mkdir -p ~/.cargo/bin
+          cat << 'EOF' > ~/.cargo/bin/cargo-tauri
+          #!/bin/sh
+          if [ "$1" = "tauri" ]; then
+            shift
+          fi
+          if [ -n "$PROJECT_DIR" ] && [ -f "$PROJECT_DIR/../../node_modules/@tauri-apps/cli/tauri.js" ]; then
+            exec node "$PROJECT_DIR/../../node_modules/@tauri-apps/cli/tauri.js" "$@"
+          fi
+          exec npx @tauri-apps/cli "$@"
+          EOF
+          chmod +x ~/.cargo/bin/cargo-tauri
+          sudo cp ~/.cargo/bin/cargo-tauri /usr/local/bin/cargo-tauri 2>/dev/null || true
+          cp ~/.cargo/bin/cargo-tauri /opt/homebrew/bin/cargo-tauri 2>/dev/null || true
+
           npm run ios:build:export -- --skip-upload
 
       - name: Upload iOS IPA to GitHub Release
