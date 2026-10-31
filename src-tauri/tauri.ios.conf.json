@@ -1,4 +1,9 @@
 {
+  "bundle": {
+    "iOS": {
+      "developmentTeam": "2C77ZB7Z5U"
+    }
+  },
   "build": {
     "devUrl": "http://localhost:5174",
     "beforeDevCommand": "VITE_PORT=5174 npm run dev"
