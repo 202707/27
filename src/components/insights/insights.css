@@ -58,15 +58,20 @@
   }
 }
 
-/* Fallback & explicit override when AgentChatSidebar is open on screens up to 1550px */
-@media (max-width: 1550px) {
-  .app-layout.agent-open .dash-stats-wrapper.mode-dashboard .dash-stats-cards-grid,
-  .app-main.agent-open .dash-stats-wrapper.mode-dashboard .dash-stats-cards-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-  }
+/* Responsive reflow when AgentChatSidebar is open: 2 columns on desktop -> 1 column on smaller width */
+.app-layout.agent-open .dash-stats-wrapper.mode-dashboard .dash-stats-cards-grid,
+.app-main.agent-open .dash-stats-wrapper.mode-dashboard .dash-stats-cards-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
 }
 
 @media (max-width: 900px) {
+  .app-layout.agent-open .dash-stats-wrapper.mode-dashboard .dash-stats-cards-grid,
+  .app-main.agent-open .dash-stats-wrapper.mode-dashboard .dash-stats-cards-grid {
+    grid-template-columns: repeat(1, minmax(0, 1fr)) !important;
+  }
+}
+
+@container dash-stats (max-width: 700px) {
   .app-layout.agent-open .dash-stats-wrapper.mode-dashboard .dash-stats-cards-grid,
   .app-main.agent-open .dash-stats-wrapper.mode-dashboard .dash-stats-cards-grid {
     grid-template-columns: repeat(1, minmax(0, 1fr)) !important;
@@ -130,13 +135,12 @@
   }
 }
 
-@media (max-width: 1550px) {
-  .app-layout.agent-open .dash-stats-wrapper.mode-all .dash-stats-cards-grid,
-  .app-layout.agent-open .dash-stats-cards-grid.mode-all-grid,
-  .app-main.agent-open .dash-stats-wrapper.mode-all .dash-stats-cards-grid,
-  .app-main.agent-open .dash-stats-cards-grid.mode-all-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-  }
+/* Reflow mode-all when AgentChatSidebar is open: 2 columns on desktop -> 1 column on smaller width */
+.app-layout.agent-open .dash-stats-wrapper.mode-all .dash-stats-cards-grid,
+.app-layout.agent-open .dash-stats-cards-grid.mode-all-grid,
+.app-main.agent-open .dash-stats-wrapper.mode-all .dash-stats-cards-grid,
+.app-main.agent-open .dash-stats-cards-grid.mode-all-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
 }
 
 @media (max-width: 900px) {
@@ -328,7 +332,7 @@
 .header-app-chip {
   background: transparent;
   border: 1px solid transparent;
-  color: var(--text-primary);
+  color: var(--text-secondary);
   cursor: default;
   user-select: none;
   padding: 3px 6px;
@@ -345,7 +349,7 @@
 }
 
 .header-app-chip svg {
-  color: var(--text-primary);
+  color: var(--text-secondary);
   transition: color 0.15s ease;
   flex-shrink: 0;
 }

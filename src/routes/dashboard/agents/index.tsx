@@ -745,16 +745,10 @@ export default component$(() => {
       const list = await listChatSessions();
       sessions.value = list;
       setCachedSessionsList(list);
-      // At start, always open in standard AI chat mode (mode="chat").
-      // Only auto-select a regular non-CLI, non-PTY chat session; never auto-switch to CLI or PTY on start!
-      const firstChatSession = list.find((s) => 
-        s.mode !== "pty" && 
-        s.mode !== "cli" && 
-        !s.id.startsWith("pty-") && 
-        !s.provider?.startsWith("cli")
-      );
-      if (firstChatSession && !currentSessionId.value) {
-        await selectSession(firstChatSession.id);
+      // Auto-select the latest active or previous session without skipping CLI
+      const firstSession = list.length > 0 ? list[0] : null;
+      if (firstSession && !currentSessionId.value) {
+        await selectSession(firstSession.id);
       } else if (!currentSessionId.value) {
         await handleNewChat();
       } else if (currentSessionId.value) {
@@ -791,14 +785,20 @@ export default component$(() => {
           slashTab.value = sess.domain as any;
         }
       }
-      if (sess.model) {
-        selectedModel.value = sess.model;
-        selectedProvider.value = sess.provider || findProviderForModel(sess.model);
-        providerTab.value = selectedProvider.value;
-      }
 
-      // Check if session is PTY Terminal
-      if (sess.mode === "pty" || sess.id.startsWith("pty-")) {
+      // Determine session kind: PTY vs CLI vs Normal Chat
+      const isPty =
+        Boolean(sess.id?.startsWith("pty-")) ||
+        (sess.mode === "pty" && Boolean(sess.id?.startsWith("pty-"))) ||
+        Boolean(sess.provider?.includes("terminal"));
+
+      const isCli =
+        !isPty &&
+        (sess.mode === "cli" ||
+          Boolean(sess.provider?.startsWith("cli")) ||
+          Boolean(sess.model?.startsWith("cli:")));
+
+      if (isPty) {
         let cli: "antigravity" | "codex" | "claude" = "claude";
         if (sess.id.startsWith("pty-codex") || sess.model?.includes("codex")) cli = "codex";
         else if (sess.id.startsWith("pty-agy") || sess.model?.includes("antigravity")) cli = "antigravity";
@@ -818,18 +818,42 @@ export default component$(() => {
         providerTab.value = prov;
         persistPtyTabs(ptyTabs.value, sess.id);
         return;
-      } else if (sess.mode === "cli" || sess.provider?.startsWith("cli")) {
-        sidebarNewChatMode.value = (sess.provider as any) || "cli_claude";
+      } else if (isCli) {
+        let cliProv: "cli_claude" | "cli_antigravity" | "cli_codex" = "cli_claude";
+        if (sess.provider === "cli_antigravity" || sess.model?.includes("antigravity")) {
+          cliProv = "cli_antigravity";
+        } else if (sess.provider === "cli_codex" || sess.model?.includes("codex")) {
+          cliProv = "cli_codex";
+        }
+        sidebarNewChatMode.value = cliProv;
+        selectedProvider.value = cliProv;
+        providerTab.value = cliProv;
+        selectedModel.value = sess.model || getDefaultModelForProvider(cliProv);
       } else {
         sidebarNewChatMode.value = "chat";
+        if (sess.model) {
+          selectedModel.value = sess.model;
+          selectedProvider.value = sess.provider || findProviderForModel(sess.model) || "openrouter";
+          providerTab.value = selectedProvider.value;
+        } else if (sess.provider && !sess.provider.startsWith("cli")) {
+          selectedProvider.value = sess.provider;
+          providerTab.value = sess.provider;
+          selectedModel.value = getDefaultModelForProvider(sess.provider);
+        } else {
+          selectedProvider.value = "openrouter";
+          providerTab.value = "openrouter";
+          selectedModel.value = getDefaultModelForProvider("openrouter");
+        }
       }
     }
 
-    // 0ms Instant In-Memory Cache Hit
+    // 0ms Instant In-Memory Cache Hit or reset to prevent showing stale messages
     const cached = getCachedSessionMessages(sessionId);
     if (cached && Array.isArray(cached)) {
       messages.value = cached;
       setTimeout(scrollToBottom, 20);
+    } else {
+      messages.value = [];
     }
 
     // Fetch fresh history in background
@@ -985,6 +1009,22 @@ export default component$(() => {
       prov = providerOverride;
     }
 
+    const isCli = Boolean(
+      (providerOverride && providerOverride.startsWith("cli")) ||
+      (!providerOverride && sidebarNewChatMode.value.startsWith("cli") && !sidebarNewChatMode.value.startsWith("cli_terminal"))
+    );
+    const effMode = isCli ? "cli" : "hosted";
+    if (!isCli) {
+      sidebarNewChatMode.value = "chat";
+      if (prov.startsWith("cli")) {
+        prov = "openrouter";
+        mdl = getDefaultModelForProvider("openrouter");
+        selectedProvider.value = "openrouter";
+        selectedModel.value = mdl;
+        providerTab.value = "openrouter";
+      }
+    }
+
     try {
       const newSession = await startChatSession(
         undefined,
@@ -992,7 +1032,8 @@ export default component$(() => {
         undefined,
         mdl,
         prov,
-        selectedDomain.value !== "all" ? selectedDomain.value : undefined
+        selectedDomain.value !== "all" ? selectedDomain.value : undefined,
+        effMode
       );
       const updatedList = [newSession, ...sessions.value.filter((s) => s.id !== newSession.id)];
       sessions.value = updatedList;
@@ -1059,6 +1100,33 @@ export default component$(() => {
       localStorage.setItem("bk-agent-provider", prov);
       localStorage.setItem("bk-agent-model", defaultModel);
       persistPtyTabs(updated, newId);
+
+      // Instantly insert PTY session into sessions list so it appears in sidebar
+      const newPtySession: ChatSession = {
+        id: newId,
+        profile_id: activeProfileId.value || "",
+        title: lbl,
+        model: defaultModel,
+        provider: prov,
+        mode: "pty",
+        total_tokens: 0,
+        prompt_tokens: 0,
+        completion_tokens: 0,
+        reasoning_tokens: 0,
+        prompt_cost: 0,
+        completion_cost: 0,
+        reasoning_cost: 0,
+        total_cost: 0,
+        message_count: 0,
+        tool_call_count: 0,
+        is_pinned: false,
+        is_saved: false,
+        created_at: Math.floor(Date.now() / 1000),
+        updated_at: Math.floor(Date.now() / 1000),
+      };
+      const updatedSessions = [newPtySession, ...sessions.value.filter((s) => s.id !== newId)];
+      sessions.value = updatedSessions;
+      setCachedSessionsList(updatedSessions);
     } else {
       handleNewChatWith();
     }
@@ -1626,7 +1694,17 @@ export default component$(() => {
     let targetSessionId = currentSessionId.value;
     if (!targetSessionId) {
       try {
-        const newSession = await startChatSession();
+        const isCli = sidebarNewChatMode.value.startsWith("cli") && !sidebarNewChatMode.value.startsWith("cli_terminal");
+        const effMode = isCli ? "cli" : "hosted";
+        const newSession = await startChatSession(
+          undefined,
+          undefined,
+          undefined,
+          selectedModel.value,
+          selectedProvider.value,
+          selectedDomain.value !== "all" ? selectedDomain.value : undefined,
+          effMode
+        );
         sessions.value = [newSession, ...sessions.value];
         currentSessionId.value = newSession.id;
         currentSessionTitle.value = newSession.title || "New Conversation";
@@ -1982,6 +2060,7 @@ export default component$(() => {
                   profileId={activeProfileId.value}
                   cli={tab.cli}
                   provider={tab.provider}
+                  resumeId={sessions.value.find((s) => s.id === tab.id)?.cli_resume_ref || undefined}
                   onStop$={$(() => {
                     const remaining = ptyTabs.value.filter((t) => t.id !== tab.id);
                     ptyTabs.value = remaining;

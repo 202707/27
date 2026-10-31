@@ -28,11 +28,13 @@ import {
 import {
   LuSearch,
   LuPlus,
+  LuMinus,
   LuTrash2,
   LuRotateCcw,
   LuUser,
   LuLoader2,
   LuChevronRight,
+  LuChevronDown,
   LuX,
   LuInfo,
   LuPencil,
@@ -122,14 +124,15 @@ const STYLES = `
   .cnb-item-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(115px, 1fr));
-    gap: 0.5rem;
+    gap: 0.65rem;
     overflow-y: auto;
     flex: 1;
     min-height: 140px;
     align-content: start;
-    padding-right: 0.25rem;
+    padding: 0.25rem 0;
     scrollbar-width: none;
     -ms-overflow-style: none;
+    box-sizing: border-box;
   }
   .cnb-item-grid::-webkit-scrollbar {
     display: none;
@@ -150,11 +153,55 @@ const STYLES = `
     min-height: 85px;
     height: auto;
     flex-shrink: 0;
+    box-sizing: border-box;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
   }
-  .cnb-item-card:hover {
-    border-color: var(--accent, #3b82f6);
-    box-shadow: 0 0 0 0.5px var(--accent, #3b82f6);
-    transform: none;
+  @media (hover: hover) and (pointer: fine) {
+    .cnb-item-card:hover {
+      border-color: var(--accent, #3b82f6);
+      box-shadow: 0 0 0 0.5px var(--accent, #3b82f6);
+      transform: none;
+    }
+  }
+  .cnb-item-card.in-cart {
+    border-color: var(--accent, #3b82f6) !important;
+    border-width: 1px !important;
+    box-shadow: 0 0 0 0.5px var(--accent, #3b82f6) !important;
+  }
+  .cnb-card-stepper-btn {
+    width: 1.45rem !important;
+    height: 1.45rem !important;
+    min-width: 1.45rem !important;
+    min-height: 1.45rem !important;
+    border-radius: 50% !important;
+    border: 1px solid var(--border) !important;
+    background: var(--surface-1) !important;
+    color: var(--text-primary) !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    cursor: pointer !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    box-sizing: border-box !important;
+    flex-shrink: 0 !important;
+    touch-action: manipulation !important;
+    -webkit-tap-highlight-color: transparent !important;
+    pointer-events: auto !important;
+    transition: transform 80ms ease, background 120ms ease !important;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.08) !important;
+  }
+  .cnb-card-stepper-btn * {
+    pointer-events: none !important;
+  }
+  .cnb-card-stepper-btn:hover {
+    background: var(--surface-2) !important;
+    border-color: var(--accent, #3b82f6) !important;
+    color: var(--accent, #3b82f6) !important;
+  }
+  .cnb-card-stepper-btn:active {
+    transform: scale(0.92) !important;
   }
   .cnb-item-card.is-focused {
     border-color: var(--accent, #3b82f6) !important;
@@ -199,6 +246,14 @@ const STYLES = `
     gap: 0.2rem;
     flex: 1;
     overflow: visible;
+    pointer-events: none;
+  }
+  .cnb-item-info * {
+    pointer-events: none;
+  }
+  .cnb-item-info .cnb-stepper-container,
+  .cnb-item-info .cnb-card-stepper-btn {
+    pointer-events: auto !important;
   }
   .cnb-item-title {
     font-size: 0.8125rem;
@@ -214,25 +269,38 @@ const STYLES = `
     font-variant-numeric: tabular-nums;
   }
   .cnb-card-actions {
-    position: absolute;
-    bottom: 0.35rem;
-    right: 0.35rem;
     display: inline-flex;
     align-items: center;
-    gap: 0.25rem;
+    gap: 0.2rem;
     opacity: 0;
-    pointer-events: none;
-    z-index: 3;
+    pointer-events: none !important;
+    flex-shrink: 0;
+    margin-left: auto;
+    transition: opacity 0.15s ease;
   }
-  .cnb-item-card:hover .cnb-card-actions {
-    opacity: 1;
-    pointer-events: auto;
+  @media (hover: hover) and (pointer: fine) {
+    .cnb-item-card:hover .cnb-card-actions {
+      opacity: 1 !important;
+      pointer-events: auto !important;
+    }
+    .cnb-item-card:hover .cnb-card-edit-btn,
+    .cnb-item-card:hover .cnb-card-info-btn {
+      pointer-events: auto !important;
+    }
+  }
+  .cnb-item-card.in-cart .cnb-card-actions {
+    opacity: 1 !important;
+    pointer-events: auto !important;
+  }
+  .cnb-item-card.in-cart .cnb-card-edit-btn,
+  .cnb-item-card.in-cart .cnb-card-info-btn {
+    pointer-events: auto !important;
   }
   .cnb-card-edit-btn,
   .cnb-card-info-btn {
-    width: 1.35rem;
-    height: 1.35rem;
-    background: var(--surface-2);
+    width: 1.25rem;
+    height: 1.25rem;
+    background: var(--surface-3);
     border: 0.5px solid var(--border);
     color: var(--text-secondary);
     display: inline-flex;
@@ -241,7 +309,12 @@ const STYLES = `
     cursor: pointer;
     border-radius: 0.25rem;
     padding: 0;
+    pointer-events: auto !important;
     transition: all 0.15s ease;
+  }
+  .cnb-card-edit-btn *,
+  .cnb-card-info-btn * {
+    pointer-events: none !important;
   }
   .cnb-card-edit-btn:hover,
   .cnb-card-info-btn:hover {
@@ -289,7 +362,7 @@ const STYLES = `
   }
   .cnb-table {
     width: 100%;
-    min-width: 630px;
+    min-width: 820px;
     border-collapse: collapse;
     font-size: 0.75rem;
   }
@@ -306,7 +379,7 @@ const STYLES = `
     z-index: 2;
   }
   .cnb-table th:first-child {
-    padding-left: 0.5rem;
+    padding-left: 1rem !important;
   }
   .cnb-table td {
     padding: 0.28rem 0.35rem;
@@ -315,12 +388,13 @@ const STYLES = `
     vertical-align: middle;
   }
   .cnb-table td:first-child {
-    padding-left: 0.5rem;
+    padding-left: 1rem !important;
   }
   .cnb-table-input {
     width: 100%;
-    padding: 0.22rem 0.35rem;
-    font-size: 0.75rem;
+    min-width: 50px;
+    padding: 0.28rem 0.38rem;
+    font-size: 0.78rem;
     background: var(--surface-1);
     border: 1px solid var(--border);
     border-radius: 0.25rem;
@@ -406,31 +480,112 @@ const STYLES = `
     color: var(--text-secondary);
   }
 
+  .cnb-show-more-wrap {
+    grid-column: 1 / -1;
+    display: flex;
+    justify-content: center;
+    padding: 0.5rem 0;
+    width: 100%;
+  }
+  .cnb-load-more-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    background: var(--surface-3);
+    border: 1px solid var(--border);
+    border-radius: 0.375rem;
+    padding: 0.35rem 0.875rem;
+    font-size: 0.8125rem;
+    color: var(--text-secondary);
+    cursor: pointer;
+    font-weight: 500;
+    transition: all 0.15s ease;
+  }
+  .cnb-load-more-btn:hover {
+    background: var(--surface-2);
+    border-color: var(--accent, #3b82f6);
+    color: var(--accent, #3b82f6);
+  }
+
   /* Responsive Media Queries */
   @media (max-width: 900px) {
     .cnb-layout {
       flex-direction: column !important;
-      overflow-y: auto !important;
+      overflow: visible !important;
+      overflow-y: visible !important;
+      height: auto !important;
+      min-height: 100% !important;
+      flex: 0 0 auto !important;
+      gap: 1.25rem !important;
+      padding-bottom: calc(2rem + env(safe-area-inset-bottom, 0px)) !important;
     }
     .cnb-catalog-panel {
       max-width: 100% !important;
-      height: 280px !important;
+      height: 260px !important;
       flex-shrink: 0 !important;
       padding: 0 !important;
+      gap: 0.875rem !important;
+      overflow: visible !important;
     }
     .cnb-bill-panel {
       width: 100% !important;
-      flex: 1 0 auto !important;
+      flex: 0 0 auto !important;
+      height: auto !important;
+      min-height: auto !important;
+      max-height: none !important;
+      border-radius: 0.5rem !important;
+      overflow: hidden !important;
       margin: 0 !important;
+    }
+    .cnb-table-container {
+      flex: 0 0 auto !important;
+      height: auto !important;
+      min-height: auto !important;
+      max-height: none !important;
+      overflow-y: visible !important;
+      overflow-x: auto !important;
+      -webkit-overflow-scrolling: touch;
+    }
+    .cnb-table {
+      min-width: 840px !important;
+    }
+    .cnb-table th:first-child,
+    .cnb-table td:first-child {
+      min-width: calc(220px + 1rem) !important;
+      width: calc(220px + 1rem) !important;
     }
   }
 
   @media (max-width: 640px) {
     .cnb-layout {
-      gap: 0.5rem !important;
+      gap: 1.25rem !important;
     }
     .cnb-catalog-panel {
       height: 220px !important;
+      gap: 0.875rem !important;
+    }
+    .cnb-item-grid {
+      gap: 0.65rem !important;
+      padding: 0.25rem 0 !important;
+      box-sizing: border-box !important;
+    }
+    .cnb-bill-panel {
+      width: 100% !important;
+      flex: 0 0 auto !important;
+      height: auto !important;
+      min-height: auto !important;
+      max-height: none !important;
+      border-radius: 0.5rem !important;
+      overflow: hidden !important;
+      margin: 0 !important;
+    }
+    .cnb-table-container {
+      flex: 0 0 auto !important;
+      height: auto !important;
+      min-height: auto !important;
+      max-height: none !important;
+      overflow-y: visible !important;
+      overflow-x: auto !important;
     }
     .cnb-mode-label {
       display: none !important;
@@ -465,9 +620,12 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
   const enforceStockLimit = useSignal(false);
   const focusedCatalogIndex = useSignal<number>(-1);
   const focusedBatchIndex = useSignal<number>(0);
+  const isMobile = useSignal(true);
+  const displayLimit = useSignal(12);
 
   // The Active Running Custom Bill
   const bill = useSignal<CustomBillLine[]>([]);
+  const lastStepperClickTime = useSignal(0);
 
   // Customer Management
   const fallbackCustomers = useSignal<CustomerBasic[]>([]);
@@ -1005,6 +1163,35 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
     );
   });
 
+  const visibleCatalogItems = useComputed$(() => {
+    if (!isMobile.value) return filteredItems.value;
+    return filteredItems.value.slice(0, displayLimit.value);
+  });
+
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(({ cleanup }) => {
+    const check = () => {
+      if (typeof window !== "undefined") {
+        isMobile.value = window.innerWidth <= 900 || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+      }
+    };
+    check();
+    window.addEventListener("resize", check);
+    cleanup(() => window.removeEventListener("resize", check));
+  });
+
+  useTask$(({ track }) => {
+    track(() => query.value);
+    displayLimit.value = 12;
+  });
+
+  useTask$(({ track }) => {
+    const isOpen = track(() => props.open.value);
+    if (!isOpen) {
+      displayLimit.value = 12;
+    }
+  });
+
   // ── Keyboard Navigation Helpers ─────────────────────────────────────────────
   const focusSearchInput = $(() => {
     focusedCatalogIndex.value = -1;
@@ -1435,6 +1622,21 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
     copy[idx].qty = newQty;
     copy[idx].free_qty = newQty === 0 ? 0 : calcFreeQty(newQty, copy[idx].item);
     bill.value = copy;
+  });
+
+  const decrementItem = $((item: ShopItem) => {
+    lastStepperClickTime.value = Date.now();
+    for (let i = bill.value.length - 1; i >= 0; i--) {
+      if (bill.value[i].item.id === item.id) {
+        const currentQty = bill.value[i].qty;
+        if (currentQty > 1) {
+          updateQty(i, currentQty - 1);
+        } else {
+          removeLine(i);
+        }
+        break;
+      }
+    }
   });
 
   const updateFreeQty = $((idx: number, free: number) => {
@@ -1993,6 +2195,9 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
         if (e.key === "ArrowDown") {
           e.preventDefault();
           const next = Math.min(filteredItems.value.length - 1, focusedCatalogIndex.value + 2);
+          if (isMobile.value && next >= displayLimit.value) {
+            displayLimit.value = next + 1;
+          }
           focusedCatalogIndex.value = next;
           document.getElementById(`cnb-catalog-card-${next}`)?.scrollIntoView({ block: "nearest" });
           return;
@@ -2011,6 +2216,9 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
         if (e.key === "ArrowRight") {
           e.preventDefault();
           const next = Math.min(filteredItems.value.length - 1, focusedCatalogIndex.value + 1);
+          if (isMobile.value && next >= displayLimit.value) {
+            displayLimit.value = next + 1;
+          }
           focusedCatalogIndex.value = next;
           document.getElementById(`cnb-catalog-card-${next}`)?.scrollIntoView({ block: "nearest" });
           return;
@@ -2363,7 +2571,7 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
               </div>
             ) : (
               <div class="cnb-item-grid">
-                {filteredItems.value.map((item, idx) => {
+                {visibleCatalogItems.value.map((item, idx) => {
                   const isTracked = item.track_inventory === 1 || Boolean((item as any).track_inventory);
                   const directBatches = batchMap.value[item.id];
                   const hasDirectBatches = Array.isArray(directBatches) && directBatches.length > 0;
@@ -2387,12 +2595,18 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
                     <div
                       id={`cnb-catalog-card-${idx}`}
                       key={item.id}
-                      onClick$={$(() => {
+                      onClick$={$((e: MouseEvent) => {
+                        if (Date.now() - lastStepperClickTime.value < 400) return;
+                        const target = e.target as HTMLElement | null;
+                        if (target?.closest?.(".cnb-card-stepper-btn") || target?.closest?.(".cnb-card-actions") || target?.closest?.(".cnb-stepper-container")) {
+                          return;
+                        }
                         if (isCapReached) return;
                         addItem(item);
                       })}
                       class={[
                         "cnb-item-card",
+                        inCartQty > 0 ? "in-cart" : "",
                         isCapReached ? "is-disabled is-out" : "",
                         focusedCatalogIndex.value === idx ? "is-focused" : "",
                       ].join(" ")}
@@ -2440,82 +2654,141 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
                             )}
                           </div>
 
-                          {/* Discount badges below price: discount_pct and extra_discount */}
-                          {((item.discount_pct || 0) > 0 || (item.extra_discount || 0) > 0) && (
-                            <div style={{ display: "flex", gap: "0.2rem", flexWrap: "wrap", alignItems: "center" }}>
-                              {(item.discount_pct || 0) > 0 && (
-                                <span style={{ fontSize: "0.625rem", fontWeight: "600", padding: "0.08rem 0.3rem", background: "rgba(16,185,129,0.12)", color: "#10b981", border: "1px solid rgba(16,185,129,0.25)", borderRadius: "0.25rem", whiteSpace: "nowrap" }}>
-                                  Dis: {item.discount_pct}%
-                                </span>
-                              )}
-                              {(item.extra_discount || 0) > 0 && (
-                                <span style={{ fontSize: "0.625rem", fontWeight: "600", padding: "0.08rem 0.3rem", background: "rgba(168,85,247,0.12)", color: "#a855f7", border: "1px solid rgba(168,85,247,0.25)", borderRadius: "0.25rem", whiteSpace: "nowrap" }}>
-                                  +{item.extra_discount}% Extra
-                                </span>
-                              )}
-                            </div>
-                          )}
+                          {/* Chips and Action Buttons row */}
+                          <div style={{ display: "flex", gap: "0.2rem", flexWrap: "wrap", alignItems: "center" }}>
+                            {((item.discount_pct || 0) > 0 || (item.extra_discount || 0) > 0) && (
+                              <>
+                                {(item.discount_pct || 0) > 0 && (
+                                  <span style={{ fontSize: "0.625rem", fontWeight: "600", padding: "0.08rem 0.3rem", background: "rgba(16,185,129,0.12)", color: "#10b981", border: "1px solid rgba(16,185,129,0.25)", borderRadius: "0.25rem", whiteSpace: "nowrap" }}>
+                                    Dis: {item.discount_pct}%
+                                  </span>
+                                )}
+                                {(item.extra_discount || 0) > 0 && (
+                                  <span style={{ fontSize: "0.625rem", fontWeight: "600", padding: "0.08rem 0.3rem", background: "rgba(168,85,247,0.12)", color: "#a855f7", border: "1px solid rgba(168,85,247,0.25)", borderRadius: "0.25rem", whiteSpace: "nowrap" }}>
+                                    +{item.extra_discount}% Extra
+                                  </span>
+                                )}
+                              </>
+                            )}
 
-                          {/* Trade Scheme badge */}
-                          {(item.scheme_on || 0) > 0 && (item.scheme_free || 0) > 0 && (
-                            <div style={{ display: "flex", gap: "0.2rem", flexWrap: "wrap", alignItems: "center" }}>
-                              <span style={{ fontSize: "0.625rem", fontWeight: "700", padding: "0.08rem 0.3rem", background: "rgba(139,92,246,0.14)", color: "#8b5cf6", border: "1px solid rgba(139,92,246,0.3)", borderRadius: "0.25rem", whiteSpace: "nowrap" }}>
-                                Scheme: {item.scheme_on}+{item.scheme_free} Free
-                              </span>
-                              {inCartFreeQty > 0 && (
-                                <span style={{ fontSize: "0.625rem", fontWeight: "700", padding: "0.08rem 0.3rem", background: "rgba(139,92,246,0.22)", color: "#8b5cf6", border: "1px solid rgba(139,92,246,0.35)", borderRadius: "0.25rem", whiteSpace: "nowrap" }}>
-                                  +{inCartFreeQty} Free
+                            {/* Trade Scheme badge */}
+                            {(item.scheme_on || 0) > 0 && (item.scheme_free || 0) > 0 && (
+                              <>
+                                <span style={{ fontSize: "0.625rem", fontWeight: "700", padding: "0.08rem 0.3rem", background: "rgba(139,92,246,0.14)", color: "#8b5cf6", border: "1px solid rgba(139,92,246,0.3)", borderRadius: "0.25rem", whiteSpace: "nowrap" }}>
+                                  Scheme: {item.scheme_on}+{item.scheme_free} Free
                                 </span>
-                              )}
-                            </div>
-                          )}
-                          {inCartFreeQty > 0 && !(item.scheme_on && item.scheme_free) && (
-                            <div style={{ display: "flex", gap: "0.2rem", flexWrap: "wrap", alignItems: "center" }}>
+                                {inCartFreeQty > 0 && (
+                                  <span style={{ fontSize: "0.625rem", fontWeight: "700", padding: "0.08rem 0.3rem", background: "rgba(139,92,246,0.22)", color: "#8b5cf6", border: "1px solid rgba(139,92,246,0.35)", borderRadius: "0.25rem", whiteSpace: "nowrap" }}>
+                                    +{inCartFreeQty} Free
+                                  </span>
+                                )}
+                              </>
+                            )}
+                            {inCartFreeQty > 0 && !(item.scheme_on && item.scheme_free) && (
                               <span style={{ fontSize: "0.625rem", fontWeight: "700", padding: "0.08rem 0.3rem", background: "rgba(139,92,246,0.22)", color: "#8b5cf6", border: "1px solid rgba(139,92,246,0.35)", borderRadius: "0.25rem", whiteSpace: "nowrap" }}>
                                 +{inCartFreeQty} Free
                               </span>
-                            </div>
-                          )}
+                            )}
 
-                          {item.pack_size && (
-                            <div style={{ fontSize: "0.625rem", color: "var(--text-secondary)", whiteSpace: "nowrap" }}>
-                              Pack: {item.pack_size}
+                            {item.pack_size && (
+                              <span style={{ fontSize: "0.625rem", color: "var(--text-secondary)", whiteSpace: "nowrap" }}>
+                                Pack: {item.pack_size}
+                              </span>
+                            )}
+
+                            {/* [Edit] & [i] buttons attached with other chips */}
+                            <div class="cnb-card-actions">
+                              <button
+                                type="button"
+                                class="cnb-card-edit-btn"
+                                onClick$={(e) => {
+                                  e.stopPropagation();
+                                  editingProduct.value = item as unknown as ModalShopItem;
+                                  showAddProductModal.value = true;
+                                }}
+                                title="Quick edit product"
+                              >
+                                <LuPencil style={{ width: "0.75rem", height: "0.75rem", pointerEvents: "none" }} />
+                              </button>
+                              <button
+                                type="button"
+                                class="cnb-card-info-btn"
+                                onClick$={(e) => {
+                                  e.stopPropagation();
+                                  rateHistoryItemId.value = item.id;
+                                  rateHistoryItemName.value = item.name;
+                                  showRateHistory.value = true;
+                                }}
+                                title="View customer billing & price history [i]"
+                              >
+                                <LuInfo style={{ width: "0.8rem", height: "0.8rem", pointerEvents: "none" }} />
+                              </button>
+                            </div>
+                          </div>
+
+                          {inCartQty > 0 && (
+                            <div
+                              class="cnb-stepper-container"
+                              onClick$={$((e: MouseEvent) => {
+                                e.stopPropagation();
+                                lastStepperClickTime.value = Date.now();
+                              })}
+                              style={{ marginTop: "0.25rem", display: "flex", alignItems: "center", justifyContent: "space-between", background: "var(--surface-3)", borderRadius: "0.25rem", padding: "0.12rem 0.3rem", pointerEvents: "auto" }}
+                            >
+                              <span style={{ fontSize: "0.6rem", fontWeight: "600", color: "var(--accent)", lineHeight: 1.2 }}>
+                                {inCartQty} in cart
+                              </span>
+                              <div style={{ display: "flex", alignItems: "center", gap: "0.2rem", flexShrink: 0 }}>
+                                <button
+                                  type="button"
+                                  class="cnb-card-stepper-btn"
+                                  title="Decrease quantity"
+                                  onClick$={$((e: MouseEvent) => {
+                                    e.stopPropagation();
+                                    lastStepperClickTime.value = Date.now();
+                                    decrementItem(item);
+                                  })}
+                                >
+                                  <LuMinus style={{ width: "0.6rem", height: "0.6rem", strokeWidth: 2.5, display: "block", pointerEvents: "none" }} />
+                                </button>
+                                <button
+                                  type="button"
+                                  class="cnb-card-stepper-btn"
+                                  disabled={isCapReached}
+                                  title={isCapReached ? "Maximum available stock reached" : "Increase quantity"}
+                                  onClick$={$((e: MouseEvent) => {
+                                    e.stopPropagation();
+                                    lastStepperClickTime.value = Date.now();
+                                    if (!isCapReached) addItem(item);
+                                  })}
+                                  style={isCapReached ? { opacity: 0.35, cursor: "not-allowed" } : undefined}
+                                >
+                                  <LuPlus style={{ width: "0.6rem", height: "0.6rem", strokeWidth: 2.5, display: "block", pointerEvents: "none" }} />
+                                </button>
+                              </div>
                             </div>
                           )}
                         </div>
                       </div>
-
-                      {/* [Edit] & [i] buttons at right bottom end on hover */}
-                      <div class="cnb-card-actions">
-                        <button
-                          type="button"
-                          class="cnb-card-edit-btn"
-                          onClick$={(e) => {
-                            e.stopPropagation();
-                            editingProduct.value = item as unknown as ModalShopItem;
-                            showAddProductModal.value = true;
-                          }}
-                          title="Quick edit product"
-                        >
-                          <LuPencil style={{ width: "0.75rem", height: "0.75rem" }} />
-                        </button>
-                        <button
-                          type="button"
-                          class="cnb-card-info-btn"
-                          onClick$={(e) => {
-                            e.stopPropagation();
-                            rateHistoryItemId.value = item.id;
-                            rateHistoryItemName.value = item.name;
-                            showRateHistory.value = true;
-                          }}
-                          title="View customer billing & price history [i]"
-                        >
-                          <LuInfo style={{ width: "0.8rem", height: "0.8rem" }} />
-                        </button>
-                      </div>
                     </div>
                   );
                 })}
+
+                {isMobile.value && filteredItems.value.length > displayLimit.value && (
+                  <div class="cnb-show-more-wrap">
+                    <button
+                      type="button"
+                      class="cnb-load-more-btn"
+                      onClick$={$((e: MouseEvent) => {
+                        e.stopPropagation();
+                        displayLimit.value += 12;
+                      })}
+                    >
+                      <LuChevronDown style={{ width: "0.875rem", height: "0.875rem" }} />
+                      <span>Load {Math.min(12, filteredItems.value.length - displayLimit.value)} more</span>
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -2556,7 +2829,7 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
                 ) : (
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
                     <span style={{ fontSize: "0.8125rem", color: "var(--text-secondary)" }}>
-                      Direct Sale / Walk-in Customer
+                      Walk-in Customer
                     </span>
                     <button
                       type="button"
@@ -2602,19 +2875,19 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
                 <table class="cnb-table">
                   <thead>
                     <tr>
-                      <th style={{ width: isTaxExempt.value ? "35%" : "27%", textAlign: "left" }}>Item Description</th>
-                      <th style={{ width: "9.5%", textAlign: "left" }}>Batch</th>
-                      <th style={{ width: "7.5%", textAlign: "left" }}>Qty</th>
-                      <th style={{ width: "6.5%", textAlign: "left" }}>Free</th>
-                      <th style={{ width: "9%", textAlign: "left" }}>Rate (₹)</th>
-                      <th style={{ width: "5.5%", textAlign: "left" }}>Disc 1 %</th>
-                      <th style={{ width: "5.5%", textAlign: "left" }}>Dis 2 %</th>
-                      <th style={{ width: "8%", textAlign: "left" }}>Rate AD</th>
+                      <th style={{ width: isTaxExempt.value ? "35%" : "27%", minWidth: "220px", textAlign: "left", paddingLeft: "1rem" }}>Item Description</th>
+                      <th style={{ width: "9.5%", minWidth: "82px", textAlign: "left" }}>Batch</th>
+                      <th style={{ width: "7.5%", minWidth: "62px", textAlign: "left" }}>Qty</th>
+                      <th style={{ width: "6.5%", minWidth: "56px", textAlign: "left" }}>Free</th>
+                      <th style={{ width: "9%", minWidth: "85px", textAlign: "left" }}>Rate (₹)</th>
+                      <th style={{ width: "5.5%", minWidth: "60px", textAlign: "left" }}>Disc 1 %</th>
+                      <th style={{ width: "5.5%", minWidth: "60px", textAlign: "left" }}>Dis 2 %</th>
+                      <th style={{ width: "8%", minWidth: "72px", textAlign: "left" }}>Rate AD</th>
                       {!isTaxExempt.value && (
-                        <th style={{ width: "8%", textAlign: "left" }}>Tax (₹)</th>
+                        <th style={{ width: "8%", minWidth: "72px", textAlign: "left" }}>Tax (₹)</th>
                       )}
-                      <th style={{ width: "10.5%", textAlign: "left" }}>Net Total</th>
-                      <th style={{ width: "3%", textAlign: "center" }} />
+                      <th style={{ width: "10.5%", minWidth: "85px", textAlign: "left" }}>Net Total</th>
+                      <th style={{ width: "3%", minWidth: "36px", textAlign: "center" }} />
                     </tr>
                   </thead>
                   <tbody>
@@ -2630,7 +2903,7 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
                             opacity: line.qty === 0 ? 0.75 : 1,
                           }}
                         >
-                          <td>
+                          <td style={{ minWidth: "220px", paddingLeft: "1rem" }}>
                             <div
                               style={{
                                 fontWeight: "600",
@@ -2674,6 +2947,16 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
                                   }}
                                 >
                                   {cl.ratePct}% {cl.isInclusive ? "GST (Incl)" : "GST"}
+                                </span>
+                              )}
+                              {(line.discount_pct || 0) > 0 && (
+                                <span style={{ fontSize: "0.625rem", color: "#10b981", fontWeight: "600", background: "rgba(16,185,129,0.1)", border: "1px solid rgba(16,185,129,0.25)", borderRadius: "0.2rem", padding: "0.05rem 0.25rem", whiteSpace: "nowrap" }}>
+                                  Dis: {line.discount_pct}%
+                                </span>
+                              )}
+                              {(line.extra_discount || 0) > 0 && (
+                                <span style={{ fontSize: "0.625rem", color: "#a855f7", fontWeight: "600", background: "rgba(168,85,247,0.1)", border: "1px solid rgba(168,85,247,0.25)", borderRadius: "0.2rem", padding: "0.05rem 0.25rem", whiteSpace: "nowrap" }}>
+                                  +{line.extra_discount}% Extra
                                 </span>
                               )}
                               {line.free_qty && line.free_qty > 0 ? (
@@ -2722,7 +3005,7 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
                               </span>
                             )}
                           </td>
-                          <td>
+                          <td style={{ minWidth: "82px" }}>
                             {line.batch ? (
                               <button
                                 type="button"
@@ -2749,7 +3032,7 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
                               </button>
                             )}
                           </td>
-                          <td>
+                          <td style={{ minWidth: "62px" }}>
                             <input
                               id={`cnb-qty-${idx}`}
                               type="number"
@@ -2831,7 +3114,7 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
                               }}
                             />
                           </td>
-                          <td>
+                          <td style={{ minWidth: "56px" }}>
                             <input
                               id={`cnb-free-${idx}`}
                               type="number"
@@ -2909,7 +3192,7 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
                               }}
                             />
                           </td>
-                          <td>
+                          <td style={{ minWidth: "85px" }}>
                             <input
                               id={`cnb-price-${idx}`}
                               type="number"
@@ -2960,7 +3243,7 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
                               onInput$={(e) => updatePrice(idx, parseFloat((e.target as HTMLInputElement).value) || 0)}
                             />
                           </td>
-                          <td>
+                          <td style={{ minWidth: "60px" }}>
                             <input
                               id={`cnb-disc-${idx}`}
                               type="number"
@@ -3012,7 +3295,7 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
                               onInput$={(e) => updateDiscount(idx, parseFloat((e.target as HTMLInputElement).value) || 0)}
                             />
                           </td>
-                          <td>
+                          <td style={{ minWidth: "60px" }}>
                             <input
                               id={`cnb-extra-${idx}`}
                               type="number"
@@ -3064,18 +3347,18 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
                               onInput$={(e) => updateExtraDiscount(idx, parseFloat((e.target as HTMLInputElement).value) || 0)}
                             />
                           </td>
-                          <td style={{ color: line.qty === 0 ? "var(--text-secondary)" : "#3b82f6", fontWeight: "600", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", textDecoration: line.qty === 0 ? "line-through" : "none" }}>
+                          <td style={{ minWidth: "72px", color: line.qty === 0 ? "var(--text-secondary)" : "#3b82f6", fontWeight: "600", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", textDecoration: line.qty === 0 ? "line-through" : "none" }}>
                             ₹{cl ? cl.rateAD.toFixed(2) : "0.00"}
                           </td>
                           {!isTaxExempt.value && (
-                            <td style={{ color: line.qty === 0 ? "var(--text-secondary)" : "#0284c7", fontWeight: "600", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", textDecoration: line.qty === 0 ? "line-through" : "none" }}>
+                            <td style={{ minWidth: "72px", color: line.qty === 0 ? "var(--text-secondary)" : "#0284c7", fontWeight: "600", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", textDecoration: line.qty === 0 ? "line-through" : "none" }}>
                               ₹{cl ? cl.taxAmt.toFixed(2) : "0.00"}
                             </td>
                           )}
-                          <td style={{ fontWeight: "700", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", color: line.qty === 0 ? "var(--text-secondary)" : "var(--text-primary)", textDecoration: line.qty === 0 ? "line-through" : "none" }}>
+                          <td style={{ minWidth: "85px", fontWeight: "700", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", color: line.qty === 0 ? "var(--text-secondary)" : "var(--text-primary)", textDecoration: line.qty === 0 ? "line-through" : "none" }}>
                             ₹{cl ? cl.total.toFixed(2) : "0.00"}
                           </td>
-                          <td style={{ textAlign: "center" }}>
+                          <td style={{ minWidth: "36px", textAlign: "center" }}>
                             {line.qty === 0 ? (
                               <button
                                 type="button"
@@ -3388,7 +3671,7 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
       <CustomerLookupSlideOver
         open={showCustPicker}
         customers={effectiveCustomers}
-        zIndex={500}
+        zIndex={100001}
         onPicked$={$((c: CustomerBasic) => {
           pickedCustomer.value = c;
           setTimeout(() => {
@@ -3408,7 +3691,7 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
       <CustomerDetailSlideOver
         open={showCustomerDetail}
         customer={pickedCustomer}
-        zIndex={500}
+        zIndex={100002}
         onRemoveFromCart$={$(() => {
           pickedCustomer.value = null;
         })}
@@ -3428,7 +3711,7 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
             bottom: 0,
             background: "rgba(0,0,0,0.65)",
             backdropFilter: "blur(2px)",
-            zIndex: 1000,
+            zIndex: 100003,
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
@@ -3601,7 +3884,7 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
             bottom: 0,
             background: "rgba(0,0,0,0.65)",
             backdropFilter: "blur(4px)",
-            zIndex: 1000,
+            zIndex: 100003,
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
@@ -3965,7 +4248,7 @@ export const CustomNewBill = component$<CustomNewBillProps>((props) => {
       />
 
       {/* Keyboard Shortcuts Cheatsheet Modal */}
-      <BillShortcutsModal open={showShortcutsModal} />
+      <BillShortcutsModal open={showShortcutsModal} zIndex={100005} />
     </>
   );
 });

@@ -274,14 +274,14 @@ const STYLES = `
   .print-overlay {
     position: fixed;
     inset: 0;
-    z-index: 9999;
+    z-index: 100005;
     background: rgba(0, 0, 0, 0.8);
     backdrop-filter: blur(4px);
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: flex-start;
-    padding: 1.25rem 1rem;
+    padding: max(1rem, env(safe-area-inset-top, 0px)) 1rem max(1rem, env(safe-area-inset-bottom, 0px)) 1rem;
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
   }
@@ -476,16 +476,16 @@ const STYLES = `
 
   @media (max-width: 640px) {
     .print-overlay {
-      padding: 0 0.375rem;
+      padding: max(0.5rem, env(safe-area-inset-top, 0px)) 0.375rem max(0.5rem, env(safe-area-inset-bottom, 0px)) 0.375rem !important;
     }
     .print-modal {
       border-radius: 0.5rem;
-      margin: 2rem auto;
+      margin: 0 auto !important;
       max-width: 100vw;
-      height: calc(100vh - 4rem);
-      height: calc(100dvh - 4rem);
-      max-height: calc(100vh - 4rem);
-      max-height: calc(100dvh - 4rem);
+      height: calc(100vh - max(1rem, env(safe-area-inset-top, 0px)) - max(1rem, env(safe-area-inset-bottom, 0px)));
+      height: calc(100dvh - max(1rem, env(safe-area-inset-top, 0px)) - max(1rem, env(safe-area-inset-bottom, 0px)));
+      max-height: calc(100vh - max(1rem, env(safe-area-inset-top, 0px)) - max(1rem, env(safe-area-inset-bottom, 0px)));
+      max-height: calc(100dvh - max(1rem, env(safe-area-inset-top, 0px)) - max(1rem, env(safe-area-inset-bottom, 0px)));
     }
     .modal-topbar {
       padding: 0.625rem 0.75rem;
@@ -616,6 +616,30 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
     watermark: 1,
   });
 
+  // Sync html.has-modal class to suppress AppTopbar and MobileDock on mobile
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(({ track, cleanup }) => {
+    const isOpen = track(() => props.open.value);
+    if (typeof document === "undefined") return;
+
+    if (isOpen) {
+      document.documentElement.classList.add("has-modal");
+    } else {
+      const openModals = document.querySelectorAll('.print-overlay, [data-modal-overlay="true"]');
+      if (openModals.length <= 1) {
+        document.documentElement.classList.remove("has-modal");
+      }
+    }
+
+    cleanup(() => {
+      if (typeof document === "undefined") return;
+      const openModals = document.querySelectorAll('.print-overlay, [data-modal-overlay="true"]');
+      if (openModals.length <= 1) {
+        document.documentElement.classList.remove("has-modal");
+      }
+    });
+  });
+
   // Load GST Tax Config from backend automatically
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async ({ track }) => {
@@ -672,7 +696,7 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
     ? (props.invoice as Signal<InvoiceDetail | null>).value
     : (props.invoice as InvoiceDetail | null);
 
-  if (!inv) return null;
+  if (!inv || !props.open.value) return null;
 
   const dateStr = new Date(inv.doc_date * 1000).toLocaleDateString("en-IN", {
     day: "2-digit",
@@ -882,7 +906,7 @@ export const InvoicePrintModal = component$<InvoicePrintModalProps>((props) => {
   });
 
   return (
-    <div class="print-overlay" onClick$={() => { props.open.value = false; }}>
+    <div class="print-overlay" data-modal-overlay="true" onClick$={() => { props.open.value = false; }}>
       {downloadToast.value && (
         <div class="toast-banner">
           <span>{downloadToast.value}</span>

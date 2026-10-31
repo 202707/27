@@ -187,11 +187,11 @@ export default component$(() => {
             style="padding: 0.35rem 0.75rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 0.5rem; font-size: 0.75rem; font-weight: 600; color: var(--text-primary); cursor: pointer; display: flex; align-items: center; gap: 0.4rem; flex-shrink: 0; white-space: nowrap; transition: all 150ms ease;">
             <span>🌐</span> Connect OpenRouter
           </button>
-          <button type="button" onClick$={() => openPresetModal("gemini", "Google Gemini (AI Studio)", "gemini-3.1-flash-lite")}
+          <button type="button" onClick$={() => openPresetModal("gemini", "Google Gemini (AI Studio)", "gemini-3.5-flash-lite")}
             style="padding: 0.35rem 0.75rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 0.5rem; font-size: 0.75rem; font-weight: 600; color: var(--text-primary); cursor: pointer; display: flex; align-items: center; gap: 0.4rem; flex-shrink: 0; white-space: nowrap; transition: all 150ms ease;">
             <span>✨</span> Connect Gemini
           </button>
-          <button type="button" onClick$={() => openPresetModal("anthropic", "Anthropic Claude", "claude-5-sonnet")}
+          <button type="button" onClick$={() => openPresetModal("anthropic", "Anthropic Claude", "claude-haiku-5-5")}
             style="padding: 0.35rem 0.75rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 0.5rem; font-size: 0.75rem; font-weight: 600; color: var(--text-primary); cursor: pointer; display: flex; align-items: center; gap: 0.4rem; flex-shrink: 0; white-space: nowrap; transition: all 150ms ease;">
             <span>🧠</span> Connect Anthropic
           </button>

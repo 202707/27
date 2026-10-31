@@ -136,6 +136,32 @@ if (fs.existsSync(topbarPath)) {
   console.log(`\x1b[32m✓\x1b[0m src/components/app/AppTopbar.tsx (${newTag} / ${newVersion})`);
 }
 
+// 9. src-tauri/gen/apple/businesskit_iOS/Info.plist
+const iosPlistPath = path.join(ROOT_DIR, 'src-tauri', 'gen', 'apple', 'businesskit_iOS', 'Info.plist');
+if (fs.existsSync(iosPlistPath)) {
+  let plistContent = fs.readFileSync(iosPlistPath, 'utf8');
+  plistContent = plistContent.replace(
+    /<key>CFBundleShortVersionString<\/key>\s*<string>[^<]+<\/string>/,
+    `<key>CFBundleShortVersionString</key>\n\t<string>${newVersion}</string>`
+  );
+  plistContent = plistContent.replace(
+    /<key>CFBundleVersion<\/key>\s*<string>[^<]+<\/string>/,
+    `<key>CFBundleVersion</key>\n\t<string>${versionCode}</string>`
+  );
+  fs.writeFileSync(iosPlistPath, plistContent, 'utf8');
+  console.log(`\x1b[32m✓\x1b[0m src-tauri/gen/apple/businesskit_iOS/Info.plist (${newVersion} / ${versionCode})`);
+}
+
+// 10. src-tauri/gen/apple/project.yml
+const iosProjectYmlPath = path.join(ROOT_DIR, 'src-tauri', 'gen', 'apple', 'project.yml');
+if (fs.existsSync(iosProjectYmlPath)) {
+  let ymlContent = fs.readFileSync(iosProjectYmlPath, 'utf8');
+  ymlContent = ymlContent.replace(/CFBundleShortVersionString:\s*[^\n]+/, `CFBundleShortVersionString: ${newVersion}`);
+  ymlContent = ymlContent.replace(/CFBundleVersion:\s*"?[^"\n]+"?/, `CFBundleVersion: "${versionCode}"`);
+  fs.writeFileSync(iosProjectYmlPath, ymlContent, 'utf8');
+  console.log(`\x1b[32m✓\x1b[0m src-tauri/gen/apple/project.yml (${newVersion} / ${versionCode})`);
+}
+
 if (!skipBuild) {
   console.log(`\n\x1b[33mRunning verification (cargo check & npm run build)...\x1b[0m`);
   try {

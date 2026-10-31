@@ -97,6 +97,12 @@ jobs:
           PADDLE_ENVIRONMENT: ${{ secrets.PADDLE_ENVIRONMENT }}
           PADDLE_API_KEY: ${{ secrets.PADDLE_API_KEY }}
           PADDLE_CHECKOUT_URL: ${{ secrets.PADDLE_CHECKOUT_URL }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY || 'Developer ID Application: Kaushal Kumar (2C77ZB7Z5U)' }}
+          APPLE_ID: ${{ secrets.APPLE_ID || 'kumarofficial@icloud.com' }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID || '2C77ZB7Z5U' }}
         with:
           tagName: ${{ github.ref_name }}
           releaseName: 'BusinessKit ${{ github.ref_name }}'
@@ -253,6 +259,136 @@ jobs:
           packageName: io.businesskit.desktop
           releaseFiles: src-tauri/gen/android/app/build/outputs/bundle/**/*.aab
           track: internal
+
+  release-ios:
+    needs: [release]
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.target_job != 'win7-only')
+    permissions:
+      contents: write
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+          components: llvm-tools
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          key: ios-release-aarch64
+
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps
+
+      - name: Create .env files for compile-time secrets baking
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          WORKOS_API_KEY: ${{ secrets.WORKOS_API_KEY }}
+          WORKOS_CLIENT_ID: ${{ secrets.WORKOS_CLIENT_ID }}
+          WORKOS_REDIRECT_URI: ${{ secrets.WORKOS_REDIRECT_URI }}
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+          ENCRYPTION_SECRET: ${{ secrets.ENCRYPTION_SECRET }}
+          SES_REGION: ${{ secrets.SES_REGION }}
+          SES_ACCESS_KEY: ${{ secrets.SES_ACCESS_KEY }}
+          SES_SECRET_KEY: ${{ secrets.SES_SECRET_KEY }}
+          SES_FROM_EMAIL: ${{ secrets.SES_FROM_EMAIL }}
+          SES_FROM_NAME: ${{ secrets.SES_FROM_NAME }}
+          PADDLE_ENVIRONMENT: ${{ secrets.PADDLE_ENVIRONMENT }}
+          PADDLE_API_KEY: ${{ secrets.PADDLE_API_KEY }}
+          PADDLE_CHECKOUT_URL: ${{ secrets.PADDLE_CHECKOUT_URL }}
+        run: |
+          cat <<EOF > .env
+          OPENROUTER_API_KEY=$OPENROUTER_API_KEY
+          WORKOS_API_KEY=$WORKOS_API_KEY
+          WORKOS_CLIENT_ID=$WORKOS_CLIENT_ID
+          WORKOS_REDIRECT_URI=$WORKOS_REDIRECT_URI
+          TURSO_DATABASE_URL=$TURSO_DATABASE_URL
+          TURSO_AUTH_TOKEN=$TURSO_AUTH_TOKEN
+          ENCRYPTION_SECRET=$ENCRYPTION_SECRET
+          SES_REGION=$SES_REGION
+          SES_ACCESS_KEY=$SES_ACCESS_KEY
+          SES_SECRET_KEY=$SES_SECRET_KEY
+          SES_FROM_EMAIL=$SES_FROM_EMAIL
+          SES_FROM_NAME=$SES_FROM_NAME
+          PADDLE_ENVIRONMENT=$PADDLE_ENVIRONMENT
+          PADDLE_API_KEY=$PADDLE_API_KEY
+          PADDLE_CHECKOUT_URL=$PADDLE_CHECKOUT_URL
+          EOF
+          cp .env src-tauri/.env
+
+      - name: Set up Apple Keychain and Provisioning Profile
+        env:
+          IOS_CERTIFICATE_BASE64: ${{ secrets.IOS_CERTIFICATE_BASE64 }}
+          IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+          IOS_PROVISION_PROFILE_BASE64: ${{ secrets.IOS_PROVISION_PROFILE_BASE64 }}
+          KEYCHAIN_PASSWORD: "temporary-ci-keychain-pass"
+        run: |
+          if [ -n "$IOS_CERTIFICATE_BASE64" ]; then
+            echo "Importing iOS Distribution Certificate into CI Keychain..."
+            KEYCHAIN_PATH=$RUNNER_TEMP/build.keychain
+            security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+            security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+            security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+
+            CERT_PATH=$RUNNER_TEMP/certificate.p12
+            echo "$IOS_CERTIFICATE_BASE64" | base64 -d > "$CERT_PATH"
+            security import "$CERT_PATH" -k "$KEYCHAIN_PATH" -P "$IOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security
+            security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+            security list-keychain -d user -s "$KEYCHAIN_PATH" $(security list-keychains -d user | tr -d '"')
+
+            if [ -n "$IOS_PROVISION_PROFILE_BASE64" ]; then
+              echo "Installing iOS App Store Provisioning Profile..."
+              mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
+              PROFILE_UUID=$(uuidgen)
+              echo "$IOS_PROVISION_PROFILE_BASE64" | base64 -d > ~/Library/MobileDevice/Provisioning\ Profiles/${PROFILE_UUID}.mobileprovision
+            fi
+            echo "iOS Signing Keychain configured successfully."
+          fi
+
+      - name: Build iOS IPA
+        run: |
+          npm run ios:build:export -- --skip-upload
+
+      - name: Upload iOS IPA to GitHub Release
+        uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          repository: businesskitai/businesskit
+          token: ${{ secrets.GH_RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          tag_name: ${{ github.ref_name }}
+          draft: false
+          files: |
+            src-tauri/gen/apple/build/arm64/*.ipa
+            src-tauri/gen/apple/build/*.ipa
+          fail_on_unmatched_files: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GH_RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - name: Upload to App Store Connect / TestFlight
+        if: startsWith(github.ref, 'refs/tags/') && secrets.APPLE_PASSWORD != ''
+        continue-on-error: true
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID || 'kumarofficial@icloud.com' }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+        run: |
+          IPA_PATH=$(find src-tauri/gen/apple/build -name "*.ipa" | head -n 1)
+          if [ -n "$IPA_PATH" ]; then
+            echo "Uploading $IPA_PATH to App Store Connect..."
+            xcrun altool --upload-app -f "$IPA_PATH" -t ios --username "$APPLE_ID" --password "$APPLE_PASSWORD"
+          else
+            echo "No .ipa found to upload."
+          fi
 
   release-win7:
     permissions:

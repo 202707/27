@@ -520,17 +520,31 @@ pub async fn start_terminal_session(
         _ => ("cli_claude".to_string(), "Claude Sonnet 5".to_string(), "Claude Code Terminal".to_string()),
     };
 
-    // Ensure session entry in agent_chat_sessions
+    let eff_profile_id = if !profile_id.trim().is_empty() {
+        profile_id.clone()
+    } else if let Some(state) = app.try_state::<Arc<AppState>>() {
+        state.require_profile().await.unwrap_or_default()
+    } else {
+        String::new()
+    };
+
+    // Ensure session entry in agent_chat_sessions table
     if let Some(state) = app.try_state::<Arc<AppState>>() {
         if let Ok(db) = state.require_user_db().await {
             if let Ok(conn) = db.conn() {
                 let _ = conn.execute(
-                    "INSERT OR IGNORE INTO agent_chat_sessions \
+                    "INSERT INTO agent_chat_sessions \
                      (id, profile_id, title, model, provider, mode, message_count, created_at, updated_at) \
-                     VALUES (?1, ?2, ?3, ?4, ?5, 'pty', 0, strftime('%s','now'), strftime('%s','now'))",
+                     VALUES (?1, ?2, ?3, ?4, ?5, 'pty', 0, strftime('%s','now'), strftime('%s','now')) \
+                     ON CONFLICT(id) DO UPDATE SET \
+                        mode = 'pty', \
+                        title = COALESCE(agent_chat_sessions.title, excluded.title), \
+                        model = COALESCE(agent_chat_sessions.model, excluded.model), \
+                        provider = COALESCE(agent_chat_sessions.provider, excluded.provider), \
+                        updated_at = strftime('%s','now')",
                     crate::turso_params![
                         session_id.clone(),
-                        profile_id.clone(),
+                        eff_profile_id.clone(),
                         default_title.clone(),
                         model_name.clone(),
                         provider.clone(),
@@ -540,12 +554,33 @@ pub async fn start_terminal_session(
         }
     }
 
+    let mut eff_resume_id = resume_id;
+    if eff_resume_id.is_none() {
+        if let Some(state) = app.try_state::<Arc<AppState>>() {
+            if let Ok(db) = state.require_user_db().await {
+                if let Ok(conn) = db.conn() {
+                    if let Ok(mut rows) = conn
+                        .query(
+                            "SELECT cli_resume_ref FROM agent_chat_sessions WHERE id = ?1",
+                            crate::turso_params![session_id.clone()],
+                        )
+                        .await
+                    {
+                        if let Ok(Some(row)) = rows.next().await {
+                            eff_resume_id = row.get::<Option<String>>(0).unwrap_or(None);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     let pty_system = native_pty_system();
     let pair = pty_system
         .openpty(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 })
         .map_err(|e| format!("Failed to open PTY: {}", e))?;
 
-    let mut cmd = build_pty_command(&cli, &bin_path, &workspace_dir, resume_id.as_deref());
+    let mut cmd = build_pty_command(&cli, &bin_path, &workspace_dir, eff_resume_id.as_deref());
     cmd.env("TERM", "xterm-256color");
     cmd.env("COLORTERM", "truecolor");
     cmd.env("PATH", enriched_pty_path());

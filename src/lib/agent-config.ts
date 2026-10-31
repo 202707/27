@@ -24,21 +24,16 @@ export const AGENT_PROVIDER_OPTIONS: { id: string; name: string; isCli?: boolean
 
 export const AGENT_MODEL_OPTIONS: Record<string, AgentModelOption[]> = {
   cli_claude: [
-    { id: "cli:claude:claude-5-sonnet", name: "Claude Sonnet 5", provider: "claude", price: "$2.00 / $10.00", badge: "Default" },
-    { id: "cli:claude:claude-haiku-4-5", name: "Claude Haiku 4.5", provider: "claude", price: "$1.00 / $5.00", badge: "Fast" },
-    { id: "cli:claude:claude-opus-4-8", name: "Claude Opus 4.8", provider: "claude", price: "$15.00 / $75.00", badge: "Flagship" },
+    { id: "cli:claude:claude-haiku-5-5", name: "Claude Haiku 5.5", provider: "claude", price: "$1.00 / $5.00", badge: "Default" },
+    { id: "cli:claude:claude-sonnet-5-5", name: "Claude Sonnet 5.5", provider: "claude", price: "$3.00 / $15.00", badge: "Balanced" },
+    { id: "cli:claude:claude-opus-5-5", name: "Claude Opus 5.5", provider: "claude", price: "$15.00 / $75.00", badge: "Flagship" },
     { id: "cli:claude:claude-5-1-fable", name: "Claude Fable 5.1", provider: "claude", price: "$10.00 / $50.00", badge: "Hardest Tasks" },
-    { id: "cli:claude:claude-sonnet-4-6", name: "Claude Sonnet 4.6", provider: "claude", price: "$3.00 / $15.00" },
-    { id: "cli:claude:claude-sonnet-4-6-1m", name: "Claude Sonnet 4.6 (1M context)", provider: "claude", price: "$3.00 / $15.00", badge: "1M Context" },
   ],
   cli_antigravity: [
-    { id: "cli:antigravity:gemini-3.7-flash", name: "Gemini 3.7 Flash", provider: "gemini", price: "$0.50 / $3.00", badge: "Default" },
-    { id: "cli:antigravity:gemini-3.8-flash", name: "Gemini 3.8 Flash", provider: "gemini", price: "$0.75 / $3.75", badge: "Fast" },
-    { id: "cli:antigravity:gemini-3.6-flash", name: "Gemini 3.6 Flash", provider: "gemini", price: "$0.30 / $2.50", badge: "Cheapest" },
-    { id: "cli:antigravity:gemini-3.1-pro", name: "Gemini 3.1 Pro", provider: "gemini", price: "$1.25 / $10.00", badge: "Pro" },
+    { id: "cli:antigravity:gemini-3.8-flash", name: "Gemini 3.8 Flash", provider: "gemini", price: "$0.75 / $3.75", badge: "Default" },
     { id: "cli:antigravity:gpt-oss-120b-medium", name: "GPT-OSS 120B", provider: "openai", price: "$0.15 / $0.60", badge: "Open Source" },
-    { id: "cli:antigravity:claude-sonnet-4-6", name: "Claude Sonnet 4.6", provider: "claude", price: "$3.00 / $15.00" },
-    { id: "cli:antigravity:claude-opus-4-6-thinking", name: "Claude Opus 4.6", provider: "claude", price: "$15.00 / $75.00" },
+    { id: "cli:antigravity:claude-sonnet-5-5", name: "Claude Sonnet 5.5", provider: "claude", price: "$3.00 / $15.00" },
+    { id: "cli:antigravity:claude-opus-5-5", name: "Claude Opus 5.5", provider: "claude", price: "$15.00 / $75.00" },
   ],
   cli_codex: [
     { id: "cli:codex:gpt-5.6-luna", name: "GPT-5.6 Luna", provider: "openai", price: "$0.40 / $1.60", badge: "Default" },
@@ -46,16 +41,12 @@ export const AGENT_MODEL_OPTIONS: Record<string, AgentModelOption[]> = {
     { id: "cli:codex:gpt-5.5", name: "GPT-5.5", provider: "openai", price: "$1.50 / $6.00" },
   ],
   openrouter: [
-    { id: "google/gemini-3.1-flash-lite", name: "Gemini 3.1 Flash Lite", provider: "gemini", price: "$0.25 / $1.50", badge: "Default" },
-    { id: "google/gemini-3.5-flash-lite", name: "Gemini 3.5 Flash Lite", provider: "gemini", price: "$0.30 / $2.50" },
-    { id: "anthropic/claude-5-sonnet", name: "Claude Sonnet 5", provider: "claude", price: "$2.00 / $10.00" },
-    { id: "anthropic/claude-4-6-sonnet", name: "Claude Sonnet 4.6", provider: "claude", price: "$3.00 / $15.00" },
-    { id: "anthropic/claude-5-opus", name: "Claude Opus 5", provider: "claude", price: "$5.00 / $25.00" },
-    { id: "anthropic/claude-4-8-opus", name: "Claude Opus 4.8", provider: "claude", price: "$15.00 / $75.00" },
-    { id: "anthropic/claude-5-fable", name: "Claude Fable 5", provider: "claude", price: "$10.00 / $50.00" },
-    { id: "anthropic/claude-4-5-haiku", name: "Claude Haiku 4.5", provider: "claude", price: "$1.00 / $5.00" },
+    { id: "google/gemini-3.5-flash-lite", name: "Gemini 3.5 Flash Lite", provider: "gemini", price: "$0.30 / $2.50", badge: "Default" },
+    { id: "anthropic/claude-sonnet-5-5", name: "Claude Sonnet 5.5", provider: "claude", price: "$3.00 / $15.00", badge: "Flagship" },
+    { id: "anthropic/claude-haiku-5-5", name: "Claude Haiku 5.5", provider: "claude", price: "$1.00 / $5.00", badge: "Fast" },
+    { id: "anthropic/claude-opus-5-5", name: "Claude Opus 5.5", provider: "claude", price: "$15.00 / $75.00", badge: "Deep Analysis" },
+    { id: "anthropic/claude-5-1-fable", name: "Claude Fable 5.1", provider: "claude", price: "$10.00 / $50.00", badge: "Hardest Tasks" },
     { id: "openai/gpt-4o", name: "GPT-4o", provider: "openai", price: "$2.50 / $10.00" },
-    { id: "google/gemini-2.5-pro", name: "Gemini 2.5 Pro", provider: "gemini", price: "$1.25 / $10.00" },
     { id: "mistralai/mistral-small-4", name: "Mistral Small 4", provider: "mistral", price: "$0.10 / $0.30" },
     { id: "mistralai/mistral-large-2512", name: "Mistral Large 2512", provider: "mistral", price: "$2.00 / $6.00" },
     { id: "deepseek/deepseek-r1", name: "DeepSeek R1", provider: "deepseek", price: "$0.70 / $2.50" },
@@ -63,21 +54,15 @@ export const AGENT_MODEL_OPTIONS: Record<string, AgentModelOption[]> = {
     { id: "qwen/qwen-2.5-72b-instruct", name: "Qwen 2.5 72B", provider: "qwen", price: "$0.36 / $0.40" },
   ],
   gemini: [
-    { id: "gemini-3.1-flash-lite", name: "Gemini 3.1 Flash Lite", provider: "gemini", price: "$0.25 / $1.50", badge: "Default" },
-    { id: "gemini-3.1-flash", name: "Gemini 3.1 Flash", provider: "gemini", price: "$0.50 / $3.00" },
-    { id: "gemini-3.1-pro", name: "Gemini 3.1 Pro", provider: "gemini", price: "$1.25 / $10.00" },
+    { id: "gemini-3.5-flash-lite", name: "Gemini 3.5 Flash Lite", provider: "gemini", price: "$0.30 / $2.50", badge: "Default" },
     { id: "gemini-3.5-flash", name: "Gemini 3.5 Flash", provider: "gemini", price: "$0.50 / $3.00" },
-    { id: "gemini-3.5-flash-lite", name: "Gemini 3.5 Flash Lite", provider: "gemini", price: "$0.30 / $2.50" },
     { id: "gemini-3.8-flash", name: "Gemini 3.8 Flash", provider: "gemini", price: "$0.75 / $3.75" },
-    { id: "gemini-2.5-flash", name: "Gemini 2.5 Flash", provider: "gemini", price: "$0.30 / $2.50" },
   ],
   anthropic: [
-    { id: "claude-5-sonnet", name: "Claude Sonnet 5", provider: "claude", price: "$2.00 / $10.00", badge: "Default" },
-    { id: "claude-4-6-sonnet", name: "Claude Sonnet 4.6", provider: "claude", price: "$3.00 / $15.00" },
-    { id: "claude-5-opus", name: "Claude Opus 5", provider: "claude", price: "$5.00 / $25.00" },
-    { id: "claude-4-8-opus", name: "Claude Opus 4.8", provider: "claude", price: "$15.00 / $75.00" },
-    { id: "claude-5-fable", name: "Claude Fable 5", provider: "claude", price: "$10.00 / $50.00" },
-    { id: "claude-4-5-haiku", name: "Claude Haiku 4.5", provider: "claude", price: "$1.00 / $5.00" },
+    { id: "claude-haiku-5-5", name: "Claude Haiku 5.5", provider: "claude", price: "$1.00 / $5.00", badge: "Default" },
+    { id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", provider: "claude", price: "$3.00 / $15.00", badge: "Balanced" },
+    { id: "claude-opus-5-5", name: "Claude Opus 5.5", provider: "claude", price: "$15.00 / $75.00", badge: "Flagship" },
+    { id: "claude-5-1-fable", name: "Claude Fable 5.1", provider: "claude", price: "$10.00 / $50.00", badge: "Hardest Tasks" },
   ],
   openai: [
     { id: "gpt-5.4-nano", name: "GPT-5.4 Nano", provider: "openai", price: "$0.05 / $0.20", badge: "Default" },
@@ -433,17 +418,17 @@ export function getDefaultModelForProvider(provider: string): string {
   switch (provider) {
     case "cli_antigravity":
     case "cli:antigravity":
-      return liveCliStatusCache?.["cli_antigravity"]?.model_id || "cli:antigravity:gemini-3.7-flash";
+      return liveCliStatusCache?.["cli_antigravity"]?.model_id || "cli:antigravity:gemini-3.8-flash";
     case "cli_claude":
     case "cli:claude":
-      return liveCliStatusCache?.["cli_claude"]?.model_id || "cli:claude:claude-5-sonnet";
+      return liveCliStatusCache?.["cli_claude"]?.model_id || "cli:claude:claude-haiku-5-5";
     case "cli_codex":
     case "cli:codex":
       return liveCliStatusCache?.["cli_codex"]?.model_id || "cli:codex:gpt-5.6-luna";
     case "gemini":
-      return "gemini-3.1-flash-lite";
+      return "gemini-3.5-flash-lite";
     case "anthropic":
-      return "claude-5-sonnet";
+      return "claude-haiku-5-5";
     case "openai":
       return "gpt-5.4-nano";
     case "groq":
@@ -466,7 +451,7 @@ export function resolveCliModelId(modelId?: string, provider?: string): string {
   if (!modelId && provider) {
     return getDefaultModelForProvider(provider);
   }
-  if (!modelId) return "google/gemini-3.1-flash-lite";
+  if (!modelId) return "google/gemini-3.5-flash-lite";
 
   // If a CLI provider is specified, ensure the model actually belongs to this CLI provider
   if (provider && (provider.startsWith("cli_") || provider.startsWith("cli:"))) {
@@ -483,10 +468,10 @@ export function resolveCliModelId(modelId?: string, provider?: string): string {
   }
 
   if (modelId === "cli:claude" || modelId === "cli_claude" || modelId === "cli:claude:default") {
-    return liveCliStatusCache?.["cli_claude"]?.model_id || "cli:claude:claude-5-sonnet";
+    return liveCliStatusCache?.["cli_claude"]?.model_id || "cli:claude:claude-haiku-5-5";
   }
   if (modelId === "cli:antigravity" || modelId === "cli_antigravity" || modelId === "cli:antigravity:default") {
-    return liveCliStatusCache?.["cli_antigravity"]?.model_id || "cli:antigravity:gemini-3.7-flash";
+    return liveCliStatusCache?.["cli_antigravity"]?.model_id || "cli:antigravity:gemini-3.8-flash";
   }
   if (modelId === "cli:codex" || modelId === "cli_codex" || modelId === "cli:codex:default") {
     return liveCliStatusCache?.["cli_codex"]?.model_id || "cli:codex:gpt-5.6-luna";
@@ -581,7 +566,7 @@ export function isAiService(service: string): boolean {
 
 export function detectDefaultAiConnection(connections: any[]): { provider: string; model: string } {
   if (!Array.isArray(connections) || connections.length === 0) {
-    return { provider: "gemini", model: "gemini-3.1-flash-lite" };
+    return { provider: "gemini", model: "gemini-3.5-flash-lite" };
   }
 
   // 1. Check for connection explicitly marked is_primary / primary
@@ -644,7 +629,7 @@ export function detectDefaultAiConnection(connections: any[]): { provider: strin
     return { provider: prov, model: model || getDefaultModelForProvider(prov) };
   }
 
-  return { provider: "gemini", model: "gemini-3.1-flash-lite" };
+  return { provider: "gemini", model: "gemini-3.5-flash-lite" };
 }
 
 // ── In-Memory Session & Message Cache (0ms instant switching) ────────────────

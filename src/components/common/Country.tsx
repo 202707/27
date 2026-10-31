@@ -38,6 +38,26 @@ export const TOP_25_COUNTRIES: CountryOption[] = [
   { code: "ID", name: "Indonesia", flag: "🇮🇩", currency: "IDR" },
 ];
 
+const defaultSelectStyle = {
+  width: "100%",
+  height: "36px",
+  lineHeight: "34px",
+  padding: "0 2.25rem 0 0.75rem",
+  backgroundColor: "var(--field-fill)",
+  border: "1px solid var(--border)",
+  borderRadius: "0.375rem",
+  color: "var(--text-primary)",
+  fontSize: "0.875rem",
+  outline: "none",
+  boxSizing: "border-box" as const,
+  cursor: "pointer",
+  appearance: "none" as const,
+  WebkitAppearance: "none" as const,
+  backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23808080' stroke-width='2'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E")`,
+  backgroundRepeat: "no-repeat",
+  backgroundPosition: "right 0.75rem center",
+};
+
 export interface CountrySelectProps {
   value: string;
   onChange$?: PropFunction<(val: string) => void>;
@@ -58,7 +78,7 @@ export const CountrySelect = component$<CountrySelectProps>(({
       value={value}
       onChange$={(e) => onChange$?.((e.target as HTMLSelectElement).value)}
       class={className}
-      style={style}
+      style={{ ...defaultSelectStyle, ...(style || {}) }}
     >
       <option value="">{placeholder}</option>
       {TOP_25_COUNTRIES.map((c) => (

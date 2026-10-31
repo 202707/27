@@ -414,7 +414,8 @@ export const startChatSession = (
   staffId?: string,
   model?: string,
   provider?: string,
-  domain?: string
+  domain?: string,
+  mode?: string
 ) =>
   invoke<import("./types").ChatSession>("start_chat_session", {
     title,
@@ -423,6 +424,7 @@ export const startChatSession = (
     model,
     provider,
     domain,
+    mode,
   });
 
 export const listChatSessions = () =>

@@ -61,6 +61,7 @@ export interface CustomerRateHistoryProps {
   itemName?: string;
   customerId?: Signal<string | null> | string | null;
   customerName?: Signal<string | null> | string | null;
+  zIndex?: number;
 }
 
 const rateHistoryCache = new Map<string, RateHistoryResult>();
@@ -72,6 +73,29 @@ export const CustomerRateHistory = component$<CustomerRateHistoryProps>((props) 
 
   const customerDisplayLimit = useSignal(9);
   const allDisplayLimit = useSignal(9);
+
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(({ track, cleanup }) => {
+    const isOpen = track(() => props.open.value);
+    if (typeof document === "undefined") return;
+
+    if (isOpen) {
+      document.documentElement.classList.add("has-modal");
+    } else {
+      const openModals = document.querySelectorAll('[data-modal-overlay="true"]');
+      if (openModals.length <= 1) {
+        document.documentElement.classList.remove("has-modal");
+      }
+    }
+
+    cleanup(() => {
+      if (typeof document === "undefined") return;
+      const openModals = document.querySelectorAll('[data-modal-overlay="true"]');
+      if (openModals.length <= 1) {
+        document.documentElement.classList.remove("has-modal");
+      }
+    });
+  });
 
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(async ({ track }) => {
@@ -153,16 +177,18 @@ export const CustomerRateHistory = component$<CustomerRateHistoryProps>((props) 
 
   return (
     <div
+      class="customer-rate-history-overlay"
+      data-modal-overlay="true"
       style={{
         position: "fixed",
         inset: 0,
-        zIndex: 9999,
+        zIndex: props.zIndex || 100005,
         background: "rgba(0, 0, 0, 0.65)",
         backdropFilter: "blur(4px)",
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        padding: "1rem",
+        padding: "max(1rem, env(safe-area-inset-top, 0px)) 1rem max(1rem, env(safe-area-inset-bottom, 0px)) 1rem",
         boxSizing: "border-box",
       }}
       onClick$={$((e) => {

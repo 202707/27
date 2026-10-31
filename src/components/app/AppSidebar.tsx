@@ -498,7 +498,6 @@ export default component$(() => {
                     class="bk-profile-row"
                     style={`display:flex;align-items:center;justify-content:space-between;padding:0.35rem 0.65rem 0.35rem 1rem;${ctx.activeProfileId.value === profile.id ? 'background-color:var(--muted);' : ''}`}
                     onMouseEnter$={() => {
-                      orgMenuOpen.value = false;
                       teamMenuOpen.value = false;
                       myProfilesMenuOpen.value = false;
                     }}
@@ -549,7 +548,6 @@ export default component$(() => {
               <button
                 class="bk-profile-item"
                 onMouseEnter$={() => {
-                  orgMenuOpen.value = false;
                   teamMenuOpen.value = false;
                   myProfilesMenuOpen.value = false;
                 }}
@@ -574,7 +572,6 @@ export default component$(() => {
               <button
                 class="bk-profile-item"
                 onMouseEnter$={() => {
-                  orgMenuOpen.value = false;
                   teamMenuOpen.value = false;
                   myProfilesMenuOpen.value = false;
                 }}
@@ -600,7 +597,7 @@ export default component$(() => {
 
             {/* My Profiles trigger (Nested sub-menu) - shown when user has personal profiles outside the active organization */}
             {myProfiles.value.filter(p => p.organization_id !== ctx.org.value?.id).length > 0 && (
-              <div style="border-top:1px solid var(--border); position:relative;">
+              <div style="border-top:1px solid var(--border);">
                 <button
                   class="bk-profile-item"
                   onClick$={() => {
@@ -626,12 +623,14 @@ export default component$(() => {
                   <LuArrowRight style="width:1rem;height:1rem;flex-shrink:0;" />
                 </button>
 
-                {/* Nested My Profiles Menu */}
+                {/* Nested My Profiles Menu — opens from top of main dropdown */}
                 {myProfilesMenuOpen.value && (
                   <div
                     ref={myProfilesMenuRef}
                     class="bk-dropdown-menu"
-                    style="position:absolute;top:0;left:100%;margin-left:0.5rem;min-width:15rem;background-color:var(--surface-2);border:1px solid var(--border);border-radius:0.5rem;box-shadow:var(--shadow-lg);display:flex;flex-direction:column;z-index:60;"
+                    style={isMobileOpen
+                      ? "position:absolute;top:0;left:0;right:0;width:100%;max-height:calc(100dvh - 8rem);overflow-y:auto;background-color:var(--surface-2);border:1px solid var(--border);border-radius:0.5rem;box-shadow:0 10px 30px rgba(0,0,0,0.35);display:flex;flex-direction:column;z-index:10002;"
+                      : "position:absolute;top:3rem;left:100%;margin-left:0.5rem;min-width:15rem;max-height:calc(100vh - 7rem);overflow-y:auto;background-color:var(--surface-2);border:1px solid var(--border);border-radius:0.5rem;box-shadow:0 10px 30px rgba(0,0,0,0.35);display:flex;flex-direction:column;z-index:10002;"}
                   >
                     {/* Header */}
                     <div style="padding:0.625rem 1rem;border-bottom:1px solid var(--border);">
@@ -705,7 +704,7 @@ export default component$(() => {
 
             {/* Team Projects trigger (Nested sub-menu) */}
             {teamProjects.value.length > 0 && (
-              <div style="border-top:1px solid var(--border); position:relative;">
+              <div style="border-top:1px solid var(--border);">
                 <button
                   class="bk-profile-item"
                   onClick$={() => {
@@ -731,12 +730,14 @@ export default component$(() => {
                   <LuArrowRight style="width:1rem;height:1rem;flex-shrink:0;" />
                 </button>
 
-                {/* Nested Team Projects Menu */}
+                {/* Nested Team Projects Menu — opens from top of main dropdown */}
                 {teamMenuOpen.value && (
                   <div
                     ref={teamMenuRef}
                     class="bk-dropdown-menu"
-                    style="position:absolute;top:0;left:100%;margin-left:0.5rem;min-width:15rem;background-color:var(--surface-2);border:1px solid var(--border);border-radius:0.5rem;box-shadow:var(--shadow-lg);display:flex;flex-direction:column;z-index:60;"
+                    style={isMobileOpen
+                      ? "position:absolute;top:0;left:0;right:0;width:100%;max-height:calc(100dvh - 8rem);overflow-y:auto;background-color:var(--surface-2);border:1px solid var(--border);border-radius:0.5rem;box-shadow:0 10px 30px rgba(0,0,0,0.35);display:flex;flex-direction:column;z-index:10002;"
+                      : "position:absolute;top:3rem;left:100%;margin-left:0.5rem;min-width:15rem;max-height:calc(100vh - 7rem);overflow-y:auto;background-color:var(--surface-2);border:1px solid var(--border);border-radius:0.5rem;box-shadow:0 10px 30px rgba(0,0,0,0.35);display:flex;flex-direction:column;z-index:10002;"}
                   >
                     {/* Header */}
                     <div style="padding:0.625rem 1rem;border-bottom:1px solid var(--border);">
@@ -807,7 +808,7 @@ export default component$(() => {
             )}
 
             {/* Switch org trigger */}
-            <div style="border-top:1px solid var(--border); position:relative;">
+            <div style="border-top:1px solid var(--border);">
               <button
                 class="bk-profile-item"
                 onClick$={() => {
@@ -828,12 +829,14 @@ export default component$(() => {
                 <LuArrowRight style="width:1rem;height:1rem;flex-shrink:0;" />
               </button>
 
-              {/* Nested Org Menu */}
+              {/* Nested Org Menu — opens from top of main dropdown */}
               {orgMenuOpen.value && (
                 <div
                   ref={orgMenuRef}
                   class="bk-dropdown-menu"
-                  style="position:absolute;top:0;left:100%;margin-left:0.5rem;min-width:13rem;background-color:var(--surface-2);border:1px solid var(--border);border-radius:0.5rem;box-shadow:var(--shadow-lg);display:flex;flex-direction:column;z-index:60;"
+                  style={isMobileOpen
+                    ? "position:absolute;top:0;left:0;right:0;width:100%;max-height:calc(100dvh - 8rem);overflow-y:auto;background-color:var(--surface-2);border:1px solid var(--border);border-radius:0.5rem;box-shadow:0 10px 30px rgba(0,0,0,0.35);display:flex;flex-direction:column;z-index:10002;"
+                    : "position:absolute;top:3rem;left:100%;margin-left:0.5rem;min-width:14rem;max-height:calc(100vh - 7rem);overflow-y:auto;background-color:var(--surface-2);border:1px solid var(--border);border-radius:0.5rem;box-shadow:0 10px 30px rgba(0,0,0,0.35);display:flex;flex-direction:column;z-index:10002;"}
                 >
                   {/* Email header */}
                   {userEmail.value && (

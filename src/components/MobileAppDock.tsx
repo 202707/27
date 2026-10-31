@@ -4,12 +4,12 @@
 // Specs: 386pt Dock Card width, 52pt app icon boxes with 13px squircle curvature,
 // ultra-clear frosted glass backdrop with safe-area spacing and refined 1px strokes.
 
-import { component$, useStylesScoped$ } from "@builder.io/qwik";
+import { component$, useStylesScoped$, useSignal, useVisibleTask$ } from "@builder.io/qwik";
 import { Link } from "@builder.io/qwik-city";
 import { LuHome, LuUsers, LuBot, LuCog } from "@qwikest/icons/lucide";
 
 export interface MobileAppDockProps {
-  active?: "home" | "apps" | "crm" | "agents" | "settings" | "shop" | "store";
+  active?: "home" | "apps" | "crm" | "agents" | "settings" | "shop" | "store" | "content";
 }
 
 // ── Exact AppsIcon from ThinSidebar / AppSidebar (businesskit flame) ─────────
@@ -32,17 +32,38 @@ const AppsIcon = (props: { style?: string }) => (
 );
 
 const STYLES = `
+  .iphone-mobile-dock-spacer {
+    display: none;
+  }
+
   .iphone-mobile-dock {
     display: none;
   }
 
   @media (max-width: 768px) {
+    .iphone-mobile-dock-spacer {
+      display: block !important;
+      width: 100% !important;
+      height: calc(42px + 2rem + env(safe-area-inset-bottom, 0px)) !important;
+      min-height: calc(42px + 2rem + env(safe-area-inset-bottom, 0px)) !important;
+      pointer-events: none !important;
+      visibility: hidden !important;
+      flex-shrink: 0 !important;
+      box-sizing: border-box !important;
+    }
+
+    .has-android-3button .iphone-mobile-dock-spacer {
+      height: calc(42px + 4.5rem + env(safe-area-inset-bottom, 0px)) !important;
+      min-height: calc(42px + 4.5rem + env(safe-area-inset-bottom, 0px)) !important;
+    }
+
     .iphone-mobile-dock {
       display: flex !important;
       position: fixed !important;
       bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px)) !important;
-      left: 50% !important;
-      transform: translateX(-50%) !important;
+      left: 0.75rem !important;
+      right: 0.75rem !important;
+      margin: 0 auto !important;
       z-index: 99 !important;
       align-items: center !important;
       justify-content: space-around !important;
@@ -61,6 +82,22 @@ const STYLES = `
         inset 0 1px 0.5px rgba(255, 255, 255, 0.35) !important;
       box-sizing: border-box !important;
       user-select: none !important;
+      transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.25s ease !important;
+    }
+
+    .iphone-mobile-dock.dock-hidden {
+      transform: translateY(calc(100% + 4rem + env(safe-area-inset-bottom, 0px))) !important;
+      opacity: 0 !important;
+      pointer-events: none !important;
+    }
+
+    /* Suppress dock when SlideOver is open */
+    :global(html.has-slideover) .iphone-mobile-dock,
+    :global(body.has-slideover) .iphone-mobile-dock,
+    :global(body:has(.slideover-panel[data-open="true"])) .iphone-mobile-dock {
+      display: none !important;
+      opacity: 0 !important;
+      pointer-events: none !important;
     }
 
     .dock-app-item {
@@ -162,54 +199,93 @@ const STYLES = `
     .has-android-3button .iphone-mobile-dock {
       bottom: calc(3.75rem + env(safe-area-inset-bottom, 0px)) !important;
     }
+
   }
 `;
 
 export const MobileAppDock = component$<MobileAppDockProps>((props) => {
   useStylesScoped$(STYLES);
 
+  const isHidden = useSignal(false);
+  const lastScrollY = useSignal(0);
+
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(() => {
+    const scrollContainer = document.querySelector(".app-content");
+    const getScrollY = () => {
+      if (scrollContainer && scrollContainer.scrollTop > 0) {
+        return scrollContainer.scrollTop;
+      }
+      return window.scrollY || document.documentElement.scrollTop || 0;
+    };
+
+    const handleScroll = () => {
+      const currentScrollY = getScrollY();
+      if (currentScrollY > lastScrollY.value + 12 && currentScrollY > 40) {
+        // Scrolling down -> hide dock like Apple iOS/macOS
+        isHidden.value = true;
+      } else if (currentScrollY < lastScrollY.value - 8 || currentScrollY <= 20) {
+        // Scrolling up or at top -> reveal dock
+        isHidden.value = false;
+      }
+      lastScrollY.value = currentScrollY;
+    };
+
+    if (scrollContainer) {
+      scrollContainer.addEventListener("scroll", handleScroll, { passive: true });
+    }
+    window.addEventListener("scroll", handleScroll, { passive: true });
+
+    return () => {
+      if (scrollContainer) {
+        scrollContainer.removeEventListener("scroll", handleScroll);
+      }
+      window.removeEventListener("scroll", handleScroll);
+    };
+  });
+
   return (
-    <nav class="iphone-mobile-dock" aria-label="Mobile Navigation Dock">
-      <Link href="/dashboard" class={`dock-app-item ${props.active === "home" ? "active" : ""}`} title="Home">
-        <div class="dock-app-icon">
-          <LuHome />
-        </div>
-        <span class="dock-app-dot" />
-      </Link>
+    <>
+      <div class="iphone-mobile-dock-spacer" aria-hidden="true" />
+      <nav
+        class={`iphone-mobile-dock ${isHidden.value ? "dock-hidden" : ""}`}
+        aria-label="Mobile Navigation Dock"
+      >
+        <Link href="/dashboard" class={`dock-app-item ${props.active === "home" ? "active" : ""}`} title="Home">
+          <div class="dock-app-icon">
+            <LuHome />
+          </div>
+          <span class="dock-app-dot" />
+        </Link>
 
-      <Link href="/apps" class={`dock-app-item ${props.active === "apps" ? "active" : ""}`} title="Apps">
-        <div class="dock-app-icon">
-          <AppsIcon />
-        </div>
-        <span class="dock-app-dot" />
-      </Link>
+        <Link href="/apps" class={`dock-app-item ${props.active === "apps" ? "active" : ""}`} title="Apps">
+          <div class="dock-app-icon">
+            <AppsIcon />
+          </div>
+          <span class="dock-app-dot" />
+        </Link>
 
-      <Link href="/dashboard/crm" class={`dock-app-item ${props.active === "crm" ? "active" : ""}`} title="CRM">
-        <div class="dock-app-icon">
-          <LuUsers />
-        </div>
-        <span class="dock-app-dot" />
-      </Link>
+        <Link href="/dashboard/crm" class={`dock-app-item ${props.active === "crm" ? "active" : ""}`} title="CRM">
+          <div class="dock-app-icon">
+            <LuUsers />
+          </div>
+          <span class="dock-app-dot" />
+        </Link>
 
-      <Link href="/dashboard/agents" class={`dock-app-item ${props.active === "agents" ? "active" : ""}`} title="Agents">
-        <div class="dock-app-icon">
-          <LuBot />
-        </div>
-        <span class="dock-app-dot" />
-      </Link>
+        <Link href="/dashboard/agents" class={`dock-app-item ${props.active === "agents" ? "active" : ""}`} title="Agents">
+          <div class="dock-app-icon">
+            <LuBot />
+          </div>
+          <span class="dock-app-dot" />
+        </Link>
 
-      <Link href="/dashboard/settings" class={`dock-app-item ${props.active === "settings" ? "active" : ""}`} title="Settings">
-        <div class="dock-app-icon">
-          <LuCog />
-        </div>
-        <span class="dock-app-dot" />
-      </Link>
-    </nav>
+        <Link href="/dashboard/settings" class={`dock-app-item ${props.active === "settings" ? "active" : ""}`} title="Settings">
+          <div class="dock-app-icon">
+            <LuCog />
+          </div>
+          <span class="dock-app-dot" />
+        </Link>
+      </nav>
+    </>
   );
 });
-
-
-
-
-
-

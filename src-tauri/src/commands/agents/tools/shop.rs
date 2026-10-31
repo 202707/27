@@ -1183,6 +1183,492 @@ pub async fn invoice_send(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, Strin
     }
 }
 
+/// Create a new customer sales bill from natural-language or handwritten-bill input.
+///
+/// Handles two modes:
+///   1. Structured: user gives product name + qty + optional custom price + optional discount %
+///   2. Handwritten/raw: agent parses a hand-written bill (e.g. "5 Box Tellzy 40 Tab (1258.83 - 15%) = 5350")
+///      and creates a proper sale invoice via shop_documents + shop_document_lines + stock ledger.
+///
+/// Key behaviors:
+///   - Each line item's `price` is the custom/override selling price (used as-is).
+///   - If no custom price given, catalog price (shop_items.price) is used automatically.
+///   - `discount_pct` reduces the effective unit price: net = price * (1 - discount_pct/100).
+///   - If a product is NOT found AND no custom price provided → returns an error asking user to add the product first.
+///   - If a product is NOT found BUT custom price IS provided → auto-creates it in shop_items.
+///   - Generates a sequential INV-NNNN doc_number (same series as billing page).
+///   - Records stock ledger movements with movement_type = 'sale' (qty_out).
+///   - Optionally resolves or auto-creates customer by name.
+pub async fn shop_create_new_bill(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, String> {
+    // ── Parse top-level fields ────────────────────────────────────────────────
+    let raw_lines = args
+        .get("line_items")
+        .and_then(Value::as_array)
+        .ok_or("Missing required field: line_items")?;
+
+    if raw_lines.is_empty() {
+        return Err("shop_create_new_bill requires at least one line item".into());
+    }
+
+    let customer_ref = args
+        .get("customer_name")
+        .and_then(Value::as_str)
+        .or_else(|| args.get("customer_id").and_then(Value::as_str));
+
+    let payment_status = args
+        .get("payment_status")
+        .and_then(Value::as_str)
+        .unwrap_or("confirmed");
+
+    let payment_method = args
+        .get("payment_method")
+        .and_then(Value::as_str)
+        .unwrap_or("cash");
+
+    let notes_arg = args.get("notes").and_then(Value::as_str);
+    let agent_notes_arg = args.get("agent_notes").and_then(Value::as_str);
+
+    // Bill-level discount (% or flat ₹)
+    let bill_discount_pct = args
+        .get("bill_discount_pct")
+        .and_then(Value::as_f64)
+        .unwrap_or(0.0);
+    let bill_discount_amt = args
+        .get("bill_discount_amt")
+        .and_then(Value::as_f64)
+        .unwrap_or(0.0);
+
+    let bill_date_str = args.get("bill_date").and_then(Value::as_str);
+    let media_id = args
+        .get("media_id")
+        .and_then(Value::as_str)
+        .map(|s| s.to_string())
+        .or_else(|| ctx.media_attachment_id.clone());
+
+    let conn = ctx.user_db;
+    let profile_id = &ctx.profile_id;
+
+    // ── Resolve or auto-create customer ──────────────────────────────────────
+    let (customer_id_opt, customer_display) = if let Some(cref) = customer_ref {
+        let mut rows = conn
+            .query(
+                "SELECT id, name FROM shop_customers \
+                 WHERE profile_id = ?1 AND (id = ?2 OR LOWER(name) = LOWER(?2) OR email = ?2 OR phone = ?2) \
+                 LIMIT 1",
+                turso_params![profile_id, cref],
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+
+        if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
+            let cid: String = row.get(0).map_err(|e| e.to_string())?;
+            let cname: String = row.get(1).unwrap_or_else(|_| cref.to_string());
+            (Some(cid), cname)
+        } else {
+            // Auto-create walk-in customer
+            let new_cid = format!("cust_{}", &Uuid::new_v4().to_string().replace('-', "")[..12]);
+            let _ = conn
+                .execute(
+                    "INSERT INTO shop_customers (id, profile_id, name, customer_type, is_active) \
+                     VALUES (?1, ?2, ?3, 'individual', 1)",
+                    turso_params![new_cid.clone(), profile_id, cref.to_string()],
+                )
+                .await;
+            (Some(new_cid), cref.to_string())
+        }
+    } else {
+        (None, "Counter Sale".to_string())
+    };
+
+    // ── Resolve default warehouse ─────────────────────────────────────────────
+    let warehouse_id = get_or_create_default_warehouse(conn, profile_id).await?;
+
+    // ── Sequential INV-NNNN doc number (same series as billing page) ──────────
+    let seq: i64 = {
+        let mut seq_rows = conn
+            .query(
+                "SELECT COALESCE(MAX(CAST(SUBSTR(doc_number, 5) AS INTEGER)), 0) \
+                 FROM shop_documents WHERE profile_id = ?1 AND doc_type = 'invoice' AND doc_number LIKE 'INV-%'",
+                turso_params![profile_id],
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+        if let Some(row) = seq_rows.next().await.map_err(|e| e.to_string())? {
+            row.get::<i64>(0).unwrap_or(0) + 1
+        } else {
+            1
+        }
+    };
+    let doc_number = format!("INV-{:04}", seq);
+    let doc_id = format!("doc_{}", &Uuid::new_v4().to_string().replace('-', "")[..12]);
+    let bill_date_ts = parse_date_to_timestamp(bill_date_str);
+
+    // ── Process line items ────────────────────────────────────────────────────
+    #[allow(dead_code)]
+    struct BillLine {
+        item_id: String,
+        item_name: String,
+        sku: String,
+        qty: f64,
+        unit_price: f64,       // custom / catalog price BEFORE discount
+        discount_pct: f64,     // primary line-level discount %
+        extra_discount: f64,   // secondary / extra discount % (stored in JSON response)
+        net_unit_price: f64,   // effective unit price after discounts
+        line_total: f64,       // net_unit_price * qty
+        mrp: f64,
+        tax_rate_pct: f64,
+        tax_amount: f64,
+    }
+
+    let mut bill_lines: Vec<BillLine> = Vec::new();
+    let mut subtotal = 0.0_f64;
+
+    for (idx, line_val) in raw_lines.iter().enumerate() {
+        // Item identifier — name, sku, or id
+        let item_ref = line_val
+            .get("item")
+            .and_then(Value::as_str)
+            .or_else(|| line_val.get("name").and_then(Value::as_str))
+            .or_else(|| line_val.get("item_name").and_then(Value::as_str))
+            .or_else(|| line_val.get("sku").and_then(Value::as_str))
+            .ok_or_else(|| format!("Line {}: missing item name/sku", idx + 1))?;
+
+        let qty = line_val
+            .get("qty").and_then(Value::as_f64)
+            .or_else(|| line_val.get("qty").and_then(Value::as_i64).map(|q| q as f64))
+            .or_else(|| line_val.get("quantity").and_then(Value::as_f64))
+            .or_else(|| line_val.get("quantity").and_then(Value::as_i64).map(|q| q as f64))
+            .unwrap_or(1.0);
+
+        // Custom price (if user entered it manually; falls back to catalog)
+        let custom_price = line_val
+            .get("price").and_then(Value::as_f64)
+            .or_else(|| line_val.get("price").and_then(Value::as_i64).map(|p| p as f64))
+            .or_else(|| line_val.get("unit_price").and_then(Value::as_f64))
+            .or_else(|| line_val.get("unit_price").and_then(Value::as_i64).map(|p| p as f64))
+            .or_else(|| line_val.get("rate").and_then(Value::as_f64))
+            .or_else(|| line_val.get("rate").and_then(Value::as_i64).map(|r| r as f64));
+
+        // Discount % on this line
+        let discount_pct = line_val
+            .get("discount_pct").and_then(Value::as_f64)
+            .or_else(|| line_val.get("discount").and_then(Value::as_f64))
+            .or_else(|| line_val.get("disc").and_then(Value::as_f64))
+            .unwrap_or(0.0);
+
+        // Extra / secondary discount %
+        let extra_discount = line_val
+            .get("extra_discount").and_then(Value::as_f64)
+            .or_else(|| line_val.get("discount2").and_then(Value::as_f64))
+            .unwrap_or(0.0);
+
+        // Tax %
+        let tax_pct = line_val
+            .get("tax").and_then(Value::as_f64)
+            .or_else(|| line_val.get("tax_pct").and_then(Value::as_f64))
+            .or_else(|| line_val.get("gst").and_then(Value::as_f64))
+            .unwrap_or(0.0);
+
+        let tax_code = line_val
+            .get("tax_code").and_then(Value::as_str)
+            .unwrap_or("");
+
+        let mrp = line_val
+            .get("mrp").and_then(Value::as_f64)
+            .or_else(|| line_val.get("mrp").and_then(Value::as_i64).map(|m| m as f64))
+            .unwrap_or(0.0);
+
+        let explicit_sku = line_val
+            .get("sku").and_then(Value::as_str)
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+
+        // ── Resolve item: check catalog first, then decide whether to create ────
+        // Try to find item by sku/id/name without creating
+        let mut existing_rows = conn
+            .query(
+                "SELECT id, name, sku, price FROM shop_items \
+                 WHERE profile_id = ?1 AND (sku = ?2 OR id = ?2 OR LOWER(name) = LOWER(?2) OR name LIKE ?3) \
+                 ORDER BY CASE WHEN sku = ?2 THEN 0 WHEN id = ?2 THEN 1 WHEN LOWER(name) = LOWER(?2) THEN 2 ELSE 3 END \
+                 LIMIT 1",
+                turso_params![profile_id, item_ref, format!("%{}%", item_ref)],
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+
+        let (item_id, item_name, sku_str, catalog_price) =
+            if let Some(row) = existing_rows.next().await.map_err(|e| e.to_string())? {
+                // ✅ Product exists in catalog
+                let id: String = row.get(0).map_err(|e| e.to_string())?;
+                let name: String = row.get(1).unwrap_or_else(|_| item_ref.to_string());
+                let sku: Option<String> = row.get(2).unwrap_or(None);
+                let price: f64 = row.get(3).unwrap_or(0.0);
+                (id, name, sku.unwrap_or_default(), price)
+            } else if custom_price.filter(|&p| p > 0.0).is_some() {
+                // ⚠️ Product NOT in catalog but user gave a custom price → auto-create
+                let item_params = ItemCreationParams {
+                    user_id: Some(ctx.agent_user_id.clone()),
+                    explicit_sku: explicit_sku.clone(),
+                    selling_price: custom_price,
+                    mrp: if mrp > 0.0 { Some(mrp) } else { None },
+                    ..Default::default()
+                };
+                let (iid, iname, isku) =
+                    resolve_or_create_item_with_params(conn, profile_id, item_ref, item_params).await?;
+                let cp = custom_price.unwrap_or(0.0);
+                (iid, iname, isku, cp)
+            } else {
+                // ❌ Product NOT found AND no price given →
+                // Return a message the agent will use to ask the user:
+                //   "Product X not found. Should I add it? Tell me the price."
+                // User just says "yes, ₹150" → agent retries with price filled in.
+                return Err(format!(
+                    "NEEDS_PRODUCT_CREATION: Product '{}' was not found in your catalog. \
+                     Ask the user: \"'{}' is not in your catalog yet. Should I add it? \
+                     If yes, just tell me the selling price and I'll create the product and complete the bill for you.\"",
+                    item_ref, item_ref
+                ));
+            };
+
+        // ── Effective base price: custom override OR catalog price ────────────
+        let base_price = custom_price.filter(|&p| p > 0.0).unwrap_or(catalog_price);
+
+        // Guard: product in catalog but price = 0 → ask user for price
+        if base_price <= 0.0 {
+            return Err(format!(
+                "NEEDS_PRICE: Product '{}' exists in your catalog but has no selling price set. \
+                 Ask the user: \"'{}' has no price in your catalog. \
+                 What price should I use for this bill? \
+                 I'll set it and complete the bill for you.\"",
+                item_name, item_ref
+            ));
+        }
+
+        // Compute effective net unit price: base → disc1 → disc2
+        let after_d1 = (base_price * (1.0 - discount_pct / 100.0)).max(0.0);
+        let net_unit_price = (after_d1 * (1.0 - extra_discount / 100.0)).max(0.0);
+        let net_unit_price = (net_unit_price * 100.0).round() / 100.0;
+
+        // Tax on net amount
+        let line_taxable = net_unit_price * qty;
+        let tax_amount = (line_taxable * tax_pct / 100.0 * 100.0).round() / 100.0;
+        let line_total = ((line_taxable + tax_amount) * 100.0).round() / 100.0;
+        subtotal += line_total;
+
+        // Resolve tax rate ID (auto-create if needed)
+        let (tax_rate_id_opt, _) = get_or_create_tax_rate(conn, profile_id, tax_pct, tax_code).await;
+
+        // ── Stock ledger: deduct qty on sale (qty_out), balance floors at 0 ──
+        let current_bal = get_stock_balance(conn, profile_id, &item_id, &warehouse_id).await?;
+        let new_balance = (current_bal - qty).max(0.0);
+        let ledger_id = format!("sl_{}", &Uuid::new_v4().to_string().replace('-', "")[..12]);
+        let ledger_note = format!("Sale: {} ({})", item_name, doc_number);
+
+        conn.execute(
+            "INSERT INTO shop_stock_ledger \
+             (id, profile_id, item_id, warehouse_id, movement_type, qty_in, qty_out, balance_after, unit_cost, document_id, notes) \
+             VALUES (?1, ?2, ?3, ?4, 'sale', 0.0, ?5, ?6, ?7, ?8, ?9)",
+            turso_params![
+                ledger_id,
+                profile_id,
+                item_id.clone(),
+                warehouse_id.clone(),
+                qty,
+                new_balance,
+                net_unit_price,
+                doc_id.clone(),
+                ledger_note
+            ],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+
+        // Insert shop_document_lines
+        let doc_line_id = format!("docl_{}", &Uuid::new_v4().to_string().replace('-', "")[..12]);
+        let pricing_snap = serde_json::to_string(&json!({
+            "rate": base_price,
+            "discount_pct": discount_pct,
+            "extra_discount": extra_discount,
+            "tax": tax_pct,
+            "tax_code": tax_rate_id_opt.clone().unwrap_or_default()
+        })).unwrap_or_default();
+
+        conn.execute(
+            "INSERT INTO shop_document_lines \
+             (id, profile_id, document_id, item_id, description, qty, free_qty, \
+              unit_cost, unit_price, mrp, \
+              discount_pct, discount_amt, taxable_amt, tax_rate_id, tax_rate_pct, tax_amount, \
+              line_total, pricing_snapshot, sort_order) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0.0, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
+            turso_params![
+                doc_line_id,
+                profile_id,
+                doc_id.clone(),
+                item_id.clone(),
+                item_name.clone(),
+                qty,
+                net_unit_price,
+                base_price,
+                mrp,
+                discount_pct,
+                (base_price - after_d1) * qty,
+                line_taxable,
+                tax_rate_id_opt.clone(),
+                tax_pct,
+                tax_amount,
+                line_total,
+                pricing_snap,
+                (idx + 1) as i64
+            ],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+
+        bill_lines.push(BillLine {
+            item_id,
+            item_name,
+            sku: sku_str,
+            qty,
+            unit_price: base_price,
+            discount_pct,
+            extra_discount,
+            net_unit_price,
+            line_total,
+            mrp,
+            tax_rate_pct: tax_pct,
+            tax_amount,
+        });
+    }
+
+    // ── Bill-level discount ───────────────────────────────────────────────────
+    let bill_disc_amt = if bill_discount_pct > 0.0 {
+        (subtotal * bill_discount_pct / 100.0 * 100.0).round() / 100.0
+    } else {
+        bill_discount_amt
+    };
+    let grand_total = ((subtotal - bill_disc_amt) * 100.0).round() / 100.0;
+
+    // ── Payment ───────────────────────────────────────────────────────────────
+    let is_paid = payment_status.eq_ignore_ascii_case("paid") || payment_status.eq_ignore_ascii_case("cash");
+    let amount_paid = if is_paid { grand_total } else { 0.0 };
+    let amount_due = grand_total - amount_paid;
+    let status_str = if is_paid { "confirmed" } else { "confirmed" };
+
+    // ── Notes ─────────────────────────────────────────────────────────────────
+    let doc_notes = notes_arg.map(|n| {
+        format!("Customer: {} | {}", customer_display, n)
+    }).unwrap_or_else(|| format!("Customer: {}", customer_display));
+
+    let doc_agent_notes = agent_notes_arg.map(|s| s.to_string()).unwrap_or_else(|| {
+        format!(
+            "Auto-created sale bill with {} line items via /create-new-bill.",
+            bill_lines.len()
+        )
+    });
+
+    // ── Meta ──────────────────────────────────────────────────────────────────
+    let mut meta_map = serde_json::Map::new();
+    if let Some(ref mid) = media_id {
+        meta_map.insert("media_id".to_string(), json!(mid));
+    }
+    if let Some(ref murl) = ctx.media_attachment_url {
+        meta_map.insert("bill_image_url".to_string(), json!(murl));
+    }
+    let doc_meta = serde_json::to_string(&meta_map).unwrap_or_else(|_| "{}".to_string());
+
+    // ── Insert shop_documents ─────────────────────────────────────────────────
+    conn.execute(
+        "INSERT INTO shop_documents \
+         (id, profile_id, user_id, updated_by, doc_type, doc_number, customer_id, \
+          payment_method, channel, status, warehouse_id, media_id, \
+          subtotal, discount_amt, taxable_amt, tax_amount, grand_total, \
+          amount_paid, amount_due, vendor_bill_date, notes, agent_notes, meta) \
+         VALUES (?1, ?2, ?3, ?4, 'invoice', ?5, ?6, ?7, 'pos', ?8, ?9, ?10, \
+                 ?11, ?12, ?11, 0, ?13, ?14, ?15, ?16, ?17, ?18, ?19)",
+        turso_params![
+            doc_id.clone(),
+            profile_id,
+            ctx.agent_user_id.clone(),
+            ctx.agent_user_id.clone(),
+            doc_number.clone(),
+            customer_id_opt.clone(),
+            payment_method,
+            status_str,
+            warehouse_id.clone(),
+            media_id.clone(),
+            subtotal,
+            bill_disc_amt,
+            grand_total,
+            amount_paid,
+            amount_due,
+            bill_date_ts,
+            doc_notes,
+            doc_agent_notes,
+            doc_meta
+        ],
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+
+    // Record payment if paid
+    if is_paid && grand_total > 0.0 {
+        let pay_id = format!("pay_{}", &Uuid::new_v4().to_string().replace('-', "")[..12]);
+        let _ = conn
+            .execute(
+                "INSERT INTO shop_document_payments (id, profile_id, document_id, amount, payment_mode, reference) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, 'New Bill')",
+                turso_params![pay_id, profile_id, doc_id.clone(), grand_total, payment_method],
+            )
+            .await;
+    }
+
+    // ── Build response ────────────────────────────────────────────────────────
+    let summary_lines: Vec<Value> = bill_lines
+        .iter()
+        .map(|l| {
+            json!({
+                "item_id": l.item_id,
+                "item_name": l.item_name,
+                "sku": l.sku,
+                "qty": l.qty,
+                "unit_price": l.unit_price,
+                "discount_pct": l.discount_pct,
+                "net_unit_price": l.net_unit_price,
+                "line_total": l.line_total,
+                "mrp": l.mrp,
+                "tax_pct": l.tax_rate_pct,
+                "tax_amount": l.tax_amount
+            })
+        })
+        .collect();
+
+    let mut res = json!({
+        "document_id": doc_id,
+        "doc_number": doc_number,
+        "customer": customer_display,
+        "customer_id": customer_id_opt,
+        "payment_method": payment_method,
+        "payment_status": if is_paid { "paid" } else { "due" },
+        "subtotal": subtotal,
+        "bill_discount_amt": bill_disc_amt,
+        "grand_total": grand_total,
+        "amount_paid": amount_paid,
+        "amount_due": amount_due,
+        "lines_count": bill_lines.len(),
+        "items": summary_lines,
+        "status": "created"
+    });
+
+    if let Some(ref mid) = media_id {
+        res["media_id"] = json!(mid);
+    }
+    if let Some(ref murl) = ctx.media_attachment_url {
+        res["bill_image_url"] = json!(murl);
+    }
+
+    Ok(res)
+}
+
 /// Directly updates product pricing (selling price, cost price, markup %, MRP, discount) on shop_items.
 pub async fn product_update_pricing(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, String> {
     let sku_or_item = args

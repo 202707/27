@@ -34,6 +34,7 @@ export interface ShortcutItem {
 
 export interface BillShortcutsModalProps {
   open: Signal<boolean>;
+  zIndex?: number;
   onClose$?: PropFunction<() => void>;
 }
 
@@ -198,12 +199,12 @@ const STYLES = `
     right: 0;
     bottom: 0;
     background: rgba(0, 0, 0, 0.65);
-    backdrop-filter: blur(3px);
-    z-index: 1200;
+    backdrop-filter: blur(4px);
+    z-index: 100005;
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 1rem;
+    padding: max(1rem, env(safe-area-inset-top, 0px)) 1rem max(1rem, env(safe-area-inset-bottom, 0px)) 1rem;
     box-sizing: border-box;
     animation: bsmFadeIn 120ms ease-out;
   }
@@ -217,11 +218,29 @@ const STYLES = `
     border-radius: 0.75rem;
     width: 100%;
     max-width: 680px;
-    max-height: 85vh;
+    max-height: calc(88vh - env(safe-area-inset-top, 0px));
+    max-height: calc(88dvh - env(safe-area-inset-top, 0px));
     display: flex;
     flex-direction: column;
     overflow: hidden;
     box-shadow: 0 24px 48px rgba(0, 0, 0, 0.35);
+  }
+  @media (max-width: 640px) {
+    .bsm-backdrop {
+      padding: max(0.75rem, env(safe-area-inset-top, 0px)) 0.5rem max(0.75rem, env(safe-area-inset-bottom, 0px)) 0.5rem !important;
+      align-items: flex-start !important;
+    }
+    .bsm-dialog {
+      max-height: calc(100vh - max(1.5rem, env(safe-area-inset-top, 0px)) - max(1.5rem, env(safe-area-inset-bottom, 0px))) !important;
+      max-height: calc(100dvh - max(1.5rem, env(safe-area-inset-top, 0px)) - max(1.5rem, env(safe-area-inset-bottom, 0px))) !important;
+      border-radius: 0.5rem !important;
+    }
+    .bsm-header {
+      padding: 0.75rem 1rem !important;
+    }
+    .bsm-body {
+      padding: 0.75rem 1rem !important;
+    }
   }
   .bsm-header {
     padding: 1rem 1.25rem;
@@ -339,17 +358,40 @@ export const BillShortcutsModal = component$<BillShortcutsModalProps>((props) =>
     );
   });
 
-  // Focus search inside modal on open
+  // Focus search inside modal on open & lock background scroll / suppress topbar
   // eslint-disable-next-line qwik/no-use-visible-task
-  useVisibleTask$(({ track }) => {
+  useVisibleTask$(({ track, cleanup }) => {
     const isOpen = track(() => props.open.value);
+    if (typeof document === "undefined") return;
+
     if (isOpen) {
+      document.documentElement.classList.add("has-modal");
+      document.body.classList.add("has-modal");
       filterQuery.value = "";
       setTimeout(() => {
         const input = document.getElementById("bsm-filter-input") as HTMLInputElement;
         input?.focus();
       }, 50);
+    } else {
+      const openModals = document.querySelectorAll(
+        '.print-overlay, [data-modal-overlay="true"], .article-modal-backdrop, .bsm-backdrop'
+      );
+      if (openModals.length <= 1) {
+        document.documentElement.classList.remove("has-modal");
+        document.body.classList.remove("has-modal");
+      }
     }
+
+    cleanup(() => {
+      if (typeof document === "undefined") return;
+      const openModals = document.querySelectorAll(
+        '.print-overlay, [data-modal-overlay="true"], .article-modal-backdrop, .bsm-backdrop'
+      );
+      if (openModals.length <= 1) {
+        document.documentElement.classList.remove("has-modal");
+        document.body.classList.remove("has-modal");
+      }
+    });
   });
 
   const handleClose = $(() => {
@@ -360,7 +402,12 @@ export const BillShortcutsModal = component$<BillShortcutsModalProps>((props) =>
   if (!props.open.value) return null;
 
   return (
-    <div class="bsm-backdrop" onClick$={handleClose}>
+    <div
+      class="bsm-backdrop"
+      data-modal-overlay="true"
+      style={{ zIndex: props.zIndex || 100005 }}
+      onClick$={handleClose}
+    >
       <div class="bsm-dialog" onClick$={$((e: Event) => e.stopPropagation())}>
         {/* Modal Header */}
         <div class="bsm-header">
@@ -493,7 +540,7 @@ export const BillShortcutsModal = component$<BillShortcutsModalProps>((props) =>
           }}
         >
           <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
-            Tip: Press <kbd style={{ fontFamily: "monospace", padding: "0.1rem 0.3rem", borderRadius: "0.2rem", background: "var(--surface-3)", border: "1px solid var(--border)" }}>?</kbd> or <kbd style={{ fontFamily: "monospace", padding: "0.1rem 0.3rem", borderRadius: "0.2rem", background: "var(--surface-3)", border: "1px solid var(--border)" }}>F1</kbd> anywhere to open this cheatsheet.
+            Press <kbd style={{ fontFamily: "monospace", padding: "0.1rem 0.3rem", borderRadius: "0.2rem", background: "var(--surface-3)", border: "1px solid var(--border)" }}>?</kbd> or <kbd style={{ fontFamily: "monospace", padding: "0.1rem 0.3rem", borderRadius: "0.2rem", background: "var(--surface-3)", border: "1px solid var(--border)" }}>F1</kbd> to open this cheatsheet.
           </div>
           <button
             type="button"

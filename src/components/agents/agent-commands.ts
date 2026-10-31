@@ -119,6 +119,7 @@ export const DOMAIN_STARTER_COMMANDS: Record<string, StarterCommand[]> = {
     { id: "cmd_add_inventory_from_invoice", cmd: "/add-inventory-from-invoice", name: "Receive Stock from Invoice", desc: "Scan purchase invoice or PDF to auto-restock items", iconType: "invoice", requiredTools: ["inventory_receive_purchase_invoice"] },
     { id: "cmd_check_stock", cmd: "/check-stock", name: "Check Stock Levels", desc: "Inspect inventory levels, reorder points & batches", iconType: "package", requiredTools: ["inventory_get_levels"] },
     { id: "cmd_adjust_stock", cmd: "/adjust-stock", name: "Adjust Stock Quantity", desc: "Record damage, audit variances or stock corrections", iconType: "package", requiredTools: ["inventory_add_stock"] },
+    { id: "cmd_create_new_bill", cmd: "/create-new-bill", name: "Create New Sale Bill", desc: "Bill from product name, qty, custom price & discount — or photo a handwritten bill", iconType: "invoice", requiredTools: ["shop_create_new_bill"] },
     { id: "cmd_create_invoice", cmd: "/create-invoice", name: "Create Customer Invoice", desc: "Draft a new retail or wholesale billing invoice", iconType: "invoice", requiredTools: ["invoice_create"] },
     { id: "cmd_send_invoice", cmd: "/send-invoice", name: "Send Invoice", desc: "Send an existing invoice to customer via email or link", iconType: "invoice", requiredTools: ["invoice_send"] },
     { id: "cmd_update_pricing", cmd: "/update-price", name: "Update Product Pricing", desc: "Modify cost price or selling price of an item", iconType: "package", requiredTools: ["product_update_pricing"] },
@@ -254,10 +255,18 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
     requiredTools: ["inventory_add_stock"],
   },
   {
+    id: "cmd_create_new_bill",
+    slash: "/create-new-bill",
+    name: "Create New Sale Bill",
+    desc: "Bill with custom price & discount per item — or photo/paste a handwritten bill",
+    category: "shop",
+    requiredTools: ["shop_create_new_bill"],
+  },
+  {
     id: "cmd_create_invoice",
     slash: "/create-invoice",
     name: "Create Customer Invoice",
-    desc: "Draft a new retail or wholesale billing invoice with line items",
+    desc: "Draft a formal B2B invoice with description-only line items",
     category: "shop",
     requiredTools: ["invoice_create"],
   },
@@ -288,9 +297,14 @@ export interface FollowupChip {
 
 export const INVOICE_RESTOCK_TEMPLATE = `/add-inventory-from-invoice \n\nFor New Products:\nSelling Price (Rate) = Cost + % ?\nDiscount = % ?`;
 
+export const NEW_BILL_TEMPLATE = `/create-new-bill \n\nEnter each item on its own line, e.g.:\n  5 Box Tellzy 40 Tab  rate 1258.83  disc 15%\n  10 Paracetamol 500mg  rate 45  disc 10%\n\nOr just paste / photo a handwritten bill — I'll read it.\n\nCustomer name (optional):\nPayment mode (cash / upi / credit):`;
+
 export function getCommandInputText(cmdStr: string): string {
   if (cmdStr.startsWith("/add-inventory-from-invoice")) {
     return INVOICE_RESTOCK_TEMPLATE;
+  }
+  if (cmdStr.startsWith("/create-new-bill") || cmdStr.startsWith("/new-bill")) {
+    return NEW_BILL_TEMPLATE;
   }
   return cmdStr.endsWith(" ") ? cmdStr : `${cmdStr} `;
 }
@@ -303,6 +317,7 @@ export const FOLLOWUP_CHIPS: FollowupChip[] = [
   { id: "cmd_add_inventory_from_invoice", label: "Restock from invoice", text: INVOICE_RESTOCK_TEMPLATE, requiredTools: ["inventory_receive_purchase_invoice"] },
   { id: "cmd_check_stock", label: "Check inventory", text: "/check-stock ", requiredTools: ["inventory_get_levels"] },
   { id: "cmd_create_invoice", label: "Create invoice", text: "/create-invoice ", requiredTools: ["invoice_create"] },
+  { id: "cmd_create_new_bill", label: "New sale bill", text: NEW_BILL_TEMPLATE, requiredTools: ["shop_create_new_bill"] },
 ];
 
 export function resolveCommandIdFromText(text: string): string | null {
@@ -382,8 +397,11 @@ export function detectDomainFromCommand(text: string): string | null {
     trimmed.startsWith("/stock-adjustment") ||
     trimmed.startsWith("/create-invoice") ||
     trimmed.startsWith("/send-invoice") ||
+    trimmed.startsWith("/create-new-bill") ||
+    trimmed.startsWith("/new-bill") ||
     trimmed.startsWith("/invoice") ||
-    trimmed.startsWith("/bill")
+    trimmed.startsWith("/bill") ||
+    trimmed.startsWith("/sale")
   ) {
     return "shop";
   }

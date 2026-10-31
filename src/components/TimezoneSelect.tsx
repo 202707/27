@@ -7,6 +7,8 @@ interface TimezoneSelectProps {
   value?: string;
   onTimezoneChange$?: PropFunction<(timezone: string) => void>;
   id?: string;
+  class?: string;
+  style?: string | Record<string, string | number>;
 }
 
 export const TIMEZONE_OPTIONS = [
@@ -130,6 +132,8 @@ export const TimezoneSelect = component$<TimezoneSelectProps>(({
   value = "America/New_York",
   onTimezoneChange$,
   id,
+  class: className,
+  style,
 }) => {
   return (
     <select
@@ -138,7 +142,8 @@ export const TimezoneSelect = component$<TimezoneSelectProps>(({
       onChange$={(e) => {
         onTimezoneChange$?.((e.target as HTMLSelectElement).value);
       }}
-      style={`
+      class={className}
+      style={style ?? `
         width: 100%;
         padding: 0.65rem 0.9rem;
         border: 1px solid var(--border);

@@ -43,10 +43,12 @@ import {
   LuHome,
   LuLayoutGrid,
   LuBot,
+  LuPlus,
+  LuDatabase,
 } from "@qwikest/icons/lucide";
 import { useAppContext } from "~/lib/app-context";
-import { getProfileAnalytics, checkForUpdates } from "~/lib/ipc";
-import type { ProfileAnalytics } from "~/lib/types";
+import { getProfileAnalytics, checkForUpdates, getProvisionStatus } from "~/lib/ipc";
+import type { ProfileAnalytics, UpdateInfo } from "~/lib/types";
 import { AppsDashboardCard } from "~/components/AppsDashboardCard";
 import { DashboardInsightsCard } from "~/components/insights";
 import { MobileAppDock } from "~/components/MobileAppDock";
@@ -108,19 +110,18 @@ interface TaxConfigData {
 
 interface DashboardSessionCacheEntry {
   analytics: ProfileAnalytics | null;
-  updateInfo: { current: string; latest: string; update_available: boolean } | null;
+  updateInfo: UpdateInfo | null;
   settings: SettingsData | null;
   taxConfig: TaxConfigData | null;
   installedAppsList: string[];
+  hasDbConnected?: boolean | null;
+  deploymentStatus?: any | null;
 }
 
 const dashboardSessionCache = new Map<string, DashboardSessionCacheEntry>();
 
 export default component$(() => {
   const ctx = useAppContext();
-
-  // UpdateInfo type inline (matches ipc.ts return type)
-  type UpdateInfo = { current: string; latest: string; update_available: boolean };
 
   const nav = useNavigate();
   const installingApp = useSignal<string | null>(null);
@@ -146,6 +147,8 @@ export default component$(() => {
   const settings = useSignal<SettingsData | null>(null);
   const taxConfig = useSignal<TaxConfigData | null>(null);
   const installedAppsList = useSignal<string[]>([]);
+  const hasDbConnected = useSignal<boolean | null>(null);
+  const deploymentStatus = useSignal<any | null>(null);
   const statsLoading = useSignal(true);
   const deployLoading = useSignal(true);
   const businessLoading = useSignal(true);
@@ -170,6 +173,8 @@ export default component$(() => {
       settings.value = cached.settings;
       taxConfig.value = cached.taxConfig;
       installedAppsList.value = cached.installedAppsList;
+      hasDbConnected.value = cached.hasDbConnected ?? null;
+      deploymentStatus.value = cached.deploymentStatus ?? null;
       statsLoading.value = false;
       deployLoading.value = false;
       businessLoading.value = false;
@@ -182,19 +187,34 @@ export default component$(() => {
 
     // 2. Fetch with safe timeout protection
     try {
-      const [fetchedAnalytics, fetchedUpdate, fetchedSettings, fetchedTaxConfig, fetchedApps] = await Promise.all([
+      const [fetchedAnalytics, fetchedUpdate, fetchedSettings, fetchedTaxConfig, fetchedApps, fetchedProvision, fetchedDeployStatus] = await Promise.all([
         Promise.race([getProfileAnalytics().catch(() => null), new Promise((r) => setTimeout(() => r(null), 1500))]),
         Promise.race([checkForUpdates().catch(() => null), new Promise((r) => setTimeout(() => r(null), 1500))]),
         Promise.race([invoke<SettingsData>("get_settings").catch(() => null), new Promise((r) => setTimeout(() => r(null), 1500))]),
         Promise.race([invoke<TaxConfigData>("fin_get_tax_config").catch(() => null), new Promise((r) => setTimeout(() => r(null), 1500))]),
         Promise.race([invoke<string[]>("get_installed_apps").catch(() => []), new Promise((r) => setTimeout(() => r([]), 1500))]),
+        Promise.race([getProvisionStatus().catch(() => null), new Promise((r) => setTimeout(() => r(null), 1500))]),
+        Promise.race([invoke<any>("get_deployment_status").catch(() => null), new Promise((r) => setTimeout(() => r(null), 1500))]),
       ]);
 
       if (fetchedAnalytics) analytics.value = fetchedAnalytics as any;
-      if (fetchedUpdate) updateInfo.value = fetchedUpdate as any;
+      if (fetchedUpdate) {
+        updateInfo.value = fetchedUpdate as any;
+      }
+
       if (fetchedSettings) settings.value = fetchedSettings as any;
       if (fetchedTaxConfig) taxConfig.value = fetchedTaxConfig as any;
       installedAppsList.value = Array.isArray(fetchedApps) ? fetchedApps as string[] : [];
+      if (fetchedProvision) {
+        hasDbConnected.value = Boolean((fetchedProvision as any).has_userdb);
+      } else if (fetchedAnalytics) {
+        hasDbConnected.value = true;
+      }
+      if (fetchedDeployStatus && (fetchedDeployStatus as any).status !== "not_deployed") {
+        deploymentStatus.value = fetchedDeployStatus;
+      } else {
+        deploymentStatus.value = null;
+      }
 
       dashboardSessionCache.set(profileId, {
         analytics: analytics.value,
@@ -202,6 +222,8 @@ export default component$(() => {
         settings: settings.value,
         taxConfig: taxConfig.value,
         installedAppsList: installedAppsList.value,
+        hasDbConnected: hasDbConnected.value,
+        deploymentStatus: deploymentStatus.value,
       });
     } catch {
       /* noop */
@@ -275,6 +297,13 @@ export default component$(() => {
     } catch { /* noop */ }
   });
 
+  const rawTargetVer = updateInfo.value?.latest_version || deploymentStatus.value?.latest_version || "";
+  const targetVer = rawTargetVer.replace(/^v/, "").trim();
+  const rawDeployedVer = deploymentStatus.value?.current_version || "";
+  const deployedVer = rawDeployedVer.replace(/^v/, "").trim();
+  const isDeployed = Boolean(deploymentStatus.value && deploymentStatus.value.status !== "not_deployed" && (deploymentStatus.value.deploy_url || deploymentStatus.value.current_version));
+  const isDeployBehind = Boolean(isDeployed && (updateInfo.value?.update_available || (deployedVer !== "" && targetVer !== "" && deployedVer !== targetVer)));
+
   return (
     <div class="dashboard-root">
 
@@ -290,22 +319,53 @@ export default component$(() => {
                 {license?.plan ?? "starter"}
               </span>
             </div>
-            {profile && (
+            {profile ? (
               <p class="text-sm text-secondary">
                 <strong style="color:var(--text-primary)">{profileTitle}</strong>
                 <span style="margin-left:8px;color:var(--text-muted)">— {displayDomain}</span>
+                {hasDbConnected.value === false && (
+                  <span style="margin-left:8px;color:var(--warning, #f59e0b);font-weight:600;">(Database not connected)</span>
+                )}
+              </p>
+            ) : (
+              <p class="text-sm text-secondary">
+                <span>No profile created yet. Create a profile to start building.</span>
               </p>
             )}
           </div>
 
           <div class="welcome-card-buttons">
-            <Link href="/dashboard/deploy" class="btn btn-primary">
-              <LuRocket style="width:14px;height:14px" />
-              Deploy
-            </Link>
-            <Link href="/dashboard/settings/profile" class="btn btn-secondary">
-              Edit profile
-            </Link>
+            {ctx.profiles.value.length === 0 || !ctx.activeProfileId.value ? (
+              <>
+                <Link href="/onboarding" class="btn btn-primary">
+                  <LuPlus style="width:14px;height:14px" />
+                  Create profile
+                </Link>
+                <Link href="/dashboard/settings" class="btn btn-secondary">
+                  Settings
+                </Link>
+              </>
+            ) : hasDbConnected.value === false ? (
+              <>
+                <Link href="/onboarding?step=2" class="btn btn-primary">
+                  <LuDatabase style="width:14px;height:14px" />
+                  Connect database
+                </Link>
+                <Link href="/dashboard/settings/profile" class="btn btn-secondary">
+                  Edit profile
+                </Link>
+              </>
+            ) : (
+              <>
+                <Link href="/dashboard/deploy" class="btn btn-primary">
+                  <LuRocket style="width:14px;height:14px" />
+                  {isDeployBehind && targetVer ? `Redeploy ${targetVer}` : isDeployed ? "Redeploy" : "Deploy"}
+                </Link>
+                <Link href="/dashboard/settings/profile" class="btn btn-secondary">
+                  Edit profile
+                </Link>
+              </>
+            )}
           </div>
         </div>
       </div>
@@ -378,23 +438,60 @@ export default component$(() => {
           isInstallable: false as const,
         };
 
-        // 2. Installed installable cards (excluding agents to prevent duplication)
-        const installedCards = activeInstalledList
-          .filter(appId => appId !== "agents")
+        // Products card (shown on priority when Shop is installed)
+        const isShopInstalled = activeInstalledList.includes("shop");
+        const productsCard = isShopInstalled ? {
+          id: "products",
+          name: "Products",
+          description: "Stock ledger & reorder rules",
+          tagline: "Products & Inventory",
+          iconId: "shop" as const,
+          href: "/dashboard/shop/products/",
+          color: "#F97316",
+          isInstallable: false as const,
+        } : null;
+
+        // Low priority apps on dashboard (accounts, tax, payroll)
+        const lowPriorityAppIds = new Set(["accounts", "tax", "payroll"]);
+
+        // High priority installed cards (excluding agents, shop, and low-priority back-office apps)
+        const shopCard = isShopInstalled ? installableAppsMap["shop"] : null;
+        const otherPriorityInstalled = activeInstalledList
+          .filter(appId => appId !== "agents" && appId !== "shop" && !lowPriorityAppIds.has(appId))
           .map(appId => installableAppsMap[appId])
           .filter((item): item is NonNullable<typeof item> => Boolean(item));
 
-        // 3. Free / Default SaaS apps to fill remaining slots (excluding agents and installed)
-        const seenHrefs = new Set<string>([agentsCard.href, ...installedCards.map(c => c.href)]);
-        const fillCards = defaultSaasApps.filter(app => !seenHrefs.has(app.href));
+        // Low priority installed cards (accounts, tax, payroll are not priority on dashboard)
+        const lowPriorityInstalled = activeInstalledList
+          .filter(appId => lowPriorityAppIds.has(appId))
+          .map(appId => installableAppsMap[appId])
+          .filter((item): item is NonNullable<typeof item> => Boolean(item));
 
-        // Priority order: Agents first -> installed apps -> free / other apps
-        const displayCards = [agentsCard, ...installedCards, ...fillCards].slice(0, 8);
+        // Assemble cards in strict priority order:
+        // Agents -> Shop & Products (if installed) -> Other installed operational apps -> Core SaaS apps (CRM, Content, Website) -> Secondary apps -> Deprioritized back-office apps (Accounts, Tax, Payroll)
+        const priorityCandidateList = [
+          agentsCard,
+          ...(shopCard ? [shopCard] : []),
+          ...(productsCard ? [productsCard] : []),
+          ...otherPriorityInstalled,
+          ...defaultSaasApps,
+          ...lowPriorityInstalled,
+        ];
+
+        // Deduplicate cards by href while preserving priority order
+        const seenHrefs = new Set<string>();
+        const displayCards: typeof priorityCandidateList = [];
+        for (const card of priorityCandidateList) {
+          if (!seenHrefs.has(card.href)) {
+            seenHrefs.add(card.href);
+            displayCards.push(card);
+          }
+        }
 
         return (
           <div class="dash-apps-wrap">
             <div class="dash-apps-slider">
-              {displayCards.map(app => {
+              {displayCards.slice(0, 8).map(app => {
                 if (app.isInstallable) {
                   const isInstalled =
                     (app.id === "store"
@@ -835,7 +932,7 @@ export default component$(() => {
         </div>
       </div>
 
-      {/* iPhone 4-Icon Mobile Dock (mobile breakpoint only) */}
+      {/* iPhone 5-Icon Mobile Dock (mobile breakpoint only) */}
       <MobileAppDock active="home" />
 
       {/* Prompt popup when no profile is created */}

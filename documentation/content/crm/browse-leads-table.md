@@ -1,0 +1,69 @@
+---
+title: "Browse the Leads Table"
+subtitle: "Filter Sort and Search Prospects and Customers"
+order: 5
+app: "crm"
+category: "Contacts"
+slug: "browse-leads-table"
+seo_title: "Browse and Filter the Leads Table in BusinessKit CRM"
+description: "Browse, search, sort, and filter sales leads in BusinessKit CRM by status, outreach stage, lead score, and tags to focus on high-priority prospect accounts."
+keywords:
+  - "browse leads table"
+  - "filter crm contacts"
+  - "sales lead directory"
+  - "prospect search businesskit"
+faq:
+  - q: "What filters can be applied to the Leads Table?"
+    a: "You can filter contacts by Status (Lead, Customer, Inactive), Outreach Status (Contacted, Replied, Meeting Scheduled), and custom Tags."
+  - q: "How does the search bar match contacts in BusinessKit CRM?"
+    a: "The search bar matches across contact first names, last names, email addresses, phone numbers, and company names in real time."
+  - q: "Can you sort contacts by Lead Score to prioritize morning sales calls?"
+    a: "Yes, clicking the Lead Score column header sorts the table descending, surfacing the highest-intent opportunities at the top."
+---
+
+# Browse the Leads Table
+
+The Leads Table serves as the master directory for all prospects, existing clients, and corporate partners in your organization. In BusinessKit, the table interface **combines real-time search, multi-field filtering, and column sorting**, enabling sales representatives to isolate hot opportunities and organize outreach calls.
+
+New entries are added to this table via [add a contact](/docs/crm/add-contact).
+
+## Table Columns and Visual Indicators
+
+The Leads Table displays key qualification metrics across responsive rows:
+
+| Column | Information Displayed | Sorting / Filtering Support |
+| :--- | :--- | :--- |
+| **Contact Name** | Full name with avatar icon and job title | Searchable by name |
+| **Company** | Associated organization or employer | Searchable and filterable |
+| **Email & Phone** | Direct communication details with click-to-dial | Quick copy and lookup |
+| **Status** | Relationship stage (`lead`, `customer`, `partner`) | Dropdown filter |
+| **Outreach Status** | Current sales touchpoint stage | Dropdown filter |
+| **Lead Score** | Numerical rating (0–100) with color badge | Click to sort ascending/descending |
+| **Next Action** | Scheduled follow-up task and due date | Highlights overdue actions |
+
+To modify information displayed on any lead row, see [edit and delete a contact](/docs/crm/edit-delete-contact).
+
+## Searching and Filtering Leads
+
+1. Navigate to **CRM** > **Contacts** from the dashboard sidebar.
+2. In the upper search bar, type a keyword to search across names, emails, and company names.
+3. Use the **Status** filter pill to display only active prospective leads:
+
+```text
+CRM > Contacts > Leads Table Toolbar
+  ├── [Search Bar: "Apex"] ────────────────────────── Filtered to 3 matches
+  ├── [Status Filter: "Lead"] ────────────────────── Hides existing customers
+  ├── [Outreach Filter: "Meeting Scheduled"] ─────── Isolates warm opportunities
+  └── [Sort: Lead Score (High to Low)] ───────────── Highest priority first
+```
+
+## Lead Score Color Badges
+
+BusinessKit categorizes lead scores into visual tiers:
+- **Hot Leads (Score 80–100, Green)**: High buying intent, confirmed budget, and immediate decision timeline.
+- **Warm Leads (Score 50–79, Blue)**: Qualified prospect actively evaluating features or reviewing a proposal.
+- **Cold Leads (Score 0–49, Gray)**: Early-stage inquiries requiring educational nurturing.
+
+Clicking any row opens the contact drawer, allowing you to review recent activity history or execute [create a deal](/docs/crm/create-deal).
+
+To review a full lead qualification walkthrough, see [add a lead and open a deal](/docs/crm/add-lead-open-deal).

@@ -10,6 +10,12 @@ export const MobileDock = component$<MobileDockProps>((props) => {
 
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(() => {
+    // 0. Mark html/body that MobileDock is active
+    document.documentElement.classList.add("has-mobile-dock");
+    const cleanupDockClass = () => {
+      document.documentElement.classList.remove("has-mobile-dock");
+    };
+
     // 1. Android 3-button navigation bar detection
     const updateNavDetection = () => {
       const isAndroid = /Android/i.test(navigator.userAgent);
@@ -32,7 +38,10 @@ export const MobileDock = component$<MobileDockProps>((props) => {
     // 2. Scroll detection for dock auto-hide
     const scrollContainer = document.querySelector(".app-content");
     if (!scrollContainer) {
-      return () => window.removeEventListener("resize", updateNavDetection);
+      return () => {
+        cleanupDockClass();
+        window.removeEventListener("resize", updateNavDetection);
+      };
     }
 
     const handleScroll = () => {
@@ -49,16 +58,20 @@ export const MobileDock = component$<MobileDockProps>((props) => {
 
     scrollContainer.addEventListener("scroll", handleScroll, { passive: true });
     return () => {
+      cleanupDockClass();
       window.removeEventListener("resize", updateNavDetection);
       scrollContainer.removeEventListener("scroll", handleScroll);
     };
   });
 
   return (
-    <div
-      class={`tabs-mobile-dock ${isHidden.value ? "dock-hidden" : ""} ${props.class || ""}`}
-    >
-      <Slot />
-    </div>
+    <>
+      <div class="tabs-mobile-dock-spacer" aria-hidden="true" />
+      <div
+        class={`tabs-mobile-dock ${isHidden.value ? "dock-hidden" : ""} ${props.class || ""}`}
+      >
+        <Slot />
+      </div>
+    </>
   );
 });

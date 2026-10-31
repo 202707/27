@@ -2,7 +2,7 @@ import { component$, useSignal, useVisibleTask$, useStylesScoped$, useContext, $
 import type { DocumentHead } from "@builder.io/qwik-city";
 import { useLocation } from "@builder.io/qwik-city";
 import { invoke } from "@tauri-apps/api/core";
-import { LuCreditCard, LuBuilding, LuCheckCircle2, LuAlertCircle, LuRocket, LuUsers, LuFolderOpen, LuCalendarClock } from "@qwikest/icons/lucide";
+import { LuCreditCard, LuBuilding, LuCheckCircle2, LuAlertCircle, LuRocket, LuUsers, LuFolderOpen, LuCalendarClock, LuSave } from "@qwikest/icons/lucide";
 
 import { SettingsContext } from "./layout";
 import styles from "./settings.css?inline";
@@ -413,54 +413,61 @@ export default component$(() => {
                         </div>
                       )}
 
-                      <div class="form-grid-2">
-                        <div class="field-group">
-                          <label class="field-label">Site Title</label>
-                          <input class="text-input" style={{ height: "38px" }} value={siteTitle.value} onInput$={(e) => siteTitle.value = (e.target as HTMLInputElement).value} placeholder="My Awesome Business" />
-                        </div>
-                        <div class="field-group">
-                          <label class="field-label">Tagline</label>
-                          <input class="text-input" style={{ height: "38px" }} value={tagline.value} onInput$={(e) => tagline.value = (e.target as HTMLInputElement).value} placeholder="We do awesome things" />
-                        </div>
+                      <div class="field-group" style="margin-bottom:1rem;">
+                        <label class="field-label">Site Title</label>
+                        <input class="text-input" value={siteTitle.value} onInput$={(e) => siteTitle.value = (e.target as HTMLInputElement).value} placeholder="My Awesome Business" />
+                      </div>
+
+                      <div class="field-group" style="margin-bottom:1rem;">
+                        <label class="field-label">Tagline</label>
+                        <input class="text-input" value={tagline.value} onInput$={(e) => tagline.value = (e.target as HTMLInputElement).value} placeholder="We do awesome things" />
+                      </div>
+
+                      <div class="field-group" style="margin-bottom:1rem;">
+                        <label class="field-label">Logo URL</label>
+                        <input class="text-input" value={logoUrl.value} onInput$={(e) => logoUrl.value = (e.target as HTMLInputElement).value} placeholder="https://example.com/logo.png" />
+                      </div>
+
+                      <div class="field-group" style="margin-bottom:1rem;">
+                        <label class="field-label">Favicon URL</label>
+                        <input class="text-input" value={favicon.value} onInput$={(e) => favicon.value = (e.target as HTMLInputElement).value} placeholder="https://example.com/favicon.ico" />
                       </div>
 
                       <div class="form-grid-2">
-                        <div class="field-group">
-                          <label class="field-label">Logo URL</label>
-                          <input class="text-input" style={{ height: "38px" }} value={logoUrl.value} onInput$={(e) => logoUrl.value = (e.target as HTMLInputElement).value} placeholder="https://example.com/logo.png" />
-                        </div>
-                        <div class="field-group">
-                          <label class="field-label">Favicon URL</label>
-                          <input class="text-input" style={{ height: "38px" }} value={favicon.value} onInput$={(e) => favicon.value = (e.target as HTMLInputElement).value} placeholder="https://example.com/favicon.ico" />
-                        </div>
-                      </div>
-
-                      <div class="field-group" style="max-width:800px; margin-bottom:1.5rem;">
-                        <label class="field-label">Site Description</label>
-                        <textarea class="text-area" rows={3} value={siteDesc.value} onInput$={(e) => siteDesc.value = (e.target as HTMLTextAreaElement).value} placeholder="A short description of your business for SEO..." />
-                      </div>
-
-                      <div class="form-grid-4">
                         <div class="field-group">
                           <label class="field-label">Country</label>
                           <CountrySelect
-                            class="text-input"
-                            style={{ height: "38px", border: "1px solid var(--border)", borderRadius: "0.5rem", background: "var(--field-fill)", color: "var(--text-primary)" }}
+                            class="text-input select-input"
                             value={country.value}
                             onChange$={(val: string) => country.value = val}
+                            style={{
+                              width: "100%",
+                              height: "36px",
+                              backgroundColor: "var(--field-fill)",
+                              border: "1px solid var(--border)",
+                              borderRadius: "0.375rem",
+                              color: "var(--text-primary)",
+                            }}
                           />
                         </div>
                         <div class="field-group">
                           <label class="field-label">Location</label>
-                          <input class="text-input" style={{ height: "38px" }} value={location.value} onInput$={(e) => location.value = (e.target as HTMLInputElement).value} placeholder="City, State" />
+                          <input class="text-input" value={location.value} onInput$={(e) => location.value = (e.target as HTMLInputElement).value} placeholder="City, State" />
                         </div>
+                      </div>
+
+                      <div class="form-grid-2">
                         <div class="field-group">
                           <label class="field-label">Timezone</label>
-                          <TimezoneSelect value={timezone.value} onTimezoneChange$={(v) => timezone.value = v} />
+                          <TimezoneSelect
+                            class="text-input select-input"
+                            value={timezone.value}
+                            onTimezoneChange$={(v) => timezone.value = v}
+                          />
                         </div>
                         <div class="field-group">
                           <label class="field-label">Industry</label>
-                          <select class="text-input" style={{ height: "38px" }} value={industry.value} onChange$={(e) => industry.value = (e.target as HTMLSelectElement).value}>
+                          <select class="text-input select-input" value={industry.value} onChange$={(e) => industry.value = (e.target as HTMLSelectElement).value}>
                             <option value="">Select Industry</option>
                             <option value="ecommerce">E-commerce</option>
                             <option value="saas">SaaS / Software</option>
@@ -478,32 +485,38 @@ export default component$(() => {
 
                       <div class="form-grid-2">
                         <div class="field-group">
-                          <label class="field-label">Default Billing Currency</label>
-                          <CountryCurrencySelect
-                            class="text-input"
-                            style={{ height: "38px", border: "1px solid var(--border)", borderRadius: "0.5rem", background: "var(--field-fill)", color: "var(--text-primary)" }}
-                            value={currency.value}
-                            onChange$={(val: string) => currency.value = val}
-                          />
+                          <label class="field-label">Currency</label>
+                          <div class="currency-dropdown-wrapper">
+                            <CountryCurrencySelect
+                              class="text-input select-input"
+                              value={currency.value}
+                              onChange$={(val: string) => currency.value = val}
+                              style={{
+                                width: "100%",
+                                height: "36px",
+                                backgroundColor: "var(--field-fill)",
+                                border: "1px solid var(--border)",
+                                borderRadius: "0.375rem",
+                                color: "var(--text-primary)",
+                              }}
+                            />
+                          </div>
                         </div>
                         <div class="field-group">
                           <label class="field-label">Language</label>
-                          <select class="text-input" style={{ height: "38px" }} value={language.value} onChange$={(e) => language.value = (e.target as HTMLSelectElement).value}>
-                            <option value="en">English</option>
-                            <option value="es">Spanish</option>
-                            <option value="fr">French</option>
-                            <option value="hi">Hindi</option>
-                          </select>
+                          <div class="currency-dropdown-wrapper">
+                            <select class="text-input select-input" value={language.value} onChange$={(e) => language.value = (e.target as HTMLSelectElement).value}>
+                              <option value="en">English</option>
+                              <option value="es">Spanish</option>
+                              <option value="fr">French</option>
+                              <option value="hi">Hindi</option>
+                            </select>
+                          </div>
                         </div>
                       </div>
 
-                      <div class="field-group" style="max-width:800px; margin-bottom:2rem;">
-                        <label class="field-label">
-                          Accepted / Supported Currencies
-                          <span style="font-size:0.75rem; font-weight:400; color:var(--text-secondary); margin-left:0.5rem;">
-                            (Click to toggle accepted currencies for store items & billing)
-                          </span>
-                        </label>
+                      <div class="field-group" style="margin-bottom:1.25rem;">
+                        <label class="field-label">Accepted Currencies</label>
                         <SupportedCurrenciesPicker
                           selectedCodes={supportedCurrencies.value}
                           onChange$={(codes: string[]) => supportedCurrencies.value = codes}
@@ -511,8 +524,17 @@ export default component$(() => {
                       </div>
 
                       <div class="form-footer">
-                        <button type="submit" class="button-primary" disabled={isSaving.value} style="height: 2.25rem; padding: 0 1.25rem;">
-                          {isSaving.value ? "Saving..." : "Save Settings"}
+                        <button
+                          type="submit"
+                          class="button-primary"
+                          disabled={isSaving.value}
+                          style={{
+                            backgroundColor: "var(--button-primary-bg, #14161A)",
+                            color: "var(--button-primary-text, #FFFFFF)",
+                          }}
+                        >
+                          <LuSave style="width:1rem;height:1rem;color:var(--button-primary-text, #FFFFFF);" />
+                          <span style="color:var(--button-primary-text, #FFFFFF);">{isSaving.value ? "Saving..." : "Save Settings"}</span>
                         </button>
                       </div>
                     </form>

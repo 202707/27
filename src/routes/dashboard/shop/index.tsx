@@ -175,7 +175,7 @@ export default component$(() => {
           </article>
         ))}
       </section>
-      <MobileAppDock />
+      <MobileAppDock active="shop" />
     </div>
   );
 });

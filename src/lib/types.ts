@@ -159,9 +159,13 @@ export interface AuthCallbackPayload {
 // ── Update check ───────────────────────────────────────────────────────────────
 // Matches: src-tauri/src/commands/deploy.rs → check_for_updates return
 export interface UpdateInfo {
-  current: string;
-  latest: string;
+  latest_version: string;
+  current_version: string | null;
   update_available: boolean;
+  release_notes?: string | null;
+  download_url?: string;
+  latest?: string;
+  current?: string;
 }
 
 // ── ProfileRow (UserDB) ───────────────────────────────────────────────────────

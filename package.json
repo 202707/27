@@ -1,6 +1,6 @@
 {
   "name": "businesskit",
-  "version": "0.0.22",
+  "version": "0.0.23",
   "description": "Blank project with routing included",
   "engines": {
     "node": "^18.17.0 || ^20.3.0 || >=21.0.0"
@@ -24,15 +24,15 @@
     "qwik": "qwik",
     "tauri": "node scripts/tauri.cjs",
     "release": "node scripts/release.js",
-    "ios:dev": "export PATH=\"$HOME/.cargo/bin:$PATH\"; cargo tauri ios dev -c src-tauri/tauri.ios.conf.json",
-    "ios:dev:device": "export PATH=\"$HOME/.cargo/bin:$PATH\"; cargo tauri ios dev -c src-tauri/tauri.ios.conf.json --device",
+    "ios:dev": "node scripts/dev-ios.js",
+    "ios:dev:device": "node scripts/dev-ios.js --",
     "ios:build": "export PATH=\"$HOME/.cargo/bin:$PATH\"; cargo tauri ios build -c src-tauri/tauri.ios.conf.json",
-    "ios:build:export": "export PATH=\"$HOME/.cargo/bin:$PATH\"; cargo tauri ios build -c src-tauri/tauri.ios.conf.json --export-type ipa",
+    "ios:build:export": "node scripts/build-ios.js",
     "android:dev": "export PATH=\"$HOME/.cargo/bin:$PATH\"; /Users/2.o/Library/Android/sdk/platform-tools/adb reverse tcp:5175 tcp:5175 && cargo tauri android dev -c src-tauri/tauri.android.conf.json",
     "android:dev:device": "export PATH=\"$HOME/.cargo/bin:$PATH\"; /Users/2.o/Library/Android/sdk/platform-tools/adb reverse tcp:5175 tcp:5175 && cargo tauri android dev -c src-tauri/tauri.android.conf.json",
     "android:build": "export PATH=\"$HOME/.cargo/bin:$PATH\"; cargo tauri android build --target aarch64 --apk",
     "android:build:aab": "export PATH=\"$HOME/.cargo/bin:$PATH\"; cargo tauri android build --target aarch64 --aab",
-    "build:desktop": "export PATH=\"$HOME/.cargo/bin:$PATH\"; export $(grep -v '^#' .env | xargs) && cargo tauri build",
+    "build:desktop": "node scripts/build-desktop.js",
     "build:win7": "npm run tauri build -- --config src-tauri/tauri.win7.conf.json"
   },
   "devDependencies": {
@@ -52,7 +52,8 @@
     "typescript-plugin-css-modules": "latest",
     "undici": "*",
     "vite": "7.3.1",
-    "vite-tsconfig-paths": "^4.2.1"
+    "vite-tsconfig-paths": "^4.2.1",
+    "wrangler": "^4.152.0"
   },
   "dependencies": {
     "@fontsource/inter": "^5.3.0",

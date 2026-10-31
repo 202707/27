@@ -23,7 +23,7 @@ use tokio::sync::Mutex;
 use uuid::Uuid;
 
 const MAX_TOOL_ITERS: usize = 8;
-const DEFAULT_ANTHROPIC_MODEL: &str = "claude-5-sonnet";
+const DEFAULT_ANTHROPIC_MODEL: &str = "claude-haiku-5-5";
 const DEFAULT_OPENROUTER_MODEL: &str = "google/gemini-3.5-flash-lite";
 
 // ── Shared cancellation state ──────────────────────────────────────────────────
@@ -214,7 +214,7 @@ async fn resolve_provider(
     // 2. Google Gemini
     if req_p == "gemini" || req_p == "google" || req_p == "google_ai" {
         if let Some(key) = get_connection_secret(conn, profile_id, &["gemini", "google", "google_ai", "googleai"]).await {
-            let raw_model = if !req_m.is_empty() { req_m } else { "gemini-3.1-flash-lite" };
+            let raw_model = if !req_m.is_empty() { req_m } else { "gemini-3.5-flash-lite" };
             let model = raw_model.strip_prefix("google/").unwrap_or(raw_model).to_string();
             return Ok(ResolvedProvider::OpenAICompatible {
                 api_key: key,
@@ -386,7 +386,7 @@ async fn resolve_provider(
     // 9. Auto / fallback: check Gemini connection first, then OpenRouter, Anthropic, OpenAI, Groq, SpaceXAI/Grok, DeepSeek, Mistral
     // 9a. Google Gemini (Primary / Default)
     if let Some(key) = get_connection_secret(conn, profile_id, &["gemini", "google", "google_ai", "googleai"]).await {
-        let raw_model = if !req_m.is_empty() { req_m } else { "gemini-3.1-flash-lite" };
+        let raw_model = if !req_m.is_empty() { req_m } else { "gemini-3.5-flash-lite" };
         let model = raw_model.strip_prefix("google/").unwrap_or(raw_model).to_string();
         return Ok(ResolvedProvider::OpenAICompatible {
             api_key: key,
@@ -1233,6 +1233,7 @@ pub async fn start_chat_session(
     model: Option<String>,
     provider: Option<String>,
     domain: Option<String>,
+    mode: Option<String>,
     state: State<'_, Arc<AppState>>,
 ) -> Result<ChatSession, String> {
     state.require_license().await?;
@@ -1274,8 +1275,22 @@ pub async fn start_chat_session(
         }
     }
 
-    let eff_mode = if let Some(ref p) = provider {
+    let eff_mode = if let Some(ref m) = mode {
+        if m == "cli" || m == "pty" || m == "hosted" {
+            m.clone()
+        } else if m == "chat" {
+            "hosted".to_string()
+        } else {
+            "hosted".to_string()
+        }
+    } else if let Some(ref p) = provider {
         if p.starts_with("cli_") || p == "cli" {
+            "cli".to_string()
+        } else {
+            "hosted".to_string()
+        }
+    } else if let Some(ref m) = model {
+        if m.starts_with("cli:") {
             "cli".to_string()
         } else {
             "hosted".to_string()
@@ -1284,11 +1299,12 @@ pub async fn start_chat_session(
         "hosted".to_string()
     };
 
-    // Reuse existing 0-message draft session if available for this profile
+    // Reuse existing 0-message draft session if available for this profile and SAME mode
+    // (Never reuse PTY sessions as normal chat or CLI sessions)
     if let Ok(mut check_rows) = conn
         .query(
-            "SELECT id, domain FROM agent_chat_sessions WHERE profile_id = ?1 AND message_count = 0 ORDER BY updated_at DESC LIMIT 1",
-            crate::turso_params![profile_id.clone()],
+            "SELECT id, domain FROM agent_chat_sessions WHERE profile_id = ?1 AND message_count = 0 AND mode = ?2 AND id NOT LIKE 'pty-%' ORDER BY updated_at DESC LIMIT 1",
+            crate::turso_params![profile_id.clone(), eff_mode.clone()],
         )
         .await
     {
@@ -1389,18 +1405,41 @@ pub async fn list_chat_sessions(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
-    // Clean up abandoned 0-message sessions older than 5 minutes
+    // Clean up abandoned 0-message sessions older than 5 minutes (exclude PTY sessions)
     let _ = conn
         .execute(
-            "DELETE FROM agent_chat_sessions WHERE profile_id = ?1 AND message_count = 0 AND created_at < (strftime('%s','now') - 300)",
+            "DELETE FROM agent_chat_sessions WHERE (profile_id = ?1 OR profile_id = '' OR profile_id IS NULL) AND message_count = 0 AND mode != 'pty' AND id NOT LIKE 'pty-%' AND created_at < (strftime('%s','now') - 300) AND NOT EXISTS (SELECT 1 FROM agent_chat_messages WHERE session_id = agent_chat_sessions.id)",
             crate::turso_params![profile_id.clone()],
+        )
+        .await;
+
+    // Self-heal session mode for any historical sessions with incorrect mode:
+    // 1. Normal hosted chat sessions: non-pty id, non-cli provider and non-cli model -> mode = 'hosted'
+    let _ = conn
+        .execute(
+            "UPDATE agent_chat_sessions SET mode = 'hosted' WHERE id NOT LIKE 'pty-%' AND (provider IS NULL OR (provider NOT LIKE 'cli%' AND provider NOT LIKE '%terminal%')) AND (model IS NULL OR model NOT LIKE 'cli%') AND (mode != 'hosted' OR mode IS NULL)",
+            crate::turso_params![],
+        )
+        .await;
+    // 2. PTY sessions: id starts with pty- -> mode = 'pty'
+    let _ = conn
+        .execute(
+            "UPDATE agent_chat_sessions SET mode = 'pty' WHERE id LIKE 'pty-%' AND (mode != 'pty' OR mode IS NULL)",
+            crate::turso_params![],
+        )
+        .await;
+    // 3. CLI chat sessions: non-pty id with cli provider or cli model -> mode = 'cli'
+    let _ = conn
+        .execute(
+            "UPDATE agent_chat_sessions SET mode = 'cli' WHERE id NOT LIKE 'pty-%' AND (provider LIKE 'cli%' OR model LIKE 'cli%') AND (mode != 'cli' OR mode IS NULL)",
+            crate::turso_params![],
         )
         .await;
 
     let mut rows = conn
         .query(
             "SELECT id, profile_id, user_id, staff_id, title, model, provider, COALESCE(mode, 'hosted'), domain, cli_resume_ref, total_tokens, prompt_tokens, completion_tokens, COALESCE(reasoning_tokens, 0), COALESCE(prompt_cost, 0.0), COALESCE(completion_cost, 0.0), COALESCE(reasoning_cost, 0.0), total_cost, message_count, tool_call_count, last_message_preview, COALESCE(is_pinned, 0), COALESCE(is_saved, 0), created_at, updated_at \
-             FROM agent_chat_sessions WHERE profile_id = ?1 AND (message_count > 0 OR is_pinned = 1) ORDER BY is_pinned DESC, updated_at DESC LIMIT 100",
+             FROM agent_chat_sessions WHERE (profile_id = ?1 OR profile_id = '' OR profile_id IS NULL) AND (message_count > 0 OR is_pinned = 1 OR is_saved = 1 OR mode = 'pty' OR id LIKE 'pty-%' OR EXISTS (SELECT 1 FROM agent_chat_messages WHERE session_id = agent_chat_sessions.id)) ORDER BY is_pinned DESC, updated_at DESC LIMIT 100",
             crate::turso_params![profile_id],
         )
         .await
@@ -1545,7 +1584,7 @@ pub async fn get_chat_history(
     // Verify session belongs to active profile
     let mut check_rows = conn
         .query(
-            "SELECT id FROM agent_chat_sessions WHERE id = ?1 AND profile_id = ?2",
+            "SELECT id FROM agent_chat_sessions WHERE id = ?1 AND (profile_id = ?2 OR profile_id = '' OR profile_id IS NULL)",
             crate::turso_params![session_id.clone(), profile_id],
         )
         .await
@@ -1667,6 +1706,11 @@ pub async fn send_chat_message(
     )
     .await
     .map_err(|e| e.to_string())?;
+
+    let _ = conn.execute(
+        "UPDATE agent_chat_sessions SET message_count = message_count + 1, updated_at = strftime('%s','now') WHERE id = ?1",
+        crate::turso_params![session_id.clone()],
+    ).await;
 
     // Auto-update session title if it's the first message
     let mut count_rows = conn
@@ -2239,7 +2283,7 @@ pub async fn send_chat_message(
             completion_tokens = completion_tokens + ?5, \
             total_tokens = total_tokens + ?6, \
             total_cost = total_cost + ?7, \
-            message_count = message_count + 2, \
+            message_count = message_count + 1, \
             tool_call_count = tool_call_count + ?8, \
             last_message_preview = ?9, \
             reasoning_tokens = reasoning_tokens + ?10, \

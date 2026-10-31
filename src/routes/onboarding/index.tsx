@@ -9,7 +9,7 @@
 //   Step 2: Connect Turso DB → invoke('connect_user_db') → success → /dashboard
 
 import { $, component$, useSignal, useContext, useTask$, useVisibleTask$ } from "@builder.io/qwik";
-import { useNavigate } from "@builder.io/qwik-city";
+import { useNavigate, useLocation } from "@builder.io/qwik-city";
 import type { DocumentHead } from "@builder.io/qwik-city";
 import { connectUserDb, createProject, switchProject, getProvisionStatus, authStatus } from "~/lib/ipc";
 import { AppContext } from "~/lib/app-context";
@@ -23,6 +23,7 @@ type Step = 1 | 2;
 export default component$(() => {
   const ctx = useContext(AppContext);
   const nav = useNavigate();
+  const loc = useLocation();
   const step = useSignal<Step>(1);
   const loading = useSignal(false);
   const cancelling = useSignal(false);
@@ -68,6 +69,8 @@ export default component$(() => {
     // If no profiles exist, always enforce Step 1 (Create Profile)
     if (ctx.profiles.value.length === 0 && !createdProfile.value) {
       step.value = 1;
+    } else if (loc.url.searchParams.get("step") === "2" || loc.url.searchParams.get("connect") === "db") {
+      step.value = 2;
     }
   });
 

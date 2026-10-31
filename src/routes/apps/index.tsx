@@ -47,6 +47,16 @@ const ALL_APPS: ReadonlyArray<AppItem> = [
     category: "Business & POS",
   },
   {
+    name: "Products",
+    description: "Stock ledger & reorder rules",
+    tagline: "Products & inventory",
+    iconId: "shop",
+    href: "/dashboard/shop/products/",
+    color: "#F97316",
+    category: "Business & POS",
+    liveCaption: "Open Products workspace",
+  },
+  {
     id: "tax",
     name: "Tax",
     description: "GST/VAT, e-invoices, TDS & returns",
@@ -74,6 +84,26 @@ const ALL_APPS: ReadonlyArray<AppItem> = [
     href: "/dashboard/payroll",
     color: "#EC4899",
     status: "coming",
+  },
+  {
+    name: "Restaurant",
+    description: "Tables, KOT tickets & kitchen display",
+    tagline: "Tables, KOT & orders",
+    iconId: "shop",
+    href: "/dashboard/shop/restaurant/",
+    color: "#F97316",
+    category: "Business & POS",
+    liveCaption: "Open Restaurant workspace",
+  },
+  {
+    name: "Hotel / Stays",
+    description: "Rooms, reservations & front desk",
+    tagline: "Rooms & reservations",
+    iconId: "shop",
+    href: "/dashboard/shop/stays/",
+    color: "#D97757",
+    category: "Business & POS",
+    liveCaption: "Open Stays workspace",
   },
 
   // ── Marketing ───────────────────────────────────────────────────────────────
@@ -439,19 +469,24 @@ const PAGE_STYLE = `
 
   @container apps-grid-wrap (min-width: 1181px) {
     .apps-grid {
-      grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
     }
   }
 
-  /* Fallback & explicit override when AgentChatSidebar is open on screens up to 1550px */
-  @media (max-width: 1550px) {
-    .app-layout.agent-open .apps-grid,
-    .app-main.agent-open .apps-grid {
-      grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-    }
+  /* Reflow when AgentChatSidebar is open: 2 columns on desktop -> 1 column on smaller width */
+  .app-layout.agent-open .apps-grid,
+  .app-main.agent-open .apps-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
   }
 
   @media (max-width: 900px) {
+    .app-layout.agent-open .apps-grid,
+    .app-main.agent-open .apps-grid {
+      grid-template-columns: repeat(1, minmax(0, 1fr)) !important;
+    }
+  }
+
+  @container apps-grid-wrap (max-width: 700px) {
     .app-layout.agent-open .apps-grid,
     .app-main.agent-open .apps-grid {
       grid-template-columns: repeat(1, minmax(0, 1fr)) !important;
@@ -557,30 +592,8 @@ export default component$(() => {
     );
   });
 
-  const showProductsCard = useComputed$(() => {
-    const q = searchQuery.value;
-    if (!q) return true;
-    return "products & inventory".includes(q) || "products".includes(q) || "stock ledger".includes(q) || "inventory".includes(q);
-  });
-
-  const showRestaurantCard = useComputed$(() => {
-    const q = searchQuery.value;
-    if (!q) return true;
-    return "restaurant & café".includes(q) || "restaurant".includes(q) || "tables, kot tickets".includes(q) || "café".includes(q) || "cafe".includes(q);
-  });
-
-  const showStaysCard = useComputed$(() => {
-    const q = searchQuery.value;
-    if (!q) return true;
-    return "hotel & stays".includes(q) || "hotel".includes(q) || "stays".includes(q) || "rooms, reservations".includes(q);
-  });
-
   const hasAnyResults = useComputed$(() => {
-    if (filteredApps.value.length > 0) return true;
-    if (searchQuery.value && viewMode === "list") {
-      if (showProductsCard.value || showRestaurantCard.value || showStaysCard.value) return true;
-    }
-    return false;
+    return filteredApps.value.length > 0;
   });
 
   // ── Install handler factory ───────────────────────────────────────────────
@@ -674,6 +687,30 @@ export default component$(() => {
           installing={isInstalling}
           upgradeRequired={cardUpgradeRequired}
           onInstall$={cardUpgradeRequired ? $(() => { nav("/dashboard/settings?tab=plan") }) : makeInstallHandler(app.id, app.href)}
+          layout={layout}
+        />
+      );
+    }
+
+    if (app.category === "Business & POS" && app.href.startsWith("/dashboard/shop/")) {
+      return (
+        <AppsDashboardCard
+          key={app.name}
+          href={isShopInstalled ? app.href : (showUpgrade ? "/dashboard/settings?tab=plan" : "/dashboard/shop")}
+          backgroundImageUrl=""
+          label={isShopInstalled ? "ACTIVE" : "REQUIRES SHOP"}
+          title={app.name === "Products" ? "Products & Inventory" : app.name === "Restaurant" ? "Restaurant & Café" : app.name === "Hotel / Stays" ? "Hotel & Stays" : app.name}
+          subtitle={app.description}
+          appName={app.name}
+          appDescription={isShopInstalled ? (app.liveCaption ?? "Open workspace") : "Requires Shop app installed"}
+          footerColor={app.color}
+          iconId={app.iconId}
+          ctaLabel={isShopInstalled ? "Open" : "Install Shop"}
+          installable={!isShopInstalled}
+          isInstalled={isShopInstalled}
+          installing={installingApp.value === "shop"}
+          faded={!isShopInstalled}
+          onInstall$={isShopInstalled ? undefined : (showUpgrade ? $(() => { nav("/dashboard/settings?tab=plan"); }) : makeInstallHandler("shop", "/dashboard/shop"))}
           layout={layout}
         />
       );
@@ -776,10 +813,7 @@ export default component$(() => {
         <div class="apps-grid-wrap">
           {CATEGORIES.map((category) => {
             const categoryApps = filteredApps.value.filter((a) => a.category === category);
-            const isBusinessPos = category === "Business & POS";
-            const showBusinessSubApps = isBusinessPos && (showProductsCard.value || showRestaurantCard.value || showStaysCard.value);
-
-            if (categoryApps.length === 0 && !showBusinessSubApps) return null;
+            if (categoryApps.length === 0) return null;
 
             return (
               <div key={category} class="category-section">
@@ -789,75 +823,6 @@ export default component$(() => {
                 </div>
                 <div class="apps-grid">
                   {categoryApps.map((app, index) => renderAppCard(app, index, "list"))}
-
-                  {/* ── Shop & Storefront Sub-apps inside Business & POS ── */}
-                  {isBusinessPos && (
-                    <>
-                      {showProductsCard.value && (
-                        <AppsDashboardCard
-                          key="products"
-                          href={isShopInstalled ? "/dashboard/shop/products/" : (showUpgrade ? "/dashboard/settings?tab=plan" : "/dashboard/shop")}
-                          backgroundImageUrl=""
-                          label={isShopInstalled ? "ACTIVE" : "REQUIRES SHOP"}
-                          title="Products & Inventory"
-                          subtitle="Stock ledger & reorder rules"
-                          appName="Products"
-                          appDescription={isShopInstalled ? "Open Products workspace" : "Requires Shop app installed"}
-                          footerColor="#F97316"
-                          iconId="shop"
-                          ctaLabel={isShopInstalled ? "Open" : "Install Shop"}
-                          installable={!isShopInstalled}
-                          isInstalled={isShopInstalled}
-                          installing={installingApp.value === "shop"}
-                          faded={!isShopInstalled}
-                          onInstall$={isShopInstalled ? undefined : (showUpgrade ? $(() => { nav("/dashboard/settings?tab=plan"); }) : makeInstallHandler("shop", "/dashboard/shop"))}
-                          layout="list"
-                        />
-                      )}
-                      {showRestaurantCard.value && (
-                        <AppsDashboardCard
-                          key="restaurant"
-                          href={isShopInstalled ? "/dashboard/shop/restaurant/" : (showUpgrade ? "/dashboard/settings?tab=plan" : "/dashboard/shop")}
-                          backgroundImageUrl=""
-                          label={isShopInstalled ? "ACTIVE" : "REQUIRES SHOP"}
-                          title="Restaurant & Café"
-                          subtitle="Tables, KOT tickets & kitchen display"
-                          appName="Restaurant"
-                          appDescription={isShopInstalled ? "Open Restaurant workspace" : "Requires Shop app installed"}
-                          footerColor="#F97316"
-                          iconId="shop"
-                          ctaLabel={isShopInstalled ? "Open" : "Install Shop"}
-                          installable={!isShopInstalled}
-                          isInstalled={isShopInstalled}
-                          installing={installingApp.value === "shop"}
-                          faded={!isShopInstalled}
-                          onInstall$={isShopInstalled ? undefined : (showUpgrade ? $(() => { nav("/dashboard/settings?tab=plan"); }) : makeInstallHandler("shop", "/dashboard/shop"))}
-                          layout="list"
-                        />
-                      )}
-                      {showStaysCard.value && (
-                        <AppsDashboardCard
-                          key="stays"
-                          href={isShopInstalled ? "/dashboard/shop/stays/" : (showUpgrade ? "/dashboard/settings?tab=plan" : "/dashboard/shop")}
-                          backgroundImageUrl=""
-                          label={isShopInstalled ? "ACTIVE" : "REQUIRES SHOP"}
-                          title="Hotel & Stays"
-                          subtitle="Rooms, reservations & front desk"
-                          appName="Hotel / Stays"
-                          appDescription={isShopInstalled ? "Open Stays workspace" : "Requires Shop app installed"}
-                          footerColor="#D97757"
-                          iconId="shop"
-                          ctaLabel={isShopInstalled ? "Open" : "Install Shop"}
-                          installable={!isShopInstalled}
-                          isInstalled={isShopInstalled}
-                          installing={installingApp.value === "shop"}
-                          faded={!isShopInstalled}
-                          onInstall$={isShopInstalled ? undefined : (showUpgrade ? $(() => { nav("/dashboard/settings?tab=plan"); }) : makeInstallHandler("shop", "/dashboard/shop"))}
-                          layout="list"
-                        />
-                      )}
-                    </>
-                  )}
                 </div>
               </div>
             );
@@ -869,7 +834,7 @@ export default component$(() => {
         BusinessKit v{version}
       </div>
 
-      {/* iPhone 4-Icon Mobile Dock (mobile breakpoint only) */}
+      {/* iPhone 5-Icon Mobile Dock (mobile breakpoint only) */}
       <MobileAppDock active="apps" />
     </div>
   );

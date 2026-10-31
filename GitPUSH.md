@@ -7,6 +7,7 @@ This guide provides fast, foolproof instructions for committing changes, bumping
 ## ⚡ Fast Cheat-Sheet
 
 ### 1. Everyday Fast Push (Snapshots & Quick Fixes)
+
 For normal feature development, bug fixes, and daily work without bumping the release version:
 
 ```bash
@@ -22,6 +23,7 @@ git push origin main
 ---
 
 ### 2. Automated Release & Version Bump (One Command)
+
 BusinessKit includes an automated release runner [`scripts/release.js`](scripts/release.js). It automatically updates all 9 version files across the Node, Rust, Android, and UI stacks, verifies compilation, commits, tags, and pushes in a single step:
 
 ```bash
@@ -29,7 +31,8 @@ BusinessKit includes an automated release runner [`scripts/release.js`](scripts/
 npm run release 0.0.22 22 --push
 ```
 
-#### Other Handy Modes:
+#### Other Handy Modes
+
 ```bash
 # Update all version files and run verification (without auto-pushing):
 npm run release 0.0.22 22
@@ -41,6 +44,7 @@ npm run release 0.0.22 22 --skip-build
 ---
 
 ### 3. Manual Tagged Release Push
+
 If you prefer running Git commands manually:
 
 ```bash
@@ -72,7 +76,7 @@ git push origin v0.0.22
 Whenever bumping versions (e.g. from `0.0.21` to `0.0.22`), all 9 files below must stay synchronized:
 
 | # | File Path | Field / Variable | Value Format |
-|---|-----------|------------------|--------------|
+| --- | ----------- | ------------------ | -------------- |
 | **1** | [`package.json`](package.json) | `"version"` | `"0.0.22"` |
 | **2** | [`package-lock.json`](package-lock.json) | `"version"` (root & `packages[""]`) | `"0.0.22"` |
 | **3** | [`src-tauri/Cargo.toml`](src-tauri/Cargo.toml) | `version` | `"0.0.22"` |
@@ -82,6 +86,24 @@ Whenever bumping versions (e.g. from `0.0.21` to `0.0.22`), all 9 files below mu
 | **7** | [`src-tauri/src/commands/agents/mcp_server.rs`](src-tauri/src/commands/agents/mcp_server.rs) | `serverInfo.version` | `"0.0.22"` |
 | **8** | [`src-tauri/src/commands/updater.rs`](src-tauri/src/commands/updater.rs) | `FALLBACK_VERSION` | `"0.0.22"` |
 | **9** | [`src/components/app/AppTopbar.tsx`](src/components/app/AppTopbar.tsx) | `getOsDownloadInfo` fallback & `currentAppVersion` | `"v0.0.22"`, `useSignal("0.0.22")` |
+| **10** | [`src-tauri/gen/apple/businesskit_iOS/Info.plist`](src-tauri/gen/apple/businesskit_iOS/Info.plist) | `CFBundleShortVersionString` & `CFBundleVersion` | `"0.0.22"`, `"22"` |
+| **11** | [`src-tauri/gen/apple/project.yml`](src-tauri/gen/apple/project.yml) | `CFBundleShortVersionString` & `CFBundleVersion` | `0.0.22`, `"22"` |
+
+---
+
+## 🍎 iOS App Store & TestFlight Specifics (`CFBundleVersion`)
+
+App Store Connect enforces strict monotonically increasing build numbers (`CFBundleVersion`):
+
+```yaml
+# src-tauri/gen/apple/project.yml (Line ~63)
+CFBundleShortVersionString: 0.0.22
+CFBundleVersion: "22"
+```
+
+- **`CFBundleVersion` must always increase** (e.g. `21` $\rightarrow$ `22` $\rightarrow$ `23`). App Store Connect rejects uploads with a duplicate or lower build number.
+- **Scene Manifest Requirement**: Must include `UIApplicationSceneManifest` pointing to `TaoSceneDelegate` with `UIApplicationSupportsMultipleScenes: true` so iOS 18+ does not trigger the `___UIApplicationEvaluateRuntimeIssueForNoSceneLifecycleAdoption` launch-time trap.
+- **Automated Upload**: `scripts/build-ios.js` automatically builds, signs, and uploads `.ipa` packages directly to App Store Connect via `xcrun altool --upload-app`.
 
 ---
 
@@ -108,15 +130,19 @@ Per repository guidelines:
 Before committing any release or large refactor, always execute:
 
 1. **Rust Backend Check**:
+
    ```bash
    cargo check --manifest-path src-tauri/Cargo.toml
    ```
+
    Ensures all IPC command handlers, database models, and traits compile cleanly with zero errors.
 
 2. **Qwik Frontend SSG Check**:
+
    ```bash
    npm run build
    ```
+
    Validates TypeScript types, runs ESLint, and builds all static HTML pages. Must output `✓ Built server (ssr) modules`, `✓ Type checked`, and `SSG results: Generated 310 pages`.
 
 ---
@@ -127,14 +153,16 @@ Pushing `git push origin v0.0.22` triggers [`.github/workflows/release.yml`](.gi
 
 ```mermaid
 flowchart LR
-    A["git push origin v0.0.22"] --> B["GitHub Actions CI"]
+    A["git push origin v0.0.23"] --> B["GitHub Actions CI"]
     B --> C["Build macOS DMGs (ARM64 & x64)"]
     B --> D["Build Windows 10/11 Setup (.exe)"]
     B --> E["Build Windows 7 Bundle (Fixed WebView2 109)"]
     B --> F["Build Linux (.AppImage & .deb)"]
     B --> G["Build Android APK & AAB"]
-    C & D & E & F & G --> H["Upload Release Assets to GitHub"]
+    B --> J["Build iOS IPA (App Store / TestFlight)"]
+    C & D & E & F & G & J --> H["Upload Release Assets to GitHub"]
     G --> I["Auto-Publish AAB to Google Play Internal Track"]
+    J --> K["Auto-Upload IPA to App Store Connect / TestFlight"]
 ```
 
 1. **GitHub Release**:
@@ -148,6 +176,7 @@ flowchart LR
 ## 🔄 Emergency Fixes & Rollback Reference
 
 ### Delete a Mistagged Release Locally and Remotely
+
 If a tag was created with a typo or before a fix was committed:
 
 ```bash
@@ -159,11 +188,13 @@ git push origin :refs/tags/v0.0.22
 ```
 
 ### Undo Last Commit (Keep Changes in Working Tree)
+
 ```bash
 git reset --soft HEAD~1
 ```
 
 ### Discard All Uncommitted Local Changes
+
 ```bash
 git restore .
 git clean -fd

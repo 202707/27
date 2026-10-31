@@ -282,7 +282,15 @@
   }
 }
 
-/* Grid Layout: 4 to 3 to 2 to 1 columns responsive via @media */
+/* Container Query Wrapper */
+.insights-grid-wrap {
+  width: 100%;
+  margin: 0;
+  container-type: inline-size;
+  container-name: insights-grid-wrap;
+}
+
+/* Grid Layout: 4 to 3 to 2 to 1 columns responsive via @media & @container */
 .insights-cards-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
@@ -321,15 +329,20 @@
   }
 }
 
-/* Fallback & explicit override when AgentChatSidebar is open on screens up to 1550px */
-@media (max-width: 1550px) {
-  .app-layout.agent-open .insights-cards-grid,
-  .app-main.agent-open .insights-cards-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-  }
+/* Reflow when AgentChatSidebar is open: 2 columns on desktop -> 1 column on smaller width */
+.app-layout.agent-open .insights-cards-grid,
+.app-main.agent-open .insights-cards-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
 }
 
 @media (max-width: 900px) {
+  .app-layout.agent-open .insights-cards-grid,
+  .app-main.agent-open .insights-cards-grid {
+    grid-template-columns: repeat(1, minmax(0, 1fr)) !important;
+  }
+}
+
+@container insights-grid-wrap (max-width: 750px) {
   .app-layout.agent-open .insights-cards-grid,
   .app-main.agent-open .insights-cards-grid {
     grid-template-columns: repeat(1, minmax(0, 1fr)) !important;

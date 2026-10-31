@@ -317,7 +317,7 @@ export default component$(() => {
                           return;
                         }
 
-                        await updateProfile({
+                        const updated = await updateProfile({
                           slug: cleanSlug,
                           title: title.value,
                           bio: bioField.value || null,
@@ -325,6 +325,24 @@ export default component$(() => {
                           about: about.value || null,
                           home_page: homePage.value || null,
                         });
+
+                        if (updated) {
+                          slug.value = updated.slug || cleanSlug;
+                          title.value = updated.title || title.value;
+                          profileState.value = updated;
+                          settingsCtx.profile = updated;
+                        }
+
+                        try {
+                          const { invoke: tauriInvoke } = await import("@tauri-apps/api/core");
+                          const updatedProjects = await tauriInvoke<any[]>("get_projects");
+                          if (Array.isArray(updatedProjects)) {
+                            ctx.profiles.value = updatedProjects;
+                          }
+                        } catch (e) {
+                          console.warn("Failed to refresh ctx.profiles", e);
+                        }
+
                         await settingsCtx.refresh();
                         basicsMessage.value = { type: "success", text: "Profile details saved" };
                         setTimeout(() => { basicsMessage.value = null; }, 3500);
@@ -354,7 +372,7 @@ export default component$(() => {
                                 class="button-outlined"
                                 title="Browse Media Library"
                                 onClick$={() => { avatarPickerOpen.value = true; }}
-                                style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: "2.5rem", height: "2.5rem", padding: 0, cursor: "pointer", flexShrink: 0 }}
+                                style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: "36px", height: "36px", padding: 0, cursor: "pointer", flexShrink: 0, borderRadius: "0.375rem" }}
                               >
                                 <LuFolder class="w-4 h-4" />
                               </button>
@@ -363,7 +381,7 @@ export default component$(() => {
                                 class="button-primary"
                                 title="Upload New Media"
                                 onClick$={() => { avatarUploadOpen.value = true; }}
-                                style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: "2.5rem", height: "2.5rem", padding: 0, cursor: "pointer", flexShrink: 0 }}
+                                style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: "36px", height: "36px", padding: 0, cursor: "pointer", flexShrink: 0, borderRadius: "0.375rem" }}
                               >
                                 <LuUpload class="w-4 h-4" />
                               </button>

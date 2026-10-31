@@ -9,6 +9,13 @@
 // - Workspace at ~/.businesskit/profiles/{profile_id}/workspace/ is a disposable cache.
 // - Emits identical Tauri events: 'chat-token', 'chat-tool-call', 'chat-done', 'chat-error'.
 // - Processes cancel flag cooperatively and terminates child subprocesses.
+//
+// PERSISTENT CLAUDE PROCESS POOL:
+// - One long-lived `claude` child process is kept per chat session_id.
+// - Spawned once with --input-format stream-json --output-format stream-json.
+// - Subsequent user messages are written as JSON-lines to the child's stdin.
+// - Process is reaped after CLAUDE_IDLE_SECS of inactivity; reconnected via --resume on next turn.
+// - All other providers (Codex, Antigravity) still spawn-per-turn.
 
 use super::analytics::{aggregate_agent_analytics, estimate_cost_breakdown, estimate_tokens};
 use crate::commands::agents::chat::{DoneEvent, ErrorEvent, TokenEvent, ToolCallEvent};
@@ -16,13 +23,18 @@ use crate::AppState;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
-use std::io::BufRead;
+use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Instant;
 use tauri::{AppHandle, Emitter, State};
+use tokio::sync::mpsc;
 use uuid::Uuid;
+
+/// Idle timeout before a persistent Claude process is killed (20 minutes).
+const CLAUDE_IDLE_SECS: u64 = 20 * 60;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CliModelStatus {
@@ -39,8 +51,9 @@ pub fn read_active_agy_model() -> CliModelStatus {
     let settings_path = home.join(".gemini").join("antigravity-cli").join("settings.json");
     let source_path = settings_path.to_string_lossy().to_string();
 
-    let mut model_id = "cli:antigravity:gemini-3.7-flash".to_string();
-    let mut active_model = "Gemini 3.7 Flash".to_string();
+    // Default: Gemini 3.8 Flash (only Flash tier; 3.6/3.7 removed)
+    let mut model_id = "cli:antigravity:gemini-3.8-flash".to_string();
+    let mut active_model = "Gemini 3.8 Flash".to_string();
     let mut active_effort = "low".to_string();
     let thinking_enabled = false;
 
@@ -49,7 +62,7 @@ pub fn read_active_agy_model() -> CliModelStatus {
             if let Ok(val) = serde_json::from_str::<Value>(&content) {
                 if let Some(m_str) = val.get("model").and_then(|v| v.as_str()) {
                     let m_lower = m_str.to_lowercase();
-                    
+
                     if m_lower.contains("(low)") || m_lower.ends_with("-low") {
                         active_effort = "low".to_string();
                     } else if m_lower.contains("(high)") || m_lower.ends_with("-high") {
@@ -64,12 +77,6 @@ pub fn read_active_agy_model() -> CliModelStatus {
                     } else if m_lower.contains("3.8 flash") || m_lower.contains("gemini-3.8-flash") {
                         model_id = "cli:antigravity:gemini-3.8-flash".to_string();
                         active_model = "Gemini 3.8 Flash".to_string();
-                    } else if m_lower.contains("3.7 flash") || m_lower.contains("gemini-3.7-flash") {
-                        model_id = "cli:antigravity:gemini-3.7-flash".to_string();
-                        active_model = "Gemini 3.7 Flash".to_string();
-                    } else if m_lower.contains("3.6 flash") || m_lower.contains("gemini-3.6-flash") {
-                        model_id = "cli:antigravity:gemini-3.6-flash".to_string();
-                        active_model = "Gemini 3.6 Flash".to_string();
                     } else if m_lower.contains("claude sonnet") || m_lower.contains("sonnet-4-6") {
                         model_id = "cli:antigravity:claude-sonnet-4-6".to_string();
                         active_model = "Claude Sonnet 4.6".to_string();
@@ -107,8 +114,9 @@ pub fn read_active_claude_model() -> CliModelStatus {
     let settings_path = home.join(".claude").join("settings.json");
     let source_path = settings_path.to_string_lossy().to_string();
 
-    let mut model_id = "cli:claude:claude-5-sonnet".to_string();
-    let mut active_model = "Claude Sonnet 5".to_string();
+    // Default: Claude Haiku 5.5 (fast, cost-effective)
+    let mut model_id = "cli:claude:claude-haiku-5-5".to_string();
+    let mut active_model = "Claude Haiku 5.5".to_string();
     let mut active_effort = "low".to_string();
     let thinking_enabled = false;
 
@@ -122,7 +130,16 @@ pub fn read_active_claude_model() -> CliModelStatus {
                 }
                 if let Some(m_str) = val.get("model").and_then(|v| v.as_str()) {
                     let m_lower = m_str.to_lowercase();
-                    if m_lower.contains("sonnet-5") || m_lower == "sonnet" {
+                    if m_lower.contains("haiku-5-5") || m_lower.contains("haiku-5.5") {
+                        model_id = "cli:claude:claude-haiku-5-5".to_string();
+                        active_model = "Claude Haiku 5.5".to_string();
+                    } else if m_lower.contains("sonnet-5-5") || m_lower.contains("sonnet-5.5") {
+                        model_id = "cli:claude:claude-sonnet-5-5".to_string();
+                        active_model = "Claude Sonnet 5.5".to_string();
+                    } else if m_lower.contains("opus-5-5") || m_lower.contains("opus-5.5") {
+                        model_id = "cli:claude:claude-opus-5-5".to_string();
+                        active_model = "Claude Opus 5.5".to_string();
+                    } else if m_lower.contains("sonnet-5") || m_lower == "sonnet" {
                         model_id = "cli:claude:claude-5-sonnet".to_string();
                         active_model = "Claude Sonnet 5".to_string();
                     } else if m_lower.contains("fable") {
@@ -131,9 +148,13 @@ pub fn read_active_claude_model() -> CliModelStatus {
                     } else if m_lower.contains("opus-4-8") || m_lower == "opus" || m_lower.contains("opus") {
                         model_id = "cli:claude:claude-opus-4-8".to_string();
                         active_model = "Claude Opus 4.8".to_string();
-                    } else if m_lower.contains("haiku") {
+                    } else if m_lower.contains("haiku-4-5") || m_lower.contains("haiku-4.5") {
                         model_id = "cli:claude:claude-haiku-4-5".to_string();
                         active_model = "Claude Haiku 4.5".to_string();
+                    } else if m_lower.contains("haiku") {
+                        // Any other haiku → latest 5.5
+                        model_id = "cli:claude:claude-haiku-5-5".to_string();
+                        active_model = "Claude Haiku 5.5".to_string();
                     } else if m_lower.contains("1m") {
                         model_id = "cli:claude:claude-sonnet-4-6-1m".to_string();
                         active_model = "Claude Sonnet 4.6 (1M context)".to_string();
@@ -250,20 +271,11 @@ pub async fn set_cli_active_model(
                     Some("high") | Some("extra") | Some("max") => "Gemini 3.1 Pro (High)".to_string(),
                     _ => "Gemini 3.1 Pro (Low)".to_string(),
                 },
+                // Only Gemini Flash tier: 3.8 (3.6/3.7 removed)
                 "gemini-3.8-flash" => match effort.as_deref().map(|e| e.trim().to_lowercase()).as_deref() {
                     Some("medium") => "Gemini 3.8 Flash (Medium)".to_string(),
                     Some("high") | Some("extra") | Some("max") => "Gemini 3.8 Flash (High)".to_string(),
                     _ => "Gemini 3.8 Flash (Low)".to_string(),
-                },
-                "gemini-3.7-flash" => match effort.as_deref().map(|e| e.trim().to_lowercase()).as_deref() {
-                    Some("medium") => "Gemini 3.7 Flash (Medium)".to_string(),
-                    Some("high") | Some("extra") | Some("max") => "Gemini 3.7 Flash (High)".to_string(),
-                    _ => "Gemini 3.7 Flash (Low)".to_string(),
-                },
-                "gemini-3.6-flash" => match effort.as_deref().map(|e| e.trim().to_lowercase()).as_deref() {
-                    Some("medium") => "Gemini 3.6 Flash (Medium)".to_string(),
-                    Some("high") | Some("extra") | Some("max") => "Gemini 3.6 Flash (High)".to_string(),
-                    _ => "Gemini 3.6 Flash (Low)".to_string(),
                 },
                 other => match effort.as_deref().map(|e| e.trim().to_lowercase()).as_deref() {
                     Some("medium") => format!("{} (Medium)", other),
@@ -295,10 +307,16 @@ pub async fn set_cli_active_model(
 
             let raw_model = extract_cli_model_name(Some(&model_id)).unwrap_or(&model_id);
             let claude_model_val = match raw_model {
+                // 5.5 generation
+                "claude-haiku-5-5" | "haiku-5.5" | "haiku" => "us.anthropic.claude-haiku-5-5",
+                "claude-sonnet-5-5" | "sonnet-5.5" => "us.anthropic.claude-sonnet-5-5",
+                "claude-opus-5-5" | "opus-5.5" => "us.anthropic.claude-opus-5-5",
+                // 5.x generation
                 "claude-5-sonnet" | "sonnet" => "us.anthropic.claude-sonnet-5",
                 "claude-5-1-fable" | "fable" => "us.anthropic.claude-5-1-fable",
+                // 4.x generation
                 "claude-opus-4-8" | "opus" => "us.anthropic.claude-opus-4-8",
-                "claude-haiku-4-5" | "haiku" => "us.anthropic.claude-haiku-4-5",
+                "claude-haiku-4-5" => "us.anthropic.claude-haiku-4-5",
                 "claude-sonnet-4-6-1m" => "us.anthropic.claude-sonnet-4-6-1m",
                 "claude-sonnet-4-6" => "us.anthropic.claude-sonnet-4-6",
                 other => other,
@@ -424,6 +442,61 @@ pub fn find_cli_binary(bin_name: &str) -> Option<PathBuf> {
 
 static INITIALIZED_PROFILES: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 static AGY_MCP_REGISTERED: OnceLock<bool> = OnceLock::new();
+
+// ── Persistent Claude process pool ────────────────────────────────────────────
+//
+// One `claude` child is kept alive per chat session_id so we pay the cold-start
+// cost only once per conversation instead of once per message.
+
+struct ClaudePersistentProcess {
+    /// Writable end of the child's stdin pipe.
+    stdin: ChildStdin,
+    /// Owned child handle — kept so we can kill() on drop/timeout.
+    child: Child,
+    /// Monotonic timestamp of the last message written to this process.
+    last_used: Instant,
+    /// Latest session_id returned by claude (used as --resume on re-spawn).
+    resume_ref: Option<String>,
+    /// Channel receiver for parsed NDJSON lines from the blocking reader task.
+    /// Wrapped in tokio::sync::Mutex so it can be .await-ed without holding
+    /// a non-Send guard across suspension points.
+    line_rx: Arc<tokio::sync::Mutex<mpsc::Receiver<String>>>,
+}
+
+// SAFETY: ChildStdin/Child are not Send by default on some platforms, but we
+// only ever access them from within the Mutex guard on a single thread at a time.
+unsafe impl Send for ClaudePersistentProcess {}
+
+static CLAUDE_PROCESSES: Mutex<Option<HashMap<String, ClaudePersistentProcess>>> =
+    Mutex::new(None);
+
+/// Removes a persistent Claude process entry and kills the child.
+fn kill_claude_process(session_id: &str) {
+    let mut lock = CLAUDE_PROCESSES.lock().unwrap();
+    let map = lock.get_or_insert_with(HashMap::new);
+    if let Some(mut entry) = map.remove(session_id) {
+        let _ = entry.child.kill();
+        let _ = entry.child.wait();
+    }
+}
+
+/// Returns true if a live persistent process exists for the given session.
+fn claude_process_alive(session_id: &str) -> bool {
+    let mut lock = CLAUDE_PROCESSES.lock().unwrap();
+    let map = lock.get_or_insert_with(HashMap::new);
+    if let Some(entry) = map.get_mut(session_id) {
+        // Poll the child — if it has already exited, remove it.
+        match entry.child.try_wait() {
+            Ok(Some(_)) => {
+                map.remove(session_id);
+                false
+            }
+            _ => true,
+        }
+    } else {
+        false
+    }
+}
 
 fn is_profile_initialized(profile_id: &str, marker_file: &Path) -> bool {
     let mut lock = INITIALIZED_PROFILES.lock().unwrap();
@@ -633,20 +706,26 @@ fn extract_cli_model_name<'a>(model: Option<&'a str>) -> Option<&'a str> {
 fn normalize_claude_model_name(model_name: &str) -> Option<String> {
     let raw = model_name.trim();
     if raw.is_empty() || raw == "default" || raw == "claude-default" {
-        return None; // Let claude CLI use its default Opus 4.8 / Sonnet
+        return None; // Let claude CLI fall back to its configured default
     }
     let lower = raw.to_lowercase();
     match lower.as_str() {
-        "claude-5-sonnet" | "claude-sonnet-5" | "sonnet" | "sonnet-5" | "claude-4-6-sonnet"
-        | "claude-sonnet-4-6" | "sonnet-4.6" | "claude-4-6-sonnet-1m" | "claude-sonnet-4-6-1m"
-        | "sonnet-4.6-1m" | "sonnet-1m" | "claude-sonnet" => Some("sonnet".into()),
+        // 5.5 generation (newest)
+        "claude-haiku-5-5" | "haiku-5.5" | "haiku" | "claude-haiku" => Some("haiku".into()),
+        "claude-sonnet-5-5" | "sonnet-5.5" => Some("sonnet-5-5".into()),
+        "claude-opus-5-5" | "opus-5.5" => Some("opus-5-5".into()),
+        // 5.x generation
+        "claude-5-sonnet" | "claude-sonnet-5" | "sonnet" | "sonnet-5" | "claude-sonnet" =>
+            Some("sonnet".into()),
         "claude-5-1-fable" | "claude-fable-5-1" | "fable" | "fable-5.1" | "claude-fable-5"
         | "claude-fable" => Some("fable".into()),
+        // 4.x generation
         "claude-4-8-opus" | "claude-opus-4-8" | "opus-4.8" | "opus" | "claude-5-opus"
         | "opus-5" | "claude-opus" => Some("opus".into()),
-        "claude-4-5-haiku" | "claude-haiku-4-5" | "haiku-4.5" | "haiku" | "claude-haiku" => {
-            Some("haiku".into())
-        }
+        "claude-4-5-haiku" | "claude-haiku-4-5" | "haiku-4.5" => Some("haiku-4-5".into()),
+        "claude-4-6-sonnet" | "claude-sonnet-4-6" | "sonnet-4.6"
+        | "claude-4-6-sonnet-1m" | "claude-sonnet-4-6-1m" | "sonnet-4.6-1m" | "sonnet-1m" =>
+            Some("sonnet".into()),
         _ => Some(raw.to_string()),
     }
 }
@@ -662,6 +741,7 @@ fn normalize_codex_model_name(model_name: &str) -> String {
 }
 
 /// Normalizes model identifier to exact Antigravity CLI supported model names.
+/// Gemini Flash options: 3.8 only (3.6/3.7 removed).
 fn normalize_agy_model_name(model_name: &str, effort: Option<&str>) -> String {
     let raw = model_name.trim();
     let eff = effort.map(|e| e.trim().to_lowercase()).unwrap_or_default();
@@ -672,20 +752,11 @@ fn normalize_agy_model_name(model_name: &str, effort: Option<&str>) -> String {
             "claude-opus-4-6-thinking".to_string()
         }
         "gpt-oss-120b" | "gpt-oss-120b-medium" => "gpt-oss-120b-medium".to_string(),
+        // Only Flash tier: 3.8
         "gemini-3.8-flash" => match eff.as_str() {
             "high" | "extra" | "max" => "gemini-3.8-flash-high".to_string(),
             "medium" => "gemini-3.8-flash-medium".to_string(),
             _ => "gemini-3.8-flash-low".to_string(),
-        },
-        "gemini-3.7-flash" => match eff.as_str() {
-            "high" | "extra" | "max" => "gemini-3.7-flash-high".to_string(),
-            "medium" => "gemini-3.7-flash-medium".to_string(),
-            _ => "gemini-3.7-flash-low".to_string(),
-        },
-        "gemini-3.6-flash" => match eff.as_str() {
-            "high" | "extra" | "max" => "gemini-3.6-flash-high".to_string(),
-            "medium" => "gemini-3.6-flash-medium".to_string(),
-            _ => "gemini-3.6-flash-low".to_string(),
         },
         "gemini-3.1-pro" => match eff.as_str() {
             "high" | "extra" | "max" => "gemini-3.1-pro-high".to_string(),
@@ -708,6 +779,8 @@ fn normalize_agy_model_name(model_name: &str, effort: Option<&str>) -> String {
 }
 
 /// Builds the argument list for spawning a Claude Code CLI process.
+/// Used for single-shot fallback turns (no persistent process alive yet).
+/// The `-p <message>` argument carries the prompt directly.
 pub fn build_claude_args(
     mcp_config_path: &Path,
     model: Option<&str>,
@@ -719,6 +792,74 @@ pub fn build_claude_args(
     let mut args = vec![
         "-p".to_string(),
         contextual_message.to_string(),
+        "--output-format".to_string(),
+        "stream-json".to_string(),
+        "--verbose".to_string(),
+        "--mcp-config".to_string(),
+        mcp_config_path.to_string_lossy().to_string(),
+        "--allowedTools".to_string(),
+        "mcp__businesskit__*".to_string(),
+        "--permission-mode".to_string(),
+        "bypassPermissions".to_string(),
+        "--dangerously-skip-permissions".to_string(),
+    ];
+
+    if let Some(r_id) = resume_ref {
+        let trimmed = r_id.trim();
+        if !trimmed.is_empty() {
+            args.push("--resume".to_string());
+            args.push(trimmed.to_string());
+        }
+    }
+
+    if let Some(cli_model) = extract_cli_model_name(model) {
+        if let Some(normalized) = normalize_claude_model_name(cli_model) {
+            args.push("--model".to_string());
+            args.push(normalized);
+        }
+    }
+
+    if let Some(effort) = reasoning_effort {
+        let effort_trimmed = effort.trim();
+        if !effort_trimmed.is_empty() && effort_trimmed != "off" && effort_trimmed != "auto" {
+            let lowered = effort_trimmed.to_lowercase();
+            let norm = match lowered.as_str() {
+                "extra" | "max" => "high",
+                "fast" => "low",
+                other => other,
+            };
+            args.push("--effort".to_string());
+            args.push(norm.to_string());
+        }
+    }
+
+    if !system_prompt.trim().is_empty() {
+        args.push("--append-system-prompt".to_string());
+        args.push(system_prompt.to_string());
+    }
+
+    args
+}
+
+/// Builds the argument list for spawning a **persistent** Claude Code process.
+///
+/// Key differences from `build_claude_args`:
+/// - No `-p <message>` argument — the first (and subsequent) prompts are sent
+///   via stdin as JSON-lines after the process is alive.
+/// - Adds `--input-format stream-json` so Claude reads prompts from stdin.
+/// - `--output-format stream-json` is still present for NDJSON response streaming.
+///
+/// The persistent process stays alive across turns; only the stdin writer changes.
+pub fn build_claude_persistent_args(
+    mcp_config_path: &Path,
+    model: Option<&str>,
+    reasoning_effort: Option<&str>,
+    system_prompt: &str,
+    resume_ref: Option<&str>,
+) -> Vec<String> {
+    let mut args = vec![
+        "--input-format".to_string(),
+        "stream-json".to_string(),
         "--output-format".to_string(),
         "stream-json".to_string(),
         "--verbose".to_string(),
@@ -971,113 +1112,279 @@ pub async fn run_cli_turn(
     );
 
     if is_claude {
+        // ── Persistent Claude process pool ────────────────────────────────────
+        // 1. Check if a live process already exists for this session.
+        // 2. If not, spawn one with --input-format stream-json and store it.
+        // 3. Write the user message as a JSON-line to its stdin.
+        // 4. Read streaming NDJSON from stdout until a `result` event arrives.
+        // 5. On idle timeout (20 min) the background reaper kills the process;
+        //    the next message re-spawns via --resume.
+
         let claude_bin = find_cli_binary("claude").ok_or_else(|| {
             "Claude Code CLI ('claude') not found in PATH or standard directories. Please install it globally via: npm install -g @anthropic-ai/claude-code".to_string()
         })?;
 
         let mcp_config_path = write_claude_mcp_config(&workspace_dir, &profile_id, &system_prompt)?;
 
-        let mut cmd = Command::new(&claude_bin);
-        cmd.current_dir(&workspace_dir);
-        let args = build_claude_args(
-            &mcp_config_path,
-            model,
-            reasoning_effort,
-            &system_prompt,
-            captured_resume_ref.as_deref(),
-            &contextual_message,
-        );
-        cmd.args(&args);
+        // Ensure a persistent process is alive for this session_id.
+        let process_alive = claude_process_alive(session_id);
+        if !process_alive {
+            // Spawn a fresh persistent process.
+            let mut cmd = Command::new(&claude_bin);
+            cmd.current_dir(&workspace_dir);
+            let args = build_claude_persistent_args(
+                &mcp_config_path,
+                model,
+                reasoning_effort,
+                &system_prompt,
+                captured_resume_ref.as_deref(),
+            );
+            cmd.args(&args);
+            enrich_child_env(&mut cmd);
+            cmd.stdin(Stdio::piped());
+            cmd.stdout(Stdio::piped());
+            cmd.stderr(Stdio::piped());
 
-        enrich_child_env(&mut cmd);
-        cmd.stdout(Stdio::piped());
-        cmd.stderr(Stdio::piped());
+            log::info!(
+                "[CLI Chat] Spawning persistent Claude Code CLI: {:?} (resume: {:?})",
+                claude_bin,
+                captured_resume_ref
+            );
 
-        log::info!("[CLI Chat] Spawning Claude Code CLI: {:?} (resume: {:?})", claude_bin, captured_resume_ref);
+            let mut child = cmd
+                .spawn()
+                .map_err(|e| format!("Failed to spawn claude CLI: {}", e))?;
+            let stdin = child
+                .stdin
+                .take()
+                .ok_or_else(|| "Failed to open claude stdin".to_string())?;
+            let stdout = child
+                .stdout
+                .take()
+                .ok_or_else(|| "Failed to capture claude stdout".to_string())?;
 
-        let mut child = cmd.spawn().map_err(|e| format!("Failed to spawn claude CLI: {}", e))?;
-        let stdout = child.stdout.take().ok_or_else(|| "Failed to capture claude stdout".to_string())?;
-
-        let reader = std::io::BufReader::new(stdout);
-
-        for line_res in reader.lines() {
-            if cancel_flag.load(Ordering::SeqCst) {
-                let _ = child.kill();
-                let _ = app.emit(
-                    "chat-error",
-                    ErrorEvent {
-                        request_id: request_id.to_string(),
-                        session_id: session_id.to_string(),
-                        error: "Chat cancelled".into(),
-                    },
-                );
-                return Ok(());
-            }
-
-            let line = match line_res {
-                Ok(l) => l,
-                Err(_) => break,
-            };
-
-            let trimmed = line.trim();
-            if trimmed.is_empty() {
-                continue;
-            }
-
-            if let Ok(event) = serde_json::from_str::<Value>(trimmed) {
-                // Capture session ID if present
-                if let Some(s_id) = event.get("session_id").or_else(|| event.get("sessionId")).and_then(Value::as_str) {
-                    if !s_id.trim().is_empty() {
-                        captured_resume_ref = Some(s_id.trim().to_string());
+            // Spawn a blocking reader task that owns the ChildStdout.
+            // It pumps raw NDJSON lines into a channel so the async side
+            // never holds a non-Send BufReader guard across await points.
+            let (tx, rx) = mpsc::channel::<String>(256);
+            tokio::task::spawn_blocking(move || {
+                let reader = std::io::BufReader::new(stdout);
+                for line_res in reader.lines() {
+                    match line_res {
+                        Ok(line) if !line.trim().is_empty() => {
+                            if tx.blocking_send(line).is_err() {
+                                break; // receiver dropped (session cancelled)
+                            }
+                        }
+                        Ok(_) => {} // skip blank lines
+                        Err(_) => break, // EOF or read error
                     }
                 }
+            });
 
-                // Check for immediate auth failures
-                let err_str = event.get("error").and_then(Value::as_str).unwrap_or("");
-                let is_403 = event.get("error_status") == Some(&json!(403));
-                if err_str == "authentication_failed" || is_403 {
-                    let _ = child.kill();
+            let entry = ClaudePersistentProcess {
+                stdin,
+                child,
+                last_used: Instant::now(),
+                resume_ref: captured_resume_ref.clone(),
+                line_rx: Arc::new(tokio::sync::Mutex::new(rx)),
+            };
+
+            let mut lock = CLAUDE_PROCESSES.lock().unwrap();
+            let map = lock.get_or_insert_with(HashMap::new);
+            map.insert(session_id.to_string(), entry);
+        }
+
+        // Write the user message as a JSON-line to the persistent process stdin.
+        // Claude's --input-format stream-json expects:
+        //   {"type":"user","message":{"role":"user","content":"..."}}
+        let user_json = json!({
+            "type": "user",
+            "message": {
+                "role": "user",
+                "content": contextual_message
+            }
+        });
+        let user_line = format!("{}\n", serde_json::to_string(&user_json).unwrap_or_default());
+
+        // Phase A — write stdin (brief std::sync::Mutex lock, no await inside).
+        {
+            let mut lock = CLAUDE_PROCESSES.lock().unwrap();
+            let map = lock.get_or_insert_with(HashMap::new);
+            if let Some(entry) = map.get_mut(session_id) {
+                entry.last_used = Instant::now();
+                if let Err(e) = entry.stdin.write_all(user_line.as_bytes()) {
+                    log::warn!("[CLI Chat] Claude persistent stdin write failed: {}; reaping", e);
+                    drop(lock);
+                    kill_claude_process(session_id);
                     let _ = app.emit(
                         "chat-error",
                         ErrorEvent {
                             request_id: request_id.to_string(),
                             session_id: session_id.to_string(),
-                            error: "Claude Code CLI authentication required. Please run 'claude login' in your terminal.".into(),
+                            error: "Claude process died unexpectedly. Please retry.".into(),
+                        },
+                    );
+                    return Ok(());
+                }
+                let _ = entry.stdin.flush();
+            }
+        }
+
+        // Phase B — read NDJSON lines from the mpsc channel until a `result` event.
+        // The channel receiver is behind a tokio::sync::Mutex (Send-safe).
+        // We lock it once for the duration of this turn, then release.
+        let line_rx_arc = {
+            let lock = CLAUDE_PROCESSES.lock().unwrap();
+            lock.as_ref()
+                .and_then(|m| m.get(session_id))
+                .map(|e| e.line_rx.clone())
+        };
+
+        if let Some(line_rx_arc) = line_rx_arc {
+            let mut line_rx = line_rx_arc.lock().await; // tokio Mutex: safe across awaits
+            loop {
+                if cancel_flag.load(Ordering::SeqCst) {
+                    drop(line_rx);
+                    kill_claude_process(session_id);
+                    let _ = app.emit(
+                        "chat-error",
+                        ErrorEvent {
+                            request_id: request_id.to_string(),
+                            session_id: session_id.to_string(),
+                            error: "Chat cancelled".into(),
                         },
                     );
                     return Ok(());
                 }
 
-                let event_type = event.get("type").and_then(Value::as_str).unwrap_or("");
+                // recv() is the only await point; no non-Send guard is held here.
+                let line = match line_rx.recv().await {
+                    Some(l) => l,
+                    None => break, // channel closed — process exited
+                };
 
-                match event_type {
-                    "content_block_delta" => {
-                        if let Some(delta) = event.get("delta") {
-                            if let Some(txt) = delta.get("text").and_then(Value::as_str) {
-                                emit_stream_words(app, request_id, session_id, txt, &mut total_assistant_text, cancel_flag).await;
+                let trimmed = line.trim().to_string();
+                if trimmed.is_empty() {
+                    continue;
+                }
+
+                if let Ok(event) = serde_json::from_str::<Value>(&trimmed) {
+                    // Capture session ID for resume.
+                    if let Some(s_id) = event
+                        .get("session_id")
+                        .or_else(|| event.get("sessionId"))
+                        .and_then(Value::as_str)
+                    {
+                        if !s_id.trim().is_empty() {
+                            captured_resume_ref = Some(s_id.trim().to_string());
+                            let mut lock = CLAUDE_PROCESSES.lock().unwrap();
+                            let map = lock.get_or_insert_with(HashMap::new);
+                            if let Some(entry) = map.get_mut(session_id) {
+                                entry.resume_ref = captured_resume_ref.clone();
                             }
                         }
                     }
 
-                    "assistant" => {
-                        // Check for text deltas or content blocks
-                        if let Some(msg) = event.get("message") {
-                            if let Some(content_blocks) = msg.get("content").and_then(Value::as_array) {
-                                for block in content_blocks {
-                                    let b_type = block.get("type").and_then(Value::as_str).unwrap_or("");
-                                    if b_type == "text" {
-                                        if let Some(txt) = block.get("text").and_then(Value::as_str) {
-                                            if !txt.is_empty() && !total_assistant_text.contains(txt) {
-                                                emit_stream_words(app, request_id, session_id, txt, &mut total_assistant_text, cancel_flag).await;
+                    // Auth failure — kill persistent process, surface error.
+                    let err_str = event.get("error").and_then(Value::as_str).unwrap_or("");
+                    let is_403 = event.get("error_status") == Some(&json!(403));
+                    if err_str == "authentication_failed" || is_403 {
+                        drop(line_rx);
+                        kill_claude_process(session_id);
+                        let _ = app.emit(
+                            "chat-error",
+                            ErrorEvent {
+                                request_id: request_id.to_string(),
+                                session_id: session_id.to_string(),
+                                error: "Claude Code CLI authentication required. Please run 'claude login' in your terminal.".into(),
+                            },
+                        );
+                        return Ok(());
+                    }
+
+                    let event_type = event.get("type").and_then(Value::as_str).unwrap_or("");
+
+                    match event_type {
+                        "content_block_delta" => {
+                            if let Some(delta) = event.get("delta") {
+                                if let Some(txt) = delta.get("text").and_then(Value::as_str) {
+                                    let txt_owned = txt.to_string();
+                                    // line_rx guard is NOT held across this await:
+                                    // emit_stream_words is called after the match arm exits
+                                    // the borrow of `event`. We must clone txt first.
+                                    drop(line_rx);
+                                    emit_stream_words(
+                                        app,
+                                        request_id,
+                                        session_id,
+                                        &txt_owned,
+                                        &mut total_assistant_text,
+                                        cancel_flag,
+                                    )
+                                    .await;
+                                    line_rx = line_rx_arc.lock().await;
+                                }
+                            }
+                        }
+
+                        "assistant" => {
+                            if let Some(msg) = event.get("message") {
+                                if let Some(content_blocks) =
+                                    msg.get("content").and_then(Value::as_array)
+                                {
+                                    let mut texts_to_emit: Vec<String> = Vec::new();
+                                    let mut tools_to_emit: Vec<(String, String, Value)> =
+                                        Vec::new();
+
+                                    for block in content_blocks {
+                                        let b_type = block
+                                            .get("type")
+                                            .and_then(Value::as_str)
+                                            .unwrap_or("");
+                                        if b_type == "text" {
+                                            if let Some(txt) =
+                                                block.get("text").and_then(Value::as_str)
+                                            {
+                                                if !txt.is_empty()
+                                                    && !total_assistant_text.contains(txt)
+                                                {
+                                                    texts_to_emit.push(txt.to_string());
+                                                }
                                             }
+                                        } else if b_type == "tool_use" {
+                                            let tool_id = block
+                                                .get("id")
+                                                .and_then(Value::as_str)
+                                                .unwrap_or("tool_1")
+                                                .to_string();
+                                            let tool_name = block
+                                                .get("name")
+                                                .and_then(Value::as_str)
+                                                .unwrap_or("")
+                                                .to_string();
+                                            let input_args =
+                                                block.get("input").cloned().unwrap_or(json!({}));
+                                            tool_names_map
+                                                .insert(tool_id.clone(), tool_name.clone());
+                                            tools_to_emit
+                                                .push((tool_id, tool_name, input_args));
                                         }
-                                    } else if b_type == "tool_use" {
-                                        let tool_id = block.get("id").and_then(Value::as_str).unwrap_or("tool_1").to_string();
-                                        let tool_name = block.get("name").and_then(Value::as_str).unwrap_or("").to_string();
-                                        let input_args = block.get("input").cloned().unwrap_or(json!({}));
+                                    }
 
-                                        tool_names_map.insert(tool_id.clone(), tool_name.clone());
-
+                                    drop(line_rx);
+                                    for txt in texts_to_emit {
+                                        emit_stream_words(
+                                            app,
+                                            request_id,
+                                            session_id,
+                                            &txt,
+                                            &mut total_assistant_text,
+                                            cancel_flag,
+                                        )
+                                        .await;
+                                    }
+                                    for (tool_id, tool_name, input_args) in tools_to_emit {
                                         let _ = app.emit(
                                             "chat-tool-call",
                                             ToolCallEvent {
@@ -1091,22 +1398,57 @@ pub async fn run_cli_turn(
                                             },
                                         );
                                     }
+                                    line_rx = line_rx_arc.lock().await;
                                 }
                             }
                         }
-                    }
 
-                    "user" => {
-                        // User message in stream-json typically echoes tool_result blocks
-                        if let Some(msg) = event.get("message") {
-                            if let Some(content_blocks) = msg.get("content").and_then(Value::as_array) {
-                                for block in content_blocks {
-                                    if block.get("type").and_then(Value::as_str) == Some("tool_result") {
-                                        let tool_id = block.get("tool_use_id").and_then(Value::as_str).unwrap_or("").to_string();
-                                        let content = block.get("content").cloned().unwrap_or(Value::Null);
-                                        let is_err = block.get("is_error").and_then(Value::as_bool).unwrap_or(false);
-                                        let resolved_tool_name = tool_names_map.get(&tool_id).cloned().unwrap_or_else(|| "businesskit_tool".into());
+                        "user" => {
+                            if let Some(msg) = event.get("message") {
+                                if let Some(content_blocks) =
+                                    msg.get("content").and_then(Value::as_array)
+                                {
+                                    let mut tool_results_to_emit: Vec<(
+                                        String,
+                                        String,
+                                        Value,
+                                        bool,
+                                    )> = Vec::new();
 
+                                    for block in content_blocks {
+                                        if block.get("type").and_then(Value::as_str)
+                                            == Some("tool_result")
+                                        {
+                                            let tool_id = block
+                                                .get("tool_use_id")
+                                                .and_then(Value::as_str)
+                                                .unwrap_or("")
+                                                .to_string();
+                                            let content = block
+                                                .get("content")
+                                                .cloned()
+                                                .unwrap_or(Value::Null);
+                                            let is_err = block
+                                                .get("is_error")
+                                                .and_then(Value::as_bool)
+                                                .unwrap_or(false);
+                                            let resolved_tool_name = tool_names_map
+                                                .get(&tool_id)
+                                                .cloned()
+                                                .unwrap_or_else(|| "businesskit_tool".into());
+                                            tool_results_to_emit.push((
+                                                tool_id,
+                                                resolved_tool_name,
+                                                content,
+                                                is_err,
+                                            ));
+                                        }
+                                    }
+
+                                    drop(line_rx);
+                                    for (tool_id, resolved_tool_name, content, is_err) in
+                                        tool_results_to_emit
+                                    {
                                         let _ = app.emit(
                                             "chat-tool-call",
                                             ToolCallEvent {
@@ -1116,10 +1458,13 @@ pub async fn run_cli_turn(
                                                 tool_id: tool_id.clone(),
                                                 args: json!({}),
                                                 result: Some(content.clone()),
-                                                status: if is_err { "failed".into() } else { "completed".into() },
+                                                status: if is_err {
+                                                    "failed".into()
+                                                } else {
+                                                    "completed".into()
+                                                },
                                             },
                                         );
-
                                         all_tool_results.push(json!({
                                             "id": tool_id,
                                             "tool": resolved_tool_name,
@@ -1127,31 +1472,75 @@ pub async fn run_cli_turn(
                                             "is_error": is_err
                                         }));
                                     }
+                                    line_rx = line_rx_arc.lock().await;
                                 }
                             }
                         }
-                    }
 
-                    "result" => {
-                        // Final result event
-                        if let Some(s_id) = event.get("session_id").and_then(Value::as_str) {
-                            if !s_id.trim().is_empty() {
-                                captured_resume_ref = Some(s_id.trim().to_string());
+                        "result" => {
+                            // Final result event — this turn is complete.
+                            if let Some(s_id) = event.get("session_id").and_then(Value::as_str) {
+                                if !s_id.trim().is_empty() {
+                                    captured_resume_ref = Some(s_id.trim().to_string());
+                                    let mut lock = CLAUDE_PROCESSES.lock().unwrap();
+                                    let map = lock.get_or_insert_with(HashMap::new);
+                                    if let Some(entry) = map.get_mut(session_id) {
+                                        entry.resume_ref = captured_resume_ref.clone();
+                                        entry.last_used = Instant::now();
+                                    }
+                                }
                             }
-                        }
-                        if let Some(res_txt) = event.get("result").and_then(Value::as_str) {
-                            if total_assistant_text.is_empty() {
-                                emit_stream_words(app, request_id, session_id, res_txt, &mut total_assistant_text, cancel_flag).await;
+                            if let Some(res_txt) = event.get("result").and_then(Value::as_str) {
+                                if total_assistant_text.is_empty() {
+                                    let res_owned = res_txt.to_string();
+                                    drop(line_rx);
+                                    emit_stream_words(
+                                        app,
+                                        request_id,
+                                        session_id,
+                                        &res_owned,
+                                        &mut total_assistant_text,
+                                        cancel_flag,
+                                    )
+                                    .await;
+                                    line_rx = line_rx_arc.lock().await;
+                                }
                             }
+                            // Turn complete — break out of read loop.
+                            break;
                         }
-                    }
 
-                    _ => {}
+                        _ => {}
+                    }
                 }
             }
+            drop(line_rx);
         }
 
-        let _ = child.wait();
+        // Schedule idle reaper: kill the process if untouched for CLAUDE_IDLE_SECS.
+        {
+            let session_id_owned = session_id.to_string();
+            tokio::spawn(async move {
+                tokio::time::sleep(tokio::time::Duration::from_secs(CLAUDE_IDLE_SECS)).await;
+                let should_kill = {
+                    let lock = CLAUDE_PROCESSES.lock().unwrap();
+                    if let Some(map) = lock.as_ref() {
+                        map.get(&session_id_owned)
+                            .map(|e| e.last_used.elapsed().as_secs() >= CLAUDE_IDLE_SECS)
+                            .unwrap_or(false)
+                    } else {
+                        false
+                    }
+                };
+                if should_kill {
+                    log::info!(
+                        "[CLI Chat] Reaping idle Claude process for session {}",
+                        session_id_owned
+                    );
+                    kill_claude_process(&session_id_owned);
+                }
+            });
+        }
     } else if is_codex {
         let codex_bin = find_cli_binary("codex").ok_or_else(|| {
             "OpenAI Codex CLI ('codex') not found in PATH or standard directories. Please install it via: npm install -g @openai/codex".to_string()
@@ -1525,7 +1914,7 @@ pub async fn run_cli_turn(
             completion_tokens = completion_tokens + ?6, \
             total_tokens = total_tokens + ?7, \
             total_cost = total_cost + ?8, \
-            message_count = message_count + 2, \
+            message_count = message_count + 1, \
             tool_call_count = tool_call_count + ?9, \
             last_message_preview = ?10, \
             prompt_cost = prompt_cost + ?11, \
@@ -1571,16 +1960,69 @@ mod tests {
     use super::*;
 
     #[test]
+    fn test_build_claude_persistent_args_no_prompt_flag() {
+        let mcp_cfg = PathBuf::from("/tmp/claude_mcp.json");
+
+        // Persistent args must NOT contain "-p" (prompt is sent via stdin).
+        let args = build_claude_persistent_args(
+            &mcp_cfg,
+            Some("cli:claude:claude-5-sonnet"),
+            Some("high"),
+            "System instructions",
+            None,
+        );
+        assert!(!args.contains(&"-p".to_string()), "Persistent args must not include -p");
+        assert!(
+            args.contains(&"--input-format".to_string()),
+            "Persistent args must include --input-format"
+        );
+        assert!(
+            args.iter().any(|a| a == "stream-json"),
+            "Persistent args must include stream-json"
+        );
+        assert!(args.contains(&"--output-format".to_string()));
+        assert!(args.contains(&"--model".to_string()));
+        assert!(args.contains(&"sonnet".to_string()));
+
+        // With resume ref.
+        let args_resume = build_claude_persistent_args(
+            &mcp_cfg,
+            Some("cli:claude:claude-5-sonnet"),
+            None,
+            "System instructions",
+            Some("d2301b40-939e-44bb-b5bb-3f3c496da1b1"),
+        );
+        let resume_idx = args_resume
+            .iter()
+            .position(|r| r == "--resume")
+            .expect("Must contain --resume");
+        assert_eq!(
+            args_resume[resume_idx + 1],
+            "d2301b40-939e-44bb-b5bb-3f3c496da1b1"
+        );
+    }
+
+    #[test]
     fn test_normalize_claude_model_name() {
         assert_eq!(normalize_claude_model_name("default"), None);
+        // 5.5 generation
+        assert_eq!(normalize_claude_model_name("claude-haiku-5-5"), Some("haiku".to_string()));
+        assert_eq!(normalize_claude_model_name("haiku"), Some("haiku".to_string()));
+        assert_eq!(normalize_claude_model_name("claude-sonnet-5-5"), Some("sonnet-5-5".to_string()));
+        assert_eq!(normalize_claude_model_name("sonnet-5.5"), Some("sonnet-5-5".to_string()));
+        assert_eq!(normalize_claude_model_name("claude-opus-5-5"), Some("opus-5-5".to_string()));
+        assert_eq!(normalize_claude_model_name("opus-5.5"), Some("opus-5-5".to_string()));
+        // 5.x generation
         assert_eq!(normalize_claude_model_name("claude-5-1-fable"), Some("fable".to_string()));
         assert_eq!(normalize_claude_model_name("fable"), Some("fable".to_string()));
         assert_eq!(normalize_claude_model_name("claude-5-sonnet"), Some("sonnet".to_string()));
         assert_eq!(normalize_claude_model_name("sonnet"), Some("sonnet".to_string()));
+        // 4.x generation
         assert_eq!(normalize_claude_model_name("sonnet-4.6"), Some("sonnet".to_string()));
         assert_eq!(normalize_claude_model_name("sonnet-4.6-1m"), Some("sonnet".to_string()));
         assert_eq!(normalize_claude_model_name("claude-opus-4-8"), Some("opus".to_string()));
-        assert_eq!(normalize_claude_model_name("haiku"), Some("haiku".to_string()));
+        assert_eq!(normalize_claude_model_name("claude-haiku-4-5"), Some("haiku-4-5".to_string()));
+        assert_eq!(normalize_claude_model_name("haiku-4.5"), Some("haiku-4-5".to_string()));
     }
 
     #[test]
@@ -1594,8 +2036,9 @@ mod tests {
 
     #[test]
     fn test_normalize_agy_model_name() {
-        assert_eq!(normalize_agy_model_name("gemini-3.7-flash", Some("low")), "gemini-3.7-flash-low");
-        assert_eq!(normalize_agy_model_name("gemini-3.7-flash", Some("high")), "gemini-3.7-flash-high");
+        // 3.8 flash (only flash tier now)
+        assert_eq!(normalize_agy_model_name("gemini-3.8-flash", Some("low")), "gemini-3.8-flash-low");
+        assert_eq!(normalize_agy_model_name("gemini-3.8-flash", Some("high")), "gemini-3.8-flash-high");
         assert_eq!(normalize_agy_model_name("gemini-3.8-flash", Some("medium")), "gemini-3.8-flash-medium");
         assert_eq!(normalize_agy_model_name("gemini-3.1-pro", Some("medium")), "gemini-3.1-pro-low");
         assert_eq!(normalize_agy_model_name("gemini-3.1-pro", Some("high")), "gemini-3.1-pro-high");
@@ -1607,8 +2050,9 @@ mod tests {
     #[test]
     fn test_extract_cli_model_name() {
         assert_eq!(extract_cli_model_name(Some("cli:claude:claude-5-sonnet")), Some("claude-5-sonnet"));
+        assert_eq!(extract_cli_model_name(Some("cli:claude:claude-haiku-5-5")), Some("claude-haiku-5-5"));
         assert_eq!(extract_cli_model_name(Some("cli:codex:gpt-5.6-terra")), Some("gpt-5.6-terra"));
-        assert_eq!(extract_cli_model_name(Some("cli:antigravity:gemini-3.7-flash")), Some("gemini-3.7-flash"));
+        assert_eq!(extract_cli_model_name(Some("cli:antigravity:gemini-3.8-flash")), Some("gemini-3.8-flash"));
         assert_eq!(extract_cli_model_name(Some("cli:claude")), None);
         assert_eq!(extract_cli_model_name(None), None);
     }
@@ -1691,9 +2135,9 @@ mod tests {
 
     #[test]
     fn test_build_agy_args_fresh_and_resume() {
-        // Fresh turn
+        // Fresh turn — uses gemini-3.8-flash (only flash tier)
         let fresh_args = build_agy_args(
-            Some("cli:antigravity:gemini-3.7-flash"),
+            Some("cli:antigravity:gemini-3.8-flash"),
             Some("low"),
             None,
             "Hello fresh agy",
@@ -1701,11 +2145,11 @@ mod tests {
         assert!(!fresh_args.contains(&"--conversation".to_string()));
         assert!(fresh_args.contains(&"-p".to_string()));
         assert!(fresh_args.contains(&"--model".to_string()));
-        assert!(fresh_args.contains(&"gemini-3.7-flash-low".to_string()));
+        assert!(fresh_args.contains(&"gemini-3.8-flash-low".to_string()));
 
         // Resume turn
         let resume_args = build_agy_args(
-            Some("cli:antigravity:gemini-3.7-flash"),
+            Some("cli:antigravity:gemini-3.8-flash"),
             None,
             Some("3815df83-a2a0-4d8f-a66d-b7f312a8643e"),
             "Hello resumed agy",

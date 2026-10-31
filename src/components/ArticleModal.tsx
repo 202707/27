@@ -246,6 +246,30 @@ export const ArticleModal = component$<ArticleModalProps>(({
     })
   );
 
+  // Sync html.has-modal class to suppress AppTopbar and MobileDock on mobile
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(({ track, cleanup }) => {
+    const isOpen = track(() => open.value);
+    if (typeof document === "undefined") return;
+
+    if (isOpen) {
+      document.documentElement.classList.add("has-modal");
+    } else {
+      const openModals = document.querySelectorAll('.article-modal-backdrop, [data-modal-overlay="true"]');
+      if (openModals.length <= 1) {
+        document.documentElement.classList.remove("has-modal");
+      }
+    }
+
+    cleanup(() => {
+      if (typeof document === "undefined") return;
+      const openModals = document.querySelectorAll('.article-modal-backdrop, [data-modal-overlay="true"]');
+      if (openModals.length <= 1) {
+        document.documentElement.classList.remove("has-modal");
+      }
+    });
+  });
+
   // Listen for TipTap editor state changes and sync toolbar signals
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(({ track, cleanup }) => {
@@ -533,6 +557,7 @@ export const ArticleModal = component$<ArticleModalProps>(({
   return (
     <div
       class="article-modal-backdrop"
+      data-modal-overlay="true"
       onClick$={(e) => {
         if (e.target === e.currentTarget) {
           handleClose();
@@ -1369,11 +1394,11 @@ export const ARTICLE_MODAL_STYLES = `
   .article-modal-backdrop {
     position: fixed;
     inset: 0;
-    z-index: 500;
+    z-index: 100005;
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 1.25rem;
+    padding: max(1rem, env(safe-area-inset-top, 0px)) 1rem max(1rem, env(safe-area-inset-bottom, 0px)) 1rem;
     background: rgba(0, 0, 0, 0.65);
     backdrop-filter: blur(8px);
     -webkit-backdrop-filter: blur(8px);
@@ -1927,12 +1952,13 @@ export const ARTICLE_MODAL_STYLES = `
   /* Mobile responsiveness */
   @media (max-width: 640px) {
     .article-modal-backdrop {
-      padding: 1rem;
+      padding: max(0.5rem, env(safe-area-inset-top, 0px)) 0.5rem max(0.5rem, env(safe-area-inset-bottom, 0px)) 0.5rem !important;
     }
 
     .article-modal-card {
-      margin: 2rem 0;
-      max-height: calc(100vh - 4rem);
+      margin: 0 auto !important;
+      max-height: calc(100vh - max(1rem, env(safe-area-inset-top, 0px)) - max(1rem, env(safe-area-inset-bottom, 0px))) !important;
+      max-height: calc(100dvh - max(1rem, env(safe-area-inset-top, 0px)) - max(1rem, env(safe-area-inset-bottom, 0px))) !important;
     }
 
     .article-modal-header {

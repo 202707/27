@@ -132,7 +132,7 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
   const domainDropdownOpen = useSignal(false);
   const isDesktop = useSignal<boolean>(true);
   const selectedProvider = useSignal<string>("gemini");
-  const selectedModel = useSignal<string>("gemini-3.1-flash-lite");
+  const selectedModel = useSignal<string>("gemini-3.5-flash-lite");
   const providerTab = useSignal<string>("gemini");
   const modelSwitcherOpen = useSignal(false);
   const autoMode = useSignal<"auto" | "ask" | "off">("auto");
@@ -276,7 +276,8 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
         undefined,
         selectedModel.value,
         selectedProvider.value,
-        selectedDomain.value !== "all" ? selectedDomain.value : undefined
+        selectedDomain.value !== "all" ? selectedDomain.value : undefined,
+        "hosted"
       );
       sessions.value = [newSession, ...sessions.value];
       currentSessionId.value = newSession.id;

@@ -218,6 +218,85 @@ const STYLES = `
       min-width: 0;
     }
   }
+  .pb-stats-wrapper {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    margin-bottom: 1.5rem;
+    box-sizing: border-box;
+  }
+  .pb-stats-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 1rem;
+    width: 100%;
+    box-sizing: border-box;
+    align-items: stretch;
+  }
+  .pb-stats-card {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+    padding: 1rem 1.25rem;
+    box-sizing: border-box;
+  }
+  @media (max-width: 768px) {
+    .pb-stats-grid {
+      display: flex !important;
+      flex-direction: row !important;
+      flex-wrap: nowrap !important;
+      overflow-x: auto !important;
+      scroll-snap-type: x mandatory !important;
+      -webkit-overflow-scrolling: touch !important;
+      gap: 0.75rem !important;
+      padding: 0 !important;
+      scrollbar-width: none !important;
+      -ms-overflow-style: none !important;
+      margin: 0 !important;
+      width: 100% !important;
+      box-sizing: border-box !important;
+    }
+    .pb-stats-grid::-webkit-scrollbar {
+      display: none !important;
+    }
+    .pb-stats-card {
+      scroll-snap-align: start !important;
+      scroll-snap-stop: always !important;
+      width: 100% !important;
+      min-width: 100% !important;
+      max-width: 100% !important;
+      flex: 0 0 100% !important;
+      flex-shrink: 0 !important;
+      box-sizing: border-box !important;
+    }
+    .pb-mobile-dots-indicator {
+      display: flex !important;
+    }
+  }
+  .pb-mobile-dots-indicator {
+    display: none;
+    justify-content: center;
+    align-items: center;
+    gap: 6px;
+    margin-top: 0.25rem;
+    width: 100%;
+  }
+  .pb-mobile-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--border, rgba(255, 255, 255, 0.2));
+    border: none;
+    padding: 0;
+    cursor: pointer;
+    transition: all 0.2s ease;
+  }
+  .pb-mobile-dot.active {
+    width: 18px;
+    border-radius: 3px;
+    background: var(--accent, #3b82f6);
+  }
 `;
 
 export default component$(() => {
@@ -256,6 +335,17 @@ export default component$(() => {
   const tableDensity = useSignal<"relaxed" | "compact">(
     typeof localStorage !== "undefined" && localStorage.getItem("bk-billing-density") === "relaxed" ? "relaxed" : "compact"
   );
+  const activeStatsSlide = useSignal(0);
+  const statsGridRef = useSignal<HTMLDivElement>();
+  const scrollToStatsSlide = $((index: number) => {
+    if (statsGridRef.value) {
+      const card = statsGridRef.value.children[index] as HTMLElement | undefined;
+      if (card) {
+        card.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "start" });
+      }
+      activeStatsSlide.value = index;
+    }
+  });
 
   const loadSalesOrders = $(async (force = false) => {
     if (!force && salesOrders.value.length > 0) return;
@@ -869,33 +959,61 @@ export default component$(() => {
         </div>
       </div>
 
-      {/* Today stats — 4 cards (responsive grid) */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "1rem", marginBottom: "1.5rem" }}>
-        {[
-          { label: "Today's Sales", value: todayTotal(), color: "var(--text-primary)", sub: `${todayInvoices().length} invoice${todayInvoices().length !== 1 ? "s" : ""}` },
-          { label: "Collected", value: todayPaid(), color: "#10b981", sub: null },
-          { label: "Outstanding", value: todayDue(), color: todayDue() > 0 ? "#ef4444" : "var(--text-secondary)", sub: null },
-          {
-            label: "Today's Profit",
-            value: todayProfit.value ?? 0,
-            color: (todayProfit.value ?? 0) > 0 ? "#10b981" : "var(--text-secondary)",
-            sub: todayProfit.value !== null && todayProfit.value > 0 && todayTotal() > 0
-              ? `${((todayProfit.value / todayTotal()) * 100).toFixed(1)}% margin`
-              : todayProfit.value === null ? "no cost data" : null,
-          },
-        ].map(card => (
-          <div key={card.label} style={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "0.5rem", padding: "1rem 1.25rem" }}>
-            <div style={{ fontSize: "0.75rem", fontWeight: "600", color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: "0.04em", marginBottom: "0.35rem" }}>{card.label}</div>
-            <div style={{ fontSize: "1.5rem", fontWeight: "700", color: card.color, fontVariantNumeric: "tabular-nums" }}>
-              {loading.value ? "—" : card.label === "Today's Profit" && todayProfit.value === null ? "—" : fmt(card.value)}
-            </div>
-            {card.sub && (
-              <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.25rem" }}>
-                {loading.value ? "" : card.sub}
+      {/* Today stats — 4 cards (responsive slider on mobile matching dashboard) */}
+      <div class="pb-stats-wrapper">
+        <div
+          ref={statsGridRef}
+          class="pb-stats-grid"
+          onScroll$={(e, target) => {
+            const scrollLeft = target.scrollLeft;
+            const cardWidth = target.clientWidth || 1;
+            const idx = Math.round(scrollLeft / cardWidth);
+            if (activeStatsSlide.value !== idx && idx >= 0 && idx < 4) {
+              activeStatsSlide.value = idx;
+            }
+          }}
+        >
+          {[
+            { label: "Today's Sales", value: todayTotal(), color: "var(--text-primary)", sub: `${todayInvoices().length} invoice${todayInvoices().length !== 1 ? "s" : ""}` },
+            { label: "Collected", value: todayPaid(), color: "#10b981", sub: null },
+            { label: "Outstanding", value: todayDue(), color: todayDue() > 0 ? "#ef4444" : "var(--text-secondary)", sub: null },
+            {
+              label: "Today's Profit",
+              value: todayProfit.value ?? 0,
+              color: (todayProfit.value ?? 0) > 0 ? "#10b981" : "var(--text-secondary)",
+              sub: todayProfit.value !== null && todayProfit.value > 0 && todayTotal() > 0
+                ? `${((todayProfit.value / todayTotal()) * 100).toFixed(1)}% margin`
+                : todayProfit.value === null ? "no cost data" : null,
+            },
+          ].map(card => (
+            <div key={card.label} class="pb-stats-card">
+              <div style={{ fontSize: "0.75rem", fontWeight: "600", color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: "0.04em", marginBottom: "0.35rem" }}>{card.label}</div>
+              <div style={{ fontSize: "1.5rem", fontWeight: "700", color: card.color, fontVariantNumeric: "tabular-nums" }}>
+                {loading.value ? "—" : card.label === "Today's Profit" && todayProfit.value === null ? "—" : fmt(card.value)}
               </div>
-            )}
-          </div>
-        ))}
+              {card.sub && (
+                <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.25rem" }}>
+                  {loading.value ? "" : card.sub}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+
+        {/* Mobile Slide Indicator Dots */}
+        <div class="pb-mobile-dots-indicator" role="tablist" aria-label="Billing stats slides">
+          {[0, 1, 2, 3].map((i) => (
+            <button
+              key={i}
+              type="button"
+              class={`pb-mobile-dot ${activeStatsSlide.value === i ? "active" : ""}`}
+              onClick$={() => scrollToStatsSlide(i)}
+              aria-label={`Go to slide ${i + 1}`}
+              role="tab"
+              aria-selected={activeStatsSlide.value === i}
+            />
+          ))}
+        </div>
       </div>
 
       {/* Tabs: POS Invoices vs Online B2B Orders (Toggle matching ProductTabs) */}
@@ -1305,8 +1423,6 @@ export default component$(() => {
             }
           })}
           onPrintInvoice$={handlePrintInvoice}
-          onDownloadInvoice$={handlePrintInvoice}
-          onWhatsAppInvoice$={handleWhatsAppInvoice}
         />
       )}
     </>

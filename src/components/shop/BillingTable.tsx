@@ -11,9 +11,7 @@ import {
   LuTrash2,
   LuChevronDown,
   LuPrinter,
-  LuDownload,
 } from "@qwikest/icons/lucide";
-import { WhatsAppIcon } from "./InvoicePrintModal";
 import type { InvoiceBasic } from "./InvoiceDetailSlideOver";
 import { fmtMoney } from "~/lib/fin-format";
 
@@ -61,50 +59,36 @@ const TABLE_STYLES = `
   .billing-row-actions {
     display: flex;
     align-items: center;
-    gap: 0.35rem;
+    gap: 0.5rem;
     justify-content: flex-end;
   }
-  .billing-hover-action {
-    visibility: hidden;
-    pointer-events: none;
-  }
-  .billing-table-row:hover .billing-hover-action {
-    visibility: visible;
-    pointer-events: auto;
-  }
   .billing-action-btn {
-    background: transparent;
-    border: none;
-    color: var(--text-secondary);
+    padding: 0.375rem;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
     cursor: pointer;
-    padding: 0.3rem 0.4rem;
-    border-radius: 0.375rem;
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    color: var(--text-secondary);
+    transition: all 0.15s ease;
   }
   .billing-action-btn:hover {
     background: var(--surface-3);
     color: var(--text-primary);
-  }
-  .billing-action-btn.whatsapp {
-    color: #25D366;
-  }
-  .billing-action-btn.whatsapp:hover {
-    background: rgba(37, 211, 102, 0.15);
-    color: #25D366;
-  }
-  .billing-action-btn.delete {
-    color: var(--error, #ef4444);
+    border-color: var(--accent, #3b82f6);
   }
   .billing-action-btn.delete:hover {
-    background: rgba(239, 68, 68, 0.15);
+    background: rgba(239, 68, 68, 0.12);
+    border-color: rgba(239, 68, 68, 0.4);
+    color: var(--error, #ef4444);
   }
-  @media (hover: none) {
-    .billing-hover-action {
-      visibility: visible;
-      pointer-events: auto;
-    }
+  .billing-action-btn.view {
+    padding: 0.375rem 0.625rem;
+    gap: 0.35rem;
+    font-size: 0.75rem;
+    font-weight: 500;
   }
 `;
 
@@ -117,11 +101,8 @@ export const BillingTable = component$<BillingTableProps>(({
   showProfitColumns = true,
   onLoadMore$,
   onSelectInvoice$,
-  onEditInvoice$,
   onDeleteInvoice$,
   onPrintInvoice$,
-  onDownloadInvoice$,
-  onWhatsAppInvoice$,
 }) => {
   useStylesScoped$(TABLE_STYLES);
   if (loading) {
@@ -341,8 +322,35 @@ export const BillingTable = component$<BillingTableProps>(({
                     {inv.amount_due > 0 ? fmt(inv.amount_due) : "—"}
                   </td>
 
-                  <td style={{ padding: "0.6875rem 0.5rem", textAlign: "right", whiteSpace: "nowrap" }}>
+                  <td style={{ padding: "0.6875rem 0.5rem", paddingRight: "1rem", textAlign: "right", whiteSpace: "nowrap" }}>
                     <div class="billing-row-actions">
+                      {onPrintInvoice$ && (
+                        <button
+                          type="button"
+                          class="billing-action-btn view"
+                          title="View / Print invoice"
+                          onClick$={$((e: Event) => {
+                            e.stopPropagation();
+                            onPrintInvoice$(inv);
+                          })}
+                        >
+                          <LuPrinter style={{ width: "1rem", height: "1rem" }} />
+                          <span>View</span>
+                        </button>
+                      )}
+                      {onSelectInvoice$ && (
+                        <button
+                          type="button"
+                          class="billing-action-btn"
+                          title="View & Edit invoice details"
+                          onClick$={$((e: Event) => {
+                            e.stopPropagation();
+                            onSelectInvoice$(inv);
+                          })}
+                        >
+                          <LuPencil style={{ width: "1rem", height: "1rem" }} />
+                        </button>
+                      )}
                       {inv.status === "draft" && onDeleteInvoice$ && (
                         <button
                           type="button"
@@ -353,59 +361,7 @@ export const BillingTable = component$<BillingTableProps>(({
                             onDeleteInvoice$(inv);
                           })}
                         >
-                          <LuTrash2 style={{ width: "0.875rem", height: "0.875rem" }} />
-                        </button>
-                      )}
-                      {inv.status === "draft" && onEditInvoice$ && (
-                        <button
-                          type="button"
-                          class="billing-action-btn"
-                          title="Edit draft"
-                          onClick$={$((e: Event) => {
-                            e.stopPropagation();
-                            onEditInvoice$(inv);
-                          })}
-                        >
-                          <LuPencil style={{ width: "0.875rem", height: "0.875rem" }} />
-                        </button>
-                      )}
-                      {inv.status !== "draft" && onWhatsAppInvoice$ && (
-                        <button
-                          type="button"
-                          class="billing-action-btn whatsapp billing-hover-action"
-                          title="Send via WhatsApp"
-                          onClick$={$((e: Event) => {
-                            e.stopPropagation();
-                            onWhatsAppInvoice$(inv);
-                          })}
-                        >
-                          <WhatsAppIcon style={{ width: "0.9375rem", height: "0.9375rem" }} />
-                        </button>
-                      )}
-                      {onDownloadInvoice$ && (
-                        <button
-                          type="button"
-                          class="billing-action-btn billing-hover-action"
-                          title="Download invoice as PDF"
-                          onClick$={$((e: Event) => {
-                            e.stopPropagation();
-                            onDownloadInvoice$(inv);
-                          })}
-                        >
-                          <LuDownload style={{ width: "0.875rem", height: "0.875rem" }} />
-                        </button>
-                      )}
-                      {onPrintInvoice$ && (
-                        <button
-                          type="button"
-                          class="billing-action-btn"
-                          title="Print invoice"
-                          onClick$={$((e: Event) => {
-                            e.stopPropagation();
-                            onPrintInvoice$(inv);
-                          })}
-                        >
-                          <LuPrinter style={{ width: "0.875rem", height: "0.875rem" }} />
+                          <LuTrash2 style={{ width: "1rem", height: "1rem" }} />
                         </button>
                       )}
                     </div>

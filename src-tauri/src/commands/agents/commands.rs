@@ -141,6 +141,15 @@ const BUILTIN_COMMANDS: &[BuiltinSeed] = &[
         required_tools: &["system_get_capabilities"],
     },
     BuiltinSeed {
+        id: "cmd_create_new_bill",
+        name: "Create New Sale Bill",
+        slash: "/create-new-bill",
+        description: "Create a sale bill from product name, qty, custom price and discount — or parse a handwritten bill",
+        prompt_template: Some("/create-new-bill \n\nYou can enter items like:\n  5 Box Tellzy 40 Tab @ ₹1258.83 -15%\n  Or just paste/photo a handwritten bill and I'll create it.\n\nCustomer name (optional):\nPayment mode (cash/upi/credit):"),
+        domain_tags: &["shop"],
+        required_tools: &["shop_create_new_bill"],
+    },
+    BuiltinSeed {
         id: "cmd_create_page",
         name: "Create Website Page",
         slash: "/create-page",

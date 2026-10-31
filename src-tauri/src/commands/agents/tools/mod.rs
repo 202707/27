@@ -9,7 +9,8 @@
 // Nothing in this file or its submodules may reach CentralConn.
 //
 // Domain submodules:
-//   - shop: inventory_receive_purchase_invoice, inventory_add_stock, inventory_get_levels, invoice_create, invoice_send
+//   - shop: inventory_receive_purchase_invoice, inventory_add_stock, inventory_get_levels,
+//            invoice_create, invoice_send, shop_create_new_bill
 //   - crm: contact_create, contact_update
 //   - content: blog_post_create
 //   - helpers: common DB lookup, item/vendor resolution, warehouse resolution
@@ -189,6 +190,49 @@ pub fn registry() -> Vec<ToolSpec> {
             }),
         },
         ToolSpec {
+            name: "shop_create_new_bill",
+            domain: "shop",
+            description: "Create a new customer sale bill / sales invoice from natural-language or handwritten-bill input. Accepts product name + qty + custom price + optional discount % per line. Handles two input modes: (1) structured items given by the user directly, (2) parsed from a handwritten bill (e.g. '5 Box Tellzy 40 Tab (1258.83 - 15%) = 5350'). Resolves or auto-creates items, records stock ledger movements (sale), and writes a SAL-NNNN document.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "customer_name": { "type": "string", "description": "Customer name, company, or 'Counter Sale' for walk-in (optional)." },
+                    "customer_id":   { "type": "string", "description": "Existing customer ID if known (optional)." },
+                    "bill_date":     { "type": "string", "description": "Bill date in YYYY-MM-DD or human format (optional, defaults to today)." },
+                    "payment_status": { "type": "string", "enum": ["paid", "due", "credit"], "description": "Payment status: 'paid' (cash/upi received), 'due' (credit/unpaid). Default: 'paid'." },
+                    "payment_method": { "type": "string", "description": "Payment method: 'cash', 'upi', 'bank_transfer', 'credit', 'cheque'. Default: 'cash'." },
+                    "bill_discount_pct": { "type": "number", "description": "Optional bill-level discount % applied to the total after all line totals (e.g. 5 for 5%)." },
+                    "bill_discount_amt": { "type": "number", "description": "Optional flat bill-level discount amount in ₹ (used only if bill_discount_pct is 0)." },
+                    "media_id": { "type": "string", "description": "Media/attachment ID if user uploaded a bill image (auto-linked if present)." },
+                    "notes": { "type": "string", "description": "Optional bill notes or remarks." },
+                    "line_items": {
+                        "type": "array",
+                        "description": "List of items on this bill. Each line can specify a custom price / rate override instead of the catalog price.",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "item":         { "type": "string",  "description": "Product name, SKU, or ID (e.g. 'Tellzy 40 Tab', 'URISPAS TAB')." },
+                                "qty":          { "type": "number",  "description": "Quantity to bill (e.g. 5, 10)." },
+                                "price":        { "type": "number",  "description": "Custom / override unit selling price for this bill (₹). If omitted, catalog price is used." },
+                                "unit_price":   { "type": "number",  "description": "Alias for price." },
+                                "rate":         { "type": "number",  "description": "Alias for price (use when user says 'rate 1258.83')." },
+                                "discount_pct": { "type": "number",  "description": "Line-level discount % (e.g. 15 for 15% off). Applied to price/rate." },
+                                "discount":     { "type": "number",  "description": "Alias for discount_pct." },
+                                "extra_discount":{ "type": "number", "description": "Secondary / extra discount % applied after the primary discount." },
+                                "tax":          { "type": "number",  "description": "GST / Tax % for this line (e.g. 18). Optional." },
+                                "mrp":          { "type": "number",  "description": "MRP for this item, optional." },
+                                "sku":          { "type": "string",  "description": "Explicit SKU code if provided on the bill." },
+                                "batch_id":     { "type": "string",  "description": "Batch ID if tracking batches, optional." }
+                            },
+                            "required": ["item", "qty"]
+                        }
+                    },
+                    "notes": { "type": "string", "description": "Optional bill notes or remarks." }
+                },
+                "required": ["line_items"]
+            }),
+        },
+        ToolSpec {
             name: "contact_create",
             domain: "crm",
             description: "Create a new contact or lead in the CRM.",
@@ -298,6 +342,7 @@ pub fn tools_for_slash_command(message: &str) -> Option<Vec<ToolSpec>> {
         "/adjust-stock" | "/stock-adjustment" => Some("inventory_add_stock"),
         "/create-invoice" | "/bill" => Some("invoice_create"),
         "/send-invoice" => Some("invoice_send"),
+        "/create-new-bill" | "/new-bill" | "/sale" => Some("shop_create_new_bill"),
         "/add-contact" | "/create-lead" => Some("contact_create"),
         "/update-contact" => Some("contact_update"),
         "/draft-post" => Some("blog_post_create"),
@@ -390,6 +435,7 @@ pub async fn execute(tool_name: &str, args: Value, ctx: &ToolCtx<'_>) -> Result<
         "inventory_get_levels" => shop::inventory_get_levels(args, ctx).await,
         "invoice_create" => shop::invoice_create(args, ctx).await,
         "invoice_send" => shop::invoice_send(args, ctx).await,
+        "shop_create_new_bill" => shop::shop_create_new_bill(args, ctx).await,
         "contact_create" => crm::contact_create(args, ctx).await,
         "contact_update" => crm::contact_update(args, ctx).await,
         "blog_post_create" => content::blog_post_create(args, ctx).await,
@@ -413,9 +459,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_registry_contains_all_13_tools() {
+    fn test_registry_contains_all_14_tools() {
         let tools = registry();
-        assert_eq!(tools.len(), 13);
+        assert_eq!(tools.len(), 14);
         let names: Vec<&str> = tools.iter().map(|t| t.name).collect();
         assert!(names.contains(&"inventory_receive_purchase_invoice"));
         assert!(names.contains(&"product_update_pricing"));
@@ -423,6 +469,7 @@ mod tests {
         assert!(names.contains(&"inventory_get_levels"));
         assert!(names.contains(&"invoice_create"));
         assert!(names.contains(&"invoice_send"));
+        assert!(names.contains(&"shop_create_new_bill"));
         assert!(names.contains(&"contact_create"));
         assert!(names.contains(&"contact_update"));
         assert!(names.contains(&"blog_post_create"));
@@ -445,14 +492,23 @@ mod tests {
         let fast_page = tools_for_slash_command("/create-page About Us").unwrap();
         assert_eq!(fast_page.len(), 1);
         assert_eq!(fast_page[0].name, "page_create");
+
+        let fast_bill = tools_for_slash_command("/create-new-bill 5 Tellzy 40 Tab 1258.83 -15%").unwrap();
+        assert_eq!(fast_bill.len(), 1);
+        assert_eq!(fast_bill[0].name, "shop_create_new_bill");
+
+        let fast_sale = tools_for_slash_command("/new-bill").unwrap();
+        assert_eq!(fast_sale.len(), 1);
+        assert_eq!(fast_sale[0].name, "shop_create_new_bill");
     }
 
     #[test]
     fn test_domain_filtering() {
         let shop_tools = registry_for_domain(Some("shop"));
-        assert_eq!(shop_tools.len(), 7); // 6 shop + 1 system
+        assert_eq!(shop_tools.len(), 8); // 7 shop + 1 system
         assert!(shop_tools.iter().any(|t| t.name == "inventory_receive_purchase_invoice"));
         assert!(shop_tools.iter().any(|t| t.name == "product_update_pricing"));
+        assert!(shop_tools.iter().any(|t| t.name == "shop_create_new_bill"));
         assert!(!shop_tools.iter().any(|t| t.name == "contact_create"));
 
         let crm_tools = registry_for_domain(Some("crm"));
@@ -467,7 +523,7 @@ mod tests {
     #[test]
     fn test_capabilities_summary() {
         let summary = capabilities_summary(None);
-        assert_eq!(summary["total_tools"], 13);
+        assert_eq!(summary["total_tools"], 14);
         assert!(summary["domains"].is_array());
     }
 

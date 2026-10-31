@@ -14,7 +14,7 @@
 //
 // RULES: No routeLoader$, no server$, no fetch() — pure UI component.
 
-import { component$, Slot, type Signal, $, useStylesScoped$, useContext } from "@builder.io/qwik";
+import { component$, Slot, type Signal, $, useStylesScoped$, useContext, useVisibleTask$, useSignal } from "@builder.io/qwik";
 import { AppContext } from "~/lib/app-context";
 import {
   LuX,
@@ -58,6 +58,8 @@ const STYLES = `
     display: flex;
     flex-direction: column;
     overflow: hidden;
+    overscroll-behavior: contain;
+    outline: none;
     scrollbar-width: none;
     -ms-overflow-style: none;
     will-change: transform;
@@ -80,6 +82,9 @@ const STYLES = `
     border-bottom: 1px solid var(--border);
     flex-shrink: 0;
     box-sizing: border-box;
+    position: relative;
+    z-index: 10;
+    background: var(--surface-2);
   }
 
   /* When opening on the left side on desktop macOS, provide traffic lights clearance */
@@ -93,6 +98,8 @@ const STYLES = `
     flex: 1;
     overflow-y: auto;
     overflow-x: hidden;
+    overscroll-behavior: contain;
+    outline: none;
     scrollbar-width: none;
     -ms-overflow-style: none;
     padding: 1.5rem;
@@ -136,7 +143,7 @@ const STYLES = `
     }
   }
 
-  @media (max-width: 640px) {
+  @media (max-width: 768px) {
     .slideover-panel {
       width: 100vw !important;
       max-width: 100vw !important;
@@ -144,19 +151,24 @@ const STYLES = `
       right: 0 !important;
       border-left: none !important;
       border-right: none !important;
+      z-index: 99999 !important;
     }
     .slideover-header {
-      padding: 0 1.25rem !important;
+      padding: 0 0.75rem !important;
       padding-top: env(safe-area-inset-top, 0px) !important;
       height: calc(3.5rem + env(safe-area-inset-top, 0px)) !important;
       min-height: calc(3.5rem + env(safe-area-inset-top, 0px)) !important;
       max-height: calc(3.5rem + env(safe-area-inset-top, 0px)) !important;
+      box-sizing: border-box !important;
+      position: relative !important;
+      z-index: 100 !important;
+      background: var(--surface-2) !important;
     }
     .slideover-left .slideover-header {
-      padding-left: 1.25rem !important;
+      padding-left: 0.75rem !important;
     }
     .slideover-body {
-      padding: 1.25rem !important;
+      padding: 1.25rem 0.75rem !important;
     }
     .slideover-body.no-padding {
       padding: 0 !important;
@@ -171,6 +183,8 @@ export const SlideOver = component$<SlideOverProps>(({ open, title, subtitle, wi
   useStylesScoped$(STYLES);
 
   const appCtx = useContext(AppContext, null as any);
+  const panelRef = useSignal<HTMLDivElement>();
+  const bodyRef = useSignal<HTMLDivElement>();
 
   const isAgentChatOpen = Boolean(appCtx?.agentChatOpen?.value);
   const effectivePlacement =
@@ -181,8 +195,122 @@ export const SlideOver = component$<SlideOverProps>(({ open, title, subtitle, wi
       : "right";
   const isLeft = effectivePlacement === "left";
 
-  const backdropZ = zIndex ? String(zIndex - 1) : "400";
-  const panelZ    = zIndex ? String(zIndex) : "401";
+  const backdropZ = zIndex ? String(zIndex - 1) : "99998";
+  const panelZ    = zIndex ? String(zIndex) : "99999";
+
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(({ track, cleanup }) => {
+    const isOpen = track(() => open.value);
+    if (typeof document === "undefined") return;
+
+    if (isOpen) {
+      document.documentElement.classList.add("has-slideover");
+      document.body.classList.add("has-slideover");
+
+      // Focus the slideover body so keyboard navigation immediately targets it
+      setTimeout(() => {
+        if (bodyRef.value) {
+          bodyRef.value.focus({ preventScroll: true });
+        } else if (panelRef.value) {
+          panelRef.value.focus({ preventScroll: true });
+        }
+      }, 50);
+
+      const handleKeyDown = (e: KeyboardEvent) => {
+        if (!open.value) return;
+
+        // Ensure only topmost slideover responds if multiple are stacked
+        const openPanels = document.querySelectorAll('.slideover-panel[data-open="true"]');
+        if (openPanels.length > 0 && openPanels[openPanels.length - 1] !== panelRef.value) {
+          return;
+        }
+
+        if (e.key === "Escape") {
+          e.preventDefault();
+          handleClose$();
+          return;
+        }
+
+        const isScrollKey =
+          e.key === "ArrowUp" ||
+          e.key === "ArrowDown" ||
+          e.key === "PageUp" ||
+          e.key === "PageDown" ||
+          e.key === "Home" ||
+          e.key === "End" ||
+          e.key === " ";
+
+        if (!isScrollKey) return;
+
+        const activeEl = document.activeElement as HTMLElement | null;
+        const isEditable =
+          activeEl &&
+          (activeEl.tagName === "INPUT" ||
+            activeEl.tagName === "TEXTAREA" ||
+            activeEl.tagName === "SELECT" ||
+            activeEl.isContentEditable);
+
+        if (isEditable) {
+          return;
+        }
+
+        // Find the scrollable container: either an inner scrollable element within the panel, or the slideover body
+        let targetScrollEl: HTMLElement | null = null;
+        let curr = activeEl;
+        while (curr && curr !== panelRef.value && curr !== document.body) {
+          if (
+            curr.scrollHeight > curr.clientHeight &&
+            (window.getComputedStyle(curr).overflowY === "auto" || window.getComputedStyle(curr).overflowY === "scroll")
+          ) {
+            targetScrollEl = curr;
+            break;
+          }
+          curr = curr.parentElement;
+        }
+
+        if (!targetScrollEl) {
+          targetScrollEl = bodyRef.value || (panelRef.value?.querySelector(".slideover-body") as HTMLElement | null);
+        }
+
+        if (targetScrollEl) {
+          e.preventDefault();
+          e.stopPropagation();
+
+          const step = 60;
+          if (e.key === "ArrowUp") {
+            targetScrollEl.scrollBy({ top: -step, behavior: "auto" });
+          } else if (e.key === "ArrowDown") {
+            targetScrollEl.scrollBy({ top: step, behavior: "auto" });
+          } else if (e.key === "PageUp") {
+            targetScrollEl.scrollBy({ top: -targetScrollEl.clientHeight * 0.85, behavior: "smooth" });
+          } else if (e.key === "PageDown" || e.key === " ") {
+            targetScrollEl.scrollBy({ top: targetScrollEl.clientHeight * 0.85, behavior: "smooth" });
+          } else if (e.key === "Home") {
+            targetScrollEl.scrollTo({ top: 0, behavior: "smooth" });
+          } else if (e.key === "End") {
+            targetScrollEl.scrollTo({ top: targetScrollEl.scrollHeight, behavior: "smooth" });
+          }
+        }
+      };
+
+      window.addEventListener("keydown", handleKeyDown, { capture: true });
+
+      cleanup(() => {
+        window.removeEventListener("keydown", handleKeyDown, { capture: true });
+        const openPanels = document.querySelectorAll('.slideover-panel[data-open="true"]');
+        if (openPanels.length <= 1) {
+          document.documentElement.classList.remove("has-slideover");
+          document.body.classList.remove("has-slideover");
+        }
+      });
+    } else {
+      const openPanels = document.querySelectorAll('.slideover-panel[data-open="true"]');
+      if (openPanels.length === 0) {
+        document.documentElement.classList.remove("has-slideover");
+        document.body.classList.remove("has-slideover");
+      }
+    }
+  });
 
   // Backdrop click: if parent provides onClose$, let parent decide whether to close.
   // Parent can inspect state and return early to block accidental close.
@@ -207,7 +335,9 @@ export const SlideOver = component$<SlideOverProps>(({ open, title, subtitle, wi
     <>
       {/* ── Backdrop ────────────────────────────────────────────────────── */}
       <div
+        class="slideover-backdrop"
         onClick$={handleBackdropClick$}
+        preventdefault:touchmove
         style={{
           position: "fixed",
           inset: "0",
@@ -224,8 +354,12 @@ export const SlideOver = component$<SlideOverProps>(({ open, title, subtitle, wi
 
       {/* ── Panel ───────────────────────────────────────────────────────── */}
       <div
+        ref={panelRef}
+        tabIndex={-1}
+        data-open={open.value ? "true" : "false"}
         class={["slideover-panel", isLeft ? "slideover-left" : "slideover-right"].join(" ")}
         style={{
+          outline: "none",
           width: width,
           maxWidth: isAgentChatOpen ? "calc(100vw - var(--agent-panel-width, 0px))" : "100vw",
           zIndex: panelZ,
@@ -323,7 +457,12 @@ export const SlideOver = component$<SlideOverProps>(({ open, title, subtitle, wi
         </div>
 
         {/* ── Body (scrollable) ───────────────────────────────────────────── */}
-        <div class={["slideover-body", noPadding ? "no-padding" : ""].join(" ")}>
+        <div
+          ref={bodyRef}
+          tabIndex={-1}
+          class={["slideover-body", noPadding ? "no-padding" : ""].join(" ")}
+          style={{ outline: "none" }}
+        >
           <Slot />
         </div>
 

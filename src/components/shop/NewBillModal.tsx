@@ -274,14 +274,15 @@ const STYLES = `
   .bill-item-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(115px, 1fr));
-    gap: 0.5rem;
+    gap: 0.65rem;
     overflow-y: auto;
     flex: 1;
     min-height: 140px;
     align-content: start;
-    padding-right: 0.25rem;
+    padding: 0.25rem 0;
     scrollbar-width: none;
     -ms-overflow-style: none;
+    box-sizing: border-box;
   }
   .bill-item-grid::-webkit-scrollbar {
     display: none;
@@ -301,6 +302,9 @@ const STYLES = `
     flex-direction: column;
     height: auto;
     flex-shrink: 0;
+    box-sizing: border-box;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
   }
   .bill-item-card.has-thumb {
     min-height: auto;
@@ -308,10 +312,51 @@ const STYLES = `
   .bill-item-card.no-thumb {
     min-height: auto;
   }
-  .bill-item-card:hover {
-    border-color: var(--accent, #3b82f6);
-    box-shadow: 0 0 0 0.5px var(--accent, #3b82f6);
-    transform: none;
+  @media (hover: hover) and (pointer: fine) {
+    .bill-item-card:hover {
+      border-color: var(--accent, #3b82f6);
+      box-shadow: 0 0 0 0.5px var(--accent, #3b82f6);
+      transform: none;
+    }
+  }
+  .bill-item-card.in-cart {
+    border-color: var(--accent, #3b82f6) !important;
+    border-width: 1px !important;
+    box-shadow: 0 0 0 0.5px var(--accent, #3b82f6) !important;
+  }
+  .bill-card-stepper-btn {
+    width: 1.45rem !important;
+    height: 1.45rem !important;
+    min-width: 1.45rem !important;
+    min-height: 1.45rem !important;
+    border-radius: 50% !important;
+    border: 1px solid var(--border) !important;
+    background: var(--surface-1) !important;
+    color: var(--text-primary) !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    cursor: pointer !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    box-sizing: border-box !important;
+    flex-shrink: 0 !important;
+    touch-action: manipulation !important;
+    -webkit-tap-highlight-color: transparent !important;
+    pointer-events: auto !important;
+    transition: transform 80ms ease, background 120ms ease !important;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.08) !important;
+  }
+  .bill-card-stepper-btn * {
+    pointer-events: none !important;
+  }
+  .bill-card-stepper-btn:hover {
+    background: var(--surface-2) !important;
+    border-color: var(--accent, #3b82f6) !important;
+    color: var(--accent, #3b82f6) !important;
+  }
+  .bill-card-stepper-btn:active {
+    transform: scale(0.92) !important;
   }
   .bill-item-card.is-disabled,
   .bill-item-card.is-out {
@@ -341,6 +386,8 @@ const STYLES = `
     object-fit: cover;
     display: block;
   }
+  .bill-item-thumb,
+  .bill-item-thumb img,
   .bill-item-info {
     padding: 0.45rem 0.55rem;
     display: flex;
@@ -348,6 +395,14 @@ const STYLES = `
     flex: 1 1 auto;
     justify-content: flex-start;
     gap: 0.2rem;
+    pointer-events: none;
+  }
+  .bill-item-info * {
+    pointer-events: none;
+  }
+  .bill-item-info .bill-stepper-container,
+  .bill-item-info .bill-card-stepper-btn {
+    pointer-events: auto !important;
   }
   .bill-item-title {
     font-size: 0.8125rem;
@@ -397,11 +452,16 @@ const STYLES = `
   @media (max-width: 640px) {
     .bill-step1-layout {
       flex-direction: column !important;
-      overflow: hidden !important;
-      gap: 0.5rem !important;
-      height: 100% !important;
-      flex: 1 !important;
-      min-height: 0 !important;
+      overflow: visible !important;
+      gap: 1.25rem !important;
+      height: auto !important;
+      flex: 0 0 auto !important;
+      min-height: 100% !important;
+      padding-bottom: calc(2rem + env(safe-area-inset-bottom, 0px)) !important;
+    }
+
+    .bill-left-panel {
+      gap: 0.875rem !important;
     }
 
     /* ── 1. When Cart is Empty (0 items): 3+ rows of products, compact cart at bottom ── */
@@ -411,19 +471,18 @@ const STYLES = `
       display: flex !important;
       flex-direction: column !important;
       overflow: hidden !important;
-      gap: 0.5rem !important;
+      gap: 0.875rem !important;
     }
     .bill-step1-layout.cart-empty .bill-item-grid {
       display: grid !important;
       grid-template-columns: repeat(3, 1fr) !important;
-      gap: 0.45rem !important;
+      gap: 0.65rem !important;
       overflow-y: auto !important;
       flex: 1 1 0% !important;
       min-height: 0 !important;
       max-height: none !important;
       height: auto !important;
-      padding-right: 0 !important;
-      padding-bottom: 0.25rem !important;
+      padding: 0.25rem 0 !important;
       box-sizing: border-box !important;
     }
     .bill-step1-layout.cart-empty .bill-show-more-wrap {
@@ -441,19 +500,22 @@ const STYLES = `
       max-height: none !important;
       display: flex !important;
       flex-direction: column !important;
+      border-radius: 0.5rem !important;
+      overflow: hidden !important;
     }
     .bill-step1-layout.cart-empty .bill-cart-scroll-area {
       flex: 0 0 auto !important;
       min-height: auto !important;
+      overflow: visible !important;
       overflow-y: visible !important;
       padding: 0.25rem 0 !important;
     }
 
-    /* ── 2. When Cart Has Items (1+ items): Product catalog becomes 1-row horizontal scroll strip, Cart box expands to full remaining height ── */
+    /* ── 2. When Cart Has Items (1+ items): Product catalog in horizontal strip, Cart box expands naturally (no inner scroll) ── */
     .bill-step1-layout.cart-some-items .bill-left-panel,
     .bill-step1-layout.cart-many-items .bill-left-panel {
       flex: 0 0 auto !important;
-      gap: 0.375rem !important;
+      gap: 0.875rem !important;
       min-height: 0 !important;
       overflow: visible !important;
     }
@@ -464,14 +526,14 @@ const STYLES = `
       overflow-x: auto !important;
       overflow-y: hidden !important;
       flex-wrap: nowrap !important;
-      gap: 0.5rem !important;
+      gap: 0.65rem !important;
       min-height: 225px !important;
       max-height: 245px !important;
       height: 235px !important;
       flex: 0 0 auto !important;
       align-items: stretch !important;
-      padding-bottom: 0.35rem !important;
-      padding-top: 0.1rem !important;
+      padding: 0.25rem 0 !important;
+      box-sizing: border-box !important;
       -webkit-overflow-scrolling: touch;
       scrollbar-width: none !important;
       -ms-overflow-style: none !important;
@@ -496,19 +558,23 @@ const STYLES = `
     .bill-step1-layout.cart-some-items .bill-right-panel,
     .bill-step1-layout.cart-many-items .bill-right-panel {
       width: 100% !important;
-      flex: 1 1 0% !important;
-      min-height: 0 !important;
-      height: 100% !important;
+      flex: 0 0 auto !important;
+      min-height: auto !important;
+      height: auto !important;
       max-height: none !important;
       display: flex !important;
       flex-direction: column !important;
+      border-radius: 0.5rem !important;
       overflow: hidden !important;
     }
     .bill-step1-layout.cart-some-items .bill-cart-scroll-area,
     .bill-step1-layout.cart-many-items .bill-cart-scroll-area {
-      flex: 1 1 0% !important;
-      overflow-y: auto !important;
-      min-height: 0 !important;
+      flex: 0 0 auto !important;
+      overflow: visible !important;
+      overflow-y: visible !important;
+      min-height: auto !important;
+      height: auto !important;
+      max-height: none !important;
       padding: 0.25rem 0 !important;
     }
 
@@ -851,6 +917,7 @@ export const NewBillModal = component$<NewBillModalProps>(({
   const allItems = useSignal<ShopItem[]>([]);
   const query = useSignal("");
   const bill = useSignal<BillLine[]>([]);
+  const lastStepperClickTime = useSignal(0);
   const loading = useSignal(false);
   const loaded = useSignal(false);
   // item_id → qty_on_hand (for stock badge)
@@ -1686,6 +1753,16 @@ export const NewBillModal = component$<NewBillModalProps>(({
       bill.value = copy;
     } else {
       bill.value = bill.value.filter((_, i) => i !== idx);
+    }
+  });
+
+  const decrementItem = $((item: ShopItem) => {
+    lastStepperClickTime.value = Date.now();
+    for (let i = bill.value.length - 1; i >= 0; i--) {
+      if (bill.value[i].item.id === item.id) {
+        changeQty(i, -1);
+        break;
+      }
     }
   });
 
@@ -2629,11 +2706,14 @@ export const NewBillModal = component$<NewBillModalProps>(({
                     return (
                       <div
                         key={item.id}
-                        onClick$={$(() => {
+                        onClick$={$((e: MouseEvent) => {
+                          if (Date.now() - lastStepperClickTime.value < 400) return;
+                          const target = e.target as HTMLElement | null;
+                          if (target?.closest?.(".bill-card-stepper-btn") || target?.closest?.(".bill-stepper-container")) return;
                           if (isCapReached) return;
                           addItem(item);
                         })}
-                        class={["bill-item-card", hasImage ? "has-thumb" : "no-thumb", isCapReached ? "is-disabled is-out" : ""].join(" ")}
+                        class={["bill-item-card", hasImage ? "has-thumb" : "no-thumb", inCartQty > 0 ? "in-cart" : "", isCapReached ? "is-disabled is-out" : ""].join(" ")}
                         style={isCapReached ? { opacity: 0.42, filter: "grayscale(0.85)", cursor: "not-allowed" } : undefined}
                       >
                         {/* Low stock / Out of stock / Max badge */}
@@ -2739,6 +2819,49 @@ export const NewBillModal = component$<NewBillModalProps>(({
                           {item.pack_size && (
                             <div style={{ fontSize: "0.6rem", color: "var(--text-secondary)", lineHeight: "1.2" }}>
                               Pack: {item.pack_size}
+                            </div>
+                          )}
+
+                          {inCartQty > 0 && (
+                            <div
+                              class="bill-stepper-container"
+                              onClick$={$((e: MouseEvent) => {
+                                e.stopPropagation();
+                                lastStepperClickTime.value = Date.now();
+                              })}
+                              style={{ marginTop: "0.25rem", display: "flex", alignItems: "center", justifyContent: "space-between", background: "var(--surface-3)", borderRadius: "0.25rem", padding: "0.12rem 0.3rem", pointerEvents: "auto" }}
+                            >
+                              <span style={{ fontSize: "0.6rem", fontWeight: "600", color: "var(--accent)", lineHeight: 1.2 }}>
+                                {inCartQty} in cart
+                              </span>
+                              <div style={{ display: "flex", alignItems: "center", gap: "0.2rem", flexShrink: 0 }}>
+                                <button
+                                  type="button"
+                                  class="bill-card-stepper-btn"
+                                  title="Decrease quantity"
+                                  onClick$={$((e: MouseEvent) => {
+                                    e.stopPropagation();
+                                    lastStepperClickTime.value = Date.now();
+                                    decrementItem(item);
+                                  })}
+                                >
+                                  <LuMinus style={{ width: "0.6rem", height: "0.6rem", strokeWidth: 2.5, display: "block", pointerEvents: "none" }} />
+                                </button>
+                                <button
+                                  type="button"
+                                  class="bill-card-stepper-btn"
+                                  disabled={isCapReached}
+                                  title={isCapReached ? "Maximum available stock reached" : "Increase quantity"}
+                                  onClick$={$((e: MouseEvent) => {
+                                    e.stopPropagation();
+                                    lastStepperClickTime.value = Date.now();
+                                    if (!isCapReached) addItem(item);
+                                  })}
+                                  style={isCapReached ? { opacity: 0.35, cursor: "not-allowed" } : undefined}
+                                >
+                                  <LuPlus style={{ width: "0.6rem", height: "0.6rem", strokeWidth: 2.5, display: "block", pointerEvents: "none" }} />
+                                </button>
+                              </div>
                             </div>
                           )}
                         </div>
@@ -3297,7 +3420,6 @@ export const NewBillModal = component$<NewBillModalProps>(({
                                   textDecoration: "line-through",
                                   fontWeight: "500",
                                   fontVariantNumeric: "tabular-nums",
-                                  paddingRight: "1.35rem",
                                   flexShrink: 0,
                                 }}
                               >
@@ -4553,6 +4675,7 @@ export const NewBillModal = component$<NewBillModalProps>(({
         title="Saved Store Discounts"
         subtitle="Active coupons managed under Settings > Discounts"
         width="420px"
+        zIndex={100001}
         onClose$={$(() => { showCouponDrawer.value = false; })}
       >
         <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
@@ -4644,7 +4767,7 @@ export const NewBillModal = component$<NewBillModalProps>(({
       <CustomerLookupSlideOver
         open={showCustPicker}
         customers={customers}
-        zIndex={500}
+        zIndex={100001}
         onPicked$={$((c: CustomerBasic) => {
           pickedCustomer.value = c;
           invoke<CustomerBillingContext>("shop_get_customer_billing_context", { customerId: c.id })
@@ -4658,7 +4781,7 @@ export const NewBillModal = component$<NewBillModalProps>(({
       <CustomerDetailSlideOver
         open={showCustomerDetail}
         customer={pickedCustomer}
-        zIndex={500}
+        zIndex={100002}
         disableRemoveFromCart={isCustomerLocked.value}
         onRemoveFromCart$={$(() => {
           if (isCustomerLocked.value) return;
@@ -4703,7 +4826,7 @@ export const NewBillModal = component$<NewBillModalProps>(({
             bottom: 0,
             background: "rgba(0,0,0,0.65)",
             backdropFilter: "blur(2px)",
-            zIndex: 600,
+            zIndex: 100003,
             display: "flex",
             alignItems: "center",
             justifyContent: "center",

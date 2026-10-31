@@ -10,6 +10,7 @@ import type { DocumentHead } from "@builder.io/qwik-city";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useAppContext } from "../../../lib/app-context";
+import { checkForUpdates } from "~/lib/ipc";
 import { LuCheckCircle2, LuLink, LuPencil, LuRocket, LuUser, LuActivity, LuGlobe, LuTrash, LuExternalLink, LuInfo, LuCopy } from "@qwikest/icons/lucide";
 import cfLogo from "~/assets/cloudflare.svg?url";
 import workersLogo from "~/assets/workers.svg?url";
@@ -343,6 +344,7 @@ export default component$(() => {
   const deployProgress = useStore({ step: "", pct: 0, message: "" });
   const deployError = useSignal("");
   const isInitialLoad = useSignal(true);
+  const latestGithubVersion = useSignal<string | null>(null);
 
   // Custom Domain State
   const customDomain = useSignal("");
@@ -360,6 +362,15 @@ export default component$(() => {
     if (!appState.activeProfileId) return;
 
     try {
+      try {
+        const update = await checkForUpdates();
+        if (update?.latest_version) {
+          latestGithubVersion.value = update.latest_version;
+        }
+      } catch (err) {
+        console.warn("Could not check latest release from GitHub:", err);
+      }
+
       const status: DeploymentStatus = await invoke("get_deployment_status");
       if (status.status !== "not_deployed") {
         deployment.value = status;
@@ -432,6 +443,7 @@ export default component$(() => {
             deployed_at: Date.now() / 1000,
             update_available: false,
           };
+          latestGithubVersion.value = event.payload.version;
         }
       });
 
@@ -546,6 +558,13 @@ export default component$(() => {
 
   const showCfConfig = (!deployment.value && selectedDeploymentId.value === "new") || (deployment.value && !deployment.value.deployment_id);
 
+  const rawTargetVer = latestGithubVersion.value || deployment.value?.latest_version || "";
+  const targetVer = rawTargetVer.replace(/^v/, "").trim();
+  const rawDeployedVer = deployment.value?.current_version || "";
+  const deployedVer = rawDeployedVer.replace(/^v/, "").trim();
+  const isDeployed = Boolean(deployment.value && deployment.value.status !== "not_deployed" && (deployment.value.deploy_url || deployment.value.current_version));
+  const isBehind = Boolean(isDeployed && deployedVer !== "" && targetVer !== "" && deployedVer !== targetVer);
+
   return (
     <div class="deploy-wrap">
       <div class="deploy-grid-wrap">
@@ -624,9 +643,13 @@ export default component$(() => {
                 </span>
                 <span class="section-title">Deployment Status</span>
                 {deployment.value
-                  ? <span class="section-badge" style="background:var(--success); color:white; display:inline-flex; align-items:center; gap:0.25rem;">
+                  ? <span class="section-badge" style={`background:${isBehind ? "var(--warning-soft, #fef3c7)" : "var(--success)"}; color:${isBehind ? "var(--warning, #b45309)" : "white"}; display:inline-flex; align-items:center; gap:0.25rem;`}>
                     <LuCheckCircle2 style="width:0.9rem;height:0.9rem;" />
-                    {deployment.value.deployment_id ? `Attached to [${orgDeployments.value.find((d: any) => d.id === deployment.value!.deployment_id)?.cf_worker_name || 'Shared Worker'}]` : "Deployed"}
+                    {isBehind
+                      ? `Update to ${targetVer} Available`
+                      : deployment.value.deployment_id
+                        ? `Attached to [${orgDeployments.value.find((d: any) => d.id === deployment.value!.deployment_id)?.cf_worker_name || 'Shared Worker'}]`
+                        : "Deployed"}
                   </span>
                   : <span class="section-badge warn">Not Deployed</span>
                 }
@@ -646,7 +669,14 @@ export default component$(() => {
                   <div class="meta-row">
                     <LuRocket style={iconStyle} />
                     <span class="meta-label">Version</span>
-                    <span class="meta-value">{deployment.value.current_version}</span>
+                    <span class="meta-value">
+                      {deployment.value.current_version}
+                      {isBehind && (
+                        <span style="margin-left: 0.5rem; color: var(--warning, #b45309); font-size: 0.72rem; font-weight: 600;">
+                          (Latest: {targetVer})
+                        </span>
+                      )}
+                    </span>
                   </div>
 
                   <div style="flex: 1; min-height: 1rem;" />
@@ -664,7 +694,15 @@ export default component$(() => {
                       </button>
                     ) : (
                       <button onClick$={handleDeploy} class="btn-save" disabled={isDeploying.value}>
-                        {isDeploying.value ? "Working..." : (selectedDeploymentId.value !== "new" ? "Sync Attachment" : (deployment.value ? "Redeploy" : "Deploy"))}
+                        {isDeploying.value
+                          ? "Working..."
+                          : selectedDeploymentId.value !== "new"
+                            ? "Sync Attachment"
+                            : isBehind && targetVer
+                              ? `Redeploy ${targetVer}`
+                              : isDeployed
+                                ? "Redeploy"
+                                : "Deploy"}
                       </button>
                     )}
                     {selectedDeploymentId.value !== "new" && (

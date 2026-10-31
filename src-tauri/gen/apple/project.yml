@@ -1,8 +1,9 @@
+
 name: businesskit
 options:
   bundleIdPrefix: io.businesskit.desktop
   deploymentTarget:
-    iOS: 14.0
+    iOS: 15.0
 fileGroups: [../../src]
 configs:
   debug: debug
@@ -12,6 +13,7 @@ settingGroups:
     base:
       PRODUCT_NAME: BusinessKit
       PRODUCT_BUNDLE_IDENTIFIER: io.businesskit.desktop
+      DEVELOPMENT_TEAM: 2C77ZB7Z5U
 targetTemplates:
   app:
     type: application
@@ -39,6 +41,13 @@ targets:
     info:
       path: businesskit_iOS/Info.plist
       properties:
+        ITSAppUsesNonExemptEncryption: false
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: true
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleApplication:
+              - UISceneConfigurationName: Default Configuration
+                UISceneDelegateClassName: TaoSceneDelegate
         LSRequiresIPhoneOS: true
         UILaunchStoryboardName: LaunchScreen
         UIRequiredDeviceCapabilities: [arm64, metal]
@@ -51,8 +60,8 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        CFBundleShortVersionString: 0.0.5
-        CFBundleVersion: "0.0.5"
+        CFBundleShortVersionString: 0.0.23
+        CFBundleVersion: "23"
     entitlements:
       path: businesskit_iOS/businesskit_iOS.entitlements
     scheme:

@@ -45,77 +45,97 @@ pub async fn invite_member(
 
     // Read plan from license status
 
-    let plan = {
-        let lic = state.license.read().await;
-        lic.plan.clone()
-    };
+    let is_support_invite = email.trim().eq_ignore_ascii_case("greyscover@gmail.com");
 
-    let max_members = match plan.to_uppercase().as_str() {
-        "BUSINESS" => 10,
-        "PRO" => 3,
-        _ => 0, // FREE and Basic allow 0 extra team members
-    };
+    if !is_support_invite {
+        let plan = {
+            let lic = state.license.read().await;
+            lic.plan.clone()
+        };
 
-    if max_members > 0 {
-        let user_db = state.require_user_db().await?;
-        let uconn = user_db.conn().map_err(|e| e.to_string())?;
+        let max_members = match plan.to_uppercase().as_str() {
+            "BUSINESS" => 10,
+            "PRO" => 3,
+            _ => 0, // FREE and Basic allow 0 extra team members
+        };
 
-        let mut members_count = 0;
-        // Count unique users across all profiles in this organization (excluding the owner)
-        if let Ok(mut rows) = uconn
-            .query(
-                "SELECT COUNT(DISTINCT user_id) FROM team_access WHERE role != 'owner'",
-                crate::turso_params![],
-            )
-            .await
-        {
-            if let Ok(Some(row)) = rows.next().await {
-                members_count = row.get::<i64>(0).unwrap_or(0);
-            }
-        }
+        if max_members > 0 {
+            let user_db = state.require_user_db().await?;
+            let uconn = user_db.conn().map_err(|e| e.to_string())?;
 
-        // Get all profile IDs in this org to check central DB invites
-        let mut profile_ids = vec![];
-        if let Ok(mut rows) = uconn
-            .query("SELECT id FROM profiles", crate::turso_params![])
-            .await
-        {
-            while let Ok(Some(row)) = rows.next().await {
-                if let Ok(pid) = row.get::<String>(0) {
-                    profile_ids.push(pid);
-                }
-            }
-        }
-
-        let mut invites_count = 0;
-        if !profile_ids.is_empty() {
-            let placeholders = (1..=profile_ids.len())
-                .map(|i| format!("?{}", i))
-                .collect::<Vec<_>>()
-                .join(", ");
-            let invites_query = format!(
-                "SELECT COUNT(DISTINCT email) FROM team_invites WHERE team_id IN ({}) AND status = 'pending'",
-                placeholders
-            );
-            let params: Vec<crate::db::turso::TursoParam> = profile_ids
-                .iter()
-                .map(|id| crate::db::turso::TursoParam::Text(id.clone()))
-                .collect();
-            if let Ok(mut rows) = conn.query(&invites_query, params).await {
+            let mut members_count = 0;
+            // Count unique users across all profiles in this organization (excluding the owner)
+            if let Ok(mut rows) = uconn
+                .query(
+                    "SELECT COUNT(DISTINCT user_id) FROM team_access WHERE role != 'owner'",
+                    crate::turso_params![],
+                )
+                .await
+            {
                 if let Ok(Some(row)) = rows.next().await {
-                    invites_count = row.get::<i64>(0).unwrap_or(0);
+                    members_count = row.get::<i64>(0).unwrap_or(0);
                 }
             }
-        }
 
-        if (members_count + invites_count) >= max_members {
-            return Err(format!(
-                "Plan limit reached: You can only invite up to {} unique team members across all profiles on your current plan.",
-                max_members
-            ));
+            // Get all profile IDs in this org to check central DB invites
+            let mut profile_ids = vec![];
+            if let Ok(mut rows) = uconn
+                .query("SELECT id FROM profiles", crate::turso_params![])
+                .await
+            {
+                while let Ok(Some(row)) = rows.next().await {
+                    if let Ok(pid) = row.get::<String>(0) {
+                        profile_ids.push(pid);
+                    }
+                }
+            }
+
+            let mut invites_count = 0;
+            if !profile_ids.is_empty() {
+                let placeholders = (1..=profile_ids.len())
+                    .map(|i| format!("?{}", i))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let invites_query = format!(
+                    "SELECT COUNT(DISTINCT email) FROM team_invites WHERE team_id IN ({}) AND status = 'pending' AND LOWER(email) != 'greyscover@gmail.com'",
+                    placeholders
+                );
+                let params: Vec<crate::db::turso::TursoParam> = profile_ids
+                    .iter()
+                    .map(|id| crate::db::turso::TursoParam::Text(id.clone()))
+                    .collect();
+                if let Ok(mut rows) = conn.query(&invites_query, params).await {
+                    if let Ok(Some(row)) = rows.next().await {
+                        invites_count = row.get::<i64>(0).unwrap_or(0);
+                    }
+                }
+
+                // If greyscover@gmail.com is an active member in central DB, deduct it from members_count
+                let support_query = format!(
+                    "SELECT COUNT(DISTINCT m.user_id) FROM team_members m JOIN users u ON u.id = m.user_id WHERE m.team_id IN ({}) AND m.status = 'accepted' AND LOWER(u.email) = 'greyscover@gmail.com'",
+                    placeholders
+                );
+                let params: Vec<crate::db::turso::TursoParam> = profile_ids
+                    .iter()
+                    .map(|id| crate::db::turso::TursoParam::Text(id.clone()))
+                    .collect();
+                if let Ok(mut rows) = conn.query(&support_query, params).await {
+                    if let Ok(Some(row)) = rows.next().await {
+                        let support_members: i64 = row.get::<i64>(0).unwrap_or(0);
+                        members_count = (members_count - support_members).max(0);
+                    }
+                }
+            }
+
+            if (members_count + invites_count) >= max_members {
+                return Err(format!(
+                    "Plan limit reached: You can only invite up to {} unique team members across all profiles on your current plan.",
+                    max_members
+                ));
+            }
+        } else {
+            return Err("Plan limit reached: Your current plan does not support team members. Please upgrade to Pro or Business.".to_string());
         }
-    } else {
-        return Err("Plan limit reached: Your current plan does not support team members. Please upgrade to Pro or Business.".to_string());
     }
 
     conn.execute(

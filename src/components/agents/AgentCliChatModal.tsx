@@ -147,7 +147,7 @@ const CLI_QUICK_STARTERS = [
 ];
 
 export const AgentCliChatModal = component$<AgentCliChatModalProps>(
-  ({ isOpen, onClose$, initialProvider = "cli_antigravity", initialModel = "cli:antigravity:gemini-3.7-flash" }) => {
+  ({ isOpen, onClose$, initialProvider = "cli_antigravity", initialModel = "cli:antigravity:gemini-3.8-flash" }) => {
     const appCtx = useAppContext();
     const loc = useLocation();
     const sessions = useSignal<ChatSession[]>([]);
@@ -215,6 +215,8 @@ export const AgentCliChatModal = component$<AgentCliChatModalProps>(
       if (cached && Array.isArray(cached)) {
         messages.value = cached;
         setTimeout(scrollToBottom, 20);
+      } else {
+        messages.value = [];
       }
 
       getChatHistory(sessionId)
@@ -262,7 +264,7 @@ export const AgentCliChatModal = component$<AgentCliChatModalProps>(
     const handleNewChat = $(async () => {
       try {
         const prov = selectedProvider.value || "cli_antigravity";
-        let mdl = selectedModel.value || (prov === "cli_claude" ? "cli:claude:claude-5-sonnet" : prov === "cli_codex" ? "cli:codex:gpt-5-mini" : "cli:antigravity:gemini-3.7-flash");
+        let mdl = selectedModel.value || (prov === "cli_claude" ? "cli:claude:claude-haiku-5-5" : prov === "cli_codex" ? "cli:codex:gpt-5.6-luna" : "cli:antigravity:gemini-3.8-flash");
 
         const cliCache = getCachedCliStatus();
         if (cliCache && cliCache[prov]) {
@@ -278,7 +280,9 @@ export const AgentCliChatModal = component$<AgentCliChatModalProps>(
           undefined,
           undefined,
           mdl,
-          prov
+          prov,
+          undefined,
+          "cli"
         );
         sessions.value = [newSession, ...sessions.value];
         currentSessionId.value = newSession.id;

@@ -47,7 +47,6 @@ import {
   type RealAnalyticsState,
   type AnalyticsTimeRange,
 } from "~/components/insights";
-import { MobileAppDock } from "~/components/MobileAppDock";
 import { useAppContext } from "~/lib/app-context";
 import styles from "./insights.css?inline";
 import cardStyles from "~/components/insights/insights.css?inline";
@@ -689,12 +688,11 @@ export default component$(() => {
       </div>
 
       {/* Cards Grid: Render direct imported cards dynamically by priority */}
-      <div class={`insights-cards-grid ${isRefreshing.value ? "is-refreshing" : ""}`}>
-        {renderInstalledAndDefaultCards()}
+      <div class="insights-grid-wrap">
+        <div class={`insights-cards-grid ${isRefreshing.value ? "is-refreshing" : ""}`}>
+          {renderInstalledAndDefaultCards()}
+        </div>
       </div>
-
-      {/* iPhone 4-Icon Mobile Dock (mobile breakpoint only) */}
-      <MobileAppDock active="home" />
     </div>
   );
 });

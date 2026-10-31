@@ -78,11 +78,13 @@ export function fmtWhen(timestamp: number): string {
 }
 
 export function getSessionCliInfo(session: ChatSession): { isPty: boolean; isCli: boolean; provider: string } {
+  // ONLY actual PTY terminal sessions count as PTY!
   const isPty =
-    session.mode === "pty" ||
-    session.id?.startsWith("pty-") ||
+    Boolean(session.id?.startsWith("pty-")) ||
+    (session.mode === "pty" && Boolean(session.id?.startsWith("pty-"))) ||
     Boolean(session.provider?.includes("terminal"));
 
+  // CLI chat sessions (non-PTY)
   const isCli =
     !isPty &&
     (session.mode === "cli" ||
@@ -127,7 +129,7 @@ export const SessionIcon = component$<{ session: ChatSession; isMobileOrTablet?:
 
   // On mobile/tablet breakpoint, do not show mode CLI or PTY badges
   if (!isMobileOrTablet) {
-    // mode PTY = terminal with >_ icon overlay badge
+    // ONLY PTY session shows >_ icon with logo
     if (isPty) {
       return (
         <div
@@ -140,7 +142,7 @@ export const SessionIcon = component$<{ session: ChatSession; isMobileOrTablet?:
       );
     }
 
-    // mode CLI = do not add >_ in icon, just clean CLI provider icon
+    // CLI mode: NO >_ icon with logo. Only clean provider logo.
     if (isCli) {
       return (
         <div
@@ -153,13 +155,18 @@ export const SessionIcon = component$<{ session: ChatSession; isMobileOrTablet?:
     }
   }
 
-  // Model = only icon
+  // Normal chat session: show provider icon
+  const chatProvider =
+    session.provider ||
+    (session.model ? findProviderForModel(session.model) : undefined) ||
+    "openrouter";
+
   return (
     <div
       style="width:0.9375rem;height:0.9375rem;display:flex;align-items:center;justify-content:center;flex-shrink:0;"
-      title={session.model || provider}
+      title={session.model || chatProvider}
     >
-      <ProviderIcon provider={provider} model={session.model || undefined} size="0.9375rem" />
+      <ProviderIcon provider={chatProvider} model={session.model || undefined} size="0.9375rem" />
     </div>
   );
 });
@@ -467,9 +474,11 @@ export const AgentSessionsSidebar = component$<AgentSessionsSidebarProps>((props
     }
 
     if (sessionDomainFilter.value !== "all") {
-      const sessionDomain = (s.domain || "").trim().toLowerCase();
-      if (sessionDomain !== sessionDomainFilter.value.trim().toLowerCase()) {
-        return false;
+      if (!isPty) {
+        const sessionDomain = (s.domain || "").trim().toLowerCase();
+        if (sessionDomain !== sessionDomainFilter.value.trim().toLowerCase()) {
+          return false;
+        }
       }
     }
 
