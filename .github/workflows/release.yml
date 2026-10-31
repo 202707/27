@@ -13,6 +13,7 @@ on:
         options:
           - all
           - win7-only
+          - ios-only
       tag_name:
         description: 'Release tag name (optional, auto-detected from tag or Cargo.toml if blank)'
         required: false
@@ -20,7 +21,7 @@ on:
 
 jobs:
   release:
-    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.target_job != 'win7-only')
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.target_job == 'all')
     permissions:
       contents: write
     strategy:
@@ -116,7 +117,7 @@ jobs:
 
   release-android:
     needs: [release]
-    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.target_job != 'win7-only')
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.target_job == 'all')
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -261,15 +262,30 @@ jobs:
           track: internal
 
   release-ios:
-    needs: [release]
-    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.target_job != 'win7-only')
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (inputs.target_job == 'all' || inputs.target_job == 'ios-only'))
     permissions:
       contents: write
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: false
+          fetch-depth: 0
+
+      - name: Resolve Release Tag
+        id: resolve_tag
+        shell: bash
+        run: |
+          INPUT_TAG="${{ inputs.tag_name }}"
+          if [ -n "$INPUT_TAG" ]; then
+            TAG="$INPUT_TAG"
+          elif [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            TAG="$GITHUB_REF_NAME"
+          else
+            TAG="v$(grep '^version' src-tauri/Cargo.toml | head -n 1 | cut -d '"' -f 2)"
+          fi
+          echo "Resolved release tag: $TAG"
+          echo "tag=$TAG" >> $GITHUB_OUTPUT
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
@@ -362,11 +378,11 @@ jobs:
 
       - name: Upload iOS IPA to GitHub Release
         uses: softprops/action-gh-release@v2
-        if: startsWith(github.ref, 'refs/tags/')
+        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
         with:
           repository: businesskitai/businesskit
           token: ${{ secrets.GH_RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
-          tag_name: ${{ github.ref_name }}
+          tag_name: ${{ steps.resolve_tag.outputs.tag }}
           draft: false
           files: |
             src-tauri/gen/apple/build/arm64/*.ipa
@@ -376,7 +392,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GH_RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
 
       - name: Upload to App Store Connect / TestFlight
-        if: startsWith(github.ref, 'refs/tags/')
+        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
         continue-on-error: true
         env:
           APPLE_ID: ${{ secrets.APPLE_ID || 'kumarofficial@icloud.com' }}
@@ -395,6 +411,7 @@ jobs:
           fi
 
   release-win7:
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (inputs.target_job == 'all' || inputs.target_job == 'win7-only'))
     permissions:
       contents: write
     runs-on: windows-latest
