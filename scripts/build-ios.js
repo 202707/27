@@ -134,13 +134,6 @@ console.log('\x1b[34m==============================================\x1b[0m\n');
 
 // 3. Run Tauri iOS Build
 const tauriBin = path.join(ROOT_DIR, 'node_modules', '@tauri-apps', 'cli', 'tauri.js');
-const hasRunnerArgs = forwardArgs.includes('--');
-const signingRunnerArgs = [
-  'CODE_SIGN_STYLE=Manual',
-  'CODE_SIGN_IDENTITY=Apple Distribution',
-  'DEVELOPMENT_TEAM=2C77ZB7Z5U',
-  'PROVISIONING_PROFILE_SPECIFIER=BusinessKit App Store Profile',
-];
 const buildArgs = [
   'ios',
   'build',
@@ -150,7 +143,6 @@ const buildArgs = [
   '--export-method',
   'app-store-connect',
   ...forwardArgs,
-  ...(hasRunnerArgs ? signingRunnerArgs : ['--', ...signingRunnerArgs]),
 ];
 
 const buildResult = spawnSync(process.execPath, [tauriBin, ...buildArgs], {
