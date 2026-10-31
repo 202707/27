@@ -132,7 +132,7 @@ console.log('\x1b[1;36m BusinessKit iOS Build & App Store Export\x1b[0m');
 console.log(` Target: aarch64-apple-ios (App Store Connect)`);
 console.log('\x1b[34m==============================================\x1b[0m\n');
 
-// 3. Run Tauri iOS Build
+// 3. Run Tauri iOS Archive
 const tauriBin = path.join(ROOT_DIR, 'node_modules', '@tauri-apps', 'cli', 'tauri.js');
 const buildArgs = [
   'ios',
@@ -140,8 +140,7 @@ const buildArgs = [
   '--ci',
   '-c',
   'src-tauri/tauri.ios.conf.json',
-  '--export-method',
-  'app-store-connect',
+  '--archive-only',
   ...forwardArgs,
 ];
 
@@ -152,11 +151,76 @@ const buildResult = spawnSync(process.execPath, [tauriBin, ...buildArgs], {
 });
 
 if (buildResult.status !== 0) {
-  console.error(`\n\x1b[31mBuild failed with exit code ${buildResult.status}\x1b[0m`);
+  console.error(`\n\x1b[31mArchive failed with exit code ${buildResult.status}\x1b[0m`);
   process.exit(buildResult.status ?? 1);
 }
 
-// 4. Find the generated IPA
+// 4. Find the generated .xcarchive and export App Store IPA with explicit manual profile mapping
+function findArchive(dir) {
+  if (!fs.existsSync(dir)) return null;
+  const entries = fs.readdirSync(dir, { withFileTypes: true });
+  for (const entry of entries) {
+    const fullPath = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (entry.name.endsWith('.xcarchive')) return fullPath;
+      const found = findArchive(fullPath);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+const archivePath = findArchive(path.join(ROOT_DIR, 'src-tauri', 'gen', 'apple', 'build'));
+if (!archivePath) {
+  console.error('\n\x1b[31mError: Could not locate .xcarchive in build directory.\x1b[0m');
+  process.exit(1);
+}
+console.log(`\n\x1b[32m✓ Located archive:\x1b[0m ${archivePath}`);
+
+const exportOptionsPath = path.join(os.tmpdir(), 'BusinessKitExportOptions.plist');
+const exportOptionsContent = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>method</key>
+    <string>app-store-connect</string>
+    <key>teamID</key>
+    <string>2C77ZB7Z5U</string>
+    <key>signingStyle</key>
+    <string>manual</string>
+    <key>provisioningProfiles</key>
+    <dict>
+        <key>io.businesskit.desktop</key>
+        <string>BusinessKit App Store Profile</string>
+    </dict>
+    <key>signingCertificate</key>
+    <string>Apple Distribution</string>
+    <key>destination</key>
+    <string>export</string>
+    <key>stripSwiftSymbols</key>
+    <true/>
+</dict>
+</plist>
+`;
+fs.writeFileSync(exportOptionsPath, exportOptionsContent);
+
+const exportDir = path.join(ROOT_DIR, 'src-tauri', 'gen', 'apple', 'build', 'arm64');
+fs.mkdirSync(exportDir, { recursive: true });
+
+console.log(`\n\x1b[36mExporting App Store IPA via xcodebuild...\x1b[0m`);
+const exportResult = spawnSync('xcodebuild', [
+  '-exportArchive',
+  '-archivePath', archivePath,
+  '-exportPath', exportDir,
+  '-exportOptionsPlist', exportOptionsPath,
+], { stdio: 'inherit' });
+
+if (exportResult.status !== 0) {
+  console.error(`\n\x1b[31mIPA export failed with status ${exportResult.status}\x1b[0m`);
+  process.exit(exportResult.status ?? 1);
+}
+
+// 5. Find the generated IPA
 function findIpa(dir) {
   if (!fs.existsSync(dir)) return null;
   const entries = fs.readdirSync(dir, { withFileTypes: true });
