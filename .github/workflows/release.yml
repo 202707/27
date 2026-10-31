@@ -287,6 +287,17 @@ jobs:
           echo "Resolved release tag: $TAG"
           echo "tag=$TAG" >> $GITHUB_OUTPUT
 
+      - name: Select Xcode 26+
+        run: |
+          XCODE_PATH=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "$XCODE_PATH" ]; then
+            echo "Selecting $XCODE_PATH..."
+            sudo xcode-select -s "$XCODE_PATH/Contents/Developer"
+          else
+            echo "Warning: No Xcode 26 found. Using system default."
+          fi
+          xcodebuild -version
+
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
         with:
