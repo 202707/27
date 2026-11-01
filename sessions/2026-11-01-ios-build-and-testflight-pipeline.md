@@ -127,6 +127,26 @@ The application was resolved from local launch crashes on iOS 18/27, configured 
     ```
   - Selected `/Applications/Xcode_26.3.app`, satisfying Apple's SDK validation requirement.
 
+### Issue 9: Workflow Parser Error on Step-Level `secrets` Context
+- **Symptom**: CI workflow failed parser validation with `Unrecognized named-value: 'secrets' at Line: 379, Col: 13`.
+- **Root Cause**: GitHub Actions strictly forbids direct access to the `${{ secrets }}` context in step-level `if:` expressions.
+- **Resolution**: Passed `APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}` into the step's `env:` block and evaluated it inside bash: `if [ -z "$APPLE_PASSWORD" ]; then exit 0; fi`.
+
+### Issue 10: Workflow Parser Error on Unquoted Colon in Secret Substitution
+- **Symptom**: CI parser error: `mapping values are not allowed in this context at line 102 column 98`.
+- **Root Cause**: The string `Developer ID Application: Kaushal Kumar` contained a colon followed by a space `: `, which YAML interprets as an invalid nested dictionary key.
+- **Resolution**: Wrapped the expression in double quotes: `"${{ secrets.APPLE_SIGNING_IDENTITY }}"`.
+
+### Issue 11: Undefined Swift Symbols & Missing `llvm-tools`
+- **Symptom**: Undefined symbols like `_init_plugin_dialog` during Swift linking on Xcode 16/27.
+- **Root Cause**: Modern Xcode marks Swift `@_cdecl` symbols as private (`t`). `swift-rs` build script requires `llvm-objcopy` to globalize symbols into `T`.
+- **Resolution**: Added `components: llvm-tools` to the `dtolnay/rust-toolchain@stable` GitHub Action step and patched `build.rs` to promote `SwiftRs.o` symbols.
+
+### Issue 12: YAML Multi-line Heredoc Column-1 Indentation
+- **Symptom**: CI workflow failed with `could not find expected ':' while scanning a simple key at line 395`.
+- **Root Cause**: Inside a multi-line scalar `run: |`, heredoc lines (`cat << 'EOF'`) placed at column 1 terminate the literal block prematurely.
+- **Resolution**: Indented the entire heredoc block matching the parent step indentation.
+
 ---
 
 ## 3. TestFlight Upload Verification
@@ -173,4 +193,28 @@ To monitor active status:
 gh run list --workflow="release.yml" --limit 1
 gh run watch
 ```
+
+---
+
+## 5. Google Play Console Warnings & Android NDK Symbols Fix
+For Android Version Code 23, Google Play Console showed two advisory warnings:
+1. **"No deobfuscation file associated with this App Bundle"**:
+   - In `build.gradle.kts`, `isMinifyEnabled = false`. Because R8/Proguard code obfuscation is intentionally disabled, Java/Kotlin class names are not obfuscated; hence no `mapping.txt` is produced or required. The warning is advisory only.
+2. **"App Bundle contains native code, and you've not uploaded debug symbols"**:
+   - In `src-tauri/gen/android/app/build.gradle.kts`, added `ndk { debugSymbolLevel = "SYMBOL_TABLE" }` under `buildTypes.release`.
+   - On future Android bundle exports, Gradle automatically packages native Rust debug symbol tables inside the `.aab` under `BUNDLE-METADATA/com.android.tools.build.debugsymbols/`, resolving the Google Play warning automatically.
+
+---
+
+## 6. Apple App Store Reviewer Guide & Expedited Review Documentation
+To eliminate delays during Apple Review:
+- Generated a formal, PDF-formatted review guide: `docs/BusinessKit_App_Store_Review_Guide.pdf` (mirrored directly to `~/Desktop/BusinessKit_App_Store_Review_Guide.pdf`).
+- Discloses:
+  - App Overview & Target Audience
+  - Offline-first architecture & encrypted local SQLite storage
+  - Dedicated reviewer test credentials & demo data walkthrough
+  - Permissions model (Camera for barcode scanning only, no third-party data sharing)
+  - Hardware peripheral clarification (No physical printers or scanners needed to evaluate).
+- Upload this PDF directly into the **Attachment** field in App Store Connect under **App Review Information**.
+
 

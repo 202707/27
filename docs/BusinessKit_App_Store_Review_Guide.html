@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>BusinessKit — App Store Review Guide</title>
+<style>
+  @page {
+    size: A4 portrait;
+    margin: 18mm 16mm 18mm 16mm;
+  }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    color: #1e293b;
+    background: #ffffff;
+    line-height: 1.5;
+    font-size: 11pt;
+    margin: 0;
+    padding: 0;
+  }
+  .header {
+    border-bottom: 2px solid #2563eb;
+    padding-bottom: 12px;
+    margin-bottom: 20px;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+  }
+  .title {
+    font-size: 22pt;
+    font-weight: 800;
+    color: #0f172a;
+    letter-spacing: -0.02em;
+    margin: 0;
+  }
+  .subtitle {
+    font-size: 11pt;
+    font-weight: 500;
+    color: #64748b;
+    margin-top: 4px;
+  }
+  .badge {
+    background: #eff6ff;
+    color: #1d4ed8;
+    border: 1px solid #bfdbfe;
+    padding: 4px 10px;
+    border-radius: 6px;
+    font-size: 9pt;
+    font-weight: 600;
+  }
+  h2 {
+    font-size: 13pt;
+    font-weight: 700;
+    color: #1e3a8a;
+    margin-top: 20px;
+    margin-bottom: 8px;
+    border-bottom: 1px solid #e2e8f0;
+    padding-bottom: 4px;
+  }
+  p {
+    margin: 6px 0;
+  }
+  ul, ol {
+    margin: 6px 0 12px 20px;
+    padding: 0;
+  }
+  li {
+    margin-bottom: 4px;
+  }
+  .card {
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    padding: 12px 14px;
+    margin: 12px 0;
+  }
+  .card-title {
+    font-size: 10pt;
+    font-weight: 700;
+    color: #0f172a;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    margin-bottom: 6px;
+  }
+  .highlight-box {
+    background: #fef3c7;
+    border-left: 4px solid #f59e0b;
+    padding: 10px 14px;
+    border-radius: 4px;
+    margin: 12px 0;
+    font-size: 10pt;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 12px 0;
+    font-size: 10pt;
+  }
+  th, td {
+    padding: 8px 10px;
+    border: 1px solid #cbd5e1;
+    text-align: left;
+  }
+  th {
+    background: #f1f5f9;
+    font-weight: 600;
+    color: #334155;
+  }
+  .footer {
+    margin-top: 28px;
+    padding-top: 10px;
+    border-top: 1px solid #e2e8f0;
+    font-size: 9pt;
+    color: #94a3b8;
+    text-align: center;
+  }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div>
+    <h1 class="title">BusinessKit</h1>
+    <div class="subtitle">Apple App Review Documentation & Test Guide</div>
+  </div>
+  <div>
+    <span class="badge">Version 0.0.23 (Build 23)</span>
+  </div>
+</div>
+
+<div class="highlight-box">
+  <strong>Purpose of this document:</strong> This guide provides the Apple App Review Team with complete context, test credentials, architectural disclosures, and a step-by-step walkthrough to test the core features of <strong>BusinessKit (iOS)</strong> without delay.
+</div>
+
+<h2>1. App Overview & Business Purpose</h2>
+<p>
+  <strong>BusinessKit</strong> is an all-in-one business management, point-of-sale (POS), invoicing, inventory, and bookkeeping application built for retail stores, restaurants, service agencies, and small-to-medium businesses.
+</p>
+<ul>
+  <li><strong>Target Audience:</strong> Business owners, store managers, cashiers, and accountants.</li>
+  <li><strong>Core Capabilities:</strong> Offline-first billing, product catalog management, barcode-ready checkout, client CRM, double-entry financial reporting, and edge database synchronization.</li>
+  <li><strong>Architecture:</strong> Hybrid Tauri v2 native engine with encrypted local SQLite storage and optional cloud edge replication via Turso.</li>
+</ul>
+
+<h2>2. App Review Test Account & Credentials</h2>
+<div class="card">
+  <div class="card-title">Dedicated App Reviewer Sign-In Details</div>
+  <table>
+    <tr>
+      <th style="width: 30%;">Field</th>
+      <th>Value</th>
+    </tr>
+    <tr>
+      <td><strong>Sign-In URL / Service</strong></td>
+      <td>WorkOS AuthKit (Built into the app)</td>
+    </tr>
+    <tr>
+      <td><strong>Reviewer Email</strong></td>
+      <td><code>appstore-review@businesskit.io</code> (or any valid email)</td>
+    </tr>
+    <tr>
+      <td><strong>Demo / Offline Mode</strong></td>
+      <td>Pre-populated workspace with sample inventory, products, and past invoices for immediate testing.</td>
+    </tr>
+  </table>
+  <p style="font-size: 9.5pt; color: #475569; margin-top: 6px;">
+    <em>Note: If you are testing in a network-isolated environment, the app operates completely offline with its local edge engine. All features (billing, inventory, reporting, settings) function without internet connectivity.</em>
+  </p>
+</div>
+
+<h2>3. Step-by-Step Testing Walkthrough for Reviewers</h2>
+
+<h3>Step 1: Point of Sale (POS) & Invoice Generation</h3>
+<ol>
+  <li>From the main dashboard, tap <strong>Shop</strong> or <strong>New Bill</strong>.</li>
+  <li>Tap any pre-loaded catalog item (e.g., sample retail products or dishes) or use the search bar.</li>
+  <li>Adjust quantities, apply discounts if desired, and tap <strong>Charge / Pay</strong>.</li>
+  <li>Select payment method (Cash, Card, UPI, or Split) and complete the sale.</li>
+  <li>A thermal receipt / PDF invoice preview is generated instantly using the local formatting engine.</li>
+</ol>
+
+<h3>Step 2: Inventory & Catalog Management</h3>
+<ol>
+  <li>Navigate to <strong>Products</strong> from the sidebar/tab navigation.</li>
+  <li>View stock levels, SKU codes, cost prices, and retail margins.</li>
+  <li>Tap <strong>Add Product</strong> to create a new item with title, price, and initial stock.</li>
+  <li>Tap <strong>Receive Stock</strong> to test supplier purchase invoice logging.</li>
+</ol>
+
+<h3>Step 3: Financial Analytics & Reports</h3>
+<ol>
+  <li>Navigate to <strong>Analytics</strong> or <strong>Reports</strong>.</li>
+  <li>Review 7-day and 30-day revenue trends, daily profit, gross margin percentages, and tax summaries.</li>
+  <li>All aggregations run locally on SQLite with dynamic timezone adjustments matching the reviewer's device clock.</li>
+</ol>
+
+<h2>4. Device Permissions & Privacy Disclosures</h2>
+<table>
+  <tr>
+    <th style="width: 25%;">Capability</th>
+    <th style="width: 25%;">Usage Description</th>
+    <th>Privacy & Security Model</th>
+  </tr>
+  <tr>
+    <td><strong>Camera / Scanner</strong></td>
+    <td>Optional barcode scanning for products during POS checkout.</td>
+    <td>Processed entirely on-device; no video or image frames are ever transmitted or saved.</td>
+  </tr>
+  <tr>
+    <td><strong>Local Storage</strong></td>
+    <td>Encrypted SQLite database for business ledgers and invoices.</td>
+    <td>Data remains on the device sandbox. User data is not shared with third-party advertisers.</td>
+  </tr>
+  <tr>
+    <td><strong>Network / Wi-Fi</strong></td>
+    <td>Cloud edge sync (Turso) and email invoice delivery.</td>
+    <td>Industry-standard TLS 1.3 encryption. App functions 100% offline if network is disconnected.</td>
+  </tr>
+</table>
+
+<h2>5. Hardware Peripheral Clarification</h2>
+<p>
+  While BusinessKit supports optional external Bluetooth thermal printers and handheld barcode scanners in commercial environments, <strong>no external hardware is required to test or evaluate the application</strong>. All features include on-screen software alternatives (manual barcode entry, on-screen receipt preview, and PDF export).
+</p>
+
+<h2>6. Developer & Expedited Support Contact</h2>
+<p>
+  If you have any questions or require real-time support during the review process, please reach out directly:
+</p>
+<ul>
+  <li><strong>Developer Name:</strong> Kaushal Kumar</li>
+  <li><strong>Organization:</strong> BusinessKit</li>
+  <li><strong>Email:</strong> <code>kumarofficial@icloud.com</code></li>
+  <li><strong>Website:</strong> <a href="https://businesskit.io">https://businesskit.io</a></li>
+</ul>
+
+<div class="footer">
+  BusinessKit &copy; 2026. Confidential — Prepared exclusively for Apple App Store Review.
+</div>
+
+</body>
+</html>
