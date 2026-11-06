@@ -28,7 +28,7 @@ android {
         applicationId = "io.businesskit.desktop"
         minSdk = 24
         targetSdk = 36
-        versionCode = tauriProperties.getProperty("tauri.android.versionCode", "25").toInt().coerceAtLeast(25)
+        versionCode = tauriProperties.getProperty("tauri.android.versionCode", "26").toInt().coerceAtLeast(26)
         versionName = tauriProperties.getProperty("tauri.android.versionName", "0.0.24")
     }
     signingConfigs {

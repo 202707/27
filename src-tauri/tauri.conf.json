@@ -64,7 +64,7 @@
     },
     "iOS": {
       "developmentTeam": "2C77ZB7Z5U",
-      "bundleVersion": "25"
+      "bundleVersion": "26"
     },
     "macOS": {
       "entitlements": "./entitlements.mac.plist",

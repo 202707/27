@@ -66,3 +66,4 @@ lerna-debug.log*
 # Yarn
 .yarn/*
 !.yarn/releases
+*.ips

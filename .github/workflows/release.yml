@@ -60,6 +60,22 @@ jobs:
           fi
           echo "skip=false" >> $GITHUB_OUTPUT
 
+      - name: Resolve Release Tag
+        id: resolve_tag
+        if: steps.target_filter.outputs.skip != 'true'
+        shell: bash
+        run: |
+          INPUT_TAG="${{ inputs.tag_name }}"
+          if [ -n "$INPUT_TAG" ]; then
+            TAG="$INPUT_TAG"
+          elif [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            TAG="$GITHUB_REF_NAME"
+          else
+            TAG="v$(grep '^version' src-tauri/Cargo.toml | head -n 1 | cut -d '"' -f 2)"
+          fi
+          echo "Resolved release tag: $TAG"
+          echo "tag=$TAG" >> $GITHUB_OUTPUT
+
       - name: install node
         if: steps.target_filter.outputs.skip != 'true'
         uses: actions/setup-node@v4
@@ -130,8 +146,8 @@ jobs:
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID || '2C77ZB7Z5U' }}
         with:
-          tagName: ${{ github.ref_name }}
-          releaseName: 'BusinessKit ${{ github.ref_name }}'
+          tagName: ${{ steps.resolve_tag.outputs.tag || github.ref_name }}
+          releaseName: 'BusinessKit ${{ steps.resolve_tag.outputs.tag || github.ref_name }}'
           releaseBody: 'See the assets to download this version and install.'
           releaseDraft: true
           prerelease: false

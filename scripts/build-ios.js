@@ -144,7 +144,7 @@ console.log('\x1b[34m==============================================\x1b[0m\n');
 
 // 3. Run Tauri iOS Archive
 const tauriBin = path.join(ROOT_DIR, 'node_modules', '@tauri-apps', 'cli', 'tauri.js');
-let buildNumber = '25';
+let buildNumber = '26';
 try {
   const plistPath = path.join(ROOT_DIR, 'src-tauri', 'gen', 'apple', 'businesskit_iOS', 'Info.plist');
   if (fs.existsSync(plistPath)) {
