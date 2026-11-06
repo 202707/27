@@ -77,6 +77,16 @@ function patchSwiftRs() {
             fs.writeFileSync(full, content, 'utf8');
             console.log(`[dev-ios] Patched swift-rs symbol globalization in ${full}`);
           }
+        } else if (item.isFile() && item.name === 'view.rs' && full.includes('tao') && full.includes('ios')) {
+          let content = fs.readFileSync(full, 'utf8');
+          if (content.includes('Retained::as_ptr(&config) as _')) {
+            content = content.replace(
+              'Retained::as_ptr(&config) as _',
+              'Retained::autorelease_return(config) as _'
+            );
+            fs.writeFileSync(full, content, 'utf8');
+            console.log(`[dev-ios] Patched tao iOS scene configuration memory leak in ${full}`);
+          }
         }
       }
     } catch {}

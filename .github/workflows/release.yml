@@ -15,6 +15,8 @@ on:
           - win7-only
           - ios-only
           - android-only
+          - linux-only
+          - ios-and-linux
       tag_name:
         description: 'Release tag name (optional, auto-detected from tag or Cargo.toml if blank)'
         required: false
@@ -22,7 +24,7 @@ on:
 
 jobs:
   release:
-    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.target_job == 'all')
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (inputs.target_job == 'all' || inputs.target_job == 'linux-only' || inputs.target_job == 'ios-and-linux'))
     permissions:
       contents: write
     strategy:
@@ -44,41 +46,61 @@ jobs:
         with:
           submodules: false
 
+      - name: Filter target for workflow dispatch
+        id: target_filter
+        shell: bash
+        run: |
+          TARGET_JOB="${{ inputs.target_job }}"
+          if [ "$TARGET_JOB" = "linux-only" ] || [ "$TARGET_JOB" = "ios-and-linux" ]; then
+            if [ "${{ matrix.target }}" != "x86_64-unknown-linux-gnu" ]; then
+              echo "skip=true" >> $GITHUB_OUTPUT
+              echo "Skipping non-Linux target ${{ matrix.target }} for $TARGET_JOB"
+              exit 0
+            fi
+          fi
+          echo "skip=false" >> $GITHUB_OUTPUT
+
       - name: install node
+        if: steps.target_filter.outputs.skip != 'true'
         uses: actions/setup-node@v4
         with:
           node-version: 22
 
       - name: install Rust stable
+        if: steps.target_filter.outputs.skip != 'true'
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
 
       - name: Rust cache
+        if: steps.target_filter.outputs.skip != 'true'
         uses: swatinem/rust-cache@v2
         with:
           key: ${{ matrix.target }}
 
       - name: Install Linux dependencies
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && steps.target_filter.outputs.skip != 'true'
         run: |
-          sudo apt-get update
+          sudo sed -i 's/azure\.//g' /etc/apt/sources.list /etc/apt/apt-mirrors.txt 2>/dev/null || true
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout="30" update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf nasm
 
       - name: Install NASM (macOS)
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && steps.target_filter.outputs.skip != 'true'
         run: brew install nasm
 
       - name: Install NASM (Windows)
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && steps.target_filter.outputs.skip != 'true'
         run: |
           choco install nasm
           echo "C:\Program Files\NASM" >> $env:GITHUB_PATH
 
       - name: install frontend dependencies
+        if: steps.target_filter.outputs.skip != 'true'
         run: npm install --legacy-peer-deps
 
       - uses: tauri-apps/tauri-action@v0
+        if: steps.target_filter.outputs.skip != 'true'
         env:
           MACOSX_DEPLOYMENT_TARGET: '10.15'
           GITHUB_TOKEN: ${{ secrets.GH_RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
@@ -281,7 +303,7 @@ jobs:
           track: internal
 
   release-ios:
-    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (inputs.target_job == 'all' || inputs.target_job == 'ios-only'))
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (inputs.target_job == 'all' || inputs.target_job == 'ios-only' || inputs.target_job == 'ios-and-linux'))
     permissions:
       contents: write
     runs-on: macos-15

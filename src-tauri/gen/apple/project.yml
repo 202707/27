@@ -57,7 +57,7 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         CFBundleShortVersionString: 0.0.24
-        CFBundleVersion: "24"
+        CFBundleVersion: "25"
     entitlements:
       path: businesskit_iOS/businesskit_iOS.entitlements
     scheme:
