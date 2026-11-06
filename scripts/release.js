@@ -82,12 +82,24 @@ cargoContent = cargoContent.replace(/^version\s*=\s*"[^"]+"/m, `version = "${new
 fs.writeFileSync(cargoPath, cargoContent, 'utf8');
 console.log(`\x1b[32m✓\x1b[0m src-tauri/Cargo.toml (${newVersion})`);
 
-// 4. src-tauri/tauri.conf.json
+// 4. src-tauri/tauri.conf.json & src-tauri/tauri.ios.conf.json
 const tauriConfPath = path.join(ROOT_DIR, 'src-tauri', 'tauri.conf.json');
 let tauriConfContent = fs.readFileSync(tauriConfPath, 'utf8');
 tauriConfContent = tauriConfContent.replace(/"version":\s*"[^"]+"/, `"version": "${newVersion}"`);
+if (tauriConfContent.includes('"bundleVersion"')) {
+  tauriConfContent = tauriConfContent.replace(/"bundleVersion":\s*"[^"]+"/, `"bundleVersion": "${versionCode}"`);
+}
 fs.writeFileSync(tauriConfPath, tauriConfContent, 'utf8');
-console.log(`\x1b[32m✓\x1b[0m src-tauri/tauri.conf.json (${newVersion})`);
+
+const tauriIosConfPath = path.join(ROOT_DIR, 'src-tauri', 'tauri.ios.conf.json');
+if (fs.existsSync(tauriIosConfPath)) {
+  let tauriIosContent = fs.readFileSync(tauriIosConfPath, 'utf8');
+  if (tauriIosContent.includes('"bundleVersion"')) {
+    tauriIosContent = tauriIosContent.replace(/"bundleVersion":\s*"[^"]+"/, `"bundleVersion": "${versionCode}"`);
+    fs.writeFileSync(tauriIosConfPath, tauriIosContent, 'utf8');
+  }
+}
+console.log(`\x1b[32m✓\x1b[0m src-tauri/tauri.conf.json (${newVersion}, bundleVersion: ${versionCode})`);
 
 // 5. src-tauri/gen/android/app/build.gradle.kts
 const gradlePath = path.join(ROOT_DIR, 'src-tauri', 'gen', 'android', 'app', 'build.gradle.kts');

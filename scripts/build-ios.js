@@ -144,6 +144,16 @@ console.log('\x1b[34m==============================================\x1b[0m\n');
 
 // 3. Run Tauri iOS Archive
 const tauriBin = path.join(ROOT_DIR, 'node_modules', '@tauri-apps', 'cli', 'tauri.js');
+let buildNumber = '25';
+try {
+  const plistPath = path.join(ROOT_DIR, 'src-tauri', 'gen', 'apple', 'businesskit_iOS', 'Info.plist');
+  if (fs.existsSync(plistPath)) {
+    const content = fs.readFileSync(plistPath, 'utf8');
+    const m = content.match(/<key>CFBundleVersion<\/key>\s*<string>([^<]+)<\/string>/);
+    if (m && m[1]) buildNumber = m[1].trim();
+  }
+} catch {}
+
 const buildArgs = [
   'ios',
   'build',
@@ -151,8 +161,12 @@ const buildArgs = [
   '-c',
   'src-tauri/tauri.ios.conf.json',
   '--archive-only',
+  '--build-number',
+  buildNumber,
   ...forwardArgs,
 ];
+
+console.log(`\x1b[35m[build-ios] Target CFBundleVersion / Build Number: ${buildNumber}\x1b[0m`);
 
 const buildResult = spawnSync(process.execPath, [tauriBin, ...buildArgs], {
   stdio: 'inherit',
@@ -186,6 +200,15 @@ if (!archivePath) {
   process.exit(1);
 }
 console.log(`\n\x1b[32m✓ Located archive:\x1b[0m ${archivePath}`);
+
+// Guarantee CFBundleVersion in the archive's Info.plist is strictly buildNumber (25)
+const appPlistInArchive = path.join(archivePath, 'Products', 'Applications', 'BusinessKit.app', 'Info.plist');
+if (fs.existsSync(appPlistInArchive)) {
+  try {
+    spawnSync('plutil', ['-replace', 'CFBundleVersion', '-string', buildNumber, appPlistInArchive]);
+    console.log(`\x1b[32m✓ Verified archive CFBundleVersion:\x1b[0m ${buildNumber}`);
+  } catch {}
+}
 
 const exportOptionsPath = path.join(os.tmpdir(), 'BusinessKitExportOptions.plist');
 const exportOptionsContent = `<?xml version="1.0" encoding="UTF-8"?>

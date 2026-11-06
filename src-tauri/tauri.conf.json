@@ -63,7 +63,8 @@
       "debugApplicationIdSuffix": ".debug"
     },
     "iOS": {
-      "developmentTeam": "2C77ZB7Z5U"
+      "developmentTeam": "2C77ZB7Z5U",
+      "bundleVersion": "25"
     },
     "macOS": {
       "entitlements": "./entitlements.mac.plist",
