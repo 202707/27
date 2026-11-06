@@ -23,6 +23,7 @@ const NATIVE_SECTIONS_BY_CATEGORY = [
   {
     category: "Hero",
     items: [
+      { key: "landing_hero", name: "Landing Hero (Agent & Download)", description: "Agent-first landing hero with dynamic GitHub release download button, rotating AI logos, and brand ticker" },
       { key: "hero_section", name: "Hero Header", description: "Large text with logo and background media" },
       { key: "hero_slider", name: "Hero Slider", description: "Carousel of full-screen images, text centred" },
       { key: "hero_slider_2", name: "Hero Slider (Left Text)", description: "Carousel with left-aligned text overlay" },
@@ -56,6 +57,17 @@ const NATIVE_SECTIONS_BY_CATEGORY = [
     ]
   },
   {
+    category: "SuperConsole",
+    items: [
+      { key: "sc_navbar", name: "SuperConsole Navbar", description: "Standalone top navigation bar with brand logo, links, and download CTA" },
+      { key: "sc_hero", name: "SuperConsole Hero", description: "Dark terminal aesthetic hero with title, subtitle, and dynamic OS download CTA" },
+      { key: "sc_use_cases", name: "SuperConsole Use Cases", description: "Interactive tabbed use-cases showcase with terminal output and model badges" },
+      { key: "sc_right", name: "SuperConsole Right", description: "Interactive accordion on left with live terminal / image on right and key stats" },
+      { key: "sc_left", name: "SuperConsole Left", description: "Live terminal / image on left with interactive accordion on right and key stats" },
+      { key: "sc_footer", name: "SuperConsole Footer", description: "Semantic site footer with brand info, status badge, multi-column links, and copyright" },
+    ]
+  },
+  {
     category: "Misc",
     items: [
       { key: "faq", name: "FAQ", description: "Frequently asked questions" },
@@ -65,6 +77,175 @@ const NATIVE_SECTIONS_BY_CATEGORY = [
 
 const MiniSectionPreview = component$<{ sectionKey: string }>(({ sectionKey }) => {
   switch (sectionKey) {
+    case "landing_hero":
+    case "landingHero":
+    case "hero_landing":
+      return (
+        <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "3px", padding: "6px", boxSizing: "border-box", background: "linear-gradient(to bottom, #FBFAF9, #F5F3EA)" }}>
+          <div style={{ width: "32px", height: "3px", borderRadius: "2px", background: "#6B7280", opacity: 0.7 }} />
+          <div style={{ width: "68px", height: "6px", borderRadius: "3px", background: "#1C1C1C" }} />
+          <div style={{ width: "52px", height: "5px", borderRadius: "3px", background: "#D97757", opacity: 0.9 }} />
+          <div style={{ width: "58px", height: "3px", borderRadius: "2px", background: "#9CA3AF" }} />
+          <div style={{ display: "flex", gap: "3px", marginTop: "2px" }}>
+            <div style={{ width: "34px", height: "8px", borderRadius: "3px", background: "#1C1C1C" }} />
+            <div style={{ width: "20px", height: "8px", borderRadius: "3px", background: "#E5E7EB", border: "1px solid #D1D5DB" }} />
+          </div>
+          <div style={{ width: "75%", height: "18px", borderRadius: "3px", background: "#E8E6DF", marginTop: "2px", border: "1px solid #E5E7EB" }} />
+        </div>
+      );
+
+    case "sc_navbar":
+    case "superconsole_navbar":
+    case "superconsoleNavbar":
+      return (
+        <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 14px", boxSizing: "border-box", background: "#141413", borderBottom: "1px solid rgba(255,255,255,0.1)" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "5px" }}>
+            <div style={{ width: "10px", height: "10px", borderRadius: "2px", background: "#D97757", opacity: 0.9 }} />
+            <div style={{ width: "35px", height: "4px", borderRadius: "2px", background: "#FAFAF7" }} />
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+            <div style={{ width: "18px", height: "3px", borderRadius: "1px", background: "#71717A" }} />
+            <div style={{ width: "24px", height: "7px", borderRadius: "2px", border: "1px solid rgba(255,255,255,0.25)" }} />
+          </div>
+        </div>
+      );
+
+    case "sc_footer":
+    case "superconsole_footer":
+    case "superconsoleFooter":
+    case "footer_section":
+      return (
+        <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", justifyContent: "space-between", padding: "8px 10px", boxSizing: "border-box", background: "#0D0D0C", borderTop: "1px solid rgba(255,255,255,0.08)" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", gap: "6px" }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
+              <div style={{ width: "24px", height: "4px", borderRadius: "1px", background: "#FFFFFF" }} />
+              <div style={{ width: "40px", height: "2px", background: "#A1A1AA", opacity: 0.7 }} />
+            </div>
+            <div style={{ display: "flex", gap: "6px" }}>
+              <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
+                <div style={{ width: "12px", height: "3px", background: "#FAFAF7" }} />
+                <div style={{ width: "10px", height: "2px", background: "#71717A" }} />
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
+                <div style={{ width: "12px", height: "3px", background: "#FAFAF7" }} />
+                <div style={{ width: "10px", height: "2px", background: "#71717A" }} />
+              </div>
+            </div>
+          </div>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderTop: "1px solid rgba(255,255,255,0.06)", paddingTop: "3px" }}>
+            <div style={{ width: "35px", height: "2px", background: "#71717A" }} />
+            <div style={{ display: "flex", gap: "3px" }}>
+              <div style={{ width: "4px", height: "4px", borderRadius: "50%", background: "#A1A1AA" }} />
+              <div style={{ width: "4px", height: "4px", borderRadius: "50%", background: "#A1A1AA" }} />
+            </div>
+          </div>
+        </div>
+      );
+
+    case "sc_hero":
+    case "superconsole_hero":
+    case "superconsoleHero":
+      return (
+        <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "3px", padding: "6px", boxSizing: "border-box", background: "#141413" }}>
+          <div style={{ width: "85%", height: "2px", background: "rgba(255,255,255,0.1)", marginBottom: "2px" }} />
+          <div style={{ width: "65px", height: "5px", borderRadius: "2px", background: "#FAFAF7" }} />
+          <div style={{ width: "75px", height: "3px", borderRadius: "1px", background: "#71717A" }} />
+          <div style={{ display: "flex", gap: "3px", marginTop: "2px" }}>
+            <div style={{ width: "24px", height: "7px", borderRadius: "2px", background: "#FAFAFA" }} />
+            <div style={{ width: "24px", height: "7px", borderRadius: "2px", border: "1px solid rgba(255,255,255,0.2)" }} />
+          </div>
+        </div>
+      );
+
+    case "sc_use_cases":
+    case "superconsole_use_cases":
+    case "superconsoleUseCases":
+      return (
+        <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", gap: "3px", padding: "6px 8px", boxSizing: "border-box", background: "#141413" }}>
+          <div style={{ width: "20px", height: "3px", borderRadius: "1px", background: "#D97757" }} />
+          <div style={{ width: "50px", height: "5px", borderRadius: "2px", background: "#FAFAF7" }} />
+          <div style={{ display: "flex", gap: "4px", flex: 1, marginTop: "2px", border: "1px solid rgba(255,255,255,0.1)", borderRadius: "3px", padding: "3px" }}>
+            <div style={{ width: "32%", borderRight: "1px solid rgba(255,255,255,0.1)", display: "flex", flexDirection: "column", gap: "2px" }}>
+              <div style={{ width: "80%", height: "3px", background: "#D97757" }} />
+              <div style={{ width: "70%", height: "2px", background: "#52525B" }} />
+            </div>
+            <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: "2px" }}>
+              <div style={{ width: "60%", height: "3px", background: "#FAFAF7" }} />
+              <div style={{ width: "90%", height: "10px", background: "rgba(0,0,0,0.6)", borderRadius: "2px" }} />
+            </div>
+          </div>
+        </div>
+      );
+
+    case "sc_workspace":
+    case "superconsole_workspace":
+    case "superconsoleWorkspace":
+    case "sc_right":
+    case "superconsole_right":
+    case "superconsoleRight":
+      return (
+        <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", gap: "3px", padding: "6px 8px", boxSizing: "border-box", background: "#141413" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <div style={{ width: "20px", height: "3px", borderRadius: "1px", background: "#3B82F6" }} />
+            <div style={{ display: "flex", gap: "4px" }}>
+              <div style={{ width: "10px", height: "4px", borderRadius: "1px", background: "#FAFAF7" }} />
+              <div style={{ width: "10px", height: "4px", borderRadius: "1px", background: "#FAFAF7" }} />
+            </div>
+          </div>
+          <div style={{ width: "45px", height: "5px", borderRadius: "2px", background: "#FAFAF7" }} />
+          <div style={{ display: "flex", gap: "4px", flex: 1, marginTop: "2px", border: "1px solid rgba(255,255,255,0.1)", borderRadius: "4px", padding: "3px", background: "#1c1c1c" }}>
+            <div style={{ width: "38%", display: "flex", flexDirection: "column", gap: "2px" }}>
+              <div style={{ width: "80%", height: "3px", background: "#FAFAF7" }} />
+              <div style={{ width: "60%", height: "2px", background: "#71717A" }} />
+            </div>
+            <div style={{ flex: 1, background: "#0F0F0F", borderRadius: "2px", border: "1px solid rgba(255,255,255,0.08)", padding: "2px", display: "flex", flexDirection: "column", gap: "2px" }}>
+              <div style={{ display: "flex", gap: "1px" }}>
+                <div style={{ width: "2px", height: "2px", borderRadius: "1px", background: "#52525B" }} />
+                <div style={{ width: "2px", height: "2px", borderRadius: "1px", background: "#52525B" }} />
+              </div>
+              <div style={{ width: "70%", height: "2px", background: "#C5C5C5" }} />
+            </div>
+          </div>
+        </div>
+      );
+
+    case "sc_under_the_hood":
+    case "superconsole_under_the_hood":
+    case "superconsoleUnderTheHood":
+    case "sc_hood":
+    case "superconsole_hood":
+    case "superconsoleHood":
+    case "sc_left":
+    case "superconsole_left":
+    case "superconsoleLeft":
+      return (
+        <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", gap: "3px", padding: "6px 8px", boxSizing: "border-box", background: "#141413" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <div style={{ width: "25px", height: "3px", borderRadius: "1px", background: "#3B82F6" }} />
+            <div style={{ display: "flex", gap: "4px" }}>
+              <div style={{ width: "12px", height: "4px", borderRadius: "1px", background: "#FAFAF7" }} />
+              <div style={{ width: "12px", height: "4px", borderRadius: "1px", background: "#FAFAF7" }} />
+            </div>
+          </div>
+          <div style={{ width: "55px", height: "5px", borderRadius: "2px", background: "#FAFAF7" }} />
+          {/* Terminal on LEFT, Accordion on RIGHT */}
+          <div style={{ display: "flex", gap: "4px", flex: 1, marginTop: "2px", border: "1px solid rgba(255,255,255,0.1)", borderRadius: "4px", padding: "3px", background: "#1c1c1c" }}>
+            <div style={{ flex: 1, background: "#0F0F0F", borderRadius: "2px", border: "1px solid rgba(255,255,255,0.08)", padding: "2px", display: "flex", flexDirection: "column", gap: "2px" }}>
+              <div style={{ display: "flex", gap: "1px" }}>
+                <div style={{ width: "2px", height: "2px", borderRadius: "1px", background: "#3B82F6" }} />
+                <div style={{ width: "2px", height: "2px", borderRadius: "1px", background: "#52525B" }} />
+              </div>
+              <div style={{ width: "60%", height: "2px", background: "#EAB308" }} />
+              <div style={{ width: "80%", height: "2px", background: "#C5C5C5" }} />
+            </div>
+            <div style={{ width: "38%", display: "flex", flexDirection: "column", gap: "2px" }}>
+              <div style={{ width: "70%", height: "3px", background: "#FAFAF7" }} />
+              <div style={{ width: "50%", height: "2px", background: "#71717A" }} />
+            </div>
+          </div>
+        </div>
+      );
+
     case "hero_section":
       return (
         <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "4px", padding: "8px", boxSizing: "border-box", background: "var(--surface-3)" }}>
@@ -284,6 +465,15 @@ const MiniSectionPreview = component$<{ sectionKey: string }>(({ sectionKey }) =
               <div style={{ width: "4px", height: "4px", borderRadius: "1px", background: "var(--text-secondary)", opacity: 0.4 }}>+</div>
             </div>
           ))}
+        </div>
+      );
+
+    case "custom":
+      return (
+        <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "6px", background: "linear-gradient(135deg, rgba(56, 189, 248, 0.12) 0%, rgba(129, 140, 248, 0.12) 100%)", border: "1px dashed rgba(56, 189, 248, 0.35)", borderRadius: "4px" }}>
+          <div style={{ padding: "2px 7px", borderRadius: "8px", background: "rgba(56, 189, 248, 0.2)", color: "#0284c7", fontSize: "9px", fontWeight: 700, letterSpacing: "0.04em" }}>CUSTOM WIDGET</div>
+          <div style={{ width: "60px", height: "4px", borderRadius: "2px", background: "var(--text-primary)", opacity: 0.8 }} />
+          <div style={{ width: "40px", height: "3px", borderRadius: "1.5px", background: "var(--text-secondary)", opacity: 0.5 }} />
         </div>
       );
 

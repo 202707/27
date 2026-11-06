@@ -277,17 +277,71 @@ pub fn registry() -> Vec<ToolSpec> {
         ToolSpec {
             name: "page_create",
             domain: "pages",
-            description: "Draft or create a new landing page or website page with title, slug, and optional markdown content.",
+            description: "Create a complete website page or landing page with title, slug, and visual sections. Use native sections by default (sc_navbar, sc_hero, sc_use_cases, sc_workspace, sc_under_the_hood, sc_footer, hero_section, pricing, faq, text). For custom HTML/CSS blocks, use component_create first and pass { 'type': 'custom', 'component_id': id }.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
-                    "title": { "type": "string", "description": "Website page title (e.g. 'About Us', 'Pricing', 'Services')" },
-                    "slug": { "type": "string", "description": "URL slug for the page (e.g. 'about', 'pricing'), optional" },
+                    "title": { "type": "string", "description": "Website page title (e.g. 'Home', 'About Us', 'Pricing', 'Services')" },
+                    "slug": { "type": "string", "description": "URL slug for the page (e.g. 'home', 'about', 'pricing'), optional" },
                     "excerpt": { "type": "string", "description": "Short summary or meta excerpt for the page, optional" },
-                    "content": { "type": "string", "description": "Page body content or markdown sections, optional" },
+                    "sections": {
+                        "type": "array",
+                        "description": "List of visual section blocks. Common types & data schemas:\n- sc_navbar: { brandName, brandLogoUrl, links: [{label, url}], ctaText, ctaUrl, loginText, loginUrl, bgColor, isSticky }\n- sc_hero: { badgeText, title, titleAccent, subtitle, primaryBtnText, primaryBtnUrl, secondaryBtnText, secondaryBtnUrl, previewImageUrl, bgColor }\n- sc_use_cases: { badgeText, title, subtitle, tabs: [{id, label, icon, title, description, features}], bgColor }\n- sc_workspace: { badgeText, title, subtitle, bullets: [{title, description}], imageUrl, imageAlt, bgColor }\n- sc_under_the_hood: { badgeText, title, subtitle, bullets: [{title, description}], imageUrl, imageAlt, bgColor }\n- sc_footer: { brandName, brandLogoUrl, tagline, statusText, statusOnline: true, columns: [{title, links: [{label, url}]}], copyrightText, bgColor }\n- hero_section: { text1, text2, heading, text3, mediaUrl, text4, bgColor, highlightBoxColor }\n- pricing: { plans: [{title, price, interval, description, features: [], isPopular, buttonText, buttonUrl}] }\n- faq: { items: [{question, answer}] }\n- text: { text: 'Markdown or HTML text' }\n- custom: { component_id: 'comp_...' } (must reference a component created via component_create)",
+                        "items": { "type": "object" }
+                    },
+                    "content": { "type": "string", "description": "Fallback text or markdown if sections is not provided, optional" },
+                    "faq": {
+                        "type": "array",
+                        "description": "Optional FAQ list [{ 'question': '...', 'answer': '...' }]",
+                        "items": { "type": "object" }
+                    },
+                    "seo_title": { "type": "string", "description": "SEO page title, optional" },
+                    "seo_description": { "type": "string", "description": "SEO meta description, optional" },
+                    "seo_og_image": { "type": "string", "description": "OpenGraph image URL, optional" },
                     "published": { "type": "boolean", "description": "Whether to publish immediately (defaults to false for draft)", "default": false }
                 },
                 "required": ["title"]
+            }),
+        },
+        ToolSpec {
+            name: "page_get",
+            domain: "pages",
+            description: "Fetch a website page and all its visual sections, faq, and metadata by page ID or slug.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "page_id_or_slug": { "type": "string", "description": "Page ID or slug (e.g. 'about', 'pricing', 'page_xyz')" }
+                },
+                "required": ["page_id_or_slug"]
+            }),
+        },
+        ToolSpec {
+            name: "page_update",
+            domain: "pages",
+            description: "Update an existing website page's visual sections, title, slug, excerpt, FAQ, SEO metadata, or published status.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "page_id_or_slug": { "type": "string", "description": "Page ID or slug (e.g. 'about', 'pricing', 'page_xyz')" },
+                    "title": { "type": "string", "description": "New website page title, optional" },
+                    "slug": { "type": "string", "description": "New URL slug, optional" },
+                    "excerpt": { "type": "string", "description": "New excerpt or summary, optional" },
+                    "sections": {
+                        "type": "array",
+                        "description": "Updated list of section blocks (see page_create for section schemas)",
+                        "items": { "type": "object" }
+                    },
+                    "faq": {
+                        "type": "array",
+                        "description": "Updated FAQ items, optional",
+                        "items": { "type": "object" }
+                    },
+                    "published": { "type": "boolean", "description": "Publish (true) or draft (false) status, optional" },
+                    "seo_title": { "type": "string", "description": "Updated SEO title, optional" },
+                    "seo_description": { "type": "string", "description": "Updated SEO description, optional" },
+                    "seo_og_image": { "type": "string", "description": "Updated OpenGraph image URL, optional" }
+                },
+                "required": ["page_id_or_slug"]
             }),
         },
         ToolSpec {
@@ -311,6 +365,75 @@ pub fn registry() -> Vec<ToolSpec> {
                 "type": "object",
                 "properties": {
                     "published_only": { "type": "boolean", "description": "Filter to only show published pages, optional" }
+                }
+            }),
+        },
+        ToolSpec {
+            name: "component_create",
+            domain: "pages",
+            description: "Create a bespoke custom HTML/CSS/JS section component saved in user_components. To make it editable in the Visual Builder, every text element must have `contenteditable=\"true\"` and `data-field=\"fieldName\"`, and buttons/images should have `data-element-type=\"button|image|link\"`. Include `schema` with field types ('text', 'textarea', 'url', 'color', 'image') for full editing in the Section Editor slideover.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "name": { "type": "string", "description": "Component name (e.g. 'ROI Profit Calculator', 'Interactive Timeline', 'Hero Banner')" },
+                    "html": { "type": "string", "description": "Complete HTML markup. MUST include `contenteditable=\"true\"` and `data-field=\"...\"` on text elements, and `data-element-type=\"...\"` on interactive elements so they can be edited inline in the Visual Builder." },
+                    "css": { "type": "string", "description": "Scoped CSS styles for the component (e.g. `.comp-name { ... }`), optional" },
+                    "js": { "type": "string", "description": "Client-side JavaScript interaction logic, optional" },
+                    "ts": { "type": "string", "description": "TypeScript / TSX component source if maintaining a Qwik or React component definition, optional" },
+                    "schema": {
+                        "type": "array",
+                        "description": "Form fields for the Section Editor slideover. REQUIRED for full field editing. Array of objects: [{ name: 'title', label: 'Headline', type: 'text' }, { name: 'primaryBtnUrl', label: 'Button URL', type: 'url' }, { name: 'bgColor', label: 'Background Color', type: 'color' }, { name: 'textColor', label: 'Text Color', type: 'color' }]. Supported types: 'text', 'textarea', 'color', 'url', 'image', 'select'.",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "name": { "type": "string" },
+                                "label": { "type": "string" },
+                                "type": { "type": "string", "enum": ["text", "textarea", "color", "url", "image", "select", "boolean"] },
+                                "options": { "type": "array", "items": { "type": "string" } }
+                            },
+                            "required": ["name", "label", "type"]
+                        }
+                    },
+                    "collection": { "type": "string", "description": "Category or collection name (e.g. 'Hero', 'Marketing', 'Widgets', 'Custom'), default 'Custom'" }
+                },
+                "required": ["name", "html"]
+            }),
+        },
+        ToolSpec {
+            name: "component_list",
+            domain: "pages",
+            description: "List all custom components stored in user_components for the profile.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "collection": { "type": "string", "description": "Optional collection filter, optional" }
+                }
+            }),
+        },
+        ToolSpec {
+            name: "component_get",
+            domain: "pages",
+            description: "Fetch a custom component by its ID with full HTML, CSS, and JS source.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "component_id": { "type": "string", "description": "Component ID (e.g. 'comp_xyz')" }
+                },
+                "required": ["component_id"]
+            }),
+        },
+        ToolSpec {
+            name: "page_get_section_schema",
+            domain: "pages",
+            description: "Inspect JSON schema, data fields, and reference HTML/CSS blueprints for native sections. MANDATORY before designing a custom component: inspect blueprints from the MATCHING native category ('category: \"Content\"' for FAQs/text, 'category: \"Conversion\"' for pricing/CTA, 'category: \"Hero\"' for hero headers, 'category: \"Features\"' for feature tabs/grids, 'category: \"Showcase\"' for split previews, 'category: \"Social Proof\"' for testimonials). Also supports specific 'section_types' or 'theme'.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "category": { "type": "string", "description": "PRIMARY FILTER: Section category to inspect blueprints for ('Hero', 'Features', 'Conversion', 'Content', 'Social Proof', 'Showcase', 'Navigation', 'Footer', or 'list' to see all categories). Returns all native sections in that category." },
+                    "section_type": { "type": "string", "description": "Specific section type (e.g. 'sc_hero', 'pricing', 'faq'), comma-separated types, or theme discovery ('themes')." },
+                    "section_types": { "type": "array", "items": { "type": "string" }, "description": "Array of specific section types to inspect simultaneously (e.g. ['sc_hero', 'hero_section'])." },
+                    "theme": { "type": "string", "description": "Theme name filter (e.g. 'superconsole', 'classic', 'nike', 'tesla', or 'list' to discover all themes)." },
+                    "limit": { "type": "number", "description": "Max number of sections to return (e.g. 5). Defaults to returning all matching sections." }
                 }
             }),
         },
@@ -347,8 +470,12 @@ pub fn tools_for_slash_command(message: &str) -> Option<Vec<ToolSpec>> {
         "/update-contact" => Some("contact_update"),
         "/draft-post" => Some("blog_post_create"),
         "/create-page" => Some("page_create"),
+        "/get-page" => Some("page_get"),
+        "/update-page" => Some("page_update"),
         "/publish-page" => Some("page_publish"),
         "/list-pages" => Some("page_list"),
+        "/create-component" => Some("component_create"),
+        "/list-components" => Some("component_list"),
         "/capabilities" | "/tools" | "/help" => Some("system_get_capabilities"),
         _ => None,
     };
@@ -440,8 +567,14 @@ pub async fn execute(tool_name: &str, args: Value, ctx: &ToolCtx<'_>) -> Result<
         "contact_update" => crm::contact_update(args, ctx).await,
         "blog_post_create" => content::blog_post_create(args, ctx).await,
         "page_create" => pages::page_create(args, ctx).await,
+        "page_get" => pages::page_get(args, ctx).await,
+        "page_update" => pages::page_update(args, ctx).await,
         "page_publish" => pages::page_publish(args, ctx).await,
         "page_list" => pages::page_list(args, ctx).await,
+        "component_create" => pages::component_create(args, ctx).await,
+        "component_list" => pages::component_list(args, ctx).await,
+        "component_get" => pages::component_get(args, ctx).await,
+        "page_get_section_schema" => pages::page_get_section_schema(args, ctx).await,
         "system_get_capabilities" => {
             let dom = args.get("domain").and_then(Value::as_str);
             Ok(capabilities_summary(dom))
@@ -459,9 +592,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_registry_contains_all_14_tools() {
+    fn test_registry_contains_all_20_tools() {
         let tools = registry();
-        assert_eq!(tools.len(), 14);
+        assert_eq!(tools.len(), 20);
         let names: Vec<&str> = tools.iter().map(|t| t.name).collect();
         assert!(names.contains(&"inventory_receive_purchase_invoice"));
         assert!(names.contains(&"product_update_pricing"));
@@ -474,8 +607,14 @@ mod tests {
         assert!(names.contains(&"contact_update"));
         assert!(names.contains(&"blog_post_create"));
         assert!(names.contains(&"page_create"));
+        assert!(names.contains(&"page_get"));
+        assert!(names.contains(&"page_update"));
         assert!(names.contains(&"page_publish"));
         assert!(names.contains(&"page_list"));
+        assert!(names.contains(&"page_get_section_schema"));
+        assert!(names.contains(&"component_create"));
+        assert!(names.contains(&"component_list"));
+        assert!(names.contains(&"component_get"));
         assert!(names.contains(&"system_get_capabilities"));
     }
 
@@ -516,14 +655,16 @@ mod tests {
         assert!(crm_tools.iter().any(|t| t.name == "contact_create"));
 
         let pages_tools = registry_for_domain(Some("pages"));
-        assert_eq!(pages_tools.len(), 4); // 3 pages + 1 system
+        assert_eq!(pages_tools.len(), 10); // 9 pages + 1 system
         assert!(pages_tools.iter().any(|t| t.name == "page_create"));
+        assert!(pages_tools.iter().any(|t| t.name == "page_get"));
+        assert!(pages_tools.iter().any(|t| t.name == "page_update"));
     }
 
     #[test]
     fn test_capabilities_summary() {
         let summary = capabilities_summary(None);
-        assert_eq!(summary["total_tools"], 14);
+        assert_eq!(summary["total_tools"], 20);
         assert!(summary["domains"].is_array());
     }
 

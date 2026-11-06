@@ -1,84 +1,124 @@
-# Page Section Guide — Tooltip System
+# Page Section Guide — Visual Editor & Tooltip System
 
-> **For any agent creating or editing page sections in `/src/components/pagex/`**  
-> Follow this guide exactly so the visual editor tooltip works on every element.
-
----
-
-## How the Tooltip System Works
-
-When a user clicks any element in the page editor, `PageSections.tsx` walks up the DOM tree and looks for the first element with any of these attributes:
-
-| Attribute | Purpose |
-|---|---|
-| `data-field` | Field key path in section data (e.g. `title`, `items.0.h2`) |
-| `data-element-type` | How the tooltip renders: `text` \| `button` \| `image` \| `box` \| `link` |
-| `data-color-field` | Which data key receives the background/box color |
-| `data-current-color` | Current live color value (for the color picker to initialise) |
-| `data-default-color` | Fallback text color shown in the picker when no saved value exists |
-| `data-default-bg` | Fallback background color for `button`/`box` types |
-| `data-link-field` | Which data key receives the URL (for links/buttons) |
+> **For any developer or AI agent creating or editing page sections in `/src/components/pagex/`**  
+> Follow this guide exactly so that every section supports inline canvas editing, visual builder tooltips, the section edit modal, and stays 100% synchronized across desktop (`businesskit`) and web (`businesskit-web`).
 
 ---
 
-## Element-by-Element Rules
+## 1. Folder Structure & Theming
 
-### Text elements (`h1`, `h2`, `h3`, `p`, `span`, `strong`)
+Sections can either be standalone components or grouped by theme:
+
+```
+src/components/pagex/
+├── MyStandaloneSection.tsx
+├── superconsole/                    # Themed section bundle
+│   ├── SuperConsoleNavbarSection.tsx
+│   ├── SuperConsoleHeroSection.tsx
+│   ├── SuperConsoleUseCasesSection.tsx
+│   ├── SuperConsoleRight.tsx        # Image on Right
+│   ├── SuperConsoleLeft.tsx         # Image on Left
+│   └── index.ts                     # Single theme export file
+└── page-section-guide.md
+```
+
+> [!IMPORTANT]
+> Any file created in `src/components/pagex/` **must also be mirrored** in `businesskit-web/src/components/pagex/`.
+
+---
+
+## 2. How the Tooltip System Works
+
+When a user clicks any element on the canvas in edit mode, `PageSections.tsx` inspects the DOM and walks up the tree looking for:
+
+| Attribute | Purpose | Example |
+|---|---|---|
+| `data-field` | Field key path in section data | `"title"`, `"subtitle"`, `"tabs.0.title"`, `"stats.1.value"` |
+| `data-element-type` | How the tooltip renders: `text` \| `button` \| `image` \| `box` \| `link` \| `color` | `data-element-type="image"` |
+| `data-color-field` | Which data key receives the background / box / dot color | `"badgeDotColor"`, `"buttonBgColor"` |
+| `data-current-color` | Current live color value (to initialize the color picker) | `data.buttonBgColor \|\| '#10B981'` |
+| `data-default-color` | Fallback text color shown when no override is saved | `"#FAFAF7"`, `"var(--text-primary)"` |
+| `data-default-bg` | Fallback background color for button/box elements | `"#141413"`, `"var(--button-primary-bg)"` |
+| `data-link-field` | Which data key receives the URL (for buttons/links) | `"buttonUrl"` |
+
+---
+
+## 3. Element-by-Element Patterns
+
+### A. Text Elements (`h1`, `h2`, `h3`, `p`, `span`) — Inline Editable
 
 ```tsx
 <h2
   data-field="title"
-  data-default-color="var(--text-primary)"
-  style={`
-    color: ${data.titleColor || 'var(--text-primary)'};
-    background: ${data.titleHighlight || 'transparent'};
-    font-weight: ${data.titleWeight || '600'};
-    font-style: ${data.titleStyle || 'normal'};
-    cursor: ${editable ? 'text' : 'default'};
-  `}
+  data-default-color="#FAFAF7"
+  contentEditable={editable ? "true" : undefined}
+  style={{
+    color: data.titleColor || "#FAFAF7",
+    cursor: editable ? "text" : "default",
+  }}
 >
-  {data.title || "Default text"}
+  {renderFormattedText(data.title || "Your agents run 24/7.")}
 </h2>
 ```
 
 **Rules:**
-- Always set `data-field` to the exact key stored in `data` (e.g. `title`, `items.0.question`)
-- Always set `data-default-color` to the fallback CSS variable so the color picker has a starting value
-- Always read `data.fieldColor`, `data.fieldHighlight`, `data.fieldWeight`, `data.fieldStyle` in the inline style
-- Always add `cursor: ${editable ? 'text' : 'default'}` so users know the element is editable
-
-**Naming convention for color keys** — append the color type to the field name:
-
-| Field name | Color key | Highlight key | Weight key | Style key |
-|---|---|---|---|---|
-| `title` | `titleColor` | `titleHighlight` | `titleWeight` | `titleStyle` |
-| `description` | `descriptionColor` | `descriptionHighlight` | `descriptionWeight` | `descriptionStyle` |
-| `items.0.h2` | `items.0.h2Color` | `items.0.h2Highlight` | — | — |
+1. **Always add `contentEditable={editable ? "true" : undefined}`** so user can type directly on the canvas.
+2. **Always add `data-field`** with the exact field path.
+3. **Always use `renderFormattedText(...)`** (see Section 4) to support multi-line text and `<br>` breaks without leaking Qwik comment markers.
 
 ---
 
-### Image elements (`img`)
+### B. Eyebrow Badges with Glowing Dot Indicator
 
 ```tsx
+<div class="sc-badge">
+  <span
+    class="sc-dot"
+    style={{ background: data.badgeDotColor || "#3B82F6" }}
+    data-field="badgeDotColor"
+    data-color-field="badgeDotColor"
+    data-current-color={data.badgeDotColor || "#3B82F6"}
+    data-element-type="color"
+  />
+  <span
+    data-field="badgeText"
+    data-default-color="#71717A"
+    contentEditable={editable ? "true" : undefined}
+    style={{ color: "#71717A", cursor: editable ? "text" : "default" }}
+  >
+    {data.badgeText || "WORKSPACE"}
+  </span>
+</div>
+```
+
+---
+
+### C. Image Elements (`img` or `background-image` overlay)
+
+```tsx
+{/* <img> tag pattern */}
 <img
   data-field="imageUrl"
   data-element-type="image"
   src={data.imageUrl || "https://placehold.co/640x480"}
-  alt="Description"
-  width={640}
-  height={480}
-  style={`cursor: ${editable ? 'pointer' : 'default'};`}
+  alt="Preview"
+  style={{ cursor: editable ? "pointer" : "default" }}
+/>
+
+{/* Background-image overlay pattern */}
+<div
+  data-field="terminalBgImage"
+  data-element-type="image"
+  style={{
+    backgroundImage: `url(${data.terminalBgImage})`,
+    cursor: editable ? "pointer" : "default",
+  }}
 />
 ```
 
-**Rules:**
-- Set `data-element-type="image"` — the tooltip opens an image URL input
-- Set `data-field` to the key that stores the URL
-- Optionally add `data-link-field` if clicking the image should navigate somewhere
-
 ---
 
-### Button / Link elements (`a`, `button`)
+### D. Buttons & Action Links
 
 ```tsx
 <a
@@ -86,236 +126,348 @@ When a user clicks any element in the page editor, `PageSections.tsx` walks up t
   data-element-type="button"
   data-link-field="buttonUrl"
   data-color-field="buttonBgColor"
-  data-current-color={data.buttonBgColor || 'var(--button-primary-bg)'}
-  data-default-color="var(--button-primary-text)"
-  data-default-bg="var(--button-primary-bg)"
-  href={!editable ? (data.buttonUrl ?? '#') : '#'}
+  data-current-color={data.buttonBgColor || "#FAFAF7"}
+  data-default-color="#141413"
+  data-default-bg="#FAFAF7"
+  href={!editable ? (data.buttonUrl ?? "#") : "#"}
   onClick$={(e) => editable && e.preventDefault()}
-  style={`
-    background: ${data.buttonBgColor || 'var(--button-primary-bg)'};
-    color: ${data.buttonTextColor || 'var(--button-primary-text)'};
-    cursor: ${editable ? 'text' : 'pointer'};
-  `}
+  style={{
+    background: data.buttonBgColor || "#FAFAF7",
+    color: data.buttonTextColor || "#141413",
+    cursor: editable ? "text" : "pointer",
+  }}
 >
-  {data.buttonText || "Click Here"}
+  {data.buttonText || "Download — Free"}
 </a>
 ```
 
-**Critical — button text color field name:**  
-The tooltip auto-appends `Color` to the `data-field` name to derive the text color key.  
-If `data-field="buttonText"` → text color is written to `buttonTextColor`.  
-If `data-field="images.0.buttonText"` → text color is written to `images.0.buttonTextColor`.  
-**Your data reading must match:** `data.buttonTextColor` (not `data.buttonColor`).
-
-| Attribute | Value |
-|---|---|
-| `data-element-type` | `"button"` |
-| `data-color-field` | Key for **background** color (e.g. `buttonBgColor`) |
-| `data-current-color` | Current background color value |
-| `data-default-color` | Default text color |
-| `data-default-bg` | Default background color |
-| `data-link-field` | Key for the URL |
+> [!NOTE]
+> The tooltip derives text color by appending `Color` to the `data-field` name:
+> `data-field="buttonText"` ➔ writes to `buttonTextColor`.
 
 ---
 
-### Box / Card containers (background color)
+### E. Section & Container Backgrounds (`box`)
 
 ```tsx
-<div
-  data-element-type={editable ? "box" : undefined}
-  data-color-field={`items.${index}.bgColor`}
-  data-current-color={item.bgColor || 'var(--surface-2)'}
-  data-default-bg="var(--surface-2)"
-  style={`background-color: ${item.bgColor || 'var(--surface-2)'};`}
+<section
+  class="my-section"
+  style={{ background: data.bgColor || "#141413" }}
+  data-field="bgColor"
+  data-element-type="box"
+  data-default-bg="#141413"
 >
+  ...
+</section>
 ```
-
-**Rules:**
-- Do **NOT** put `data-field` on the container — it intercepts clicks meant for child text elements
-- Only use `data-element-type="box"` + `data-color-field` + `data-current-color` + `data-default-bg`
-- The user clicks the background area (not a child element) to open the box color picker
 
 ---
 
-## Schema — Always Add Color Fields
+## 4. Multi-Line Text, `<br>` Support & Qwik Sanitization
 
-Every text field in the schema should have a matching color field. This exposes them in the editor panel sidebar too.
+When rendering formatted text, never output raw HTML that could contain Qwik internal virtual node boundary comments (`<!--qv -->`, `<!--/qv-->`, `class="⭐️..."`).
+
+Always include and use the standard `renderFormattedText` helper:
+
+```tsx
+const renderFormattedText = (text: string) => {
+  if (!text) return null;
+  const cleaned =
+    typeof text === "string"
+      ? text
+          .replace(/<!--[\s\S]*?-->/g, "")
+          .replace(/<br\s*\/?[^>]*>/gi, "<br>")
+          .replace(/\r\n|\r|\n/g, "<br>")
+          .replace(/<\/?(?:span|div|p)[^>]*>/gi, "")
+          .replace(/<(?!\/?br\b)[^>]*>/gi, "")
+          .trim()
+      : text;
+  if (typeof cleaned === "string" && /<br\s*\/?>/i.test(cleaned)) {
+    const parts = cleaned.split(/<br\s*\/?>/i);
+    return (
+      <>
+        {parts.map((part, index) => (
+          <>
+            {part}
+            {index < parts.length - 1 && <br />}
+          </>
+        ))}
+      </>
+    );
+  }
+  return cleaned;
+};
+```
+
+---
+
+## 5. Array Fields & Nested Item Lists
+
+For repeated dynamic elements (`tabs`, `stats`, `features`, `faqList`), use `type: 'array'` in your schema:
 
 ```ts
 export const MySectionSchema = [
-  { name: 'title',            label: 'Title',            type: 'text' },
-  { name: 'titleColor',       label: 'Title Color',       type: 'text' },
-  { name: 'description',      label: 'Description',       type: 'textarea' },
-  { name: 'descriptionColor', label: 'Description Color', type: 'text' },
-  { name: 'buttonText',       label: 'Button Text',       type: 'text' },
-  { name: 'buttonTextColor',  label: 'Button Text Color', type: 'text' }, // must match tooltip auto-suffix
-  { name: 'buttonBgColor',    label: 'Button Background', type: 'text' },
-  { name: 'buttonUrl',        label: 'Button Link',       type: 'text' },
+  { name: "title", label: "Title", type: "textarea" },
   {
-    name: 'items',
-    label: 'Items',
-    type: 'array',
+    name: "stats",
+    label: "Key Stats",
+    type: "array",
     fields: [
-      { name: 'heading',      label: 'Heading',           type: 'text' },
-      { name: 'headingColor', label: 'Heading Color',     type: 'text' },
-      { name: 'bgColor',      label: 'Card Background',   type: 'text' },
-    ]
-  }
+      { name: "value", label: "Stat Value", type: "text" },
+      { name: "label", label: "Stat Label", type: "text" },
+      { name: "description", label: "Stat Description", type: "textarea" },
+    ],
+  },
+  {
+    name: "tabs",
+    label: "Interactive Tabs",
+    type: "array",
+    fields: [
+      { name: "title", label: "Tab Title", type: "text" },
+      { name: "subtitle", label: "Tab Subtitle", type: "textarea" },
+      { name: "code", label: "Terminal / Code Output", type: "textarea" },
+    ],
+  },
 ];
 ```
 
----
-
-## Array Items — Dot-Notation Paths
-
-For repeated items (slides, FAQ cards, people, etc.), the field path uses dot-notation with the index:
-
+### In JSX (Dot-notation paths):
 ```tsx
-{items.map((item, index) => (
-  <div key={index}>
-    <h2
-      data-field={`items.${index}.heading`}
-      data-default-color="var(--text-primary)"
-      style={`color: ${item.headingColor || 'var(--text-primary)'};`}
-    >
-      {item.heading}
-    </h2>
+{tabs.map((tab, idx) => (
+  <div key={tab.id || idx}>
+    <button onClick$={() => (activeTab.value = idx)}>
+      <span
+        data-field={`tabs.${idx}.title`}
+        contentEditable={editable ? "true" : undefined}
+      >
+        {tab.title}
+      </span>
+    </button>
+    {activeTab.value === idx && (
+      <p
+        data-field={`tabs.${activeTab.value}.subtitle`}
+        contentEditable={editable ? "true" : undefined}
+      >
+        {tab.subtitle}
+      </p>
+    )}
   </div>
 ))}
 ```
 
-The state handler in `PageSections.tsx` correctly splits on `.` to write nested values.
+> [!TIP]
+> `SectionEditorModal` automatically builds collapsible accordion rows for each item. The header of each collapsed row is determined automatically from `item.title || item.name || item.headline || item.label || item.value || item.breadcrumb`.
 
 ---
 
-## Common Mistakes
+## 6. Icons & Selectable SVGs
 
-| ❌ Wrong | ✅ Right |
-|---|---|
-| `data-field="buttonColor"` on a button (using color key as data-field) | `data-field="buttonText"` — field is the **text content** key |
-| `data-field="items.0.title"` when data stores `items.0.question` | Match the exact stored key: `data-field="items.0.question"` |
-| `data-field` on a card container AND on text inside it | Remove `data-field` from container; keep only `data-color-field` |
-| Hardcoded `color: var(--text-primary)` with no `data-default-color` | Add `data-default-color="var(--text-primary)"` so the picker initialises |
-| Reading `data.buttonColor` for button text after tooltip updates | Read `data.buttonTextColor` — tooltip writes `{fieldName}Color` |
-| `{(data.title || data.description) && ...}` — hides header in editable empty state | `{(data.title || data.description || editable) && ...}` |
+For fields with user-selectable icons (`type: "select"`):
 
----
-
-## Full Section Template
-
-```tsx
-import { component$ } from "@builder.io/qwik";
-import { designSystem } from "~/lib/design-system";
-
-const { spacing } = designSystem;
-
-export interface MySectionProps {
-  data: any;
-  order: number;
-  previewMode?: boolean;
-  editable?: boolean;
-  onUpdate$?: any;
+```ts
+{
+  name: "overviewIcon",
+  label: "Icon",
+  type: "select",
+  options: [
+    "inbox", "layers", "terminal", "shield", "cpu", "clock",
+    "chart", "lock", "zap", "folder", "code", "activity"
+  ],
 }
-
-export const MySectionSchema = [
-  { name: 'title',            label: 'Title',            type: 'text' },
-  { name: 'titleColor',       label: 'Title Color',       type: 'text' },
-  { name: 'description',      label: 'Description',       type: 'textarea' },
-  { name: 'descriptionColor', label: 'Description Color', type: 'text' },
-  { name: 'buttonText',       label: 'Button Text',       type: 'text' },
-  { name: 'buttonTextColor',  label: 'Button Text Color', type: 'text' },
-  { name: 'buttonBgColor',    label: 'Button Background', type: 'text' },
-  { name: 'buttonUrl',        label: 'Button Link',       type: 'text' },
-];
-
-export const MySectionDefaultData = {
-  title: "Section Title",
-  description: "Section description.",
-  buttonText: "Click Here",
-  buttonUrl: "#"
-};
-
-export const MySection = component$<MySectionProps>(({ data, order, editable = false }) => {
-  return (
-    <section style={`order: ${order}; padding: 4rem 1rem; background: var(--surface-2);`}>
-      <div style={`max-width: 54rem; margin: 0 auto; display: flex; flex-direction: column; gap: ${spacing.md}; text-align: center; align-items: center;`}>
-
-        {/* Text element */}
-        {(data.title || editable) && (
-          <h2
-            data-field="title"
-            data-default-color="var(--text-primary)"
-            style={`
-              margin: 0;
-              font-size: 2.25rem;
-              font-weight: ${data.titleWeight || '600'};
-              font-style: ${data.titleStyle || 'normal'};
-              color: ${data.titleColor || 'var(--text-primary)'};
-              background: ${data.titleHighlight || 'transparent'};
-              cursor: ${editable ? 'text' : 'default'};
-            `}
-          >
-            {data.title || "Section Title"}
-          </h2>
-        )}
-
-        {/* Description */}
-        {(data.description || editable) && (
-          <p
-            data-field="description"
-            data-default-color="var(--text-secondary)"
-            style={`
-              margin: 0;
-              color: ${data.descriptionColor || 'var(--text-secondary)'};
-              background: ${data.descriptionHighlight || 'transparent'};
-              font-weight: ${data.descriptionWeight || '400'};
-              font-style: ${data.descriptionStyle || 'normal'};
-              line-height: 1.6;
-              cursor: ${editable ? 'text' : 'default'};
-            `}
-          >
-            {data.description || "Description"}
-          </p>
-        )}
-
-        {/* Button */}
-        {(data.buttonText || editable) && (
-          <a
-            data-field="buttonText"
-            data-element-type="button"
-            data-link-field="buttonUrl"
-            data-color-field="buttonBgColor"
-            data-current-color={data.buttonBgColor || 'var(--button-primary-bg)'}
-            data-default-color="var(--button-primary-text)"
-            data-default-bg="var(--button-primary-bg)"
-            href={!editable ? (data.buttonUrl ?? '#') : '#'}
-            onClick$={(e) => editable && e.preventDefault()}
-            style={`
-              display: inline-flex; align-items: center; justify-content: center;
-              height: 3rem; padding: 0 1.5rem; border-radius: 9999px;
-              background: ${data.buttonBgColor || 'var(--button-primary-bg)'};
-              color: ${data.buttonTextColor || 'var(--button-primary-text)'};
-              text-decoration: none; font-weight: 600;
-              cursor: ${editable ? 'text' : 'pointer'};
-            `}
-          >
-            {data.buttonText || "Click Here"}
-          </a>
-        )}
-
-      </div>
-    </section>
-  );
-});
 ```
 
+Implement a matching `renderIcon(key?: string)` function that outputs clean inline SVG markup with a sensible fallback.
+
 ---
 
-## Registration Checklist
+## 7. Responsive Design Standards (Desktop, Tablet, Mobile)
 
-When creating a new section, update all of these files:
+All sections must look high-quality, professional, and authentic on physical mobile devices, tablets, and inside the Visual Builder's live device switcher frames.
 
-- [ ] **`/src/components/pagex/MySectionSchema`** — export schema + defaultData + component
-- [ ] **`/src/components/page/SectionSchemas.ts`** — import + add to `ComponentSchemas` and `ComponentDefaultData`
-- [ ] **`/src/components/page/PageSections.tsx`** — import component + add `case "my_section":` to the render switch
-- [ ] **`/src/components/page/SectionPickerModal.tsx`** — add entry to the appropriate category in `SECTION_GROUPS`
+### A. Horizontal & Vertical Padding Standard
+- **Left / Right (Horizontal) Padding:**
+  - **Desktop (1025px+):** `4rem`
+  - **Tablet (641px - 1024px):** `2rem`
+  - **Mobile (≤ 640px):** `1rem`
+- **Top / Bottom (Vertical) Padding:**
+  - **Preserve Intentional Spacing:** Always maintain intentional top and bottom padding per section design (e.g. Hero body: `5rem` top / `3rem` bottom; split sections: `5.5rem` top / `5.5rem` bottom).
+  - **Never use 4-way shorthand** (e.g. `padding: 1rem !important`) that accidentally flattens vertical section spacing. Use `padding-left` and `padding-right` overrides.
+
+### B. Dual Breakpoint Coverage: Physical Media Queries + Visual Builder Simulation
+Because the Visual Builder previews mobile (`390px`) and tablet (`768px`) modes inside an iframe / frame on large desktop screens, standard `@media (max-width: 640px)` queries do not trigger on a 1440px monitor.
+
+Every section component must define both:
+1. Standard CSS `@media` queries for real browser viewports:
+   - `@media (min-width: 641px) and (max-width: 1024px)` (Tablet)
+   - `@media (max-width: 640px)` (Mobile)
+2. Scoped Visual Builder device mode selectors:
+   - `:global([data-device-mode="tablet"]) .my-section`
+   - `:global([data-device-mode="mobile"]) .my-section`
+
+```css
+/* Example Scoped Component CSS Pattern */
+.my-section {
+  padding: 5rem 4rem; /* Desktop: intentional top/bottom + 4rem horizontal */
+}
+
+@media (min-width: 641px) and (max-width: 1024px) {
+  .my-section {
+    padding: 5rem 2rem;
+  }
+}
+
+@media (max-width: 640px) {
+  .my-section {
+    padding: 3.5rem 1rem;
+  }
+}
+
+:global([data-device-mode="tablet"]) .my-section {
+  padding-left: 2rem !important;
+  padding-right: 2rem !important;
+}
+
+:global([data-device-mode="mobile"]) .my-section {
+  padding-left: 1rem !important;
+  padding-right: 1rem !important;
+}
+```
+
+### C. Responsive Typography Scaling
+- **H1 / Main Titles:**
+  - Desktop: `clamp(2.5rem, 5.5vw, 4.5rem)`
+  - Tablet: `2.5rem`
+  - Mobile: `1.875rem` (line-height: `1.15`, letter-spacing: `-0.02em`)
+- **H2 / Subheadings:**
+  - Desktop: `clamp(2rem, 4vw, 3.25rem)`
+  - Tablet: `2.15rem`
+  - Mobile: `1.65rem` (line-height: `1.2`)
+- **Subtitles & Descriptions:**
+  - Desktop: `1.05rem - 1.25rem`
+  - Tablet: `1.05rem`
+  - Mobile: `0.95rem` (line-height: `1.55`)
+
+### D. Component Layout Collapsing
+- **Multi-column and split sections:** Collapse to vertical stack (`flex-direction: column !important`) on tablet and mobile.
+- **Tabbed navigation (e.g., UseCases):** Tab navigation list becomes full width (`width: 100% !important; border-right: none !important; border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;`).
+- **Button groups:** Set `flex-direction: column !important; width: 100% !important;` with full-width primary/secondary buttons (`width: 100% !important; max-width: 100% !important; justify-content: center !important`).
+- **Navbars:** Collapse menu links to mobile hamburger toggle (`.sc-nav-menu { display: none !important; } .sc-mobile-toggle { display: block !important; }`).
+
+### E. App Chrome Protection
+Never set `data-device-mode` on `document.documentElement` (`<html>`), because global typography rules with `!important` would bleed into the app topbar, modals, and slide-overs. Device simulation mode must only be applied to `.page-editor-workspace` and `.page-editor-frame`.
+
+---
+
+## 8. SEO & Semantic Accessibility Standards
+
+Search engines, social crawlers, and assistive technologies evaluate page structure, semantic landmarks, and structured microdata. Every section component must adhere to these standards:
+
+### A. Semantic Landmark Roles & Schema.org Microdata
+- **Header / Navigation Sections:**
+  ```tsx
+  <header
+    role="banner"
+    itemScope
+    itemType="https://schema.org/WPHeader"
+    class="sc-navbar-header"
+  >
+    <nav
+      role="navigation"
+      aria-label="Main Navigation"
+      itemScope
+      itemType="https://schema.org/SiteNavigationElement"
+      class="sc-nav-menu"
+    >
+      {links.map((link) => (
+        <a href={link.url} itemProp="url">
+          <span itemProp="name">{link.label}</span>
+        </a>
+      ))}
+    </nav>
+  </header>
+  ```
+- **Footer Sections:**
+  ```tsx
+  <footer
+    role="contentinfo"
+    itemScope
+    itemType="https://schema.org/WPFooter"
+    class="sc-footer-section"
+  >
+    <nav
+      role="navigation"
+      aria-label="Footer Navigation"
+      itemScope
+      itemType="https://schema.org/SiteNavigationElement"
+    >
+      {/* Footer links */}
+    </nav>
+  </footer>
+  ```
+- **Content Sections:**
+  - Wrap body sections with `<section>` (never a plain anonymous `<div>` for the outermost container).
+  - Add `aria-labelledby="section-title-{id}"` or descriptive `aria-label` when applicable.
+
+### B. Heading Hierarchy (Strict H1 → H2 → H3)
+- **Single `<h1>` Rule:** There must be exactly one `<h1>` per page, reserved for the primary hero section (`SuperConsoleHeroSection` or `LandingHeroSection`).
+- **Section Headlines (`<h2>`):** All body sections (features, use cases, pricing, testimonials, FAQ, footer) must use `<h2>` for their main headline.
+- **Card, Item & Tab Titles (`<h3>` or `<h4>`):** Feature cards, use-case tabs, module titles, and footer column titles must use `<h3>` (or `<h4>` if nested inside an already subdivided subsection).
+- **No Level Skipping:** Never skip heading levels (e.g., jumping from `<h1>` directly to `<h4>`).
+
+### C. Image SEO & Web Vitals (LCP / CLS)
+- **Descriptive Alt Text:** Every `<img>` tag must include a descriptive `alt` attribute. If an image is purely decorative, use `alt=""` and `aria-hidden="true"`.
+- **Preload & Fetch Priority:**
+  - Above-the-fold hero images: `loading="eager" fetchPriority="high" decoding="async"`.
+  - Below-the-fold images: `loading="lazy" decoding="async"`.
+- **Layout Shift Prevention (CLS):** Always provide explicit `width` and `height` attributes or a CSS `aspect-ratio` to avoid layout shifts during asset loading.
+
+### D. Navigation & Social Link Standards
+- **External & Social Links:** Use `rel="noopener noreferrer" target="_blank"` and include descriptive `aria-label`s (e.g. `aria-label="Visit our GitHub profile (opens in new tab)"`).
+- **Semantic Anchors vs. Buttons:**
+  - Use `<a>` tags for navigation destinations that have a URL (`href`).
+  - Use `<button type="button">` for UI actions (tab switching, modal opening, mobile drawer toggle).
+  - On mobile menu toggle buttons, include `aria-label="Toggle navigation menu"` and `aria-expanded={isMenuOpen.value}`.
+
+---
+
+## 9. Complete Registration Checklist
+
+When creating or modifying a section, always complete every item in this checklist:
+
+### Desktop App (`businesskit`):
+- [ ] **Section Component & Schema:** `src/components/pagex/[<theme>/]MySection.tsx`
+- [ ] **Theme Exports:** Export schema, default data, and component in `src/components/pagex/<theme>/index.ts`
+- [ ] **Section Schemas:** Register in `src/components/page/SectionSchemas.ts` (`ComponentSchemas` + `ComponentDefaultData`)
+- [ ] **Canvas Renderer:** Add case to `src/components/page/PageSections.tsx`
+- [ ] **Section Picker:** Add item and SVG preview in `src/components/page/SectionPickerModal.tsx`
+- [ ] **Responsive Breakpoints:** Verify desktop (4rem), tablet (2rem), and mobile (1rem) responsive padding and device-mode rules.
+- [ ] **SEO Compliance:** Verify HTML5 landmarks (`header[role=banner]`, `footer[role=contentinfo]`, `nav`), single `h1`, and Schema.org microdata.
+
+### Web Portal (`businesskit-web`):
+- [ ] **Copy/Sync Component:** `businesskit-web/src/components/pagex/[<theme>/]MySection.tsx`
+- [ ] **Theme Exports:** `businesskit-web/src/components/pagex/<theme>/index.ts`
+- [ ] **Section Schemas:** `businesskit-web/src/components/SectionSchemas.ts`
+- [ ] **Web Registry:** Register renderer in `businesskit-web/src/components/pagex/registry.tsx`
+- [ ] **Documentation Mirror:** Keep `businesskit-web/src/components/pagex/page-section-guide.md` updated.
+
+### Build & Verification:
+- [ ] Run `npm run build.types` & `npm run lint` in root.
+- [ ] Run `npm --prefix businesskit-web run build.types` & `npm --prefix businesskit-web run lint`.
+
+---
+
+## 10. Dynamic Custom Components (`user_components` & Visual Builder)
+
+For bespoke widgets that are generated by the Autonomous Copilot or imported as custom code:
+
+1. **Storage**: Stored in Turso `user_components` table (`id`, `profile_id`, `name`, `html`, `css`, `js`, `schema`).
+2. **Page Reference**: In `page.sections`, referenced as:
+   ```json
+   { "id": "sec-custom-1", "type": "custom", "component_id": "comp_abc123", "enabled": true }
+   ```
+3. **Editable Visual Builder Attributes (Required in HTML)**:
+   - `contenteditable="true"`: Enables direct canvas typing.
+   - `data-field="<fieldName>"`: Identifies the field path (e.g. `data-field="title"`).
+   - `data-element-type="text|button|image|link|color"`: Connects to the Visual Builder styling tooltip.
+   - Scoped CSS: Always prefix CSS selectors with `.comp-<name>` to avoid styling conflicts.
+

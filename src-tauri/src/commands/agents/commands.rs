@@ -176,6 +176,33 @@ const BUILTIN_COMMANDS: &[BuiltinSeed] = &[
         domain_tags: &["pages"],
         required_tools: &["page_list"],
     },
+    BuiltinSeed {
+        id: "cmd_update_page",
+        name: "Update Website Page",
+        slash: "/update-page",
+        description: "Update sections, copy, or settings on an existing page",
+        prompt_template: Some("/update-page "),
+        domain_tags: &["pages"],
+        required_tools: &["page_update"],
+    },
+    BuiltinSeed {
+        id: "cmd_create_component",
+        name: "Create Custom Component",
+        slash: "/create-component",
+        description: "Generate a custom HTML/CSS/JS component saved in user_components",
+        prompt_template: Some("/create-component "),
+        domain_tags: &["pages"],
+        required_tools: &["component_create"],
+    },
+    BuiltinSeed {
+        id: "cmd_list_components",
+        name: "List Custom Components",
+        slash: "/list-components",
+        description: "List all custom components stored in user_components",
+        prompt_template: Some("/list-components "),
+        domain_tags: &["pages"],
+        required_tools: &["component_list"],
+    },
 ];
 
 /// Ensures default built-in commands exist in the database for the active profile.

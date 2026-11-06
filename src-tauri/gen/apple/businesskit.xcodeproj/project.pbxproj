@@ -486,7 +486,7 @@
 				TargetAttributes = {
 					C711DC56402DD5417FBE9F5A = {
 						DevelopmentTeam = 2C77ZB7Z5U;
-						ProvisioningStyle = Manual;
+						ProvisioningStyle = Automatic;
 					};
 				};
 			};
@@ -566,7 +566,7 @@
 				CODE_SIGN_IDENTITY = "Apple Distribution";
 				"CODE_SIGN_IDENTITY[sdk=iphoneos*]" = "Apple Distribution";
 				CODE_SIGN_STYLE = Manual;
-				DEVELOPMENT_TEAM = 2C77ZB7Z5U;
+				DEVELOPMENT_TEAM = "2C77ZB7Z5U";
 				ENABLE_BITCODE = NO;
 				"EXCLUDED_ARCHS[sdk=iphoneos*]" = x86_64;
 				FRAMEWORK_SEARCH_PATHS = (
@@ -637,6 +637,8 @@
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				VALID_ARCHS = arm64;
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = "2C77ZB7Z5U";
 			};
 			name = debug;
 		};

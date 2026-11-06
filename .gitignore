@@ -39,6 +39,7 @@ businesskit-router
 businesskit-web
 businesskit-cloud
 businesskit-app-*
+sessions
 
 # Logs
 logs

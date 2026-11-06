@@ -1,5 +1,6 @@
-import { component$, useSignal } from "@builder.io/qwik";
+import { $, component$, useSignal } from "@builder.io/qwik";
 import type { Signal } from "@builder.io/qwik";
+import { invoke } from "@tauri-apps/api/core";
 import { PageSections } from "~/components/page/PageSections";
 import { SectionPickerModal } from "~/components/page/SectionPickerModal";
 import { ComponentDefaultData } from "~/components/page/SectionSchemas";
@@ -18,9 +19,40 @@ export const PageComponents = component$<PageComponentsProps>((props) => {
   const isPickerOpen = useSignal(false);
   const { visualPageContent, customComponents, availableCustomComponents } = props;
 
+  const openPicker$ = $(async () => {
+    try {
+      const comps: any = await invoke("get_user_components").catch((err) => {
+        console.error("[PageComponents] Error fetching user components:", err);
+        return [];
+      });
+      if (Array.isArray(comps)) {
+        const map: Record<string, CustomComponentData> = {};
+        comps.forEach((c) => {
+          if (c && c.id) {
+            map[c.id] = {
+              html: c.html || "",
+              css: c.css || "",
+              schema: c.schema || "",
+            };
+          }
+        });
+        customComponents.value = { ...customComponents.value, ...map };
+        availableCustomComponents.value = comps.map((c) => ({
+          id: c.id,
+          name: c.name || "Custom Component",
+          thumbnailUrl: c.thumbnail_url || null,
+          collection: c.collection || "Custom",
+        }));
+      }
+    } catch (e) {
+      console.error("[PageComponents] Failed to refresh custom components:", e);
+    }
+    isPickerOpen.value = true;
+  });
+
   return (
     <>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.875rem" }}>
+        <div class="hide-on-mobile hide-on-tablet visual-builder-heading" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.875rem" }}>
           <div
             style={{
               fontSize: "0.75rem",
@@ -40,7 +72,7 @@ export const PageComponents = component$<PageComponentsProps>((props) => {
             <p style={{ color: "var(--text-secondary)", margin: 0 }}>No sections added yet.</p>
             <button
               type="button"
-              onClick$={() => (isPickerOpen.value = true)}
+              onClick$={openPicker$}
               style={{
                 marginTop: "1rem",
                 padding: "0.5rem 1rem",
@@ -55,7 +87,7 @@ export const PageComponents = component$<PageComponentsProps>((props) => {
             </button>
           </div>
         ) : (
-          <div style={{ border: "1px dashed var(--border)", borderRadius: borderRadius.lg, padding: "2px", overflow: "hidden" }}>
+          <div style={{ border: "1px dashed var(--border)", borderRadius: borderRadius.lg, padding: "0", overflow: "hidden" }}>
             <PageSections
               content={visualPageContent.value}
               customComponents={customComponents.value}
@@ -70,7 +102,7 @@ export const PageComponents = component$<PageComponentsProps>((props) => {
         {/* Floating Action Button to Add Section */}
         <button
           type="button"
-          onClick$={() => (isPickerOpen.value = true)}
+          onClick$={openPicker$}
           style={{
             position: "fixed",
             bottom: "2rem",

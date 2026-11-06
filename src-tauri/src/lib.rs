@@ -577,6 +577,7 @@ pub fn run() {
             commands::pages::create_page,
             commands::pages::update_page,
             commands::pages::delete_page,
+            commands::pages::get_user_components,
             // Phase 2 — Page Settings
             commands::profile::get_page_settings,
             commands::profile::update_page_settings,

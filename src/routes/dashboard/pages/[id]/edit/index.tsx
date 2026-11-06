@@ -15,6 +15,7 @@ export const onStaticGenerate: StaticGenerateHandler = () => {
   };
 };
 import { invoke } from "@tauri-apps/api/core";
+import { LuLaptop, LuTablet, LuSmartphone } from "@qwikest/icons/lucide";
 import { useAppContext } from "~/lib/app-context";
 import { designSystem } from "~/lib/design-system";
 import { PageComponents } from "~/components/page/PageComponents";
@@ -24,14 +25,113 @@ const { spacing, borderRadius, typography } = designSystem;
 export default component$(() => {
   useStylesScoped$(`
     .pages-container {
-      padding: ${spacing.lg};
+      padding: var(--page-padding);
+    }
+
+    .page-editor-workspace {
+      width: 100%;
+      min-height: calc(100vh - 4rem);
+      box-sizing: border-box;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 0 !important;
+      transition: background 0.25s ease;
+    }
+    .page-editor-workspace.mode-desktop {
+      background: transparent;
+      padding: 0 !important;
+    }
+    .page-editor-workspace.mode-tablet,
+    .page-editor-workspace.mode-mobile {
+      background: var(--surface-2);
+      padding: 0 !important;
+    }
+
+    .mobile-page-top-bar {
+      display: none;
+      width: 100%;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      margin-bottom: 0.75rem;
+      box-sizing: border-box;
+    }
+    .mobile-page-top-title {
+      font-size: 1.05rem;
+      font-weight: 700;
+      color: var(--text-primary);
+      margin: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      flex: 1;
+      min-width: 0;
+    }
+    .mobile-device-switcher {
+      display: flex;
+      align-items: center;
+      background: var(--surface-3);
+      border-radius: 6px;
+      padding: 2px;
+      gap: 2px;
+      flex-shrink: 0;
+    }
+    .mobile-device-switcher .device-btn {
+      padding: 5px 8px;
+      border-radius: 4px;
+      border: none;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.15s;
+      background: transparent;
+      color: var(--text-secondary);
+    }
+    .mobile-device-switcher .device-btn.active {
+      background: var(--surface-2);
+      color: var(--text-primary);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
     }
     @media (max-width: 640px) {
-      .pages-container {
-        padding-left: 1rem;
-        padding-right: 1rem;
-        padding-bottom: 1rem;
+      .mobile-page-top-bar {
+        display: flex;
       }
+    }
+    .page-editor-frame {
+      width: 100%;
+      box-sizing: border-box;
+      position: relative;
+      background: var(--surface-1);
+      transition: max-width 0.3s cubic-bezier(0.4, 0, 0.2, 1), border-radius 0.3s ease, box-shadow 0.3s ease, border 0.3s ease;
+      container-type: inline-size;
+    }
+    .page-editor-frame.device-frame-desktop {
+      max-width: 100%;
+      border-radius: 0;
+      border: none;
+      box-shadow: none;
+    }
+    .page-editor-frame.device-frame-tablet {
+      max-width: 768px;
+      margin: 0 auto;
+      border-radius: 20px;
+      border: 8px solid var(--surface-3);
+      box-shadow: 0 20px 50px -12px rgba(0, 0, 0, 0.25), 0 0 0 1px var(--border);
+      overflow: hidden;
+    }
+    .page-editor-frame.device-frame-mobile {
+      max-width: 390px;
+      margin: 0 auto;
+      border-radius: 38px;
+      border: 8px solid var(--surface-3);
+      box-shadow: 0 25px 60px -15px rgba(0, 0, 0, 0.35), 0 0 0 1px var(--border);
+      overflow: hidden;
+    }
+    .device-sim-bar {
+      user-select: none;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     }
     
     .switch-track {
@@ -223,6 +323,32 @@ export default component$(() => {
         excerptValue.value = "";
         visualPageContent.value = [];
       }
+
+      // Load custom components from Turso user_components
+      try {
+        const comps: any = await invoke("get_user_components").catch(() => []);
+        if (Array.isArray(comps)) {
+          const map: Record<string, CustomComponentData> = {};
+          comps.forEach((c) => {
+            if (c && c.id) {
+              map[c.id] = {
+                html: c.html || "",
+                css: c.css || "",
+                schema: c.schema || "",
+              };
+            }
+          });
+          customComponents.value = map;
+          availableCustomComponents.value = comps.map((c) => ({
+            id: c.id,
+            name: c.name || "Custom Component",
+            thumbnailUrl: null,
+            collection: c.collection || null,
+          }));
+        }
+      } catch (e) {
+        console.error("[PageEditor] failed to load custom components:", e);
+      }
     } catch (err: any) {
       console.error("Failed to load page details:", err);
     } finally {
@@ -269,44 +395,206 @@ export default component$(() => {
     }
   });
 
+  const deviceMode = useSignal<"desktop" | "tablet" | "mobile">("desktop");
+  const setDeviceMode = $((mode: "desktop" | "tablet" | "mobile") => {
+    deviceMode.value = mode;
+    if (typeof window !== "undefined") {
+      localStorage.setItem("bk-pages-device-mode", mode);
+      document.dispatchEvent(new CustomEvent('page-device-mode', { detail: mode }));
+    }
+  });
+
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(() => {
+    if (typeof window !== "undefined") {
+      const saved = localStorage.getItem("bk-pages-device-mode") as "desktop" | "tablet" | "mobile" | null;
+      let initialMode: "desktop" | "tablet" | "mobile" = "desktop";
+      if (saved && ["desktop", "tablet", "mobile"].includes(saved)) {
+        initialMode = saved;
+      } else if (window.innerWidth <= 640) {
+        initialMode = "mobile";
+      } else if (window.innerWidth <= 1024) {
+        initialMode = "tablet";
+      }
+      deviceMode.value = initialMode;
+    }
     const handler = (e: any) => {
       onSave(e.detail as "draft" | "publish");
     };
+    const deviceHandler = (e: any) => {
+      if (e.detail && ["desktop", "tablet", "mobile"].includes(e.detail)) {
+        deviceMode.value = e.detail;
+      }
+    };
     document.addEventListener('do-page-save', handler);
-    return () => document.removeEventListener('do-page-save', handler);
+    document.addEventListener('page-device-mode', deviceHandler);
+    return () => {
+      document.removeEventListener('do-page-save', handler);
+      document.removeEventListener('page-device-mode', deviceHandler);
+    };
   });
 
   const customComponents = useSignal<Record<string, CustomComponentData>>({});
   const availableCustomComponents = useSignal<{ id: string; name: string; thumbnailUrl: string | null; collection: string | null }[]>([]);
 
   return (
-    <>
-        {loading.value ? (
-          <div style={{ padding: spacing.lg, textAlign: "center", color: "var(--text-secondary)" }}>
-            Loading page editor...
-          </div>
-        ) : (
-          <>
-            {errorMsg.value && (
-              <div style={{ marginBottom: spacing.lg }}>
-                <p style={{ color: "var(--error)", fontSize: typography.sizes.sm, margin: 0 }}>
-                  {errorMsg.value}
-                </p>
+    <div
+      class={`page-editor-workspace mode-${deviceMode.value}`}
+      data-device-mode={deviceMode.value}
+    >
+      {/* Mobile Page-Top Header: Page Title + Device Switcher [Laptop] [Tablet] [Mobile] */}
+      <div class="mobile-page-top-bar">
+        <h1 class="mobile-page-top-title">
+          {titleValue.value || "Untitled Page"}
+        </h1>
+
+        <div
+          class="mobile-device-switcher"
+          role="group"
+          aria-label="Preview Device Mode"
+        >
+          <button
+            type="button"
+            onClick$={() => setDeviceMode("desktop")}
+            title="Laptop / Desktop View (100%)"
+            class={`device-btn ${deviceMode.value === "desktop" ? "active" : ""}`}
+          >
+            <LuLaptop style="width:14px;height:14px;" />
+          </button>
+          <button
+            type="button"
+            onClick$={() => setDeviceMode("tablet")}
+            title="Tablet View (768px)"
+            class={`device-btn ${deviceMode.value === "tablet" ? "active" : ""}`}
+          >
+            <LuTablet style="width:14px;height:14px;" />
+          </button>
+          <button
+            type="button"
+            onClick$={() => setDeviceMode("mobile")}
+            title="Mobile View (390px)"
+            class={`device-btn ${deviceMode.value === "mobile" ? "active" : ""}`}
+          >
+            <LuSmartphone style="width:14px;height:14px;" />
+          </button>
+        </div>
+      </div>
+
+      {loading.value ? (
+        <div style={{ padding: spacing.lg, textAlign: "center", color: "var(--text-secondary)" }}>
+          Loading page editor...
+        </div>
+      ) : (
+        <>
+          {errorMsg.value && (
+            <div style={{ marginBottom: spacing.lg, width: "100%", maxWidth: deviceMode.value === "desktop" ? "100%" : (deviceMode.value === "tablet" ? "768px" : "390px") }}>
+              <p style={{ color: "var(--error)", fontSize: typography.sizes.sm, margin: 0 }}>
+                {errorMsg.value}
+              </p>
+            </div>
+          )}
+
+          <div
+            class={`page-editor-frame device-frame-${deviceMode.value}`}
+            data-device-mode={deviceMode.value}
+          >
+            {/* Tablet Mock Bezel Bar */}
+            {deviceMode.value === "tablet" && (
+              <div
+                class="device-sim-bar"
+                style={{
+                  height: "30px",
+                  background: "var(--surface-2)",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: "0.5rem",
+                  fontSize: "0.6875rem",
+                  fontWeight: 500,
+                  color: "var(--text-secondary)",
+                  borderBottom: "1px solid var(--border)",
+                }}
+              >
+                <span style={{ width: "6px", height: "6px", borderRadius: "50%", background: "var(--text-secondary)", opacity: 0.6 }} />
+                <span>Tablet Preview • 768px</span>
               </div>
             )}
 
+            {/* Mobile Mock Notch Bar */}
+            {deviceMode.value === "mobile" && (
+              <div
+                class="device-sim-bar"
+                style={{
+                  height: "36px",
+                  background: "var(--surface-2)",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  padding: "0 1.25rem",
+                  fontSize: "0.6875rem",
+                  fontWeight: 600,
+                  color: "var(--text-secondary)",
+                  borderBottom: "1px solid var(--border)",
+                }}
+              >
+                <span>9:41</span>
+                {/* Dynamic Island notch */}
+                <div
+                  style={{
+                    width: "80px",
+                    height: "18px",
+                    background: "var(--text-primary)",
+                    borderRadius: "9px",
+                    opacity: 0.9,
+                  }}
+                />
+                <span style={{ fontSize: "0.625rem", opacity: 0.8 }}>5G</span>
+              </div>
+            )}
 
+            <div
+              style={{
+                width: "100%",
+                overflowX: "hidden",
+                boxSizing: "border-box",
+                padding: "0",
+              }}
+            >
+              <PageComponents 
+                visualPageContent={visualPageContent}
+                customComponents={customComponents}
+                availableCustomComponents={availableCustomComponents}
+              />
+            </div>
 
-            <PageComponents 
-              visualPageContent={visualPageContent}
-              customComponents={customComponents}
-              availableCustomComponents={availableCustomComponents}
-            />
-          </>
-        )}
-    </>
+            {/* Mobile Mock Home Indicator Bar */}
+            {deviceMode.value === "mobile" && (
+              <div
+                class="device-sim-bar"
+                style={{
+                  height: "22px",
+                  background: "var(--surface-2)",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  borderTop: "1px solid var(--border)",
+                }}
+              >
+                <div
+                  style={{
+                    width: "120px",
+                    height: "4px",
+                    borderRadius: "2px",
+                    background: "var(--text-secondary)",
+                    opacity: 0.4,
+                  }}
+                />
+              </div>
+            )}
+          </div>
+        </>
+      )}
+    </div>
   );
 });
 

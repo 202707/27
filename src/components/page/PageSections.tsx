@@ -2,13 +2,22 @@ import { component$, $, useSignal } from "@builder.io/qwik";
 import { designSystem } from "~/lib/design-system";
 import { CategorySections } from "~/components/public/CategorySections";
 import type { HomeCategorySection, SectionBlock, CustomComponentData } from "~/lib/types";
-import { SectionEditorTooltip } from "~/components/page/SectionEditorTooltip";
+import { SectionEditorTooltip, type TooltipState } from "~/components/page/SectionEditorTooltip";
 import { SectionWrapper } from "~/components/page/SectionWrapper";
 import { SectionEditorModal } from "~/components/page/SectionEditorModal";
 
 import { HeroSliderSection } from "~/components/pagex/HeroSliderSection";
 import { HeroSliderSection2 } from "~/components/pagex/HeroSliderSection2";
 import { HeroSection } from "~/components/pagex/HeroSection";
+import { LandingHeroSection } from "~/components/pagex/LandingHeroSection";
+import {
+  SuperConsoleNavbarSection,
+  SuperConsoleHeroSection,
+  SuperConsoleUseCasesSection,
+  SuperConsoleWorkspaceSection,
+  SuperConsoleUnderTheHoodSection,
+  SuperConsoleFooterSection,
+} from "~/components/pagex/superconsole";
 import { TextSection } from "~/components/pagex/TextSection";
 import { TextLeftSection } from "~/components/pagex/TextLeftSection";
 import { ShowLinks } from "~/components/pagex/ShowLinks";
@@ -47,23 +56,44 @@ const rgbToHex = (rgb: string) => {
     ("0" + parseInt(match[3], 10).toString(16)).slice(-2);
 };
 
+const formatSectionTitle = (type: string) => {
+  const map: Record<string, string> = {
+    sc_navbar: "SuperConsole Navbar",
+    superconsole_navbar: "SuperConsole Navbar",
+    superconsoleNavbar: "SuperConsole Navbar",
+    sc_hero: "SuperConsole Hero",
+    superconsole_hero: "SuperConsole Hero",
+    superconsoleHero: "SuperConsole Hero",
+    sc_use_cases: "SuperConsole Use Cases",
+    superconsole_use_cases: "SuperConsole Use Cases",
+    superconsoleUseCases: "SuperConsole Use Cases",
+    sc_workspace: "SuperConsole Workspace",
+    superconsole_workspace: "SuperConsole Workspace",
+    superconsoleWorkspace: "SuperConsole Workspace",
+    sc_footer: "SuperConsole Footer",
+    superconsole_footer: "SuperConsole Footer",
+    superconsoleFooter: "SuperConsole Footer",
+    landing_hero: "Landing Hero",
+    landingHero: "Landing Hero",
+  };
+  return map[type] || type.replace(/_/g, ' ').replace(/\b\w/g, (l) => l.toUpperCase());
+};
+
+const sanitizeTextWithBr = (rawHtml: string): string => {
+  if (!rawHtml) return '';
+  return rawHtml
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<br\s*\/?[^>]*>/gi, '<br>')
+    .replace(/<\/?(?:div|p)[^>]*>/gi, '<br>')
+    .replace(/<(?!\/?br\b)[^>]*>/gi, '')
+    .replace(/(?:<br\s*\/?>\s*)+/gi, '<br>')
+    .replace(/^<br\s*\/?>|<br\s*\/?>$/gi, '')
+    .trim();
+};
+
 export const PageSections = component$<PageSectionsProps>((props) => {
   const { content, categorySections = [], previewMode = false, editable = false, onUpdate$ } = props;
-  const activeTooltip = useSignal<{
-    x: number;
-    y: number;
-    fieldName: string;
-    currentValue: string;
-    sectionIndex: number;
-    propertyType: 'text' | 'color' | 'image' | 'link' | 'box' | 'button';
-    currentColor?: string;
-    colorField?: string;
-    defaultColor?: string;
-    defaultBgColor?: string;
-    weight?: string;
-    style?: string;
-    color?: string;
-  } | null>(null);
+  const activeTooltip = useSignal<TooltipState | null>(null);
 
   const editingSectionIndex = useSignal<number | null>(null);
 
@@ -107,8 +137,10 @@ export const PageSections = component$<PageSectionsProps>((props) => {
     const sectionData = content[index].data || {};
     
     activeTooltip.value = {
-      x: rect.left,
-      y: rect.bottom + 8,
+      x: rect.left + rect.width / 2,
+      y: rect.bottom,
+      elementTop: rect.top,
+      elementBottom: rect.bottom,
       fieldName: 'bgColor',
       currentValue: '',
       sectionIndex: index,
@@ -205,8 +237,10 @@ export const PageSections = component$<PageSectionsProps>((props) => {
       
       const rect = (el as HTMLElement).getBoundingClientRect();
       activeTooltip.value = {
-        x: rect.left,
+        x: rect.left + rect.width / 2,
         y: rect.bottom,
+        elementTop: rect.top,
+        elementBottom: rect.bottom,
         fieldName,
         currentValue,
         sectionIndex,
@@ -266,7 +300,15 @@ export const PageSections = component$<PageSectionsProps>((props) => {
       const sectionIndex = sectionEl ? parseInt(sectionEl.getAttribute('data-section-index') || '0', 10) : 0;
       
       const isHtmlField = fieldName === 'htmlContent' || fieldName === 'richtext' || fieldName.toLowerCase().includes('html') || fieldName.toLowerCase().includes('richtext');
-      const newText = isHtmlField ? (target.innerHTML || target.textContent || '') : (target.innerText || target.textContent || '');
+      const hasBr = !!(target.innerHTML && target.innerHTML.includes('<br'));
+      let newText = '';
+      if (isHtmlField) {
+        newText = target.innerHTML || '';
+      } else if (hasBr) {
+        newText = sanitizeTextWithBr(target.innerHTML || '');
+      } else {
+        newText = (target.textContent || '').replace(/<!--[\s\S]*?-->/g, '').trim();
+      }
       onSectionFieldUpdate$(fieldName, newText, sectionIndex);
     }
   });
@@ -285,9 +327,18 @@ export const PageSections = component$<PageSectionsProps>((props) => {
       fieldElements.forEach((el) => {
         const fieldName = el.getAttribute('data-field');
         const elementType = el.getAttribute('data-element-type');
-        if (fieldName && elementType !== 'image' && elementType !== 'link') {
+        const isContentEditable = el.getAttribute('contenteditable') === 'true';
+        if (fieldName && isContentEditable && elementType !== 'image' && elementType !== 'link') {
           const isHtmlField = fieldName === 'htmlContent' || fieldName === 'richtext' || fieldName.toLowerCase().includes('html') || fieldName.toLowerCase().includes('richtext');
-          const text = isHtmlField ? (el.innerHTML || el.textContent || '') : (el.textContent || '');
+          const hasBr = !!(el.innerHTML && el.innerHTML.includes('<br'));
+          let text = '';
+          if (isHtmlField) {
+            text = el.innerHTML || '';
+          } else if (hasBr) {
+            text = sanitizeTextWithBr(el.innerHTML || '');
+          } else {
+            text = (el.textContent || '').replace(/<!--[\s\S]*?-->/g, '').trim();
+          }
           const pathParts = fieldName.split('.');
           let current = newData;
           for (let i = 0; i < pathParts.length - 1; i++) {
@@ -371,6 +422,93 @@ export const PageSections = component$<PageSectionsProps>((props) => {
                 case "hero_slider_2":
                 case "heroSlider2":
                   return <HeroSliderSection2 data={section.data || {}} order={index} editable={editable} />;
+                case "landing_hero":
+                case "landingHero":
+                case "hero_landing":
+                case "heroLanding":
+                  return (
+                    <LandingHeroSection
+                      data={section.data || {}}
+                      order={index}
+                      editable={editable}
+                      previewMode={previewMode}
+                    />
+                  );
+                case "sc_navbar":
+                case "superconsole_navbar":
+                case "superconsoleNavbar":
+                  return (
+                    <SuperConsoleNavbarSection
+                      data={section.data || {}}
+                      order={index}
+                      editable={editable}
+                      previewMode={previewMode}
+                    />
+                  );
+                case "sc_hero":
+                case "superconsole_hero":
+                case "superconsoleHero":
+                  return (
+                    <SuperConsoleHeroSection
+                      data={section.data || {}}
+                      order={index}
+                      editable={editable}
+                      previewMode={previewMode}
+                    />
+                  );
+                case "sc_use_cases":
+                case "superconsole_use_cases":
+                case "superconsoleUseCases":
+                  return (
+                    <SuperConsoleUseCasesSection
+                      data={section.data || {}}
+                      order={index}
+                      editable={editable}
+                      previewMode={previewMode}
+                    />
+                  );
+                case "sc_workspace":
+                case "superconsole_workspace":
+                case "superconsoleWorkspace":
+                case "sc_right":
+                case "superconsole_right":
+                case "superconsoleRight":
+                  return (
+                    <SuperConsoleWorkspaceSection
+                      data={section.data || {}}
+                      order={index}
+                      editable={editable}
+                      previewMode={previewMode}
+                    />
+                  );
+                case "sc_under_the_hood":
+                case "superconsole_under_the_hood":
+                case "superconsoleUnderTheHood":
+                case "sc_hood":
+                case "superconsole_hood":
+                case "superconsoleHood":
+                case "sc_left":
+                case "superconsole_left":
+                case "superconsoleLeft":
+                  return (
+                    <SuperConsoleUnderTheHoodSection
+                      data={section.data || {}}
+                      order={index}
+                      editable={editable}
+                      previewMode={previewMode}
+                    />
+                  );
+                case "sc_footer":
+                case "superconsole_footer":
+                case "superconsoleFooter":
+                  return (
+                    <SuperConsoleFooterSection
+                      data={section.data || {}}
+                      order={index}
+                      editable={editable}
+                      previewMode={previewMode}
+                    />
+                  );
                 case "hero_section":
                 case "heroSection":
                   return (
@@ -455,16 +593,64 @@ export const PageSections = component$<PageSectionsProps>((props) => {
                 case "faq":
                   return <FaqSection data={section.data || { items: [] }} order={index} previewMode={previewMode} editable={editable} />;
                 case "custom": {
-                  if (section.component_id && props.customComponents && props.customComponents[section.component_id]) {
-                    const comp = props.customComponents[section.component_id];
+                  const comp = (section.component_id && props.customComponents)
+                    ? props.customComponents[section.component_id]
+                    : null;
+                  const rawHtml = comp?.html || (section.data as any)?.html || (section as any).html;
+                  const rawCss = comp?.css || (section.data as any)?.css || (section as any).css;
+
+                  if (rawHtml) {
+                    let renderedHtml = rawHtml;
+                    const secData = section.data && typeof section.data === "object" ? section.data : {};
+
+                    for (const [key, val] of Object.entries(secData)) {
+                      if (val !== undefined && val !== null && typeof val === "string") {
+                        // 1. Text elements: <span/h1/p/button data-field="key">...</span>
+                        const textRegex = new RegExp(`(<(?!a\\b|img\\b)[^>]*data-field=["']${key}["'][^>]*>)([\\s\\S]*?)(<\\/[a-zA-Z0-9]+>)`, 'g');
+                        renderedHtml = renderedHtml.replace(textRegex, `$1${val}$3`);
+
+                        // 2. Link elements: href attribute on <a data-field="key">
+                        const linkRegex1 = new RegExp(`(<a\\b[^>]*data-field=["']${key}["'][^>]*\\bhref=["'])[^"']*?(["'])`, 'g');
+                        renderedHtml = renderedHtml.replace(linkRegex1, `$1${val}$2`);
+                        const linkRegex2 = new RegExp(`(<a\\b[^>]*\\bhref=["'])[^"']*?(["'][^>]*data-field=["']${key}["'])`, 'g');
+                        renderedHtml = renderedHtml.replace(linkRegex2, `$1${val}$2`);
+
+                        // 3. Image elements: src attribute on <img data-field="key">
+                        const imgRegex1 = new RegExp(`(<img\\b[^>]*data-field=["']${key}["'][^>]*\\bsrc=["'])[^"']*?(["'])`, 'g');
+                        renderedHtml = renderedHtml.replace(imgRegex1, `$1${val}$2`);
+                        const imgRegex2 = new RegExp(`(<img\\b[^>]*\\bsrc=["'])[^"']*?(["'][^>]*data-field=["']${key}["'])`, 'g');
+                        renderedHtml = renderedHtml.replace(imgRegex2, `$1${val}$2`);
+                      }
+                    }
+
+                    // Dynamic CSS variables and style overrides for colors
+                    const styleObj: Record<string, string> = {};
+                    if (secData.bgColor || secData.backgroundColor) {
+                      const bg = secData.bgColor || secData.backgroundColor;
+                      styleObj["--bg-color"] = bg;
+                      styleObj["backgroundColor"] = bg;
+                    }
+                    if (secData.textColor || secData.color) {
+                      const tc = secData.textColor || secData.color;
+                      styleObj["--text-color"] = tc;
+                      styleObj["color"] = tc;
+                    }
+                    if (secData.accentColor) {
+                      styleObj["--accent-color"] = secData.accentColor;
+                    }
+
                     return (
-                      <div class="custom-component-wrapper">
-                        {comp.css && <style dangerouslySetInnerHTML={comp.css} />}
-                        <div dangerouslySetInnerHTML={comp.html} />
+                      <div class="custom-component-wrapper" style={styleObj}>
+                        {rawCss && <style dangerouslySetInnerHTML={rawCss} />}
+                        <div dangerouslySetInnerHTML={renderedHtml} />
                       </div>
                     );
                   }
-                  return null;
+                  return (
+                    <div style={{ padding: "40px", textAlign: "center", color: "var(--text-secondary)", background: "var(--surface-2)", border: "1px dashed var(--border)", borderRadius: "8px" }}>
+                      <p style={{ margin: 0, fontSize: "14px" }}>Custom Component ({section.component_id || "Unspecified"}) Loading...</p>
+                    </div>
+                  );
                 }
                 default:
                   return null;
@@ -475,7 +661,7 @@ export const PageSections = component$<PageSectionsProps>((props) => {
               <SectionWrapper
                 key={section.id}
                 id={section.id}
-                name={section.type.replace('_', ' ').replace(/\b\w/g, l => l.toUpperCase())}
+                name={formatSectionTitle(section.type)}
                 index={index}
                 editable={editable}
                 isFirst={index === 0}
@@ -493,26 +679,90 @@ export const PageSections = component$<PageSectionsProps>((props) => {
             );
       })}
 
-      {editable && (
-        <SectionEditorModal
-          sectionKey={editingSectionIndex.value !== null && content[editingSectionIndex.value] ? content[editingSectionIndex.value].type : ""}
-          isOpen={editingSectionIndex.value !== null && !!content[editingSectionIndex.value]}
-          onClose$={$(() => { editingSectionIndex.value = null; })}
-          sectionData={editingSectionIndex.value !== null && content[editingSectionIndex.value] ? (content[editingSectionIndex.value].data || {}) : {}}
-          onUpdate$={$((newData: any) => {
-            if (!onUpdate$) return;
-            // Capture targetIdx NOW before onClose$ can null editingSectionIndex
-            const targetIdx = editingSectionIndex.value;
-            if (targetIdx === null || !content[targetIdx]) return;
-            const newContent = [...content];
-            newContent[targetIdx] = {
-              ...newContent[targetIdx],
-              data: newData
-            };
-            onUpdate$(newContent);
-          })}
-        />
-      )}
+      {editable && (() => {
+        const activeEditingSection = editingSectionIndex.value !== null && content[editingSectionIndex.value] ? content[editingSectionIndex.value] : null;
+        const activeCustomComp = (activeEditingSection?.type === "custom" && activeEditingSection.component_id && props.customComponents)
+          ? props.customComponents[activeEditingSection.component_id]
+          : null;
+
+        let activeCustomSchema: any[] | undefined = undefined;
+        if (activeCustomComp) {
+          if (activeCustomComp.schema) {
+            try {
+              const parsed = typeof activeCustomComp.schema === "string" ? JSON.parse(activeCustomComp.schema) : activeCustomComp.schema;
+              if (Array.isArray(parsed) && parsed.length > 0) {
+                activeCustomSchema = parsed;
+              }
+            } catch {
+              // fallback
+            }
+          }
+
+          if (!activeCustomSchema && activeCustomComp.html) {
+            const fields: any[] = [];
+            const seen = new Set<string>();
+            const regex = /data-field=["']([^"']+)["']/g;
+            let match;
+            while ((match = regex.exec(activeCustomComp.html)) !== null) {
+              const fName = match[1].trim();
+              if (fName && !seen.has(fName)) {
+                seen.add(fName);
+                const lower = fName.toLowerCase();
+                const fType = (lower.includes("desc") || lower.includes("subtitle") || lower.includes("text") || lower.includes("content"))
+                  ? "textarea"
+                  : "text";
+                const fLabel = fName.replace(/([A-Z])/g, ' $1').replace(/[-_]/g, ' ').replace(/^./, (str) => str.toUpperCase()).trim();
+                fields.push({ name: fName, label: fLabel, type: fType });
+              }
+            }
+            if (fields.length > 0) {
+              activeCustomSchema = fields;
+            }
+          }
+
+          // Always ensure color and button URL controls exist on custom component schema
+          if (activeCustomSchema && Array.isArray(activeCustomSchema)) {
+            const hasBg = activeCustomSchema.some((f) => f.name === "bgColor" || f.name === "backgroundColor");
+            const hasText = activeCustomSchema.some((f) => f.name === "textColor" || f.name === "color");
+            if (!hasBg) {
+              activeCustomSchema.push({ name: "bgColor", label: "Background Color", type: "color" });
+            }
+            if (!hasText) {
+              activeCustomSchema.push({ name: "textColor", label: "Text Color", type: "color" });
+            }
+
+            const btnFields = activeCustomSchema.filter((f) => f.name.toLowerCase().includes("btn") || f.name.toLowerCase().includes("button") || f.type === "button");
+            for (const bf of btnFields) {
+              const urlName = `${bf.name}Url`;
+              if (!activeCustomSchema.some((f) => f.name === urlName || f.name === `${bf.name}Link`)) {
+                activeCustomSchema.push({ name: urlName, label: `${bf.label} Link (URL)`, type: "url" });
+              }
+            }
+          }
+        }
+
+        return (
+          <SectionEditorModal
+            sectionKey={activeEditingSection ? activeEditingSection.type : ""}
+            customSchema={activeCustomSchema}
+            customTitle={activeCustomComp ? "Custom Component" : undefined}
+            isOpen={editingSectionIndex.value !== null && !!activeEditingSection}
+            onClose$={$(() => { editingSectionIndex.value = null; })}
+            sectionData={activeEditingSection ? (activeEditingSection.data || {}) : {}}
+            onUpdate$={$((newData: any) => {
+              if (!onUpdate$) return;
+              const targetIdx = editingSectionIndex.value;
+              if (targetIdx === null || !content[targetIdx]) return;
+              const newContent = [...content];
+              newContent[targetIdx] = {
+                ...newContent[targetIdx],
+                data: newData
+              };
+              onUpdate$(newContent);
+            })}
+          />
+        );
+      })()}
     </div>
     </div>
   );

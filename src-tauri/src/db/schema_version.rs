@@ -161,5 +161,15 @@ pub const CORE_MIGRATIONS: &[crate::db::schema::Migration] = &[
         table: "shop_billing_analytics",
         sql: "ALTER TABLE shop_billing_analytics ADD COLUMN cost_lifetime TEXT NOT NULL DEFAULT '{}'",
     },
+    crate::db::schema::Migration {
+        id: "user_components_ts_v1",
+        table: "user_components",
+        sql: "ALTER TABLE user_components ADD COLUMN ts TEXT",
+    },
+    crate::db::schema::Migration {
+        id: "user_components_is_global_v1",
+        table: "user_components",
+        sql: "ALTER TABLE user_components ADD COLUMN is_global INTEGER DEFAULT 0",
+    },
 ];
 

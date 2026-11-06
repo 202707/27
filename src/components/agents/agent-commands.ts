@@ -98,8 +98,11 @@ export const DOMAIN_STARTER_COMMANDS: Record<string, StarterCommand[]> = {
   ],
   pages: [
     { id: "cmd_create_page", cmd: "/create-page", name: "Create Website Page", desc: "Draft a new landing page or website page with title and slug", iconType: "post", requiredTools: ["page_create"] },
+    { id: "cmd_update_page", cmd: "/update-page", name: "Update Website Page", desc: "Update visual sections, copy, or SEO for an existing page", iconType: "post", requiredTools: ["page_update"] },
     { id: "cmd_publish_page", cmd: "/publish-page", name: "Publish Website Page", desc: "Publish a page or toggle draft status for website", iconType: "sparkles", requiredTools: ["page_publish"] },
     { id: "cmd_list_pages", cmd: "/list-pages", name: "List Website Pages", desc: "List all website pages, slugs, and publication statuses", iconType: "package", requiredTools: ["page_list"] },
+    { id: "cmd_create_component", cmd: "/create-component", name: "Create Custom Component", desc: "Build a bespoke interactive HTML/CSS component block", iconType: "sparkles", requiredTools: ["component_create"] },
+    { id: "cmd_list_components", cmd: "/list-components", name: "List Custom Components", desc: "List all saved custom HTML/CSS component blocks", iconType: "package", requiredTools: ["component_list"] },
   ],
   crm: [
     { id: "cmd_add_contact", cmd: "/add-contact", name: "Add CRM Contact", desc: "Register a new client, vendor, or lead with email/phone", iconType: "contact", requiredTools: ["contact_create"] },
@@ -154,6 +157,14 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
     requiredTools: ["page_create"],
   },
   {
+    id: "cmd_update_page",
+    slash: "/update-page",
+    name: "Update Website Page",
+    desc: "Update visual sections, copy, or SEO for an existing page",
+    category: "pages",
+    requiredTools: ["page_update"],
+  },
+  {
     id: "cmd_publish_page",
     slash: "/publish-page",
     name: "Publish Website Page",
@@ -168,6 +179,22 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
     desc: "List all website pages, slugs, and publication statuses",
     category: "pages",
     requiredTools: ["page_list"],
+  },
+  {
+    id: "cmd_create_component",
+    slash: "/create-component",
+    name: "Create Custom Component",
+    desc: "Build a bespoke interactive HTML/CSS component block",
+    category: "pages",
+    requiredTools: ["component_create"],
+  },
+  {
+    id: "cmd_list_components",
+    slash: "/list-components",
+    name: "List Custom Components",
+    desc: "List all saved custom HTML/CSS component blocks",
+    category: "pages",
+    requiredTools: ["component_list"],
   },
 
   // ── CRM Domain (Default) ──
@@ -341,10 +368,14 @@ export function detectDomainFromCommand(text: string): string | null {
   // 1. Check pages commands
   if (
     trimmed.startsWith("/create-page") ||
+    trimmed.startsWith("/update-page") ||
     trimmed.startsWith("/publish-page") ||
     trimmed.startsWith("/list-pages") ||
+    trimmed.startsWith("/create-component") ||
+    trimmed.startsWith("/list-components") ||
     trimmed.startsWith("/pages") ||
     trimmed.startsWith("/page") ||
+    trimmed.startsWith("/component") ||
     trimmed.startsWith("/website")
   ) {
     return "pages";

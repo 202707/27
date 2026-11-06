@@ -56,26 +56,38 @@ export const SectionWrapper = component$<SectionWrapperProps>(({
     >
       <style>{`
         .section-wrapper-container {
-          outline: 1px solid transparent;
-          transition: outline 0.15s ease;
+          position: relative;
         }
-        .section-wrapper-container:hover {
-          outline: 1px solid #047EEC !important;
-          z-index: 10 !important;
+        .section-wrapper-border-overlay {
+          position: absolute;
+          inset: 0;
+          pointer-events: none;
+          z-index: 90;
+          border: 1.5px solid transparent;
+          box-sizing: border-box;
+          transition: border-color 0.15s ease;
+        }
+        .section-wrapper-container:hover .section-wrapper-border-overlay,
+        .section-wrapper-container:focus-within .section-wrapper-border-overlay {
+          border-color: #047EEC;
         }
         .section-wrapper-toolbar {
           display: none !important;
         }
-        .section-wrapper-container:hover .section-wrapper-toolbar {
+        .section-wrapper-container:hover .section-wrapper-toolbar,
+        .section-wrapper-container:focus-within .section-wrapper-toolbar {
           display: flex !important;
         }
       `}</style>
+
+      {/* Inside stroke overlay: always visible above full-bleed images, videos & backgrounds */}
+      <div class="section-wrapper-border-overlay" />
       
       <div class="section-wrapper-toolbar" style={{
         position: "absolute",
         top: 0,
         left: 0,
-        zIndex: 50,
+        zIndex: 100,
         background: "#047EEC",
         color: "#FFF",
         padding: "4px 12px",
@@ -91,11 +103,11 @@ export const SectionWrapper = component$<SectionWrapperProps>(({
         position: "absolute",
         top: 0,
         right: 0,
-        zIndex: 50,
+        zIndex: 100,
         alignItems: "stretch",
         background: "var(--surface-1, #fff)",
-        borderLeft: "1px solid #047EEC",
-        borderBottom: "1px solid #047EEC",
+        border: "1.5px solid #047EEC",
+        boxSizing: "border-box",
         height: "28px"
       }}>
         {onMoveUp$ && !isFirst && (
@@ -110,7 +122,7 @@ export const SectionWrapper = component$<SectionWrapperProps>(({
         )}
         {onMoveDown$ && !isLast && (
           <>
-            {onMoveUp$ && !isFirst && <div style={{ width: "1px", background: "#047EEC" }} />}
+            {onMoveUp$ && !isFirst && <div style={{ width: "1.5px", background: "#047EEC", flexShrink: 0 }} />}
             <button
               type="button"
               onClick$={(e) => { e.stopPropagation(); if (onMoveDown$) onMoveDown$(); }}
@@ -122,7 +134,7 @@ export const SectionWrapper = component$<SectionWrapperProps>(({
           </>
         )}
         {((onMoveUp$ && !isFirst) || (onMoveDown$ && !isLast)) && (
-          <div style={{ width: "1px", background: "#047EEC" }} />
+          <div style={{ width: "1.5px", background: "#047EEC", flexShrink: 0 }} />
         )}
         {onBgColor$ && (
           <>
@@ -134,7 +146,7 @@ export const SectionWrapper = component$<SectionWrapperProps>(({
             >
               <LuPaintbrush width={14} height={14} />
             </button>
-            <div style={{ width: "1px", background: "#047EEC" }} />
+            <div style={{ width: "1.5px", background: "#047EEC", flexShrink: 0 }} />
           </>
         )}
         <button
@@ -147,7 +159,7 @@ export const SectionWrapper = component$<SectionWrapperProps>(({
         </button>
         {onDelete$ && (
           <>
-            <div style={{ width: "1px", background: "#047EEC" }} />
+            <div style={{ width: "1.5px", background: "#047EEC", flexShrink: 0 }} />
             <button
               type="button"
               onClick$={(e) => { e.stopPropagation(); if (onDelete$) onDelete$(); }}

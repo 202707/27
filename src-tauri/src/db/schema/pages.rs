@@ -41,11 +41,13 @@ pub const SCHEMA_SQL: &[&str] = &[
     html TEXT NOT NULL,
     css TEXT,
     js TEXT,
+    ts TEXT,
     schema TEXT DEFAULT '[]',
     source TEXT DEFAULT 'manual',
     type TEXT DEFAULT 'custom',
     collection TEXT DEFAULT 'Custom',
     is_primary INTEGER DEFAULT 0,
+    is_global INTEGER DEFAULT 0,
     created_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
   )"#,
     r#"CREATE INDEX IF NOT EXISTS idx_user_components_profile_id ON user_components (profile_id)"#,

@@ -111,3 +111,4 @@ Before turning on auto-submission:
    - Ensure the reviewer credentials (`awpoint9@gmail.com`) and the **App Store Review Guide PDF** (`docs/BusinessKit_App_Store_Review_Guide.pdf`) remain valid so reviewers aren't blocked.
 3. **Pre-Submission Smoke Test**:
    - Because auto-submission bypasses human testing between compilation and review, ensure all automated unit tests (`npm test` / `cargo test`) run cleanly in CI before the release job executes.
+

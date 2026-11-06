@@ -13,7 +13,7 @@
 
 import { component$, $, useSignal, useVisibleTask$, useContext } from "@builder.io/qwik";
 import { useLocation, useNavigate, Link } from "@builder.io/qwik-city";
-import { LuLayoutGrid, LuList, LuEye, LuRefreshCw, LuBarChart2, LuPanelLeft, LuBot, LuDatabase, LuSearch, LuX, LuMenu } from "@qwikest/icons/lucide";
+import { LuLayoutGrid, LuList, LuEye, LuRefreshCw, LuBarChart2, LuPanelLeft, LuBot, LuDatabase, LuSearch, LuX, LuMenu, LuLaptop, LuTablet, LuSmartphone } from "@qwikest/icons/lucide";
 import { useAppContext } from "~/lib/app-context";
 import { useCategoryCtx } from "~/lib/category-context";
 import { CommunityCtx } from "~/lib/community-context";
@@ -77,7 +77,7 @@ function isNewerVersion(latestTag: string, currentVer: string): boolean {
   return false;
 }
 
-function getOsDownloadInfo(tag = "v0.0.23", assets: any[] = []): { osName: string; url: string; ext: string } {
+function getOsDownloadInfo(tag = "v0.0.24", assets: any[] = []): { osName: string; url: string; ext: string } {
   const cleanTag = tag.startsWith("v") ? tag : `v${tag}`;
   const version = cleanTag.replace(/^v/, "");
 
@@ -213,7 +213,7 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
   const isRefreshing = useSignal(false);
   const dynamicBreadcrumb = useSignal<string[] | null>(null);
   const topbarStaffId = useSignal<string | null>(null);
-  const currentAppVersion = useSignal("0.0.23");
+  const currentAppVersion = useSignal("0.0.24");
   const latestReleaseTag = useSignal<string | null>(null);
   const hasUpdate = useSignal(false);
   const latestReleaseAssets = useSignal<any[]>([]);
@@ -227,6 +227,15 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
     current_version: string;
     has_update: boolean;
   } | null>(null);
+
+  const pagesDeviceMode = useSignal<"desktop" | "tablet" | "mobile">("desktop");
+  const setPagesDeviceMode = $((mode: "desktop" | "tablet" | "mobile") => {
+    pagesDeviceMode.value = mode;
+    if (typeof window !== "undefined") {
+      localStorage.setItem("bk-pages-device-mode", mode);
+      document.dispatchEvent(new CustomEvent('page-device-mode', { detail: mode }));
+    }
+  });
 
   // Fetch running app version and check latest GitHub release
   // eslint-disable-next-line qwik/no-use-visible-task
@@ -288,9 +297,25 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
 
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(() => {
+    if (typeof window !== "undefined") {
+      const savedMode = localStorage.getItem("bk-pages-device-mode") as "desktop" | "tablet" | "mobile" | null;
+      let initialMode = savedMode;
+      if (!initialMode || !["desktop", "tablet", "mobile"].includes(initialMode)) {
+        if (window.innerWidth <= 640) initialMode = "mobile";
+        else if (window.innerWidth <= 1024) initialMode = "tablet";
+        else initialMode = "desktop";
+      }
+      pagesDeviceMode.value = initialMode;
+    }
+
     const handler = (e: any) => {
       if (e.detail && e.detail.pageTitle) {
         dynamicBreadcrumb.value = ["Pages", e.detail.pageTitle];
+      }
+    };
+    const deviceHandler = (e: any) => {
+      if (e.detail && ["desktop", "tablet", "mobile"].includes(e.detail)) {
+        pagesDeviceMode.value = e.detail;
       }
     };
     const keyHandler = (e: KeyboardEvent) => {
@@ -306,11 +331,13 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
     };
 
     document.addEventListener('page-status', handler);
+    document.addEventListener('page-device-mode', deviceHandler);
     window.addEventListener('keydown', keyHandler);
     window.addEventListener('open-agent-chat', openChatHandler);
 
     return () => {
       document.removeEventListener('page-status', handler);
+      document.removeEventListener('page-device-mode', deviceHandler);
       window.removeEventListener('keydown', keyHandler);
       window.removeEventListener('open-agent-chat', openChatHandler);
     };
@@ -461,6 +488,9 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
           .mobile-only-menu-btn {
             display: inline-flex !important;
           }
+          .topbar-page-edit-title {
+            display: none !important;
+          }
         }
       `}</style>
       {/* License warning banner */}
@@ -576,7 +606,7 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
               {rootBuilder.formTitle.value || "Untitled Form"}
             </h1>
           ) : (breadcrumb || dynamicBreadcrumb.value) && (breadcrumb || dynamicBreadcrumb.value)!.length > 1 ? (
-            <h1 style="font-size:1rem;font-weight:600;color:var(--text-primary);margin:0;display:flex;align-items:center;gap:0;">
+            <h1 class={isPagesEdit ? "topbar-page-edit-title hide-on-mobile" : undefined} style="font-size:1rem;font-weight:600;color:var(--text-primary);margin:0;display:flex;align-items:center;gap:0;">
               {(breadcrumb || dynamicBreadcrumb.value)!.slice(0, -1).map((c, i) => (
                 <span key={i} style="display:flex;align-items:center;">
                   {c === "Pages" ? (
@@ -592,7 +622,7 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
               <span style="color:var(--text-primary);font-weight:700;">{(breadcrumb || dynamicBreadcrumb.value)![(breadcrumb || dynamicBreadcrumb.value)!.length - 1]}</span>
             </h1>
           ) : (
-            <h1 style="font-size:1rem;font-weight:600;color:var(--text-primary);margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+            <h1 class={isPagesEdit ? "topbar-page-edit-title hide-on-mobile" : undefined} style="font-size:1rem;font-weight:600;color:var(--text-primary);margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
               {isCommunity && commCtx.communityTitle.value
                 ? commCtx.communityTitle.value
                 : isSocial ? "Social"
@@ -617,6 +647,54 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
 
         {/* Center — tabs per section */}
         <div style="display:flex;justify-content:center;">
+          {isPagesEdit && (
+            <div
+              class="hide-on-mobile"
+              style="display:flex;align-items:center;background:var(--surface-3);border-radius:6px;padding:2px;gap:2px;"
+              role="group"
+              aria-label="Preview Device Mode"
+            >
+              <button
+                type="button"
+                onClick$={() => setPagesDeviceMode("desktop")}
+                title="Laptop / Desktop View (100%)"
+                style={`padding:4px 8px;border-radius:4px;border:none;cursor:pointer;display:flex;align-items:center;gap:5px;font-size:0.75rem;font-weight:500;transition:all 0.15s;${
+                  pagesDeviceMode.value === "desktop"
+                    ? "background:var(--surface-2);color:var(--text-primary);box-shadow:0 1px 2px rgba(0,0,0,0.08);"
+                    : "background:transparent;color:var(--text-secondary);"
+                }`}
+              >
+                <LuLaptop style="width:14px;height:14px;" />
+                <span class="hide-on-mobile" style="font-size:0.75rem;">Laptop</span>
+              </button>
+              <button
+                type="button"
+                onClick$={() => setPagesDeviceMode("tablet")}
+                title="Tablet View (768px)"
+                style={`padding:4px 8px;border-radius:4px;border:none;cursor:pointer;display:flex;align-items:center;gap:5px;font-size:0.75rem;font-weight:500;transition:all 0.15s;${
+                  pagesDeviceMode.value === "tablet"
+                    ? "background:var(--surface-2);color:var(--text-primary);box-shadow:0 1px 2px rgba(0,0,0,0.08);"
+                    : "background:transparent;color:var(--text-secondary);"
+                }`}
+              >
+                <LuTablet style="width:14px;height:14px;" />
+                <span class="hide-on-mobile" style="font-size:0.75rem;">Tablet</span>
+              </button>
+              <button
+                type="button"
+                onClick$={() => setPagesDeviceMode("mobile")}
+                title="Mobile View (390px)"
+                style={`padding:4px 8px;border-radius:4px;border:none;cursor:pointer;display:flex;align-items:center;gap:5px;font-size:0.75rem;font-weight:500;transition:all 0.15s;${
+                  pagesDeviceMode.value === "mobile"
+                    ? "background:var(--surface-2);color:var(--text-primary);box-shadow:0 1px 2px rgba(0,0,0,0.08);"
+                    : "background:transparent;color:var(--text-secondary);"
+                }`}
+              >
+                <LuSmartphone style="width:14px;height:14px;" />
+                <span class="hide-on-mobile" style="font-size:0.75rem;">Mobile</span>
+              </button>
+            </div>
+          )}
           {loc.url.pathname.startsWith("/dashboard/store") && (
             <StoreTabs />
           )}

@@ -83,8 +83,10 @@ export const MarkdownRenderer = component$<MarkdownRendererProps>(({ content }) 
       elements.push({ type: "h1", content: line.slice(2) });
     } else if (line.startsWith("- ") || line.startsWith("* ") || line.startsWith("• ")) {
       elements.push({ type: "li", content: line.replace(/^[-*•]\s+/, "") });
-    } else if (/^\d+\.\s/.test(line)) {
-      elements.push({ type: "oli", content: line.replace(/^\d+\.\s/, "") });
+    } else if (/^(\d+)\.\s/.test(line)) {
+      const match = line.match(/^(\d+)\.\s/);
+      const num = match ? match[1] : "1";
+      elements.push({ type: "oli", num, content: line.replace(/^\d+\.\s/, "") });
     } else if (line.trim() === "") {
       elements.push({ type: "spacer" });
     } else {
@@ -164,7 +166,7 @@ export const MarkdownRenderer = component$<MarkdownRendererProps>(({ content }) 
         if (el.type === "oli") {
           return (
             <div key={idx} style="display:flex;align-items:flex-start;gap:0.375rem;padding-left:0.25rem;user-select:text;-webkit-user-select:text;">
-              <span style="font-size:0.75rem;color:var(--text-secondary);font-family:monospace;line-height:1.6;">{idx + 1}.</span>
+              <span style="font-size:0.75rem;color:var(--text-secondary);font-family:monospace;line-height:1.6;">{el.num || "1"}.</span>
               <span style="flex:1;user-select:text;-webkit-user-select:text;">{renderContentWithBreaks(el.content)}</span>
             </div>
           );

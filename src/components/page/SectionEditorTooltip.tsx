@@ -1,10 +1,12 @@
-import { component$, $, useSignal, useTask$ } from "@builder.io/qwik";
+import { component$, $, useSignal, useTask$, useVisibleTask$ } from "@builder.io/qwik";
 import type { PropFunction } from "@builder.io/qwik";
 import { LuLink2, LuType, LuBold, LuItalic, LuRotateCcw, LuX, LuScan, LuMousePointer2, LuBoxSelect } from "@qwikest/icons/lucide";
 
 export interface TooltipState {
   x: number;
   y: number;
+  elementTop?: number;
+  elementBottom?: number;
   fieldName: string;
   propertyType: 'image' | 'link' | 'box' | 'text' | 'button' | 'color';
   sectionIndex: number;
@@ -42,12 +44,47 @@ const getDisplayBackground = (c?: string, propertyType?: string, fallback?: stri
 };
 
 export const SectionEditorTooltip = component$<SectionEditorTooltipProps>((props) => {
+  const tooltipRef = useSignal<HTMLDivElement>();
   const inputValue = useSignal(props.tooltip?.currentValue || '');
   const colorValue = useSignal(props.tooltip?.currentColor || props.tooltip?.currentValue || props.tooltip?.defaultBgColor || '');
   const showLinkInput = useSignal(props.tooltip?.propertyType === 'image');
   const textWeight = useSignal(props.tooltip?.weight || '');
   const textStyle = useSignal(props.tooltip?.style || '');
   const textColor = useSignal(props.tooltip?.color || props.tooltip?.defaultColor || '');
+
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(({ track }) => {
+    track(() => props.tooltip?.x);
+    track(() => props.tooltip?.y);
+    track(() => props.tooltip?.fieldName);
+    if (!tooltipRef.value || !props.tooltip) return;
+
+    const el = tooltipRef.value;
+    const tooltipWidth = el.offsetWidth || 340;
+    const tooltipHeight = el.offsetHeight || 44;
+    const padding = 12;
+    const winWidth = window.innerWidth;
+    const winHeight = window.innerHeight;
+
+    // Center horizontally to element, but strictly clamp to [padding, winWidth - tooltipWidth - padding]
+    const targetCenterX = props.tooltip.x;
+    let targetLeft = targetCenterX - tooltipWidth / 2;
+    if (targetLeft < padding) targetLeft = padding;
+    if (targetLeft + tooltipWidth > winWidth - padding) {
+      targetLeft = Math.max(padding, winWidth - tooltipWidth - padding);
+    }
+
+    // Place below element, or flip above if it would cross viewport bottom
+    let targetTop = props.tooltip.y + 10;
+    if (targetTop + tooltipHeight > winHeight - padding) {
+      const elemTop = props.tooltip.elementTop ?? (props.tooltip.y - 40);
+      targetTop = Math.max(padding, elemTop - tooltipHeight - 10);
+    }
+
+    el.style.left = `${Math.round(targetLeft)}px`;
+    el.style.top = `${Math.round(targetTop)}px`;
+    el.style.transform = "none";
+  });
 
   useTask$(({ track }) => {
     track(() => props.tooltip?.fieldName);
@@ -116,18 +153,20 @@ export const SectionEditorTooltip = component$<SectionEditorTooltipProps>((props
 
   return (
     <div
+      ref={tooltipRef}
       class="editor-tooltip-overlay"
       onMouseDown$={(e) => e.stopPropagation()} // Prevent focus loss
       style={`
         position: fixed;
-        top: calc(${tooltip.y}px + 1rem);
-        left: ${Math.max(10, tooltip.x)}px;
-        transform: translate(-50%, 0);
+        top: calc(${tooltip.y}px + 10px);
+        left: ${Math.max(12, Math.min(tooltip.x - 170, 800))}px;
+        max-width: calc(100vw - 24px);
+        box-sizing: border-box;
         background: var(--surface-3);
         border: 1px solid var(--border);
         border-radius: 8px;
         padding: 6px;
-        box-shadow: 0 10px 25px rgba(0,0,0,0.2);
+        box-shadow: 0 10px 25px rgba(0,0,0,0.25);
         display: flex;
         align-items: center;
         gap: 8px;

@@ -35,17 +35,24 @@ pub async fn run_stdio_mcp_server(args: Vec<String>) {
         }
     }
 
-    if profile_id.is_empty() {
-        // Fallback: check environment variable BK_PROFILE_ID
+    let mut profile_locked = !profile_id.is_empty() && profile_id != "auto";
+
+    if profile_id.is_empty() || profile_id == "auto" {
+        // Fallback 1: check environment variable BK_PROFILE_ID
         if let Ok(env_p) = std::env::var("BK_PROFILE_ID") {
             profile_id = env_p;
+        } else if let Some(cached) = crate::license::load_cached_profile_id() {
+            // Fallback 2: auto-detect active profile from desktop app storage (profile_id.txt)
+            profile_id = cached;
         }
     }
 
-    eprintln!("[MCP Server] Initialized for profile: {}", if profile_id.is_empty() { "<unspecified>" } else { &profile_id });
+    let mut last_disk_profile = profile_id.clone();
+
+    eprintln!("[MCP Server] Initialized for profile: {} (locked: {})", if profile_id.is_empty() { "<unspecified>" } else { &profile_id }, profile_locked);
 
     // Connect UserDB if profile_id is provided
-    let turso_conn = if !profile_id.is_empty() {
+    let mut turso_conn = if !profile_id.is_empty() {
         match load_from_file_cache(&profile_id) {
             Ok((url, token)) => {
                 let normalized = crate::db::turso::normalize_turso_url(&url);
@@ -117,7 +124,7 @@ pub async fn run_stdio_mcp_server(args: Vec<String>) {
                         },
                         "serverInfo": {
                             "name": "businesskit",
-                            "version": "0.0.23"
+                            "version": "0.0.24"
                         }
                     }
                 });
@@ -142,7 +149,7 @@ pub async fn run_stdio_mcp_server(args: Vec<String>) {
 
             "tools/list" => {
                 let catalog = tools::registry();
-                let mcp_tools: Vec<Value> = catalog
+                let mut mcp_tools: Vec<Value> = catalog
                     .iter()
                     .map(|tool| {
                         json!({
@@ -152,6 +159,27 @@ pub async fn run_stdio_mcp_server(args: Vec<String>) {
                         })
                     })
                     .collect();
+
+                mcp_tools.push(json!({
+                    "name": "profile_list",
+                    "description": "List all business/organization profiles available on this machine and check which one is currently active.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {}
+                    }
+                }));
+
+                mcp_tools.push(json!({
+                    "name": "profile_switch",
+                    "description": "Switch the active business/organization profile for this MCP session.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "profile_id": { "type": "string", "description": "The profile ID to switch to" }
+                        },
+                        "required": ["profile_id"]
+                    }
+                }));
 
                 let resp = json!({
                     "jsonrpc": "2.0",
@@ -168,6 +196,21 @@ pub async fn run_stdio_mcp_server(args: Vec<String>) {
                 let raw_name = params.get("name").and_then(Value::as_str).unwrap_or("");
                 let arguments = params.get("arguments").cloned().unwrap_or(json!({}));
 
+                // Auto-sync active profile if not hard-locked by CLI flag
+                if !profile_locked {
+                    if let Some(cached) = crate::license::load_cached_profile_id() {
+                        if cached != last_disk_profile && !cached.is_empty() {
+                            last_disk_profile = cached.clone();
+                            if let Ok((url, token)) = load_from_file_cache(&cached) {
+                                let normalized = crate::db::turso::normalize_turso_url(&url);
+                                eprintln!("[MCP Server] Desktop app switched active profile -> {}. Reconnecting UserDB.", cached);
+                                turso_conn = Some(TursoConn::new(&normalized, &token));
+                                profile_id = cached;
+                            }
+                        }
+                    }
+                }
+
                 // Normalize name: strip any MCP prefixes if passed by client
                 let clean_name = raw_name
                     .strip_prefix("mcp__businesskit__")
@@ -176,6 +219,99 @@ pub async fn run_stdio_mcp_server(args: Vec<String>) {
                     .unwrap_or(raw_name);
 
                 eprintln!("[MCP Server] Executing tool: {} (raw: {})", clean_name, raw_name);
+
+                // Built-in profile tools
+                if clean_name == "profile_list" {
+                    let mut profiles = Vec::new();
+                    for dir in crate::commands::onboarding::get_cred_cache_dirs() {
+                        if let Ok(entries) = std::fs::read_dir(&dir) {
+                            for entry in entries.flatten() {
+                                let fname = entry.file_name().to_string_lossy().to_string();
+                                if fname.starts_with("userdb_") && fname.ends_with(".dat") {
+                                    let pid = fname.trim_start_matches("userdb_").trim_end_matches(".dat").to_string();
+                                    if !profiles.contains(&pid) {
+                                        profiles.push(pid);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    let result_payload = json!({
+                        "active_profile": profile_id,
+                        "available_profiles": profiles,
+                        "total": profiles.len()
+                    });
+                    let resp = json!({
+                        "jsonrpc": "2.0",
+                        "id": id.unwrap_or(json!(1)),
+                        "result": {
+                            "content": [
+                                {
+                                    "type": "text",
+                                    "text": serde_json::to_string_pretty(&result_payload).unwrap_or_else(|_| "{}".to_string())
+                                }
+                            ],
+                            "isError": false
+                        }
+                    });
+                    let _ = writeln!(stdout, "{}", resp);
+                    let _ = stdout.flush();
+                    continue;
+                }
+
+                if clean_name == "profile_switch" {
+                    let target = arguments.get("profile_id").and_then(Value::as_str).unwrap_or("").trim();
+                    if target.is_empty() {
+                        let resp = json!({
+                            "jsonrpc": "2.0",
+                            "id": id.unwrap_or(json!(1)),
+                            "result": {
+                                "content": [{ "type": "text", "text": "Missing required parameter: profile_id" }],
+                                "isError": true
+                            }
+                        });
+                        let _ = writeln!(stdout, "{}", resp);
+                        let _ = stdout.flush();
+                        continue;
+                    }
+
+                    match load_from_file_cache(target) {
+                        Ok((url, token)) => {
+                            let normalized = crate::db::turso::normalize_turso_url(&url);
+                            turso_conn = Some(TursoConn::new(&normalized, &token));
+                            profile_id = target.to_string();
+                            profile_locked = true;
+                            eprintln!("[MCP Server] Successfully switched active profile to {} ({})", target, normalized);
+                            let resp = json!({
+                                "jsonrpc": "2.0",
+                                "id": id.unwrap_or(json!(1)),
+                                "result": {
+                                    "content": [{
+                                        "type": "text",
+                                        "text": format!("Successfully switched active profile to {}", target)
+                                    }],
+                                    "isError": false
+                                }
+                            });
+                            let _ = writeln!(stdout, "{}", resp);
+                            let _ = stdout.flush();
+                            continue;
+                        }
+                        Err(e) => {
+                            let resp = json!({
+                                "jsonrpc": "2.0",
+                                "id": id.unwrap_or(json!(1)),
+                                "result": {
+                                    "content": [{ "type": "text", "text": format!("Failed to switch profile {}: {}", target, e) }],
+                                    "isError": true
+                                }
+                            });
+                            let _ = writeln!(stdout, "{}", resp);
+                            let _ = stdout.flush();
+                            continue;
+                        }
+                    }
+                }
 
                 // Checklist 5: Business-mutating tool calls need an audit trail
                 // independent of the PTY stream. Log to ~/.businesskit/profiles/{id}/mcp_audit.log.
@@ -320,7 +456,7 @@ mod tests {
             })
             .collect();
 
-        assert_eq!(mcp_tools.len(), 13);
+        assert_eq!(mcp_tools.len(), 20);
         for t in &mcp_tools {
             assert!(t.get("name").is_some());
             assert!(t.get("description").is_some());
