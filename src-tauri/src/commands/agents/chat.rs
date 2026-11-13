@@ -497,13 +497,21 @@ async fn resolve_provider(
 
 // ── System Prompt Builder ──────────────────────────────────────────────────────
 
-pub(crate) async fn build_system_prompt(
+pub(crate) async fn build_system_prompt_with_command(
     conn: &crate::db::turso::TursoConn,
     profile_id: &str,
     domain: Option<&str>,
     message: Option<&str>,
+    source_command_id: Option<&str>,
 ) -> String {
-    crate::commands::agents::prompts::build_system_prompt(conn, profile_id, domain, message).await
+    crate::commands::agents::prompts::build_system_prompt_with_command(
+        conn,
+        profile_id,
+        domain,
+        message,
+        source_command_id,
+    )
+    .await
 }
 
 // ── Tools Formatting ───────────────────────────────────────────────────────────
@@ -1443,6 +1451,8 @@ pub async fn send_chat_message(
             &eff_provider,
             model.as_deref(),
             reasoning_effort.as_deref(),
+            eff_domain.as_deref(),
+            source_command_id.as_deref(),
             &app,
             &state,
             &cancel_flag,
@@ -1462,7 +1472,14 @@ pub async fn send_chat_message(
     .await?;
 
     // 3. Build system prompt & load message history
-    let system_prompt = build_system_prompt(&conn, &profile_id, eff_domain.as_deref(), Some(&message)).await;
+    let system_prompt = build_system_prompt_with_command(
+        &conn,
+        &profile_id,
+        eff_domain.as_deref(),
+        Some(&message),
+        source_command_id.as_deref(),
+    )
+    .await;
 
     // 3b. If an attachment is provided, upload it to configured storage (Webflow priority 1, R2 priority 2)
     let mut uploaded_media_info: Option<crate::commands::media::MediaRow> = None;
@@ -1616,6 +1633,21 @@ pub async fn send_chat_message(
         }
     } else if let Some(cmd_tools) = tools::tools_for_slash_command(&message) {
         cmd_tools
+    } else if let Some(slash_tok) = message
+        .trim()
+        .split_whitespace()
+        .next()
+        .filter(|s| s.starts_with('/') && s.len() > 1)
+    {
+        let req_tools = super::commands::get_command_required_tools(&conn, &profile_id, slash_tok)
+            .await
+            .unwrap_or_default();
+        if !req_tools.is_empty() {
+            let tool_refs: Vec<&str> = req_tools.iter().map(|s| s.as_str()).collect();
+            tools::registry_for_tools(&tool_refs)
+        } else {
+            tools::registry_for_domain(eff_domain.as_deref())
+        }
     } else {
         tools::registry_for_domain(eff_domain.as_deref())
     };

@@ -92,6 +92,11 @@ Defined in `.env` (loaded automatically by `dotenvy` in Rust and Vite on fronten
 - The agent toolbelt (`src-tauri/src/commands/agents/tools/`) operates exclusively against `&TursoConn` for the active profile's UserDB.
 - `ToolCtx` deliberately omits references to Central DB, preventing agents from ever reading or mutating global credentials, licenses, or other tenant profiles.
 
+### 12. Modular Prompt Engineering & Hub-Scoped Prompts
+
+- System prompt generation in `src-tauri/src/commands/agents/prompts/` avoids monolithic context dumps by dynamically injecting only the instructions required for the active domain and slash command.
+- Content commands are scoped to specific publication hubs (**Blog**, **Newsletter**, **Docs**, **Guides**, and custom hubs) rather than a monolithic "CMS", generating semantic HTML compatible with TipTap custom blocks (`info-card`, `steps-list`, `accordion-item`, `tech-kbd`, `<pre data-filename="..."><code>`) and strictly forbidding raw Markdown or top-level `<h1>` headings.
+
 ---
 
 ## Build, Run & Deploy Commands

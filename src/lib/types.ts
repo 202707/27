@@ -2040,6 +2040,8 @@ export interface AgentCommand {
   description?: string | null;
   promptTemplate?: string | null;
   domainTags: string[];
+  cmsId?: string | null;
+  cmsSlug?: string | null;
   requiredTools: string[];
   isBuiltin: boolean;
   createdAt: number;
@@ -2052,6 +2054,8 @@ export interface CreateAgentCommandPayload {
   description?: string;
   promptTemplate?: string;
   domainTags: string[];
+  cmsId?: string;
+  cmsSlug?: string;
   requiredTools?: string[];
 }
 
@@ -2161,4 +2165,96 @@ export interface ChatErrorPayload {
   session_id: string;
   error: string;
 }
+
+// ── Domains App ─────────────────────────────────────────────────────────────
+// Matches: src-tauri/src/commands/domains.rs → DomainItem, DomainAvailability, RegistrarOption, DomainSyncResult
+
+export interface DomainItem {
+  id: string;
+  profile_id: string;
+  user_id: string | null;
+  domain: string;
+  tld: string;
+  source: "manual" | "cloudflare" | string;
+  registrar_id: string | null;
+  registrar_name: string | null;
+  registrar_url: string | null;
+  logo_url: string | null;
+  ip_address: string | null;
+  registered_at: number | null;
+  expires_at: number | null;
+  rdap_updated_at: number | null;
+  rdap_status: string[];
+  nameservers: string[];
+  auto_renew: boolean;
+  renew_price: number | null;
+  transfer_price: number | null;
+  price_currency: string | null;
+  price_source: "catalog" | "manual" | null;
+  price_updated_at: number | null;
+  notes: string | null;
+  agent_notes: string | null;
+  updated_by: "user" | "agent" | "sync" | string;
+  last_checked_at: number | null;
+  last_synced_at: number | null;
+  created_at: number;
+  updated_at: number;
+
+  days_left: number | null;
+  state: "expired" | "expiring" | "active" | "unknown";
+  is_redemption: boolean;
+  is_pending_delete: boolean;
+}
+
+export interface DomainAvailability {
+  domain: string;
+  tld: string;
+  status: "available" | "taken" | "unconfirmed";
+  reason?: string | null;
+  price_register?: number | null;
+  price_renew?: number | null;
+  currency?: string | null;
+  source: "cloudflare" | "rdap";
+}
+
+export interface RegistrarOption {
+  registrar_id: string;
+  slug: string;
+  name: string;
+  tld: string;
+  currency: string;
+  register_price: number | null;
+  renew_price: number | null;
+  transfer_price: number | null;
+  renew_url: string | null;
+  logo_url: string | null;
+  affiliate_url: string | null;
+}
+
+export interface RdapDomainInfo {
+  domain: string;
+  tld: string;
+  registrar_id?: string | null;
+  registrar_name?: string | null;
+  registrar_url?: string | null;
+  logo_url?: string | null;
+  ip_address?: string | null;
+  registered_at?: number | null;
+  expires_at?: number | null;
+  rdap_status: string[];
+  nameservers: string[];
+  renew_price?: number | null;
+  transfer_price?: number | null;
+  price_currency?: string | null;
+}
+
+export interface DomainSyncResult {
+  added: number;
+  updated: number;
+  failed: number;
+  total: number;
+  mode?: string | null;
+  message?: string | null;
+}
+
 

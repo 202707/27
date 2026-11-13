@@ -324,13 +324,24 @@ This document provides a comprehensive index of all Rust backend modules, databa
 - `stop_terminal_session(app, pty_manager, session_id) -> Result<(), String>`
 - `list_terminal_sessions(pty_manager) -> Result<Vec<String>, String>`
 
+### `commands/agents/prompts/`
+
+Modular, domain-specialized prompt generators that avoid dumping massive monolithic prompts into model context:
+- `prompts/mod.rs` — Dynamic system prompt dispatcher based on domain, active command, and brand context.
+- `prompts/content.rs` — Hub-specialized content generation prompts for **Blog**, **Newsletter (`n`)**, **Docs**, **Guides**, and user-created custom CMS hubs. Enforces strict semantic HTML output matching TipTap custom blocks (`info-card`, `steps-list`, `accordion-item`, `tech-kbd`, `<pre data-filename="..."><code>`), strictly barring raw Markdown or `<h1>` titles.
+- `prompts/shop.rs` — Guidelines for goods receipts, bill creation, POS flows, barcode parsing, and stock ledger tracking.
+- `prompts/crm.rs` — Client communication, contact stage pipelines, and CRM note generation.
+- `prompts/pages.rs` — Website layout synthesis, section schemas, and custom component source generation.
+- `prompts/domains.rs` — Domain tracking, DNS checks, RDAP queries, and expiration alerts.
+- `prompts/system.rs` — Platform capability discovery and multi-profile guidance.
+
 ### `commands/agents/commands.rs` & `tools/`
 
-- `list_agent_commands(state, profile_id) -> Result<Vec<AgentCommandRow>, String>` _(Returns custom & built-in slash commands)_
+- `list_agent_commands(state, profile_id) -> Result<Vec<AgentCommandRow>, String>` _(Returns custom & built-in slash commands with `cms_id`, `cms_slug`, and scoped tools)_
 - `create_agent_command(state, profile_id, data: CreateAgentCommandInput) -> Result<AgentCommandRow, String>`
 - `update_agent_command(state, command_id: String, data: UpdateAgentCommandInput) -> Result<AgentCommandRow, String>`
 - `delete_agent_command(state, command_id: String) -> Result<(), String>`
-- `list_agent_tools() -> Result<Vec<ToolSpecInfo>, String>` _(Lists all 13 discovery tool specifications with domain tags and JSON schemas)_
+- `list_agent_tools() -> Result<Vec<ToolSpecInfo>, String>` _(Lists all 25 discovery tool specifications with domain tags, token weights, and JSON schemas spanning shop, crm, content, pages, domains, and system)_
 
 ### `commands/agents/analytics.rs` & `brand.rs`
 
@@ -379,7 +390,7 @@ This document provides a comprehensive index of all Rust backend modules, databa
 
 | Feature | Frontend Route Entry Point | Backend Handler Module | Key UI Components |
 |---------|────────────────────────────|────────────────────────|───────────────────|
-| **AI Agents & Terminal** | [`src/routes/dashboard/agents/`](file:///Users/2.o/businesskit/src/routes/dashboard/agents/) | [`commands/agents/`](file:///Users/2.o/businesskit/src-tauri/src/commands/agents/) | [`AgentChat.tsx`](file:///Users/2.o/businesskit/src/components/agents/AgentChat.tsx), [`AgentWorkspace.tsx`](file:///Users/2.o/businesskit/src/components/agents/AgentWorkspace.tsx), [`PtyTabBar.tsx`](file:///Users/2.o/businesskit/src/components/agents/PtyTabBar.tsx), [`CommandSelector.tsx`](file:///Users/2.o/businesskit/src/components/agents/CommandSelector.tsx), [`SlashCommandAutocomplete.tsx`](file:///Users/2.o/businesskit/src/components/agents/SlashCommandAutocomplete.tsx) |
+| **AI Agents & Terminal** | [`src/routes/dashboard/agents/`](file:///Users/2.o/businesskit/src/routes/dashboard/agents/) | [`commands/agents/`](file:///Users/2.o/businesskit/src-tauri/src/commands/agents/) | [`AgentChat.tsx`](file:///Users/2.o/businesskit/src/components/agents/AgentChat.tsx), [`AgentWorkspace.tsx`](file:///Users/2.o/businesskit/src/components/agents/AgentWorkspace.tsx), [`PtyTabBar.tsx`](file:///Users/2.o/businesskit/src/components/agents/PtyTabBar.tsx), [`CommandSelector.tsx`](file:///Users/2.o/businesskit/src/components/agents/CommandSelector.tsx), [`ContentCmsToggle.tsx`](file:///Users/2.o/businesskit/src/components/agents/ContentCmsToggle.tsx), [`AgentToolsPicker.tsx`](file:///Users/2.o/businesskit/src/components/agents/AgentToolsPicker.tsx), [`DomainSelector.tsx`](file:///Users/2.o/businesskit/src/components/agents/DomainSelector.tsx), [`SlashCommandAutocomplete.tsx`](file:///Users/2.o/businesskit/src/components/agents/SlashCommandAutocomplete.tsx) |
 | **Shop Products & Inventory** | [`src/routes/dashboard/shop/products/`](file:///Users/2.o/businesskit/src/routes/dashboard/shop/products/) | [`commands/shop/items.rs`](file:///Users/2.o/businesskit/src-tauri/src/commands/shop/items.rs), [`stock.rs`](file:///Users/2.o/businesskit/src-tauri/src/commands/shop/stock.rs) | [`AddProductModal.tsx`](file:///Users/2.o/businesskit/src/components/shop/AddProductModal.tsx), [`ShopProductTable.tsx`](file:///Users/2.o/businesskit/src/components/shop/ShopProductTable.tsx), [`ReceiveStockSlideOver.tsx`](file:///Users/2.o/businesskit/src/components/shop/ReceiveStockSlideOver.tsx) |
 | **Billing & POS** | [`src/routes/dashboard/shop/products/billing/`](file:///Users/2.o/businesskit/src/routes/dashboard/shop/products/billing/) | [`commands/shop/billing.rs`](file:///Users/2.o/businesskit/src-tauri/src/commands/shop/billing.rs), [`payments.rs`](file:///Users/2.o/businesskit/src-tauri/src/commands/shop/payments.rs) | [`NewBillModal.tsx`](file:///Users/2.o/businesskit/src/components/shop/NewBillModal.tsx), [`BillingTable.tsx`](file:///Users/2.o/businesskit/src/components/shop/BillingTable.tsx), [`InvoicePrintModal.tsx`](file:///Users/2.o/businesskit/src/components/shop/InvoicePrintModal.tsx) |
 | **Restaurant & Café** | [`src/routes/dashboard/shop/restaurant/`](file:///Users/2.o/businesskit/src/routes/dashboard/shop/restaurant/) | [`commands/shop/restaurant.rs`](file:///Users/2.o/businesskit/src-tauri/src/commands/shop/restaurant.rs) | [`TableLayoutGrid.tsx`](file:///Users/2.o/businesskit/src/components/shop/restaurant/TableLayoutGrid.tsx), [`KOTQueueCard.tsx`](file:///Users/2.o/businesskit/src/components/shop/restaurant/KOTQueueCard.tsx), [`RecipeBuilderSlideOver.tsx`](file:///Users/2.o/businesskit/src/components/shop/restaurant/RecipeBuilderSlideOver.tsx) |

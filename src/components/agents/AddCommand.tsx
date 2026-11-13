@@ -14,13 +14,21 @@ import {
 import { LuLoader } from "@qwikest/icons/lucide";
 import { SlideOver } from "~/components/SlideOver";
 import { AgentToolsPicker, type ToolCatalogItem } from "./AgentToolsPicker";
-import { createAgentCommand, updateAgentCommand } from "~/lib/ipc";
-import type { AgentCommand, CreateAgentCommandPayload } from "~/lib/types";
+import { createAgentCommand, updateAgentCommand, listCms } from "~/lib/ipc";
+import { getCachedCmsList, setCachedCmsList } from "~/lib/agent-config";
+import {
+  CONTENT_HIDDEN_SLUGS,
+  PRIMARY_CONTENT_SLUGS,
+  inferCommandCmsSlugSmart,
+} from "./agent-commands";
+import type { AgentCommand, CreateAgentCommandPayload, CmsRow } from "~/lib/types";
 
 export interface AddCommandProps {
   open: Signal<boolean>;
   editingCommand: Signal<AgentCommand | null>;
   defaultDomain?: string;
+  defaultCmsId?: string;
+  cmsHubs?: CmsRow[];
   toolsCatalog?: ToolCatalogItem[];
   onSaved$: PropFunction<(cmd: AgentCommand) => void>;
   onClose$?: PropFunction<() => void>;
@@ -53,17 +61,21 @@ export const AddCommand = component$<AddCommandProps>(({
   open,
   editingCommand,
   defaultDomain = "shop",
+  defaultCmsId = "",
+  cmsHubs,
   toolsCatalog,
   onSaved$,
   onClose$,
 }) => {
   const fName           = useSignal("");
   const fSlash          = useSignal("");
-  const fDomain         = useSignal<"shop" | "crm" | "content" | "system">("shop");
+  const fDomain         = useSignal<"shop" | "crm" | "content" | "pages" | "domains" | "system">("shop");
+  const fCmsKey         = useSignal<string>("");
   const fDescription    = useSignal("");
   const fPromptTemplate = useSignal("");
   // By default no tool selected as requested
   const fSelectedTools  = useSignal<string[]>([]);
+  const availableHubs   = useSignal<CmsRow[]>(cmsHubs || getCachedCmsList() || []);
   const saving          = useSignal(false);
   const error           = useSignal<string | null>(null);
 
@@ -72,8 +84,32 @@ export const AddCommand = component$<AddCommandProps>(({
   useVisibleTask$(({ track }) => {
     const isOpen = track(() => open.value);
     const cmd = track(() => editingCommand.value);
+    const propHubs = track(() => cmsHubs);
+
+    if (propHubs && propHubs.length > 0) {
+      availableHubs.value = propHubs;
+    }
 
     if (isOpen) {
+      if (availableHubs.value.length === 0) {
+        listCms()
+          .then((rows) => {
+            if (Array.isArray(rows) && rows.length > 0) {
+              availableHubs.value = rows;
+              setCachedCmsList(rows);
+              if (fCmsKey.value) {
+                const matched = rows.find(
+                  (r) => String(r.slug || "").toLowerCase() === fCmsKey.value.toLowerCase()
+                );
+                if (matched) {
+                  fCmsKey.value = matched.id;
+                }
+              }
+            }
+          })
+          .catch(() => {});
+      }
+
       if (cmd) {
         fName.value = cmd.name;
         fSlash.value = cmd.slash;
@@ -81,6 +117,20 @@ export const AddCommand = component$<AddCommandProps>(({
         fDescription.value = cmd.description || "";
         fPromptTemplate.value = cmd.promptTemplate || "";
         fSelectedTools.value = [...cmd.requiredTools];
+        if (cmd.cmsId) {
+          fCmsKey.value = cmd.cmsId;
+        } else if (cmd.cmsSlug) {
+          const found = availableHubs.value.find(
+            (h) => String(h.slug || "").toLowerCase() === cmd.cmsSlug!.toLowerCase()
+          );
+          fCmsKey.value = found ? found.id : cmd.cmsSlug;
+        } else {
+          const inferred = inferCommandCmsSlugSmart(cmd);
+          const found = inferred
+            ? availableHubs.value.find((h) => String(h.slug || "").toLowerCase() === inferred)
+            : undefined;
+          fCmsKey.value = found ? found.id : inferred || "";
+        }
       } else {
         fName.value = "";
         fSlash.value = "";
@@ -89,6 +139,7 @@ export const AddCommand = component$<AddCommandProps>(({
         fPromptTemplate.value = "";
         // By default no tool selected
         fSelectedTools.value = [];
+        fCmsKey.value = defaultCmsId || "";
       }
       error.value = null;
     }
@@ -111,10 +162,19 @@ export const AddCommand = component$<AddCommandProps>(({
     error.value = null;
 
     try {
+      const selectedHubKey = fDomain.value === "content" ? fCmsKey.value.trim() : "";
+      const matchedHub = selectedHubKey
+        ? availableHubs.value.find(
+            (h) => h.id === selectedHubKey || String(h.slug || "").toLowerCase() === selectedHubKey.toLowerCase()
+          )
+        : undefined;
+
       const payload: CreateAgentCommandPayload = {
         name: fName.value.trim(),
         slash,
         domainTags: [fDomain.value],
+        cmsId: matchedHub?.id || (selectedHubKey && selectedHubKey.length > 16 ? selectedHubKey : undefined),
+        cmsSlug: matchedHub?.slug || (selectedHubKey && selectedHubKey.length <= 16 ? selectedHubKey : undefined),
         description: fDescription.value.trim() || undefined,
         promptTemplate: fPromptTemplate.value.trim() || undefined,
         requiredTools: fSelectedTools.value.length > 0 ? fSelectedTools.value : undefined,
@@ -206,6 +266,9 @@ export const AddCommand = component$<AddCommandProps>(({
             value={fDomain.value}
             onChange$={(e) => {
               fDomain.value = (e.target as HTMLSelectElement).value as any;
+              if (fDomain.value !== "content") {
+                fCmsKey.value = "";
+              }
             }}
             style={{
               ...inputStyle,
@@ -219,10 +282,78 @@ export const AddCommand = component$<AddCommandProps>(({
           >
             <option value="shop">Shop & Stock (Inventory, Invoices, Pricing)</option>
             <option value="crm">CRM & Leads (Contacts, Clients, Vendors)</option>
-            <option value="content">Content & CMS (Blog Posts, Articles)</option>
+            <option value="content">Blog, Newsletter, Docs & Guides</option>
+            <option value="pages">Website & Pages (Landing Pages, Components)</option>
+            <option value="domains">Domains & SSL (Renewal, Agent Notes)</option>
             <option value="system">System (Capabilities & Platform)</option>
           </select>
         </div>
+
+        {fDomain.value === "content" && (() => {
+          const fallbackCore: CmsRow[] = [
+            { id: "cc55cc55-0001-4000-8000-000000000035", profile_id: "", slug: "blog", title: "Blog", description: null, category_id: null, nav_active: 1, menu_active: 1, footer_active: 1, subscribe_form: 0, settings: "{}", created_at: "", updated_at: "" },
+            { id: "cc55cc55-0001-4000-8000-000000000020", profile_id: "", slug: "n", title: "Newsletter", description: null, category_id: null, nav_active: 1, menu_active: 1, footer_active: 1, subscribe_form: 1, settings: "{}", created_at: "", updated_at: "" },
+            { id: "cc55cc55-0001-4000-8000-000000000032", profile_id: "", slug: "docs", title: "Docs", description: null, category_id: null, nav_active: 1, menu_active: 1, footer_active: 1, subscribe_form: 0, settings: "{}", created_at: "", updated_at: "" },
+            { id: "cc55cc55-0001-4000-8000-000000000036", profile_id: "", slug: "guides", title: "Guides", description: null, category_id: null, nav_active: 1, menu_active: 1, footer_active: 1, subscribe_form: 0, settings: "{}", created_at: "", updated_at: "" },
+          ];
+          const sourceHubs = availableHubs.value.length > 0 ? availableHubs.value : fallbackCore;
+          const visibleHubs = sourceHubs.filter(
+            (h) => h.slug && !CONTENT_HIDDEN_SLUGS.has(String(h.slug).toLowerCase())
+          );
+          const primaryAndCustom = visibleHubs
+            .filter((h) => {
+              const s = String(h.slug).toLowerCase();
+              return (PRIMARY_CONTENT_SLUGS as readonly string[]).includes(s) || !String(h.id).startsWith("cc55cc55-");
+            })
+            .sort((a, b) => {
+              const pA = PRIMARY_CONTENT_SLUGS.indexOf(a.slug as any);
+              const pB = PRIMARY_CONTENT_SLUGS.indexOf(b.slug as any);
+              if (pA !== -1 && pB !== -1) return pA - pB;
+              if (pA !== -1) return -1;
+              if (pB !== -1) return 1;
+              return String(a.title).localeCompare(String(b.title));
+            });
+          const secondaryHubs = visibleHubs
+            .filter((h) => !primaryAndCustom.some((p) => p.id === h.id))
+            .sort((a, b) => String(a.title).localeCompare(String(b.title)));
+
+          return (
+            <div>
+              <label style={labelStyle}>Target Hub (Blog, Newsletter, Docs, Guides, Custom)</label>
+              <select
+                value={fCmsKey.value}
+                onChange$={(e) => {
+                  fCmsKey.value = (e.target as HTMLSelectElement).value;
+                }}
+                style={{
+                  ...inputStyle,
+                  cursor: "pointer",
+                  appearance: "none",
+                  backgroundImage: SELECT_ARROW,
+                  backgroundRepeat: "no-repeat",
+                  backgroundPosition: "right 0.75rem center",
+                  paddingRight: "2.25rem",
+                }}
+              >
+                <option value="">All Content (Shared across hubs)</option>
+                {primaryAndCustom.map((hub) => (
+                  <option key={hub.id} value={hub.id}>
+                    {`${hub.title} (${hub.slug === "n" ? "/n" : `/${hub.slug}`})`}
+                  </option>
+                ))}
+                {secondaryHubs.length > 0 && (
+                  <optgroup label="Additional Content Hubs">
+                    {secondaryHubs.map((hub) => (
+                      <option key={hub.id} value={hub.id}>
+                        {`${hub.title} (/${hub.slug})`}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+              </select>
+            </div>
+          );
+        })()}
 
         <div>
           <label style={labelStyle}>Description (Optional)</label>

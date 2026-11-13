@@ -912,6 +912,302 @@ impl CentralDb {
         }
     }
 
+    // ── Registrars & TLD Catalog (Domains App) ───────────────────────────────────
+
+    pub async fn ensure_registrars_tables(&self) -> Result<()> {
+        let conn = self.conn()?;
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS registrars (
+                id TEXT PRIMARY KEY,
+                slug TEXT NOT NULL UNIQUE,
+                name TEXT NOT NULL,
+                iana_id INTEGER UNIQUE,
+                match_names TEXT,
+                dashboard_url TEXT,
+                renew_url TEXT,
+                affiliate_url TEXT,
+                logo_url TEXT,
+                supports_api INTEGER NOT NULL DEFAULT 0,
+                updated_at INTEGER NOT NULL
+            )",
+            crate::turso_params![],
+        )
+        .await?;
+
+        let _ = conn.execute("ALTER TABLE registrars ADD COLUMN logo_url TEXT", crate::turso_params![]).await;
+
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS registrar_tld_prices (
+                registrar_id TEXT NOT NULL,
+                tld TEXT NOT NULL,
+                currency TEXT NOT NULL,
+                register_price INTEGER,
+                renew_price INTEGER,
+                transfer_price INTEGER,
+                source TEXT NOT NULL,
+                updated_at INTEGER NOT NULL,
+                PRIMARY KEY (registrar_id, tld, currency)
+            )",
+            crate::turso_params![],
+        )
+        .await?;
+
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_registrars_api_name ON registrars (supports_api, name)",
+            crate::turso_params![],
+        )
+        .await?;
+
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_registrar_tld_prices_tld ON registrar_tld_prices (tld, register_price)",
+            crate::turso_params![],
+        )
+        .await?;
+
+        Ok(())
+    }
+
+    pub async fn seed_registrars_catalog(&self) -> Result<()> {
+        let _ = self.ensure_registrars_tables().await;
+        let conn = self.conn()?;
+
+        let registrars = [
+            ("reg_cf", "cloudflare", "Cloudflare, Inc.", Some(1910i64), r#"["cloudflare"]"#, "https://dash.cloudflare.com", "https://dash.cloudflare.com/?to=/:account/domains/{domain}", "https://dash.cloudflare.com", "https://cdn.brandfetch.io/cloudflare.com/w/400/h/400?c=1idAxtQe8Wa3NlwkzTG", 1),
+            ("reg_nc", "namecheap", "Namecheap", Some(1068i64), r#"["namecheap"]"#, "https://www.namecheap.com", "https://ap.www.namecheap.com/domains/domaincontrolpanel/{domain}/domain", "https://www.namecheap.com/domains/registration/results/?domain={domain}", "https://cdn.brandfetch.io/namecheap.com/w/400/h/400?c=1idAxtQe8Wa3NlwkzTG", 0),
+            ("reg_pb", "porkbun", "Porkbun LLC", Some(1861i64), r#"["porkbun"]"#, "https://porkbun.com", "https://porkbun.com/checkout/renew/{domain}", "https://porkbun.com/checkout/search?q={domain}", "https://cdn.brandfetch.io/porkbun.com/w/400/h/400?c=1idAxtQe8Wa3NlwkzTG", 0),
+            ("reg_gd", "godaddy", "GoDaddy.com, LLC", Some(146i64), r#"["godaddy"]"#, "https://dcc.godaddy.com", "https://dcc.godaddy.com/manage/{domain}/dns", "https://www.godaddy.com/domainsearch/find?checkAvail=1&domainToCheck={domain}", "https://cdn.brandfetch.io/godaddy.com/w/400/h/400?c=1idAxtQe8Wa3NlwkzTG", 0),
+            ("reg_dd", "dynadot", "Dynadot Inc", Some(472i64), r#"["dynadot"]"#, "https://www.dynadot.com", "https://www.dynadot.com/account/domain/manage.html", "https://www.dynadot.com/domain/search.html?domain={domain}", "https://cdn.brandfetch.io/dynadot.com/w/400/h/400?c=1idAxtQe8Wa3NlwkzTG", 0),
+            ("reg_sq", "squarespace", "Squarespace Domains LLC", Some(895i64), r#"["squarespace","google domains"]"#, "https://account.squarespace.com/domains", "https://account.squarespace.com/domains/managed/{domain}", "https://domains.squarespace.com/", "https://cdn.brandfetch.io/squarespace.com/w/400/h/400?c=1idAxtQe8Wa3NlwkzTG", 0),
+            ("reg_ht", "hostinger", "Hostinger, UAB", Some(1636i64), r#"["hostinger"]"#, "https://hpanel.hostinger.com", "https://hpanel.hostinger.com/domain/{domain}", "https://www.hostinger.com/domain-checker?domain={domain}", "https://cdn.brandfetch.io/hostinger.com/w/400/h/400?c=1idAxtQe8Wa3NlwkzTG", 0),
+            ("reg_gn", "gandi", "Gandi SAS", Some(81i64), r#"["gandi"]"#, "https://admin.gandi.net", "https://admin.gandi.net/domain/{domain}", "https://www.gandi.net/domain?domain={domain}", "https://cdn.brandfetch.io/gandi.net/w/400/h/400?c=1idAxtQe8Wa3NlwkzTG", 0),
+        ];
+
+        let now = chrono::Utc::now().timestamp();
+        for (id, slug, name, iana, match_names, dash, renew, affil, logo, api) in registrars {
+            let _ = conn.execute(
+                "INSERT INTO registrars (id, slug, name, iana_id, match_names, dashboard_url, renew_url, affiliate_url, logo_url, supports_api, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+                 ON CONFLICT(slug) DO UPDATE SET
+                   name = excluded.name,
+                   iana_id = excluded.iana_id,
+                   match_names = excluded.match_names,
+                   dashboard_url = excluded.dashboard_url,
+                   renew_url = excluded.renew_url,
+                   affiliate_url = excluded.affiliate_url,
+                   logo_url = excluded.logo_url,
+                   supports_api = excluded.supports_api,
+                   updated_at = excluded.updated_at",
+                crate::turso_params![id, slug, name, iana, match_names, dash, renew, affil, logo, api, now],
+            ).await;
+        }
+
+        // Popular TLD sample prices in minor units (USD cents: 977 = $9.77, 1048 = $10.48)
+        let sample_prices = [
+            ("reg_cf", "com", "USD", 977, 977, 977),
+            ("reg_cf", "net", "USD", 1148, 1148, 1148),
+            ("reg_cf", "org", "USD", 1011, 1011, 1011),
+            ("reg_cf", "io", "USD", 4200, 4200, 4200),
+            ("reg_cf", "dev", "USD", 1200, 1200, 1200),
+            ("reg_cf", "app", "USD", 1400, 1400, 1400),
+            ("reg_cf", "ai", "USD", 7500, 7500, 7500),
+            ("reg_cf", "in", "USD", 850, 850, 850),
+            ("reg_cf", "co.in", "USD", 650, 650, 650),
+
+            ("reg_pb", "com", "USD", 1037, 1037, 1037),
+            ("reg_pb", "net", "USD", 1215, 1215, 1215),
+            ("reg_pb", "org", "USD", 1098, 1098, 1098),
+            ("reg_pb", "io", "USD", 3998, 4498, 3998),
+            ("reg_pb", "ai", "USD", 7298, 7298, 7298),
+            ("reg_pb", "dev", "USD", 1285, 1285, 1285),
+            ("reg_pb", "app", "USD", 1485, 1485, 1485),
+
+            ("reg_nc", "com", "USD", 1048, 1588, 1048),
+            ("reg_nc", "net", "USD", 1298, 1698, 1298),
+            ("reg_nc", "org", "USD", 998, 1498, 998),
+            ("reg_nc", "io", "USD", 4298, 4898, 4298),
+            ("reg_nc", "ai", "USD", 7998, 7998, 7998),
+
+            ("reg_gd", "com", "USD", 1299, 2199, 1299),
+            ("reg_gd", "net", "USD", 1499, 2399, 1499),
+            ("reg_gd", "org", "USD", 1199, 2299, 1199),
+        ];
+
+        for (reg_id, tld, curr, reg_p, ren_p, xfer_p) in sample_prices {
+            let _ = conn.execute(
+                "INSERT INTO registrar_tld_prices (registrar_id, tld, currency, register_price, renew_price, transfer_price, source, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'manual', ?7)
+                 ON CONFLICT(registrar_id, tld, currency) DO UPDATE SET
+                   register_price = excluded.register_price,
+                   renew_price = excluded.renew_price,
+                   transfer_price = excluded.transfer_price,
+                   updated_at = excluded.updated_at",
+                crate::turso_params![reg_id, tld, curr, reg_p, ren_p, xfer_p, now],
+            ).await;
+        }
+
+        Ok(())
+    }
+
+    pub async fn find_registrar_by_iana_or_name(
+        &self,
+        iana_id: Option<i64>,
+        name_hints: &[&str],
+    ) -> Result<Option<RegistrarRow>> {
+        let _ = self.ensure_registrars_tables().await;
+        let conn = self.conn()?;
+
+        if let Some(iana) = iana_id {
+            if iana > 0 {
+                let mut rows = conn
+                    .query(
+                        "SELECT id, slug, name, iana_id, match_names, dashboard_url, renew_url, affiliate_url, logo_url, supports_api, updated_at
+                         FROM registrars WHERE iana_id = ?1 LIMIT 1",
+                        crate::turso_params![iana],
+                    )
+                    .await?;
+                if let Some(row) = rows.next().await? {
+                    return Ok(Some(row_to_registrar(&row)?));
+                }
+            }
+        }
+
+        // Fallback: match name hints against name or match_names
+        let mut rows = conn
+            .query(
+                "SELECT id, slug, name, iana_id, match_names, dashboard_url, renew_url, affiliate_url, logo_url, supports_api, updated_at
+                 FROM registrars",
+                crate::turso_params![],
+            )
+            .await?;
+
+        let mut all_regs = Vec::new();
+        while let Some(row) = rows.next().await? {
+            all_regs.push(row_to_registrar(&row)?);
+        }
+
+        for hint in name_hints {
+            let clean = hint.trim().to_lowercase();
+            if clean.is_empty() {
+                continue;
+            }
+            for reg in &all_regs {
+                if reg.name.to_lowercase().contains(&clean) || reg.slug.to_lowercase().contains(&clean) {
+                    return Ok(Some(reg.clone()));
+                }
+                if let Some(ref mn) = reg.match_names {
+                    if let Ok(frags) = serde_json::from_str::<Vec<String>>(mn) {
+                        for frag in frags {
+                            if clean.contains(&frag.to_lowercase()) || frag.to_lowercase().contains(&clean) {
+                                return Ok(Some(reg.clone()));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Ok(None)
+    }
+
+    pub async fn get_registrar_tld_price(
+        &self,
+        registrar_id: &str,
+        tld: &str,
+    ) -> Result<Option<RegistrarTldPriceRow>> {
+        let _ = self.ensure_registrars_tables().await;
+        let conn = self.conn()?;
+        let clean_tld = tld.trim().trim_start_matches('.').to_lowercase();
+
+        let mut rows = conn
+            .query(
+                "SELECT registrar_id, tld, currency, register_price, renew_price, transfer_price, source, updated_at
+                 FROM registrar_tld_prices
+                 WHERE registrar_id = ?1 AND LOWER(tld) = ?2
+                 LIMIT 1",
+                crate::turso_params![registrar_id, clean_tld],
+            )
+            .await?;
+
+        if let Some(row) = rows.next().await? {
+            Ok(Some(RegistrarTldPriceRow {
+                registrar_id: row.get(0)?,
+                tld: row.get(1)?,
+                currency: row.get(2)?,
+                register_price: row.get(3).ok().flatten(),
+                renew_price: row.get(4).ok().flatten(),
+                transfer_price: row.get(5).ok().flatten(),
+                source: row.get(6)?,
+                updated_at: row.get(7)?,
+            }))
+        } else {
+            Ok(None)
+        }
+    }
+
+    pub async fn get_registrars_for_tld(&self, tld: &str) -> Result<Vec<RegistrarOption>> {
+        let _ = self.ensure_registrars_tables().await;
+        let conn = self.conn()?;
+        let clean_tld = tld.trim().trim_start_matches('.').to_lowercase();
+
+        let mut rows = conn
+            .query(
+                "SELECT r.id, r.slug, r.name, p.tld, p.currency, p.register_price, p.renew_price, p.transfer_price, r.renew_url, r.affiliate_url, r.logo_url
+                 FROM registrars r
+                 JOIN registrar_tld_prices p ON r.id = p.registrar_id
+                 WHERE LOWER(p.tld) = ?1
+                 ORDER BY (p.register_price IS NULL), p.register_price ASC, r.name ASC",
+                crate::turso_params![clean_tld.clone()],
+            )
+            .await?;
+
+        let mut list = Vec::new();
+        while let Some(row) = rows.next().await? {
+            list.push(RegistrarOption {
+                registrar_id: row.get(0)?,
+                slug: row.get(1)?,
+                name: row.get(2)?,
+                tld: row.get(3)?,
+                currency: row.get(4)?,
+                register_price: row.get(5).ok().flatten(),
+                renew_price: row.get(6).ok().flatten(),
+                transfer_price: row.get(7).ok().flatten(),
+                renew_url: row.get(8).ok().flatten(),
+                affiliate_url: row.get(9).ok().flatten(),
+                logo_url: row.get(10).ok().flatten(),
+            });
+        }
+
+        if list.is_empty() {
+            // Fallback: return popular registrars without explicit prices for this uncommon TLD
+            let mut reg_rows = conn
+                .query(
+                    "SELECT id, slug, name, iana_id, match_names, dashboard_url, renew_url, affiliate_url, logo_url, supports_api, updated_at
+                     FROM registrars ORDER BY supports_api DESC, name ASC LIMIT 6",
+                    crate::turso_params![],
+                )
+                .await?;
+
+            while let Some(row) = reg_rows.next().await? {
+                let reg = row_to_registrar(&row)?;
+                list.push(RegistrarOption {
+                    registrar_id: reg.id,
+                    slug: reg.slug,
+                    name: reg.name,
+                    tld: clean_tld.clone(),
+                    currency: "USD".to_string(),
+                    register_price: None,
+                    renew_price: None,
+                    transfer_price: None,
+                    renew_url: reg.renew_url,
+                    affiliate_url: reg.affiliate_url,
+                    logo_url: reg.logo_url,
+                });
+            }
+        }
+
+        Ok(list)
+    }
+
     pub async fn sync_profile_to_central(&self, row: &crate::db::user::ProfileRow) -> Result<()> {
         let conn = self.conn()?;
         // Sync the fields from UserDB's ProfileRow to CentralDB's profiles table.
@@ -1227,5 +1523,64 @@ fn row_to_payout_account(row: &TursoRow) -> crate::Result<crate::PayoutAccount> 
         is_verified: row.get(17)?,
         created_at: row.get(18)?,
         updated_at: row.get(19)?,
+    })
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct RegistrarRow {
+    pub id: String,
+    pub slug: String,
+    pub name: String,
+    pub iana_id: Option<i64>,
+    pub match_names: Option<String>,
+    pub dashboard_url: Option<String>,
+    pub renew_url: Option<String>,
+    pub affiliate_url: Option<String>,
+    pub logo_url: Option<String>,
+    pub supports_api: bool,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct RegistrarTldPriceRow {
+    pub registrar_id: String,
+    pub tld: String,
+    pub currency: String,
+    pub register_price: Option<i64>,
+    pub renew_price: Option<i64>,
+    pub transfer_price: Option<i64>,
+    pub source: String,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct RegistrarOption {
+    pub registrar_id: String,
+    pub slug: String,
+    pub name: String,
+    pub tld: String,
+    pub currency: String,
+    pub register_price: Option<i64>,
+    pub renew_price: Option<i64>,
+    pub transfer_price: Option<i64>,
+    pub renew_url: Option<String>,
+    pub affiliate_url: Option<String>,
+    pub logo_url: Option<String>,
+}
+
+fn row_to_registrar(row: &TursoRow) -> crate::Result<RegistrarRow> {
+    let api_val: i64 = row.get(9).unwrap_or(0);
+    Ok(RegistrarRow {
+        id: row.get(0)?,
+        slug: row.get(1)?,
+        name: row.get(2)?,
+        iana_id: row.get(3).ok().flatten(),
+        match_names: row.get(4).ok().flatten(),
+        dashboard_url: row.get(5).ok().flatten(),
+        renew_url: row.get(6).ok().flatten(),
+        affiliate_url: row.get(7).ok().flatten(),
+        logo_url: row.get(8).ok().flatten(),
+        supports_api: api_val != 0,
+        updated_at: row.get(10)?,
     })
 }

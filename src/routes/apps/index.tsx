@@ -129,6 +129,18 @@ const ALL_APPS: ReadonlyArray<AppItem> = [
     liveCaption: "Edit your site",
   },
   {
+    id: "domains",
+    name: "Domains",
+    description: "Domain portfolio, renewal & availability",
+    tagline: "Manage domains, track renewals & search TLDs",
+    iconId: "website",
+    href: "/dashboard/domains",
+    color: "#F59E0B",
+    category: "Marketing",
+    status: "live",
+    liveCaption: "Open Domains workspace",
+  },
+  {
     category: "Marketing",
     name: "CRM",
     description: "Manage your customers and deals",

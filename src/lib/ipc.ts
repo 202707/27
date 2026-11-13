@@ -5,7 +5,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
   LicenseStatus, Organization, Profile, ProfileAnalytics,
-  UpdateInfo, Deployment,
+  UpdateInfo, Deployment, DomainItem, DomainAvailability,
+  RegistrarOption, DomainSyncResult, RdapDomainInfo,
 } from "./types";
 
 // AuthSession — returned by sign_in and auth_status (Tauri Rust command)
@@ -558,5 +559,62 @@ export const stopTerminalSession = (sessionId: string) =>
 /** Returns list of currently active PTY session IDs. */
 export const listTerminalSessions = () =>
   invoke<string[]>("list_terminal_sessions");
+
+// ── Domains App ─────────────────────────────────────────────────────────────
+
+export const domainsList = () =>
+  invoke<DomainItem[]>("domains_list");
+
+export const domainsAdd = (domain: string, userId?: string) =>
+  invoke<DomainItem>("domains_add", { domain, userId: userId || null });
+
+export const domainsRefresh = (id?: string) =>
+  invoke<number>("domains_refresh", { id });
+
+export const domainsSyncCloudflare = () =>
+  invoke<DomainSyncResult>("domains_sync_cloudflare");
+
+export const domainsUpdate = (data: {
+  id: string;
+  autoRenew?: boolean;
+  registrarName?: string;
+  registrarUrl?: string;
+  logoUrl?: string;
+  ipAddress?: string;
+  notes?: string;
+  expiresAt?: number;
+  renewPrice?: number;
+  transferPrice?: number;
+  updatedBy?: string;
+}) =>
+  invoke<DomainItem>("domains_update", {
+    id: data.id,
+    autoRenew: data.autoRenew,
+    registrarName: data.registrarName,
+    registrarUrl: data.registrarUrl,
+    logoUrl: data.logoUrl,
+    ipAddress: data.ipAddress,
+    notes: data.notes,
+    expiresAt: data.expiresAt,
+    renewPrice: data.renewPrice,
+    transferPrice: data.transferPrice,
+    updatedBy: data.updatedBy,
+  });
+
+export const domainsDelete = (id: string) =>
+  invoke<void>("domains_delete", { id });
+
+export const domainsRdapLookup = (domain: string) =>
+  invoke<RdapDomainInfo>("domains_rdap_lookup", { domain });
+
+export const domainsCheckAvailability = (names: string[]) =>
+  invoke<DomainAvailability[]>("domains_check_availability", { names });
+
+export const domainsRegistrarOptions = (tld: string) =>
+  invoke<RegistrarOption[]>("domains_registrar_options", { tld });
+
+export const domainsOpenUrl = (url: string) =>
+  invoke<void>("domains_open_url", { url });
+
 
 

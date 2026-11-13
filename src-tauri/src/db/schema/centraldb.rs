@@ -462,3 +462,33 @@ CREATE INDEX `idx_settings_profile` ON `settings` (`profile_id`);
 CREATE INDEX `idx_job_analytics_profile_id` ON `job_analytics` (`profile_id`);
 CREATE INDEX `idx_job_analytics_job_id` ON `job_analytics` (`job_id`);
 CREATE INDEX `idx_deployments_profile_id` ON `deployments` (`profile_id`);
+
+CREATE TABLE IF NOT EXISTS `registrars` (
+	`id` text PRIMARY KEY,
+	`slug` text NOT NULL UNIQUE,
+	`name` text NOT NULL,
+	`iana_id` integer UNIQUE,
+	`match_names` text,
+	`dashboard_url` text,
+	`renew_url` text,
+	`affiliate_url` text,
+	`logo_url` text,
+	`supports_api` integer NOT NULL DEFAULT 0,
+	`updated_at` integer NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS `registrar_tld_prices` (
+	`registrar_id` text NOT NULL,
+	`tld` text NOT NULL,
+	`currency` text NOT NULL,
+	`register_price` integer,
+	`renew_price` integer,
+	`transfer_price` integer,
+	`source` text NOT NULL,
+	`updated_at` integer NOT NULL,
+	PRIMARY KEY (`registrar_id`, `tld`, `currency`)
+);
+
+CREATE INDEX IF NOT EXISTS `idx_registrars_api_name` ON `registrars` (`supports_api`, `name`);
+CREATE INDEX IF NOT EXISTS `idx_registrar_tld_prices_tld` ON `registrar_tld_prices` (`tld`, `register_price`);
+

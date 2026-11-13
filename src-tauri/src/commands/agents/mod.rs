@@ -19,7 +19,7 @@ pub use chat::*;
 pub use cli::*;
 pub use commands::*;
 pub use mcp_server::*;
-pub use prompts::build_system_prompt;
+pub use prompts::{build_system_prompt, build_system_prompt_with_command};
 pub use tasks::*;
 pub use tools::*;
 

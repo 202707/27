@@ -1,4 +1,4 @@
-pub const SCHEMA_VERSION: &str = "2026-10-01b";
+pub const SCHEMA_VERSION: &str = "2026-10-01c";
 
 pub const CORE_MIGRATIONS: &[crate::db::schema::Migration] = &[
     crate::db::schema::Migration {
@@ -24,7 +24,17 @@ pub const CORE_MIGRATIONS: &[crate::db::schema::Migration] = &[
     crate::db::schema::Migration {
         id: "agent_commands_v1",
         table: "agent_commands",
-        sql: "CREATE TABLE IF NOT EXISTS agent_commands (id TEXT PRIMARY KEY, profile_id TEXT NOT NULL, name TEXT NOT NULL, slash TEXT NOT NULL, description TEXT, prompt_template TEXT, domain_tags TEXT NOT NULL DEFAULT '[]', required_tools TEXT NOT NULL DEFAULT '[]', is_builtin INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL DEFAULT (strftime('%s','now')), updated_at INTEGER NOT NULL DEFAULT (strftime('%s','now')))",
+        sql: "CREATE TABLE IF NOT EXISTS agent_commands (id TEXT PRIMARY KEY, profile_id TEXT NOT NULL, name TEXT NOT NULL, slash TEXT NOT NULL, description TEXT, prompt_template TEXT, domain_tags TEXT NOT NULL DEFAULT '[]', cms_id TEXT, cms_slug TEXT, required_tools TEXT NOT NULL DEFAULT '[]', is_builtin INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL DEFAULT (strftime('%s','now')), updated_at INTEGER NOT NULL DEFAULT (strftime('%s','now')))",
+    },
+    crate::db::schema::Migration {
+        id: "agent_commands_cms_id_v1",
+        table: "agent_commands",
+        sql: "ALTER TABLE agent_commands ADD COLUMN cms_id TEXT",
+    },
+    crate::db::schema::Migration {
+        id: "agent_commands_cms_slug_v1",
+        table: "agent_commands",
+        sql: "ALTER TABLE agent_commands ADD COLUMN cms_slug TEXT",
     },
     crate::db::schema::Migration {
         id: "shop_daily_analytics_tax_snapshot_v1",
@@ -170,6 +180,36 @@ pub const CORE_MIGRATIONS: &[crate::db::schema::Migration] = &[
         id: "user_components_is_global_v1",
         table: "user_components",
         sql: "ALTER TABLE user_components ADD COLUMN is_global INTEGER DEFAULT 0",
+    },
+    crate::db::schema::Migration {
+        id: "my_domains_table_v1",
+        table: "my_domains",
+        sql: "CREATE TABLE IF NOT EXISTS my_domains (id TEXT PRIMARY KEY, profile_id TEXT NOT NULL, user_id TEXT, domain TEXT NOT NULL, tld TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'manual', registrar_id TEXT, registrar_name TEXT, registrar_url TEXT, logo_url TEXT, ip_address TEXT, registered_at INTEGER, expires_at INTEGER, rdap_updated_at INTEGER, rdap_status TEXT, nameservers TEXT, auto_renew INTEGER NOT NULL DEFAULT 0, renew_price INTEGER, transfer_price INTEGER, price_currency TEXT, price_source TEXT, price_updated_at INTEGER, notes TEXT, agent_notes TEXT, updated_by TEXT NOT NULL DEFAULT 'user', last_checked_at INTEGER, last_synced_at INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, UNIQUE (profile_id, domain))",
+    },
+    crate::db::schema::Migration {
+        id: "my_domains_logo_url_v1",
+        table: "my_domains",
+        sql: "ALTER TABLE my_domains ADD COLUMN logo_url TEXT",
+    },
+    crate::db::schema::Migration {
+        id: "my_domains_ip_address_v1",
+        table: "my_domains",
+        sql: "ALTER TABLE my_domains ADD COLUMN ip_address TEXT",
+    },
+    crate::db::schema::Migration {
+        id: "idx_my_domains_profile_expiry_v1",
+        table: "my_domains",
+        sql: "CREATE INDEX IF NOT EXISTS idx_my_domains_profile_expiry ON my_domains (profile_id, expires_at)",
+    },
+    crate::db::schema::Migration {
+        id: "idx_my_domains_user_v1",
+        table: "my_domains",
+        sql: "CREATE INDEX IF NOT EXISTS idx_my_domains_user ON my_domains (profile_id, user_id)",
+    },
+    crate::db::schema::Migration {
+        id: "idx_my_domains_source_v1",
+        table: "my_domains",
+        sql: "CREATE INDEX IF NOT EXISTS idx_my_domains_source ON my_domains (profile_id, source)",
     },
 ];
 

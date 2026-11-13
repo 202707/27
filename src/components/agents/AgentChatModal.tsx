@@ -107,7 +107,7 @@ const MODAL_DOMAIN_OPTIONS = [
   { id: "all", name: "All Agents", shortName: "All Agents" },
   { id: "shop", name: "Shop & Stock", shortName: "Shop" },
   { id: "crm", name: "CRM & Leads", shortName: "CRM" },
-  { id: "content", name: "Content & Blog", shortName: "CMS" },
+  { id: "content", name: "Blog, Docs & Guides", shortName: "Content" },
 ];
 
 const getModalDomainIcon = (id: string) => {
@@ -765,7 +765,7 @@ export const AgentChatModal = component$<AgentChatModalProps>(({ isOpen, onClose
                   Autonomous Business Agent
                 </h3>
                 <p class="text-[11px] text-[var(--text-tertiary)]">
-                  Inventory · Invoicing · CRM · CMS Content
+                  Inventory · Invoicing · CRM · Blog, Docs & Guides
                 </p>
               </div>
             </div>
@@ -1437,7 +1437,11 @@ const ToolResultCard = component$<{ tool: UiToolAction }>(({ tool }) => {
       case "contact_update":
         return <LuUserCheck class="w-4 h-4 text-blue-500" />;
       case "blog_post_create":
+      case "content_update":
         return <LuPenTool class="w-4 h-4 text-purple-500" />;
+      case "content_list":
+      case "content_get":
+        return <LuFileText class="w-4 h-4 text-purple-500" />;
       default:
         return <LuLayers class="w-4 h-4 text-indigo-500" />;
     }
@@ -1462,7 +1466,13 @@ const ToolResultCard = component$<{ tool: UiToolAction }>(({ tool }) => {
       case "contact_update":
         return "CRM Contact Updated";
       case "blog_post_create":
-        return "Content Published";
+        return "Article Created";
+      case "content_list":
+        return "Articles Listed";
+      case "content_get":
+        return "Article Loaded";
+      case "content_update":
+        return "Article Updated";
       default:
         return tool.tool;
     }

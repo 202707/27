@@ -43,6 +43,12 @@ import {
   LuCheckSquare,
   LuQuote,
   LuCode,
+  LuSquareCode,
+  LuFileCode2,
+  LuKeyboard,
+  LuInfo,
+  LuChevronDownSquare,
+  LuListTree,
   LuLink,
   LuImage,
   LuVideo,
@@ -52,8 +58,101 @@ import {
   LuChevronDown,
 } from "@qwikest/icons/lucide";
 import { TipTapEditor } from "~/components/TipTapEditor";
+import {
+  runInsertHeaderCodeBlock,
+  runToggleInfoCard,
+  runInsertAccordion,
+  runInsertKbd,
+  runInsertSteps,
+} from "~/components/tiptap-docs-extensions";
+import { TipTapActionModals, type TipTapActionModalType } from "~/components/TipTapActionModals";
 import { updateContent } from "~/lib/ipc";
 import type { ContentRow } from "~/lib/types";
+
+function escapeModalHtml(str: string): string {
+  return str
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function formatArticleModalHtml(html: string): string {
+  if (!html) return "";
+
+  const codeBlocks: string[] = [];
+  let out = html.replace(/<pre(?:\s[^>]*)?>[\s\S]*?<\/pre>/gi, (match) => {
+    const idx = codeBlocks.length;
+    codeBlocks.push(match);
+    return `<!--MODAL_CODE_BLOCK_${idx}-->`;
+  });
+
+  // Inject info icon SVG into TipTap info-card containers that don't have an icon yet
+  const infoIconHtml =
+    `<span class="tech-callout__icon" aria-hidden="true">` +
+      `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">` +
+        `<circle cx="12" cy="12" r="10"></circle>` +
+        `<path d="M12 16v-4"></path>` +
+        `<path d="M12 8h.01"></path>` +
+      `</svg>` +
+    `</span>`;
+
+  out = out.replace(
+    /<div([^>]*(?:\bdata-type=["']info-card["']|\bclass=["'][^"']*\btech-callout(?:\s|["']))[^>]*)>(?!\s*<span[^>]*tech-callout__icon)/gi,
+    (_, attrs) => `<div${attrs}>${infoIconHtml}`
+  );
+
+  // Transform TipTap accordion items into interactive preview triggers
+  out = out.replace(
+    /<div([^>]*data-type=["']accordion-item["'][^>]*)>\s*<div[^>]*data-type=["']accordion-title["'][^>]*>([\s\S]*?)<\/div>/gi,
+    (_, attrs, titleHtml) => {
+      const openMatch = /data-open=["'](true|false)["']/i.exec(attrs);
+      const isOpen = openMatch ? openMatch[1].toLowerCase() === "true" : true;
+      const cleanAttrs = attrs
+        .replace(/\s*class=["']([^"']*)["']/i, "")
+        .trim();
+      return (
+        `<div class="tech-accordion__item ${isOpen ? "is-open" : ""}" ${cleanAttrs}>` +
+          `<button type="button" class="tech-accordion__trigger" aria-expanded="${isOpen ? "true" : "false"}">` +
+            `<svg class="tech-accordion__chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">` +
+              `<polyline points="9 18 15 12 9 6"></polyline>` +
+            `</svg>` +
+            `<span class="tech-accordion__title">${titleHtml}</span>` +
+          `</button>`
+      );
+    }
+  );
+
+  // Restore code blocks, wrapping filename headers if data-filename is non-empty
+  out = out.replace(/<!--MODAL_CODE_BLOCK_(\d+)-->/g, (_, idxStr) => {
+    const preHtml = codeBlocks[parseInt(idxStr, 10)] || "";
+    const openTagMatch = /^<pre([^>]*)>/i.exec(preHtml);
+    const attrs = openTagMatch ? openTagMatch[1] : "";
+    const fnMatch = /\bdata-filename=["']([^"']*)["']/i.exec(attrs);
+    const filename = fnMatch ? fnMatch[1].trim() : "";
+    if (!filename) return preHtml;
+
+    const cleanedPre = preHtml.replace(/^<pre[^>]*>/i, (openTag) =>
+      openTag.replace(/\s*\bdata-filename=["'][^"']*["']/gi, "")
+    );
+    return (
+      `<div class="tech-code-block tech-code-block--with-header">` +
+        `<div class="tech-code-block__header">` +
+          `<div class="tech-code-block__file">` +
+            `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">` +
+              `<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"></path>` +
+              `<path d="M14 2v4a2 2 0 0 0 2 2h4"></path>` +
+            `</svg>` +
+            `<span>${escapeModalHtml(filename)}</span>` +
+          `</div>` +
+        `</div>` +
+        cleanedPre +
+      `</div>`
+    );
+  });
+
+  return out;
+}
 
 export interface ArticleModalProps {
   open: Signal<boolean>;
@@ -87,17 +186,31 @@ export const ArticleModal = component$<ArticleModalProps>(({
   const titleTextareaRef = useSignal<HTMLTextAreaElement>();
   const headingDropdownRef = useSignal<HTMLDivElement>();
   const showHeadingDropdown = useSignal(false);
+  const kbdPickerRef = useSignal<HTMLDivElement>();
+  const kbdTriggerRef = useSignal<HTMLButtonElement>();
+  const showKbdPicker = useSignal(false);
+  const kbdInputValue = useSignal("");
   const isTableActive = useSignal(false);
   const isBold = useSignal(false);
   const isItalic = useSignal(false);
   const isUnderline = useSignal(false);
   const isStrike = useSignal(false);
+  const isCode = useSignal(false);
+  const isKbd = useSignal(false);
   const isBulletList = useSignal(false);
   const isOrderedList = useSignal(false);
   const isTaskList = useSignal(false);
   const isBlockquote = useSignal(false);
   const isCodeBlock = useSignal(false);
+  const isHeaderCodeBlock = useSignal(false);
+  const isInfoCard = useSignal(false);
+  const isAccordion = useSignal(false);
+  const isSteps = useSignal(false);
   const isLink = useSignal(false);
+  const actionModalType = useSignal<TipTapActionModalType>(null);
+  const savedSelectionRange = useSignal<{ from: number; to: number } | null>(null);
+  const initialLinkUrl = useSignal("");
+  const hadLinkActive = useSignal(false);
   const currentHeading = useSignal("Normal");
   const canUndo = useSignal(false);
   const canRedo = useSignal(false);
@@ -111,6 +224,9 @@ export const ArticleModal = component$<ArticleModalProps>(({
     initialTitleSnapshot.value = item?.title || "";
     isDirty.value = false;
     showHeadingDropdown.value = false;
+    showKbdPicker.value = false;
+    kbdInputValue.value = "";
+    actionModalType.value = null;
     isEditing.value = true;
   });
 
@@ -127,6 +243,9 @@ export const ArticleModal = component$<ArticleModalProps>(({
     saveSuccess.value = false;
     isDirty.value = false;
     showHeadingDropdown.value = false;
+    showKbdPicker.value = false;
+    kbdInputValue.value = "";
+    actionModalType.value = null;
   });
 
   const handleClose = $(() => {
@@ -136,15 +255,24 @@ export const ArticleModal = component$<ArticleModalProps>(({
     initialContentSnapshot.value = null;
     initialTitleSnapshot.value = null;
     showHeadingDropdown.value = false;
+    showKbdPicker.value = false;
+    kbdInputValue.value = "";
+    actionModalType.value = null;
     isBold.value = false;
     isItalic.value = false;
     isUnderline.value = false;
     isStrike.value = false;
+    isCode.value = false;
+    isKbd.value = false;
     isBulletList.value = false;
     isOrderedList.value = false;
     isTaskList.value = false;
     isBlockquote.value = false;
     isCodeBlock.value = false;
+    isHeaderCodeBlock.value = false;
+    isInfoCard.value = false;
+    isAccordion.value = false;
+    isSteps.value = false;
     isLink.value = false;
     isTableActive.value = false;
     currentHeading.value = "Normal";
@@ -175,17 +303,26 @@ export const ArticleModal = component$<ArticleModalProps>(({
       isItalic.value = false;
       isUnderline.value = false;
       isStrike.value = false;
+      isCode.value = false;
+      isKbd.value = false;
       isBulletList.value = false;
       isOrderedList.value = false;
       isTaskList.value = false;
       isBlockquote.value = false;
       isCodeBlock.value = false;
+      isHeaderCodeBlock.value = false;
+      isInfoCard.value = false;
+      isAccordion.value = false;
+      isSteps.value = false;
       isLink.value = false;
       isTableActive.value = false;
       currentHeading.value = "Normal";
       canUndo.value = false;
       canRedo.value = false;
       showHeadingDropdown.value = false;
+      showKbdPicker.value = false;
+      kbdInputValue.value = "";
+      actionModalType.value = null;
       saveSuccess.value = true;
       setTimeout(() => {
         saveSuccess.value = false;
@@ -205,20 +342,29 @@ export const ArticleModal = component$<ArticleModalProps>(({
     initialTitleSnapshot.value = null;
     isDirty.value = false;
     showHeadingDropdown.value = false;
+    showKbdPicker.value = false;
+    kbdInputValue.value = "";
     isBold.value = false;
     isItalic.value = false;
     isUnderline.value = false;
     isStrike.value = false;
+    isCode.value = false;
+    isKbd.value = false;
     isBulletList.value = false;
     isOrderedList.value = false;
     isTaskList.value = false;
     isBlockquote.value = false;
     isCodeBlock.value = false;
+    isHeaderCodeBlock.value = false;
+    isInfoCard.value = false;
+    isAccordion.value = false;
+    isSteps.value = false;
     isLink.value = false;
     isTableActive.value = false;
     currentHeading.value = "Normal";
     canUndo.value = false;
     canRedo.value = false;
+    actionModalType.value = null;
     isEditing.value = false;
   });
 
@@ -236,11 +382,23 @@ export const ArticleModal = component$<ArticleModalProps>(({
     }
   });
 
-  // Close on Escape key press
+  // Close popovers or modal on Escape key press
   useOnDocument(
     "keydown",
     $((e: KeyboardEvent) => {
       if (open.value && e.key === "Escape") {
+        if (
+          actionModalType.value ||
+          document.querySelector('[data-tiptap-modal="true"]') ||
+          document.querySelector('.slideover-panel[data-open="true"]')
+        ) {
+          return;
+        }
+        if (showKbdPicker.value || showHeadingDropdown.value) {
+          showKbdPicker.value = false;
+          showHeadingDropdown.value = false;
+          return;
+        }
         handleClose();
       }
     })
@@ -285,11 +443,17 @@ export const ArticleModal = component$<ArticleModalProps>(({
       isItalic.value = Boolean(d.isItalic);
       isUnderline.value = Boolean(d.isUnderline);
       isStrike.value = Boolean(d.isStrike);
+      isCode.value = Boolean(d.isCode);
+      isKbd.value = Boolean(d.isKbd);
       isBulletList.value = Boolean(d.isBulletList);
       isOrderedList.value = Boolean(d.isOrderedList);
       isTaskList.value = Boolean(d.isTaskList);
       isBlockquote.value = Boolean(d.isBlockquote);
       isCodeBlock.value = Boolean(d.isCodeBlock);
+      isHeaderCodeBlock.value = Boolean(d.isHeaderCodeBlock);
+      isInfoCard.value = Boolean(d.isInfoCard);
+      isAccordion.value = Boolean(d.isAccordion);
+      isSteps.value = Boolean(d.isSteps);
       isLink.value = Boolean(d.isLink);
       isTableActive.value = Boolean(d.isTableActive);
       currentHeading.value = d.currentHeading || "Normal";
@@ -304,16 +468,27 @@ export const ArticleModal = component$<ArticleModalProps>(({
       else if (ed.isActive("heading", { level: 2 })) h = "Heading 2";
       else if (ed.isActive("heading", { level: 3 })) h = "Heading 3";
 
+      const cbAny = ed.isActive("codeBlock");
+      const cbFn = cbAny ? ed.getAttributes("codeBlock")?.filename : null;
+      const isHdrCode = Boolean(cbAny && cbFn !== null && cbFn !== undefined);
+      const isPlainCode = Boolean(cbAny && !isHdrCode);
+
       applyState({
         isBold: ed.isActive("bold"),
         isItalic: ed.isActive("italic"),
         isUnderline: ed.isActive("underline"),
         isStrike: ed.isActive("strike"),
+        isCode: ed.isActive("code"),
+        isKbd: ed.isActive("kbd"),
         isBulletList: ed.isActive("bulletList"),
         isOrderedList: ed.isActive("orderedList"),
         isTaskList: ed.isActive("taskList"),
         isBlockquote: ed.isActive("blockquote"),
-        isCodeBlock: ed.isActive("codeBlock"),
+        isCodeBlock: isPlainCode,
+        isHeaderCodeBlock: isHdrCode,
+        isInfoCard: ed.isActive("infoCard"),
+        isAccordion: ed.isActive("accordionGroup"),
+        isSteps: ed.isActive("stepsGroup"),
         isLink: ed.isActive("link"),
         isTableActive: ed.isActive("table"),
         canUndo: ed.can().undo(),
@@ -387,14 +562,21 @@ export const ArticleModal = component$<ArticleModalProps>(({
     });
   });
 
-  // Close heading dropdown on outside click
+  // Close heading and keyboard pickers on outside click
   useOnDocument(
     "click",
     $((event: Event) => {
-      if (!showHeadingDropdown.value) return;
       const target = event.target as HTMLElement;
-      if (headingDropdownRef.value && !headingDropdownRef.value.contains(target)) {
+      if (showHeadingDropdown.value && headingDropdownRef.value && !headingDropdownRef.value.contains(target)) {
         showHeadingDropdown.value = false;
+      }
+      if (
+        showKbdPicker.value &&
+        kbdPickerRef.value &&
+        !kbdPickerRef.value.contains(target) &&
+        (!kbdTriggerRef.value || !kbdTriggerRef.value.contains(target))
+      ) {
+        showKbdPicker.value = false;
       }
     })
   );
@@ -418,15 +600,44 @@ export const ArticleModal = component$<ArticleModalProps>(({
       case "italic": editor.chain().focus().toggleItalic().run(); break;
       case "underline": editor.chain().focus().toggleUnderline().run(); break;
       case "strike": editor.chain().focus().toggleStrike().run(); break;
+      case "code": editor.chain().focus().toggleCode().run(); break;
+      case "kbd": {
+        runInsertKbd(editor);
+        showKbdPicker.value = false;
+        break;
+      }
+      case "kbdInsert": {
+        const keyStr = typeof arg === "string" ? arg : kbdInputValue.value;
+        runInsertKbd(editor, keyStr);
+        kbdInputValue.value = "";
+        showKbdPicker.value = false;
+        break;
+      }
       case "bulletList": editor.chain().focus().toggleBulletList().run(); break;
       case "orderedList": editor.chain().focus().toggleOrderedList().run(); break;
       case "taskList": editor.chain().focus().toggleTaskList().run(); break;
       case "blockquote": editor.chain().focus().toggleBlockquote().run(); break;
-      case "codeBlock": editor.chain().focus().toggleCodeBlock().run(); break;
+      case "codeBlock": {
+        if (editor.isActive("codeBlock")) {
+          const fn = editor.getAttributes("codeBlock")?.filename;
+          if (fn !== null && fn !== undefined) {
+            editor.chain().focus().updateAttributes("codeBlock", { filename: null }).run();
+          } else {
+            editor.chain().focus().toggleCodeBlock().run();
+          }
+        } else {
+          editor.chain().focus().toggleCodeBlock().run();
+        }
+        break;
+      }
+      case "headerCodeBlock": runInsertHeaderCodeBlock(editor); break;
+      case "infoCard": runToggleInfoCard(editor); break;
+      case "accordion": runInsertAccordion(editor); break;
+      case "steps": runInsertSteps(editor); break;
       case "undo": editor.chain().focus().undo().run(); break;
       case "redo": editor.chain().focus().redo().run(); break;
       case "heading": {
-        editor.chain().focus().toggleHeading({ level: arg }).run();
+        editor.chain().focus().setHeading({ level: arg }).run();
         showHeadingDropdown.value = false;
         break;
       }
@@ -444,35 +655,28 @@ export const ArticleModal = component$<ArticleModalProps>(({
       case "deleteColumn": editor.chain().focus().deleteColumn().run(); break;
       case "deleteTable": editor.chain().focus().deleteTable().run(); break;
       case "link": {
-        if (editor.isActive("link")) {
-          editor.chain().focus().unsetLink().run();
-        } else {
-          const url = prompt("Enter URL:");
-          if (url) editor.chain().focus().setLink({ href: url }).run();
-        }
-        break;
+        const { from, to } = editor.state.selection;
+        savedSelectionRange.value = { from, to };
+        hadLinkActive.value = editor.isActive("link");
+        initialLinkUrl.value = editor.getAttributes("link")?.href || "";
+        actionModalType.value = "link";
+        return;
       }
       case "image": {
-        const url = prompt("Enter image URL:");
-        if (url) editor.chain().focus().setImage({ src: url }).run();
-        break;
+        const { from, to } = editor.state.selection;
+        savedSelectionRange.value = { from, to };
+        hadLinkActive.value = false;
+        initialLinkUrl.value = "";
+        actionModalType.value = "image";
+        return;
       }
       case "video": {
-        const url = prompt("Enter video URL (YouTube, Vimeo, or direct):");
-        if (!url) break;
-        if (url.includes("youtube.com") || url.includes("youtu.be")) {
-          editor.chain().focus().setYoutubeVideo({ src: url }).run();
-        } else if (url.includes("vimeo.com")) {
-          const id = url.match(/vimeo\.com\/(\d+)/)?.[1];
-          if (id) {
-            const html = `<div style="position: relative; padding-bottom: 56.25%; height: 0; overflow: hidden;"><iframe src="https://player.vimeo.com/video/${id}" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%;" frameborder="0" allowfullscreen></iframe></div>`;
-            editor.chain().focus().insertContent(html).run();
-          }
-        } else {
-          const html = `<video src="${url}" controls style="width: 100%; height: auto;"></video>`;
-          editor.chain().focus().insertContent(html).run();
-        }
-        break;
+        const { from, to } = editor.state.selection;
+        savedSelectionRange.value = { from, to };
+        hadLinkActive.value = false;
+        initialLinkUrl.value = "";
+        actionModalType.value = "video";
+        return;
       }
     }
     // Synchronize formatting state immediately
@@ -480,11 +684,19 @@ export const ArticleModal = component$<ArticleModalProps>(({
     isItalic.value = editor.isActive("italic");
     isUnderline.value = editor.isActive("underline");
     isStrike.value = editor.isActive("strike");
+    isCode.value = editor.isActive("code");
+    isKbd.value = editor.isActive("kbd");
     isBulletList.value = editor.isActive("bulletList");
     isOrderedList.value = editor.isActive("orderedList");
     isTaskList.value = editor.isActive("taskList");
     isBlockquote.value = editor.isActive("blockquote");
-    isCodeBlock.value = editor.isActive("codeBlock");
+    const cbActive = editor.isActive("codeBlock");
+    const cbFn = cbActive ? editor.getAttributes("codeBlock")?.filename : null;
+    isHeaderCodeBlock.value = Boolean(cbActive && cbFn !== null && cbFn !== undefined);
+    isCodeBlock.value = Boolean(cbActive && !isHeaderCodeBlock.value);
+    isInfoCard.value = editor.isActive("infoCard");
+    isAccordion.value = editor.isActive("accordionGroup");
+    isSteps.value = editor.isActive("stepsGroup");
     isLink.value = editor.isActive("link");
     isTableActive.value = editor.isActive("table");
     canUndo.value = editor.can().undo();
@@ -494,6 +706,30 @@ export const ArticleModal = component$<ArticleModalProps>(({
     else if (editor.isActive("heading", { level: 2 })) newHeading = "Heading 2";
     else if (editor.isActive("heading", { level: 3 })) newHeading = "Heading 3";
     currentHeading.value = newHeading;
+  });
+
+  const handleKbdToolbarClick = $(() => {
+    const editor = (window as any).__articleModalEditor__;
+    if (!editor) return;
+    const { empty } = editor.state.selection;
+    if (!empty || editor.isActive("kbd")) {
+      runInsertKbd(editor);
+      showKbdPicker.value = false;
+      isKbd.value = editor.isActive("kbd");
+      return;
+    }
+    showKbdPicker.value = !showKbdPicker.value;
+  });
+
+  const handleProseClick = $((event: MouseEvent) => {
+    const target = event.target as HTMLElement | null;
+    const trigger = target?.closest?.(".tech-accordion__trigger") as HTMLButtonElement | null;
+    if (!trigger) return;
+    const itemEl = trigger.closest(".tech-accordion__item");
+    if (!itemEl) return;
+    const willOpen = !itemEl.classList.contains("is-open");
+    itemEl.classList.toggle("is-open", willOpen);
+    trigger.setAttribute("aria-expanded", willOpen ? "true" : "false");
   });
 
   if (!open.value || !item) {
@@ -555,15 +791,16 @@ export const ArticleModal = component$<ArticleModalProps>(({
     : `/${hubSlug}/${item.slug}`;
 
   return (
-    <div
-      class="article-modal-backdrop"
-      data-modal-overlay="true"
-      onClick$={(e) => {
-        if (e.target === e.currentTarget) {
-          handleClose();
-        }
-      }}
-    >
+    <>
+      <div
+        class="article-modal-backdrop"
+        data-modal-overlay="true"
+        onClick$={(e) => {
+          if (e.target === e.currentTarget) {
+            handleClose();
+          }
+        }}
+      >
       <style>{ARTICLE_MODAL_STYLES}</style>
       <div class="article-modal-card">
         {/* FIXED TOP HEADER - Row 1: Badges & Live link; Row 2: TipTap Edit Bar; Row 3: Table Toolbar */}
@@ -816,6 +1053,25 @@ export const ArticleModal = component$<ArticleModalProps>(({
               >
                 <LuStrikethrough style={{ width: "16px", height: "16px" }} />
               </button>
+              <button
+                type="button"
+                class={`article-modal-tb-btn ${isCode.value ? "is-active" : ""}`}
+                onMouseDown$={(e) => e.preventDefault()}
+                onClick$={() => execCmd("code")}
+                title="Inline Code"
+              >
+                <LuCode style={{ width: "16px", height: "16px" }} />
+              </button>
+              <button
+                ref={kbdTriggerRef}
+                type="button"
+                class={`article-modal-tb-btn ${isKbd.value || showKbdPicker.value ? "is-active" : ""}`}
+                onMouseDown$={(e) => e.preventDefault()}
+                onClick$={handleKbdToolbarClick}
+                title="Keyboard Key"
+              >
+                <LuKeyboard style={{ width: "16px", height: "16px" }} />
+              </button>
 
               <button
                 type="button"
@@ -861,7 +1117,43 @@ export const ArticleModal = component$<ArticleModalProps>(({
                 onClick$={() => execCmd("codeBlock")}
                 title="Code Block"
               >
-                <LuCode style={{ width: "16px", height: "16px" }} />
+                <LuSquareCode style={{ width: "16px", height: "16px" }} />
+              </button>
+              <button
+                type="button"
+                class={`article-modal-tb-btn ${isHeaderCodeBlock.value ? "is-active" : ""}`}
+                onMouseDown$={(e) => e.preventDefault()}
+                onClick$={() => execCmd("headerCodeBlock")}
+                title="Code Block with Header"
+              >
+                <LuFileCode2 style={{ width: "16px", height: "16px" }} />
+              </button>
+              <button
+                type="button"
+                class={`article-modal-tb-btn ${isInfoCard.value ? "is-active" : ""}`}
+                onMouseDown$={(e) => e.preventDefault()}
+                onClick$={() => execCmd("infoCard")}
+                title="Info Card"
+              >
+                <LuInfo style={{ width: "16px", height: "16px" }} />
+              </button>
+              <button
+                type="button"
+                class={`article-modal-tb-btn ${isAccordion.value ? "is-active" : ""}`}
+                onMouseDown$={(e) => e.preventDefault()}
+                onClick$={() => execCmd("accordion")}
+                title="Accordion"
+              >
+                <LuChevronDownSquare style={{ width: "16px", height: "16px" }} />
+              </button>
+              <button
+                type="button"
+                class={`article-modal-tb-btn ${isSteps.value ? "is-active" : ""}`}
+                onMouseDown$={(e) => e.preventDefault()}
+                onClick$={() => execCmd("steps")}
+                title="Steps (Numbered Walkthrough)"
+              >
+                <LuListTree style={{ width: "16px", height: "16px" }} />
               </button>
 
               <button
@@ -921,6 +1213,52 @@ export const ArticleModal = component$<ArticleModalProps>(({
               >
                 <LuRedo style={{ width: "16px", height: "16px" }} />
               </button>
+            </div>
+          )}
+
+          {/* Keyboard Key Quick Picker Popover anchored to Header (avoids mobile toolbar overflow clipping) */}
+          {isEditing.value && showKbdPicker.value && (
+            <div class="article-modal-kbd-popover" ref={kbdPickerRef} onMouseDown$={(e) => e.stopPropagation()}>
+              <div class="article-modal-kbd-chips">
+                {["⌘", "⇧", "⌥", "⌃", "↵", "⇥", "Esc"].map((sym) => (
+                  <button
+                    key={sym}
+                    type="button"
+                    class="article-modal-kbd-chip"
+                    onMouseDown$={(e) => e.preventDefault()}
+                    onClick$={() => execCmd("kbdInsert", sym)}
+                  >
+                    {sym}
+                  </button>
+                ))}
+              </div>
+              <div class="article-modal-kbd-input-row">
+                <input
+                  type="text"
+                  class="article-modal-kbd-input"
+                  placeholder="Key (e.g. N)"
+                  value={kbdInputValue.value}
+                  onInput$={(e) => {
+                    kbdInputValue.value = (e.target as HTMLInputElement).value;
+                  }}
+                  onKeyDown$={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      execCmd("kbdInsert");
+                    } else if (e.key === "Escape") {
+                      showKbdPicker.value = false;
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  class="article-modal-kbd-add"
+                  onMouseDown$={(e) => e.preventDefault()}
+                  onClick$={() => execCmd("kbdInsert")}
+                >
+                  Add
+                </button>
+              </div>
             </div>
           )}
 
@@ -1135,7 +1473,8 @@ export const ArticleModal = component$<ArticleModalProps>(({
           ) : (editableContent.value || item.content) ? (
             <div
               class="article-modal-prose"
-              dangerouslySetInnerHTML={editableContent.value || item.content || undefined}
+              dangerouslySetInnerHTML={formatArticleModalHtml(editableContent.value || item.content || "")}
+              onClick$={handleProseClick}
             />
           ) : (
             <div
@@ -1368,6 +1707,16 @@ export const ArticleModal = component$<ArticleModalProps>(({
         </div>
       </div>
     </div>
+
+      <TipTapActionModals
+        modalType={actionModalType}
+        savedRange={savedSelectionRange}
+        initialLinkUrl={initialLinkUrl}
+        hadLinkActive={hadLinkActive}
+        useGlobalEditor={true}
+        zIndex={100020}
+      />
+    </>
   );
 });
 
@@ -1406,7 +1755,7 @@ export const ARTICLE_MODAL_STYLES = `
 
   .article-modal-card {
     width: 100%;
-    max-width: 760px;
+    max-width: calc(760px + 2rem);
     max-height: 90vh;
     background: var(--surface-2);
     border: 1px solid var(--border);
@@ -1420,6 +1769,7 @@ export const ARTICLE_MODAL_STYLES = `
   }
 
   .article-modal-header {
+    position: relative;
     border-bottom: 1px solid var(--border);
     background: var(--surface-2);
     display: flex;
@@ -1447,7 +1797,7 @@ export const ARTICLE_MODAL_STYLES = `
     border: none;
     border-top: 1px solid var(--border);
     background: var(--surface-2);
-    padding: 0.25rem 1.5rem;
+    padding: 0.25rem 1.25rem;
     display: flex;
     align-items: center;
     flex-wrap: wrap;
@@ -1470,6 +1820,78 @@ export const ARTICLE_MODAL_STYLES = `
     width: 100%;
     box-sizing: border-box;
     flex-shrink: 0;
+  }
+
+  .article-modal-kbd-popover {
+    position: absolute;
+    top: calc(3rem + 38px);
+    left: min(16.75rem, calc(100% - 236px));
+    width: 220px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+    padding: 0.5rem;
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.28);
+    z-index: 200;
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    box-sizing: border-box;
+  }
+
+  .article-modal-kbd-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+  }
+
+  .article-modal-kbd-chip {
+    min-width: 1.65rem;
+    height: 1.6rem;
+    padding: 0 0.4rem;
+    background: var(--surface-3);
+    border: 1px solid var(--border);
+    border-radius: 0.3rem;
+    color: var(--text-primary);
+    font-size: 0.75rem;
+    font-weight: 500;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .article-modal-kbd-chip:hover {
+    border-color: var(--accent, #0ea5e9);
+    color: var(--accent, #0ea5e9);
+  }
+
+  .article-modal-kbd-input-row {
+    display: flex;
+    gap: 0.35rem;
+  }
+
+  .article-modal-kbd-input {
+    flex: 1;
+    min-width: 0;
+    padding: 0.3rem 0.45rem;
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: 0.3rem;
+    color: var(--text-primary);
+    font-size: 0.75rem;
+    outline: none;
+  }
+
+  .article-modal-kbd-add {
+    padding: 0.3rem 0.55rem;
+    background: var(--button-primary-bg, var(--accent, #0ea5e9));
+    border: none;
+    border-radius: 0.3rem;
+    color: var(--button-primary-text, #fff);
+    font-size: 0.75rem;
+    font-weight: 500;
+    cursor: pointer;
   }
 
   @media (max-width: 640px) {
@@ -1507,14 +1929,17 @@ export const ARTICLE_MODAL_STYLES = `
       flex-shrink: 0 !important;
       white-space: nowrap !important;
     }
+    .article-modal-kbd-popover {
+      left: 0.75rem;
+    }
   }
 
   .article-modal-tb-btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 32px;
-    height: 32px;
+    width: 28px;
+    height: 28px;
     padding: 0;
     margin: 1px;
     background: transparent;
@@ -1552,8 +1977,8 @@ export const ARTICLE_MODAL_STYLES = `
     display: inline-flex;
     align-items: center;
     justify-content: space-between;
-    height: 32px;
-    padding: 0 10px;
+    height: 28px;
+    padding: 0 8px;
     background: transparent;
     border: 1px solid transparent;
     border-radius: 0.375rem;
@@ -1561,7 +1986,7 @@ export const ARTICLE_MODAL_STYLES = `
     font-size: 0.8125rem;
     font-weight: 500;
     cursor: pointer;
-    min-width: 90px;
+    min-width: 82px;
     box-sizing: border-box;
     transition: all 0.15s ease;
   }
@@ -1859,22 +2284,223 @@ export const ARTICLE_MODAL_STYLES = `
   .article-modal-prose pre {
     background: var(--surface-3);
     border: 1px solid var(--border);
-    border-radius: 0.5rem;
-    padding: 1rem;
+    border-radius: 0.625rem;
+    padding: 0.625rem 1rem;
     overflow-x: auto;
     font-size: 0.875rem;
+    line-height: 1.5;
     margin: 1rem 0;
   }
   .article-modal-prose code {
-    font-family: var(--font-mono, monospace);
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
     background: var(--surface-3);
-    padding: 0.15em 0.35em;
-    border-radius: 0.25rem;
+    border: 1px solid var(--border);
+    padding: 0.125em 0.42em;
+    border-radius: 0.375rem;
     font-size: 0.875em;
   }
   .article-modal-prose pre code {
     background: transparent;
+    border: none;
     padding: 0;
+  }
+  .article-modal-prose kbd,
+  .article-modal-prose .tech-kbd {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.5rem;
+    height: 1.5rem;
+    padding: 0 0.4375rem;
+    margin: 0 0.125rem;
+    background: var(--surface-3);
+    border: 1px solid var(--border);
+    border-radius: 0.375rem;
+    color: var(--text-primary);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    line-height: 1;
+    vertical-align: middle;
+    box-sizing: border-box;
+  }
+  .article-modal-prose .tech-code-block--with-header {
+    margin: 1rem 0;
+    border: 1px solid var(--border);
+    border-radius: 0.75rem;
+    overflow: hidden;
+    background: var(--surface-3);
+  }
+  .article-modal-prose .tech-code-block__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.45rem 0.85rem;
+    background: var(--surface-1);
+    border-bottom: 1px solid var(--border);
+  }
+  .article-modal-prose .tech-code-block__file {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-size: 0.8125rem;
+    color: var(--text-secondary);
+  }
+  .article-modal-prose .tech-code-block--with-header pre {
+    margin: 0;
+    border: none;
+    border-radius: 0;
+  }
+  .article-modal-prose .tech-callout {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.875rem;
+    background: var(--surface-3);
+    border: 1px solid var(--border);
+    border-radius: 0.75rem;
+    padding: 0.875rem 1.125rem;
+    margin: 1rem 0;
+    box-sizing: border-box;
+  }
+  .article-modal-prose .tech-callout__icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.5rem;
+    height: 1.5rem;
+    border-radius: 9999px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    color: var(--text-primary);
+    flex-shrink: 0;
+    margin-top: 0.1rem;
+  }
+  .article-modal-prose .tech-callout__content {
+    flex: 1;
+    min-width: 0;
+    font-size: 0.9375rem;
+    line-height: 1.6;
+  }
+  .article-modal-prose .tech-callout__content p {
+    margin: 0;
+    font-size: 0.9375rem;
+  }
+  .article-modal-prose .tech-callout__content p + p {
+    margin-top: 0.5rem;
+  }
+  .article-modal-prose .tech-accordion {
+    margin: 1rem 0;
+    border: 1px solid var(--border);
+    border-radius: 0.75rem;
+    overflow: hidden;
+  }
+  .article-modal-prose .tech-accordion__item + .tech-accordion__item {
+    border-top: 1px solid var(--border);
+  }
+  .article-modal-prose .tech-accordion__trigger {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    padding: 0.8125rem 1rem;
+    background: transparent;
+    border: none;
+    color: var(--text-primary);
+    font-family: inherit;
+    font-size: 0.9375rem;
+    font-weight: 500;
+    text-align: left;
+    cursor: pointer;
+    box-sizing: border-box;
+  }
+  .article-modal-prose .tech-accordion__chevron {
+    color: var(--text-secondary);
+    flex-shrink: 0;
+    transition: transform 0.15s ease, color 0.15s ease;
+  }
+  .article-modal-prose .tech-accordion__item.is-open .tech-accordion__chevron {
+    transform: rotate(90deg);
+    color: var(--text-primary);
+  }
+  .article-modal-prose .tech-accordion__item:not(.is-open) .tech-accordion__content {
+    display: none;
+  }
+  .article-modal-prose .tech-accordion__content {
+    padding: 0.125rem 1.25rem 1rem 1.25rem;
+  }
+  .article-modal-prose .tech-accordion__content > :first-child {
+    margin-top: 0;
+  }
+  .article-modal-prose .tech-accordion__content > :last-child {
+    margin-bottom: 0;
+  }
+  .article-modal-prose .tech-steps {
+    counter-reset: tech-step;
+    margin: 1.25rem 0;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    isolation: isolate;
+  }
+  .article-modal-prose .tech-step {
+    counter-increment: tech-step;
+    position: relative;
+    padding-left: 2.875rem;
+    padding-bottom: 1.5rem;
+    box-sizing: border-box;
+  }
+  .article-modal-prose .tech-step:last-child {
+    padding-bottom: 0.25rem;
+  }
+  .article-modal-prose .tech-step::before {
+    content: counter(tech-step);
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 1.95rem;
+    height: 1.95rem;
+    border-radius: 9999px;
+    background: var(--surface-3);
+    border: 1px solid var(--border);
+    color: var(--text-primary);
+    font-size: 0.875rem;
+    font-weight: 500;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
+    box-sizing: border-box;
+    z-index: 1;
+  }
+  .article-modal-prose .tech-step::after {
+    content: "";
+    position: absolute;
+    left: 0.975rem;
+    transform: translateX(-0.5px);
+    top: 0.975rem;
+    bottom: -0.975rem;
+    width: 1px;
+    background: var(--border);
+    z-index: 0;
+  }
+  .article-modal-prose .tech-step:last-child::after {
+    bottom: 0;
+  }
+  .article-modal-prose .tech-step__title {
+    font-size: 1.125rem;
+    font-weight: 600;
+    line-height: 1.55;
+    min-height: 1.95rem;
+    padding-top: 0.1rem;
+    box-sizing: border-box;
+    color: var(--text-primary);
+    margin: 0 0 0.625rem 0;
+  }
+  .article-modal-prose .tech-step__content > :first-child {
+    margin-top: 0;
+  }
+  .article-modal-prose .tech-step__content > :last-child {
+    margin-bottom: 0;
   }
   .article-modal-prose img {
     max-width: 100%;
@@ -1886,11 +2512,24 @@ export const ARTICLE_MODAL_STYLES = `
     color: var(--accent);
     text-decoration: underline;
   }
+  .article-modal-prose video,
   .article-modal-prose iframe {
     width: 100%;
+    height: auto;
+    aspect-ratio: 16 / 9;
     border-radius: 0.5rem;
     margin: 1.25rem 0;
     border: none;
+    display: block;
+  }
+  .article-modal-prose .video-wrapper,
+  .article-modal-prose [data-youtube-video] {
+    width: 100%;
+    margin: 1.25rem 0;
+  }
+  .article-modal-prose .video-wrapper iframe,
+  .article-modal-prose [data-youtube-video] iframe {
+    margin: 0;
   }
 
   /* Table styling in view mode: no outer stroke, no vertical lines, only horizontal lines */

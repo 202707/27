@@ -2,17 +2,45 @@
 // Reusable stroke-only domain selector trigger & popover dropdown with icons.
 // Only shows options that are default (system, crm, content, pages) or on-demand if installed.
 
-import { component$, type Signal, type PropFunction, $ } from "@builder.io/qwik";
+import { component$, type Signal, type PropFunction, $, useStyles$ } from "@builder.io/qwik";
 import { LuChevronDown, LuCheck } from "@qwikest/icons/lucide";
 import { useAppContext } from "~/lib/app-context";
-import { DOMAIN_OPTIONS, getDomainIcon, isDomainAvailable } from "./agent-commands";
+import { DOMAIN_OPTIONS, getDomainIcon, isDomainAvailable, type DomainOption } from "./agent-commands";
+
+const DOMAIN_BTN_STYLES = `
+  .bk-domain-compact-btn {
+    height: 1.75rem;
+    padding: 0 0.5rem;
+    border-radius: 0.375rem;
+    background: transparent;
+    border: none;
+    outline: none;
+    color: var(--text-secondary);
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+  .bk-domain-compact-btn:hover,
+  .bk-domain-compact-btn:focus-visible,
+  .bk-domain-compact-btn.is-open {
+    background: var(--surface-3);
+    color: var(--text-primary);
+  }
+`;
 
 export interface DomainSelectorProps {
   selectedDomain: Signal<string>;
   isOpen: Signal<boolean>;
   onSelect$: PropFunction<(domainId: string) => void>;
   align?: "left" | "right";
+  variant?: "default" | "compact";
   buttonStyle?: string;
+  /** Optional explicit allowlist of domain IDs (bypasses installedApps check when set, e.g. on Tools catalog). */
+  allowedDomains?: string[];
 }
 
 export const DomainSelector = component$<DomainSelectorProps>(({
@@ -20,13 +48,37 @@ export const DomainSelector = component$<DomainSelectorProps>(({
   isOpen,
   onSelect$,
   align = "right",
-  buttonStyle = "height:1.875rem;padding:0 0.5rem;border-radius:0.375rem;background:transparent;border:1px solid var(--border);color:var(--text-primary);display:inline-flex;align-items:center;gap:0.35rem;font-size:0.75rem;font-weight:500;cursor:pointer;transition:border-color 0.15s ease;",
+  variant = "default",
+  buttonStyle,
+  allowedDomains,
 }) => {
+  useStyles$(DOMAIN_BTN_STYLES);
   const ctx = useAppContext();
   const installed = ctx.installedApps.value;
-  const visibleDomains = DOMAIN_OPTIONS.filter((d) => isDomainAvailable(d.id, installed));
+
+  const visibleDomains: DomainOption[] = (() => {
+    if (allowedDomains && allowedDomains.length > 0) {
+      const allowSet = new Set(allowedDomains.map((id) => id.toLowerCase()));
+      const base = DOMAIN_OPTIONS.filter((d) => d.id === "all" || allowSet.has(d.id.toLowerCase()));
+      const seen = new Set(base.map((d) => d.id.toLowerCase()));
+      for (const rawId of allowedDomains) {
+        const lower = rawId.toLowerCase();
+        if (!lower || seen.has(lower)) continue;
+        seen.add(lower);
+        const cap = lower.charAt(0).toUpperCase() + lower.slice(1);
+        base.push({ id: lower, name: cap, shortName: cap });
+      }
+      return base;
+    }
+    return DOMAIN_OPTIONS.filter((d) => isDomainAvailable(d.id, installed));
+  })();
+
   const currentDomain = visibleDomains.find((d) => d.id === selectedDomain.value) || visibleDomains[0] || DOMAIN_OPTIONS[0];
   const CurrentIcon = getDomainIcon(currentDomain.id);
+
+  const defaultButtonStyle =
+    buttonStyle ??
+    "height:1.875rem;padding:0 0.5rem;border-radius:0.375rem;background:transparent;border:1px solid var(--border);color:var(--text-primary);display:inline-flex;align-items:center;gap:0.35rem;font-size:0.75rem;font-weight:500;cursor:pointer;transition:border-color 0.15s ease;";
 
   return (
     <div style="position:relative;">
@@ -36,12 +88,15 @@ export const DomainSelector = component$<DomainSelectorProps>(({
         onClick$={$(() => {
           isOpen.value = !isOpen.value;
         })}
-        style={buttonStyle}
+        class={variant === "compact" && !buttonStyle ? `bk-domain-compact-btn ${isOpen.value ? "is-open" : ""}` : undefined}
+        style={variant === "compact" && !buttonStyle ? undefined : defaultButtonStyle}
         title="Filter agent tool domain"
       >
         <CurrentIcon style="width:0.75rem;height:0.75rem;color:var(--text-secondary);flex-shrink:0;" />
         <span style="white-space:nowrap;">{currentDomain.shortName}</span>
-        <LuChevronDown style="width:0.6875rem;height:0.6875rem;color:var(--text-secondary);opacity:0.6;" />
+        {variant !== "compact" && (
+          <LuChevronDown style="width:0.6875rem;height:0.6875rem;color:var(--text-secondary);opacity:0.6;" />
+        )}
       </button>
 
       {isOpen.value && (

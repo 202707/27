@@ -17,6 +17,7 @@ import {
   getCachedToolsList,
   setCachedToolsList,
 } from "~/lib/agent-config";
+import { normalizeCatalogTools } from "./AgentToolsPicker";
 
 const TAB_STYLES = `
   .tabs-container {
@@ -71,7 +72,7 @@ export const AgentTabs = component$(() => {
     }
     if (!getCachedToolsList()) {
       listAgentTools().then((tools) => {
-        setCachedToolsList(tools);
+        setCachedToolsList(normalizeCatalogTools(tools));
       }).catch(() => {});
     }
   });
@@ -98,7 +99,7 @@ export const AgentTabs = component$(() => {
     } else if (href === "/dashboard/agents/tools/") {
       if (!getCachedToolsList()) {
         listAgentTools().then((tools) => {
-          setCachedToolsList(tools);
+          setCachedToolsList(normalizeCatalogTools(tools));
         }).catch(() => {});
       }
     }

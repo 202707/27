@@ -12,11 +12,12 @@
 //   - shop: inventory_receive_purchase_invoice, inventory_add_stock, inventory_get_levels,
 //            invoice_create, invoice_send, shop_create_new_bill
 //   - crm: contact_create, contact_update
-//   - content: blog_post_create
+//   - content: blog_post_create, content_list, content_get, content_update
 //   - helpers: common DB lookup, item/vendor resolution, warehouse resolution
 
 pub mod content;
 pub mod crm;
+pub mod domains;
 pub mod helpers;
 pub mod pages;
 pub mod shop;
@@ -263,15 +264,104 @@ pub fn registry() -> Vec<ToolSpec> {
         ToolSpec {
             name: "blog_post_create",
             domain: "content",
-            description: "Draft or publish a blog post from a title and brief/body.",
+            description: "Create or publish a rich HTML blog post, newsletter, docs article, guide, or custom CMS entry. NEVER pass Markdown or <h1> in body_html.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
-                    "title": { "type": "string", "description": "Blog post title" },
-                    "body_or_brief": { "type": "string", "description": "Full body content or brief to publish." },
-                    "status": { "type": "string", "enum": ["draft", "publish"], "default": "draft" }
+                    "title": { "type": "string", "description": "Title of the blog post, newsletter, doc, or guide" },
+                    "body_html": { "type": "string", "description": "Clean semantic HTML body supporting all blocks (<h2>, <h3>, <p>, lists, taskList, tables, pre data-filename, info-card, steps, accordion-group, kbd.tech-kbd, images, video/YouTube embeds). NEVER Markdown or <h1>." },
+                    "content_type": { "type": "string", "description": "Target hub slug: 'blog' (default), 'n' (newsletter), 'docs', 'guides', or any user-created custom CMS slug." },
+                    "cms_id": { "type": "string", "description": "Optional target CMS UUID (use when bound to a specific or custom CMS hub)." },
+                    "collection": { "type": "string", "description": "Collection name, slug, or ID for Docs or Guides (e.g. 'Getting Started', 'API & Integrations')." },
+                    "slug": { "type": "string", "description": "Optional custom URL slug (auto-generated & de-duplicated if omitted)." },
+                    "excerpt": { "type": "string", "description": "1-2 sentence teaser summary shown in cards and headers." },
+                    "ai_summary": { "type": "string", "description": "Concise TL;DR summary rendered in the AI Summary box." },
+                    "hero_image_url": { "type": "string", "description": "Optional cover/hero image URL." },
+                    "media_id": { "type": "string", "description": "Optional Media Library item ID." },
+                    "cta_button_text": { "type": "string", "description": "Optional call-to-action button label." },
+                    "cta_button_url": { "type": "string", "description": "Optional call-to-action URL." },
+                    "additional_details": {
+                        "type": "array",
+                        "description": "Optional key/value metadata badges, e.g. [{\"key\": \"Level\", \"value\": \"Beginner\"}]",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "key": { "type": "string" },
+                                "value": { "type": "string" }
+                            }
+                        }
+                    },
+                    "seo_title": { "type": "string", "description": "Optional SEO meta title." },
+                    "seo_description": { "type": "string", "description": "Optional SEO meta description." },
+                    "seo_keywords": { "type": "string", "description": "Optional comma-separated SEO keywords." },
+                    "status": { "type": "string", "enum": ["draft", "publish", "published"], "default": "draft" },
+                    "published": { "type": "boolean", "description": "Alternative boolean flag to publish immediately (true) or save as draft (false)." },
+                    "hidden": { "type": "boolean", "description": "If true, saves as an unlisted entry hidden from main public listings.", "default": false },
+                    "hide_author": { "type": "boolean", "description": "If true, hides the author block on public view.", "default": false }
                 },
-                "required": ["title", "body_or_brief"]
+                "required": ["title", "body_html"]
+            }),
+        },
+        ToolSpec {
+            name: "content_list",
+            domain: "content",
+            description: "List existing blog posts, newsletters, docs, guides, custom hub entries, and collections for the active profile.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "content_type": { "type": "string", "description": "Optional hub slug filter (e.g. 'blog', 'n', 'docs', 'guides', or custom slug)." },
+                    "cms_id": { "type": "string", "description": "Optional target CMS UUID filter." },
+                    "published_only": { "type": "boolean", "description": "If true, return only published entries.", "default": false },
+                    "limit": { "type": "integer", "description": "Maximum rows to return (default 30, max 100)." }
+                }
+            }),
+        },
+        ToolSpec {
+            name: "content_get",
+            domain: "content",
+            description: "Fetch full HTML content and metadata for an existing blog post, newsletter, doc, guide, or custom hub entry by ID or slug.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "content_id_or_slug": { "type": "string", "description": "Content ID (e.g. 'post_...') or URL slug." },
+                    "content_type": { "type": "string", "description": "Optional hub slug filter ('blog', 'n', 'docs', 'guides', or custom slug) when looking up a shared slug." },
+                    "cms_id": { "type": "string", "description": "Optional target CMS UUID filter." }
+                },
+                "required": ["content_id_or_slug"]
+            }),
+        },
+        ToolSpec {
+            name: "content_update",
+            domain: "content",
+            description: "Update an existing blog post, newsletter, doc, guide, or custom hub entry (HTML body, title, slug, collection, publish status, CTA, SEO, or additional_details).",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "content_id_or_slug": { "type": "string", "description": "Target content ID or URL slug." },
+                    "content_type": { "type": "string", "description": "Optional hub slug hint ('blog', 'n', 'docs', 'guides', or custom slug) to disambiguate slug lookup." },
+                    "cms_id": { "type": "string", "description": "Optional target CMS UUID hint to disambiguate lookup." },
+                    "move_to_content_type": { "type": "string", "description": "Optional target hub slug (e.g. move from 'notes' to 'blog')." },
+                    "move_to_cms_id": { "type": "string", "description": "Optional target CMS UUID to move entry into." },
+                    "title": { "type": "string" },
+                    "slug": { "type": "string" },
+                    "body_html": { "type": "string", "description": "Updated clean semantic HTML body (never Markdown or <h1>)." },
+                    "collection": { "type": "string", "description": "New collection name, slug, or ID." },
+                    "excerpt": { "type": "string" },
+                    "ai_summary": { "type": "string" },
+                    "hero_image_url": { "type": "string" },
+                    "media_id": { "type": "string" },
+                    "cta_button_text": { "type": "string" },
+                    "cta_button_url": { "type": "string" },
+                    "additional_details": { "type": "array", "items": { "type": "object" } },
+                    "seo_title": { "type": "string" },
+                    "seo_description": { "type": "string" },
+                    "seo_keywords": { "type": "string" },
+                    "status": { "type": "string", "enum": ["draft", "publish", "published"] },
+                    "published": { "type": "boolean" },
+                    "hidden": { "type": "boolean" },
+                    "hide_author": { "type": "boolean" }
+                },
+                "required": ["content_id_or_slug"]
             }),
         },
         ToolSpec {
@@ -444,8 +534,32 @@ pub fn registry() -> Vec<ToolSpec> {
             input_schema: json!({
                 "type": "object",
                 "properties": {
-                    "domain": { "type": "string", "description": "Optional domain filter (e.g. 'shop', 'crm', 'content', 'pages')" }
+                    "domain": { "type": "string", "description": "Optional domain filter (e.g. 'shop', 'crm', 'content', 'pages', 'domains')" }
                 }
+            }),
+        },
+        ToolSpec {
+            name: "domain_list_expiring",
+            domain: "domains",
+            description: "List tracked domains from my_domains that are expired or expiring within N days (defaults to 30 days). Returns days left, registrar, auto-renew status, renewal price, and notes.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "days": { "type": "number", "description": "Lookahead horizon in days (e.g. 7, 30, 60). Defaults to 30." }
+                }
+            }),
+        },
+        ToolSpec {
+            name: "domain_set_agent_notes",
+            domain: "domains",
+            description: "Record agent analysis, recommendation, or renewal reminders into agent_notes on a domain without overwriting user notes.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string", "description": "Domain row ID or domain name (e.g. 'dom_xyz' or 'example.com')" },
+                    "text": { "type": "string", "description": "Agent analysis or notes to save" }
+                },
+                "required": ["id", "text"]
             }),
         },
     ]
@@ -458,29 +572,36 @@ pub fn tools_for_slash_command(message: &str) -> Option<Vec<ToolSpec>> {
     let cmd = trimmed.split_whitespace().next().unwrap_or("");
     let all = registry();
 
-    let target_name = match cmd {
-        "/add-inventory-from-invoice" | "/receive-stock" => Some("inventory_receive_purchase_invoice"),
-        "/update-price" | "/set-price" => Some("product_update_pricing"),
-        "/check-stock" | "/inventory" => Some("inventory_get_levels"),
-        "/adjust-stock" | "/stock-adjustment" => Some("inventory_add_stock"),
-        "/create-invoice" | "/bill" => Some("invoice_create"),
-        "/send-invoice" => Some("invoice_send"),
-        "/create-new-bill" | "/new-bill" | "/sale" => Some("shop_create_new_bill"),
-        "/add-contact" | "/create-lead" => Some("contact_create"),
-        "/update-contact" => Some("contact_update"),
-        "/draft-post" => Some("blog_post_create"),
-        "/create-page" => Some("page_create"),
-        "/get-page" => Some("page_get"),
-        "/update-page" => Some("page_update"),
-        "/publish-page" => Some("page_publish"),
-        "/list-pages" => Some("page_list"),
-        "/create-component" => Some("component_create"),
-        "/list-components" => Some("component_list"),
-        "/capabilities" | "/tools" | "/help" => Some("system_get_capabilities"),
+    let target_names: Option<&[&str]> = match cmd {
+        "/add-inventory-from-invoice" | "/receive-stock" => Some(&["inventory_receive_purchase_invoice"]),
+        "/update-price" | "/set-price" => Some(&["product_update_pricing"]),
+        "/check-stock" | "/inventory" => Some(&["inventory_get_levels"]),
+        "/adjust-stock" | "/stock-adjustment" => Some(&["inventory_add_stock"]),
+        "/create-invoice" | "/bill" => Some(&["invoice_create"]),
+        "/send-invoice" => Some(&["invoice_send"]),
+        "/create-new-bill" | "/new-bill" | "/sale" => Some(&["shop_create_new_bill"]),
+        "/add-contact" | "/create-lead" => Some(&["contact_create"]),
+        "/update-contact" => Some(&["contact_update"]),
+        "/write-blog" | "/write-newsletter" | "/draft-post" | "/publish-post" => Some(&["blog_post_create"]),
+        "/write-docs" | "/write-guide" => Some(&["blog_post_create", "content_list"]),
+        "/update-content" => Some(&["content_get", "content_update", "content_list"]),
+        "/list-content" => Some(&["content_list"]),
+        "/get-content" => Some(&["content_get"]),
+        "/seo-audit" => Some(&["content_list", "content_get", "content_update"]),
+        "/create-page" => Some(&["page_create"]),
+        "/get-page" => Some(&["page_get"]),
+        "/update-page" => Some(&["page_update"]),
+        "/publish-page" => Some(&["page_publish"]),
+        "/list-pages" => Some(&["page_list"]),
+        "/create-component" => Some(&["component_create"]),
+        "/list-components" => Some(&["component_list"]),
+        "/expiring-domains" | "/domains" => Some(&["domain_list_expiring"]),
+        "/domain-notes" => Some(&["domain_set_agent_notes"]),
+        "/capabilities" | "/tools" | "/help" => Some(&["system_get_capabilities"]),
         _ => None,
     };
 
-    target_name.map(|name| all.into_iter().filter(|t| t.name == name).collect())
+    target_names.map(|names| all.into_iter().filter(|t| names.contains(&t.name)).collect())
 }
 
 /// Domain-scoped Tool Registry.
@@ -515,8 +636,9 @@ pub fn capabilities_summary(filter_domain: Option<&str>) -> Value {
     let domains = vec![
         ("shop", "Shop, inventory restock, purchase invoices, billing, and stock ledger"),
         ("crm", "Customer relationship management, leads, contacts, and outreach"),
-        ("content", "Blog publishing, articles, media, and site content creation"),
+        ("content", "Multi-hub CMS content publishing (blog, docs, guides, notes, newsletter, compare, prompts, etc.) with rich TipTap/Docs HTML"),
         ("pages", "Website pages, landing pages, site content, and publishing"),
+        ("domains", "Domain portfolio management, RDAP status, expiry tracking, and renewal reminders"),
         ("system", "Platform introspection and agent system utilities"),
     ];
 
@@ -566,6 +688,9 @@ pub async fn execute(tool_name: &str, args: Value, ctx: &ToolCtx<'_>) -> Result<
         "contact_create" => crm::contact_create(args, ctx).await,
         "contact_update" => crm::contact_update(args, ctx).await,
         "blog_post_create" => content::blog_post_create(args, ctx).await,
+        "content_list" => content::content_list(args, ctx).await,
+        "content_get" => content::content_get(args, ctx).await,
+        "content_update" => content::content_update(args, ctx).await,
         "page_create" => pages::page_create(args, ctx).await,
         "page_get" => pages::page_get(args, ctx).await,
         "page_update" => pages::page_update(args, ctx).await,
@@ -575,6 +700,8 @@ pub async fn execute(tool_name: &str, args: Value, ctx: &ToolCtx<'_>) -> Result<
         "component_list" => pages::component_list(args, ctx).await,
         "component_get" => pages::component_get(args, ctx).await,
         "page_get_section_schema" => pages::page_get_section_schema(args, ctx).await,
+        "domain_list_expiring" => domains::domain_list_expiring(args, ctx).await,
+        "domain_set_agent_notes" => domains::domain_set_agent_notes(args, ctx).await,
         "system_get_capabilities" => {
             let dom = args.get("domain").and_then(Value::as_str);
             Ok(capabilities_summary(dom))
@@ -592,9 +719,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_registry_contains_all_20_tools() {
+    fn test_registry_contains_all_25_tools() {
         let tools = registry();
-        assert_eq!(tools.len(), 20);
+        assert_eq!(tools.len(), 25);
         let names: Vec<&str> = tools.iter().map(|t| t.name).collect();
         assert!(names.contains(&"inventory_receive_purchase_invoice"));
         assert!(names.contains(&"product_update_pricing"));
@@ -606,6 +733,9 @@ mod tests {
         assert!(names.contains(&"contact_create"));
         assert!(names.contains(&"contact_update"));
         assert!(names.contains(&"blog_post_create"));
+        assert!(names.contains(&"content_list"));
+        assert!(names.contains(&"content_get"));
+        assert!(names.contains(&"content_update"));
         assert!(names.contains(&"page_create"));
         assert!(names.contains(&"page_get"));
         assert!(names.contains(&"page_update"));
@@ -615,6 +745,8 @@ mod tests {
         assert!(names.contains(&"component_create"));
         assert!(names.contains(&"component_list"));
         assert!(names.contains(&"component_get"));
+        assert!(names.contains(&"domain_list_expiring"));
+        assert!(names.contains(&"domain_set_agent_notes"));
         assert!(names.contains(&"system_get_capabilities"));
     }
 
@@ -639,6 +771,28 @@ mod tests {
         let fast_sale = tools_for_slash_command("/new-bill").unwrap();
         assert_eq!(fast_sale.len(), 1);
         assert_eq!(fast_sale[0].name, "shop_create_new_bill");
+
+        let fast_blog = tools_for_slash_command("/write-blog Launch announcement").unwrap();
+        assert_eq!(fast_blog.len(), 1);
+        assert_eq!(fast_blog[0].name, "blog_post_create");
+
+        let fast_nl = tools_for_slash_command("/write-newsletter Weekly Digest").unwrap();
+        assert_eq!(fast_nl.len(), 1);
+        assert_eq!(fast_nl[0].name, "blog_post_create");
+
+        let fast_post = tools_for_slash_command("/draft-post Launch announcement").unwrap();
+        assert_eq!(fast_post.len(), 1);
+        assert_eq!(fast_post[0].name, "blog_post_create");
+
+        let fast_docs = tools_for_slash_command("/write-docs Worktree setup").unwrap();
+        let docs_names: Vec<&str> = fast_docs.iter().map(|t| t.name).collect();
+        assert_eq!(docs_names, vec!["blog_post_create", "content_list"]);
+
+        let fast_upd = tools_for_slash_command("/update-content my-doc").unwrap();
+        assert_eq!(fast_upd.len(), 3);
+
+        let fast_seo = tools_for_slash_command("/seo-audit blog").unwrap();
+        assert_eq!(fast_seo.len(), 3);
     }
 
     #[test]
@@ -654,6 +808,13 @@ mod tests {
         assert_eq!(crm_tools.len(), 3); // 2 crm + 1 system
         assert!(crm_tools.iter().any(|t| t.name == "contact_create"));
 
+        let content_tools = registry_for_domain(Some("content"));
+        assert_eq!(content_tools.len(), 5); // 4 content + 1 system
+        assert!(content_tools.iter().any(|t| t.name == "blog_post_create"));
+        assert!(content_tools.iter().any(|t| t.name == "content_list"));
+        assert!(content_tools.iter().any(|t| t.name == "content_get"));
+        assert!(content_tools.iter().any(|t| t.name == "content_update"));
+
         let pages_tools = registry_for_domain(Some("pages"));
         assert_eq!(pages_tools.len(), 10); // 9 pages + 1 system
         assert!(pages_tools.iter().any(|t| t.name == "page_create"));
@@ -664,7 +825,7 @@ mod tests {
     #[test]
     fn test_capabilities_summary() {
         let summary = capabilities_summary(None);
-        assert_eq!(summary["total_tools"], 20);
+        assert_eq!(summary["total_tools"], 25);
         assert!(summary["domains"].is_array());
     }
 

@@ -862,6 +862,17 @@ pub fn run() {
             commands::app_commands::get_installed_apps,
             commands::app_commands::install_app,
             commands::app_commands::uninstall_app,
+            // Domains
+            commands::domains::domains_list,
+            commands::domains::domains_add,
+            commands::domains::domains_refresh,
+            commands::domains::domains_sync_cloudflare,
+            commands::domains::domains_update,
+            commands::domains::domains_delete,
+            commands::domains::domains_check_availability,
+            commands::domains::domains_registrar_options,
+            commands::domains::domains_open_url,
+            commands::domains::domains_rdap_lookup,
             // Shop — Phase 1: Items
             commands::shop::items::shop_list_items,
             commands::shop::items::shop_get_item,

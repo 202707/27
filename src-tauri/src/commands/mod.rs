@@ -11,6 +11,7 @@ pub mod connections;
 pub mod content;
 pub mod crm;
 pub mod deploy;
+pub mod domains;
 pub mod email_tracking;
 pub mod feedback;
 pub mod fin;

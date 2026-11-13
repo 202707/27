@@ -10,7 +10,7 @@ import {
   useVisibleTask$,
   $,
   useComputed$,
-  useStylesScoped$,
+  useStyles$,
 } from "@builder.io/qwik";
 import type { DocumentHead } from "@builder.io/qwik-city";
 import {
@@ -27,28 +27,37 @@ import {
 } from "@qwikest/icons/lucide";
 import {
   AddCommand,
+  ContentCmsToggle,
   DEFAULT_CATALOG_TOOLS,
+  PRIMARY_CONTENT_SLUGS,
   TOOL_DOMAIN_INFO,
+  commandMatchesCmsToggle,
+  getContentCmsHubs,
+  inferCommandCmsSlugSmart,
+  normalizeCatalogTools,
   type ToolCatalogItem,
 } from "~/components/agents";
 import {
   listAgentCommands,
   listAgentTools,
   deleteAgentCommand,
+  listCms,
 } from "~/lib/ipc";
 import {
   getCachedCommandsList,
   setCachedCommandsList,
   getCachedToolsList,
   setCachedToolsList,
+  getCachedCmsList,
+  setCachedCmsList,
 } from "~/lib/agent-config";
-import type { AgentCommand } from "~/lib/types";
+import type { AgentCommand, CmsRow } from "~/lib/types";
 
 const PAGE_SIZE = 30;
 
 export default component$(() => {
-  useStylesScoped$(`
-    .commands-toolbar {
+  useStyles$(`
+    .bk-commands-toolbar {
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -56,7 +65,7 @@ export default component$(() => {
       margin-bottom: 1rem;
       flex-wrap: wrap;
     }
-    .commands-tabs {
+    .bk-commands-tabs {
       display: flex;
       align-items: center;
       gap: 0.375rem;
@@ -68,21 +77,21 @@ export default component$(() => {
       -webkit-overflow-scrolling: touch;
       scrollbar-width: none;
     }
-    .commands-tabs::-webkit-scrollbar {
+    .bk-commands-tabs::-webkit-scrollbar {
       display: none;
     }
-    .commands-toolbar-right {
+    .bk-commands-toolbar-right {
       display: flex;
       align-items: center;
       gap: 0.5rem;
       flex-wrap: wrap;
     }
-    .commands-search-box {
+    .bk-commands-search-box {
       position: relative;
       min-width: 180px;
       max-width: 260px;
     }
-    .command-card {
+    .bk-command-card {
       display: flex;
       flex-direction: column;
       gap: 0.625rem;
@@ -95,7 +104,7 @@ export default component$(() => {
       width: 100%;
       min-width: 0;
     }
-    .command-card-main {
+    .bk-command-card-main {
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -103,14 +112,14 @@ export default component$(() => {
       width: 100%;
       min-width: 0;
     }
-    .command-card-left {
+    .bk-command-card-left {
       display: flex;
       align-items: center;
       gap: 0.875rem;
       min-width: 0;
       flex: 1;
     }
-    .command-card-content {
+    .bk-command-card-content {
       display: flex;
       flex-direction: column;
       gap: 0.25rem;
@@ -118,7 +127,7 @@ export default component$(() => {
       flex: 1;
       overflow: hidden;
     }
-    .command-desc-line {
+    .bk-command-desc-line {
       font-size: 0.8125rem;
       color: var(--text-secondary);
       margin: 0;
@@ -128,13 +137,13 @@ export default component$(() => {
       white-space: nowrap;
       max-width: 100%;
     }
-    .command-card-right {
+    .bk-command-card-right {
       display: flex;
       align-items: center;
       gap: 0.5rem;
       flex-shrink: 0;
     }
-    .command-card-tools {
+    .bk-command-card-tools {
       display: flex;
       align-items: center;
       gap: 0.375rem;
@@ -144,7 +153,7 @@ export default component$(() => {
       border-top: 1px dashed var(--border);
       box-sizing: border-box;
     }
-    .command-slash-btn {
+    .bk-command-slash-btn {
       display: inline-flex;
       align-items: center;
       gap: 0.25rem;
@@ -158,50 +167,50 @@ export default component$(() => {
       cursor: pointer;
       flex-shrink: 0;
     }
-    .command-slash-text {
+    .bk-command-slash-text {
       display: inline;
     }
 
     @media (max-width: 640px) {
-      .command-slash-text {
+      .bk-command-slash-text {
         display: none !important;
       }
-      .command-slash-btn {
+      .bk-command-slash-btn {
         padding: 0.2rem 0.35rem !important;
       }
-      .commands-toolbar {
+      .bk-commands-toolbar {
         flex-direction: column;
         align-items: stretch !important;
         gap: 0.625rem !important;
       }
-      .commands-tabs {
+      .bk-commands-tabs {
         width: 100%;
         box-sizing: border-box;
       }
-      .commands-toolbar-right {
+      .bk-commands-toolbar-right {
         width: 100%;
         display: flex;
         gap: 0.5rem;
       }
-      .commands-search-box {
+      .bk-commands-search-box {
         flex: 1 !important;
         min-width: 0 !important;
         max-width: none !important;
       }
-      .command-card {
+      .bk-command-card {
         padding: 0.75rem !important;
         gap: 0.625rem !important;
       }
-      .command-card-main {
+      .bk-command-card-main {
         flex-direction: column !important;
         align-items: stretch !important;
         gap: 0.625rem !important;
       }
-      .command-card-left {
+      .bk-command-card-left {
         width: 100%;
         align-items: flex-start;
       }
-      .command-desc-line {
+      .bk-command-desc-line {
         display: -webkit-box !important;
         -webkit-line-clamp: 1 !important;
         -webkit-box-orient: vertical !important;
@@ -212,7 +221,7 @@ export default component$(() => {
         overflow-wrap: anywhere !important;
         max-width: 100% !important;
       }
-      .command-card-right {
+      .bk-command-card-right {
         width: 100%;
         display: flex !important;
         align-items: center !important;
@@ -220,7 +229,7 @@ export default component$(() => {
         padding-top: 0 !important;
         border-top: none !important;
       }
-      .command-card-tools {
+      .bk-command-card-tools {
         padding-top: 0.5rem !important;
         gap: 0.375rem !important;
       }
@@ -229,37 +238,38 @@ export default component$(() => {
 
   const cachedCmds   = getCachedCommandsList();
   const cachedTools  = getCachedToolsList();
+  const cachedCms    = getCachedCmsList();
 
   const commands     = useSignal<AgentCommand[]>(cachedCmds || []);
-  const toolsCatalog = useSignal<ToolCatalogItem[]>(cachedTools || DEFAULT_CATALOG_TOOLS);
+  const toolsCatalog = useSignal<ToolCatalogItem[]>(
+    cachedTools ? normalizeCatalogTools(cachedTools) : DEFAULT_CATALOG_TOOLS
+  );
+  const cmsList      = useSignal<CmsRow[]>(cachedCms || []);
   const loading      = useSignal(!cachedCmds || cachedCmds.length === 0);
   const panelOpen    = useSignal(false);
   const editing      = useSignal<AgentCommand | null>(null);
   const refreshing   = useSignal(false);
   const search       = useSignal("");
   const activeTab    = useSignal<string>("all");
+  const activeCms    = useSignal<string>("all");
   const copiedId     = useSignal<string | null>(null);
   const visibleLimit = useSignal(PAGE_SIZE);
 
   const fetchCommands = $(async () => {
     try {
-      const [cmds, liveTools] = await Promise.all([
+      const [cmds, liveTools, cmsRows] = await Promise.all([
         listAgentCommands(),
         listAgentTools().catch(() => null),
+        listCms().catch(() => null),
       ]);
       commands.value = cmds;
       setCachedCommandsList(cmds);
+      if (cmsRows && Array.isArray(cmsRows)) {
+        cmsList.value = cmsRows;
+        setCachedCmsList(cmsRows);
+      }
       if (liveTools && Array.isArray(liveTools) && liveTools.length > 0) {
-        const mappedTools = liveTools.map((lt) => {
-          const fallback = DEFAULT_CATALOG_TOOLS.find((t) => t.name === lt.name);
-          return {
-            name: lt.name,
-            label: fallback?.label || lt.name.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()),
-            domain: (lt.domain as any) || "shop",
-            description: lt.description || fallback?.description || "",
-            tokens: lt.tokenEstimate || fallback?.tokens || 100,
-          };
-        });
+        const mappedTools = normalizeCatalogTools(liveTools);
         toolsCatalog.value = mappedTools;
         setCachedToolsList(mappedTools);
       }
@@ -309,18 +319,62 @@ export default component$(() => {
     }
   });
 
+  const allContentHubs = useComputed$(() => getContentCmsHubs(cmsList.value));
+
+  const visibleContentHubs = useComputed$(() => {
+    const hubs = allContentHubs.value;
+    const contentCmds = commands.value.filter(
+      (c) => c.domainTags.includes("content") || Boolean(c.cmsId) || Boolean(c.cmsSlug)
+    );
+    const targetedSlugs = new Set<string>();
+    for (const c of contentCmds) {
+      const inferred = inferCommandCmsSlugSmart(c, hubs);
+      if (inferred) targetedSlugs.add(inferred);
+    }
+    return hubs.filter(
+      (h) =>
+        (PRIMARY_CONTENT_SLUGS as readonly string[]).includes(h.slug) ||
+        h.isCustom ||
+        targetedSlugs.has(h.slug)
+    );
+  });
+
+  const contentHubCounts = useComputed$(() => {
+    const hubs = allContentHubs.value;
+    const contentCmds = commands.value.filter(
+      (c) => c.domainTags.includes("content") || Boolean(c.cmsId) || Boolean(c.cmsSlug)
+    );
+    const counts: Record<string, number> = { all: contentCmds.length };
+    for (const h of visibleContentHubs.value) {
+      counts[h.slug] = contentCmds.filter((c) => commandMatchesCmsToggle(c, h.slug, hubs)).length;
+    }
+    return counts;
+  });
+
+  const activeCmsId = useComputed$(() => {
+    if (activeTab.value !== "content" || activeCms.value === "all") return "";
+    const match = allContentHubs.value.find((h) => h.slug === activeCms.value);
+    return match ? match.id : activeCms.value;
+  });
+
   const filteredCommands = useComputed$(() => {
     const q = search.value.toLowerCase().trim();
     const tab = activeTab.value;
+    const cmsFilter = activeCms.value;
+    const hubs = allContentHubs.value;
+
     return commands.value.filter((cmd) => {
-      const matchTab = tab === "all" || cmd.domainTags.includes(tab);
+      const isContentCmd = cmd.domainTags.includes("content") || Boolean(cmd.cmsId) || Boolean(cmd.cmsSlug);
+      const matchTab = tab === "all" || (tab === "content" ? isContentCmd : cmd.domainTags.includes(tab));
+      const matchCms = tab !== "content" || commandMatchesCmsToggle(cmd, cmsFilter, hubs);
       const matchSearch =
         !q ||
         cmd.name.toLowerCase().includes(q) ||
         cmd.slash.toLowerCase().includes(q) ||
+        (cmd.cmsSlug && cmd.cmsSlug.toLowerCase().includes(q)) ||
         (cmd.description && cmd.description.toLowerCase().includes(q)) ||
         cmd.requiredTools.some((t: string) => t.toLowerCase().includes(q));
-      return matchTab && matchSearch;
+      return matchTab && matchCms && matchSearch;
     });
   });
 
@@ -343,6 +397,8 @@ export default component$(() => {
         open={panelOpen}
         editingCommand={editing}
         defaultDomain={activeTab.value}
+        defaultCmsId={activeCmsId.value}
+        cmsHubs={cmsList.value}
         toolsCatalog={toolsCatalog.value}
         onSaved$={$(async (savedCmd: AgentCommand) => {
           if (editing.value) {
@@ -355,9 +411,9 @@ export default component$(() => {
       />
 
       {/* ── Toolbar: Filter Tabs on Left, Search + Refresh + [+ New] on Right ── */}
-      <div class="commands-toolbar">
+      <div class="bk-commands-toolbar">
         {/* Category Domain Tabs */}
-        <div class="commands-tabs">
+        <div class="bk-commands-tabs">
           <button
             type="button"
             onClick$={() => {
@@ -379,7 +435,12 @@ export default component$(() => {
             All ({commands.value.length})
           </button>
           {Object.entries(TOOL_DOMAIN_INFO).map(([key, info]) => {
-            const count = commands.value.filter((c) => c.domainTags.includes(key)).length;
+            const count = commands.value.filter((c) =>
+              key === "content"
+                ? c.domainTags.includes("content") || Boolean(c.cmsId) || Boolean(c.cmsSlug)
+                : c.domainTags.includes(key)
+            ).length;
+            if (key === "domains" && count === 0) return null;
             const Icon = info.icon;
             return (
               <button
@@ -405,7 +466,7 @@ export default component$(() => {
                 }}
               >
                 <Icon style={{ width: "0.875rem", height: "0.875rem" }} />
-                <span>{info.label.split(" ")[0]}</span>
+                <span>{info.shortLabel || info.label.split(" ")[0]}</span>
                 <span style={{ opacity: 0.7 }}>({count})</span>
               </button>
             );
@@ -413,8 +474,8 @@ export default component$(() => {
         </div>
 
         {/* Right: Search + Refresh Icon + [+ New] */}
-        <div class="commands-toolbar-right">
-          <div class="commands-search-box">
+        <div class="bk-commands-toolbar-right">
+          <div class="bk-commands-search-box">
             <LuSearch
               style={{
                 position: "absolute",
@@ -501,6 +562,20 @@ export default component$(() => {
           </button>
         </div>
       </div>
+
+      {activeTab.value === "content" && (
+        <div style={{ marginBottom: "1rem", display: "flex", alignItems: "center", justifyContent: "center", gap: "0.75rem", flexWrap: "wrap" }}>
+          <ContentCmsToggle
+            hubs={visibleContentHubs.value}
+            activeSlug={activeCms.value}
+            counts={contentHubCounts.value}
+            onSelect$={$((slug: string) => {
+              activeCms.value = slug;
+              visibleLimit.value = PAGE_SIZE;
+            })}
+          />
+        </div>
+      )}
 
       {/* ── Commands List View (Card bg = surface2) ─────────────────────────── */}
       {loading.value ? (
@@ -594,12 +669,12 @@ export default component$(() => {
             return (
               <div
                 key={cmd.id}
-                class="command-card"
+                class="bk-command-card"
               >
                 {/* Main Row: Header Info Left + Token & Actions Right */}
-                <div class="command-card-main">
+                <div class="bk-command-card-main">
                   {/* Left: Icon, Name, Slash & Badges */}
-                  <div class="command-card-left">
+                  <div class="bk-command-card-left">
                     <div
                       style={{
                         width: "2.25rem",
@@ -616,7 +691,7 @@ export default component$(() => {
                       <DomainIcon style={{ width: "1.125rem", height: "1.125rem" }} />
                     </div>
 
-                    <div class="command-card-content">
+                    <div class="bk-command-card-content">
                       <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap", minWidth: 0, maxWidth: "100%" }}>
                         <span style={{ fontSize: "0.9375rem", fontWeight: 600, color: "var(--text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "100%" }}>
                           {cmd.name}
@@ -627,9 +702,9 @@ export default component$(() => {
                           type="button"
                           onClick$={() => handleCopySlash(cmd.slash, cmd.id)}
                           title={`Click to copy ${cmd.slash}`}
-                          class="command-slash-btn"
+                          class="bk-command-slash-btn"
                         >
-                          <span class="command-slash-text">{cmd.slash}</span>
+                          <span class="bk-command-slash-text">{cmd.slash}</span>
                           {copiedId.value === cmd.id ? (
                             <LuCheck style={{ width: "0.75rem", height: "0.75rem", color: "#10B981" }} />
                           ) : (
@@ -664,12 +739,35 @@ export default component$(() => {
                         >
                           {primaryDomain}
                         </span>
+
+                        {(primaryDomain === "content" || Boolean(cmd.cmsId) || Boolean(cmd.cmsSlug)) && (() => {
+                          const inferredSlug = inferCommandCmsSlugSmart(cmd, allContentHubs.value);
+                          const matchedHub = inferredSlug
+                            ? allContentHubs.value.find((h) => h.slug === inferredSlug)
+                            : undefined;
+                          const hubLabel = matchedHub ? matchedHub.title : inferredSlug || "Shared";
+                          return (
+                            <span
+                              style={{
+                                fontSize: "0.6875rem",
+                                padding: "0.1rem 0.35rem",
+                                borderRadius: "0.25rem",
+                                background: "var(--surface-3)",
+                                border: "1px solid var(--border)",
+                                color: matchedHub ? "var(--text-primary)" : "var(--text-secondary)",
+                                fontWeight: 500,
+                              }}
+                            >
+                              {hubLabel}
+                            </span>
+                          );
+                        })()}
                       </div>
 
                       {cmd.description && (
                         <p
                           title={cmd.description}
-                          class="command-desc-line"
+                          class="bk-command-desc-line"
                         >
                           {cmd.description}
                         </p>
@@ -678,7 +776,7 @@ export default component$(() => {
                   </div>
 
                   {/* Right: Token Footprint & Actions */}
-                  <div class="command-card-right">
+                  <div class="bk-command-card-right">
                     {totalTokens > 0 && (
                       <div
                         title={`Estimated token footprint: ~${totalTokens.toLocaleString()} tokens`}
@@ -760,7 +858,7 @@ export default component$(() => {
                 </div>
 
                 {/* Scoped Tools List inside dashed divider */}
-                <div class="command-card-tools">
+                <div class="bk-command-card-tools">
                   <span style={{ fontSize: "0.6875rem", color: "var(--text-tertiary)", display: "flex", alignItems: "center", gap: "0.25rem", fontWeight: 500, flexShrink: 0 }}>
                     <LuWrench style={{ width: "0.75rem", height: "0.75rem" }} />
                     Tools:

@@ -26,6 +26,21 @@ pub async fn build_system_prompt(
     domain: Option<&str>,
     message: Option<&str>,
 ) -> String {
+    build_system_prompt_with_command(conn, profile_id, domain, message, None).await
+}
+
+/// Build a modular, domain-scoped system prompt for the agent with optional explicit command context.
+pub async fn build_system_prompt_with_command(
+    conn: &TursoConn,
+    profile_id: &str,
+    domain: Option<&str>,
+    message: Option<&str>,
+    source_command_id: Option<&str>,
+) -> String {
+    let exec_cmd =
+        super::commands::lookup_command_for_execution(conn, profile_id, source_command_id, message)
+            .await;
+
     // 1. Inspect installed apps for active profile
     let mut installed_apps = HashSet::new();
     installed_apps.insert("pages".to_string());
@@ -53,10 +68,17 @@ pub async fn build_system_prompt(
     // 2. Resolve domain scoping flags
     let d = domain.unwrap_or("").trim().to_lowercase();
     let is_all = d.is_empty() || d == "all";
+    let cmd_has_content = exec_cmd.as_ref().map_or(false, |c| {
+        c.cms_id.is_some()
+            || c.cms_slug.is_some()
+            || c.domain_tags
+                .iter()
+                .any(|t| t.eq_ignore_ascii_case("content"))
+    });
     let is_pages = d == "pages" || (is_all && installed_apps.contains("pages"));
     let is_shop = has_shop && (d == "shop" || is_all);
     let is_crm = d == "crm" || (is_all && installed_apps.contains("crm"));
-    let is_content = d == "content" || (is_all && installed_apps.contains("content"));
+    let is_content = d == "content" || (is_all && installed_apps.contains("content")) || cmd_has_content;
 
     // 3. Pull Active Logged-in User (Owner / Operator)
     let mut active_user_display: Option<String> = None;
@@ -180,6 +202,132 @@ pub async fn build_system_prompt(
     }
     prompt.push_str("\n\n");
 
+    let trimmed_msg = message.map(|m| m.trim().to_lowercase());
+    let mut scoped_cms_hint = trimmed_msg
+        .as_deref()
+        .and_then(content::extract_cms_hint_from_command);
+
+    // If user typed `/list-content <custom-slug>` or `/seo-audit <custom-slug>`, resolve against user's live `cms` hubs too.
+    if scoped_cms_hint.is_none() {
+        if let Some(ref lower_m) = trimmed_msg {
+            let mut parts = lower_m.split_whitespace();
+            if let (Some(cmd_tok), Some(arg_tok)) = (parts.next(), parts.next()) {
+                if matches!(cmd_tok, "/list-content" | "/seo-audit") {
+                    let clean_tok = arg_tok.trim_matches(|c: char| c == ':' || c == ',' || c == ';');
+                    if !clean_tok.is_empty() && clean_tok != "all" {
+                        if let Ok(mut cms_rows) = conn
+                            .query(
+                                "SELECT slug FROM cms WHERE (profile_id = ?1 OR profile_id IS NULL) AND LOWER(slug) = LOWER(?2) LIMIT 1",
+                                crate::turso_params![profile_id, clean_tok],
+                            )
+                            .await
+                        {
+                            if let Ok(Some(row)) = cms_rows.next().await {
+                                if let Ok(s) = row.get::<String>(0) {
+                                    if !s.trim().is_empty() {
+                                        scoped_cms_hint = Some(s.trim().to_lowercase());
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let (scoped_slug, scoped_id, scoped_title) = if let Some(ref hint) = scoped_cms_hint {
+        if let Some(ref cmd) = exec_cmd {
+            if cmd.cms_slug.as_deref().map(|s| s.eq_ignore_ascii_case(hint)).unwrap_or(false) {
+                (Some(hint.clone()), cmd.cms_id.clone(), cmd.cms_title.clone())
+            } else if let Some((cid, cslug, ctitle)) =
+                super::tools::content::canonical_cms_by_id_or_slug(hint)
+            {
+                (
+                    Some(cslug.to_string()),
+                    Some(cid.to_string()),
+                    Some(ctitle.to_string()),
+                )
+            } else if let Ok(mut rows) = conn
+                .query(
+                    "SELECT id, title FROM cms WHERE (profile_id = ?1 OR profile_id IS NULL) AND LOWER(slug) = LOWER(?2) LIMIT 1",
+                    crate::turso_params![profile_id, hint],
+                )
+                .await
+            {
+                if let Ok(Some(row)) = rows.next().await {
+                    (Some(hint.clone()), row.get(0).ok(), row.get(1).ok())
+                } else {
+                    (Some(hint.clone()), None, None)
+                }
+            } else {
+                (Some(hint.clone()), None, None)
+            }
+        } else if let Some((cid, cslug, ctitle)) =
+            super::tools::content::canonical_cms_by_id_or_slug(hint)
+        {
+            (
+                Some(cslug.to_string()),
+                Some(cid.to_string()),
+                Some(ctitle.to_string()),
+            )
+        } else if let Ok(mut rows) = conn
+            .query(
+                "SELECT id, title FROM cms WHERE (profile_id = ?1 OR profile_id IS NULL) AND LOWER(slug) = LOWER(?2) LIMIT 1",
+                crate::turso_params![profile_id, hint],
+            )
+            .await
+        {
+            if let Ok(Some(row)) = rows.next().await {
+                (Some(hint.clone()), row.get(0).ok(), row.get(1).ok())
+            } else {
+                (Some(hint.clone()), None, None)
+            }
+        } else {
+            (Some(hint.clone()), None, None)
+        }
+    } else if let Some(ref cmd) = exec_cmd {
+        (cmd.cms_slug.clone(), cmd.cms_id.clone(), cmd.cms_title.clone())
+    } else {
+        (None, None, None)
+    };
+
+    let builtin_content_directive = trimmed_msg.as_deref().and_then(|t| {
+        content::content_command_directive_with_scope(
+            t,
+            scoped_slug.as_deref(),
+            scoped_id.as_deref(),
+            scoped_title.as_deref(),
+        )
+    });
+    let custom_content_directive = if builtin_content_directive.is_none() {
+        exec_cmd.as_ref().and_then(|cmd| {
+            if !cmd.is_builtin
+                && (cmd.cms_id.is_some()
+                    || cmd.cms_slug.is_some()
+                    || cmd
+                        .domain_tags
+                        .iter()
+                        .any(|t| t.eq_ignore_ascii_case("content")))
+            {
+                Some(content::custom_content_command_directive(
+                    &cmd.slash,
+                    &cmd.name,
+                    cmd.description.as_deref(),
+                    cmd.prompt_template.as_deref(),
+                    scoped_id.as_deref(),
+                    scoped_slug.as_deref(),
+                    scoped_title.as_deref(),
+                ))
+            } else {
+                None
+            }
+        })
+    } else {
+        None
+    };
+    let content_directive = builtin_content_directive.or(custom_content_directive);
+
     // =========================================================================
     // TIER 2: DOMAIN / APP SCOPED MODULES
     // =========================================================================
@@ -193,7 +341,10 @@ pub async fn build_system_prompt(
         prompt.push_str(crm::crm_domain_prompt());
     }
     if is_content {
-        prompt.push_str(content::content_domain_prompt());
+        prompt.push_str(&content::content_domain_prompt_for(
+            message,
+            content_directive.is_some(),
+        ));
     }
 
     // =========================================================================
@@ -218,14 +369,43 @@ pub async fn build_system_prompt(
     // =========================================================================
     // TIER 3: COMMAND-LEVEL ACTION FOCUS (When explicit command is invoked)
     // =========================================================================
-    if let Some(msg) = message {
-        let trimmed = msg.trim().to_lowercase();
-        if let Some(dir) = pages::pages_command_directive(&trimmed) {
+    if let Some(ref trimmed) = trimmed_msg {
+        if let Some(dir) = pages::pages_command_directive(trimmed) {
+            prompt.push_str(dir);
+        } else if let Some(ref dir) = content_directive {
             prompt.push_str(dir);
         } else if is_shop {
-            if let Some(dir) = shop::shop_command_directive(&trimmed) {
+            if let Some(dir) = shop::shop_command_directive(trimmed) {
                 prompt.push_str(dir);
             }
+        }
+    } else if let Some(ref dir) = content_directive {
+        prompt.push_str(dir);
+    }
+
+    if let Some(ref cmd) = exec_cmd {
+        if !cmd.is_builtin
+            && content_directive.is_none()
+            && !trimmed_msg
+                .as_deref()
+                .map_or(false, |t| pages::pages_command_directive(t).is_some())
+        {
+            prompt.push_str(&format!(
+                "=== ACTIVE CUSTOM COMMAND: {} ({}) ===\n",
+                cmd.name, cmd.slash
+            ));
+            if let Some(ref desc) = cmd.description {
+                if !desc.trim().is_empty() {
+                    prompt.push_str(&format!("- Purpose: {}\n", desc.trim()));
+                }
+            }
+            if let Some(ref tpl) = cmd.prompt_template {
+                let cleaned = tpl.trim().strip_prefix(&cmd.slash).unwrap_or(tpl).trim();
+                if !cleaned.is_empty() {
+                    prompt.push_str(&format!("- Guidance: {}\n", cleaned));
+                }
+            }
+            prompt.push_str("===========================================\n\n");
         }
     }
 
@@ -284,6 +464,69 @@ mod tests {
     #[test]
     fn test_crm_and_content_prompts() {
         assert!(crm::crm_domain_prompt().contains("contact_create"));
-        assert!(content::content_domain_prompt().contains("blog_post_create"));
+        let base = content::content_domain_prompt();
+        assert!(base.contains("blog_post_create"));
+        assert!(base.contains("content_update"));
+        // Base prompt supports all TipTap HTML blocks across all hubs while staying free of 30+ hub catalog dumps
+        assert!(base.contains("data-type=\"steps\""));
+        assert!(base.contains("data-type=\"accordion-group\""));
+        assert!(base.contains("data-type=\"info-card\""));
+        assert!(base.contains("data-type=\"taskList\""));
+        assert!(base.contains("data-filename="));
+        assert!(base.contains("tech-kbd"));
+        assert!(base.contains("data-youtube-video"));
+        assert!(!base.contains("podcast"));
+        assert!(!base.contains("webinars"));
+
+        let docs_prompt = content::content_domain_prompt_for(Some("Write documentation for webhook setup"), false);
+        assert!(docs_prompt.contains("DOCS FORMAT"));
+        assert!(!docs_prompt.contains("NEWSLETTER FORMAT"));
+
+        let newsletter_prompt = content::content_domain_prompt_for(Some("Write our weekly newsletter"), false);
+        assert!(newsletter_prompt.contains("NEWSLETTER FORMAT"));
+        assert!(newsletter_prompt.contains("cta_button_text"));
+        assert!(!newsletter_prompt.contains("DOCS FORMAT"));
+
+        // Custom user-created CMS hub dynamically gets a tailored format blueprint
+        let custom_bp = content::target_blueprint_for_cms_slug("case-studies", Some("Case Studies"));
+        assert!(custom_bp.contains("Case Studies"));
+        assert!(custom_bp.contains("case-studies"));
+
+        // When Tier 3 slash directive handles format, Tier 2 avoids duplicating blueprints
+        let tier2_with_directive = content::content_domain_prompt_for(Some("/write-docs webhook setup"), true);
+        assert!(!tier2_with_directive.contains("=== TARGET FORMAT GUIDE ==="));
+    }
+
+    #[test]
+    fn test_content_command_directive() {
+        assert!(content::content_command_directive("/write-blog launch post").is_some());
+        assert!(content::content_command_directive("/write-newsletter weekly roundup").is_some());
+        let docs_dir = content::content_command_directive("/write-docs setup").unwrap();
+        assert!(docs_dir.contains("DOCS FORMAT"));
+        let guide_dir = content::content_command_directive("/write-guide auth").unwrap();
+        assert!(guide_dir.contains("GUIDE FORMAT"));
+        assert!(content::content_command_directive("/draft-post changelog").is_some());
+        assert!(content::content_command_directive("/update-content my-post").is_some());
+        let scoped_update = content::content_command_directive("/update-content [cms:guides] auth setup").unwrap();
+        assert!(scoped_update.contains("guides"));
+        assert!(content::content_command_directive("/list-content").is_some());
+        let scoped_seo = content::content_command_directive("/seo-audit docs").unwrap();
+        assert!(scoped_seo.contains("/seo-audit"));
+        assert!(scoped_seo.contains("content_type: \"docs\""));
+        assert!(content::content_command_directive("/unknown").is_none());
+
+        let custom_cmd = content::custom_content_command_directive(
+            "/case-study",
+            "Write Case Study",
+            Some("Draft a customer ROI case study"),
+            Some("Include Quote and Metrics"),
+            Some("cms_123"),
+            Some("case-studies"),
+            Some("Case Studies"),
+        );
+        assert!(custom_cmd.contains("cms_123"));
+        assert!(custom_cmd.contains("case-studies"));
+        assert!(custom_cmd.contains("Case Studies"));
+        assert!(custom_cmd.contains("Include Quote and Metrics"));
     }
 }

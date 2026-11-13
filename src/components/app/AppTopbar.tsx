@@ -37,6 +37,7 @@ import { AccountTabs } from "~/components/account/AccountTabs";
 import { TaxTabs } from "~/components/account/TaxTabs";
 import { MediaTabs } from "~/components/media/MediaTabs";
 import { AgentTabs } from "~/components/agents/AgentTabs";
+import { DomainTabs } from "~/components/DomainTabs";
 import { ShopStaffSelector } from "~/components/shop/ShopStaffSelector";
 
 const AppsIcon = (props: { style?: string }) => (
@@ -629,6 +630,7 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
                   : isCrm ? "CRM"
                     : isAccounts ? "Accounts"
                       : isTax ? "Tax"
+                        : loc.url.pathname.startsWith("/dashboard/domains") ? "Domains"
                         : loc.url.pathname.startsWith("/dashboard/shop") ? (
                           <Link href="/dashboard/shop" style="color:inherit;text-decoration:none;" class="hover:underline">
                             Shop
@@ -735,6 +737,9 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
           )}
           {loc.url.pathname.startsWith("/dashboard/agents") && (
             <AgentTabs />
+          )}
+          {loc.url.pathname.startsWith("/dashboard/domains") && (
+            <DomainTabs />
           )}
         </div>
 

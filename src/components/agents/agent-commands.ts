@@ -8,10 +8,12 @@ import {
   LuFileText,
   LuLaptop,
   LuCpu,
+  LuGlobe,
   LuShare2,
   LuDatabase,
   LuMessageSquare,
 } from "@qwikest/icons/lucide";
+import type { AgentCommand, CmsRow } from "~/lib/types";
 
 export interface DomainOption {
   id: string;
@@ -29,10 +31,11 @@ export const DOMAIN_OPTIONS: DomainOption[] = [
   { id: "all", name: "All Domains", shortName: "All" },
   { id: "system", name: "System & Core", shortName: "System" },
   { id: "crm", name: "CRM & Leads", shortName: "CRM" },
-  { id: "content", name: "Content & Blog", shortName: "Content" },
+  { id: "content", name: "Blog, Docs & Guides", shortName: "Content" },
   { id: "pages", name: "Website & Pages", shortName: "Pages" },
   // On-demand installable app domains
   { id: "shop", name: "Shop & Stock", shortName: "Shop" },
+  { id: "domains", name: "Domains & SSL", shortName: "Domains" },
   { id: "tax", name: "Tax & Filing", shortName: "Tax" },
   { id: "accounts", name: "Accounting & Books", shortName: "Accounts" },
   { id: "payroll", name: "Payroll & Staff", shortName: "Payroll" },
@@ -57,6 +60,8 @@ export const getDomainIcon = (id: string) => {
   switch (id) {
     case "pages":
       return LuLaptop;
+    case "domains":
+      return LuGlobe;
     case "system":
       return LuCpu;
     case "shop":
@@ -85,13 +90,15 @@ export interface StarterCommand {
   desc: string;
   iconType: "invoice" | "package" | "contact" | "post" | "sparkles";
   requiredTools?: string[];
+  cmsId?: string | null;
+  cmsSlug?: string | null;
 }
 
 export const DOMAIN_STARTER_COMMANDS: Record<string, StarterCommand[]> = {
   all: [
     { id: "cmd_create_page", cmd: "/create-page", name: "Create Website Page", desc: "Draft a new landing page or website page", iconType: "post", requiredTools: ["page_create"] },
     { id: "cmd_add_contact", cmd: "/add-contact", name: "Add CRM Contact", desc: "Register a new client, vendor, or lead", iconType: "contact", requiredTools: ["contact_create"] },
-    { id: "cmd_draft_post", cmd: "/draft-post", name: "Draft Marketing Post", desc: "Write brand-aligned articles or announcements", iconType: "post", requiredTools: ["blog_post_create"] },
+    { id: "cmd_draft_post", cmd: "/write-blog", name: "Write Blog Post", desc: "Draft or publish an editorial blog article with clean HTML", iconType: "post", requiredTools: ["blog_post_create"], cmsId: "cc55cc55-0001-4000-8000-000000000035", cmsSlug: "blog" },
     { id: "cmd_capabilities", cmd: "/capabilities", name: "Discover Capabilities", desc: "Inspect platform tools and abilities", iconType: "sparkles", requiredTools: ["system_get_capabilities"] },
     { id: "cmd_add_inventory_from_invoice", cmd: "/add-inventory-from-invoice", name: "Receive Stock from Invoice", desc: "Scan purchase invoice or PDF to auto-restock items", iconType: "invoice", requiredTools: ["inventory_receive_purchase_invoice"] },
     { id: "cmd_check_stock", cmd: "/check-stock", name: "Check Stock Levels", desc: "Inspect inventory levels, reorder points & batches", iconType: "package", requiredTools: ["inventory_get_levels"] },
@@ -111,9 +118,13 @@ export const DOMAIN_STARTER_COMMANDS: Record<string, StarterCommand[]> = {
     { id: "cmd_crm_summary", cmd: "/crm-summary", name: "Pipeline Summary", desc: "Summarize recent deals, interactions & prospects", iconType: "contact" },
   ],
   content: [
-    { id: "cmd_draft_post", cmd: "/draft-post", name: "Draft Blog Post", desc: "Create and draft a structured article with markdown", iconType: "post", requiredTools: ["blog_post_create"] },
-    { id: "cmd_publish_page", cmd: "/publish-page", name: "Publish CMS Page", desc: "Create and publish a formatted page to the CMS", iconType: "post", requiredTools: ["blog_post_create"] },
-    { id: "cmd_seo_audit", cmd: "/seo-audit", name: "SEO & Keyword Audit", desc: "Analyze title tags, meta description & keywords", iconType: "sparkles" },
+    { id: "cmd_draft_post", cmd: "/write-blog", name: "Write Blog Post", desc: "Draft or publish a formatted blog article with clean HTML", iconType: "post", requiredTools: ["blog_post_create"], cmsId: "cc55cc55-0001-4000-8000-000000000035", cmsSlug: "blog" },
+    { id: "cmd_write_newsletter", cmd: "/write-newsletter", name: "Write Newsletter", desc: "Draft or publish a newsletter issue with sections, highlights & CTA", iconType: "post", requiredTools: ["blog_post_create"], cmsId: "cc55cc55-0001-4000-8000-000000000020", cmsSlug: "n" },
+    { id: "cmd_write_docs", cmd: "/write-docs", name: "Write Docs Article", desc: "Write structured documentation with steps, code blocks, kbd & info-cards", iconType: "post", requiredTools: ["blog_post_create", "content_list"], cmsId: "cc55cc55-0001-4000-8000-000000000032", cmsSlug: "docs" },
+    { id: "cmd_write_guide", cmd: "/write-guide", name: "Write Step-by-Step Guide", desc: "Create an actionable how-to guide with prerequisites, numbered steps & FAQ", iconType: "post", requiredTools: ["blog_post_create", "content_list"], cmsId: "cc55cc55-0001-4000-8000-000000000036", cmsSlug: "guides" },
+    { id: "cmd_update_content", cmd: "/update-content", name: "Update Blog, Docs or Guide", desc: "Edit body, metadata, collection, or publish status on an existing entry", iconType: "post", requiredTools: ["content_get", "content_update", "content_list"] },
+    { id: "cmd_list_content", cmd: "/list-content", name: "List Blog, Docs & Guides", desc: "List existing blog posts, newsletters, docs, guides, and collections", iconType: "package", requiredTools: ["content_list"] },
+    { id: "cmd_seo_audit", cmd: "/seo-audit", name: "SEO & Keyword Audit", desc: "Audit SEO titles, meta descriptions, keywords & headings", iconType: "sparkles", requiredTools: ["content_list", "content_get", "content_update"] },
   ],
   system: [
     { id: "cmd_capabilities", cmd: "/capabilities", name: "Platform Capabilities", desc: "Discover all available BusinessKit platform capabilities", iconType: "sparkles", requiredTools: ["system_get_capabilities"] },
@@ -136,6 +147,9 @@ export interface SlashCommandItem {
   desc: string;
   category: string;
   requiredTools?: string[];
+  cmsId?: string | null;
+  cmsSlug?: string | null;
+  promptTemplate?: string | null;
 }
 
 export const SLASH_CATEGORIES: { id: string; name: string }[] = [
@@ -232,18 +246,67 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
   // ── Content Domain (Default) ──
   {
     id: "cmd_draft_post",
-    slash: "/draft-post",
-    name: "Draft Blog Post",
-    desc: "Create and draft a structured article with markdown",
+    slash: "/write-blog",
+    name: "Write Blog Post",
+    desc: "Draft or publish a formatted blog article with clean HTML",
     category: "content",
+    cmsId: "cc55cc55-0001-4000-8000-000000000035",
+    cmsSlug: "blog",
     requiredTools: ["blog_post_create"],
+  },
+  {
+    id: "cmd_write_newsletter",
+    slash: "/write-newsletter",
+    name: "Write Newsletter",
+    desc: "Draft or publish a newsletter issue with sections, highlights, and CTA",
+    category: "content",
+    cmsId: "cc55cc55-0001-4000-8000-000000000020",
+    cmsSlug: "n",
+    requiredTools: ["blog_post_create"],
+  },
+  {
+    id: "cmd_write_docs",
+    slash: "/write-docs",
+    name: "Write Docs Article",
+    desc: "Write structured documentation (steps, file code blocks, kbd, info-cards, accordions)",
+    category: "content",
+    cmsId: "cc55cc55-0001-4000-8000-000000000032",
+    cmsSlug: "docs",
+    requiredTools: ["blog_post_create", "content_list"],
+  },
+  {
+    id: "cmd_write_guide",
+    slash: "/write-guide",
+    name: "Write Step-by-Step Guide",
+    desc: "Create an actionable how-to guide with prerequisites, numbered steps, and FAQ",
+    category: "content",
+    cmsId: "cc55cc55-0001-4000-8000-000000000036",
+    cmsSlug: "guides",
+    requiredTools: ["blog_post_create", "content_list"],
+  },
+  {
+    id: "cmd_update_content",
+    slash: "/update-content",
+    name: "Update Blog, Docs or Guide",
+    desc: "Edit body, metadata, collection, or publish status on an existing post, doc, guide, or newsletter",
+    category: "content",
+    requiredTools: ["content_get", "content_update", "content_list"],
+  },
+  {
+    id: "cmd_list_content",
+    slash: "/list-content",
+    name: "List Blog, Docs & Guides",
+    desc: "List existing blog posts, newsletters, docs, guides, and collections",
+    category: "content",
+    requiredTools: ["content_list"],
   },
   {
     id: "cmd_seo_audit",
     slash: "/seo-audit",
     name: "SEO & Keyword Audit",
-    desc: "Analyze title tags, meta description & keywords",
+    desc: "Audit SEO titles, meta descriptions, keywords & headings",
     category: "content",
+    requiredTools: ["content_list", "content_get", "content_update"],
   },
 
   // ── System Domain (Default) ──
@@ -339,7 +402,10 @@ export function getCommandInputText(cmdStr: string): string {
 export const FOLLOWUP_CHIPS: FollowupChip[] = [
   { id: "cmd_create_page", label: "Create website page", text: "/create-page ", requiredTools: ["page_create"] },
   { id: "cmd_add_contact", label: "Add contact", text: "/add-contact ", requiredTools: ["contact_create"] },
-  { id: "cmd_draft_post", label: "Draft post", text: "/draft-post ", requiredTools: ["blog_post_create"] },
+  { id: "cmd_draft_post", label: "Write blog post", text: "/write-blog ", requiredTools: ["blog_post_create"] },
+  { id: "cmd_write_newsletter", label: "Write newsletter", text: "/write-newsletter ", requiredTools: ["blog_post_create"] },
+  { id: "cmd_write_docs", label: "Write docs", text: "/write-docs ", requiredTools: ["blog_post_create", "content_list"] },
+  { id: "cmd_write_guide", label: "Write guide", text: "/write-guide ", requiredTools: ["blog_post_create", "content_list"] },
   { id: "cmd_capabilities", label: "Capabilities", text: "/capabilities ", requiredTools: ["system_get_capabilities"] },
   { id: "cmd_add_inventory_from_invoice", label: "Restock from invoice", text: INVOICE_RESTOCK_TEMPLATE, requiredTools: ["inventory_receive_purchase_invoice"] },
   { id: "cmd_check_stock", label: "Check inventory", text: "/check-stock ", requiredTools: ["inventory_get_levels"] },
@@ -347,9 +413,19 @@ export const FOLLOWUP_CHIPS: FollowupChip[] = [
   { id: "cmd_create_new_bill", label: "New sale bill", text: NEW_BILL_TEMPLATE, requiredTools: ["shop_create_new_bill"] },
 ];
 
-export function resolveCommandIdFromText(text: string): string | null {
+export function resolveCommandIdFromText(
+  text: string,
+  customCommands?: AgentCommand[] | null
+): string | null {
   const trimmed = text.trim().toLowerCase();
   if (!trimmed) return null;
+  if (customCommands && customCommands.length > 0) {
+    for (const cmd of customCommands) {
+      if (trimmed.startsWith(cmd.slash.toLowerCase())) {
+        return cmd.id;
+      }
+    }
+  }
   for (const cmd of SLASH_COMMANDS) {
     if (trimmed.startsWith(cmd.slash.toLowerCase())) {
       return cmd.id;
@@ -361,9 +437,23 @@ export function resolveCommandIdFromText(text: string): string | null {
 /**
  * Real-time domain detector based on command prefix or slash token.
  */
-export function detectDomainFromCommand(text: string): string | null {
+export function detectDomainFromCommand(
+  text: string,
+  customCommands?: AgentCommand[] | null
+): string | null {
   const trimmed = text.trim().toLowerCase();
   if (!trimmed) return null;
+
+  if (customCommands && customCommands.length > 0) {
+    for (const cmd of customCommands) {
+      if (trimmed.startsWith(cmd.slash.toLowerCase())) {
+        if (cmd.cmsId || cmd.cmsSlug) return "content";
+        if (cmd.domainTags && cmd.domainTags.length > 0 && cmd.domainTags[0] !== "all") {
+          return cmd.domainTags[0].toLowerCase();
+        }
+      }
+    }
+  }
 
   // 1. Check pages commands
   if (
@@ -397,11 +487,25 @@ export function detectDomainFromCommand(text: string): string | null {
 
   // 3. Check content commands
   if (
+    trimmed.startsWith("/write-blog") ||
+    trimmed.startsWith("/write-newsletter") ||
     trimmed.startsWith("/draft-post") ||
+    trimmed.startsWith("/publish-post") ||
+    trimmed.startsWith("/write-docs") ||
+    trimmed.startsWith("/write-guide") ||
+    trimmed.startsWith("/update-content") ||
+    trimmed.startsWith("/list-content") ||
+    trimmed.startsWith("/get-content") ||
     trimmed.startsWith("/seo-audit") ||
     trimmed.startsWith("/post") ||
     trimmed.startsWith("/blog") ||
-    trimmed.startsWith("/article")
+    trimmed.startsWith("/article") ||
+    trimmed.startsWith("/docs") ||
+    trimmed.startsWith("/guide") ||
+    trimmed.startsWith("/notes") ||
+    trimmed.startsWith("/newsletter") ||
+    trimmed.startsWith("/compare") ||
+    trimmed.startsWith("/prompt")
   ) {
     return "content";
   }
@@ -465,6 +569,8 @@ export function detectDomainFromRoute(pathname: string): string | null {
     p.includes("/media") ||
     p.includes("/content") ||
     p.includes("/blog") ||
+    p.includes("/docs") ||
+    p.includes("/guides") ||
     p.includes("/pagex") ||
     p.includes("/links")
   ) {
@@ -491,4 +597,341 @@ export function resolveDefaultDomain(installedApps?: string[] | null, pathname?:
   }
 
   return "crm";
+}
+
+// ── Content CMS Hub Resolution, Smart Toggle Filtering & Contextual Starter Cards ──
+
+export const CONTENT_HIDDEN_SLUGS = new Set([
+  "listing", "booking", "services", "courses", "sponsorship",
+  "downloads", "events", "meetings", "webinars", "community",
+  "page", "membership", "store", "forms", "jobs", "links", "shop",
+]);
+
+export const PRIMARY_CONTENT_SLUGS = ["blog", "n", "docs", "guides"] as const;
+
+export const CANONICAL_CMS_ID_TO_SLUG: Record<string, string> = {
+  "cc55cc55-0001-4000-8000-000000000035": "blog",
+  "cc55cc55-0001-4000-8000-000000000020": "n",
+  "cc55cc55-0001-4000-8000-000000000032": "docs",
+  "cc55cc55-0001-4000-8000-000000000036": "guides",
+  "cc55cc55-0001-4000-8000-000000000037": "notes",
+  "cc55cc55-0001-4000-8000-000000000038": "skills",
+  "cc55cc55-0001-4000-8000-000000000039": "prompt",
+  "cc55cc55-0001-4000-8000-000000000040": "compare",
+  "cc55cc55-0001-4000-8000-000000000041": "alternative",
+  "cc55cc55-0001-4000-8000-000000000002": "tools",
+  "cc55cc55-0001-4000-8000-000000000051": "ai-tools",
+  "cc55cc55-0001-4000-8000-000000000046": "videos",
+  "cc55cc55-0001-4000-8000-000000000048": "podcast",
+  "cc55cc55-0001-4000-8000-000000000045": "posts",
+};
+
+const CANONICAL_CONTENT_SLUGS = new Set(Object.values(CANONICAL_CMS_ID_TO_SLUG));
+
+const DEFAULT_FALLBACK_CONTENT_HUBS: ContentCmsHub[] = [
+  { id: "cc55cc55-0001-4000-8000-000000000035", slug: "blog", title: "Blog", isCustom: false },
+  { id: "cc55cc55-0001-4000-8000-000000000020", slug: "n", title: "Newsletter", isCustom: false },
+  { id: "cc55cc55-0001-4000-8000-000000000032", slug: "docs", title: "Docs", isCustom: false },
+  { id: "cc55cc55-0001-4000-8000-000000000036", slug: "guides", title: "Guides", isCustom: false },
+];
+
+export interface ContentCmsHub {
+  id: string;
+  slug: string;
+  title: string;
+  isCustom: boolean;
+}
+
+export function normalizeCmsSlugAlias(raw?: string | null): string | null {
+  const s = (raw || "").trim().toLowerCase();
+  if (!s) return null;
+  if (CANONICAL_CMS_ID_TO_SLUG[s]) return CANONICAL_CMS_ID_TO_SLUG[s];
+  switch (s) {
+    case "post":
+    case "article":
+    case "articles":
+    case "blog":
+      return "blog";
+    case "n":
+    case "newsletter":
+    case "newsletters":
+    case "digest":
+      return "n";
+    case "doc":
+    case "docs":
+    case "documentation":
+    case "help":
+    case "help-center":
+    case "kb":
+      return "docs";
+    case "guide":
+    case "guides":
+    case "tutorial":
+    case "tutorials":
+    case "howto":
+    case "how-to":
+      return "guides";
+    case "note":
+    case "notes":
+    case "changelog":
+    case "til":
+      return "notes";
+    case "comparison":
+    case "comparisons":
+    case "compare":
+      return "compare";
+    case "alternatives":
+    case "alternative":
+      return "alternative";
+    case "prompts":
+    case "prompt":
+      return "prompt";
+    case "skill":
+    case "skills":
+      return "skills";
+    case "tool":
+    case "tools":
+      return "tools";
+    default:
+      return s;
+  }
+}
+
+export function getContentCmsHubs(cmsList?: CmsRow[] | null): ContentCmsHub[] {
+  if (!cmsList || cmsList.length === 0) {
+    return DEFAULT_FALLBACK_CONTENT_HUBS;
+  }
+
+  const seen = new Set<string>();
+  const hubs: ContentCmsHub[] = [];
+
+  for (const row of cmsList) {
+    const slug = String(row.slug || "").trim().toLowerCase();
+    if (!slug || CONTENT_HIDDEN_SLUGS.has(slug) || seen.has(slug)) continue;
+    seen.add(slug);
+    const id = String(row.id || slug);
+    const title = String(row.title || slug).trim();
+    const isCustom = !id.startsWith("cc55cc55-") && !CANONICAL_CONTENT_SLUGS.has(slug);
+    hubs.push({ id, slug, title, isCustom });
+  }
+
+  // Always ensure core 4 hubs exist if any DB profile filtered them out unexpectedly
+  for (const fallback of DEFAULT_FALLBACK_CONTENT_HUBS) {
+    if (!seen.has(fallback.slug)) {
+      hubs.push(fallback);
+      seen.add(fallback.slug);
+    }
+  }
+
+  return hubs.sort((a, b) => {
+    const pA = PRIMARY_CONTENT_SLUGS.indexOf(a.slug as any);
+    const pB = PRIMARY_CONTENT_SLUGS.indexOf(b.slug as any);
+    if (pA !== -1 && pB !== -1) return pA - pB;
+    if (pA !== -1) return -1;
+    if (pB !== -1) return 1;
+    // Place user-created custom CMS hubs right after Blog, Newsletter, Docs, Guides
+    if (a.isCustom !== b.isCustom) return a.isCustom ? -1 : 1;
+    return a.title.localeCompare(b.title);
+  });
+}
+
+export function inferCommandCmsSlugSmart(
+  cmd: {
+    id?: string;
+    cmsId?: string | null;
+    cmsSlug?: string | null;
+    slash?: string;
+    name?: string;
+    desc?: string | null;
+    description?: string | null;
+    promptTemplate?: string | null;
+  },
+  hubs?: ContentCmsHub[]
+): string | null {
+  const list = hubs && hubs.length > 0 ? hubs : DEFAULT_FALLBACK_CONTENT_HUBS;
+
+  // 1. Explicit cmsSlug / cmsId takes priority (check live hubs first for custom CMS support)
+  if (cmd.cmsId) {
+    const matchById = list.find((h) => h.id.toLowerCase() === cmd.cmsId!.trim().toLowerCase());
+    if (matchById) return matchById.slug;
+    const canon = normalizeCmsSlugAlias(cmd.cmsId);
+    if (canon) return canon;
+  }
+  if (cmd.cmsSlug) {
+    const matchBySlug = list.find((h) => h.slug.toLowerCase() === cmd.cmsSlug!.trim().toLowerCase());
+    if (matchBySlug) return matchBySlug.slug;
+    const norm = normalizeCmsSlugAlias(cmd.cmsSlug);
+    if (norm) return norm;
+  }
+
+  const slash = (cmd.slash || "").trim().toLowerCase();
+  // Explicit cross-hub shared commands remain shared unless explicitly bound via cms_id/cms_slug
+  if (
+    slash === "/update-content" ||
+    slash === "/list-content" ||
+    slash === "/seo-audit" ||
+    cmd.id === "cmd_update_content" ||
+    cmd.id === "cmd_list_content" ||
+    cmd.id === "cmd_seo_audit"
+  ) {
+    return null;
+  }
+
+  const text = `${slash} ${cmd.name || ""} ${cmd.description || cmd.desc || ""} ${cmd.promptTemplate || ""}`.toLowerCase();
+
+  // 2. Match custom hubs by exact slug or title
+  for (const h of list) {
+    if (h.isCustom) {
+      if (slash.includes(h.slug) || text.includes(h.title.toLowerCase())) {
+        return h.slug;
+      }
+    }
+  }
+
+  // 3. Smart inference on built-in & custom slash/name/prompt text
+  if (slash.includes("newsletter") || /\bnewsletter\b|\bdigest\b|\bissue\b/.test(text)) return "n";
+  if (slash.includes("doc") || /\bdocs?\b|\bdocumentation\b|\bhelp center\b|\bknowledge base\b|\bapi doc\b/.test(text)) return "docs";
+  if (slash.includes("guide") || /\bguides?\b|\btutorial\b|\bhow-to\b|\bwalkthrough\b|\bplaybook\b/.test(text)) return "guides";
+  if (slash.includes("blog") || slash.includes("post") || /\bblog\b|\barticle\b/.test(text)) return "blog";
+  if (/\bcompare\b|\bcomparison\b|\balternative\b/.test(text)) return list.some((h) => h.slug === "compare") ? "compare" : null;
+  if (/\bprompt\b/.test(text)) return list.some((h) => h.slug === "prompt") ? "prompt" : null;
+  if (/\bchangelog\b|\brelease note\b|\bnotes?\b/.test(text)) return list.some((h) => h.slug === "notes") ? "notes" : null;
+
+  return null;
+}
+
+export function commandMatchesCmsToggle(
+  cmd: {
+    id?: string;
+    cmsId?: string | null;
+    cmsSlug?: string | null;
+    slash?: string;
+    name?: string;
+    desc?: string | null;
+    description?: string | null;
+    promptTemplate?: string | null;
+  },
+  activeCmsSlug: string,
+  hubs?: ContentCmsHub[]
+): boolean {
+  if (!activeCmsSlug || activeCmsSlug === "all") return true;
+  const inferred = inferCommandCmsSlugSmart(cmd, hubs);
+  if (inferred === null) return true; // Shared commands (Update / List / SEO / cross-hub custom) belong in every hub toggle
+  return inferred === activeCmsSlug;
+}
+
+export type ContentActionFilter = "all" | "write" | "update" | "list" | "seo";
+
+export function getCommandActionCategory(cmd: {
+  id?: string;
+  slash?: string;
+  name?: string;
+  description?: string | null;
+  desc?: string | null;
+  requiredTools?: string[];
+}): Exclude<ContentActionFilter, "all"> {
+  const slash = (cmd.slash || "").toLowerCase();
+  const title = `${cmd.name || ""} ${cmd.description || cmd.desc || ""}`.toLowerCase();
+  const tools = cmd.requiredTools || [];
+
+  if (slash.startsWith("/seo") || cmd.id === "cmd_seo_audit" || /\bseo\b|\bkeyword audit\b/.test(title)) {
+    return "seo";
+  }
+  if (
+    slash.startsWith("/update") ||
+    cmd.id === "cmd_update_content" ||
+    (tools.includes("content_update") && !tools.includes("blog_post_create") && !slash.startsWith("/write"))
+  ) {
+    return "update";
+  }
+  if (
+    slash.startsWith("/list") ||
+    cmd.id === "cmd_list_content" ||
+    (tools.length === 1 && tools[0] === "content_list")
+  ) {
+    return "list";
+  }
+  return "write";
+}
+
+export function getContentStarterPresentation(
+  cmd: {
+    id: string;
+    slash: string;
+    name: string;
+    desc: string;
+    promptTemplate?: string | null;
+    cmsId?: string | null;
+    cmsSlug?: string | null;
+  },
+  activeCmsSlug: string,
+  hubs?: ContentCmsHub[]
+): { cmdText: string; title: string; desc: string } {
+  const baseText = cmd.promptTemplate && cmd.promptTemplate.trim().length > 0
+    ? cmd.promptTemplate
+    : getCommandInputText(cmd.slash);
+
+  if (!activeCmsSlug || activeCmsSlug === "all") {
+    return { cmdText: baseText, title: cmd.name, desc: cmd.desc };
+  }
+
+  const list = hubs && hubs.length > 0 ? hubs : DEFAULT_FALLBACK_CONTENT_HUBS;
+  const activeHub = list.find((h) => h.slug === activeCmsSlug);
+  if (!activeHub) {
+    return { cmdText: baseText, title: cmd.name, desc: cmd.desc };
+  }
+
+  const boundSlug = inferCommandCmsSlugSmart(cmd, list);
+  // If already bound to a specific CMS hub, keep its natural name & slash
+  if (boundSlug !== null) {
+    return { cmdText: baseText, title: cmd.name, desc: cmd.desc };
+  }
+
+  const cleanLabel = activeHub.title;
+  const humanArg = activeHub.slug === "n" ? "newsletter" : activeHub.slug;
+
+  if (cmd.id === "cmd_update_content" || cmd.slash === "/update-content") {
+    return {
+      cmdText: `/update-content [cms:${activeHub.slug}] `,
+      title: `Update ${cleanLabel}`,
+      desc: `Edit body, metadata, or status for an existing ${cleanLabel} entry`,
+    };
+  }
+  if (cmd.id === "cmd_list_content" || cmd.slash === "/list-content") {
+    return {
+      cmdText: `/list-content ${humanArg} `,
+      title: `List ${cleanLabel}`,
+      desc: `Browse existing ${cleanLabel} entries, collections, and status`,
+    };
+  }
+  if (cmd.id === "cmd_seo_audit" || cmd.slash === "/seo-audit") {
+    return {
+      cmdText: `/seo-audit ${humanArg} `,
+      title: `${cleanLabel} SEO Audit`,
+      desc: `Audit SEO titles, meta descriptions, keywords & headings for ${cleanLabel}`,
+    };
+  }
+
+  // Generic shared user-created custom command invoked inside a specific CMS toggle
+  const trimmedBase = baseText.trim();
+  const slashLower = cmd.slash.trim().toLowerCase();
+  let scopedCmdText = `${cmd.slash} [cms:${activeHub.slug}] `;
+  if (!trimmedBase.toLowerCase().includes("[cms:")) {
+    if (trimmedBase.toLowerCase().startsWith(slashLower)) {
+      const rest = trimmedBase.slice(cmd.slash.trim().length).trimStart();
+      scopedCmdText = rest
+        ? `${cmd.slash} [cms:${activeHub.slug}] ${rest}`
+        : `${cmd.slash} [cms:${activeHub.slug}] `;
+    } else if (trimmedBase) {
+      scopedCmdText = `[cms:${activeHub.slug}] ${trimmedBase}`;
+    }
+  } else {
+    scopedCmdText = baseText;
+  }
+
+  return {
+    cmdText: scopedCmdText,
+    title: cmd.name,
+    desc: `${cmd.desc} (${cleanLabel})`,
+  };
 }

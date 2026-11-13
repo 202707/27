@@ -115,7 +115,7 @@ This document maps each business domain to its underlying SQLite tables, views, 
 
 **Tables:**
 
-- `cms_tables` — Unified content store for blogs, documentation, notes, and articles
+- `cms_tables` — Multi-hub content store supporting core publication types (**Blog**, **Newsletter** (`n`), **Docs**, **Guides**) and dynamic user-created custom CMS hubs. Articles store rich semantic HTML formatted for TipTap extensions (`info-card`, `steps-list`, `accordion-item`, `tech-kbd`, `<pre data-filename="..."><code>`).
 - `cms_analytics` — Content page view and engagement metrics
 
 **Views & Triggers:**
@@ -176,7 +176,7 @@ This document maps each business domain to its underlying SQLite tables, views, 
 - `agent_analytics` — Usage & cost aggregation per profile (sessions, messages, tokens, estimated spend, rolling 7d/30d/12m arrays, provider/model/tool breakdowns)
 - `agent_chat_sessions` — Conversation and terminal threads (`mode`: `hosted`, `cli`, `pty`; `domain`, `cli_resume_ref`, token/cost tallies, `is_pinned`, `is_saved`)
 - `agent_chat_messages` — Ordered conversation message history (`role`, `content`, `tool_calls_json`, timestamps)
-- `agent_commands` — Built-in and custom slash commands (`slash`, `prompt_template`, `domain_tags`, `required_tools`, `is_builtin`)
+- `agent_commands` — Built-in and custom slash commands (`slash`, `prompt_template`, `domain_tags`, `cms_id`, `cms_slug`, `required_tools`, `is_builtin`)
 - `brand_foundation` — Brand identity, brand voice, working style, and strategic business goals per profile
 
 **Autonomous Task Runner & Memory Tables (`commands/agents/tasks.rs`):**

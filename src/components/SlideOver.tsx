@@ -151,7 +151,7 @@ const STYLES = `
       right: 0 !important;
       border-left: none !important;
       border-right: none !important;
-      z-index: 99999 !important;
+      z-index: var(--slideover-mobile-z, 99999) !important;
     }
     .slideover-header {
       padding: 0 0.75rem !important;
@@ -218,6 +218,9 @@ export const SlideOver = component$<SlideOverProps>(({ open, title, subtitle, wi
 
       const handleKeyDown = (e: KeyboardEvent) => {
         if (!open.value) return;
+        if (document.querySelector('[data-tiptap-modal="true"]')) {
+          return;
+        }
 
         // Ensure only topmost slideover responds if multiple are stacked
         const openPanels = document.querySelectorAll('.slideover-panel[data-open="true"]');
@@ -297,8 +300,10 @@ export const SlideOver = component$<SlideOverProps>(({ open, title, subtitle, wi
 
       cleanup(() => {
         window.removeEventListener("keydown", handleKeyDown, { capture: true });
-        const openPanels = document.querySelectorAll('.slideover-panel[data-open="true"]');
-        if (openPanels.length <= 1) {
+        const hasOtherOpenPanel = Array.from(
+          document.querySelectorAll('.slideover-panel[data-open="true"]')
+        ).some((el) => el !== panelRef.value);
+        if (!hasOtherOpenPanel) {
           document.documentElement.classList.remove("has-slideover");
           document.body.classList.remove("has-slideover");
         }
@@ -361,8 +366,9 @@ export const SlideOver = component$<SlideOverProps>(({ open, title, subtitle, wi
         style={{
           outline: "none",
           width: width,
-          maxWidth: isAgentChatOpen ? "calc(100vw - var(--agent-panel-width, 0px))" : "100vw",
+          maxWidth: isAgentChatOpen ? "calc(100vw - var(--agent-panel-width, 0px))" : "100%",
           zIndex: panelZ,
+          "--slideover-mobile-z": String(Math.max(99999, zIndex ?? 99999)),
           left: isLeft ? "0" : "auto",
           right: isLeft ? "auto" : (isAgentChatOpen ? "var(--agent-panel-width, 0px)" : "0"),
           borderLeft: (!isLeft && open.value) ? "1px solid var(--border)" : "none",

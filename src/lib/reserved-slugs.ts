@@ -17,7 +17,7 @@ export const RESERVED_SLUGS = new Set([
   "blog", "news", "changelog", "pricing", "billing", "checkout",
   "login", "logout", "signup", "register", "auth", "oauth", "sso",
   "account", "dashboard", "settings", "profile", "profiles",
-  "support", "help", "docs",
+  "support", "help", "docs", "guides",
 
   // System / reserved
   "root", "system", "null", "undefined", "test", "staging",

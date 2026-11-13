@@ -42,7 +42,11 @@ export const ToolResultCard = component$<ToolResultCardProps>(({ tool }) => {
       case "contact_update":
         return <LuUserCheck style="width:0.875rem;height:0.875rem;color:var(--text-secondary);" />;
       case "blog_post_create":
+      case "content_update":
         return <LuPenTool style="width:0.875rem;height:0.875rem;color:var(--text-secondary);" />;
+      case "content_list":
+      case "content_get":
+        return <LuFileText style="width:0.875rem;height:0.875rem;color:var(--text-secondary);" />;
       default:
         return <LuLayers style="width:0.875rem;height:0.875rem;color:var(--text-secondary);" />;
     }
@@ -67,7 +71,13 @@ export const ToolResultCard = component$<ToolResultCardProps>(({ tool }) => {
       case "contact_update":
         return "CRM Contact Updated";
       case "blog_post_create":
-        return "Content Published";
+        return "Article Created";
+      case "content_list":
+        return "Articles Listed";
+      case "content_get":
+        return "Article Loaded";
+      case "content_update":
+        return "Article Updated";
       default:
         return tool.tool;
     }

@@ -22,6 +22,8 @@ pub struct AgentCommand {
     pub description: Option<String>,
     pub prompt_template: Option<String>,
     pub domain_tags: Vec<String>,
+    pub cms_id: Option<String>,
+    pub cms_slug: Option<String>,
     pub required_tools: Vec<String>,
     pub is_builtin: bool,
     pub created_at: i64,
@@ -36,7 +38,24 @@ pub struct CreateAgentCommandPayload {
     pub description: Option<String>,
     pub prompt_template: Option<String>,
     pub domain_tags: Vec<String>,
+    pub cms_id: Option<String>,
+    pub cms_slug: Option<String>,
     pub required_tools: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone)]
+pub struct CommandExecutionContext {
+    pub id: String,
+    pub name: String,
+    pub slash: String,
+    pub description: Option<String>,
+    pub prompt_template: Option<String>,
+    pub domain_tags: Vec<String>,
+    pub cms_id: Option<String>,
+    pub cms_slug: Option<String>,
+    pub cms_title: Option<String>,
+    pub required_tools: Vec<String>,
+    pub is_builtin: bool,
 }
 
 struct BuiltinSeed {
@@ -46,6 +65,8 @@ struct BuiltinSeed {
     description: &'static str,
     prompt_template: Option<&'static str>,
     domain_tags: &'static [&'static str],
+    cms_id: Option<&'static str>,
+    cms_slug: Option<&'static str>,
     required_tools: &'static [&'static str],
 }
 
@@ -57,6 +78,8 @@ const BUILTIN_COMMANDS: &[BuiltinSeed] = &[
         description: "Scan purchase invoice or PDF to auto-restock items",
         prompt_template: Some("/add-inventory-from-invoice \n\nFor New Products:\nSelling Price (Rate) = Cost + % ?\nDiscount = % ?"),
         domain_tags: &["shop"],
+        cms_id: None,
+        cms_slug: None,
         required_tools: &["inventory_receive_purchase_invoice"],
     },
     BuiltinSeed {
@@ -66,6 +89,8 @@ const BUILTIN_COMMANDS: &[BuiltinSeed] = &[
         description: "Inspect inventory levels, reorder points & batches",
         prompt_template: Some("/check-stock "),
         domain_tags: &["shop"],
+        cms_id: None,
+        cms_slug: None,
         required_tools: &["inventory_get_levels"],
     },
     BuiltinSeed {
@@ -75,6 +100,8 @@ const BUILTIN_COMMANDS: &[BuiltinSeed] = &[
         description: "Record damage, audit variances or stock corrections",
         prompt_template: Some("/adjust-stock "),
         domain_tags: &["shop"],
+        cms_id: None,
+        cms_slug: None,
         required_tools: &["inventory_add_stock"],
     },
     BuiltinSeed {
@@ -84,6 +111,8 @@ const BUILTIN_COMMANDS: &[BuiltinSeed] = &[
         description: "Draft a new retail or wholesale billing invoice",
         prompt_template: Some("/create-invoice "),
         domain_tags: &["shop"],
+        cms_id: None,
+        cms_slug: None,
         required_tools: &["invoice_create"],
     },
     BuiltinSeed {
@@ -93,6 +122,8 @@ const BUILTIN_COMMANDS: &[BuiltinSeed] = &[
         description: "Send an existing invoice to customer via email or link",
         prompt_template: Some("/send-invoice "),
         domain_tags: &["shop"],
+        cms_id: None,
+        cms_slug: None,
         required_tools: &["invoice_send"],
     },
     BuiltinSeed {
@@ -102,6 +133,8 @@ const BUILTIN_COMMANDS: &[BuiltinSeed] = &[
         description: "Directly update item cost, selling price or margins",
         prompt_template: Some("/update-price "),
         domain_tags: &["shop"],
+        cms_id: None,
+        cms_slug: None,
         required_tools: &["product_update_pricing"],
     },
     BuiltinSeed {
@@ -111,6 +144,8 @@ const BUILTIN_COMMANDS: &[BuiltinSeed] = &[
         description: "Register a new client, vendor, or lead with email/phone",
         prompt_template: Some("/add-contact "),
         domain_tags: &["crm"],
+        cms_id: None,
+        cms_slug: None,
         required_tools: &["contact_create"],
     },
     BuiltinSeed {
@@ -120,16 +155,86 @@ const BUILTIN_COMMANDS: &[BuiltinSeed] = &[
         description: "Update details, tags, or company info for a contact",
         prompt_template: Some("/update-contact "),
         domain_tags: &["crm"],
+        cms_id: None,
+        cms_slug: None,
         required_tools: &["contact_update"],
     },
     BuiltinSeed {
         id: "cmd_draft_post",
-        name: "Draft Blog Post",
-        slash: "/draft-post",
-        description: "Create and draft a structured article with markdown",
-        prompt_template: Some("/draft-post "),
+        name: "Write Blog Post",
+        slash: "/write-blog",
+        description: "Draft or publish a formatted blog article with clean HTML",
+        prompt_template: Some("/write-blog "),
         domain_tags: &["content"],
+        cms_id: Some("cc55cc55-0001-4000-8000-000000000035"),
+        cms_slug: Some("blog"),
         required_tools: &["blog_post_create"],
+    },
+    BuiltinSeed {
+        id: "cmd_write_newsletter",
+        name: "Write Newsletter",
+        slash: "/write-newsletter",
+        description: "Draft or publish a newsletter issue with sections, highlights, and CTA",
+        prompt_template: Some("/write-newsletter "),
+        domain_tags: &["content"],
+        cms_id: Some("cc55cc55-0001-4000-8000-000000000020"),
+        cms_slug: Some("n"),
+        required_tools: &["blog_post_create"],
+    },
+    BuiltinSeed {
+        id: "cmd_write_docs",
+        name: "Write Docs Article",
+        slash: "/write-docs",
+        description: "Write structured documentation (steps, file code blocks, kbd, info-cards, accordions)",
+        prompt_template: Some("/write-docs "),
+        domain_tags: &["content"],
+        cms_id: Some("cc55cc55-0001-4000-8000-000000000032"),
+        cms_slug: Some("docs"),
+        required_tools: &["blog_post_create", "content_list"],
+    },
+    BuiltinSeed {
+        id: "cmd_write_guide",
+        name: "Write Step-by-Step Guide",
+        slash: "/write-guide",
+        description: "Create an actionable how-to guide with prerequisites, numbered steps, and FAQ",
+        prompt_template: Some("/write-guide "),
+        domain_tags: &["content"],
+        cms_id: Some("cc55cc55-0001-4000-8000-000000000036"),
+        cms_slug: Some("guides"),
+        required_tools: &["blog_post_create", "content_list"],
+    },
+    BuiltinSeed {
+        id: "cmd_update_content",
+        name: "Update Blog, Docs or Guide",
+        slash: "/update-content",
+        description: "Edit body, metadata, collection, or publish status on an existing post, doc, guide, or newsletter",
+        prompt_template: Some("/update-content "),
+        domain_tags: &["content"],
+        cms_id: None,
+        cms_slug: None,
+        required_tools: &["content_get", "content_update", "content_list"],
+    },
+    BuiltinSeed {
+        id: "cmd_list_content",
+        name: "List Blog, Docs & Guides",
+        slash: "/list-content",
+        description: "List existing blog posts, newsletters, docs, guides, and collections",
+        prompt_template: Some("/list-content "),
+        domain_tags: &["content"],
+        cms_id: None,
+        cms_slug: None,
+        required_tools: &["content_list"],
+    },
+    BuiltinSeed {
+        id: "cmd_seo_audit",
+        name: "SEO & Keyword Audit",
+        slash: "/seo-audit",
+        description: "Audit SEO titles, meta descriptions, keywords & headings on posts, docs, guides, or newsletters",
+        prompt_template: Some("/seo-audit "),
+        domain_tags: &["content"],
+        cms_id: None,
+        cms_slug: None,
+        required_tools: &["content_list", "content_get", "content_update"],
     },
     BuiltinSeed {
         id: "cmd_capabilities",
@@ -138,6 +243,8 @@ const BUILTIN_COMMANDS: &[BuiltinSeed] = &[
         description: "Discover all available BusinessKit platform capabilities",
         prompt_template: Some("/capabilities "),
         domain_tags: &["system"],
+        cms_id: None,
+        cms_slug: None,
         required_tools: &["system_get_capabilities"],
     },
     BuiltinSeed {
@@ -147,6 +254,8 @@ const BUILTIN_COMMANDS: &[BuiltinSeed] = &[
         description: "Create a sale bill from product name, qty, custom price and discount — or parse a handwritten bill",
         prompt_template: Some("/create-new-bill \n\nYou can enter items like:\n  5 Box Tellzy 40 Tab @ ₹1258.83 -15%\n  Or just paste/photo a handwritten bill and I'll create it.\n\nCustomer name (optional):\nPayment mode (cash/upi/credit):"),
         domain_tags: &["shop"],
+        cms_id: None,
+        cms_slug: None,
         required_tools: &["shop_create_new_bill"],
     },
     BuiltinSeed {
@@ -156,6 +265,8 @@ const BUILTIN_COMMANDS: &[BuiltinSeed] = &[
         description: "Draft a new landing page or website page with title and slug",
         prompt_template: Some("/create-page "),
         domain_tags: &["pages"],
+        cms_id: None,
+        cms_slug: None,
         required_tools: &["page_create"],
     },
     BuiltinSeed {
@@ -165,6 +276,8 @@ const BUILTIN_COMMANDS: &[BuiltinSeed] = &[
         description: "Publish a page or toggle draft status for website",
         prompt_template: Some("/publish-page "),
         domain_tags: &["pages"],
+        cms_id: None,
+        cms_slug: None,
         required_tools: &["page_publish"],
     },
     BuiltinSeed {
@@ -174,6 +287,8 @@ const BUILTIN_COMMANDS: &[BuiltinSeed] = &[
         description: "List all website pages, slugs, and publication statuses",
         prompt_template: Some("/list-pages "),
         domain_tags: &["pages"],
+        cms_id: None,
+        cms_slug: None,
         required_tools: &["page_list"],
     },
     BuiltinSeed {
@@ -183,6 +298,8 @@ const BUILTIN_COMMANDS: &[BuiltinSeed] = &[
         description: "Update sections, copy, or settings on an existing page",
         prompt_template: Some("/update-page "),
         domain_tags: &["pages"],
+        cms_id: None,
+        cms_slug: None,
         required_tools: &["page_update"],
     },
     BuiltinSeed {
@@ -192,6 +309,8 @@ const BUILTIN_COMMANDS: &[BuiltinSeed] = &[
         description: "Generate a custom HTML/CSS/JS component saved in user_components",
         prompt_template: Some("/create-component "),
         domain_tags: &["pages"],
+        cms_id: None,
+        cms_slug: None,
         required_tools: &["component_create"],
     },
     BuiltinSeed {
@@ -201,18 +320,123 @@ const BUILTIN_COMMANDS: &[BuiltinSeed] = &[
         description: "List all custom components stored in user_components",
         prompt_template: Some("/list-components "),
         domain_tags: &["pages"],
+        cms_id: None,
+        cms_slug: None,
         required_tools: &["component_list"],
     },
 ];
 
+async fn ensure_agent_commands_cms_columns(conn: &TursoConn) {
+    let mut has_cms_id = false;
+    let mut has_cms_slug = false;
+    if let Ok(mut rows) = conn
+        .query("SELECT name FROM pragma_table_info('agent_commands')", crate::turso_params![])
+        .await
+    {
+        while let Ok(Some(row)) = rows.next().await {
+            if let Ok(col) = row.get::<String>(0) {
+                if col.eq_ignore_ascii_case("cms_id") {
+                    has_cms_id = true;
+                } else if col.eq_ignore_ascii_case("cms_slug") {
+                    has_cms_slug = true;
+                }
+            }
+        }
+    }
+    if !has_cms_id {
+        let _ = conn
+            .execute("ALTER TABLE agent_commands ADD COLUMN cms_id TEXT", crate::turso_params![])
+            .await;
+    }
+    if !has_cms_slug {
+        let _ = conn
+            .execute("ALTER TABLE agent_commands ADD COLUMN cms_slug TEXT", crate::turso_params![])
+            .await;
+    }
+}
+
+/// Resolves a `(cms_id, cms_slug, cms_title)` triple using live `cms` rows first,
+/// then falling back to hardcoded canonical CMS hubs so both default and custom user CMS hubs work.
+fn complete_cms_triple(
+    live_cms_rows: &[(String, String, String)],
+    raw_cms_id: Option<&str>,
+    raw_cms_slug: Option<&str>,
+) -> (Option<String>, Option<String>, Option<String>) {
+    let id_in = raw_cms_id.map(str::trim).filter(|s| !s.is_empty());
+    let slug_in = raw_cms_slug.map(str::trim).filter(|s| !s.is_empty());
+
+    let find_live = |needle: &str| -> Option<(String, String, String)> {
+        live_cms_rows
+            .iter()
+            .find(|(id, slug, title)| {
+                id.eq_ignore_ascii_case(needle)
+                    || slug.eq_ignore_ascii_case(needle)
+                    || title.eq_ignore_ascii_case(needle)
+            })
+            .cloned()
+    };
+
+    if let Some(id_val) = id_in {
+        if let Some((lid, lslug, ltitle)) = find_live(id_val) {
+            return (Some(lid), Some(lslug), Some(ltitle));
+        }
+        if let Some((cid, cslug, ctitle)) = super::tools::content::canonical_cms_by_id_or_slug(id_val) {
+            return (Some(cid.to_string()), Some(cslug.to_string()), Some(ctitle.to_string()));
+        }
+    }
+
+    if let Some(slug_val) = slug_in {
+        if let Some((lid, lslug, ltitle)) = find_live(slug_val) {
+            return (Some(lid), Some(lslug), Some(ltitle));
+        }
+        if let Some((cid, cslug, ctitle)) = super::tools::content::canonical_cms_by_id_or_slug(slug_val) {
+            return (Some(cid.to_string()), Some(cslug.to_string()), Some(ctitle.to_string()));
+        }
+    }
+
+    (
+        id_in.map(|s| s.to_string()),
+        slug_in.map(|s| s.to_lowercase()),
+        None,
+    )
+}
+
+async fn load_profile_cms_triples(conn: &TursoConn, profile_id: &str) -> Vec<(String, String, String)> {
+    let mut list = Vec::new();
+    if let Ok(mut rows) = conn
+        .query(
+            "SELECT id, slug, title FROM cms WHERE (profile_id = ?1 OR profile_id IS NULL) ORDER BY CASE WHEN profile_id = ?1 THEN 0 ELSE 1 END",
+            crate::turso_params![profile_id],
+        )
+        .await
+    {
+        while let Ok(Some(row)) = rows.next().await {
+            let id: String = row.get(0).unwrap_or_default();
+            let slug: String = row.get(1).unwrap_or_default();
+            let title: String = row.get(2).unwrap_or_default();
+            if !id.is_empty() && !slug.is_empty() {
+                list.push((id, slug, title));
+            }
+        }
+    }
+    list
+}
+
 /// Ensures default built-in commands exist in the database for the active profile.
 pub async fn ensure_builtin_commands(conn: &TursoConn, profile_id: &str) -> Result<(), String> {
-    // Check if built-in commands already exist for this profile to prevent redundant writes on every load
-    let count_q = "SELECT COUNT(*) FROM agent_commands WHERE profile_id = ?1 AND is_builtin = 1";
+    ensure_agent_commands_cms_columns(conn).await;
+
+    // Check if built-in commands already exist and are up-to-date for this profile
+    let count_q = "SELECT COUNT(*), \
+                   COALESCE(MAX(CASE WHEN slash = '/draft-post' OR name LIKE '%CMS%' THEN 1 ELSE 0 END), 0), \
+                   COALESCE(MAX(CASE WHEN id = 'cmd_draft_post' AND (cms_id IS NULL OR cms_slug IS NULL) THEN 1 ELSE 0 END), 0) \
+                   FROM agent_commands WHERE profile_id = ?1 AND is_builtin = 1";
     if let Ok(mut rows) = conn.query(count_q, crate::turso_params![profile_id]).await {
         if let Ok(Some(row)) = rows.next().await {
             let count: i64 = row.get(0).unwrap_or(0);
-            if count >= BUILTIN_COMMANDS.len() as i64 {
+            let has_legacy: i64 = row.get(1).unwrap_or(0);
+            let missing_cms: i64 = row.get(2).unwrap_or(0);
+            if count >= BUILTIN_COMMANDS.len() as i64 && has_legacy == 0 && missing_cms == 0 {
                 return Ok(());
             }
         }
@@ -226,19 +450,29 @@ pub async fn ensure_builtin_commands(conn: &TursoConn, profile_id: &str) -> Resu
             Some(pt) => serde_json::json!({ "type": "text", "value": pt }),
             None => serde_json::json!({ "type": "null" }),
         };
+        let cms_id_arg = match seed.cms_id {
+            Some(cid) => serde_json::json!({ "type": "text", "value": cid }),
+            None => serde_json::json!({ "type": "null" }),
+        };
+        let cms_slug_arg = match seed.cms_slug {
+            Some(cslug) => serde_json::json!({ "type": "text", "value": cslug }),
+            None => serde_json::json!({ "type": "null" }),
+        };
 
         requests.push(serde_json::json!({
             "type": "execute",
             "stmt": {
                 "sql": "INSERT INTO agent_commands \
-                        (id, profile_id, name, slash, description, prompt_template, domain_tags, required_tools, is_builtin, created_at, updated_at) \
-                        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 1, strftime('%s','now'), strftime('%s','now')) \
+                        (id, profile_id, name, slash, description, prompt_template, domain_tags, cms_id, cms_slug, required_tools, is_builtin, created_at, updated_at) \
+                        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 1, strftime('%s','now'), strftime('%s','now')) \
                         ON CONFLICT(id) DO UPDATE SET \
                           name = excluded.name, \
                           slash = excluded.slash, \
                           description = excluded.description, \
                           prompt_template = excluded.prompt_template, \
                           domain_tags = excluded.domain_tags, \
+                          cms_id = excluded.cms_id, \
+                          cms_slug = excluded.cms_slug, \
                           required_tools = excluded.required_tools, \
                           is_builtin = 1, \
                           updated_at = strftime('%s','now')",
@@ -250,6 +484,8 @@ pub async fn ensure_builtin_commands(conn: &TursoConn, profile_id: &str) -> Resu
                     { "type": "text", "value": seed.description },
                     prompt_template_arg,
                     { "type": "text", "value": domain_tags_json },
+                    cms_id_arg,
+                    cms_slug_arg,
                     { "type": "text", "value": required_tools_json },
                 ]
             }
@@ -260,6 +496,94 @@ pub async fn ensure_builtin_commands(conn: &TursoConn, profile_id: &str) -> Resu
     let _ = conn.send_pipeline_request(&body).await;
 
     Ok(())
+}
+
+/// Looks up full execution metadata (including `cms_id`, `cms_slug`, `cms_title`, and custom `prompt_template`)
+/// from an explicit `source_command_id` OR a leading `/slash` token in `message`.
+pub async fn lookup_command_for_execution(
+    conn: &TursoConn,
+    profile_id: &str,
+    source_command_id: Option<&str>,
+    message: Option<&str>,
+) -> Option<CommandExecutionContext> {
+    let _ = ensure_builtin_commands(conn, profile_id).await;
+
+    let needle_id = source_command_id.map(str::trim).filter(|s| !s.is_empty());
+    let msg_slash = message
+        .map(str::trim)
+        .filter(|s| s.starts_with('/'))
+        .and_then(|s| s.split_whitespace().next())
+        .filter(|s| s.len() > 1);
+
+    if needle_id.is_none() && msg_slash.is_none() {
+        return None;
+    }
+
+    let id_param = needle_id.unwrap_or("");
+    let raw_id_norm = id_param.strip_prefix('/').unwrap_or(id_param);
+    let prefixed_id = if raw_id_norm.is_empty() {
+        String::new()
+    } else {
+        format!("cmd_{}", raw_id_norm.replace('-', "_"))
+    };
+    let slash_param = msg_slash.unwrap_or_else(|| {
+        if id_param.starts_with('/') {
+            id_param
+        } else {
+            ""
+        }
+    });
+
+    let q = "SELECT id, name, slash, description, prompt_template, domain_tags, cms_id, cms_slug, required_tools, is_builtin \
+             FROM agent_commands \
+             WHERE (profile_id = ?1 OR is_builtin = 1) \
+               AND (id = ?2 OR (?3 != '' AND id = ?3) OR (?4 != '' AND LOWER(slash) = LOWER(?4))) \
+             ORDER BY CASE WHEN id = ?2 THEN 0 ELSE 1 END, is_builtin ASC \
+             LIMIT 1";
+
+    let mut rows = conn
+        .query(
+            q,
+            crate::turso_params![profile_id, id_param, prefixed_id, slash_param],
+        )
+        .await
+        .ok()?;
+
+    let row = rows.next().await.ok()??;
+    let id: String = row.get(0).ok()?;
+    let name: String = row.get(1).ok()?;
+    let slash: String = row.get(2).ok()?;
+    let description: Option<String> = row.get(3).unwrap_or(None);
+    let prompt_template: Option<String> = row.get(4).unwrap_or(None);
+    let tags_raw: String = row.get(5).unwrap_or_else(|_| "[]".into());
+    let raw_cms_id: Option<String> = row.get(6).unwrap_or(None);
+    let raw_cms_slug: Option<String> = row.get(7).unwrap_or(None);
+    let tools_raw: String = row.get(8).unwrap_or_else(|_| "[]".into());
+    let is_builtin = row.get::<i64>(9).unwrap_or(0) == 1;
+
+    let domain_tags: Vec<String> = serde_json::from_str(&tags_raw).unwrap_or_default();
+    let required_tools: Vec<String> = serde_json::from_str(&tools_raw).unwrap_or_default();
+
+    let (cms_id, cms_slug, cms_title) = if raw_cms_id.is_some() || raw_cms_slug.is_some() {
+        let live_cms = load_profile_cms_triples(conn, profile_id).await;
+        complete_cms_triple(&live_cms, raw_cms_id.as_deref(), raw_cms_slug.as_deref())
+    } else {
+        (None, None, None)
+    };
+
+    Some(CommandExecutionContext {
+        id,
+        name,
+        slash,
+        description,
+        prompt_template,
+        domain_tags,
+        cms_id,
+        cms_slug,
+        cms_title,
+        required_tools,
+        is_builtin,
+    })
 }
 
 /// Looks up the `required_tools` array for a given command ID or slash token.
@@ -281,7 +605,7 @@ pub async fn get_command_required_tools(
 
     let q = "SELECT required_tools FROM agent_commands \
              WHERE (profile_id = ?1 OR is_builtin = 1) \
-               AND (id = ?2 OR id = ?3 OR slash = ?4 OR slash = ?5) \
+               AND (id = ?2 OR id = ?3 OR LOWER(slash) = LOWER(?4) OR LOWER(slash) = LOWER(?5)) \
              LIMIT 1";
 
     let mut rows = conn
@@ -313,8 +637,9 @@ pub async fn list_agent_commands(
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     ensure_builtin_commands(&conn, &profile_id).await?;
+    let live_cms = load_profile_cms_triples(&conn, &profile_id).await;
 
-    let q = "SELECT id, profile_id, name, slash, description, prompt_template, domain_tags, required_tools, is_builtin, created_at, updated_at \
+    let q = "SELECT id, profile_id, name, slash, description, prompt_template, domain_tags, cms_id, cms_slug, required_tools, is_builtin, created_at, updated_at \
              FROM agent_commands WHERE (profile_id = ?1 OR is_builtin = 1) \
              ORDER BY is_builtin DESC, name ASC";
 
@@ -328,7 +653,9 @@ pub async fn list_agent_commands(
 
     while let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
         let tags_raw: String = row.get(6).unwrap_or_else(|_| "[]".into());
-        let tools_raw: String = row.get(7).unwrap_or_else(|_| "[]".into());
+        let raw_cms_id: Option<String> = row.get(7).unwrap_or(None);
+        let raw_cms_slug: Option<String> = row.get(8).unwrap_or(None);
+        let tools_raw: String = row.get(9).unwrap_or_else(|_| "[]".into());
 
         let domain_tags: Vec<String> = serde_json::from_str(&tags_raw).unwrap_or_default();
         let required_tools: Vec<String> = serde_json::from_str(&tools_raw).unwrap_or_default();
@@ -339,6 +666,12 @@ pub async fn list_agent_commands(
             }
         }
 
+        let (cms_id, cms_slug, _) = if raw_cms_id.is_some() || raw_cms_slug.is_some() {
+            complete_cms_triple(&live_cms, raw_cms_id.as_deref(), raw_cms_slug.as_deref())
+        } else {
+            (None, None, None)
+        };
+
         commands.push(AgentCommand {
             id: row.get(0).map_err(|e| e.to_string())?,
             profile_id: row.get(1).map_err(|e| e.to_string())?,
@@ -347,10 +680,12 @@ pub async fn list_agent_commands(
             description: row.get(4).unwrap_or(None),
             prompt_template: row.get(5).unwrap_or(None),
             domain_tags,
+            cms_id,
+            cms_slug,
             required_tools,
-            is_builtin: row.get::<i64>(8).unwrap_or(0) == 1,
-            created_at: row.get::<i64>(9).unwrap_or(0),
-            updated_at: row.get::<i64>(10).unwrap_or(0),
+            is_builtin: row.get::<i64>(10).unwrap_or(0) == 1,
+            created_at: row.get::<i64>(11).unwrap_or(0),
+            updated_at: row.get::<i64>(12).unwrap_or(0),
         });
     }
 
@@ -367,6 +702,8 @@ pub async fn create_agent_command(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
+    ensure_agent_commands_cms_columns(&conn).await;
+
     let name = payload.name.trim();
     if name.is_empty() {
         return Err("Command name cannot be empty".into());
@@ -376,6 +713,18 @@ pub async fn create_agent_command(
     if !slash.starts_with('/') {
         slash = format!("/{}", slash);
     }
+
+    let is_content_cmd = payload
+        .domain_tags
+        .iter()
+        .any(|t| t.eq_ignore_ascii_case("content") || t.eq_ignore_ascii_case("all"));
+    let (resolved_cms_id, resolved_cms_slug) = if is_content_cmd && (payload.cms_id.is_some() || payload.cms_slug.is_some()) {
+        let live_cms = load_profile_cms_triples(&conn, &profile_id).await;
+        let (cid, cslug, _) = complete_cms_triple(&live_cms, payload.cms_id.as_deref(), payload.cms_slug.as_deref());
+        (cid, cslug)
+    } else {
+        (None, None)
+    };
 
     // Resolve required_tools:
     // If not specified or empty, default to all tools in the tagged domain(s)
@@ -403,8 +752,8 @@ pub async fn create_agent_command(
     let now = chrono::Utc::now().timestamp();
 
     conn.execute(
-        "INSERT INTO agent_commands (id, profile_id, name, slash, description, prompt_template, domain_tags, required_tools, is_builtin, created_at, updated_at) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0, ?9, ?9)",
+        "INSERT INTO agent_commands (id, profile_id, name, slash, description, prompt_template, domain_tags, cms_id, cms_slug, required_tools, is_builtin, created_at, updated_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 0, ?11, ?11)",
         crate::turso_params![
             id.clone(),
             profile_id.clone(),
@@ -413,6 +762,8 @@ pub async fn create_agent_command(
             payload.description.clone(),
             payload.prompt_template.clone(),
             domain_tags_json,
+            resolved_cms_id.clone(),
+            resolved_cms_slug.clone(),
             required_tools_json,
             now,
         ],
@@ -428,6 +779,8 @@ pub async fn create_agent_command(
         description: payload.description,
         prompt_template: payload.prompt_template,
         domain_tags: payload.domain_tags,
+        cms_id: resolved_cms_id,
+        cms_slug: resolved_cms_slug,
         required_tools: final_tools,
         is_builtin: false,
         created_at: now,
@@ -484,6 +837,8 @@ pub async fn update_agent_command(
     let db = state.require_user_db().await?;
     let conn = db.conn().map_err(|e| e.to_string())?;
 
+    ensure_agent_commands_cms_columns(&conn).await;
+
     let name = payload.name.trim();
     if name.is_empty() {
         return Err("Command name cannot be empty".into());
@@ -493,6 +848,18 @@ pub async fn update_agent_command(
     if !slash.starts_with('/') {
         slash = format!("/{}", slash);
     }
+
+    let is_content_cmd = payload
+        .domain_tags
+        .iter()
+        .any(|t| t.eq_ignore_ascii_case("content") || t.eq_ignore_ascii_case("all"));
+    let (resolved_cms_id, resolved_cms_slug) = if is_content_cmd && (payload.cms_id.is_some() || payload.cms_slug.is_some()) {
+        let live_cms = load_profile_cms_triples(&conn, &profile_id).await;
+        let (cid, cslug, _) = complete_cms_triple(&live_cms, payload.cms_id.as_deref(), payload.cms_slug.as_deref());
+        (cid, cslug)
+    } else {
+        (None, None)
+    };
 
     let final_tools = match payload.required_tools {
         Some(tools) if !tools.is_empty() => tools,
@@ -517,14 +884,16 @@ pub async fn update_agent_command(
     let now = chrono::Utc::now().timestamp();
 
     conn.execute(
-        "UPDATE agent_commands SET name = ?1, slash = ?2, description = ?3, prompt_template = ?4, domain_tags = ?5, required_tools = ?6, updated_at = ?7 \
-         WHERE id = ?8 AND profile_id = ?9",
+        "UPDATE agent_commands SET name = ?1, slash = ?2, description = ?3, prompt_template = ?4, domain_tags = ?5, cms_id = ?6, cms_slug = ?7, required_tools = ?8, updated_at = ?9 \
+         WHERE id = ?10 AND profile_id = ?11",
         crate::turso_params![
             name.to_string(),
             slash.clone(),
             payload.description.clone(),
             payload.prompt_template.clone(),
             domain_tags_json,
+            resolved_cms_id.clone(),
+            resolved_cms_slug.clone(),
             required_tools_json,
             now,
             id.clone(),
@@ -542,6 +911,8 @@ pub async fn update_agent_command(
         description: payload.description,
         prompt_template: payload.prompt_template,
         domain_tags: payload.domain_tags,
+        cms_id: resolved_cms_id,
+        cms_slug: resolved_cms_slug,
         required_tools: final_tools,
         is_builtin: false,
         created_at: now,
@@ -587,7 +958,6 @@ pub fn list_agent_tools() -> Vec<AgentToolCatalogItem> {
                 "invoice_send" => 86,
                 "contact_create" => 84,
                 "contact_update" => 87,
-                "blog_post_create" => 92,
                 "system_get_capabilities" => 75,
                 _ => (json_chars + 3) / 4,
             };
@@ -600,4 +970,50 @@ pub fn list_agent_tools() -> Vec<AgentToolCatalogItem> {
             }
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_complete_cms_triple_live_and_canonical_fallback() {
+        let live_rows = vec![
+            (
+                "cms_custom_1".to_string(),
+                "case-studies".to_string(),
+                "Case Studies".to_string(),
+            ),
+            (
+                "cc55cc55-0001-4000-8000-000000000032".to_string(),
+                "docs".to_string(),
+                "Docs".to_string(),
+            ),
+        ];
+
+        // Custom user CMS resolved by cms_id -> fills slug and title from live cms table
+        let (cid, cslug, ctitle) = complete_cms_triple(&live_rows, Some("cms_custom_1"), None);
+        assert_eq!(cid.as_deref(), Some("cms_custom_1"));
+        assert_eq!(cslug.as_deref(), Some("case-studies"));
+        assert_eq!(ctitle.as_deref(), Some("Case Studies"));
+
+        // Custom user CMS resolved by slug -> fills cms_id from live cms table
+        let (cid2, cslug2, ctitle2) = complete_cms_triple(&live_rows, None, Some("case-studies"));
+        assert_eq!(cid2.as_deref(), Some("cms_custom_1"));
+        assert_eq!(cslug2.as_deref(), Some("case-studies"));
+        assert_eq!(ctitle2.as_deref(), Some("Case Studies"));
+
+        // Built-in canonical fallback when not present in live rows
+        let (cid3, cslug3, ctitle3) = complete_cms_triple(&live_rows, None, Some("guides"));
+        assert_eq!(cid3.as_deref(), Some("cc55cc55-0001-4000-8000-000000000036"));
+        assert_eq!(cslug3.as_deref(), Some("guides"));
+        assert_eq!(ctitle3.as_deref(), Some("Guides"));
+
+        // Hardcoded ID -> slug fallback
+        let (cid4, cslug4, ctitle4) =
+            complete_cms_triple(&[], Some("cc55cc55-0001-4000-8000-000000000020"), None);
+        assert_eq!(cid4.as_deref(), Some("cc55cc55-0001-4000-8000-000000000020"));
+        assert_eq!(cslug4.as_deref(), Some("n"));
+        assert_eq!(ctitle4.as_deref(), Some("Newsletter"));
+    }
 }

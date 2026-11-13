@@ -1064,6 +1064,8 @@ pub async fn run_cli_turn(
     provider: &str,
     model: Option<&str>,
     reasoning_effort: Option<&str>,
+    domain: Option<&str>,
+    source_command_id: Option<&str>,
     app: &AppHandle,
     state: &State<'_, Arc<AppState>>,
     cancel_flag: &Arc<AtomicBool>,
@@ -1073,7 +1075,14 @@ pub async fn run_cli_turn(
     let conn = db.conn().map_err(|e| e.to_string())?;
 
     let workspace_dir = get_profile_workspace_dir(&profile_id)?;
-    let system_prompt = crate::commands::agents::chat::build_system_prompt(&conn, &profile_id, None, None).await;
+    let system_prompt = crate::commands::agents::chat::build_system_prompt_with_command(
+        &conn,
+        &profile_id,
+        domain,
+        Some(message),
+        source_command_id,
+    )
+    .await;
 
     let current_exe = std::env::current_exe()
         .map_err(|e| format!("Could not get current executable path: {}", e))?;

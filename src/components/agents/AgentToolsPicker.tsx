@@ -10,7 +10,7 @@ import {
   useSignal,
   useComputed$,
   $,
-  useStylesScoped$,
+  useStyles$,
   type Signal,
   type PropFunction,
 } from "@builder.io/qwik";
@@ -20,17 +20,19 @@ import {
   LuFileText,
   LuCpu,
   LuLaptop,
+  LuGlobe,
   LuZap,
   LuSearch,
   LuChevronDown,
   LuChevronUp,
   LuCode,
+  LuWrench,
 } from "@qwikest/icons/lucide";
 
 export interface ToolCatalogItem {
   name: string;
   label: string;
-  domain: "shop" | "crm" | "content" | "system" | "pages";
+  domain: "shop" | "crm" | "content" | "pages" | "domains" | "system" | (string & {});
   description: string;
   tokens: number;
   inputSchema?: any;
@@ -43,35 +45,35 @@ export const DEFAULT_CATALOG_TOOLS: ToolCatalogItem[] = [
     label: "Receive Stock from Invoice",
     domain: "shop",
     description: "Parse vendor invoice PDF/bill and auto-restock inventory into shop",
-    tokens: 185,
+    tokens: 1103,
   },
   {
     name: "product_update_pricing",
     label: "Update Product Pricing",
     domain: "shop",
     description: "Update selling price, cost price, and default margins for products",
-    tokens: 95,
+    tokens: 236,
   },
   {
     name: "inventory_add_stock",
     label: "Adjust Stock Quantity",
     domain: "shop",
     description: "Record inventory adjustments, damages, audits, and manual restocks",
-    tokens: 90,
+    tokens: 221,
   },
   {
     name: "inventory_get_levels",
     label: "Check Inventory Levels",
     domain: "shop",
     description: "Query current stock quantities, batches, and reorder levels",
-    tokens: 82,
+    tokens: 66,
   },
   {
     name: "invoice_create",
     label: "Create Customer Invoice",
     domain: "shop",
     description: "Draft customer invoices, POS receipts, and wholesale bills",
-    tokens: 110,
+    tokens: 121,
   },
   {
     name: "invoice_send",
@@ -79,6 +81,13 @@ export const DEFAULT_CATALOG_TOOLS: ToolCatalogItem[] = [
     domain: "shop",
     description: "Dispatch finalized invoice to client via email or download link",
     tokens: 86,
+  },
+  {
+    name: "shop_create_new_bill",
+    label: "Create New Sale Bill",
+    domain: "shop",
+    description: "Create a customer sale bill from structured items or a handwritten bill photo",
+    tokens: 410,
   },
   // CRM tools
   {
@@ -98,18 +107,53 @@ export const DEFAULT_CATALOG_TOOLS: ToolCatalogItem[] = [
   // Content tools
   {
     name: "blog_post_create",
-    label: "Draft Blog Post",
+    label: "Write Blog, Newsletter, Docs or Guide",
     domain: "content",
-    description: "Draft markdown blog posts, articles, and CMS documentation",
-    tokens: 92,
+    description: "Draft or publish rich HTML articles for Blog, Newsletter, Docs, Guides, and more",
+    tokens: 390,
+  },
+  {
+    name: "content_list",
+    label: "List Blog, Docs & Guides",
+    domain: "content",
+    description: "List existing blog posts, newsletters, docs, guides, and collections",
+    tokens: 115,
+  },
+  {
+    name: "content_get",
+    label: "Read Post, Doc or Guide",
+    domain: "content",
+    description: "Read a blog post, newsletter, doc, or guide by ID or slug with its HTML body",
+    tokens: 105,
+  },
+  {
+    name: "content_update",
+    label: "Update Blog, Docs or Guide",
+    domain: "content",
+    description: "Update title, HTML body, collection, SEO metadata, or publish status on an existing entry",
+    tokens: 260,
   },
   // Pages tools
   {
     name: "page_create",
     label: "Create Website Page",
     domain: "pages",
-    description: "Draft or create a new landing page or website page with title and slug",
-    tokens: 88,
+    description: "Draft or create a new landing page or website page with title and visual sections",
+    tokens: 420,
+  },
+  {
+    name: "page_get",
+    label: "Get Website Page",
+    domain: "pages",
+    description: "Fetch a website page and all its visual sections, FAQ, and metadata by ID or slug",
+    tokens: 92,
+  },
+  {
+    name: "page_update",
+    label: "Update Website Page",
+    domain: "pages",
+    description: "Update visual sections, title, slug, excerpt, FAQ, SEO metadata, or publish status",
+    tokens: 175,
   },
   {
     name: "page_publish",
@@ -125,244 +169,353 @@ export const DEFAULT_CATALOG_TOOLS: ToolCatalogItem[] = [
     description: "List all website pages, URLs, slugs, and publication statuses",
     tokens: 76,
   },
+  {
+    name: "component_create",
+    label: "Create Custom Component",
+    domain: "pages",
+    description: "Create a bespoke custom HTML/CSS/JS section component saved in user_components",
+    tokens: 340,
+  },
+  {
+    name: "component_list",
+    label: "List Custom Components",
+    domain: "pages",
+    description: "List all custom components stored in user_components for the profile",
+    tokens: 68,
+  },
+  {
+    name: "component_get",
+    label: "Get Custom Component",
+    domain: "pages",
+    description: "Fetch a custom component by its ID with full HTML, CSS, and JS source",
+    tokens: 74,
+  },
+  {
+    name: "page_get_section_schema",
+    label: "Inspect Section Blueprints",
+    domain: "pages",
+    description: "Inspect JSON schema, data fields, and reference HTML/CSS blueprints for native sections",
+    tokens: 380,
+  },
+  // Domains tools
+  {
+    name: "domain_list_expiring",
+    label: "List Expiring Domains",
+    domain: "domains",
+    description: "List tracked domains from my_domains that are expired or expiring within N days",
+    tokens: 101,
+  },
+  {
+    name: "domain_set_agent_notes",
+    label: "Set Domain Agent Notes",
+    domain: "domains",
+    description: "Record agent analysis, recommendation, or renewal reminders into agent_notes",
+    tokens: 112,
+  },
   // System tools
   {
     name: "system_get_capabilities",
     label: "Platform Capabilities",
     domain: "system",
-    description: "Query and inspect active BusinessKit platform capabilities",
+    description: "Query and inspect active BusinessKit platform capabilities, domains, and tool counts",
     tokens: 75,
   },
 ];
 
-export const TOOL_DOMAIN_INFO: Record<string, { label: string; color: string; bg: string; icon: any }> = {
-  shop:    { label: "Shop & Stock", color: "#3B82F6", bg: "rgba(59,130,246,0.1)", icon: LuPackage },
-  crm:     { label: "CRM & Leads", color: "#10B981", bg: "rgba(16,185,129,0.1)", icon: LuUsers },
-  content: { label: "Content & CMS", color: "#8B5CF6", bg: "rgba(139,92,246,0.1)", icon: LuFileText },
-  pages:   { label: "Website & Pages", color: "#0EA5E9", bg: "rgba(14,165,233,0.1)", icon: LuLaptop },
-  system:  { label: "System", color: "#64748B", bg: "rgba(100,116,139,0.1)", icon: LuCpu },
+export const TOOL_DOMAIN_INFO: Record<
+  string,
+  { label: string; shortLabel: string; color: string; bg: string; icon: any }
+> = {
+  shop:    { label: "Shop & Stock",        shortLabel: "Shop",    color: "#3B82F6", bg: "rgba(59,130,246,0.1)",  icon: LuPackage },
+  crm:     { label: "CRM & Leads",         shortLabel: "CRM",     color: "#10B981", bg: "rgba(16,185,129,0.1)",  icon: LuUsers },
+  content: { label: "Blog, Docs & Guides", shortLabel: "Content", color: "#8B5CF6", bg: "rgba(139,92,246,0.1)",  icon: LuFileText },
+  pages:   { label: "Website & Pages",     shortLabel: "Pages",   color: "#0EA5E9", bg: "rgba(14,165,233,0.1)",  icon: LuLaptop },
+  domains: { label: "Domains & Renewal",   shortLabel: "Domains", color: "#F59E0B", bg: "rgba(245,158,11,0.1)",  icon: LuGlobe },
+  system:  { label: "System",              shortLabel: "System",  color: "#64748B", bg: "rgba(100,116,139,0.1)", icon: LuCpu },
 };
+
+/**
+ * Normalizes either mapped ToolCatalogItem[] or raw backend AgentToolCatalogItem[]
+ * (from getCachedToolsList / listAgentTools) into a consistent ToolCatalogItem[].
+ */
+export function normalizeCatalogTools(rawList: any[] | null | undefined): ToolCatalogItem[] {
+  if (!Array.isArray(rawList) || rawList.length === 0) {
+    return DEFAULT_CATALOG_TOOLS;
+  }
+  const normalized = rawList
+    .filter((raw) => raw && typeof raw.name === "string" && raw.name.length > 0)
+    .map((raw) => {
+      const fallback = DEFAULT_CATALOG_TOOLS.find((t) => t.name === raw.name);
+      const tokens =
+        typeof raw.tokens === "number"
+          ? raw.tokens
+          : typeof raw.tokenEstimate === "number"
+          ? raw.tokenEstimate
+          : typeof raw.token_estimate === "number"
+          ? raw.token_estimate
+          : fallback?.tokens ?? 100;
+      const label =
+        typeof raw.label === "string" && raw.label.trim().length > 0
+          ? raw.label
+          : fallback?.label ||
+            raw.name
+              .replace(/_/g, " ")
+              .replace(/\b\w/g, (c: string) => c.toUpperCase());
+      return {
+        name: raw.name,
+        label,
+        domain: (raw.domain || fallback?.domain || "shop") as ToolCatalogItem["domain"],
+        description:
+          typeof raw.description === "string" && raw.description.length > 0
+            ? raw.description
+            : fallback?.description || "",
+        tokens,
+        inputSchema: raw.inputSchema,
+      };
+    });
+  return normalized.length > 0 ? normalized : DEFAULT_CATALOG_TOOLS;
+}
+
+const TOOL_PICKER_STYLES = `
+  .bk-tool-search-bar {
+    position: relative;
+    width: 100%;
+    max-width: 320px;
+  }
+  .bk-tool-viewer-card {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+    padding: 0.875rem 1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    overflow: hidden;
+    transition: border-color 0.15s ease;
+  }
+  .bk-tool-viewer-card:hover {
+    border-color: var(--border-strong, var(--border));
+  }
+  .bk-tool-viewer-card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+  }
+  .bk-tool-viewer-card-top.is-expanded {
+    align-items: flex-start;
+  }
+  .bk-tool-viewer-card-left {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    flex: 1;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .bk-tool-viewer-card-body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    min-width: 0;
+    max-width: 100%;
+    flex: 1;
+    overflow: hidden;
+  }
+  .bk-tool-command-chip {
+    font-size: 0.75rem;
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: 0.25rem;
+    padding: 0.1rem 0.4rem;
+    color: var(--text-secondary);
+    font-family: monospace;
+    box-sizing: border-box;
+  }
+  .bk-tool-desc-line {
+    font-size: 0.8125rem;
+    color: var(--text-secondary);
+    margin: 0;
+    line-height: 1.45;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+  }
+  .bk-tool-desc-line.collapsed {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    display: block;
+  }
+  .bk-tool-desc-line.expanded {
+    white-space: normal;
+    overflow: visible;
+    display: block;
+  }
+  .bk-tool-viewer-card-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-shrink: 0;
+  }
+  @media (max-width: 640px) {
+    .bk-tool-search-bar {
+      max-width: 100% !important;
+    }
+    .bk-tool-viewer-card {
+      padding: 0.75rem !important;
+      max-width: 100% !important;
+      overflow: hidden !important;
+    }
+    .bk-tool-viewer-card-top {
+      flex-direction: column !important;
+      align-items: stretch !important;
+      gap: 0.625rem !important;
+    }
+    .bk-tool-viewer-card-left {
+      align-items: flex-start !important;
+      width: 100% !important;
+      max-width: 100% !important;
+    }
+    .bk-tool-viewer-card-body {
+      width: 100% !important;
+      max-width: 100% !important;
+    }
+    .bk-tool-command-chip.bk-tool-chip-collapsed {
+      display: none !important;
+    }
+    .bk-tool-command-chip.bk-tool-chip-expanded {
+      display: inline-block !important;
+      max-width: 100% !important;
+      word-break: break-all !important;
+      overflow-wrap: anywhere !important;
+      margin-top: 0.125rem !important;
+    }
+    .bk-tool-desc-line.collapsed {
+      display: -webkit-box !important;
+      -webkit-line-clamp: 1 !important;
+      -webkit-box-orient: vertical !important;
+      white-space: normal !important;
+      overflow: hidden !important;
+      text-overflow: ellipsis !important;
+      max-width: 100% !important;
+    }
+    .bk-tool-desc-line.expanded {
+      display: block !important;
+      white-space: normal !important;
+      overflow: visible !important;
+      max-width: 100% !important;
+    }
+    .bk-tool-viewer-card-actions {
+      width: 100% !important;
+      display: flex !important;
+      align-items: center !important;
+      justify-content: space-between !important;
+      padding-top: 0 !important;
+      border-top: none !important;
+    }
+  }
+`;
 
 export interface AgentToolsPickerProps {
   tools?: ToolCatalogItem[];
   selectedTools?: Signal<string[]>;
-  domainContext?: "shop" | "crm" | "content" | "system";
+  domainContext?: "shop" | "crm" | "content" | "pages" | "domains" | "system";
+  domainFilter?: string;
+  searchQuery?: Signal<string>;
+  hideSearch?: boolean;
   mode?: "picker" | "viewer";
   onSelectionChange$?: PropFunction<(tools: string[]) => void>;
 }
 
-export const AgentToolsPicker = component$<AgentToolsPickerProps>(({
-  mode = "picker",
-  selectedTools,
-  tools,
-  domainContext = "shop",
-  onSelectionChange$,
-}) => {
-  useStylesScoped$(`
-    .tool-search-bar {
-      position: relative;
-      width: 100%;
-      max-width: 320px;
-    }
-    .tool-viewer-card {
-      background: var(--surface-2);
-      border: 1px solid var(--border);
-      border-radius: 0.5rem;
-      padding: 0.875rem 1rem;
-      display: flex;
-      flex-direction: column;
-      gap: 0.5rem;
-      box-sizing: border-box;
-      width: 100%;
-      max-width: 100%;
-      min-width: 0;
-      overflow: hidden;
-    }
-    .tool-viewer-card-top {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 1rem;
-      flex-wrap: wrap;
-      width: 100%;
-      max-width: 100%;
-      min-width: 0;
-      box-sizing: border-box;
-    }
-    .tool-viewer-card-left {
-      display: flex;
-      align-items: center;
-      gap: 0.75rem;
-      flex: 1;
-      min-width: 0;
-      max-width: 100%;
-    }
-    .tool-viewer-card-body {
-      display: flex;
-      flex-direction: column;
-      gap: 0.25rem;
-      min-width: 0;
-      max-width: 100%;
-      flex: 1;
-      overflow: hidden;
-    }
-    .tool-command-chip {
-      font-size: 0.75rem;
-      background: var(--surface-1);
-      border: 1px solid var(--border);
-      border-radius: 0.25rem;
-      padding: 0.1rem 0.4rem;
-      color: var(--text-secondary);
-      font-family: monospace;
-      box-sizing: border-box;
-    }
-    .tool-desc-line {
-      font-size: 0.8125rem;
-      color: var(--text-secondary);
-      margin: 0;
-      line-height: 1.45;
-      width: 100%;
-      max-width: 100%;
-      min-width: 0;
-      box-sizing: border-box;
-      word-break: break-word;
-      overflow-wrap: anywhere;
-    }
-    .tool-desc-line.collapsed {
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      display: block;
-    }
-    .tool-desc-line.expanded {
-      white-space: normal;
-      overflow: visible;
-      display: block;
-    }
-    .tool-viewer-card-actions {
-      display: flex;
-      align-items: center;
-      gap: 0.5rem;
-      flex-shrink: 0;
-    }
-    @media (max-width: 640px) {
-      .tool-search-bar {
-        max-width: 100% !important;
-      }
-      .tool-viewer-card {
-        padding: 0.75rem !important;
-        max-width: 100% !important;
-        overflow: hidden !important;
-      }
-      .tool-viewer-card-top {
-        flex-direction: column !important;
-        align-items: stretch !important;
-        gap: 0.625rem !important;
-      }
-      .tool-viewer-card-left {
-        align-items: flex-start !important;
-        width: 100% !important;
-        max-width: 100% !important;
-      }
-      .tool-viewer-card-body {
-        width: 100% !important;
-        max-width: 100% !important;
-      }
-      .tool-command-chip.chip-collapsed {
-        display: none !important;
-      }
-      .tool-command-chip.chip-expanded {
-        display: inline-block !important;
-        max-width: 100% !important;
-        word-break: break-all !important;
-        overflow-wrap: anywhere !important;
-        margin-top: 0.125rem !important;
-      }
-      .tool-desc-line.collapsed {
-        display: -webkit-box !important;
-        -webkit-line-clamp: 1 !important;
-        -webkit-box-orient: vertical !important;
-        white-space: normal !important;
-        overflow: hidden !important;
-        text-overflow: ellipsis !important;
-        max-width: 100% !important;
-      }
-      .tool-desc-line.expanded {
-        display: block !important;
-        white-space: normal !important;
-        overflow: visible !important;
-        max-width: 100% !important;
-      }
-      .tool-viewer-card-actions {
-        width: 100% !important;
-        display: flex !important;
-        align-items: center !important;
-        justify-content: space-between !important;
-        padding-top: 0 !important;
-        border-top: none !important;
-      }
-    }
-  `);
+export const AgentToolsPicker = component$<AgentToolsPickerProps>((props) => {
+  useStyles$(TOOL_PICKER_STYLES);
 
-  const catalog = tools && tools.length > 0 ? tools : DEFAULT_CATALOG_TOOLS;
-  const searchQuery = useSignal("");
+  const internalSearchQuery = useSignal("");
   const expandedSchemaTool = useSignal<string | null>(null);
 
+  const catalog = useComputed$(() => normalizeCatalogTools(props.tools));
+
   const toggleTool = $((toolName: string) => {
-    if (!selectedTools) return;
+    if (!props.selectedTools) return;
     let next: string[];
-    if (selectedTools.value.includes(toolName)) {
-      next = selectedTools.value.filter((t) => t !== toolName);
+    if (props.selectedTools.value.includes(toolName)) {
+      next = props.selectedTools.value.filter((t) => t !== toolName);
     } else {
-      next = [...selectedTools.value, toolName];
+      next = [...props.selectedTools.value, toolName];
     }
-    selectedTools.value = next;
-    if (onSelectionChange$) {
-      onSelectionChange$(next);
+    props.selectedTools.value = next;
+    if (props.onSelectionChange$) {
+      props.onSelectionChange$(next);
     }
   });
 
   const selectDomainTools = $(() => {
-    if (!selectedTools) return;
-    const domainTools = catalog.filter((t) => t.domain === domainContext).map((t) => t.name);
-    const combined = Array.from(new Set([...selectedTools.value, ...domainTools]));
-    selectedTools.value = combined;
-    if (onSelectionChange$) {
-      onSelectionChange$(combined);
+    if (!props.selectedTools) return;
+    const ctxDomain = props.domainContext || "shop";
+    const domainTools = catalog.value
+      .filter((t) => t.domain === ctxDomain)
+      .map((t) => t.name);
+    const combined = Array.from(new Set([...props.selectedTools.value, ...domainTools]));
+    props.selectedTools.value = combined;
+    if (props.onSelectionChange$) {
+      props.onSelectionChange$(combined);
     }
   });
 
   const clearAll = $(() => {
-    if (!selectedTools) return;
-    selectedTools.value = [];
-    if (onSelectionChange$) {
-      onSelectionChange$([]);
+    if (!props.selectedTools) return;
+    props.selectedTools.value = [];
+    if (props.onSelectionChange$) {
+      props.onSelectionChange$([]);
     }
   });
 
   const estimatedTokens = useComputed$(() => {
-    if (!selectedTools) return 0;
-    return selectedTools.value.reduce((acc, name) => {
-      const found = catalog.find((t) => t.name === name);
-      return acc + (found ? found.tokens : 0);
+    if (!props.selectedTools) return 0;
+    return props.selectedTools.value.reduce((acc, name) => {
+      const found = catalog.value.find((t) => t.name === name);
+      return acc + (found ? (found.tokens ?? 0) : 0);
     }, 0);
   });
 
   const filteredTools = useComputed$(() => {
-    const q = searchQuery.value.toLowerCase().trim();
-    if (!q) return catalog;
-    return catalog.filter(
-      (t) =>
+    const dFilter = (props.domainFilter || "all").toLowerCase().trim();
+    const q = (props.searchQuery ? props.searchQuery.value : internalSearchQuery.value)
+      .toLowerCase()
+      .trim();
+
+    return catalog.value.filter((t) => {
+      if (dFilter && dFilter !== "all" && t.domain.toLowerCase() !== dFilter) {
+        return false;
+      }
+      if (!q) return true;
+      return (
         t.name.toLowerCase().includes(q) ||
         t.label.toLowerCase().includes(q) ||
         t.domain.toLowerCase().includes(q) ||
         t.description.toLowerCase().includes(q)
-    );
+      );
+    });
   });
+
+  const mode = props.mode || "picker";
 
   // ── PICKER MODE (Used inside AddCommand slideover) ──
   if (mode === "picker") {
-    const isNoneSelected = !selectedTools || selectedTools.value.length === 0;
+    const selectedList = props.selectedTools;
+    const isNoneSelected = !selectedList || selectedList.value.length === 0;
 
     return (
       <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
@@ -410,7 +563,7 @@ export const AgentToolsPicker = component$<AgentToolsPickerProps>(({
           <span style={{ fontWeight: 600, color: isNoneSelected ? "var(--text-secondary)" : "var(--text-primary)" }}>
             {isNoneSelected
               ? "All tools in domain (default)"
-              : `~${estimatedTokens.value.toLocaleString()} tokens (${selectedTools!.value.length} tool${selectedTools!.value.length > 1 ? "s" : ""})`}
+              : `~${estimatedTokens.value.toLocaleString()} tokens (${selectedList!.value.length} tool${selectedList!.value.length > 1 ? "s" : ""})`}
           </span>
         </div>
 
@@ -434,8 +587,8 @@ export const AgentToolsPicker = component$<AgentToolsPickerProps>(({
             background: "var(--surface-1)",
           }}
         >
-          {catalog.map((tool) => {
-            const isSelected = selectedTools ? selectedTools.value.includes(tool.name) : false;
+          {catalog.value.map((tool) => {
+            const isSelected = selectedList ? selectedList.value.includes(tool.name) : false;
             const dInfo = TOOL_DOMAIN_INFO[tool.domain] || TOOL_DOMAIN_INFO.shop;
 
             return (
@@ -481,7 +634,7 @@ export const AgentToolsPicker = component$<AgentToolsPickerProps>(({
                         {tool.domain}
                       </span>
                       <span style={{ fontSize: "0.6875rem", color: "var(--text-tertiary)" }}>
-                        ~{tool.tokens} tok
+                        ~{tool.tokens ?? 0} tok
                       </span>
                     </div>
                   </div>
@@ -511,205 +664,247 @@ export const AgentToolsPicker = component$<AgentToolsPickerProps>(({
   // ── VIEWER MODE (Used on /dashboard/agents/tools/) ──
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
-      {/* Search toolbar */}
-      <div class="tool-search-bar">
-        <LuSearch
+      {/* Optional standalone search toolbar (hidden when page provides unified toolbar) */}
+      {!props.hideSearch && (
+        <div class="bk-tool-search-bar">
+          <LuSearch
+            style={{
+              position: "absolute",
+              left: "0.75rem",
+              top: "50%",
+              transform: "translateY(-50%)",
+              width: "0.875rem",
+              height: "0.875rem",
+              color: "var(--text-secondary)",
+              pointerEvents: "none",
+            }}
+          />
+          <input
+            type="text"
+            placeholder="Filter tools by name, domain, description…"
+            value={internalSearchQuery.value}
+            onInput$={(e) => {
+              internalSearchQuery.value = (e.target as HTMLInputElement).value;
+            }}
+            style={{
+              width: "100%",
+              height: "2.125rem",
+              padding: "0 0.75rem 0 2rem",
+              background: "var(--surface-2)",
+              border: "1px solid var(--border)",
+              borderRadius: "0.375rem",
+              color: "var(--text-primary)",
+              fontSize: "0.8125rem",
+              outline: "none",
+              boxSizing: "border-box",
+            }}
+          />
+        </div>
+      )}
+
+      {/* Tools Cards or Empty State */}
+      {filteredTools.value.length === 0 ? (
+        <div
           style={{
-            position: "absolute",
-            left: "0.75rem",
-            top: "50%",
-            transform: "translateY(-50%)",
-            width: "0.875rem",
-            height: "0.875rem",
-            color: "var(--text-secondary)",
-            pointerEvents: "none",
-          }}
-        />
-        <input
-          type="text"
-          placeholder="Filter tools by name, domain, description…"
-          value={searchQuery.value}
-          onInput$={(e) => {
-            searchQuery.value = (e.target as HTMLInputElement).value;
-          }}
-          style={{
-            width: "100%",
-            height: "2.125rem",
-            padding: "0 0.75rem 0 2rem",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "3.5rem 1.5rem",
+            textAlign: "center",
+            gap: "0.75rem",
             background: "var(--surface-2)",
+            borderRadius: "0.75rem",
             border: "1px solid var(--border)",
-            borderRadius: "0.375rem",
-            color: "var(--text-primary)",
-            fontSize: "0.8125rem",
-            outline: "none",
-            boxSizing: "border-box",
           }}
-        />
-      </div>
+        >
+          <div
+            style={{
+              width: "3rem",
+              height: "3rem",
+              background: "var(--surface-3)",
+              border: "1px solid var(--border)",
+              borderRadius: "50%",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              color: "var(--text-secondary)",
+            }}
+          >
+            <LuWrench style={{ width: "1.375rem", height: "1.375rem" }} />
+          </div>
+          <div style={{ fontSize: "0.9375rem", fontWeight: 600, color: "var(--text-primary)" }}>
+            No tools match this filter
+          </div>
+          <div style={{ fontSize: "0.8125rem", color: "var(--text-secondary)" }}>
+            Try switching the domain filter or clearing your search query.
+          </div>
+        </div>
+      ) : (
+        <div style={{ display: "flex", flexDirection: "column", gap: "0.625rem", width: "100%", maxWidth: "100%", minWidth: 0 }}>
+          {filteredTools.value.map((tool) => {
+            const dInfo = TOOL_DOMAIN_INFO[tool.domain] || TOOL_DOMAIN_INFO.shop;
+            const DomainIcon = dInfo.icon;
+            const isExpanded = expandedSchemaTool.value === tool.name;
+            const tokCount = tool.tokens ?? 0;
 
-      {/* Tools Cards */}
-      <div style={{ display: "flex", flexDirection: "column", gap: "0.625rem", width: "100%", maxWidth: "100%", minWidth: 0 }}>
-        {filteredTools.value.map((tool) => {
-          const dInfo = TOOL_DOMAIN_INFO[tool.domain] || TOOL_DOMAIN_INFO.shop;
-          const DomainIcon = dInfo.icon;
-          const isExpanded = expandedSchemaTool.value === tool.name;
-
-          return (
-            <div
-              key={tool.name}
-              class="tool-viewer-card"
-            >
-              <div class="tool-viewer-card-top">
-                <div class="tool-viewer-card-left" style={{ alignItems: isExpanded ? "flex-start" : "center" }}>
-                  <div
-                    style={{
-                      width: "2.25rem",
-                      height: "2.25rem",
-                      borderRadius: "0.375rem",
-                      background: dInfo.bg,
-                      color: dInfo.color,
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      flexShrink: 0,
-                    }}
-                  >
-                    <DomainIcon style={{ width: "1.125rem", height: "1.125rem" }} />
-                  </div>
-
-                  <div class="tool-viewer-card-body">
-                    <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap", minWidth: 0, maxWidth: "100%" }}>
-                      <span style={{ fontSize: "0.9375rem", fontWeight: 600, color: "var(--text-primary)", wordBreak: "break-word" }}>
-                        {tool.label}
-                      </span>
-                      <code class={`tool-command-chip ${isExpanded ? "chip-expanded" : "chip-collapsed"}`}>
-                        {tool.name}
-                      </code>
-                      <span
-                        style={{
-                          fontSize: "0.6875rem",
-                          padding: "0.1rem 0.35rem",
-                          borderRadius: "0.25rem",
-                          background: dInfo.bg,
-                          color: dInfo.color,
-                          fontWeight: 500,
-                          textTransform: "capitalize",
-                          flexShrink: 0,
-                        }}
-                      >
-                        {tool.domain}
-                      </span>
+            return (
+              <div
+                key={tool.name}
+                class="bk-tool-viewer-card"
+              >
+                <div class={`bk-tool-viewer-card-top ${isExpanded ? "is-expanded" : ""}`}>
+                  <div class="bk-tool-viewer-card-left" style={{ alignItems: isExpanded ? "flex-start" : "center" }}>
+                    <div
+                      style={{
+                        width: "2.25rem",
+                        height: "2.25rem",
+                        borderRadius: "0.375rem",
+                        background: dInfo.bg,
+                        color: dInfo.color,
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        flexShrink: 0,
+                      }}
+                    >
+                      <DomainIcon style={{ width: "1.125rem", height: "1.125rem" }} />
                     </div>
 
-                    <p
-                      title={tool.description}
-                      class={`tool-desc-line ${isExpanded ? "expanded" : "collapsed"}`}
+                    <div class="bk-tool-viewer-card-body">
+                      <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap", minWidth: 0, maxWidth: "100%" }}>
+                        <span style={{ fontSize: "0.9375rem", fontWeight: 600, color: "var(--text-primary)", wordBreak: "break-word" }}>
+                          {tool.label}
+                        </span>
+                        <code class={`bk-tool-command-chip ${isExpanded ? "bk-tool-chip-expanded" : "bk-tool-chip-collapsed"}`}>
+                          {tool.name}
+                        </code>
+                        <span
+                          style={{
+                            fontSize: "0.6875rem",
+                            padding: "0.1rem 0.35rem",
+                            borderRadius: "0.25rem",
+                            background: dInfo.bg,
+                            color: dInfo.color,
+                            fontWeight: 500,
+                            textTransform: "capitalize",
+                            flexShrink: 0,
+                          }}
+                        >
+                          {tool.domain}
+                        </span>
+                      </div>
+
+                      <p
+                        title={tool.description}
+                        class={`bk-tool-desc-line ${isExpanded ? "expanded" : "collapsed"}`}
+                      >
+                        {tool.description}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div class="bk-tool-viewer-card-actions">
+                    <div
+                      title={`Schema cost: ~${tokCount.toLocaleString()} tokens`}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        height: "2rem",
+                        padding: "0 0.5rem",
+                        background: "var(--surface-1)",
+                        border: "1px solid var(--border)",
+                        borderRadius: "0.375rem",
+                        fontSize: "0.75rem",
+                        color: "var(--text-secondary)",
+                        whiteSpace: "nowrap",
+                        boxSizing: "border-box",
+                        flexShrink: 0,
+                      }}
                     >
-                      {tool.description}
-                    </p>
+                      ~{tokCount.toLocaleString()} tok
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick$={() => {
+                        expandedSchemaTool.value = isExpanded ? null : tool.name;
+                      }}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "0.25rem",
+                        padding: "0 0.625rem",
+                        height: "2rem",
+                        background: "var(--surface-1)",
+                        border: "1px solid var(--border)",
+                        borderRadius: "0.375rem",
+                        fontSize: "0.75rem",
+                        color: "var(--text-secondary)",
+                        cursor: "pointer",
+                        boxSizing: "border-box",
+                        flexShrink: 0,
+                      }}
+                    >
+                      <LuCode style={{ width: "0.875rem", height: "0.875rem" }} />
+                      <span>Schema</span>
+                      {isExpanded ? (
+                        <LuChevronUp style={{ width: "0.75rem", height: "0.75rem" }} />
+                      ) : (
+                        <LuChevronDown style={{ width: "0.75rem", height: "0.75rem" }} />
+                      )}
+                    </button>
                   </div>
                 </div>
 
-                <div class="tool-viewer-card-actions">
+                {/* Collapsible Schema Preview */}
+                {isExpanded && (
                   <div
-                    title={`Schema cost: ~${tool.tokens.toLocaleString()} tokens`}
                     style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      height: "2rem",
-                      padding: "0 0.5rem",
+                      marginTop: "0.5rem",
+                      padding: "0.75rem",
                       background: "var(--surface-1)",
                       border: "1px solid var(--border)",
                       borderRadius: "0.375rem",
                       fontSize: "0.75rem",
-                      color: "var(--text-secondary)",
-                      whiteSpace: "nowrap",
-                      boxSizing: "border-box",
-                      flexShrink: 0,
-                    }}
-                  >
-                    ~{tool.tokens.toLocaleString()} tok
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick$={() => {
-                      expandedSchemaTool.value = isExpanded ? null : tool.name;
-                    }}
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: "0.25rem",
-                      padding: "0 0.625rem",
-                      height: "2rem",
-                      background: "var(--surface-1)",
-                      border: "1px solid var(--border)",
-                      borderRadius: "0.375rem",
-                      fontSize: "0.75rem",
-                      color: "var(--text-secondary)",
-                      cursor: "pointer",
-                      boxSizing: "border-box",
-                      flexShrink: 0,
-                    }}
-                  >
-                    <LuCode style={{ width: "0.875rem", height: "0.875rem" }} />
-                    <span>Schema</span>
-                    {isExpanded ? (
-                      <LuChevronUp style={{ width: "0.75rem", height: "0.75rem" }} />
-                    ) : (
-                      <LuChevronDown style={{ width: "0.75rem", height: "0.75rem" }} />
-                    )}
-                  </button>
-                </div>
-              </div>
-
-              {/* Collapsible Schema Preview */}
-              {isExpanded && (
-                <div
-                  style={{
-                    marginTop: "0.5rem",
-                    padding: "0.75rem",
-                    background: "var(--surface-1)",
-                    border: "1px solid var(--border)",
-                    borderRadius: "0.375rem",
-                    fontSize: "0.75rem",
-                    fontFamily: "monospace",
-                    overflowX: "auto",
-                    color: "var(--text-primary)",
-                    maxWidth: "100%",
-                    boxSizing: "border-box",
-                  }}
-                >
-                  <div style={{ fontWeight: 600, marginBottom: "0.25rem", color: "var(--text-secondary)" }}>
-                    Function Signature ({tool.name}):
-                  </div>
-                  <pre
-                    style={{
-                      margin: 0,
-                      whiteSpace: "pre-wrap",
-                      wordBreak: "break-all",
-                      overflowWrap: "anywhere",
+                      fontFamily: "monospace",
+                      overflowX: "auto",
+                      color: "var(--text-primary)",
                       maxWidth: "100%",
                       boxSizing: "border-box",
                     }}
                   >
-                    {JSON.stringify(
-                      {
-                        name: tool.name,
-                        description: tool.description,
-                        domain: tool.domain,
-                        estimatedTokens: tool.tokens,
-                      },
-                      null,
-                      2
-                    )}
-                  </pre>
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
+                    <div style={{ fontWeight: 600, marginBottom: "0.25rem", color: "var(--text-secondary)" }}>
+                      Function Signature ({tool.name}):
+                    </div>
+                    <pre
+                      style={{
+                        margin: 0,
+                        whiteSpace: "pre-wrap",
+                        wordBreak: "break-all",
+                        overflowWrap: "anywhere",
+                        maxWidth: "100%",
+                        boxSizing: "border-box",
+                      }}
+                    >
+                      {JSON.stringify(
+                        {
+                          name: tool.name,
+                          description: tool.description,
+                          domain: tool.domain,
+                          estimatedTokens: tokCount,
+                        },
+                        null,
+                        2
+                      )}
+                    </pre>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 });

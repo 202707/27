@@ -325,6 +325,7 @@ pub async fn run_stdio_mcp_server(args: Vec<String>) {
                     "contact_create",
                     "contact_update",
                     "blog_post_create",
+                    "content_update",
                 ];
                 if WRITE_TOOLS.contains(&clean_name) && !profile_id.is_empty() {
                     let ts = chrono::Utc::now().to_rfc3339();
@@ -456,7 +457,7 @@ mod tests {
             })
             .collect();
 
-        assert_eq!(mcp_tools.len(), 20);
+        assert_eq!(mcp_tools.len(), 25);
         for t in &mcp_tools {
             assert!(t.get("name").is_some());
             assert!(t.get("description").is_some());

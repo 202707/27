@@ -101,6 +101,8 @@ pub const SCHEMA_SQL: &[&str] = &[
     description     TEXT,
     prompt_template TEXT,
     domain_tags     TEXT NOT NULL DEFAULT '[]',
+    cms_id          TEXT,
+    cms_slug        TEXT,
     required_tools  TEXT NOT NULL DEFAULT '[]',
     is_builtin      INTEGER NOT NULL DEFAULT 0,
     created_at      INTEGER NOT NULL DEFAULT (strftime('%s','now')),

@@ -32,6 +32,7 @@ import {
   LuRotateCcw,
   LuBarChart3,
   LuAlertTriangle,
+  LuSlidersHorizontal,
 } from "@qwikest/icons/lucide";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, UnlistenFn } from "@tauri-apps/api/event";
@@ -60,6 +61,10 @@ import {
   setCachedActiveSessionId,
   setCachedAgentAnalytics,
   setCachedStaffLookup,
+  getCachedCommandsList,
+  setCachedCommandsList,
+  getCachedCmsList,
+  setCachedCmsList,
 } from "~/lib/agent-config";
 import {
   startChatSession,
@@ -76,8 +81,12 @@ import {
   getActiveProfileId,
   writeTerminalInput,
   stopTerminalSession,
+  listAgentCommands,
+  listCms,
 } from "~/lib/ipc";
 import type {
+  AgentCommand,
+  CmsRow,
   ChatSession,
   ChatMessage,
   ChatTokenPayload,
@@ -89,6 +98,7 @@ import type {
 import { useAppContext } from "~/lib/app-context";
 import {
   DOMAIN_STARTER_COMMANDS,
+  PRIMARY_CONTENT_SLUGS,
   SLASH_CATEGORIES,
   FOLLOWUP_CHIPS,
   getCommandInputText,
@@ -97,9 +107,16 @@ import {
   detectDomainFromRoute,
   resolveDefaultDomain,
   isDomainAvailable,
+  getContentCmsHubs,
+  inferCommandCmsSlugSmart,
+  commandMatchesCmsToggle,
+  getCommandActionCategory,
+  getContentStarterPresentation,
+  type ContentActionFilter,
   MarkdownRenderer,
   ToolResultCard,
   DomainSelector,
+  ContentCmsToggle,
   AgentSessionsSidebar,
   SessionIcon,
   getSessionCliInfo,
@@ -509,6 +526,9 @@ const STYLES = `
     .starter-cards-grid {
       display: none !important;
     }
+    .starter-filter-row {
+      display: none !important;
+    }
     .agent-followup-chips {
       display: none !important;
     }
@@ -533,6 +553,57 @@ const STYLES = `
   .starter-card-item:hover {
     background: var(--surface-3) !important;
     border-color: var(--border-strong, var(--border));
+  }
+
+  .starter-filter-row {
+    width: 100%;
+    max-width: 800px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(max-content, 1fr);
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 0.375rem;
+    box-sizing: border-box;
+  }
+
+  .starter-filter-center {
+    grid-column: 2;
+    justify-self: center;
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  .starter-filter-right {
+    grid-column: 3;
+    justify-self: end;
+    position: relative;
+    flex-shrink: 0;
+  }
+
+  .starter-filter-btn {
+    height: 1.75rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    padding: 0 0.5rem;
+    background: transparent;
+    color: var(--text-secondary);
+    border: none !important;
+    outline: none !important;
+    box-shadow: none !important;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    border-radius: 0.375rem;
+    flex-shrink: 0;
+    transition: all 0.15s ease;
+  }
+
+  .starter-filter-btn:hover,
+  .starter-filter-btn:focus-visible,
+  .starter-filter-btn.is-open {
+    color: var(--text-primary);
+    background: var(--surface-3);
   }
 
   .agent-composer {
@@ -669,6 +740,11 @@ export default component$(() => {
   const mobileSessionsOpen = useSignal(false);
   const newChatMenuOpen = useSignal(false);
   const isDesktop = useSignal<boolean>(true);
+  const liveCommands = useSignal<AgentCommand[]>(getCachedCommandsList() || []);
+  const cmsList = useSignal<CmsRow[]>(getCachedCmsList() || []);
+  const selectedContentCms = useSignal<string>("all");
+  const selectedContentAction = useSignal<ContentActionFilter>("all");
+  const contentActionDropdownOpen = useSignal(false);
 
   // Selected Provider, Model & Domain Signals (persisted in localStorage)
   const selectedProvider = useSignal<string>("openrouter");
@@ -708,7 +784,7 @@ export default component$(() => {
   });
 
   const autoDetectDomainFromText = $((text: string) => {
-    const domain = detectDomainFromCommand(text);
+    const domain = detectDomainFromCommand(text, liveCommands.value);
     if (domain && selectedDomain.value !== domain && isDomainAvailable(domain, appCtx.installedApps.value)) {
       selectedDomain.value = domain;
       slashTab.value = domain;
@@ -725,7 +801,7 @@ export default component$(() => {
     if (commandId) {
       sourceCommandId.value = commandId;
     } else {
-      const resolved = resolveCommandIdFromText(text);
+      const resolved = resolveCommandIdFromText(text, liveCommands.value);
       if (resolved) sourceCommandId.value = resolved;
     }
     autoDetectDomainFromText(text);
@@ -734,34 +810,6 @@ export default component$(() => {
       textareaRef.value.focus();
       textareaRef.value.style.height = "auto";
       textareaRef.value.style.height = `${Math.min(Math.max(textareaRef.value.scrollHeight, 36), 220)}px`;
-    }
-  });
-
-  const loadSessions = $(async () => {
-    if (sessions.value.length === 0) {
-      loadingSessions.value = true;
-    }
-    try {
-      const list = await listChatSessions();
-      sessions.value = list;
-      setCachedSessionsList(list);
-      // Auto-select the latest active or previous session without skipping CLI
-      const firstSession = list.length > 0 ? list[0] : null;
-      if (firstSession && !currentSessionId.value) {
-        await selectSession(firstSession.id);
-      } else if (!currentSessionId.value) {
-        await handleNewChat();
-      } else if (currentSessionId.value) {
-        const updated = list.find((s) => s.id === currentSessionId.value);
-        if (updated && updated.title) {
-          currentSessionTitle.value = updated.title;
-        }
-        await selectSession(currentSessionId.value);
-      }
-    } catch (err: any) {
-      console.error("Failed to load chat sessions:", err);
-    } finally {
-      loadingSessions.value = false;
     }
   });
 
@@ -901,43 +949,6 @@ export default component$(() => {
     });
   });
 
-  // Real-time Route & App Domain Synchronizer:
-  // Dynamically adapts domain as user navigates between Shop, CRM, CMS routes
-  // eslint-disable-next-line qwik/no-use-visible-task
-  useVisibleTask$(({ track }) => {
-    const pathname = track(() => loc.url.pathname);
-    const apps = track(() => appCtx.installedApps.value);
-    const routeDomain = detectDomainFromRoute(pathname);
-    if (routeDomain) {
-      if (selectedDomain.value !== routeDomain) {
-        selectedDomain.value = routeDomain;
-        slashTab.value = routeDomain;
-      }
-    } else {
-      const def = resolveDefaultDomain(apps, pathname);
-      if (selectedDomain.value !== def) {
-        selectedDomain.value = def;
-        if (def !== "all") {
-          slashTab.value = def as any;
-        }
-      }
-    }
-  });
-
-  // Auto-resize textarea whenever inputValue changes
-  // eslint-disable-next-line qwik/no-use-visible-task
-  useVisibleTask$(({ track }) => {
-    track(() => inputValue.value);
-    const textarea = textareaRef.value;
-    if (textarea) {
-      if (textarea.value !== inputValue.value) {
-        textarea.value = inputValue.value;
-      }
-      textarea.style.height = "auto";
-      textarea.style.height = `${Math.min(Math.max(textarea.scrollHeight, 36), 220)}px`;
-    }
-  });
-
   const handleNewChatWith = $(async (providerOverride?: string, modelOverride?: string) => {
     // Instant UI reset
     newChatMenuOpen.value = false;
@@ -1048,6 +1059,71 @@ export default component$(() => {
   });
 
   const handleNewChat = $(() => handleNewChatWith());
+
+  const loadSessions = $(async () => {
+    if (sessions.value.length === 0) {
+      loadingSessions.value = true;
+    }
+    try {
+      const list = await listChatSessions();
+      sessions.value = list;
+      setCachedSessionsList(list);
+      // Auto-select the latest active or previous session without skipping CLI
+      const firstSession = list.length > 0 ? list[0] : null;
+      if (firstSession && !currentSessionId.value) {
+        await selectSession(firstSession.id);
+      } else if (!currentSessionId.value) {
+        await handleNewChat();
+      } else if (currentSessionId.value) {
+        const updated = list.find((s) => s.id === currentSessionId.value);
+        if (updated && updated.title) {
+          currentSessionTitle.value = updated.title;
+        }
+        await selectSession(currentSessionId.value);
+      }
+    } catch (err: any) {
+      console.error("Failed to load chat sessions:", err);
+    } finally {
+      loadingSessions.value = false;
+    }
+  });
+
+  // Real-time Route & App Domain Synchronizer:
+  // Dynamically adapts domain as user navigates between Shop, CRM, CMS routes
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(({ track }) => {
+    const pathname = track(() => loc.url.pathname);
+    const apps = track(() => appCtx.installedApps.value);
+    const routeDomain = detectDomainFromRoute(pathname);
+    if (routeDomain) {
+      if (selectedDomain.value !== routeDomain) {
+        selectedDomain.value = routeDomain;
+        slashTab.value = routeDomain;
+      }
+    } else {
+      const def = resolveDefaultDomain(apps, pathname);
+      if (selectedDomain.value !== def) {
+        selectedDomain.value = def;
+        if (def !== "all") {
+          slashTab.value = def as any;
+        }
+      }
+    }
+  });
+
+  // Auto-resize textarea whenever inputValue changes
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(({ track }) => {
+    track(() => inputValue.value);
+    const textarea = textareaRef.value;
+    if (textarea) {
+      if (textarea.value !== inputValue.value) {
+        textarea.value = inputValue.value;
+      }
+      textarea.style.height = "auto";
+      textarea.style.height = `${Math.min(Math.max(textarea.scrollHeight, 36), 220)}px`;
+    }
+  });
 
   const handleNewChatAction = $((mode: NewChatMode) => {
     newChatMenuOpen.value = false;
@@ -1474,6 +1550,24 @@ export default component$(() => {
       if (p) activeProfileId.value = p;
     }).catch(() => {});
 
+    listAgentCommands()
+      .then((cmds) => {
+        if (Array.isArray(cmds)) {
+          liveCommands.value = cmds;
+          setCachedCommandsList(cmds);
+        }
+      })
+      .catch(() => {});
+
+    listCms()
+      .then((hubs) => {
+        if (Array.isArray(hubs)) {
+          cmsList.value = hubs;
+          setCachedCmsList(hubs);
+        }
+      })
+      .catch(() => {});
+
     // At start, user must always open in mode="chat"
     sidebarNewChatMode.value = "chat";
     localStorage.setItem("bk-sidebar-newchat-mode", "chat");
@@ -1538,6 +1632,7 @@ export default component$(() => {
       }
       newChatMenuOpen.value = false;
       domainDropdownOpen.value = false;
+      contentActionDropdownOpen.value = false;
       modelSwitcherOpen.value = false;
       autoMenuOpen.value = false;
       effortMenuOpen.value = false;
@@ -1631,6 +1726,7 @@ export default component$(() => {
       }
       if (e.key === "Escape") {
         domainDropdownOpen.value = false;
+        contentActionDropdownOpen.value = false;
         modelSwitcherOpen.value = false;
         autoMenuOpen.value = false;
         slashMenuOpen.value = false;
@@ -1737,7 +1833,7 @@ export default component$(() => {
     domainDropdownOpen.value = false;
 
     // Auto-sync Domain Selector if explicit domain command is used
-    const detectedDomain = detectDomainFromCommand(text);
+    const detectedDomain = detectDomainFromCommand(text, liveCommands.value);
     if (detectedDomain && isDomainAvailable(detectedDomain, appCtx.installedApps.value)) {
       selectedDomain.value = detectedDomain;
       slashTab.value = detectedDomain;
@@ -1830,7 +1926,130 @@ export default component$(() => {
   const currentModelsList = currentCliProvider
     ? MODEL_OPTIONS[currentCliProvider] || []
     : MODEL_OPTIONS[activeProviderKey] || MODEL_OPTIONS["openrouter"] || [];
-  const dynamicStarterCommands = DOMAIN_STARTER_COMMANDS[selectedDomain.value] || DOMAIN_STARTER_COMMANDS["all"];
+
+  const allContentHubs = getContentCmsHubs(cmsList.value);
+  const contentHubCommands = [
+    ...liveCommands.value.filter(
+      (c) => c.domainTags.includes("content") || Boolean(c.cmsId) || Boolean(c.cmsSlug)
+    ),
+    ...DOMAIN_STARTER_COMMANDS.content.map((sc) => ({
+      id: sc.id,
+      profileId: "",
+      name: sc.name,
+      slash: sc.cmd,
+      description: sc.desc,
+      promptTemplate: null,
+      domainTags: ["content"],
+      cmsId: sc.cmsId || null,
+      cmsSlug: sc.cmsSlug || null,
+      requiredTools: sc.requiredTools || [],
+      isBuiltin: true,
+      createdAt: 0,
+      updatedAt: 0,
+    })),
+  ];
+
+  // Deduplicate merged content commands by slash (preferring live DB metadata)
+  const mergedContentCommands: AgentCommand[] = [];
+  const seenContentSlash = new Set<string>();
+  for (const c of contentHubCommands) {
+    const key = c.slash.trim().toLowerCase();
+    if (!key || seenContentSlash.has(key)) continue;
+    seenContentSlash.add(key);
+    mergedContentCommands.push(c);
+  }
+
+  const targetedContentSlugs = new Set<string>();
+  for (const c of mergedContentCommands) {
+    const inferred = inferCommandCmsSlugSmart(c, allContentHubs);
+    if (inferred) targetedContentSlugs.add(inferred);
+  }
+  const visibleContentHubs = allContentHubs.filter(
+    (h) =>
+      (PRIMARY_CONTENT_SLUGS as readonly string[]).includes(h.slug) ||
+      h.isCustom ||
+      targetedContentSlugs.has(h.slug)
+  );
+
+  const dynamicStarterCommands = (() => {
+    if (selectedDomain.value === "content") {
+      return mergedContentCommands
+        .filter(
+          (c) =>
+            commandMatchesCmsToggle(c, selectedContentCms.value, allContentHubs) &&
+            (selectedContentAction.value === "all" ||
+              getCommandActionCategory(c) === selectedContentAction.value)
+        )
+        .map((c) => {
+          const actionCat = getCommandActionCategory(c);
+          const iconType: "invoice" | "package" | "contact" | "post" | "sparkles" =
+            actionCat === "seo" ? "sparkles" : actionCat === "list" ? "package" : "post";
+          const pres = getContentStarterPresentation(
+            {
+              id: c.id,
+              slash: c.slash,
+              name: c.name,
+              desc: c.description || `Run ${c.slash}`,
+              promptTemplate: c.promptTemplate,
+              cmsId: c.cmsId,
+              cmsSlug: c.cmsSlug,
+            },
+            selectedContentCms.value,
+            allContentHubs
+          );
+          const inferredSlug = inferCommandCmsSlugSmart(c, allContentHubs);
+          const matchedHub = inferredSlug
+            ? allContentHubs.find((h) => h.slug === inferredSlug)
+            : undefined;
+          return {
+            id: c.id,
+            cmd: pres.cmdText,
+            name: pres.title,
+            desc: pres.desc,
+            iconType,
+            hubBadge: !c.isBuiltin && matchedHub ? matchedHub.title : undefined,
+          };
+        });
+    }
+
+    const baseList = DOMAIN_STARTER_COMMANDS[selectedDomain.value] || DOMAIN_STARTER_COMMANDS["all"];
+    const baseSlashes = new Set(baseList.map((b) => b.cmd.toLowerCase()));
+    const customDomainCmds = liveCommands.value
+      .filter(
+        (c) =>
+          !c.isBuiltin &&
+          !baseSlashes.has(c.slash.toLowerCase()) &&
+          (selectedDomain.value === "all" || c.domainTags.includes(selectedDomain.value))
+      )
+      .map((c) => ({
+        id: c.id,
+        cmd: c.promptTemplate && c.promptTemplate.trim().length > 0 ? c.promptTemplate : c.slash,
+        name: c.name,
+        desc: c.description || `Run ${c.slash}`,
+        iconType: (c.domainTags[0] === "crm"
+          ? "contact"
+          : c.domainTags[0] === "shop"
+          ? "package"
+          : c.domainTags[0] === "system"
+          ? "sparkles"
+          : "post") as "invoice" | "package" | "contact" | "post" | "sparkles",
+        hubBadge: undefined as string | undefined,
+      }));
+    return [...baseList.map((b) => ({ ...b, hubBadge: undefined as string | undefined })), ...customDomainCmds];
+  })();
+
+  const contentActionFilterOptions: {
+    id: ContentActionFilter;
+    label: string;
+    buttonLabel: string;
+    icon: any;
+  }[] = [
+    { id: "all", label: "All Actions", buttonLabel: "All", icon: LuSlidersHorizontal },
+    { id: "write", label: "Write & Create", buttonLabel: "Write", icon: LuPenTool },
+    { id: "update", label: "Update & Edit", buttonLabel: "Update", icon: LuFileText },
+    { id: "list", label: "List & Browse", buttonLabel: "List", icon: LuPackage },
+    { id: "seo", label: "SEO & Audit", buttonLabel: "SEO", icon: LuSparkles },
+  ];
 
   return (
     <div class="page-full agents-page-wrap">
@@ -1951,10 +2170,11 @@ export default component$(() => {
               </div>
             </div>
 
-            {/* Right Header Toolbar: Domain Selector + [+ New] Button (No Fill) */}
+            {/* Right Header Toolbar: Compact Filter Pill + [+ New] Button (No Fill) */}
             <div style="display:flex;align-items:center;gap:0.375rem;flex-shrink:0;">
-              {/* Domain Selector Dropdown (Transparent Background, Stroke Border Only) */}
+              {/* Domain Selector Dropdown (Compact AgentSessionsSidebar filter pill style) */}
               <DomainSelector
+                variant="compact"
                 selectedDomain={selectedDomain}
                 isOpen={domainDropdownOpen}
                 onSelect$={handleSelectDomain}
@@ -2111,14 +2331,93 @@ export default component$(() => {
                   Manage your private inventory, invoices, contacts, and content using natural commands.
                 </p>
 
+                {/* Content Hub Toggle Header (StoreTabs style) + Right-End Action Filter Dropdown */}
+                {selectedDomain.value === "content" && (() => {
+                  const activeActionOpt =
+                    contentActionFilterOptions.find((o) => o.id === selectedContentAction.value) ||
+                    contentActionFilterOptions[0];
+                  const ActionIcon = activeActionOpt.icon;
+                  return (
+                    <div class="starter-filter-row">
+                      <div class="starter-filter-center">
+                        <ContentCmsToggle
+                          hubs={visibleContentHubs}
+                          activeSlug={selectedContentCms.value}
+                          onSelect$={$((slug: string) => {
+                            selectedContentCms.value = slug;
+                          })}
+                        />
+                      </div>
+
+                      <div class="starter-filter-right">
+                        <button
+                          type="button"
+                          data-agent-trigger="true"
+                          onClick$={(e) => {
+                            e.stopPropagation();
+                            contentActionDropdownOpen.value = !contentActionDropdownOpen.value;
+                            domainDropdownOpen.value = false;
+                          }}
+                          class={`starter-filter-btn ${contentActionDropdownOpen.value ? "is-open" : ""}`}
+                          title={`Filter content commands (${activeActionOpt.label})`}
+                        >
+                          <ActionIcon style="width:0.75rem;height:0.75rem;color:var(--text-secondary);flex-shrink:0;" />
+                          <span>{activeActionOpt.buttonLabel}</span>
+                        </button>
+
+                        {contentActionDropdownOpen.value && (
+                          <div
+                            data-agent-popover="true"
+                            style="position:absolute;right:0;top:calc(100% + 4px);width:155px;background:var(--surface-2);border:1px solid var(--border);border-radius:0.5rem;box-shadow:0 10px 25px rgba(0,0,0,0.28);z-index:210;padding:0.25rem;display:flex;flex-direction:column;gap:1px;"
+                          >
+                            {contentActionFilterOptions.map((opt) => {
+                              const isSelected = selectedContentAction.value === opt.id;
+                              const OptIcon = opt.icon;
+                              return (
+                                <button
+                                  key={opt.id}
+                                  type="button"
+                                  onClick$={() => {
+                                    selectedContentAction.value = opt.id;
+                                    contentActionDropdownOpen.value = false;
+                                  }}
+                                  style={`width:100%;text-align:left;padding:0.35rem 0.5rem;border-radius:0.375rem;font-size:0.75rem;border:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:0.4rem;transition:background 0.12s;background:${
+                                    isSelected ? "rgba(99,102,241,0.1)" : "transparent"
+                                  };color:${
+                                    isSelected ? "var(--accent, #6366f1)" : "var(--text-primary)"
+                                  };font-weight:${isSelected ? "600" : "500"};`}
+                                  class="session-menu-item"
+                                >
+                                  <div style="display:flex;align-items:center;gap:0.4rem;min-width:0;overflow:hidden;">
+                                    <OptIcon style="width:0.75rem;height:0.75rem;color:var(--text-secondary);flex-shrink:0;" />
+                                    <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{opt.label}</span>
+                                  </div>
+                                  {isSelected && (
+                                    <LuCheck style="width:0.75rem;height:0.75rem;color:var(--accent, #6366f1);flex-shrink:0;" />
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()}
+
                 {/* Dynamic Domain Starter Cards (No Fill, On Click Adds /command) */}
                 <div class="starter-cards-grid">
                   {dynamicStarterCommands.map((item) => (
                     <button
-                      key={item.cmd + item.name}
+                      key={item.id + item.cmd + item.name}
                       type="button"
                       onClick$={$(() => {
-                        setComposerText(getCommandInputText(item.cmd), item.id);
+                        setComposerText(
+                          item.cmd.includes(" ") || item.cmd.includes("\n")
+                            ? item.cmd
+                            : getCommandInputText(item.cmd),
+                          item.id
+                        );
                       })}
                       class="starter-card-item"
                     >
@@ -2137,9 +2436,16 @@ export default component$(() => {
                           )}
                         </div>
                         <div style="display:flex;flex-direction:column;min-width:0;flex:1;">
-                          <span style="font-size:0.75rem;font-weight:600;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block;">
-                            {item.name}
-                          </span>
+                          <div style="display:flex;align-items:center;gap:0.35rem;min-width:0;">
+                            <span style="font-size:0.75rem;font-weight:600;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                              {item.name}
+                            </span>
+                            {item.hubBadge && (
+                              <span style="font-size:0.625rem;padding:0.05rem 0.3rem;border-radius:0.25rem;background:var(--surface-3);color:var(--text-secondary);flex-shrink:0;">
+                                {item.hubBadge}
+                              </span>
+                            )}
+                          </div>
                           <span style="font-size:0.625rem;color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block;">
                             {item.desc}
                           </span>

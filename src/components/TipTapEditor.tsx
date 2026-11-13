@@ -2,10 +2,32 @@ import { component$, useSignal, useVisibleTask$, useTask$, $, useOnDocument, typ
 import { 
   LuBold, LuItalic, LuUnderline, LuStrikethrough, 
   LuList, LuListOrdered, LuCheckSquare, 
-  LuQuote, LuCode, LuLink, LuImage, LuVideo, 
+  LuQuote, LuCode, LuSquareCode, LuFileCode2, LuKeyboard, LuInfo, LuChevronDownSquare, LuListTree,
+  LuLink, LuImage, LuVideo, 
   LuUndo, LuRedo, LuChevronDown, LuMaximize, LuTable
 } from "@qwikest/icons/lucide";
 import { designSystem } from "~/lib/design-system";
+import {
+  KbdMark,
+  HeaderCodeBlock,
+  InfoCardNode,
+  AccordionGroupNode,
+  AccordionItemNode,
+  AccordionTitleNode,
+  AccordionContentNode,
+  VideoNode,
+  EmbedFrameNode,
+  StepsGroupNode,
+  StepItemNode,
+  StepTitleNode,
+  StepContentNode,
+  runInsertHeaderCodeBlock,
+  runToggleInfoCard,
+  runInsertAccordion,
+  runInsertKbd,
+  runInsertSteps,
+} from "~/components/tiptap-docs-extensions";
+import { TipTapActionModals, type TipTapActionModalType } from "~/components/TipTapActionModals";
 
 const { spacing, typography, borderRadius } = designSystem;
 
@@ -21,7 +43,10 @@ export const TipTapEditor = component$<TipTapEditorProps>(({ value, placeholder 
   const editorRef = useSignal<HTMLDivElement>();
   const editorInstance = useSignal<any>();
   const showHeadingDropdown = useSignal<boolean>(false);
-  const dropdownButtonRef = useSignal<HTMLButtonElement>();
+  const dropdownButtonRef = useSignal<HTMLDivElement>();
+  const showKbdDropdown = useSignal<boolean>(false);
+  const kbdDropdownRef = useSignal<HTMLDivElement>();
+  const kbdInputValue = useSignal<string>("");
   const canUndo = useSignal(false);
   const canRedo = useSignal(false);
   const currentHeading = useSignal<string>('Normal');
@@ -33,12 +58,22 @@ export const TipTapEditor = component$<TipTapEditorProps>(({ value, placeholder 
   const isItalic = useSignal(false);
   const isUnderline = useSignal(false);
   const isStrike = useSignal(false);
+  const isCode = useSignal(false);
+  const isKbd = useSignal(false);
   const isBulletList = useSignal(false);
   const isOrderedList = useSignal(false);
   const isTaskList = useSignal(false);
   const isBlockquote = useSignal(false);
   const isCodeBlock = useSignal(false);
+  const isHeaderCodeBlock = useSignal(false);
+  const isInfoCard = useSignal(false);
+  const isAccordion = useSignal(false);
+  const isSteps = useSignal(false);
   const isLink = useSignal(false);
+  const actionModalType = useSignal<TipTapActionModalType>(null);
+  const savedSelectionRange = useSignal<{ from: number; to: number } | null>(null);
+  const initialLinkUrl = useSignal<string>("");
+  const hadLinkActive = useSignal<boolean>(false);
 
   const handleResizePointerDown$ = $((e: PointerEvent) => {
     if (e.button !== 0 && e.pointerType === "mouse") return;
@@ -83,12 +118,12 @@ export const TipTapEditor = component$<TipTapEditorProps>(({ value, placeholder 
   useOnDocument(
     'click',
     $((event) => {
-      // Only process if dropdown is open
-      if (!showHeadingDropdown.value) return;
-      
       const target = event.target as HTMLElement;
-      if (dropdownButtonRef.value && !dropdownButtonRef.value.contains(target)) {
+      if (showHeadingDropdown.value && dropdownButtonRef.value && !dropdownButtonRef.value.contains(target)) {
         showHeadingDropdown.value = false;
+      }
+      if (showKbdDropdown.value && kbdDropdownRef.value && !kbdDropdownRef.value.contains(target)) {
+        showKbdDropdown.value = false;
       }
     })
   );
@@ -128,7 +163,23 @@ export const TipTapEditor = component$<TipTapEditorProps>(({ value, placeholder 
           heading: {
             levels: [1, 2, 3],
           },
+          codeBlock: false,
+          link: false,
+          underline: false,
         }),
+        HeaderCodeBlock,
+        KbdMark,
+        InfoCardNode,
+        AccordionGroupNode,
+        AccordionItemNode,
+        AccordionTitleNode,
+        AccordionContentNode,
+        VideoNode,
+        EmbedFrameNode,
+        StepsGroupNode,
+        StepItemNode,
+        StepTitleNode,
+        StepContentNode,
         Image,
         Link.configure({
           openOnClick: false,
@@ -139,7 +190,7 @@ export const TipTapEditor = component$<TipTapEditorProps>(({ value, placeholder 
         Underline,
         Youtube.configure({
           height: 480,
-          controls: false,
+          controls: true,
           modestBranding: true,
         }),
         TaskList,
@@ -246,6 +297,12 @@ export const TipTapEditor = component$<TipTapEditorProps>(({ value, placeholder 
       const s = ed.isActive('strike');
       if (isStrike.value !== s) isStrike.value = s;
 
+      const cd = ed.isActive('code');
+      if (isCode.value !== cd) isCode.value = cd;
+
+      const kb = ed.isActive('kbd');
+      if (isKbd.value !== kb) isKbd.value = kb;
+
       const bl = ed.isActive('bulletList');
       if (isBulletList.value !== bl) isBulletList.value = bl;
 
@@ -258,8 +315,21 @@ export const TipTapEditor = component$<TipTapEditorProps>(({ value, placeholder 
       const bq = ed.isActive('blockquote');
       if (isBlockquote.value !== bq) isBlockquote.value = bq;
 
-      const cb = ed.isActive('codeBlock');
+      const cbAny = ed.isActive('codeBlock');
+      const cbFilename = cbAny ? ed.getAttributes('codeBlock')?.filename : null;
+      const hcb = Boolean(cbAny && cbFilename !== null && cbFilename !== undefined);
+      const cb = Boolean(cbAny && !hcb);
       if (isCodeBlock.value !== cb) isCodeBlock.value = cb;
+      if (isHeaderCodeBlock.value !== hcb) isHeaderCodeBlock.value = hcb;
+
+      const ic = ed.isActive('infoCard');
+      if (isInfoCard.value !== ic) isInfoCard.value = ic;
+
+      const ac = ed.isActive('accordionGroup');
+      if (isAccordion.value !== ac) isAccordion.value = ac;
+
+      const st = ed.isActive('stepsGroup');
+      if (isSteps.value !== st) isSteps.value = st;
 
       const lnk = ed.isActive('link');
       if (isLink.value !== lnk) isLink.value = lnk;
@@ -271,11 +341,17 @@ export const TipTapEditor = component$<TipTapEditorProps>(({ value, placeholder 
             isItalic: it,
             isUnderline: u,
             isStrike: s,
+            isCode: cd,
+            isKbd: kb,
             isBulletList: bl,
             isOrderedList: ol,
             isTaskList: tl,
             isBlockquote: bq,
             isCodeBlock: cb,
+            isHeaderCodeBlock: hcb,
+            isInfoCard: ic,
+            isAccordion: ac,
+            isSteps: st,
             isLink: lnk,
             isTableActive: newIsTableActive,
             canUndo: newCanUndo,
@@ -316,7 +392,10 @@ export const TipTapEditor = component$<TipTapEditorProps>(({ value, placeholder 
   const setHeading = $((level: 1 | 2 | 3) => {
     const editor = (editorRef.value as any)?.__tiptap__ || editorInstance.value;
     if (!editor) return;
-    editor.chain().focus().toggleHeading({ level }).run();
+    editor.chain().focus().setHeading({ level }).run();
+    if (editor.isActive('heading', { level: 1 })) currentHeading.value = 'Heading 1';
+    else if (editor.isActive('heading', { level: 2 })) currentHeading.value = 'Heading 2';
+    else if (editor.isActive('heading', { level: 3 })) currentHeading.value = 'Heading 3';
     showHeadingDropdown.value = false;
   });
 
@@ -324,6 +403,7 @@ export const TipTapEditor = component$<TipTapEditorProps>(({ value, placeholder 
     const editor = (editorRef.value as any)?.__tiptap__ || editorInstance.value;
     if (!editor) return;
     editor.chain().focus().setParagraph().run();
+    currentHeading.value = 'Normal';
     showHeadingDropdown.value = false;
   });
 
@@ -336,12 +416,29 @@ export const TipTapEditor = component$<TipTapEditorProps>(({ value, placeholder 
       case 'italic': editor.chain().focus().toggleItalic().run(); break;
       case 'strike': editor.chain().focus().toggleStrike().run(); break;
       case 'code': editor.chain().focus().toggleCode().run(); break;
+      case 'kbd': runInsertKbd(editor); break;
       case 'underline': editor.chain().focus().toggleUnderline().run(); break;
       case 'bulletList': editor.chain().focus().toggleBulletList().run(); break;
       case 'orderedList': editor.chain().focus().toggleOrderedList().run(); break;
       case 'taskList': editor.chain().focus().toggleTaskList().run(); break;
       case 'blockquote': editor.chain().focus().toggleBlockquote().run(); break;
-      case 'codeBlock': editor.chain().focus().toggleCodeBlock().run(); break;
+      case 'codeBlock': {
+        if (editor.isActive('codeBlock')) {
+          const fn = editor.getAttributes('codeBlock')?.filename;
+          if (fn !== null && fn !== undefined) {
+            editor.chain().focus().updateAttributes('codeBlock', { filename: null }).run();
+          } else {
+            editor.chain().focus().toggleCodeBlock().run();
+          }
+        } else {
+          editor.chain().focus().toggleCodeBlock().run();
+        }
+        break;
+      }
+      case 'headerCodeBlock': runInsertHeaderCodeBlock(editor); break;
+      case 'infoCard': runToggleInfoCard(editor); break;
+      case 'accordion': runInsertAccordion(editor); break;
+      case 'steps': runInsertSteps(editor); break;
       case 'undo': editor.chain().focus().undo().run(); break;
       case 'redo': editor.chain().focus().redo().run(); break;
     }
@@ -350,12 +447,51 @@ export const TipTapEditor = component$<TipTapEditorProps>(({ value, placeholder 
     isItalic.value = editor.isActive('italic');
     isUnderline.value = editor.isActive('underline');
     isStrike.value = editor.isActive('strike');
+    isCode.value = editor.isActive('code');
+    isKbd.value = editor.isActive('kbd');
     isBulletList.value = editor.isActive('bulletList');
     isOrderedList.value = editor.isActive('orderedList');
     isTaskList.value = editor.isActive('taskList');
     isBlockquote.value = editor.isActive('blockquote');
-    isCodeBlock.value = editor.isActive('codeBlock');
+    const cbActive = editor.isActive('codeBlock');
+    const cbFn = cbActive ? editor.getAttributes('codeBlock')?.filename : null;
+    isHeaderCodeBlock.value = Boolean(cbActive && cbFn !== null && cbFn !== undefined);
+    isCodeBlock.value = Boolean(cbActive && !isHeaderCodeBlock.value);
+    isInfoCard.value = editor.isActive('infoCard');
+    isAccordion.value = editor.isActive('accordionGroup');
+    isSteps.value = editor.isActive('stepsGroup');
     isLink.value = editor.isActive('link');
+    canUndo.value = editor.can().undo();
+    canRedo.value = editor.can().redo();
+  });
+
+  const handleKbdToolbarClick = $(() => {
+    const editor = (editorRef.value as any)?.__tiptap__ || editorInstance.value;
+    if (!editor) return;
+    const { empty } = editor.state.selection;
+    if (!empty || editor.isActive('kbd')) {
+      runInsertKbd(editor);
+      showKbdDropdown.value = false;
+      return;
+    }
+    showKbdDropdown.value = !showKbdDropdown.value;
+  });
+
+  const insertKbdFromPicker = $((val?: string) => {
+    const editor = (editorRef.value as any)?.__tiptap__ || editorInstance.value;
+    if (!editor) return;
+    const key = (val ?? kbdInputValue.value).trim();
+    if (!key) return;
+    runInsertKbd(editor, key);
+    kbdInputValue.value = "";
+    showKbdDropdown.value = false;
+  });
+
+  const syncToolbarFlags = $(() => {
+    const editor = (editorRef.value as any)?.__tiptap__ || editorInstance.value;
+    if (!editor) return;
+    isLink.value = editor.isActive('link');
+    isSteps.value = editor.isActive('stepsGroup');
     canUndo.value = editor.can().undo();
     canRedo.value = editor.can().redo();
   });
@@ -363,42 +499,31 @@ export const TipTapEditor = component$<TipTapEditorProps>(({ value, placeholder 
   const addLink = $(() => {
     const editor = (editorRef.value as any)?.__tiptap__ || editorInstance.value;
     if (!editor) return;
-    if (editor.isActive('link')) {
-      editor.chain().focus().unsetLink().run();
-      isLink.value = false;
-      return;
-    }
-    const url = prompt('Enter URL:');
-    if (url) {
-      editor.chain().focus().setLink({ href: url }).run();
-      isLink.value = true;
-    }
+    const { from, to } = editor.state.selection;
+    savedSelectionRange.value = { from, to };
+    hadLinkActive.value = editor.isActive('link');
+    initialLinkUrl.value = editor.getAttributes('link')?.href || "";
+    actionModalType.value = "link";
   });
 
   const addImage = $(() => {
-    const url = prompt('Enter image URL:');
-    if (url) {
-      editorInstance.value?.chain().focus().setImage({ src: url }).run();
-    }
+    const editor = (editorRef.value as any)?.__tiptap__ || editorInstance.value;
+    if (!editor) return;
+    const { from, to } = editor.state.selection;
+    savedSelectionRange.value = { from, to };
+    hadLinkActive.value = false;
+    initialLinkUrl.value = "";
+    actionModalType.value = "image";
   });
 
   const addVideo = $(() => {
-    const url = prompt('Enter video URL (YouTube, Vimeo, or direct):');
-    if (!url) return;
-
-    if (url.includes('youtube.com') || url.includes('youtu.be')) {
-      // Use TipTap's YouTube extension for proper embed rendering
-      editorInstance.value?.chain().focus().setYoutubeVideo({ src: url }).run();
-    } else if (url.includes('vimeo.com')) {
-      const id = url.match(/vimeo\.com\/(\d+)/)?.[1];
-      if (id) {
-        const html = `<div style="position: relative; padding-bottom: 56.25%; height: 0; overflow: hidden;"><iframe src="https://player.vimeo.com/video/${id}" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%;" frameborder="0" allowfullscreen></iframe></div>`;
-        editorInstance.value?.chain().focus().insertContent(html).run();
-      }
-    } else {
-      const html = `<video src="${url}" controls style="width: 100%; height: auto;"></video>`;
-      editorInstance.value?.chain().focus().insertContent(html).run();
-    }
+    const editor = (editorRef.value as any)?.__tiptap__ || editorInstance.value;
+    if (!editor) return;
+    const { from, to } = editor.state.selection;
+    savedSelectionRange.value = { from, to };
+    hadLinkActive.value = false;
+    initialLinkUrl.value = "";
+    actionModalType.value = "video";
   });
 
   const addTable = $(() => {
@@ -616,7 +741,7 @@ export const TipTapEditor = component$<TipTapEditorProps>(({ value, placeholder 
           border-radius: ${borderRadius.md};
           box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
           min-width: 120px;
-          z-index: 150;
+          z-index: 300;
           padding: 4px 0;
         }
 
@@ -727,27 +852,440 @@ export const TipTapEditor = component$<TipTapEditorProps>(({ value, placeholder 
         }
         
         .tiptap-editor-content code { 
-          background: var(--field-fill); 
-          padding: 0.2em 0.4em; 
-          border-radius: 0.25rem; 
+          background: var(--surface-3); 
+          border: 1px solid var(--border);
+          padding: 0.125em 0.42em; 
+          border-radius: 0.375rem; 
           font-size: 0.875em;
-          font-family: 'Monaco', 'Courier New', monospace;
+          font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+          color: var(--text-primary);
+        }
+
+        .tiptap-editor-content kbd,
+        .tiptap-editor-content .tech-kbd {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          min-width: 1.5rem;
+          height: 1.5rem;
+          padding: 0 0.4375rem;
+          margin: 0 0.125rem;
+          background: var(--surface-2);
+          border: 1px solid var(--border);
+          border-radius: 0.375rem;
+          color: var(--text-primary);
+          font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+          font-size: 0.8125rem;
+          font-weight: 500;
+          line-height: 1;
+          vertical-align: middle;
+          box-sizing: border-box;
         }
         
-        .tiptap-editor-content pre { 
+        .tiptap-editor-content pre,
+        .tiptap-editor-content .tech-code-node pre { 
           background: var(--surface-3); 
           color: var(--text-primary); 
-          padding: 1rem; 
-          border-radius: 0.5rem; 
+          padding: 0.625rem 1rem; 
+          border-radius: 0.625rem; 
+          border: 1px solid var(--border);
           margin: 1rem 0; 
           overflow-x: auto;
           max-width: 100%;
           word-wrap: break-word;
           white-space: pre-wrap;
+          line-height: 1.5;
+          font-size: 0.875rem;
+        }
+
+        .tiptap-editor-content .tech-code-node {
+          margin: 1rem 0;
+          border: 1px solid var(--border);
+          border-radius: 0.625rem;
+          overflow: hidden;
+          background: var(--surface-2);
+        }
+
+        .tiptap-editor-content .tech-code-node pre {
+          margin: 0;
+          border: none;
+          border-radius: 0;
+          background: var(--surface-3);
+        }
+
+        .tiptap-editor-content .tech-code-node__header {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 0.5rem;
+          padding: 0.45rem 0.75rem;
+          background: var(--surface-2);
+          border-bottom: 1px solid var(--border);
+          user-select: none;
+        }
+
+        .tiptap-editor-content .tech-code-node__file {
+          display: flex;
+          align-items: center;
+          gap: 0.45rem;
+          flex: 1;
+          min-width: 0;
+          color: var(--text-secondary);
+        }
+
+        .tiptap-editor-content .tech-code-node__filename {
+          flex: 1;
+          min-width: 0;
+          background: transparent;
+          border: none;
+          outline: none;
+          color: var(--text-primary);
+          font-size: 0.8125rem;
+          font-family: inherit;
+          padding: 0.1rem 0.25rem;
+        }
+
+        .tiptap-editor-content .tech-code-node__filename::placeholder {
+          color: var(--text-secondary);
+          opacity: 0.7;
+        }
+
+        .tiptap-editor-content .tech-code-node__remove {
+          background: transparent;
+          border: none;
+          color: var(--text-secondary);
+          cursor: pointer;
+          font-size: 1rem;
+          line-height: 1;
+          padding: 0.125rem 0.35rem;
+          border-radius: 0.25rem;
+        }
+
+        .tiptap-editor-content .tech-code-node__remove:hover {
+          color: var(--text-primary);
+          background: var(--surface-3);
+        }
+
+        .tiptap-editor-content .tech-callout {
+          display: flex;
+          align-items: flex-start;
+          gap: 0.875rem;
+          background: var(--surface-2);
+          border: 1px solid var(--border);
+          border-radius: 0.75rem;
+          padding: 0.875rem 1.125rem;
+          margin: 1rem 0;
+          box-sizing: border-box;
+        }
+
+        .tiptap-editor-content .tech-callout__icon {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          width: 1.5rem;
+          height: 1.5rem;
+          border-radius: 9999px;
+          background: var(--surface-3);
+          border: 1px solid var(--border);
+          color: var(--text-primary);
+          flex-shrink: 0;
+          margin-top: 0.125rem;
+          user-select: none;
+        }
+
+        .tiptap-editor-content .tech-callout__content {
+          flex: 1;
+          min-width: 0;
+        }
+
+        .tiptap-editor-content .tech-callout__content > p:first-child {
+          margin-top: 0;
+        }
+
+        .tiptap-editor-content .tech-callout__content > p:last-child {
+          margin-bottom: 0;
+        }
+
+        .tiptap-editor-content .tech-accordion {
+          margin: 1rem 0;
+          border: 1px solid var(--border);
+          border-radius: 0.75rem;
+          background: transparent;
+          overflow: hidden;
+        }
+
+        .tiptap-editor-content .tech-accordion__item {
+          position: relative;
+        }
+
+        .tiptap-editor-content .tech-accordion__item + .tech-accordion__item {
+          border-top: 1px solid var(--border);
+        }
+
+        .tiptap-editor-content .tech-accordion__editor-chevron {
+          position: absolute;
+          left: 0.75rem;
+          top: 0.78rem;
+          width: 1.5rem;
+          height: 1.5rem;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          background: transparent;
+          border: none;
+          color: var(--text-secondary);
+          cursor: pointer;
+          border-radius: 0.25rem;
+          padding: 0;
+          z-index: 2;
+          transition: transform 0.15s ease, color 0.15s ease;
+        }
+
+        .tiptap-editor-content .tech-accordion__item.is-open .tech-accordion__editor-chevron {
+          transform: rotate(90deg);
+          color: var(--text-primary);
+        }
+
+        .tiptap-editor-content .tech-accordion__editor-actions {
+          position: absolute;
+          right: 0.625rem;
+          top: 0.65rem;
+          display: inline-flex;
+          align-items: center;
+          gap: 0.25rem;
+          z-index: 2;
+        }
+
+        .tiptap-editor-content .tech-accordion__editor-btn {
+          background: var(--surface-2);
+          border: 1px solid var(--border);
+          color: var(--text-secondary);
+          font-size: 0.7rem;
+          font-weight: 500;
+          padding: 0.15rem 0.45rem;
+          border-radius: 0.25rem;
+          cursor: pointer;
+          line-height: 1.3;
+        }
+
+        .tiptap-editor-content .tech-accordion__editor-btn:hover {
+          color: var(--text-primary);
+          border-color: var(--accent);
+        }
+
+        .tiptap-editor-content .tech-accordion__editor-btn--danger:hover {
+          color: var(--error, #ef4444);
+          border-color: var(--error, #ef4444);
+        }
+
+        .tiptap-editor-content .tech-accordion__summary {
+          padding: 0.8125rem 5.5rem 0.8125rem 2.5rem;
+          font-size: 0.9375rem;
+          font-weight: 500;
+          color: var(--text-primary);
+          line-height: 1.45;
+        }
+
+        .tiptap-editor-content .tech-accordion__item:not(.is-open) .tech-accordion__content {
+          display: none;
+        }
+
+        .tiptap-editor-content .tech-accordion__content {
+          padding: 0.125rem 1.25rem 1rem 1.25rem;
+        }
+
+        .tiptap-editor-content .tech-accordion__content > :first-child {
+          margin-top: 0;
+        }
+
+        .tiptap-editor-content .tech-accordion__content > :last-child {
+          margin-bottom: 0;
+        }
+
+        .tiptap-editor-content .tech-steps {
+          counter-reset: tech-step;
+          margin: 1rem 0;
+          display: flex;
+          flex-direction: column;
+          position: relative;
+          isolation: isolate;
+        }
+
+        .tiptap-editor-content .tech-step {
+          counter-increment: tech-step;
+          position: relative;
+          padding-left: 2.875rem;
+          padding-bottom: 1.5rem;
+          box-sizing: border-box;
+        }
+
+        .tiptap-editor-content .tech-step:last-child {
+          padding-bottom: 0.25rem;
+        }
+
+        .tiptap-editor-content .tech-step::before {
+          content: counter(tech-step);
+          position: absolute;
+          left: 0;
+          top: 0;
+          width: 1.95rem;
+          height: 1.95rem;
+          border-radius: 9999px;
+          background: var(--surface-2);
+          border: 1px solid var(--border);
+          color: var(--text-primary);
+          font-size: 0.875rem;
+          font-weight: 500;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          line-height: 1;
+          box-sizing: border-box;
+          z-index: 1;
+        }
+
+        .tiptap-editor-content .tech-step::after {
+          content: "";
+          position: absolute;
+          left: 0.975rem;
+          transform: translateX(-0.5px);
+          top: 0.975rem;
+          bottom: -0.975rem;
+          width: 1px;
+          background: var(--border);
+          z-index: 0;
+        }
+
+        .tiptap-editor-content .tech-step:last-child::after {
+          bottom: 0;
+        }
+
+        .tiptap-editor-content .tech-step__editor-actions {
+          position: absolute;
+          right: 0.25rem;
+          top: 0.25rem;
+          display: inline-flex;
+          align-items: center;
+          gap: 0.25rem;
+          z-index: 2;
+        }
+
+        .tiptap-editor-content .tech-step__editor-btn {
+          background: var(--surface-2);
+          border: 1px solid var(--border);
+          color: var(--text-secondary);
+          font-size: 0.7rem;
+          font-weight: 500;
+          padding: 0.15rem 0.45rem;
+          border-radius: 0.25rem;
+          cursor: pointer;
+          line-height: 1.3;
+        }
+
+        .tiptap-editor-content .tech-step__editor-btn:hover {
+          color: var(--text-primary);
+          border-color: var(--accent);
+        }
+
+        .tiptap-editor-content .tech-step__editor-btn--danger:hover {
+          color: var(--error, #ef4444);
+          border-color: var(--error, #ef4444);
+        }
+
+        .tiptap-editor-content .tech-step__title {
+          font-size: 1.125rem;
+          font-weight: 600;
+          line-height: 1.55;
+          min-height: 1.95rem;
+          padding-top: 0.1rem;
+          box-sizing: border-box;
+          color: var(--text-primary);
+          margin: 0 0 0.625rem 0;
+          padding-right: 5.5rem;
+        }
+
+        .tiptap-editor-content .tech-step__content > :first-child {
+          margin-top: 0;
+        }
+
+        .tiptap-editor-content .tech-step__content > :last-child {
+          margin-bottom: 0;
+        }
+
+        .tiptap-kbd-popover {
+          position: absolute;
+          top: calc(100% + 4px);
+          left: 0;
+          width: 215px;
+          background: var(--surface-2);
+          border: 1px solid var(--border);
+          border-radius: 0.5rem;
+          padding: 0.5rem;
+          box-shadow: 0 8px 20px rgba(0, 0, 0, 0.25);
+          z-index: 200;
+          display: flex;
+          flex-direction: column;
+          gap: 0.45rem;
+        }
+
+        .tiptap-kbd-chips {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 0.25rem;
+        }
+
+        .tiptap-kbd-chip {
+          min-width: 1.65rem;
+          height: 1.6rem;
+          padding: 0 0.4rem;
+          background: var(--surface-3);
+          border: 1px solid var(--border);
+          border-radius: 0.3rem;
+          color: var(--text-primary);
+          font-size: 0.75rem;
+          font-weight: 500;
+          cursor: pointer;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+        }
+
+        .tiptap-kbd-chip:hover {
+          border-color: var(--accent);
+          color: var(--accent);
+        }
+
+        .tiptap-kbd-input-row {
+          display: flex;
+          gap: 0.35rem;
+        }
+
+        .tiptap-kbd-input {
+          flex: 1;
+          min-width: 0;
+          padding: 0.3rem 0.45rem;
+          background: var(--surface-1);
+          border: 1px solid var(--border);
+          border-radius: 0.3rem;
+          color: var(--text-primary);
+          font-size: 0.75rem;
+          outline: none;
+        }
+
+        .tiptap-kbd-add {
+          padding: 0.3rem 0.55rem;
+          background: var(--button-primary-bg, var(--accent));
+          border: none;
+          border-radius: 0.3rem;
+          color: var(--button-primary-text, #14161A);
+          font-size: 0.75rem;
+          font-weight: 500;
+          cursor: pointer;
         }
         
         .tiptap-editor-content pre code { 
           background: none; 
+          border: none;
           padding: 0; 
           color: inherit; 
         }
@@ -793,11 +1331,21 @@ export const TipTapEditor = component$<TipTapEditorProps>(({ value, placeholder 
           max-width: 100%;
           width: 100%; 
           height: auto;
-          min-height: 400px;
           border-radius: 0.5rem; 
           margin: 1rem 0; 
-          aspect-ratio: 16/9;
+          aspect-ratio: 16 / 9;
           display: block;
+          border: none;
+        }
+
+        .tiptap-editor-content .video-wrapper {
+          margin: 1rem 0;
+          max-width: 100%;
+          width: 100%;
+        }
+
+        .tiptap-editor-content .video-wrapper iframe {
+          margin: 0;
         }
 
         /* YouTube embed from TipTap extension */
@@ -810,9 +1358,11 @@ export const TipTapEditor = component$<TipTapEditorProps>(({ value, placeholder 
         .tiptap-editor-content div[data-youtube-video] iframe {
           max-width: 100%;
           width: 100%;
-          height: 480px;
+          height: auto;
+          aspect-ratio: 16 / 9;
           border-radius: 0.5rem;
           display: block;
+          margin: 0;
         }
 
         /* Task List styles */
@@ -1024,11 +1574,11 @@ export const TipTapEditor = component$<TipTapEditorProps>(({ value, placeholder 
         /* Standalone mode (for ArticleForm, ProductForm, JobsForm, SectionEditorModal) */
         <>
           <div class="tiptap-toolbar">
-            <div class="tiptap-picker">
+            <div class="tiptap-picker" ref={dropdownButtonRef}>
               <button
-                ref={dropdownButtonRef}
                 type="button"
                 class="tiptap-picker-label"
+                onMouseDown$={(e) => e.preventDefault()}
                 onClick$={() => {
                   showHeadingDropdown.value = !showHeadingDropdown.value;
                 }}
@@ -1078,6 +1628,66 @@ export const TipTapEditor = component$<TipTapEditorProps>(({ value, placeholder 
             >
               <LuStrikethrough style="width:16px;height:16px;" />
             </button>
+            <button
+              type="button"
+              class={`tiptap-btn ${isCode.value ? "is-active" : ""}`}
+              onClick$={() => toggleFormat('code')}
+              title="Inline Code"
+            >
+              <LuCode style="width:16px;height:16px;" />
+            </button>
+            <div class="tiptap-picker" ref={kbdDropdownRef}>
+              <button
+                type="button"
+                class={`tiptap-btn ${isKbd.value ? "is-active" : ""}`}
+                onClick$={handleKbdToolbarClick}
+                title="Keyboard Key"
+              >
+                <LuKeyboard style="width:16px;height:16px;" />
+              </button>
+              {showKbdDropdown.value && (
+                <div class="tiptap-kbd-popover" onMouseDown$={(e) => e.stopPropagation()}>
+                  <div class="tiptap-kbd-chips">
+                    {["⌘", "⇧", "⌥", "⌃", "↵", "⇥", "Esc"].map((sym) => (
+                      <button
+                        key={sym}
+                        type="button"
+                        class="tiptap-kbd-chip"
+                        onClick$={() => insertKbdFromPicker(sym)}
+                      >
+                        {sym}
+                      </button>
+                    ))}
+                  </div>
+                  <div class="tiptap-kbd-input-row">
+                    <input
+                      type="text"
+                      class="tiptap-kbd-input"
+                      placeholder="Key (e.g. N)"
+                      value={kbdInputValue.value}
+                      onInput$={(e) => {
+                        kbdInputValue.value = (e.target as HTMLInputElement).value;
+                      }}
+                      onKeyDown$={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          insertKbdFromPicker();
+                        } else if (e.key === "Escape") {
+                          showKbdDropdown.value = false;
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      class="tiptap-kbd-add"
+                      onClick$={() => insertKbdFromPicker()}
+                    >
+                      Add
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
 
             <button
               type="button"
@@ -1118,12 +1728,47 @@ export const TipTapEditor = component$<TipTapEditorProps>(({ value, placeholder 
               onClick$={() => toggleFormat('codeBlock')}
               title="Code Block"
             >
-              <LuCode style="width:16px;height:16px;" />
+              <LuSquareCode style="width:16px;height:16px;" />
+            </button>
+            <button
+              type="button"
+              class={`tiptap-btn ${isHeaderCodeBlock.value ? "is-active" : ""}`}
+              onClick$={() => toggleFormat('headerCodeBlock')}
+              title="Code Block with Header"
+            >
+              <LuFileCode2 style="width:16px;height:16px;" />
+            </button>
+            <button
+              type="button"
+              class={`tiptap-btn ${isInfoCard.value ? "is-active" : ""}`}
+              onClick$={() => toggleFormat('infoCard')}
+              title="Info Card"
+            >
+              <LuInfo style="width:16px;height:16px;" />
+            </button>
+            <button
+              type="button"
+              class={`tiptap-btn ${isAccordion.value ? "is-active" : ""}`}
+              onMouseDown$={(e) => e.preventDefault()}
+              onClick$={() => toggleFormat('accordion')}
+              title="Accordion"
+            >
+              <LuChevronDownSquare style="width:16px;height:16px;" />
+            </button>
+            <button
+              type="button"
+              class={`tiptap-btn ${isSteps.value ? "is-active" : ""}`}
+              onMouseDown$={(e) => e.preventDefault()}
+              onClick$={() => toggleFormat('steps')}
+              title="Steps (Numbered Walkthrough)"
+            >
+              <LuListTree style="width:16px;height:16px;" />
             </button>
 
             <button
               type="button"
               class={`tiptap-btn ${isLink.value ? "is-active" : ""}`}
+              onMouseDown$={(e) => e.preventDefault()}
               onClick$={addLink}
               title="Link"
             >
@@ -1132,6 +1777,7 @@ export const TipTapEditor = component$<TipTapEditorProps>(({ value, placeholder 
             <button
               type="button"
               class="tiptap-btn"
+              onMouseDown$={(e) => e.preventDefault()}
               onClick$={addImage}
               title="Image"
             >
@@ -1140,6 +1786,7 @@ export const TipTapEditor = component$<TipTapEditorProps>(({ value, placeholder 
             <button
               type="button"
               class="tiptap-btn"
+              onMouseDown$={(e) => e.preventDefault()}
               onClick$={addVideo}
               title="Video"
             >
@@ -1244,6 +1891,16 @@ export const TipTapEditor = component$<TipTapEditorProps>(({ value, placeholder 
               </svg>
             </div>
           </div>
+
+          <TipTapActionModals
+            modalType={actionModalType}
+            savedRange={savedSelectionRange}
+            initialLinkUrl={initialLinkUrl}
+            hadLinkActive={hadLinkActive}
+            editorContainerRef={editorRef}
+            zIndex={100020}
+            onSync$={syncToolbarFlags}
+          />
         </>
       )}
     </div>

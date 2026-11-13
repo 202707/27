@@ -50,6 +50,7 @@ pub fn get_all_known_schema_sql() -> Vec<&'static str> {
         crate::db::schema::affiliate::SCHEMA_SQL,
         crate::db::schema::forms::SCHEMA_SQL,
         crate::db::schema::jobs::SCHEMA_SQL,
+        crate::db::schema::domains::MY_DOMAINS_SCHEMA,
     ]
     .concat()
 }

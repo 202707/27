@@ -55,6 +55,7 @@ import {
   getCachedSessionMessages,
   setCachedSessionMessages,
   setCachedSessionsList,
+  getCachedCommandsList,
 } from "~/lib/agent-config";
 import {
   startChatSession,
@@ -469,7 +470,8 @@ export const AgentChatSidebar = component$(() => {
   });
 
   const autoDetectDomainFromText = $((text: string) => {
-    const domain = detectDomainFromCommand(text);
+    const cachedCmds = getCachedCommandsList();
+    const domain = detectDomainFromCommand(text, cachedCmds);
     if (domain && selectedDomain.value !== domain && isDomainAvailable(domain, appCtx.installedApps.value)) {
       selectedDomain.value = domain;
       slashTab.value = domain;
@@ -486,7 +488,7 @@ export const AgentChatSidebar = component$(() => {
     if (commandId) {
       sourceCommandId.value = commandId;
     } else {
-      const resolved = resolveCommandIdFromText(text);
+      const resolved = resolveCommandIdFromText(text, getCachedCommandsList());
       if (resolved) sourceCommandId.value = resolved;
     }
     autoDetectDomainFromText(text);
@@ -495,112 +497,6 @@ export const AgentChatSidebar = component$(() => {
       textareaRef.value.focus();
       textareaRef.value.style.height = "auto";
       textareaRef.value.style.height = `${Math.min(Math.max(textareaRef.value.scrollHeight, 36), 220)}px`;
-    }
-  });
-
-  // Auto-resize textarea whenever inputValue changes
-  // eslint-disable-next-line qwik/no-use-visible-task
-  useVisibleTask$(({ track }) => {
-    track(() => inputValue.value);
-    const textarea = textareaRef.value;
-    if (textarea) {
-      if (textarea.value !== inputValue.value) {
-        textarea.value = inputValue.value;
-      }
-      textarea.style.height = "auto";
-      textarea.style.height = `${Math.min(Math.max(textarea.scrollHeight, 36), 220)}px`;
-    }
-  });
-
-  // Auto-start a new chat session when sidebar is opened after 60s of closure/inactivity
-  // eslint-disable-next-line qwik/no-use-visible-task
-  useVisibleTask$(({ track }) => {
-    const isSidebarOpen = track(() => appCtx.agentChatOpen.value);
-    if (isSidebarOpen) {
-      let closedDuration = Infinity;
-      try {
-        const storedClosedAt = localStorage.getItem("bk-agent-sidebar-closed-at");
-        if (storedClosedAt) {
-          const parsed = parseInt(storedClosedAt, 10);
-          if (!isNaN(parsed)) {
-            closedDuration = Date.now() - parsed;
-          }
-        }
-      } catch (err) {
-        console.debug("Failed to read sidebar closed timestamp:", err);
-      }
-
-      // Real-time route-based domain sync on open
-      const routeDomain = detectDomainFromRoute(loc.url.pathname);
-      if (routeDomain) {
-        selectedDomain.value = routeDomain;
-        slashTab.value = routeDomain;
-      } else {
-        const def = resolveDefaultDomain(appCtx.installedApps.value, loc.url.pathname);
-        selectedDomain.value = def;
-        if (def !== "all") {
-          slashTab.value = def as any;
-        }
-      }
-
-      // If closed for 60s or more, or if no active session, start a new chat
-      if (closedDuration >= 60000 || !currentSessionId.value) {
-        handleNewChat();
-      } else {
-        setTimeout(() => textareaRef.value?.focus(), 50);
-      }
-
-      listChatSessions().then((list) => {
-        sessions.value = list;
-      }).catch((err) => {
-        console.debug("Failed to list chat sessions on open:", err);
-      });
-    } else {
-      // Record closing timestamp
-      try {
-        localStorage.setItem("bk-agent-sidebar-closed-at", String(Date.now()));
-      } catch (err) {
-        console.debug("Failed to set sidebar closed timestamp:", err);
-      }
-    }
-  });
-
-  // Real-time Route & App Domain Synchronizer:
-  // Dynamically adapts domain as user navigates between Shop, CRM, CMS routes
-  // eslint-disable-next-line qwik/no-use-visible-task
-  useVisibleTask$(({ track }) => {
-    const pathname = track(() => loc.url.pathname);
-    const apps = track(() => appCtx.installedApps.value);
-    const routeDomain = detectDomainFromRoute(pathname);
-    if (routeDomain) {
-      if (selectedDomain.value !== routeDomain) {
-        selectedDomain.value = routeDomain;
-        slashTab.value = routeDomain;
-      }
-    } else {
-      const def = resolveDefaultDomain(apps, pathname);
-      if (selectedDomain.value !== def) {
-        selectedDomain.value = def;
-        if (def !== "all") {
-          slashTab.value = def as any;
-        }
-      }
-    }
-  });
-
-  const loadSessions = $(async () => {
-    try {
-      const list = await listChatSessions();
-      sessions.value = list;
-      // Auto-select latest active or previous session
-      const firstSession = list.length > 0 ? list[0] : null;
-      if (firstSession && !currentSessionId.value) {
-        await selectSession(firstSession.id);
-      } else if (!currentSessionId.value) {
-        await handleNewChat();
-      }
-    } catch (err: any) {
-      console.error("Failed to load chat sessions:", err);
     }
   });
 
@@ -859,6 +755,112 @@ export const AgentChatSidebar = component$(() => {
 
   const handleNewChat = $(async () => {
     await handleNewChatWith();
+  });
+
+  // Auto-resize textarea whenever inputValue changes
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(({ track }) => {
+    track(() => inputValue.value);
+    const textarea = textareaRef.value;
+    if (textarea) {
+      if (textarea.value !== inputValue.value) {
+        textarea.value = inputValue.value;
+      }
+      textarea.style.height = "auto";
+      textarea.style.height = `${Math.min(Math.max(textarea.scrollHeight, 36), 220)}px`;
+    }
+  });
+
+  // Auto-start a new chat session when sidebar is opened after 60s of closure/inactivity
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(({ track }) => {
+    const isSidebarOpen = track(() => appCtx.agentChatOpen.value);
+    if (isSidebarOpen) {
+      let closedDuration = Infinity;
+      try {
+        const storedClosedAt = localStorage.getItem("bk-agent-sidebar-closed-at");
+        if (storedClosedAt) {
+          const parsed = parseInt(storedClosedAt, 10);
+          if (!isNaN(parsed)) {
+            closedDuration = Date.now() - parsed;
+          }
+        }
+      } catch (err) {
+        console.debug("Failed to read sidebar closed timestamp:", err);
+      }
+
+      // Real-time route-based domain sync on open
+      const routeDomain = detectDomainFromRoute(loc.url.pathname);
+      if (routeDomain) {
+        selectedDomain.value = routeDomain;
+        slashTab.value = routeDomain;
+      } else {
+        const def = resolveDefaultDomain(appCtx.installedApps.value, loc.url.pathname);
+        selectedDomain.value = def;
+        if (def !== "all") {
+          slashTab.value = def as any;
+        }
+      }
+
+      // If closed for 60s or more, or if no active session, start a new chat
+      if (closedDuration >= 60000 || !currentSessionId.value) {
+        handleNewChat();
+      } else {
+        setTimeout(() => textareaRef.value?.focus(), 50);
+      }
+
+      listChatSessions().then((list) => {
+        sessions.value = list;
+      }).catch((err) => {
+        console.debug("Failed to list chat sessions on open:", err);
+      });
+    } else {
+      // Record closing timestamp
+      try {
+        localStorage.setItem("bk-agent-sidebar-closed-at", String(Date.now()));
+      } catch (err) {
+        console.debug("Failed to set sidebar closed timestamp:", err);
+      }
+    }
+  });
+
+  // Real-time Route & App Domain Synchronizer:
+  // Dynamically adapts domain as user navigates between Shop, CRM, CMS routes
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(({ track }) => {
+    const pathname = track(() => loc.url.pathname);
+    const apps = track(() => appCtx.installedApps.value);
+    const routeDomain = detectDomainFromRoute(pathname);
+    if (routeDomain) {
+      if (selectedDomain.value !== routeDomain) {
+        selectedDomain.value = routeDomain;
+        slashTab.value = routeDomain;
+      }
+    } else {
+      const def = resolveDefaultDomain(apps, pathname);
+      if (selectedDomain.value !== def) {
+        selectedDomain.value = def;
+        if (def !== "all") {
+          slashTab.value = def as any;
+        }
+      }
+    }
+  });
+
+  const loadSessions = $(async () => {
+    try {
+      const list = await listChatSessions();
+      sessions.value = list;
+      // Auto-select latest active or previous session
+      const firstSession = list.length > 0 ? list[0] : null;
+      if (firstSession && !currentSessionId.value) {
+        await selectSession(firstSession.id);
+      } else if (!currentSessionId.value) {
+        await handleNewChat();
+      }
+    } catch (err: any) {
+      console.error("Failed to load chat sessions:", err);
+    }
   });
 
   const handleNewChatAction = $((mode: NewChatMode) => {
@@ -1516,7 +1518,7 @@ export const AgentChatSidebar = component$(() => {
     autoMenuOpen.value = false;
 
     // Auto-sync Domain Selector if explicit domain command is used
-    const detectedDomain = detectDomainFromCommand(text);
+    const detectedDomain = detectDomainFromCommand(text, getCachedCommandsList());
     if (detectedDomain && isDomainAvailable(detectedDomain, appCtx.installedApps.value)) {
       selectedDomain.value = detectedDomain;
       slashTab.value = detectedDomain;

@@ -30,6 +30,7 @@ pub mod community;
 pub mod community_triggers;
 pub mod content;
 pub mod crm;
+pub mod domains;
 pub mod email;
 pub mod feedback;
 pub mod forms;

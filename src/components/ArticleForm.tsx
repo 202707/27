@@ -168,7 +168,7 @@ export const ArticleForm = component$<ArticleFormProps>((props) => {
     <SlideOver
       open={props.isOpen}
       title={props.isEditing ? `Edit ${entityLabel}` : `New ${entityLabel}`}
-      width="50%"
+      width="calc(50% + 2rem)"
       onClose$={handleClose$}
     >
       <div style="display:flex;flex-direction:column;gap:1.25rem;">

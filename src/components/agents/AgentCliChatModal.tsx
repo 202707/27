@@ -103,7 +103,7 @@ const CLI_DOMAIN_OPTIONS = [
   { id: "all", name: "All Agents", shortName: "All Agents" },
   { id: "shop", name: "Shop & Stock", shortName: "Shop" },
   { id: "crm", name: "CRM & Leads", shortName: "CRM" },
-  { id: "content", name: "Content & Blog", shortName: "CMS" },
+  { id: "content", name: "Blog, Docs & Guides", shortName: "Content" },
 ];
 
 const getCliDomainIcon = (id: string) => {
@@ -1332,7 +1332,12 @@ const ToolResultCard = component$<{ tool: UiToolAction }>(({ tool }) => {
         return <LuUserCheck class="w-3.5 h-3.5 text-purple-500" />;
       case "create_post":
       case "publish_post":
+      case "blog_post_create":
+      case "content_update":
         return <LuPenTool class="w-3.5 h-3.5 text-pink-500" />;
+      case "content_list":
+      case "content_get":
+        return <LuFileText class="w-3.5 h-3.5 text-purple-500" />;
       default:
         return <LuLayers class="w-3.5 h-3.5 text-indigo-500" />;
     }
@@ -1357,9 +1362,17 @@ const ToolResultCard = component$<{ tool: UiToolAction }>(({ tool }) => {
       case "search_contacts":
         return "Search Customer Database";
       case "create_post":
-        return "Draft CMS Post";
+        return "Draft Blog Post";
       case "publish_post":
-        return "Publish CMS Post";
+        return "Publish Blog Post";
+      case "blog_post_create":
+        return "Article Created";
+      case "content_list":
+        return "Articles Listed";
+      case "content_get":
+        return "Article Loaded";
+      case "content_update":
+        return "Article Updated";
       default:
         return tool.tool.replace(/_/g, " ");
     }

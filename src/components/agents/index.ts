@@ -33,5 +33,7 @@ export {
   type ToolCatalogItem,
   DEFAULT_CATALOG_TOOLS,
   TOOL_DOMAIN_INFO,
+  normalizeCatalogTools,
 } from "./AgentToolsPicker";
 export { CommandSelector, type CommandSelectorProps } from "./CommandSelector";
+export { ContentCmsToggle, type ContentCmsToggleProps } from "./ContentCmsToggle";

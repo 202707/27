@@ -217,4 +217,74 @@ To eliminate delays during Apple Review:
   - Hardware peripheral clarification (No physical printers or scanners needed to evaluate).
 - Upload this PDF directly into the **Attachment** field in App Store Connect under **App Review Information**.
 
+---
+
+## 7. Resolution: iOS Launch Crash (`-[UIApplication _connectUISceneFromFBSScene:transitionContext:]`) & Production Vendoring (Build 26)
+
+### 7.1 The Symptom
+On physical iPhones, iPads, and Mac ("Designed for iPad") running iOS 18+ / macOS Sequoia, installed TestFlight builds (`0.0.23` and early `0.0.24`) crashed immediately upon launch with a segmentation fault (`SIGSEGV` / `EXC_BAD_ACCESS`):
+
+```text
+Thread 0 Crashed:
+libobjc.A.dylib: objc_retain + 16
+UIKitCore: -[UIApplication _connectUISceneFromFBSScene:transitionContext:] + 1268
+UIKitCore: -[UIApplication workspace:didCreateScene:withTransitionContext:completion:] + 312
+UIKitCore: UIApplicationMain + 336
+BusinessKit: main
+dyld: start
+```
+
+### 7.2 The Two Root Causes
+1. **Tao iOS Scene Memory Bug (Use-After-Free)**:
+   In `tao-0.35.3/src/platform_impl/ios/view.rs` (`configuration_for_connecting_scene_session`):
+   ```rust
+   // Buggy upstream code:
+   Retained::as_ptr(&config) as _
+   ```
+   `config` was an owned `Retained<UISceneConfiguration>`. When returning, Rust dropped `config`, immediately releasing the Objective-C object from memory before UIKit could retain it. When UIKit subsequently called `objc_retain` during `-[UIApplication _connectUISceneFromFBSScene:transitionContext:]`, it dereferenced freed memory, causing an instant `SIGSEGV`.
+
+2. **CI Cache Timing (Why GitHub Actions uploaded unpatched code)**:
+   A dynamic patch script in `scripts/build-ios.js` attempted to patch `~/.cargo/registry/src/` before Cargo fetched crates. On clean GitHub Actions runners (`macos-15`), `~/.cargo/registry/src/` did not exist yet at script startup, so the runner built the original buggy Tao crate from crates.io.
+
+3. **Apple App Store Connect 409 Conflict**:
+   Apple rejects uploads if `CFBundleVersion` does not strictly increase. Re-uploading with `0.0.24` failed with:
+   `409 Conflict: The bundle version must be higher than the previously uploaded version: '0.0.24'`.
+
+### 7.3 The Permanent Industry-Standard Resolution
+1. **Autoreleased Scene Pointer**:
+   Fixed the return value in Tao's scene configuration to autorelease the pointer across the Objective-C boundary:
+   ```rust
+   Retained::autorelease_return(config) as _
+   ```
+2. **Vendored Crate with Cargo Override**:
+   Vendored the patched `tao 0.35.3` crate into `src-tauri/crates/tao` and configured Cargo's official override in `src-tauri/Cargo.toml`:
+   ```toml
+   [patch.crates-io]
+   tao = { path = "crates/tao" }
+   ```
+   This guarantees that both local developer machines and headless CI runners in GitHub Actions always compile the patched Tao binary directly from the repository.
+3. **Surgical Lint Isolation**:
+   Because Cargo treats path-patched crates as local workspace code, upstream deprecation notices were exposed. In `src-tauri/crates/tao/src/lib.rs`, isolated and silenced strictly the 5 specific upstream lints without broad suppression:
+   ```rust
+   #![allow(
+     deprecated,
+     unused_imports,
+     unused_unsafe,
+     dead_code,
+     static_mut_refs,
+     ...
+   )]
+   ```
+   *Note: In Rust, crate attributes (`#!`) are crate-scoped; they strictly apply only to `tao` and never suppress warnings or errors in `businesskit` application code.*
+4. **Monotonic Build Versioning**:
+   - Marketing Version (`CFBundleShortVersionString`): **`0.0.24`**
+   - iOS Bundle Version (`CFBundleVersion`): **`26`**
+   - Android Version Code (`versionCode`): **`26`**
+
+### 7.4 Verification & Live Production Sign-Off
+- **Local Device**: Verified deployment and execution via `npm run ios:dev` on physical iPad and iPhone.
+- **GitHub Actions**: Compiled cleanly on `macos-15` runner without warnings and uploaded archive to TestFlight.
+- **Physical iPhone Production Validation**: Installed `BusinessKit 0.0.24 (Build 26)` directly via Apple TestFlight on physical iPhone; verified clean launch into the UI with **0 crashes**.
+
+
 

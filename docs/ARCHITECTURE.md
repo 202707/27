@@ -76,8 +76,27 @@ BusinessKit features a dual in-app engine and an external MCP integration:
 - **Embedded MCP Stdio Server (`mcp_server.rs`)**: Invoking the desktop binary as `./businesskit --mcp --profile <id>` exposes the BusinessKit toolbelt over stdio JSON-RPC 2.0 to external coding agents.
 - **Unified Toolbelt & Strict Security Boundary (`tools/mod.rs`)**:
   - `ToolCtx` carries `&TursoConn` exclusively for the active profile's UserDB. Zero access to Central DB.
-  - Covers inventory goods receipt (`inventory_receive_purchase_invoice`), pricing updates (`product_update_pricing`), stock adjustments (`inventory_add_stock`), invoice drafting/issuance (`invoice_create`, `invoice_send`), CRM contacts (`contact_create`, `contact_update`), blog publishing (`blog_post_create`), website pages (`page_create`, `page_publish`, `page_list`), and discovery (`system_get_capabilities`).
-  - **Fast-Path Slash Resolver**: Maps explicit commands (e.g. `/receive-stock`, `/inventory`, `/bill`) directly to target tools to eliminate context bloat.
+  - Covers 25 specialized discovery tool specifications spanning 6 core domains:
+    - **Shop**: Inventory goods receipt (`inventory_receive_purchase_invoice`), pricing updates (`product_update_pricing`), stock adjustments (`inventory_add_stock`), inventory levels (`inventory_get_levels`), invoice drafting/issuance (`invoice_create`, `invoice_send`), sale billing (`shop_create_new_bill`).
+    - **CRM**: Contact creation and updates (`contact_create`, `contact_update`).
+    - **Content / CMS**: Article drafting (`blog_post_create`), article search/listing (`content_list`), single article retrieval (`content_get`), metadata/content updates (`content_update`), with automatic dual `cms_id` and `cms_slug` resolution and reading-time calculation.
+    - **Pages**: Website page lifecycle (`page_create`, `page_get`, `page_update`, `page_publish`, `page_list`), custom component retrieval/authoring (`component_create`, `component_list`, `component_get`), and section schema inspection (`page_get_section_schema`).
+    - **Domains**: Domain monitoring, DNS lookup, WHOIS/RDAP checks, expiring domain alerts (`domain_list_expiring`), and agent note recording (`domain_set_agent_notes`).
+    - **System**: Platform capability discovery (`system_get_capabilities`), profile listing (`profile_list`), and profile switching (`profile_switch`).
+  - **Fast-Path Slash Resolver**: Maps explicit commands (e.g. `/write-blog`, `/write-newsletter`, `/write-docs`, `/write-guide`, `/receive-stock`, `/inventory`, `/bill`) directly to target tools to eliminate context bloat.
+- **Modular Prompt Engineering & Dynamic Context Builder (`prompts/`)**:
+  - Replaces monolithic system prompt dumps with fine-grained, domain-specialized prompt generators (`prompts/content.rs`, `shop.rs`, `crm.rs`, `pages.rs`, `domains.rs`, `system.rs`).
+  - **Zero Context Waste**: Injects only guidelines relevant to the active command and domain, avoiding token inflation and conflicting instructions.
+  - **Content & CMS Hub Specialization**: Replaced ambiguous generic "CMS" guidance with specialized directives tailored to target hubs:
+    - **Blog**: Engaging storytelling, subheadings, key takeaways, pull quotes.
+    - **Newsletter (`n`)**: Issue numbering, curated links, section highlights, call-to-actions.
+    - **Docs**: Technical precision, prerequisite cards, step-by-step instructions, code snippets with file headers.
+    - **Guides**: Actionable workflows, best practice callouts, FAQ accordions.
+    - **Custom Hubs**: Dynamic adaptation to custom CMS slug and description.
+  - **Strict Semantic HTML Output**: All agent content generation outputs rich semantic HTML (`<div class="info-card [note|tip|warning|important|caution]">`, `<ol class="steps-list">`, `<details class="accordion-item">`, `<kbd class="tech-kbd">`, `<pre data-filename="..."><code>`) matching TipTap frontend extensions, while explicitly forbidding raw Markdown or top-level `<h1>` headings.
+- **Command Scoping & Hub Binding (`commands.rs`, `schema/agents.rs`)**:
+  - `agent_commands` table carries `cms_id` and `cms_slug` columns, binding custom commands directly to specific content hubs.
+  - Commands support explicit tool whitelist scoping, injecting only required tool schemas to minimize payload budget.
 - **Agent Analytics & Cost Accounting (`analytics.rs`)**:
   - Automatically aggregates token counts and costs across model families.
   - Computes rolling 7d, 30d, 12m metrics and breakdown by provider/model/tool.
