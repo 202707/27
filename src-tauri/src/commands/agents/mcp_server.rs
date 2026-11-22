@@ -501,20 +501,68 @@ mod tests {
         let mcp_tools: Vec<Value> = catalog
             .iter()
             .map(|tool| {
+                let mut schema = tool.input_schema.clone();
+                if let Some(props) = schema.get_mut("properties").and_then(Value::as_object_mut) {
+                    props.insert("profile_id".to_string(), json!({
+                        "type": "string",
+                        "description": "Optional organization profile ID override"
+                    }));
+                }
                 json!({
                     "name": tool.name,
                     "description": tool.description,
-                    "inputSchema": tool.input_schema
+                    "inputSchema": schema
                 })
             })
             .collect();
 
-        assert_eq!(mcp_tools.len(), 25);
+        assert_eq!(mcp_tools.len(), 34);
         for t in &mcp_tools {
             assert!(t.get("name").is_some());
             assert!(t.get("description").is_some());
-            assert!(t.get("inputSchema").is_some());
+            let schema = t.get("inputSchema").expect("inputSchema must exist");
+            assert!(schema.get("properties").is_some());
+            let props = schema.get("properties").unwrap();
+            assert!(props.get("profile_id").is_some(), "profile_id must be in properties for tool: {:?}", t.get("name"));
         }
+    }
+
+    #[test]
+    fn test_per_call_profile_resolution() {
+        let default_session_profile = "profile-default-111".to_string();
+
+        // Case 1: No profile_id in arguments -> falls back to session profile
+        let args_no_override = json!({ "title": "Test Title" });
+        let target_1 = args_no_override
+            .get("profile_id")
+            .and_then(Value::as_str)
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_string())
+            .unwrap_or_else(|| default_session_profile.clone());
+        assert_eq!(target_1, "profile-default-111");
+
+        // Case 2: Explicit profile_id in arguments -> overrides session profile
+        let args_with_override = json!({ "profile_id": "profile-override-222", "title": "Test Title" });
+        let target_2 = args_with_override
+            .get("profile_id")
+            .and_then(Value::as_str)
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_string())
+            .unwrap_or_else(|| default_session_profile.clone());
+        assert_eq!(target_2, "profile-override-222");
+
+        // Case 3: Empty string profile_id in arguments -> falls back to session profile
+        let args_empty_override = json!({ "profile_id": "  ", "title": "Test Title" });
+        let target_3 = args_empty_override
+            .get("profile_id")
+            .and_then(Value::as_str)
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_string())
+            .unwrap_or_else(|| default_session_profile.clone());
+        assert_eq!(target_3, "profile-default-111");
     }
 
     #[test]

@@ -19,6 +19,7 @@ pub mod content;
 pub mod crm;
 pub mod domains;
 pub mod helpers;
+pub mod inbox;
 pub mod pages;
 pub mod shop;
 
@@ -562,6 +563,125 @@ pub fn registry() -> Vec<ToolSpec> {
                 "required": ["id", "text"]
             }),
         },
+        // ── Inbox Tools ──────────────────────────────────────────────────────────
+        ToolSpec {
+            name: "inbox_tool_set_category",
+            domain: "inbox",
+            description: "Classify an email thread into a named category bucket (e.g. 'billing', 'support', 'sales', 'spam').",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "thread_id": { "type": "string", "description": "Thread ID to classify (e.g. 'th_...')" },
+                    "category": { "type": "string", "description": "Category label to apply (e.g. 'billing', 'support', 'onboarding', 'spam')" }
+                },
+                "required": ["thread_id", "category"]
+            }),
+        },
+        ToolSpec {
+            name: "inbox_tool_set_state",
+            domain: "inbox",
+            description: "Transition an email thread state: open → snoozed, closed, or archived (Reply Zero state machine).",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "thread_id": { "type": "string", "description": "Thread ID (e.g. 'th_...')" },
+                    "state": { "type": "string", "enum": ["open", "snoozed", "closed", "archived"], "description": "New thread state" }
+                },
+                "required": ["thread_id", "state"]
+            }),
+        },
+        ToolSpec {
+            name: "inbox_tool_add_label",
+            domain: "inbox",
+            description: "Append a label tag to a thread's label list (non-destructive — existing labels are preserved).",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "thread_id": { "type": "string", "description": "Thread ID" },
+                    "label": { "type": "string", "description": "Label to add (e.g. 'vip', 'follow-up', 'escalated')" }
+                },
+                "required": ["thread_id", "label"]
+            }),
+        },
+        ToolSpec {
+            name: "inbox_tool_link_entity",
+            domain: "inbox",
+            description: "Link an email thread to a CRM entity such as a contact, deal, or order.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "thread_id": { "type": "string", "description": "Thread ID" },
+                    "entity_type": { "type": "string", "description": "Entity type (e.g. 'contact', 'deal', 'order', 'ticket')" },
+                    "entity_id": { "type": "string", "description": "Entity ID (e.g. 'ct_...', 'deal_...')" }
+                },
+                "required": ["thread_id", "entity_type", "entity_id"]
+            }),
+        },
+        ToolSpec {
+            name: "inbox_tool_draft_reply",
+            domain: "inbox",
+            description: "Draft an outbound email reply on behalf of the agent. The draft is stored with author='agent' and must be reviewed before sending. Will refuse to act on threads containing suspicious/held messages.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "thread_id": { "type": "string", "description": "Thread ID to reply to" },
+                    "mailbox_id": { "type": "string", "description": "Mailbox ID to send from" },
+                    "body": { "type": "string", "description": "Email body text (plain text or simple HTML)" },
+                    "subject": { "type": "string", "description": "Email subject line (default: 'Re:')" },
+                    "to_addrs": { "type": "string", "description": "Comma-separated recipient addresses" }
+                },
+                "required": ["thread_id", "mailbox_id", "body"]
+            }),
+        },
+        ToolSpec {
+            name: "inbox_tool_schedule_send",
+            domain: "inbox",
+            description: "Schedule a draft message to be sent at a future Unix timestamp (send_after).",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "message_id": { "type": "string", "description": "Draft message ID (msg_...)" },
+                    "send_after": { "type": "integer", "description": "Unix timestamp (seconds) when the message should be sent" }
+                },
+                "required": ["message_id", "send_after"]
+            }),
+        },
+        ToolSpec {
+            name: "inbox_tool_archive",
+            domain: "inbox",
+            description: "Archive an email thread — sets state='archived'. Use after a conversation is fully resolved.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "thread_id": { "type": "string", "description": "Thread ID to archive" }
+                },
+                "required": ["thread_id"]
+            }),
+        },
+        ToolSpec {
+            name: "inbox_tool_extract_verification_code",
+            domain: "inbox",
+            description: "Extract an OTP, PIN, or verification code from the latest inbound message in a thread. Returns the numeric code string.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "thread_id": { "type": "string", "description": "Thread ID to scan for verification codes" }
+                },
+                "required": ["thread_id"]
+            }),
+        },
+        ToolSpec {
+            name: "inbox_tool_save_attachments",
+            domain: "inbox",
+            description: "Flag all attachments on a message to be auto-filed into the media library (storage='media'). Call after reviewing a message with attachments you want to keep.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "message_id": { "type": "string", "description": "Message ID whose attachments should be filed" }
+                },
+                "required": ["message_id"]
+            }),
+        },
     ]
 }
 
@@ -639,6 +759,7 @@ pub fn capabilities_summary(filter_domain: Option<&str>) -> Value {
         ("content", "Multi-hub CMS content publishing (blog, docs, guides, notes, newsletter, compare, prompts, etc.) with rich TipTap/Docs HTML"),
         ("pages", "Website pages, landing pages, site content, and publishing"),
         ("domains", "Domain portfolio management, RDAP status, expiry tracking, and renewal reminders"),
+        ("inbox", "Unified inbox — thread triage, labelling, reply drafting, scheduling, and archiving"),
         ("system", "Platform introspection and agent system utilities"),
     ];
 
@@ -702,6 +823,15 @@ pub async fn execute(tool_name: &str, args: Value, ctx: &ToolCtx<'_>) -> Result<
         "page_get_section_schema" => pages::page_get_section_schema(args, ctx).await,
         "domain_list_expiring" => domains::domain_list_expiring(args, ctx).await,
         "domain_set_agent_notes" => domains::domain_set_agent_notes(args, ctx).await,
+        "inbox_tool_set_category" => inbox::inbox_tool_set_category(args, ctx).await,
+        "inbox_tool_set_state" => inbox::inbox_tool_set_state(args, ctx).await,
+        "inbox_tool_add_label" => inbox::inbox_tool_add_label(args, ctx).await,
+        "inbox_tool_link_entity" => inbox::inbox_tool_link_entity(args, ctx).await,
+        "inbox_tool_draft_reply" => inbox::inbox_tool_draft_reply(args, ctx).await,
+        "inbox_tool_schedule_send" => inbox::inbox_tool_schedule_send(args, ctx).await,
+        "inbox_tool_archive" => inbox::inbox_tool_archive(args, ctx).await,
+        "inbox_tool_extract_verification_code" => inbox::inbox_tool_extract_verification_code(args, ctx).await,
+        "inbox_tool_save_attachments" => inbox::inbox_tool_save_attachments(args, ctx).await,
         "system_get_capabilities" => {
             let dom = args.get("domain").and_then(Value::as_str);
             Ok(capabilities_summary(dom))
@@ -721,7 +851,7 @@ mod tests {
     #[test]
     fn test_registry_contains_all_25_tools() {
         let tools = registry();
-        assert_eq!(tools.len(), 25);
+        assert_eq!(tools.len(), 34);
         let names: Vec<&str> = tools.iter().map(|t| t.name).collect();
         assert!(names.contains(&"inventory_receive_purchase_invoice"));
         assert!(names.contains(&"product_update_pricing"));
@@ -825,7 +955,7 @@ mod tests {
     #[test]
     fn test_capabilities_summary() {
         let summary = capabilities_summary(None);
-        assert_eq!(summary["total_tools"], 25);
+        assert_eq!(summary["total_tools"], 34);
         assert!(summary["domains"].is_array());
     }
 
@@ -843,5 +973,35 @@ mod tests {
 
         let empty = registry_for_tools(&["non_existent_tool"]);
         assert_eq!(empty.len(), 0);
+    }
+
+    #[tokio::test]
+    async fn test_in_app_agent_tool_execution() {
+        let dummy_conn = crate::db::turso::TursoConn::new("https://dummy.turso.io", "dummy_token");
+        let ctx = ToolCtx {
+            user_db: &dummy_conn,
+            profile_id: "test-profile-123".to_string(),
+            agent_user_id: "agent-user-1".to_string(),
+            agent_name: "In-App Agent".to_string(),
+            media_attachment_id: None,
+            media_attachment_url: None,
+        };
+
+        // 1. Simulate in-app agent executing system_get_capabilities
+        let res = execute("system_get_capabilities", json!({"domain": "shop"}), &ctx).await;
+        assert!(res.is_ok(), "system_get_capabilities must succeed");
+        let val = res.unwrap();
+        assert_eq!(val["domains"][0]["domain"], "shop");
+        assert!(val["domains"][0]["tools"].as_array().unwrap().len() > 0);
+
+        // 2. Simulate in-app agent executing another domain in sequence
+        let res_content = execute("system_get_capabilities", json!({"domain": "content"}), &ctx).await;
+        assert!(res_content.is_ok());
+        let val_content = res_content.unwrap();
+        assert_eq!(val_content["domains"][0]["domain"], "content");
+
+        // 3. Unknown tool correctly returns error
+        let err_res = execute("non_existent_tool", json!({}), &ctx).await;
+        assert!(err_res.is_err());
     }
 }
