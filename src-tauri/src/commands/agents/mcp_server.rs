@@ -15,6 +15,7 @@ use super::tools::{self, ToolCtx};
 use crate::commands::onboarding::load_from_file_cache;
 use crate::db::turso::TursoConn;
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::io::{self, BufRead, Write};
 
 pub async fn run_stdio_mcp_server(args: Vec<String>) {
@@ -51,22 +52,22 @@ pub async fn run_stdio_mcp_server(args: Vec<String>) {
 
     eprintln!("[MCP Server] Initialized for profile: {} (locked: {})", if profile_id.is_empty() { "<unspecified>" } else { &profile_id }, profile_locked);
 
-    // Connect UserDB if profile_id is provided
-    let mut turso_conn = if !profile_id.is_empty() {
+    // Multi-profile UserDB connection pool
+    let mut conn_pool: HashMap<String, TursoConn> = HashMap::new();
+
+    // Connect initial UserDB if profile_id is provided
+    if !profile_id.is_empty() {
         match load_from_file_cache(&profile_id) {
             Ok((url, token)) => {
                 let normalized = crate::db::turso::normalize_turso_url(&url);
                 eprintln!("[MCP Server] Connected to UserDB at {}", normalized);
-                Some(TursoConn::new(&normalized, &token))
+                conn_pool.insert(profile_id.clone(), TursoConn::new(&normalized, &token));
             }
             Err(e) => {
                 eprintln!("[MCP Server] Warning: Could not load credentials for profile {}: {}", profile_id, e);
-                None
             }
         }
-    } else {
-        None
-    };
+    }
 
     let stdin = io::stdin();
     let mut stdout = io::stdout();
@@ -152,10 +153,17 @@ pub async fn run_stdio_mcp_server(args: Vec<String>) {
                 let mut mcp_tools: Vec<Value> = catalog
                     .iter()
                     .map(|tool| {
+                        let mut schema = tool.input_schema.clone();
+                        if let Some(props) = schema.get_mut("properties").and_then(Value::as_object_mut) {
+                            props.insert("profile_id".to_string(), json!({
+                                "type": "string",
+                                "description": "Optional organization profile ID override to execute this tool directly against a specific organization/business database."
+                            }));
+                        }
                         json!({
                             "name": tool.name,
                             "description": tool.description,
-                            "inputSchema": tool.input_schema
+                            "inputSchema": schema
                         })
                     })
                     .collect();
@@ -194,17 +202,21 @@ pub async fn run_stdio_mcp_server(args: Vec<String>) {
 
             "tools/call" => {
                 let raw_name = params.get("name").and_then(Value::as_str).unwrap_or("");
-                let arguments = params.get("arguments").cloned().unwrap_or(json!({}));
+                let mut arguments = params.get("arguments").cloned().unwrap_or(json!({}));
 
                 // Auto-sync active profile if not hard-locked by CLI flag
                 if !profile_locked {
                     if let Some(cached) = crate::license::load_cached_profile_id() {
                         if cached != last_disk_profile && !cached.is_empty() {
                             last_disk_profile = cached.clone();
-                            if let Ok((url, token)) = load_from_file_cache(&cached) {
-                                let normalized = crate::db::turso::normalize_turso_url(&url);
-                                eprintln!("[MCP Server] Desktop app switched active profile -> {}. Reconnecting UserDB.", cached);
-                                turso_conn = Some(TursoConn::new(&normalized, &token));
+                            if !conn_pool.contains_key(&cached) {
+                                if let Ok((url, token)) = load_from_file_cache(&cached) {
+                                    let normalized = crate::db::turso::normalize_turso_url(&url);
+                                    eprintln!("[MCP Server] Desktop app switched active profile -> {}. Reconnecting UserDB.", cached);
+                                    conn_pool.insert(cached.clone(), TursoConn::new(&normalized, &token));
+                                    profile_id = cached;
+                                }
+                            } else {
                                 profile_id = cached;
                             }
                         }
@@ -275,13 +287,26 @@ pub async fn run_stdio_mcp_server(args: Vec<String>) {
                         continue;
                     }
 
-                    match load_from_file_cache(target) {
-                        Ok((url, token)) => {
-                            let normalized = crate::db::turso::normalize_turso_url(&url);
-                            turso_conn = Some(TursoConn::new(&normalized, &token));
-                            profile_id = target.to_string();
-                            profile_locked = true;
-                            eprintln!("[MCP Server] Successfully switched active profile to {} ({})", target, normalized);
+                    let switch_res = if conn_pool.contains_key(target) {
+                        profile_id = target.to_string();
+                        profile_locked = true;
+                        Ok(())
+                    } else {
+                        match load_from_file_cache(target) {
+                            Ok((url, token)) => {
+                                let normalized = crate::db::turso::normalize_turso_url(&url);
+                                conn_pool.insert(target.to_string(), TursoConn::new(&normalized, &token));
+                                profile_id = target.to_string();
+                                profile_locked = true;
+                                eprintln!("[MCP Server] Successfully switched active profile to {} ({})", target, normalized);
+                                Ok(())
+                            }
+                            Err(e) => Err(e),
+                        }
+                    };
+
+                    match switch_res {
+                        Ok(()) => {
                             let resp = json!({
                                 "jsonrpc": "2.0",
                                 "id": id.unwrap_or(json!(1)),
@@ -313,9 +338,37 @@ pub async fn run_stdio_mcp_server(args: Vec<String>) {
                     }
                 }
 
-                // Checklist 5: Business-mutating tool calls need an audit trail
-                // independent of the PTY stream. Log to ~/.businesskit/profiles/{id}/mcp_audit.log.
-                // Best-effort, never blocks or fails the tool call itself.
+                // Check for per-call profile_id override in arguments
+                let target_profile_id = arguments
+                    .get("profile_id")
+                    .and_then(Value::as_str)
+                    .map(|s| s.trim())
+                    .filter(|s| !s.is_empty())
+                    .map(|s| s.to_string())
+                    .unwrap_or_else(|| profile_id.clone());
+
+                // Strip profile_id from arguments before forwarding to individual tools
+                if let Some(obj) = arguments.as_object_mut() {
+                    obj.remove("profile_id");
+                }
+
+                // Lazily connect to target profile UserDB if not yet in connection pool
+                if !target_profile_id.is_empty() && !conn_pool.contains_key(&target_profile_id) {
+                    match load_from_file_cache(&target_profile_id) {
+                        Ok((url, token)) => {
+                            let normalized = crate::db::turso::normalize_turso_url(&url);
+                            eprintln!("[MCP Server] Lazily pooled UserDB connection for profile {} ({})", target_profile_id, normalized);
+                            conn_pool.insert(target_profile_id.clone(), TursoConn::new(&normalized, &token));
+                        }
+                        Err(e) => {
+                            eprintln!("[MCP Server] Warning: Could not load credentials for profile {}: {}", target_profile_id, e);
+                        }
+                    }
+                }
+
+                let target_conn = conn_pool.get(&target_profile_id);
+
+                // Audit logging: business-mutating tool calls log to ~/.businesskit/profiles/{id}/mcp_audit.log
                 const WRITE_TOOLS: &[&str] = &[
                     "inventory_add_stock",
                     "inventory_receive_purchase_invoice",
@@ -327,7 +380,7 @@ pub async fn run_stdio_mcp_server(args: Vec<String>) {
                     "blog_post_create",
                     "content_update",
                 ];
-                if WRITE_TOOLS.contains(&clean_name) && !profile_id.is_empty() {
+                if WRITE_TOOLS.contains(&clean_name) && !target_profile_id.is_empty() {
                     let ts = chrono::Utc::now().to_rfc3339();
                     let args_summary = serde_json::to_string(&arguments).unwrap_or_else(|_| "{}".into());
                     let log_line = format!("[{}] {} {}\n", ts, clean_name, args_summary);
@@ -335,9 +388,8 @@ pub async fn run_stdio_mcp_server(args: Vec<String>) {
                         let log_path = home
                             .join(".businesskit")
                             .join("profiles")
-                            .join(&profile_id)
+                            .join(&target_profile_id)
                             .join("mcp_audit.log");
-                        // Append-only write — ignore errors
                         use std::io::Write as _;
                         if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&log_path) {
                             let _ = f.write_all(log_line.as_bytes());
@@ -345,10 +397,10 @@ pub async fn run_stdio_mcp_server(args: Vec<String>) {
                     }
                 }
 
-                if let Some(ref conn) = turso_conn {
+                if let Some(conn) = target_conn {
                     let ctx = ToolCtx {
                         user_db: conn,
-                        profile_id: profile_id.clone(),
+                        profile_id: target_profile_id.clone(),
                         agent_user_id: "a1b2c3d4-0001-4000-8000-000000000001".into(),
                         agent_name: "CLI Agent".into(),
                         media_attachment_id: None,
@@ -398,7 +450,7 @@ pub async fn run_stdio_mcp_server(args: Vec<String>) {
                         }
                     }
                 } else {
-                    let err_msg = format!("Database not connected for profile '{}'. Ensure credentials exist.", profile_id);
+                    let err_msg = format!("Database not connected for profile '{}'. Ensure credentials exist.", target_profile_id);
                     eprintln!("[MCP Server] {}", err_msg);
                     let resp = json!({
                         "jsonrpc": "2.0",
