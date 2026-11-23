@@ -21,6 +21,7 @@
 // - All other providers (Codex, Antigravity) still spawn-per-turn.
 
 use super::analytics::{aggregate_agent_analytics, estimate_cost_breakdown, estimate_tokens};
+use super::scaffold::scaffold_profile_workspace;
 use crate::commands::agents::chat::{DoneEvent, ErrorEvent, TokenEvent, ToolCallEvent};
 use crate::AppState;
 use serde::{Deserialize, Serialize};
@@ -520,49 +521,20 @@ fn mark_profile_initialized(profile_id: &str) {
     set.insert(profile_id.to_string());
 }
 
-fn format_workspace_prompt(system_prompt: &str) -> String {
-    format!(
-        "# BusinessKit Agent Workspace\n\
-         # Repository & Skill Catalog: https://github.com/businesskitai/businesskit-agent\n\n\
-         {}\n",
-        system_prompt
-    )
-}
-
-/// Writes `.mcp.json` and `CLAUDE.md` into the workspace for Claude Code (cached per profile).
+/// Writes `.mcp.json`, commands, and skills into the workspace for Claude Code (cached per profile).
 fn write_claude_mcp_config(workspace: &Path, profile_id: &str, system_prompt: &str) -> Result<PathBuf, String> {
     let config_path = workspace.join(".mcp.json");
     if is_profile_initialized(profile_id, &config_path) {
         return Ok(config_path);
     }
 
-    let current_exe = std::env::current_exe()
-        .map_err(|e| format!("Could not get current executable path: {}", e))?;
-    let current_exe_str = current_exe.to_string_lossy().to_string();
-
-    let mcp_config = json!({
-        "mcpServers": {
-            "businesskit": {
-                "command": current_exe_str,
-                "args": ["--mcp", "--profile", profile_id]
-            }
-        }
-    });
-
-    let content = serde_json::to_string_pretty(&mcp_config)
-        .map_err(|e| format!("Failed to serialize .mcp.json: {}", e))?;
-    std::fs::write(&config_path, content)
-        .map_err(|e| format!("Failed to write .mcp.json: {}", e))?;
-
-    let prompt_content = format_workspace_prompt(system_prompt);
-    let _ = std::fs::write(workspace.join("CLAUDE.md"), &prompt_content);
-    let _ = std::fs::write(workspace.join("AGENTS.md"), &prompt_content);
+    scaffold_profile_workspace(workspace, profile_id, system_prompt)?;
     mark_profile_initialized(profile_id);
 
     Ok(config_path)
 }
 
-/// Writes `AGENTS.md`, `GEMINI.md`, rules, and MCP server configs for Antigravity CLI (cached per profile).
+/// Writes `AGENTS.md`, `GEMINI.md`, rules, skills, commands, and MCP configs for Antigravity CLI (cached per profile).
 fn write_antigravity_workspace_config(
     workspace: &Path,
     profile_id: &str,
@@ -573,54 +545,7 @@ fn write_antigravity_workspace_config(
         return Ok(());
     }
 
-    let current_exe = std::env::current_exe()
-        .map_err(|e| format!("Could not get current executable path: {}", e))?;
-    let current_exe_str = current_exe.to_string_lossy().to_string();
-    let prompt_content = format_workspace_prompt(system_prompt);
-
-    // 1. Root instruction markdown files
-    let _ = std::fs::write(workspace.join("AGENTS.md"), &prompt_content);
-    let _ = std::fs::write(workspace.join("GEMINI.md"), &prompt_content);
-
-    // 2. Antigravity rules directories (.agents/rules/ and .gemini/rules/)
-    let agents_rules = workspace.join(".agents").join("rules");
-    let _ = std::fs::create_dir_all(&agents_rules);
-    let _ = std::fs::write(agents_rules.join("businesskit.md"), &prompt_content);
-
-    let gemini_rules = workspace.join(".gemini").join("rules");
-    let _ = std::fs::create_dir_all(&gemini_rules);
-    let _ = std::fs::write(gemini_rules.join("businesskit.md"), &prompt_content);
-
-    // 3. Antigravity skill directory (.agents/skills/businesskit/SKILL.md)
-    let skill_dir = workspace.join(".agents").join("skills").join("businesskit");
-    let _ = std::fs::create_dir_all(&skill_dir);
-    let skill_content = format!(
-        "---\nname: businesskit\ndescription: BusinessKit autonomous business operations, inventory, invoices, contacts, and ERP management.\nrepository: https://github.com/businesskitai/businesskit-agent\n---\n\n{}",
-        prompt_content
-    );
-    let _ = std::fs::write(skill_dir.join("SKILL.md"), &skill_content);
-
-    // 4. MCP config in .agents/ and .gemini/ and workspace root
-    let mcp_config = json!({
-        "mcpServers": {
-            "businesskit": {
-                "command": current_exe_str,
-                "args": ["--mcp", "--profile", profile_id]
-            }
-        }
-    });
-    let content = serde_json::to_string_pretty(&mcp_config)
-        .map_err(|e| format!("Failed to serialize mcp_config.json: {}", e))?;
-
-    let agents_dir = workspace.join(".agents");
-    let _ = std::fs::create_dir_all(&agents_dir);
-    let _ = std::fs::write(agents_dir.join("mcp_config.json"), &content);
-
-    let gemini_dir = workspace.join(".gemini");
-    let _ = std::fs::create_dir_all(&gemini_dir);
-    let _ = std::fs::write(gemini_dir.join("mcp_config.json"), &content);
-
-    let _ = std::fs::write(workspace.join("mcp_config.json"), &content);
+    scaffold_profile_workspace(workspace, profile_id, system_prompt)?;
     mark_profile_initialized(profile_id);
 
     Ok(())
@@ -643,16 +568,14 @@ fn ensure_businesskit_mcp_registered_for_agy(agy_bin: &Path, current_exe_str: &s
     });
 }
 
-/// Writes `AGENTS.md` and instructions for OpenAI Codex CLI (cached per profile).
+/// Writes `AGENTS.md`, instructions, commands, and skills for OpenAI Codex CLI (cached per profile).
 fn write_codex_workspace_config(workspace: &Path, profile_id: &str, system_prompt: &str) -> Result<(), String> {
     let marker = workspace.join("instructions.md");
     if is_profile_initialized(profile_id, &marker) {
         return Ok(());
     }
 
-    let prompt_content = format_workspace_prompt(system_prompt);
-    let _ = std::fs::write(workspace.join("AGENTS.md"), &prompt_content);
-    let _ = std::fs::write(workspace.join("instructions.md"), &prompt_content);
+    scaffold_profile_workspace(workspace, profile_id, system_prompt)?;
     mark_profile_initialized(profile_id);
     Ok(())
 }

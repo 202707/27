@@ -5,6 +5,7 @@ pub mod cli;
 pub mod commands;
 pub mod mcp_server;
 pub mod prompts;
+pub mod scaffold;
 pub mod tasks;
 pub mod tools;
 
@@ -20,6 +21,7 @@ pub use cli::*;
 pub use commands::*;
 pub use mcp_server::*;
 pub use prompts::{build_system_prompt, build_system_prompt_with_command};
+pub use scaffold::*;
 pub use tasks::*;
 pub use tools::*;
 
