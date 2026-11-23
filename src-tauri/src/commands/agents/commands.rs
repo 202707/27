@@ -3,6 +3,9 @@
 // Command-level Tool Scoping & Custom Command registry.
 // Manages built-in and user-defined agent commands with precise `required_tools`.
 //
+// Declarative Command Specifications:
+// https://github.com/businesskitai/businesskit-agent/tree/main/commands
+//
 // HARD RULE: touches UserDB only (&TursoConn for active profile). Zero Central DB calls.
 
 use crate::db::turso::TursoConn;

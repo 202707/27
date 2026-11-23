@@ -4,6 +4,9 @@
 // Spawns local CLI binaries in headless mode with Model Context Protocol (MCP) toolbelt,
 // translates streaming NDJSON output into standard chat events, and persists messages to UserDB.
 //
+// Canonical Agent Workspace & Command Registry:
+// https://github.com/businesskitai/businesskit-agent
+//
 // HARD RULES:
 // - UserDB only (&TursoConn for active profile). Zero Central DB calls.
 // - Workspace at ~/.businesskit/profiles/{profile_id}/workspace/ is a disposable cache.
@@ -517,6 +520,15 @@ fn mark_profile_initialized(profile_id: &str) {
     set.insert(profile_id.to_string());
 }
 
+fn format_workspace_prompt(system_prompt: &str) -> String {
+    format!(
+        "# BusinessKit Agent Workspace\n\
+         # Repository & Skill Catalog: https://github.com/businesskitai/businesskit-agent\n\n\
+         {}\n",
+        system_prompt
+    )
+}
+
 /// Writes `.mcp.json` and `CLAUDE.md` into the workspace for Claude Code (cached per profile).
 fn write_claude_mcp_config(workspace: &Path, profile_id: &str, system_prompt: &str) -> Result<PathBuf, String> {
     let config_path = workspace.join(".mcp.json");
@@ -542,8 +554,9 @@ fn write_claude_mcp_config(workspace: &Path, profile_id: &str, system_prompt: &s
     std::fs::write(&config_path, content)
         .map_err(|e| format!("Failed to write .mcp.json: {}", e))?;
 
-    let _ = std::fs::write(workspace.join("CLAUDE.md"), system_prompt);
-    let _ = std::fs::write(workspace.join("AGENTS.md"), system_prompt);
+    let prompt_content = format_workspace_prompt(system_prompt);
+    let _ = std::fs::write(workspace.join("CLAUDE.md"), &prompt_content);
+    let _ = std::fs::write(workspace.join("AGENTS.md"), &prompt_content);
     mark_profile_initialized(profile_id);
 
     Ok(config_path)
@@ -563,26 +576,27 @@ fn write_antigravity_workspace_config(
     let current_exe = std::env::current_exe()
         .map_err(|e| format!("Could not get current executable path: {}", e))?;
     let current_exe_str = current_exe.to_string_lossy().to_string();
+    let prompt_content = format_workspace_prompt(system_prompt);
 
     // 1. Root instruction markdown files
-    let _ = std::fs::write(workspace.join("AGENTS.md"), system_prompt);
-    let _ = std::fs::write(workspace.join("GEMINI.md"), system_prompt);
+    let _ = std::fs::write(workspace.join("AGENTS.md"), &prompt_content);
+    let _ = std::fs::write(workspace.join("GEMINI.md"), &prompt_content);
 
     // 2. Antigravity rules directories (.agents/rules/ and .gemini/rules/)
     let agents_rules = workspace.join(".agents").join("rules");
     let _ = std::fs::create_dir_all(&agents_rules);
-    let _ = std::fs::write(agents_rules.join("businesskit.md"), system_prompt);
+    let _ = std::fs::write(agents_rules.join("businesskit.md"), &prompt_content);
 
     let gemini_rules = workspace.join(".gemini").join("rules");
     let _ = std::fs::create_dir_all(&gemini_rules);
-    let _ = std::fs::write(gemini_rules.join("businesskit.md"), system_prompt);
+    let _ = std::fs::write(gemini_rules.join("businesskit.md"), &prompt_content);
 
     // 3. Antigravity skill directory (.agents/skills/businesskit/SKILL.md)
     let skill_dir = workspace.join(".agents").join("skills").join("businesskit");
     let _ = std::fs::create_dir_all(&skill_dir);
     let skill_content = format!(
-        "---\nname: businesskit\ndescription: BusinessKit autonomous business operations, inventory, invoices, contacts, and ERP management.\n---\n\n{}",
-        system_prompt
+        "---\nname: businesskit\ndescription: BusinessKit autonomous business operations, inventory, invoices, contacts, and ERP management.\nrepository: https://github.com/businesskitai/businesskit-agent\n---\n\n{}",
+        prompt_content
     );
     let _ = std::fs::write(skill_dir.join("SKILL.md"), &skill_content);
 
@@ -636,8 +650,9 @@ fn write_codex_workspace_config(workspace: &Path, profile_id: &str, system_promp
         return Ok(());
     }
 
-    let _ = std::fs::write(workspace.join("AGENTS.md"), system_prompt);
-    let _ = std::fs::write(workspace.join("instructions.md"), system_prompt);
+    let prompt_content = format_workspace_prompt(system_prompt);
+    let _ = std::fs::write(workspace.join("AGENTS.md"), &prompt_content);
+    let _ = std::fs::write(workspace.join("instructions.md"), &prompt_content);
     mark_profile_initialized(profile_id);
     Ok(())
 }
