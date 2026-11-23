@@ -40,6 +40,7 @@ pub const AGENT_STATIC_TEMPLATES: &[(&str, &str)] = &[
     ("commands/update-content.md", include_str!("../../../../businesskit-agent/commands/update-content.md")),
     ("commands/update-page.md", include_str!("../../../../businesskit-agent/commands/update-page.md")),
     ("commands/update-price.md", include_str!("../../../../businesskit-agent/commands/update-price.md")),
+    ("commands/update-agent.md", include_str!("../../../../businesskit-agent/commands/update-agent.md")),
     ("commands/write-blog.md", include_str!("../../../../businesskit-agent/commands/write-blog.md")),
     ("commands/write-docs.md", include_str!("../../../../businesskit-agent/commands/write-docs.md")),
     ("commands/write-guide.md", include_str!("../../../../businesskit-agent/commands/write-guide.md")),
@@ -422,7 +423,7 @@ mod tests {
             .iter()
             .filter(|(p, _)| p.starts_with("commands/"))
             .count();
-        assert_eq!(command_count, 23);
+        assert_eq!(command_count, 24);
 
         let skill_count = AGENT_STATIC_TEMPLATES
             .iter()
