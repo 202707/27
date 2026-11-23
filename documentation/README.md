@@ -66,6 +66,67 @@ Two YAML rules that break pages when missed: wrap every string value in double q
 
 The body has no H1 (the site renders `title` and `subtitle`) and no JSON-LD (the site builds it from frontmatter). Put the FAQ in the frontmatter only.
 
+## Collections and Category IDs
+
+Collections serve two essential architectural purposes in BusinessKit:
+
+### 1. Sidebar Hierarchy & Hub Filtering
+When creating or syncing `collections` rows in the database:
+- **Docs Collections (`cat_32`)**: Every collection row created for technical documentation MUST have `category_id = "cat_32"`.
+- **Guides Collections (`cat_36`)**: Every collection row created for guides MUST have `category_id = "cat_36"`.
+
+> [!IMPORTANT]
+> Always populate `category_id` when creating a `collections` row. If `category_id` is omitted or null, the collection becomes orphaned from the sidebar navigation and hub views.
+
+### 2. Cross-Hub Interconnection on the UI
+While `category_id` on the `collections` row governs where the collection appears in sidebars (e.g., Docs sidebar vs Guides hub), **the same `collection_id` can be used across any CMS hub**.
+
+For example, a single collection `col_billing` can group:
+- Technical Reference docs (`category_id = "cat_32"`, `content_type = "docs"`)
+- How-To walkthroughs (`category_id = "cat_36"`, `content_type = "guides"`)
+- Announcements & insights (`category_id = "cat_35"`, `content_type = "blog"`)
+- Video tutorials (`category_id = "cat_21"`, `content_type = "videos"`)
+
+On the frontend UI, when a user views any article in that collection, the interface queries:
+```sql
+SELECT id, title, slug, category_id, content_type, excerpt 
+FROM content 
+WHERE collection_id = :current_collection_id AND id != :current_content_id;
+```
+This renders a rich cross-format **"Related in this collection"** drawer/widget, linking companion guides, videos, and articles together across hubs without needing duplicated category trees.
+
+## Multi-Profile Parallel Agent Operations
+
+BusinessKit users often operate multiple business profiles in parallel (e.g., separate entities, retail vs. wholesale, or separate SaaS apps).
+
+### Architecture & Isolation
+- Each profile connects to its own independent Turso (libSQL) database.
+- Database writes, journals, contacts, and CMS content are strictly isolated; data never cross-contaminates between profiles.
+
+### Agent Workflow Modes
+1. **Sequential Execution (Single MCP Server)**:
+   - Call `profile_list` to discover all local organization profiles and see `active_profile`.
+   - Call `profile_switch(profile_id = "<target_id>")` before performing operations on another organization.
+   - Once switched, the MCP process locks `profile_locked = true` in memory for all subsequent tool calls in that session. You do not need to switch before every single tool call.
+2. **True Parallel Multi-Window Execution (Dedicated MCP Servers)**:
+   - When running multiple desktop windows or when an agent must execute tool calls across different profiles in the exact same turn:
+   - Define dedicated MCP server instances in your `.mcp.json` or agent config, each passing `--profile <profile_id>`:
+     ```json
+     {
+       "mcpServers": {
+         "businesskit-main": {
+           "command": "/Applications/BusinessKit.app/Contents/MacOS/businesskit",
+           "args": ["--mcp", "--profile", "<profile_id_1>"]
+         },
+         "businesskit-sub": {
+           "command": "/Applications/BusinessKit.app/Contents/MacOS/businesskit",
+           "args": ["--mcp", "--profile", "<profile_id_2>"]
+         }
+       }
+     }
+     ```
+   - Each server runs as an independent OS process connected directly to its target database. The agent can dispatch tools across multiple profiles simultaneously without state switching or race conditions.
+
 ## Style in one minute
 
 Write like a person who uses the product, explaining it to a colleague. The model is how Shopify's developer docs read (the theme "Create" guide and the headless "Overview"). Read both once, then write your own sentences.
@@ -134,6 +195,19 @@ Read these before writing. Never write from memory.
 - No secrets. Use placeholders such as `YOUR_API_KEY`.
 - Never edit `businesskit-web/`. Never change a published slug.
 - Run the fact pass and the humanize pass in `SKILL.md` before saving.
+
+## Content / CMS & Rich HTML Elements
+
+BusinessKit's Content and CMS engine supports native TipTap HTML blocks for documentation and publishing across all hubs. See [cms-content-guide.md](file:///Users/2.o/businesskit/documentation/cms-content-guide.md) for the complete reference catalog.
+
+Key blocks supported:
+- **Steps**: `<div data-type="steps" class="tech-steps">...</div>`
+- **Callouts**: `<div data-type="info-card" class="tech-callout tech-callout--info" role="note">...</div>`
+- **Accordions**: `<div data-type="accordion-group" class="tech-accordion">...</div>`
+- **Code with Filename**: `<pre data-filename="install.sh"><code class="language-bash">...</code></pre>`
+- **Keyboard Keys**: `<kbd class="tech-kbd">⌘</kbd> + <kbd class="tech-kbd">Shift</kbd> + <kbd class="tech-kbd">N</kbd>`
+- **Task Lists**: `<ul data-type="taskList"><li data-type="taskItem" data-checked="true">...</li></ul>`
+- **Video Embeds**: YouTube and native HTML5 `<video>` tags
 
 ## For the human maintainer
 
