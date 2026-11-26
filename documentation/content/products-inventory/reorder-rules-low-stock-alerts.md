@@ -1,11 +1,11 @@
 ---
-title: "Reorder Rules and Low-Stock Alerts"
+title: "Reorder Rules"
 subtitle: "Configure Minimum Thresholds and Replenishment Warnings"
-order: 9
+order: 8
 app: "products-inventory"
 category: "Stock"
 slug: "reorder-rules-low-stock-alerts"
-seo_title: "Set Reorder Rules and Low-Stock Alerts in BusinessKit"
+seo_title: "Inventory: Automated Reorder Thresholds and Stock Alerts"
 description: "Set automated reorder thresholds and low-stock alerts in BusinessKit to prevent inventory stockouts and streamline purchase replenishments across warehouses."
 keywords:
   - "low stock alerts"
@@ -19,9 +19,10 @@ faq:
     a: "An alert triggers whenever the total on-hand quantity derived from stock ledger transactions drops to or below the configured minimum quantity."
   - q: "What is the recommended reorder quantity field used for?"
     a: "The reorder quantity specifies the standard batch size or economic order quantity recommended when raising a new purchase order with your supplier."
+status: publish
+collection: "Stock"
+updated: 2026-11-21
 ---
-
-# Reorder Rules and Low-Stock Alerts
 
 Reorder rules protect your business from running out of top-selling products by **automatically flagging merchandise when quantities breach minimum safe thresholds**. BusinessKit monitors stock movements continuously and displays active warnings across inventory dashboards and purchase workflows.
 
@@ -61,3 +62,17 @@ When on-hand balances fall below minimum quantities, items automatically appear 
 3. **Generate Purchase Orders**: Use the flagged item count to create supplier intake lines under [goods receipts (purchases)](/docs/products-inventory/goods-receipts).
 
 To follow a practical operational recipe for managing safety stocks, read [reorder stock before it runs out](/docs/products-inventory/reorder-stock-before-it-runs-out).
+
+```html
+<p class="lead">Prevent stockouts with automated reorder rules, threshold alerts, and suggested purchase quantities based on lead times and historical sales velocity.</p>
+<div class="info-card" data-variant="tip">
+  <div class="info-card-title">Automated Reorder Suggestions</div>
+  <p>When stock drops below the minimum threshold, BusinessKit generates one-click purchase order drafts grouped by primary supplier.</p>
+</div>
+<h2>Threshold Parameters</h2>
+<ul>
+  <li><strong>Min Stock Level:</strong> The safety floor trigger that generates low-stock warning banners.</li>
+  <li><strong>Reorder Point (ROP):</strong> Calculated threshold accounting for supplier delivery lead times.</li>
+  <li><strong>Max Stock Level:</strong> Prevents overstocking and excessive capital lockup.</li>
+</ul>
+```

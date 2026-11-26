@@ -1,16 +1,16 @@
 ---
-title: "Work in the Built-in Terminal"
+title: "Built-in Terminal"
 subtitle: "Run Interactive Commands in Desktop Shell"
-seo_title: "How to Work in the Built-in Terminal in BusinessKit"
+seo_title: "Agents: Executing Shell Commands in the Built-in Terminal"
 slug: work-in-built-in-terminal
 description: "Use the embedded desktop pseudo-terminal in BusinessKit to execute shell scripts, run git commands, and manage workspace files with full ANSI color support."
 app: agents
-collection: Built-in Terminal
+collection: "Built-in Terminal"
 type: recipe
 order: 10
 created: 2026-10-23
-updated: 2026-10-23
-status: draft
+updated: 2026-11-21
+status: publish
 verified_from:
   - docs/ARCHITECTURE.md
   - src-tauri/src/commands/agents/pty.rs
@@ -93,3 +93,7 @@ To manage concurrent terminal tabs, review [Manage Terminal Sessions](/docs/agen
 - [Manage Terminal Sessions](/docs/agents/manage-terminal-sessions): Spawning, switching, and terminating terminal sessions.
 - [Where Agent Files Go](/docs/agents/where-agent-files-go): Locating workspace and output directories.
 - [Fix a Missing Terminal on Mobile](/docs/agents/fix-missing-terminal-on-mobile): Platform restrictions and mobile boundaries.
+
+```html
+<p class="lead">Run standard zsh/bash scripts, execute git operations, and launch local development servers directly from the built-in PTY terminal pane.</p>
+```

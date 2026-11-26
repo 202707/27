@@ -1,16 +1,16 @@
 ---
-title: "Fix Sign-In Problems"
+title: "Fix Sign-In"
 subtitle: "Troubleshooting Login and Session Failures"
-seo_title: "How to Fix BusinessKit Sign-In and Session Problems"
+seo_title: "Help: Resolving Authentication and Login Errors"
 slug: fix-sign-in-problems
 description: "Resolve common sign-in failures, callback port errors, invalid credentials, and session cache issues in BusinessKit. Learn how to restore your login quickly."
 app: help
-collection: Fix Problems
+collection: "Troubleshooting"
 type: recipe
 order: 1
 created: 2026-10-23
-updated: 2026-10-23
-status: draft
+updated: 2026-11-21
+status: publish
 verified_from:
   - docs/ARCHITECTURE.md
   - src-tauri/src/commands/auth.rs
@@ -79,3 +79,7 @@ Review [Sign In and Sign Out](/docs/get-started/sign-in-sign-out) for routine si
 - [What Happens When You Sign Out](/docs/settings-account/what-happens-when-you-sign-out): Local cache purging and credential destruction.
 - [Fix "Access Denied" When Switching Profiles](/docs/help/fix-access-denied-when-switching-profiles): Resolving profile authorization rejections.
 - [Glossary: Profile, Organization, Central DB, Your Database](/docs/help/glossary-profile-organization-central-db-database): Understanding account architecture terms.
+
+```html
+<p class="lead">Troubleshoot common login failures, expired auth tokens, network firewalls, and password reset procedures.</p>
+```

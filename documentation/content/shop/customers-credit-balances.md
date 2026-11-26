@@ -1,16 +1,16 @@
 ---
-title: "Customers and Credit Balances"
+title: "Customer Credit"
 subtitle: "Track customer credit limits and ledgers"
-seo_title: "How to Manage Customer Credit Balances in BusinessKit Shop"
+seo_title: "Shop: Managing Customer Accounts and Credit Ledgers"
 slug: customers-credit-balances
 description: "Manage customer profiles, configure credit limits, track outstanding balances, and view store credit transaction ledgers in the BusinessKit Shop workspace."
 app: shop
 collection: Customers & Vendors
 type: how-to
-order: 16
+order: 14
 created: 2026-10-23
-updated: 2026-10-23
-status: draft
+updated: 2026-11-21
+status: publish
 verified_from:
   - src-tauri/src/commands/shop/customers.rs
   - src/components/shop/CustomerDetailSlideOver.tsx
@@ -78,3 +78,13 @@ Select the customer during checkout in **New Bill**. The billing modal shows the
 
 - [Loyalty Points and Wallets](/docs/shop/loyalty-points-wallets): Reward customer repeat purchases.
 - [Sell on Credit and Collect Payment Later](/docs/shop/sell-on-credit-collect-payment-later): Issue invoices on credit terms.
+
+```html
+<p class="lead">Maintain customer directories, configure credit limits, track outstanding balances, and log khata payments over time.</p>
+<h2>Customer Ledger Highlights</h2>
+<ul>
+  <li><strong>Credit Limit Safeguards:</strong> Prevent checkout if an order exceeds the customer's approved credit line.</li>
+  <li><strong>Transaction History:</strong> Complete audit trail of past invoices, returns, and payment receipts.</li>
+  <li><strong>Statement Generation:</strong> Export customer account statements for monthly reconciliation.</li>
+</ul>
+```

@@ -1,11 +1,11 @@
 ---
-title: "Stock Adjustments and Transfers"
+title: "Stock Transfers"
 subtitle: "Reconcile Stock Variance and Transfer Between Sites"
-order: 7
+order: 6
 app: "products-inventory"
 category: "Stock"
 slug: "stock-adjustments-transfers"
-seo_title: "Stock Adjustments and Transfers in BusinessKit Guide"
+seo_title: "Inventory: Stock Adjustments and Inter-Warehouse Transfers"
 description: "Reconcile stock count variances, record shrinkage or damage, and execute audited inter-warehouse stock transfers across retail locations in BusinessKit."
 keywords:
   - "stock adjustments inventory"
@@ -19,9 +19,10 @@ faq:
     a: "Yes, BusinessKit prompts you to enter notes or select a reason like breakage, theft, or periodic cycle count to maintain an audited record."
   - q: "Does a transfer change overall business stock valuation?"
     a: "No, a transfer moves value from the source warehouse asset account to the destination warehouse asset account without impacting profit and loss."
+status: publish
+collection: "Stock"
+updated: 2026-11-21
 ---
-
-# Stock Adjustments and Transfers
 
 Stock adjustments and inter-warehouse transfers allow store managers to **reconcile physical inventory counts against digital records** and relocate merchandise across company branches. Every adjustment and transfer writes directly to the stock ledger, preserving full auditability.
 
@@ -73,3 +74,31 @@ When rebalancing merchandise across multiple outlets, execute a transfer rather 
 BusinessKit atomically writes two matching rows in `shop_stock_ledger`: a `transfer_out` deduction from the origin facility and a `transfer_in` credit to the destination. Both [stock levels by warehouse](/docs/products-inventory/stock-levels-by-warehouse) update simultaneously.
 
 For structured periodic physical inventory audits, review the complete workflow in [count and correct your stock](/docs/products-inventory/count-correct-stock).
+
+```html
+<p class="lead">Transfer stock between branches with in-transit auditing, and log manual inventory adjustments for damages, shrinkage, or promotional samples.</p>
+<h2>Transfer Workflow</h2>
+<div class="steps">
+  <div class="step-item">
+    <div class="step-num">1</div>
+    <div class="step-body">
+      <strong>Dispatch Stock</strong>
+      <p>Initiate transfer from Source Warehouse; goods status changes to In-Transit.</p>
+    </div>
+  </div>
+  <div class="step-item">
+    <div class="step-num">2</div>
+    <div class="step-body">
+      <strong>Receive & Verify</strong>
+      <p>Destination warehouse verifies physical piece count against the dispatch slip.</p>
+    </div>
+  </div>
+  <div class="step-item">
+    <div class="step-num">3</div>
+    <div class="step-body">
+      <strong>Post to Ledger</strong>
+      <p>Inventory balance increments at the destination branch immediately upon acceptance.</p>
+    </div>
+  </div>
+</div>
+```

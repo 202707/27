@@ -1,16 +1,16 @@
 ---
 title: "What Are Agents"
 subtitle: "Autonomous Business Automation and Coding Intelligence"
-seo_title: "What Are Agents in BusinessKit AI Operations Guide"
+seo_title: "Agents: Autonomous AI Agents Architecture in BusinessKit"
 slug: what-are-agents
 description: "Learn how BusinessKit Agents automate store operations, execute coding tasks, manage inventory, and interact safely with your profile database over tools."
 app: agents
-collection: Get Started
+collection: "Get Started"
 type: concept
 order: 1
 created: 2026-10-23
-updated: 2026-10-23
-status: draft
+updated: 2026-11-21
+status: publish
 verified_from:
   - docs/ARCHITECTURE.md
   - src-tauri/src/commands/agents/mod.rs
@@ -95,3 +95,34 @@ To protect account credentials and financial controls:
 - [Hosted, CLI and Terminal Modes Compared](/docs/agents/hosted-cli-terminal-modes-compared): Breakdown of hosted, CLI, and terminal workflows.
 - [What Works on Mobile](/docs/agents/what-works-on-mobile): Platform differences on iOS and Android.
 - [How Your Data Is Stored](/docs/settings-account/how-data-is-stored): Understanding the database security model.
+
+```html
+<p class="lead">Autonomous AI Agents in BusinessKit act as intelligent digital staff, capable of running terminal commands, managing stock, preparing invoices, and executing marketing tasks.</p>
+<h2>Agent Architecture</h2>
+<table>
+  <thead>
+    <tr>
+      <th>Execution Mode</th>
+      <th>Engine</th>
+      <th>Key Use Case</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Hosted Models</strong></td>
+      <td>Claude, Gemini, OpenAI via API</td>
+      <td>Business planning, drafting, Q&A</td>
+    </tr>
+    <tr>
+      <td><strong>Local CLI</strong></td>
+      <td>Claude Code, Codex, Antigravity CLI</td>
+      <td>Direct filesystem refactoring & builds</td>
+    </tr>
+    <tr>
+      <td><strong>MCP Server</strong></td>
+      <td>Stdio BusinessKit Tools</td>
+      <td>External tool invocation & data queries</td>
+    </tr>
+  </tbody>
+</table>
+```

@@ -1,16 +1,16 @@
 ---
-title: "Glossary: Profile, Organization, Central DB, Your Database"
+title: "Glossary Terms"
 subtitle: "Core Architecture and Account Concepts Defined"
-seo_title: "BusinessKit Glossary: Profile Organization and Database"
+seo_title: "Help: Glossary of Profiles, Organizations, and Central DB"
 slug: glossary-profile-organization-central-db-database
 description: "Understand the core architecture of BusinessKit: organizations, profiles, central databases, and dedicated profile databases explained simply and clearly."
 app: help
-collection: About Your Data
+collection: "FAQ & Glossary"
 type: concept
 order: 5
 created: 2026-10-23
-updated: 2026-10-23
-status: draft
+updated: 2026-11-21
+status: publish
 verified_from:
   - docs/ARCHITECTURE.md
   - src-tauri/src/commands/organization.rs
@@ -108,3 +108,7 @@ Review [Is My Data Stored on My Device?](/docs/help/is-data-stored-on-device) fo
 - [Organizations, Plans and Profile Allocation](/docs/settings-account/organizations-plans-profile-allocation): Managing profile seats under plans.
 - [Who Can Open a Profile](/docs/settings-account/who-can-open-profile): Ownership and membership rules.
 - [Is My Data Stored on My Device?](/docs/help/is-data-stored-on-device): Clarifying cloud databases versus local cache files.
+
+```html
+<p class="lead">Clear definitions of core BusinessKit architectural concepts: Central DB, Profile DB, Organizations, Venues, and Cloudflare Edge Workers.</p>
+```

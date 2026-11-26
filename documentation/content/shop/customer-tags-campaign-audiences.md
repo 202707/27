@@ -1,16 +1,16 @@
 ---
-title: "Customer Tags and Campaign Audiences"
+title: "Customer Tags"
 subtitle: "Segment customers with descriptive labels"
-seo_title: "How to Segment Customer Tags and Audiences in Shop"
+seo_title: "Shop: Segmenting Customers and Campaign Audiences"
 slug: customer-tags-campaign-audiences
 description: "Segment your customer database in BusinessKit Shop using custom tags to organize campaign audiences, filter wholesale accounts, and target promotions."
 app: shop
 collection: Customers & Vendors
 type: how-to
-order: 18
+order: 16
 created: 2026-10-23
-updated: 2026-10-23
-status: draft
+updated: 2026-11-21
+status: publish
 verified_from:
   - src-tauri/src/commands/shop/customers.rs
   - src/components/shop/CustomerDetailSlideOver.tsx
@@ -70,3 +70,13 @@ When viewing the customer table or searching for clients during point of sale ch
 
 - [Vendors and Vendor Items](/docs/shop/vendors-vendor-items): Maintain your supplier catalog and purchase records.
 - [Price Lists and Customer Pricing](/docs/shop/price-lists-customer-pricing): Connect pricing rules to customer segments.
+
+```html
+<p class="lead">Tag and segment customer profiles by purchasing frequency, high-value status, or product interests to target promotional campaigns.</p>
+<h2>Segmentation Examples</h2>
+<ul>
+  <li><code>VIP</code>: High-volume or wholesale account buyers eligible for priority service.</li>
+  <li><code>Wholesale</code>: Contracted buyers with access to dedicated wholesale price tiers.</li>
+  <li><code>Inactive-60d</code>: Past customers who haven't placed an order in over 60 days.</li>
+</ul>
+```

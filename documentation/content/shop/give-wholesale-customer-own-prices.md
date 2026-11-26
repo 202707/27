@@ -1,16 +1,16 @@
 ---
-title: "Give a Wholesale Customer Their Own Prices"
+title: "Wholesale Pricing"
 subtitle: "Assign custom wholesale pricing tiers to clients"
-seo_title: "How to Assign Custom Wholesale Customer Prices in Shop"
+seo_title: "Shop: Assigning Wholesale Price Lists to Customers"
 slug: give-wholesale-customer-own-prices
 description: "Configure custom contract rates and wholesale discount tiers for specific business buyers and auto-apply them at checkout in the BusinessKit Shop workspace."
 app: shop
 collection: Recipes
 type: how-to
-order: 26
+order: 23
 created: 2026-10-23
-updated: 2026-10-23
-status: draft
+updated: 2026-11-21
+status: publish
 verified_from:
   - src-tauri/src/commands/shop/price_lists.rs
   - src-tauri/src/commands/shop/customers.rs
@@ -71,3 +71,31 @@ On the billing table, review the generated invoice lines. The line rates reflect
 
 - [Price Lists and Customer Pricing](/docs/shop/price-lists-customer-pricing): Manage and update multiple customer price tiers.
 - [Sell on Credit and Collect Payment Later](/docs/shop/sell-on-credit-collect-payment-later): Combine wholesale pricing with trade credit.
+
+```html
+<p class="lead">Assign custom negotiated price tiers to wholesale accounts so specialized discounted rates apply automatically during checkout.</p>
+<h2>Implementation Steps</h2>
+<div class="steps">
+  <div class="step-item">
+    <div class="step-num">1</div>
+    <div class="step-body">
+      <strong>Create Wholesale Price List</strong>
+      <p>Under <em>Price Lists</em>, create a new list with percentage or fixed overrides.</p>
+    </div>
+  </div>
+  <div class="step-item">
+    <div class="step-num">2</div>
+    <div class="step-body">
+      <strong>Link to Customer Profile</strong>
+      <p>Edit the customer record and assign the new price list as their default rate schedule.</p>
+    </div>
+  </div>
+  <div class="step-item">
+    <div class="step-num">3</div>
+    <div class="step-body">
+      <strong>Test at Checkout</strong>
+      <p>Adding the customer to a new invoice immediately re-prices items to wholesale rates.</p>
+    </div>
+  </div>
+</div>
+```

@@ -1,16 +1,16 @@
 ---
-title: "Today's Profit and Item Rate History"
+title: "Profit History"
 subtitle: "Track daily margins and historical item prices"
-seo_title: "How to Track Today's Profit and Rate History in Shop"
+seo_title: "Shop: Real-Time Gross Profits and Rate History"
 slug: today-profit-item-rate-history
 description: "Calculate real-time daily profit margins and review historical customer pricing trends for catalog items in the BusinessKit Shop analytics and reporting views."
 app: shop
 collection: Reports
 type: how-to
-order: 22
+order: 20
 created: 2026-10-23
-updated: 2026-10-23
-status: draft
+updated: 2026-11-21
+status: publish
 verified_from:
   - src-tauri/src/commands/shop/shop_analytics.rs
   - src/components/shop/CustomerRateHistory.tsx
@@ -78,3 +78,11 @@ Selecting an item in the Customer Rate History tool displays a reverse-chronolog
 
 - [Billing and Sales Analytics](/docs/shop/billing-sales-analytics): View long-term 30-day and 12-month margin trends.
 - [Give a Wholesale Customer Their Own Prices](/docs/shop/give-wholesale-customer-own-prices): Lock in preferred rates for regular clients.
+
+```html
+<p class="lead">Calculate live gross margins by comparing selling prices against purchase cost prices, and audit historical price fluctuations over time.</p>
+<div class="info-card" data-variant="info">
+  <div class="info-card-title">Live Cost Basis</div>
+  <p>Gross margin calculations reference your active purchase batch costs to deliver accurate real-time profitability data.</p>
+</div>
+```

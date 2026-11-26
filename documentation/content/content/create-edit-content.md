@@ -1,11 +1,11 @@
 ---
-title: "Create and Edit Content"
+title: "Create Content"
 subtitle: "Draft and Update Long-Form Articles and Guides"
 order: 2
 app: "content"
 category: "Content Hubs"
 slug: "create-edit-content"
-seo_title: "Create and Edit Articles in BusinessKit Content Hubs"
+seo_title: "Content: Authoring and Editing Articles and CMS Entries"
 description: "Draft, update, and manage long-form articles, documentation pages, and guides in BusinessKit CMS with custom slugs, excerpts, and call-to-action buttons."
 keywords:
   - "create cms content"
@@ -19,9 +19,10 @@ faq:
     a: "BusinessKit auto-generates a clean kebab-case slug from the article title, which can be edited manually before publishing."
   - q: "Can an article include a primary call-to-action (CTA) button?"
     a: "Yes, you can configure a prominent CTA button text and destination URL that renders at the top and bottom of your article."
+status: publish
+collection: "Content Hubs"
+updated: 2026-11-21
 ---
-
-# Create and Edit Content
 
 Publishing well-structured articles, knowledge base docs, and user guides helps educate customers and drives organic search traffic. In BusinessKit, the content editor lets writers **draft long-form copy, assign hero imagery, configure lead capture buttons, and set search-friendly URL slugs**, keeping publications consistent.
 
@@ -72,3 +73,7 @@ To update an article after release:
 4. Click **Save Changes**. Updates propagate immediately to production edge workers.
 
 When you are ready to make drafts public or hide obsolete guides, manage status states under [publish, unpublish and archive content](/docs/content/publish-unpublish-archive-content).
+
+```html
+<p class="lead">Create rich HTML articles, edit slugs, assign categories, and manage draft and published states from a unified CMS workspace.</p>
+```

@@ -5,7 +5,7 @@ order: 1
 app: "accounts"
 category: "Books"
 slug: "chart-accounts"
-seo_title: "Configure Chart of Accounts in BusinessKit General Ledger"
+seo_title: "Accounts: Configuring the General Ledger Chart of Accounts"
 description: "Configure your chart of accounts in BusinessKit with standard account codes, asset and liability categories, and system defaults for double-entry bookkeeping."
 keywords:
   - "chart of accounts"
@@ -19,9 +19,10 @@ faq:
     a: "No, core system accounts are protected against deletion to prevent breaking automated billing and payroll journal postings."
   - q: "Can you create custom sub-accounts for specialized expenses?"
     a: "Yes, you can create custom child accounts linked to any parent account, assigning unique numeric codes and descriptive labels."
+status: publish
+collection: "Books"
+updated: 2026-11-21
 ---
-
-# Chart of Accounts
 
 The Chart of Accounts (COA) serves as the organizational foundation for your double-entry accounting system. In BusinessKit, the COA **categorizes every monetary inflow, expenditure, asset, and liability into standardized accounts**, providing clear visibility into company financial health.
 
@@ -67,3 +68,44 @@ Automated document posting rules rely on these accounts when executing [how invo
 Manual adjustments between accounts can be posted anytime using [journal entries and corrections](/docs/accounts/journal-entries-corrections).
 
 To record day-to-day operational disbursements against your expense accounts, follow [record expenses](/docs/accounts/record-expenses).
+
+```html
+<p class="lead">Establish your double-entry accounting foundation with standardized account groups covering Assets, Liabilities, Equity, Revenue, and Expenses.</p>
+<h2>Account Classifications</h2>
+<table>
+  <thead>
+    <tr>
+      <th>Account Group</th>
+      <th>Normal Balance</th>
+      <th>Typical Sub-Accounts</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Assets</strong></td>
+      <td>Debit</td>
+      <td>Bank, Petty Cash, Accounts Receivable, Inventory</td>
+    </tr>
+    <tr>
+      <td><strong>Liabilities</strong></td>
+      <td>Credit</td>
+      <td>Accounts Payable, Tax Payable, Bank Loans</td>
+    </tr>
+    <tr>
+      <td><strong>Equity</strong></td>
+      <td>Credit</td>
+      <td>Retained Earnings, Owner Capital</td>
+    </tr>
+    <tr>
+      <td><strong>Revenue</strong></td>
+      <td>Credit</td>
+      <td>Sales Revenue, Service Income, Shipping Fees</td>
+    </tr>
+    <tr>
+      <td><strong>Expenses</strong></td>
+      <td>Debit</td>
+      <td>Cost of Goods Sold (COGS), Rent, Salaries, Utilities</td>
+    </tr>
+  </tbody>
+</table>
+```

@@ -1,11 +1,11 @@
 ---
 title: "Stock Ledger"
 subtitle: "Audit Historical Stock Inflows and Outflows"
-order: 6
+order: 5
 app: "products-inventory"
 category: "Stock"
 slug: "stock-ledger"
-seo_title: "Track Inventory Movements with Stock Ledger BusinessKit"
+seo_title: "Inventory: FIFO Stock Movement and Audit Ledger"
 description: "Audit every inventory transaction in BusinessKit with chronological stock ledger movements, inward receipts, sales deductions, transfers, and unit costs."
 keywords:
   - "stock ledger audit"
@@ -19,9 +19,10 @@ faq:
     a: "The ledger logs purchase, sale, adjustment_in, adjustment_out, transfer_in, transfer_out, and return movement types."
   - q: "Does the stock ledger track unit purchase costs?"
     a: "Yes, every inward receipt logs the landing cost per unit and total cost value, supporting FIFO and weighted-average inventory valuation."
+status: publish
+collection: "Stock"
+updated: 2026-11-21
 ---
-
-# Stock Ledger
 
 The stock ledger serves as the immutable audit trail for every physical unit entering, moving within, or exiting your business. BusinessKit logs each transaction with timestamps, document references, quantities, and running balances, **guaranteeing complete accounting transparency**.
 
@@ -61,3 +62,18 @@ Shop > Products > Inventory > Movements Tab
 The stock ledger query employs optimized pagination, loading 80 movement records per roundtrip. Click **Load More** at the base of the table to stream historical transactions sequentially without degrading interface responsiveness during busy shifts.
 
 When discrepancies arise between physical counts and system balances, post an audited correction through [stock adjustments and transfers](/docs/products-inventory/stock-adjustments-transfers).
+
+```html
+<p class="lead">Maintain an immutable audit trail of every inventory movement, tracking purchase receipts, customer checkout deductions, returns, and write-offs.</p>
+<div class="info-card" data-variant="info">
+  <div class="info-card-title">Immutable Transaction Log</div>
+  <p>Every stock transaction writes a permanent record into the <code>stock_ledger</code> table with timestamp, reference document ID, warehouse, and running balance.</p>
+</div>
+<h2>Transaction Entry Types</h2>
+<ul>
+  <li><code>PURCHASE_RECEIPT</code>: Inward stock addition from verified vendor deliveries.</li>
+  <li><code>SALES_INVOICE</code>: Outward stock deduction upon completed POS or online sales.</li>
+  <li><code>TRANSFER_IN / OUT</code>: Inter-warehouse stock balance adjustments.</li>
+  <li><code>AUDIT_ADJUSTMENT</code>: Reconciled count variance from physical audits.</li>
+</ul>
+```

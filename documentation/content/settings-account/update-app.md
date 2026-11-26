@@ -1,11 +1,11 @@
 ---
-title: "Update the App"
+title: "Update App"
 subtitle: "Install Software Updates and Security Enhancements"
 order: 8
 app: "settings-account"
 category: "Plan & License"
 slug: "update-app"
-seo_title: "Update BusinessKit Desktop and Mobile Application Guide"
+seo_title: "Settings: Updating Desktop and Mobile BusinessKit Builds"
 description: "Check for software updates, download new releases, and install security patches in BusinessKit on macOS, Windows, and Linux to maintain peak reliability."
 keywords:
   - "update businesskit"
@@ -19,9 +19,10 @@ faq:
     a: "The app displays a notification banner in the bottom status bar whenever a new version is detected via GitHub release feeds."
   - q: "Can updates be installed silently in the background?"
     a: "Yes, BusinessKit downloads update payloads in the background and applies them automatically upon your next application relaunch."
+status: publish
+collection: "Licensing & Updates"
+updated: 2026-11-21
 ---
-
-# Update the App
 
 Keeping BusinessKit updated guarantees that your team benefits from the latest performance improvements, new features, and statutory tax calculation updates. In BusinessKit, the built-in updater **checks release channels automatically, verifies cryptographic signatures, and installs updates with a single click**, preventing operational downtime.
 
@@ -71,3 +72,7 @@ License entitlements are managed under [activate and manage your license](/docs/
 When an update introduces new features requiring schema changes, BusinessKit executes non-destructive database migrations during boot as detailed in [how database setup and updates work](/docs/settings-account/how-database-setup-updates-work).
 
 To switch between business workspaces after updating, use [switch profiles and organizations](/docs/settings-account/switch-profiles-organizations).
+
+```html
+<p class="lead">Check for new software releases, inspect changelogs, and perform one-click desktop app updates across Windows, macOS, and Linux.</p>
+```

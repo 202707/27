@@ -1,11 +1,11 @@
 ---
 title: "Process Images"
 subtitle: "Convert to Modern WebP and AVIF Formats"
-order: 8
+order: 7
 app: "content"
 category: "Media Library"
 slug: "process-images"
-seo_title: "Process and Optimize Web Images in BusinessKit Media"
+seo_title: "Content: Optimizing, Resizing, and Compressing Store Images"
 description: "Optimize web images, convert PNG and JPEG files to WebP or AVIF, and resize dimensions in BusinessKit to improve page loading speed and mobile Lighthouse scores."
 keywords:
   - "process images webp avif"
@@ -19,9 +19,10 @@ faq:
     a: "Yes, you can toggle the Keep Original setting to retain raw uncompressed image files for high-resolution print or download packages."
   - q: "Does image optimization happen on your device or in the cloud?"
     a: "BusinessKit's native desktop Rust engine performs image resizing and compression locally on your computer before uploading to storage buckets."
+status: publish
+collection: "Media Library"
+updated: 2026-11-21
 ---
-
-# Process Images
 
 Uncompressed high-resolution photographs can slow down page loading times, increase mobile data usage, and negatively impact Google Lighthouse SEO scores. In BusinessKit, the automated image processing pipeline **converts uploaded images to modern WebP or AVIF formats and resizes dimensions**, ensuring fast rendering across mobile and desktop devices.
 
@@ -66,3 +67,7 @@ When you drop an image into the media library or article editor:
 Processed assets populate article banners in [create and edit content](/docs/content/create-edit-content) and inline illustrations in [format content with the rich text editor](/docs/content/format-content-with-rich-text-editor).
 
 Compressed media files deploy alongside storefronts to edge worker nodes via [deploy your site](/docs/website/deploy-site).
+
+```html
+<p class="lead">Automatically compress images to WebP formats, strip metadata for privacy, and generate responsive thumbnail dimensions.</p>
+```

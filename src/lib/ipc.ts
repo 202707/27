@@ -7,6 +7,7 @@ import type {
   LicenseStatus, Organization, Profile, ProfileAnalytics,
   UpdateInfo, Deployment, DomainItem, DomainAvailability,
   RegistrarOption, DomainSyncResult, RdapDomainInfo,
+  InboxMailbox, InboxMessage, InboxDnsCheckResult,
 } from "./types";
 
 // AuthSession — returned by sign_in and auth_status (Tauri Rust command)
@@ -560,6 +561,14 @@ export const stopTerminalSession = (sessionId: string) =>
 export const listTerminalSessions = () =>
   invoke<string[]>("list_terminal_sessions");
 
+/** Returns the active profile's agent workspace absolute directory path. */
+export const getAgentWorkspacePath = (profileId?: string) =>
+  invoke<string>("get_agent_workspace_path", { profileId });
+
+/** Opens a filesystem path in an external app (Finder, Cursor, Antigravity, Devin, Zed, Sublime, Xcode, VS Code, Terminal, etc.). */
+export const openPathInApp = (path: string, appName?: string) =>
+  invoke<void>("open_path_in_app", { path, appName });
+
 // ── Domains App ─────────────────────────────────────────────────────────────
 
 export const domainsList = () =>
@@ -618,3 +627,213 @@ export const domainsOpenUrl = (url: string) =>
 
 
 
+
+// ── Inbox ──────────────────────────────────────────────────────────────────────
+import type {
+  InboxThread, InboxRule, InboxAddressRule,
+} from './types';
+
+// Mailboxes
+export const inboxListMailboxes = () =>
+  invoke<InboxMailbox[]>('inbox_list_mailboxes');
+
+export const inboxCreateMailbox = (data: {
+  kind: string; address: string; displayName?: string; purpose?: string;
+  agentAccess?: string; connectionId?: string; sendProvider?: string;
+  sendConnectionId?: string; userId?: string; staffId?: string;
+}) => invoke<InboxMailbox>('inbox_create_mailbox', { data });
+
+export const inboxUpdateMailbox = (mailboxId: string, data: {
+  displayName?: string; agentAccess?: string; inboundPolicy?: string;
+  outboundPolicy?: string; dailySendCap?: number; isActive?: number;
+  updatedBy?: string; syncCursor?: string;
+}) => invoke<InboxMailbox>('inbox_update_mailbox', { mailboxId, data });
+
+export const inboxDeleteMailbox = (mailboxId: string) =>
+  invoke<void>('inbox_delete_mailbox', { mailboxId });
+
+export const inboxCreateAgentMailbox = (
+  address: string,
+  displayName?: string,
+  sendProvider?: string,
+  sendConnectionId?: string,
+) =>
+  invoke<import('./types').InboxMailbox>('inbox_create_agent_mailbox', {
+    address,
+    displayName: displayName ?? null,
+    sendProvider: sendProvider ?? null,
+    sendConnectionId: sendConnectionId ?? null,
+  });
+
+// Threads
+export const inboxListThreads = (opts?: {
+  mailboxId?: string; stateFilter?: string; limit?: number;
+}) => invoke<InboxThread[]>('inbox_list_threads', {
+  mailboxId: opts?.mailboxId ?? null,
+  stateFilter: opts?.stateFilter ?? null,
+  limit: opts?.limit ?? 50,
+});
+
+export const inboxGetThread = (threadId: string) =>
+  invoke<InboxThread>('inbox_get_thread', { threadId });
+
+export const inboxUpdateThread = (threadId: string, data: {
+  state?: string; category?: string; isUnread?: number; labelsJson?: string;
+  snoozedUntil?: number; staffId?: string; userId?: string; updatedBy?: string;
+  repliedBy?: string; repliedAt?: number; linkedEntityType?: string;
+  linkedEntityId?: string; agentSummary?: string;
+}) => invoke<InboxThread>('inbox_update_thread', { threadId, data });
+
+// Messages
+export const inboxListMessages = (threadId: string) =>
+  invoke<InboxMessage[]>('inbox_list_messages', { threadId });
+
+export const inboxSaveDraft = (data: {
+  mailboxId: string; toAddrs: string; ccAddrs?: string; subject?: string;
+  bodyText?: string; inReplyTo?: string; threadId?: string;
+  userId?: string; staffId?: string;
+}) => invoke<InboxMessage>('inbox_save_draft', { data });
+
+export const inboxUpdateMessageStatus = (messageId: string, sendStatus: string) =>
+  invoke<InboxMessage>('inbox_update_message_status', { messageId, sendStatus });
+
+export const inboxApproveDraft = (messageId: string) =>
+  invoke<InboxMessage>('inbox_approve_draft', { messageId });
+
+export const inboxListAgentDrafts = () =>
+  invoke<InboxMessage[]>('inbox_list_agent_drafts', {});
+
+export const inboxRejectDraft = (messageId: string, reason?: string) =>
+  invoke<InboxMessage>('inbox_reject_draft', { messageId, reason: reason ?? null });
+
+export const inboxScheduleSend = (messageId: string, sendAfter: number) =>
+  invoke<InboxMessage>('inbox_schedule_send', { messageId, sendAfter });
+
+// Rules
+export const inboxListRules = (mailboxId?: string) =>
+  invoke<InboxRule[]>('inbox_list_rules', { mailboxId: mailboxId ?? null });
+
+export const inboxCreateRule = (data: {
+  mailboxId?: string; name?: string; prompt: string;
+  actionsJson: string; userId?: string; staffId?: string;
+}) => invoke<InboxRule>('inbox_create_rule', { data });
+
+export const inboxUpdateRule = (ruleId: string, data: {
+  name?: string; prompt?: string; actionsJson?: string;
+  isEnabled?: number; sortOrder?: number; updatedBy?: string;
+}) => invoke<InboxRule>('inbox_update_rule', { ruleId, data });
+
+export const inboxDeleteRule = (ruleId: string) =>
+  invoke<void>('inbox_delete_rule', { ruleId });
+
+// Address Rules
+export const inboxListAddressRules = (mailboxId?: string) =>
+  invoke<InboxAddressRule[]>('inbox_list_address_rules', { mailboxId: mailboxId ?? null });
+
+export const inboxAddAddressRule = (data: {
+  mailboxId?: string; pattern: string; direction: string;
+  action: string; reason?: string; source?: string;
+  userId?: string; staffId?: string;
+}) => invoke<InboxAddressRule>('inbox_add_address_rule', { data });
+
+export const inboxRemoveAddressRule = (ruleId: string) =>
+  invoke<void>('inbox_remove_address_rule', { ruleId });
+
+// ── Inbox Provider IPC wrappers (appended) ────────────────────────────────────
+
+export const inboxConnectGmail = () =>
+  invoke<string>('inbox_connect_gmail', {});
+
+export const inboxConnectOutlook = () =>
+  invoke<string>('inbox_connect_outlook', {});
+
+export const inboxSetupHostedMailbox = (domain: string, cfAccountId: string, cfApiToken: string) =>
+  invoke<import('./types').InboxHostedSetupStatus>('inbox_setup_hosted_mailbox', { domain, cfAccountId, cfApiToken });
+
+export const inboxCreateAlias = (
+  aliasAddress: string,
+  targetMailboxId: string,
+  displayName?: string,
+  cfZoneId?: string,
+  cfApiToken?: string,
+) =>
+  invoke<import('./types').InboxMailbox>('inbox_create_alias', {
+    aliasAddress,
+    targetMailboxId,
+    displayName: displayName ?? null,
+    cfZoneId: cfZoneId ?? null,
+    cfApiToken: cfApiToken ?? null,
+  });
+
+export const inboxCheckDns = (mailboxId: string) =>
+  invoke<InboxDnsCheckResult>('inbox_check_dns', { mailboxId });
+
+export const inboxSyncMailbox = (mailboxId: string) =>
+  invoke<number>('inbox_sync_mailbox', { mailboxId });
+
+export const inboxPurgeRaw = (mailboxId: string) =>
+  invoke<number>('inbox_purge_raw', { mailboxId });
+
+export const inboxSetMailboxPolicy = (mailboxId: string, data: {
+  purpose?: string; agentAccess?: string; inboundPolicy?: string;
+  outboundPolicy?: string; updatedBy?: string;
+}) => invoke<InboxMailbox>('inbox_set_mailbox_policy', { mailboxId, data });
+
+export const inboxReleaseHeld = (messageId: string) =>
+  invoke<void>('inbox_release_held', { messageId });
+
+export const inboxSend = (draftId: string) =>
+  invoke<InboxMessage>('inbox_send', { draftId });
+
+// ── P2 — Scheduled send + send_auto flush ─────────────────────────────────────
+export const inboxFlushScheduled = () =>
+  invoke<number>('inbox_flush_scheduled', {});
+
+export const inboxFlushSendAuto = () =>
+  invoke<number>('inbox_flush_send_auto', {});
+
+// P2 — Inbound screening
+export const inboxScreenMessage = (messageId: string) =>
+  invoke<string>('inbox_screen_message', { messageId });
+
+// P2 — Cold email
+export const inboxMarkColdEmail = (threadId: string) =>
+  invoke<void>('inbox_mark_cold_email', { threadId });
+
+// P2 — Unsubscribe
+export const inboxUnsubscribe = (messageId: string) =>
+  invoke<string>('inbox_unsubscribe', { messageId });
+
+// P2 — Entity linking
+export const inboxLinkEntity = (threadId: string, entityType: string, entityId: string) =>
+  invoke<void>('inbox_link_entity', { threadId, entityType, entityId });
+
+export const inboxUnlinkEntity = (threadId: string) =>
+  invoke<void>('inbox_unlink_entity', { threadId });
+
+// P2 — Rule agent trigger
+export const inboxRunRuleAgent = (threadId: string, ruleId: string) =>
+  invoke<string>('inbox_run_rule_agent', { threadId, ruleId });
+
+// P2 — Gmail IMAP app-password
+export const inboxConnectGmailImap = (email: string, appPassword: string) =>
+  invoke<string>('inbox_connect_gmail_imap', { email, appPassword });
+
+// P3 — Warmup ramp
+export const inboxSetWarmupSchedule = (
+  mailboxId: string,
+  startCap: number,
+  maxCap: number,
+  rampPerDay: number,
+) => invoke<void>('inbox_set_warmup_schedule', { mailboxId, startCap, maxCap, rampPerDay });
+
+export const inboxTickWarmup = () =>
+  invoke<number>('inbox_tick_warmup', {});
+
+// P3 — Verification code extraction
+export const inboxExtractVerificationCode = (threadId: string) =>
+  invoke<{ code: string; thread_id: string }>('inbox_extract_verification_code', { threadId });
+
+// P3 — Automation app hook
+export const inboxFireAutomationHook = (threadId: string, ruleId: string) =>
+  invoke<number>('inbox_fire_automation_hook', { threadId, ruleId });

@@ -1,11 +1,11 @@
 ---
-title: "Sync Room Calendars with Booking Sites (iCal)"
+title: "Calendar Sync (iCal)"
 subtitle: "Synchronize Room Availability Across Online Travel Channels"
 order: 3
 app: "hotel-stays"
 category: "Rooms & Rates"
 slug: "sync-room-calendars-with-booking-sites"
-seo_title: "Sync Room Calendars with Booking Sites in BusinessKit"
+seo_title: "Hotel: Syncing Room Availability with Booking Portals (iCal)"
 description: "Synchronize room availability with Airbnb, Booking.com, and VRBO using two-way iCal calendar feeds in BusinessKit to eliminate costly double bookings."
 keywords:
   - "ical calendar sync"
@@ -19,9 +19,10 @@ faq:
     a: "When an external booking imports via iCal, BusinessKit blocks those dates in shop_reservations, preventing local front-desk staff from booking that room."
   - q: "Does iCal synchronization transmit guest contact details and prices?"
     a: "No, standard iCal feeds only exchange blocked dates and booking status; guest identity and payment information remain in the source OTA portal."
+status: publish
+collection: "Rooms & Rates"
+updated: 2026-11-21
 ---
-
-# Sync Room Calendars with Booking Sites (iCal)
 
 Listing your properties across multiple Online Travel Agencies (OTAs) such as Airbnb, Booking.com, and VRBO expands occupancy but introduces the risk of calendar clashes. BusinessKit provides **two-way iCal synchronization to export local bookings and import external reservation blocks**, keeping all calendars aligned.
 
@@ -70,3 +71,12 @@ Imported bookings display the OTA name on reservation cards managed under [manag
 Arriving OTA guests appear automatically in daily check-in lists visible on [see today's arrivals and departures](/docs/hotel-stays/see-today-arrivals-departures).
 
 For operational reception workflows, follow [check in a hotel guest and settle their stay](/docs/hotel-stays/check-in-hotel-guest-settle-stay).
+
+```html
+<p class="lead">Synchronize live room availability with online travel agents (OTAs) such as Airbnb and Booking.com using standard two-way iCal feeds.</p>
+<h2>Sync Architecture</h2>
+<ul>
+  <li><strong>Export Feed:</strong> BusinessKit generates an iCal URL for each room to block booked dates on OTAs.</li>
+  <li><strong>Import Feed:</strong> Paste OTA calendar links into BusinessKit to block rooms when booked online.</li>
+</ul>
+```

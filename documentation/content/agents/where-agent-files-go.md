@@ -1,16 +1,16 @@
 ---
-title: "Where Agent Files Go"
+title: "Agent Files"
 subtitle: "Storage Locations for Agent Workspace Files"
-seo_title: "Where Agent Files and Workspaces Go in BusinessKit"
+seo_title: "Agents: File Storage Locations and Working Sandboxes"
 slug: where-agent-files-go
 description: "Learn where BusinessKit stores agent code, output artifacts, and temporary workspace caches on your local machine. Keep your profile files organized safely."
 app: agents
-collection: Local CLI Agents
+collection: "Local CLI Agents"
 type: recipe
 order: 8
 created: 2026-10-23
-updated: 2026-10-23
-status: draft
+updated: 2026-11-21
+status: publish
 verified_from:
   - docs/ARCHITECTURE.md
   - src-tauri/src/commands/agents/cli.rs
@@ -84,3 +84,7 @@ Because the workspace folder is designed as a disposable developer scratchpad:
 - [Work in the Built-in Terminal](/docs/agents/work-in-built-in-terminal): Executing shell commands.
 - [Why Agents Don't Ask for Folder Trust](/docs/agents/why-agents-dont-ask-folder-trust): Automatic security and workspace pre-trusting.
 - [How Your Data Is Stored](/docs/settings-account/how-data-is-stored): Understanding cloud data isolation.
+
+```html
+<p class="lead">Inspect where agent scratch scripts, conversation logs, and generated artifacts reside on your local machine.</p>
+```

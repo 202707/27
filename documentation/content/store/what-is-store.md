@@ -5,7 +5,7 @@ order: 1
 app: "store"
 category: "Get Started"
 slug: "what-is-store"
-seo_title: "What Is Store in BusinessKit Digital Creator Commerce"
+seo_title: "Store: Online Storefront Architecture and Checkout"
 description: "Discover Store in BusinessKit, a built-in digital commerce platform to sell eBooks, video courses, 1:1 meetings, webinars, and custom client services."
 keywords:
   - "what is store"
@@ -19,9 +19,10 @@ faq:
     a: "Yes, Store is one of BusinessKit's core free applications available without requiring additional subscription licensing."
   - q: "How are digital files delivered to customers after purchase?"
     a: "Upon verified checkout payment, BusinessKit generates secure, expiring download links delivered directly to the buyer's email and confirmation screen."
+status: publish
+collection: "Get Started"
+updated: 2026-11-21
 ---
-
-# What Is Store
 
 Store is an all-in-one digital creator commerce engine that allows entrepreneurs, consultants, and creators to **monetize digital downloads, video courses, consultation meetings, and live webinars**. Built natively into BusinessKit, Store removes the need for third-party checkout gateways or external course platforms.
 
@@ -63,3 +64,13 @@ Physical merchandise and warehouse-tracked inventory are managed separately in [
 To enable Store on your profile, proceed to [install Store](/docs/store/install-store).
 
 To launch public storefront pages, deploy your site to the edge using [deploy your site](/docs/website/deploy-site).
+
+```html
+<p class="lead">BusinessKit Store powers self-hosted public e-commerce storefronts, featuring cart checkout, instant UPI/card payments, and real-time inventory synchronization.</p>
+<h2>Storefront Architecture</h2>
+<ul>
+  <li><strong>Serverless Edge Delivery:</strong> Instant page loading powered by Cloudflare Workers and global edge caching.</li>
+  <li><strong>Direct Checkout:</strong> Mobile-optimized shopping cart with WhatsApp order routing and online payment gateway integration.</li>
+  <li><strong>Unified Inventory:</strong> Shared product catalog between counter POS registers and web storefronts.</li>
+</ul>
+```

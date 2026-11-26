@@ -1,7 +1,7 @@
 ---
 title: "Install Shop"
 subtitle: "Enable retail and point of sale tools"
-seo_title: "How to Install the Shop POS and Retail App in BusinessKit"
+seo_title: "Shop: How to Install and Initialize Shop Schema"
 slug: install-shop
 description: "Install the Shop application into your profile database, provision retail and inventory schemas, and access POS billing tools directly on desktop and mobile."
 app: shop
@@ -9,8 +9,8 @@ collection: Get Started
 type: how-to
 order: 2
 created: 2026-10-23
-updated: 2026-10-23
-status: draft
+updated: 2026-11-21
+status: publish
 verified_from:
   - src/routes/apps/index.tsx
   - src-tauri/src/commands/app_commands.rs
@@ -63,3 +63,44 @@ The Shop card displays an **INSTALLED** badge with an **Open** button, and the s
 
 - [Categories, Brands and Collections](/docs/shop/categories-brands-collections): Group and classify items in your inventory.
 - [Invoices and Sales Orders](/docs/shop/invoices-sales-orders): Start creating retail bills and sales orders.
+
+```html
+<p class="lead">Installing the Shop application provisions all billing registers, customer tables, shift ledgers, and inventory matrices directly into your profile database.</p>
+<div class="info-card" data-variant="tip">
+  <div class="info-card-title">Provisioning Integrity</div>
+  <p>Installation executes local SQLite DDL migrations safely in a transactional boundary without overwriting existing product or account records.</p>
+</div>
+<h2>Installation Sequence</h2>
+<div class="steps">
+  <div class="step-item">
+    <div class="step-num">1</div>
+    <div class="step-body">
+      <strong>Open App Store</strong>
+      <p>Navigate to <em>Apps</em> from the primary desktop sidebar and locate the <strong>Shop</strong> card.</p>
+    </div>
+  </div>
+  <div class="step-item">
+    <div class="step-num">2</div>
+    <div class="step-body">
+      <strong>Run Schema Migration</strong>
+      <p>Click <strong>Install</strong> to provision <code>shop_bills</code>, <code>shop_items</code>, <code>shop_shifts</code>, and related tables.</p>
+    </div>
+  </div>
+  <div class="step-item">
+    <div class="step-num">3</div>
+    <div class="step-body">
+      <strong>Verify Workspace Access</strong>
+      <p>The <em>Shop</em> launcher immediately activates in your dashboard and navigation drawer.</p>
+    </div>
+  </div>
+</div>
+<div class="faq-section">
+  <h2>Frequently Asked Questions</h2>
+  <details class="accordion-item">
+    <summary class="accordion-summary"><strong>Does installing Shop alter my existing Link in Bio or Store items?</strong></summary>
+    <div class="accordion-content">
+      <p>No. Shop shares the core product catalog and extends it with wholesale price lists, batches, and shift registers.</p>
+    </div>
+  </details>
+</div>
+```

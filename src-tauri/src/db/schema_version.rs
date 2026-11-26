@@ -211,5 +211,15 @@ pub const CORE_MIGRATIONS: &[crate::db::schema::Migration] = &[
         table: "my_domains",
         sql: "CREATE INDEX IF NOT EXISTS idx_my_domains_source ON my_domains (profile_id, source)",
     },
+    crate::db::schema::Migration {
+        id: "content_order_index_v1",
+        table: "content",
+        sql: "ALTER TABLE content ADD COLUMN order_index INTEGER DEFAULT 0",
+    },
+    crate::db::schema::Migration {
+        id: "collections_order_index_v1",
+        table: "collections",
+        sql: "ALTER TABLE collections ADD COLUMN order_index INTEGER DEFAULT 0",
+    },
 ];
 

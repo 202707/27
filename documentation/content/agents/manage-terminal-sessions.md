@@ -1,16 +1,16 @@
 ---
-title: "Manage Terminal Sessions"
+title: "Manage Terminals"
 subtitle: "Spawn, Switch, and Terminate Desktop Terminals"
-seo_title: "How to Manage Terminal Sessions in BusinessKit Desktop"
+seo_title: "Agents: Managing Multi-Tab PTY Terminal Sessions"
 slug: manage-terminal-sessions
 description: "Learn how to spawn concurrent terminal sessions, switch tabs, resize canvases, and terminate background shells in the BusinessKit desktop Agent Hub interface."
 app: agents
-collection: Built-in Terminal
+collection: "Built-in Terminal"
 type: recipe
 order: 11
 created: 2026-10-23
-updated: 2026-10-23
-status: draft
+updated: 2026-11-21
+status: publish
 verified_from:
   - docs/ARCHITECTURE.md
   - src-tauri/src/commands/agents/pty.rs
@@ -93,3 +93,7 @@ Review [Work in the Built-in Terminal](/docs/agents/work-in-built-in-terminal) f
 - [Hosted, CLI and Terminal Modes Compared](/docs/agents/hosted-cli-terminal-modes-compared): Choosing the right execution mode.
 - [Where Agent Files Go](/docs/agents/where-agent-files-go): Workspace directory structure and outputs.
 - [Switch Profiles and Organizations](/docs/settings-account/switch-profiles-organizations): How workspaces transition across profiles.
+
+```html
+<p class="lead">Open multiple concurrent terminal tabs, customize environment variables, and manage long-running background build tasks.</p>
+```

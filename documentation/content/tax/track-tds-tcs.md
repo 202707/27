@@ -1,11 +1,11 @@
 ---
-title: "Track TDS and TCS"
+title: "TDS & TCS"
 subtitle: "Record Tax Deducted and Collected at Source"
-order: 10
+order: 5
 app: "tax"
 category: "Documents"
 slug: "track-tds-tcs"
-seo_title: "Track TDS and TCS Deductions in BusinessKit Guide"
+seo_title: "Tax: Tracking TDS and TCS Deductions and Challans"
 description: "Track Tax Deducted at Source (TDS) and Tax Collected at Source (TCS), log section codes, and record deposit challan numbers using BusinessKit tax tools."
 keywords:
   - "track tds tcs"
@@ -19,9 +19,10 @@ faq:
     a: "BusinessKit supports common statutory codes including 194C (Contractor), 194J (Professional fees), 194I (Rent), 194Q (Purchase of goods), and 206C (TCS)."
   - q: "Can you log bank deposit challan numbers against TDS deductions?"
     a: "Yes, you can log the government bank challan identification number (CIN) and deposit date once withholding taxes are remitted."
+status: publish
+collection: "Documents"
+updated: 2026-11-21
 ---
-
-# Track TDS and TCS
 
 Statutory withholding regulations require businesses to deduct or collect taxes at the source of commercial payments. In BusinessKit, the TDS/TCS module lets financial controllers **log tax deductions, assign legal section codes, calculate withholding amounts, and record government deposit challan numbers**, ensuring compliance with income tax rules.
 
@@ -76,3 +77,34 @@ At the close of each tax month:
 Withholding entries integrate into your broader tax compliance alongside [gst returns (gstr-1 and gstr-3b)](/docs/tax/gst-returns).
 
 For a complete monthly tax closing routine, follow [prepare your gst return from your invoices](/docs/tax/prepare-gst-return-from-invoices).
+
+```html
+<p class="lead">Manage Tax Deducted at Source (TDS) on contractor payments and Tax Collected at Source (TCS) on high-value scrap or goods sales.</p>
+<h2>Section Classifications</h2>
+<table>
+  <thead>
+    <tr>
+      <th>Section</th>
+      <th>Transaction Type</th>
+      <th>Default Threshold / Rate</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>194C</code></td>
+      <td>Contractor and Subcontractor Fees</td>
+      <td>1% (Individual) / 2% (Company)</td>
+    </tr>
+    <tr>
+      <td><code>194J</code></td>
+      <td>Professional and Technical Fees</td>
+      <td>2% or 10%</td>
+    </tr>
+    <tr>
+      <td><code>206C(1H)</code></td>
+      <td>TCS on Sale of Goods over 50 Lakhs</td>
+      <td>0.1% on excess consideration</td>
+    </tr>
+  </tbody>
+</table>
+```

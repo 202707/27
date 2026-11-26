@@ -1,16 +1,16 @@
 ---
-title: "Vendors and Vendor Items"
+title: "Vendor Items"
 subtitle: "Manage suppliers and purchasing item costs"
-seo_title: "How to Manage Vendors and Supplier Items in Shop"
+seo_title: "Shop: Managing Vendors, Catalogs, and Purchase Rates"
 slug: vendors-vendor-items
 description: "Maintain vendor registries, track supplier payment terms, link supplier SKUs to catalog items, and record purchase rates in the BusinessKit Shop workspace."
 app: shop
 collection: Customers & Vendors
 type: how-to
-order: 19
+order: 17
 created: 2026-10-23
-updated: 2026-10-23
-status: draft
+updated: 2026-11-21
+status: publish
 verified_from:
   - src-tauri/src/commands/shop/vendors.rs
   - src/components/shop/VendorLookupSlideOver.tsx
@@ -76,3 +76,9 @@ When creating a **Goods Receipt** in Products & Inventory, selecting the vendor 
 
 - [Goods Receipts (Purchases)](/docs/products-inventory/goods-receipts): Receive vendor stock into your warehouses.
 - [Receive a Supplier Delivery and Update Selling Prices](/docs/shop/receive-supplier-delivery-update-selling-prices): Follow an end-to-end purchasing workflow.
+
+```html
+<p class="lead">Track supplier contacts, purchase history, payment terms, and vendor-specific item codes for seamless purchase order generation.</p>
+<h2>Vendor Records</h2>
+<p>Each vendor profile links supplier GSTIN identification, payment credit terms (e.g. Net 30), and historical purchase order invoices.</p>
+```

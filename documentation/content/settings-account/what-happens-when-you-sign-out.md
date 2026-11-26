@@ -1,16 +1,16 @@
 ---
-title: "What Happens When You Sign Out"
+title: "Sign-Out Behavior"
 subtitle: "Session Cleanup and Credential Purging Explained"
-seo_title: "What Happens When You Sign Out of Your BusinessKit App"
+seo_title: "Settings: Security and Session Cleanup Upon Signing Out"
 slug: what-happens-when-you-sign-out
 description: "Signing out of BusinessKit clears memory, purges encrypted tokens from disk, and resets connections while keeping database records safe. See what happens."
 app: settings-account
-collection: Your Data & Security
+collection: "Storage & System"
 type: concept
-order: 13
+order: 6
 created: 2026-10-23
-updated: 2026-10-23
-status: draft
+updated: 2026-11-21
+status: publish
 verified_from:
   - docs/ARCHITECTURE.md
   - src-tauri/src/commands/auth.rs
@@ -99,3 +99,7 @@ When you sign in again:
 - [How Your Data Is Stored](/docs/settings-account/how-data-is-stored): Architecture of profile databases and central databases.
 - [Who Can Open a Profile](/docs/settings-account/who-can-open-profile): Ownership and membership rules required to open a profile.
 - [Switch Profiles and Organizations](/docs/settings-account/switch-profiles-organizations): Moving between authorized business workspaces.
+
+```html
+<p class="lead">Examine session token invalidation, local encryption lock behavior, and cached asset cleanup when logging out of a shared workstation.</p>
+```

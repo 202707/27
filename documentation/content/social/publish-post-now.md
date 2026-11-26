@@ -1,11 +1,11 @@
 ---
-title: "Publish a Post Now"
+title: "Publish Now"
 subtitle: "Broadcast Live Social Media Updates Instantly"
 order: 5
 app: "social"
 category: "Posts"
 slug: "publish-post-now"
-seo_title: "Publish Social Media Posts Now in BusinessKit Social"
+seo_title: "Social: Publishing Instant Posts Across Connected Networks"
 description: "Broadcast social media updates immediately across Twitter, LinkedIn, Instagram, and Facebook profiles using one-click instant publishing in BusinessKit."
 keywords:
   - "publish post now"
@@ -19,9 +19,10 @@ faq:
     a: "BusinessKit logs the successful post URL for the working network while marking the failing network with a retry button and error details."
   - q: "Can you publish an existing scheduled post immediately?"
     a: "Yes, you can open any scheduled draft from your calendar or queue and click Publish Now to broadcast it right away."
+status: publish
+collection: "Posts"
+updated: 2026-11-21
 ---
-
-# Publish a Post Now
 
 Real-time announcements, breaking company news, flash sales, and live event updates require immediate distribution without waiting for scheduled queue slots. In BusinessKit, the instant publishing engine **transmits your post directly to connected social APIs with a single click, recording live post URLs in your database**, giving your brand immediate reach.
 
@@ -70,3 +71,7 @@ If an urgent scenario requires pushing out content originally slated for a futur
 4. BusinessKit cancels the future scheduled queue slot in [schedule and queue posts](/docs/social/schedule-queue-posts) and executes an immediate broadcast.
 
 If an accidental post needs to be taken down, review the removal steps in [delete a post](/docs/social/delete-post).
+
+```html
+<p class="lead">Broadcast breaking product announcements or flash sales immediately to all connected social channels with one click.</p>
+```

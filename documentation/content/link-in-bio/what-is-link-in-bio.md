@@ -1,11 +1,11 @@
 ---
-title: "What Is Link in Bio"
+title: "Link in Bio"
 subtitle: "Launch Responsive Bio Links and Category Portals"
 order: 1
 app: "link-in-bio"
 category: "Get Started"
 slug: "what-is-link-in-bio"
-seo_title: "What Is Link in Bio in BusinessKit Creator Landing Pages"
+seo_title: "Bio: What Is BusinessKit Link in Bio Storefront"
 description: "Discover Link in Bio in BusinessKit, a free customizable micro-landing page to showcase links, products, portfolio items, and social channels to audiences."
 keywords:
   - "link in bio"
@@ -19,9 +19,10 @@ faq:
     a: "Yes, Link in Bio supports dynamic category grouping, letting you organize links across categories like shop, portfolio, newsletter, and tools."
   - q: "Where is the public link page hosted?"
     a: "Your link page is deployed globally on high-speed edge infrastructure powered by Cloudflare Workers, delivering sub-second load times worldwide."
+status: publish
+collection: "Get Started"
+updated: 2026-11-21
 ---
-
-# What Is Link in Bio
 
 Link in Bio is a high-performance personal landing page engine designed to **aggregate your important links, products, social channels, and media into a clean mobile-first profile**. Built directly into BusinessKit, it eliminates the need for expensive third-party bio-link subscription services.
 
@@ -56,3 +57,13 @@ Link in Bio turns a single profile URL into an extensible brand hub:
 4. **Traffic Insights**: Inspect click-through rates, top referral sources, and visitor locations in [read link and category analytics](/docs/link-in-bio/read-link-category-analytics).
 
 Whether you share your profile URL on Instagram, TikTok, YouTube, or business cards, Link in Bio delivers a consistent, branded experience to every visitor.
+
+```html
+<p class="lead">BusinessKit Link in Bio transforms your social media profile links into high-converting storefronts, service booking landing pages, and interactive digital business cards.</p>
+<h2>Key Capabilities</h2>
+<ul>
+  <li><strong>Instant Micro-Storefront:</strong> Feature top products with one-click WhatsApp and checkout buttons.</li>
+  <li><strong>Custom Theming:</strong> Match brand typography, dark/light themes, and social icon badges.</li>
+  <li><strong>Edge Telemetry:</strong> Track clicks and referrers without privacy-invasive tracking cookies.</li>
+</ul>
+```

@@ -1,11 +1,11 @@
 ---
-title: "Match Bank Transactions"
+title: "Match Transactions"
 subtitle: "Reconcile Bank Feeds with General Ledger Entries"
 order: 5
 app: "accounts"
 category: "Banking"
 slug: "match-bank-transactions"
-seo_title: "Match and Reconcile Bank Transactions in BusinessKit"
+seo_title: "Accounts: Matching and Reconciling Bank Transactions"
 description: "Reconcile imported bank statement lines with invoices, payments, and expenses in BusinessKit to eliminate discrepancies between bank and ledger balances."
 keywords:
   - "match bank transactions"
@@ -19,9 +19,10 @@ faq:
     a: "Yes, you can click Create Expense on an unmatched row to log the receipt, assign an account category, and reconcile the line in one step."
   - q: "What happens if a bank transaction was matched to the wrong journal entry?"
     a: "Clicking Unmatch breaks the reconciliation link, restoring both the bank transaction and the journal entry to open unmatched status."
+status: publish
+collection: "Banking"
+updated: 2026-11-21
 ---
-
-# Match Bank Transactions
 
 Bank reconciliation verifies that every dollar moving through your commercial bank account matches an authorized transaction in your accounting books. In BusinessKit, the reconciliation interface **presents imported statement lines alongside potential ledger matches, enabling one-click reconciliation and instant expense creation**, preventing unrecorded fees from distorting statements.
 
@@ -67,3 +68,13 @@ When your bank deducts monthly maintenance fees or credits interest that has no 
 BusinessKit atomically creates the balanced journal entry and reconciles the statement row in a single transaction.
 
 To complete a structured month-end closing across bank and online payment platforms, follow [close the month: reconcile bank and gateway payments](/docs/accounts/close-month-reconcile-bank-gateway-payments).
+
+```html
+<p class="lead">Reconcile imported bank statement rows against system customer payments, vendor bill settlements, and operational expense vouchers.</p>
+<h2>Matching Rules Engine</h2>
+<ul>
+  <li><strong>Exact Match:</strong> Matches identical date and transaction amounts to unpaid invoices.</li>
+  <li><strong>Fuzzy Match:</strong> Flags transactions matching invoice reference numbers or customer names.</li>
+  <li><strong>One-Click Categorization:</strong> Convert recurring bank charges (e.g. Bank Fees) directly into expense vouchers.</li>
+</ul>
+```

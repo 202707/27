@@ -1,11 +1,11 @@
 ---
-title: "Choose Your Tax Regime"
+title: "Tax Regimes"
 subtitle: "Configure Profile Tax Jurisdiction and Statutory Settings"
 order: 1
 app: "tax"
 category: "Setup"
 slug: "choose-tax-regime"
-seo_title: "Configure Business Tax Regime and GST in BusinessKit"
+seo_title: "Tax: Choosing and Configuring Your Business Tax Regime"
 description: "Select your business tax regime, configure GSTIN, VAT, or Sales Tax jurisdictions, and set invoice tax calculation modes in BusinessKit tax settings."
 keywords:
   - "tax regime configuration"
@@ -19,9 +19,10 @@ faq:
     a: "Item-level mode applies specific tax rates defined on individual products, while global tax mode applies a single flat tax percentage across the entire invoice subtotal."
   - q: "Can you toggle tax-inclusive pricing on customer bills?"
     a: "Yes, enabling the tax-inclusive setting treats entered product prices as already containing statutory taxes, backing out tax amounts automatically."
+status: publish
+collection: "Setup"
+updated: 2026-11-21
 ---
-
-# Choose Your Tax Regime
 
 Selecting your business tax regime configures invoice calculations, statutory identifiers, and tax return reporting to **comply with local revenue authority mandates**. In BusinessKit, profile tax settings determine whether invoices compute split CGST/SGST, single-rate IGST, European VAT, or state sales tax.
 
@@ -71,3 +72,34 @@ Once configured, BusinessKit enforces statutory invoice requirements:
 Sales recorded under this regime populate your periodic tax summaries in [gst returns (gstr-1 and gstr-3b)](/docs/tax/gst-returns).
 
 To follow a complete monthly return preparation workflow, read [prepare your gst return from your invoices](/docs/tax/prepare-gst-return-from-invoices).
+
+```html
+<p class="lead">Select your primary jurisdiction tax regime—such as India GST, UK/EU VAT, or US Sales Tax—to configure legal compliance and invoicing fields.</p>
+<h2>Supported Regimes</h2>
+<table>
+  <thead>
+    <tr>
+      <th>Regime Code</th>
+      <th>Jurisdiction</th>
+      <th>Key Invoicing Mechanics</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>GST</strong></td>
+      <td>India</td>
+      <td>CGST, SGST, IGST split based on state of supply; HSN/SAC tracking</td>
+    </tr>
+    <tr>
+      <td><strong>VAT</strong></td>
+      <td>UK, Europe, GCC</td>
+      <td>Standard, reduced, zero-rate, and reverse charge mechanisms</td>
+    </tr>
+    <tr>
+      <td><strong>SALES_TAX</strong></td>
+      <td>United States</td>
+      <td>State, county, and city destination nexus tax rates</td>
+    </tr>
+  </tbody>
+</table>
+```

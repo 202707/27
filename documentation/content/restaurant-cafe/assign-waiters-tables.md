@@ -1,11 +1,11 @@
 ---
-title: "Assign Waiters to Tables"
+title: "Assign Waiters"
 subtitle: "Delegate Table Stations and Track Server Accountability"
 order: 3
 app: "restaurant-cafe"
 category: "Floor"
 slug: "assign-waiters-tables"
-seo_title: "Assign Waiters to Restaurant Tables in BusinessKit"
+seo_title: "Restaurant: Assigning Waiters and Captains to Tables"
 description: "Assign waitstaff to dining tables, track server commissions, and streamline kitchen ticket attribution across dining rooms and patios in BusinessKit."
 keywords:
   - "assign waiters tables"
@@ -19,9 +19,10 @@ faq:
     a: "Yes, BusinessKit includes the server name at the top of every kitchen ticket to ensure cooks know which staff member handles food runner duties."
   - q: "Can you reassign a table to another server midway through service?"
     a: "Yes, floor managers can change the assigned waiter from the table drawer, updating active kitchen tickets and commission tracking automatically."
+status: publish
+collection: "Floor"
+updated: 2026-11-21
 ---
-
-# Assign Waiters to Tables
 
 Assigning dedicated service staff to dining stations ensures prompt guest hospitality and **establishes clear accountability for table orders, food running, and tip commissions**. In BusinessKit, floor captains can designate servers during guest seating or reassign tables when shift breaks occur.
 
@@ -63,3 +64,13 @@ BusinessKit invokes `shop_update_table_waiter`, updating all active kitchen docu
 Whenever a server enters food or beverage items, the order inherits the table's assigned staff ID. When submitting orders through [send orders to the kitchen (KOT)](/docs/restaurant-cafe/send-orders-kitchen), the physical ticket printed in the kitchen or displayed on kitchen monitors prominently features the server's name.
 
 When the dining party finishes dessert, the final checkout bill preserves this staff assignment, feeding into server performance analytics described in [take a restaurant order from table to final bill](/docs/restaurant-cafe/take-restaurant-order-from-table-final-bill).
+
+```html
+<p class="lead">Assign floor waiters and service captains to specific table sections to streamline order taking, track tips, and measure staff sales performance.</p>
+<h2>Staff Floor Assignments</h2>
+<ul>
+  <li><strong>Zone Delegation:</strong> Allocate a server to a group of 4-6 tables.</li>
+  <li><strong>Captain Ordering:</strong> Captains take orders on mobile tablets while waiters deliver food.</li>
+  <li><strong>Shift Handover:</strong> Reassign active tables when waiter shifts transition.</li>
+</ul>
+```

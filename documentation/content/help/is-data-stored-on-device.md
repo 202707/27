@@ -1,16 +1,16 @@
 ---
-title: "Is My Data Stored on My Device?"
+title: "Data Privacy FAQ"
 subtitle: "Cloud Database Storage Versus Local Device Caching"
-seo_title: "Is Your BusinessKit Data Stored on Your Local Device"
+seo_title: "Help: Understanding Offline Device Storage and Cloud Privacy"
 slug: is-data-stored-on-device
 description: "Learn where BusinessKit stores your business records, how cloud profile databases work, and what encrypted temporary files remain on your local device."
 app: help
-collection: About Your Data
+collection: "FAQ & Glossary"
 type: concept
 order: 4
 created: 2026-10-23
-updated: 2026-10-23
-status: draft
+updated: 2026-11-21
+status: publish
 verified_from:
   - docs/ARCHITECTURE.md
   - src-tauri/src/commands/auth.rs
@@ -81,3 +81,7 @@ Because data does not reside locally:
 - [What Happens When You Sign Out](/docs/settings-account/what-happens-when-you-sign-out): Details on memory wiping and local token destruction.
 - [Glossary: Profile, Organization, Central DB, Your Database](/docs/help/glossary-profile-organization-central-db-database): Guide to account terminology.
 - [Fix Sign-In Problems](/docs/help/fix-sign-in-problems): Troubleshooting credential and session issues.
+
+```html
+<p class="lead">Learn how BusinessKit safeguards customer financial data: local-first SQLite databases, zero tracking analytics, and end-to-end encrypted cloud sync.</p>
+```

@@ -1,16 +1,16 @@
 ---
-title: "Print or Download an Invoice"
+title: "Print Invoices"
 subtitle: "Output thermal slips and A4 invoices"
-seo_title: "How to Print or Download Invoices in BusinessKit Shop"
+seo_title: "Shop: Thermal Printing, PDF Invoices, and Sharing"
 slug: print-or-download-invoice
 description: "Print thermal POS receipts, continuous-feed dot-matrix slips, or standard A4 tax invoices and download PDFs for customer distribution in BusinessKit Shop."
 app: shop
 collection: Billing & POS
 type: how-to
-order: 14
+order: 12
 created: 2026-10-23
-updated: 2026-10-23
-status: draft
+updated: 2026-11-21
+status: publish
 verified_from:
   - src/components/shop/InvoicePrintModal.tsx
   - src/components/shop/InvoiceDetailSlideOver.tsx
@@ -67,3 +67,29 @@ The invoice sends to your printer spooler, or the exported PDF downloads into yo
 
 - [Bill a Walk-In Customer and Print the Invoice](/docs/shop/bill-walk-in-customer-print-invoice): Walk through a fast counter checkout recipe.
 - [GST Returns (GSTR-1 and GSTR-3B)](/docs/tax/gst-returns): Compile invoice data for quarterly tax filings.
+
+```html
+<p class="lead">Output formatted sales documents across standard desktop printers, 2-inch and 3-inch thermal POS receipt rolls, or share digital PDF copies via messaging.</p>
+<h2>Printer Support</h2>
+<table>
+  <thead>
+    <tr>
+      <th>Format</th>
+      <th>Target Hardware</th>
+      <th>Features</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Thermal Receipt</strong></td>
+      <td>ESC/POS, USB, Network Thermal Printers</td>
+      <td>Compact 80mm/58mm rolls, cash drawer trigger</td>
+    </tr>
+    <tr>
+      <td><strong>Standard A4 / Letter</strong></td>
+      <td>Laser & Inkjet Printers</td>
+      <td>Full B2B tax invoice layout with signature blocks</td>
+    </tr>
+  </tbody>
+</table>
+```

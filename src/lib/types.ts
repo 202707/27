@@ -2258,3 +2258,159 @@ export interface DomainSyncResult {
 }
 
 
+
+// ── Inbox ──────────────────────────────────────────────────────────────────────
+// Matches: src-tauri/src/commands/inbox/
+
+export type InboxMailboxKind = 'gmail' | 'outlook' | 'hosted' | 'alias';
+export type InboxMailboxPurpose = 'general' | 'agent';
+export type InboxAgentAccess = 'none' | 'triage' | 'draft' | 'send_auto';
+export type InboxPolicy = 'open' | 'allowlist';
+export type InboxSendProvider = 'provider' | 'ses' | 'cf_email' | 'smtp';
+export type InboxThreadState = 'none' | 'needs_reply' | 'awaiting' | 'done' | 'snoozed';
+export type InboxMessageDirection = 'in' | 'out';
+export type InboxAuthor = 'external' | 'human' | 'agent' | 'rule';
+export type InboxSendStatus = 'draft' | 'scheduled' | 'sending' | 'sent' | 'failed';
+export type InboxBodyStatus = 'pending' | 'ready' | 'truncated' | 'failed';
+export type InboxScreenStatus = 'unscreened' | 'clean' | 'suspicious' | 'blocked';
+export type InboxCategory =
+  | 'newsletter' | 'to_reply' | 'marketing' | 'calendar'
+  | 'notification' | 'cold_email' | 'team' | 'urgent'
+  | 'vendor_invoice' | 'customer_enquiry' | 'payment' | 'tax_notice';
+
+export interface InboxMailbox {
+  id: string;
+  profile_id: string;
+  user_id: string | null;
+  staff_id: string | null;
+  updated_by: string | null;
+  kind: InboxMailboxKind;
+  purpose: InboxMailboxPurpose;
+  agent_access: InboxAgentAccess;
+  inbound_policy: InboxPolicy;
+  outbound_policy: InboxPolicy;
+  address: string;
+  display_name: string | null;
+  connection_id: string | null;
+  send_provider: InboxSendProvider;
+  send_connection_id: string | null;
+  forward_to_mailbox_id: string | null;
+  sync_cursor: string | null;
+  daily_send_cap: number;
+  is_active: number;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface InboxThread {
+  id: string;
+  profile_id: string;
+  mailbox_id: string;
+  user_id: string | null;
+  staff_id: string | null;
+  updated_by: string | null;
+  replied_by: string | null;
+  replied_at: number | null;
+  thread_key: string;
+  subject: string | null;
+  last_message_at: number;
+  message_count: number;
+  is_unread: number;
+  category: InboxCategory | null;
+  state: InboxThreadState;
+  snoozed_until: number | null;
+  labels_json: string;
+  linked_entity_type: 'customer' | 'vendor' | 'contact' | null;
+  linked_entity_id: string | null;
+  agent_summary: string | null;
+  created_at: number;
+  updated_at: number;
+  // Optional: denormalised from latest message for fast filtering
+  latest_screen_status?: InboxScreenStatus | null;
+  latest_send_status?: InboxSendStatus | null;
+}
+
+export interface InboxMessage {
+  id: string;
+  profile_id: string;
+  thread_id: string | null;
+  mailbox_id: string;
+  source_mailbox_id: string;
+  user_id: string | null;
+  staff_id: string | null;
+  updated_by: string | null;
+  replied_by: string | null;
+  provider_message_id: string;
+  message_id_header: string | null;
+  in_reply_to: string | null;
+  references_header: string | null;
+  direction: InboxMessageDirection;
+  author: InboxAuthor;
+  from_addr: string;
+  from_name: string | null;
+  to_addrs: string;        // JSON array string
+  cc_addrs: string | null; // JSON array string
+  subject: string | null;
+  snippet: string | null;
+  body_text: string | null;
+  body_html: string | null;
+  body_status: InboxBodyStatus;
+  raw_r2_key: string | null;
+  send_status: InboxSendStatus | null;
+  send_after: number | null;
+  send_error: string | null;
+  screen_status: InboxScreenStatus;
+  is_read: number;
+  has_attachments: number;
+  received_at: number;
+  created_at: number;
+}
+
+export interface InboxRule {
+  id: string;
+  profile_id: string;
+  user_id: string | null;
+  staff_id: string | null;
+  updated_by: string | null;
+  mailbox_id: string | null;
+  name: string | null;
+  prompt: string;
+  actions_json: string;  // JSON array
+  is_enabled: number;
+  sort_order: number;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface InboxAddressRule {
+  id: string;
+  profile_id: string;
+  user_id: string | null;
+  staff_id: string | null;
+  updated_by: string | null;
+  mailbox_id: string | null;
+  pattern: string;
+  direction: 'in' | 'out';
+  action: 'allow' | 'block';
+  reason: 'bounce' | 'complaint' | 'manual' | 'policy';
+  source: 'ses' | 'cf_email' | 'manual';
+  created_at: number;
+  updated_at: number | null;
+}
+
+// ── Inbox Provider / DNS types (appended) ─────────────────────────────────────
+
+export interface InboxDnsCheckResult {
+  spf_ok: boolean;
+  dkim_ok: boolean;
+  dmarc_ok: boolean;
+  notes: string;
+}
+
+export interface InboxHostedSetupStatus {
+  zone_found: boolean;
+  email_routing_enabled: boolean;
+  catch_all_configured: boolean;
+  zone_id: string | null;
+  notes: string;
+}

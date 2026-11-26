@@ -1,11 +1,11 @@
 ---
-title: "Register Booking Guests"
+title: "Guest Profiles"
 subtitle: "Record Guest Identification Details and Party Members"
 order: 5
 app: "hotel-stays"
 category: "Reservations"
 slug: "register-booking-guests"
-seo_title: "Register Hotel Booking Guests in BusinessKit Stays"
+seo_title: "Hotel: Registering Guest Details and ID Verification"
 description: "Register hotel booking guests, capture government IDs, passport numbers, and party members in BusinessKit for statutory guest registration compliance."
 keywords:
   - "hotel guest registration"
@@ -19,9 +19,10 @@ faq:
     a: "Yes, you can register all traveling party members on a single reservation while designating one primary guest for billing."
   - q: "Is guest identification information searchable later for return visits?"
     a: "Yes, guest phone numbers and document IDs link to the central contacts directory, speeding up check-in on future return stays."
+status: publish
+collection: "Reservations"
+updated: 2026-11-21
 ---
-
-# Register Booking Guests
 
 Hospitality regulations and local police compliance require accommodations to **record identity proof, nationality, and contact details for all staying guests**. In BusinessKit, front-desk staff can register primary bookers and accompanying party members directly on the reservation record.
 
@@ -65,3 +66,9 @@ When returning guests visit your property, entering their phone number or govern
 With guest identification recorded, receptionists proceed to [check guests in and out](/docs/hotel-stays/check-guests-in-out) and open room tabs in [manage guest folios and settle bills](/docs/hotel-stays/manage-guest-folios-settle-bills).
 
 To follow a complete arrival and registration procedure, review [check in a hotel guest and settle their stay](/docs/hotel-stays/check-in-hotel-guest-settle-stay).
+
+```html
+<p class="lead">Capture primary guest contact details, store national ID / passport records for police compliance, and record repeat guest preferences.</p>
+<h2>Regulatory Compliance Details</h2>
+<p>Maintain government-mandated guest registers including nationality, passport/Aadhaar number, arrival from city, and departure destination.</p>
+```

@@ -1,11 +1,11 @@
 ---
-title: "What Are Content Hubs"
+title: "Content Hubs"
 subtitle: "Structure Long-Form Content Knowledge Hubs and Portals"
 order: 1
 app: "content"
 category: "Content Hubs"
 slug: "what-are-content-hubs"
-seo_title: "What Are Content Hubs in BusinessKit Headless CMS"
+seo_title: "Content: Architecture of BusinessKit Multi-Type Content Hubs"
 description: "Learn what Content Hubs are in BusinessKit CMS, how to organize articles, guides, and docs into dedicated knowledge hubs, and configure navigation menus."
 keywords:
   - "content hubs"
@@ -19,9 +19,10 @@ faq:
     a: "You can create unlimited Content Hubs, allowing separate spaces for company blogs, product documentation, tutorials, customer notes, and release logs."
   - q: "Can a Content Hub have its own header navigation and footer?"
     a: "Yes, each hub configuration controls independent toggles for top navigation visibility, hamburger menu presence, and custom footer sections."
+status: publish
+collection: "Content Hubs"
+updated: 2026-11-21
 ---
-
-# What Are Content Hubs
 
 Content Hubs organize your brand's articles, guides, tutorials, and technical documentation into distinct topic portals. In BusinessKit, a Content Hub **serves as a standalone structured publication with its own navigation bars, RSS subscription forms, and category taxonomies**, preventing mixed content clutter.
 
@@ -66,3 +67,7 @@ When creating or modifying a Content Hub:
 - **Hero Sections**: Configure introductory banner headings, search inputs, and featured article carousels.
 
 With your Content Hub configured, proceed to drafting your first article in [create and edit content](/docs/content/create-edit-content).
+
+```html
+<p class="lead">Content Hubs provide structured CMS repositories for blogs, public documentation, newsletters, knowledge bases, and custom content types.</p>
+```

@@ -1,11 +1,11 @@
 ---
-title: "Batches, Expiry, and MRP"
+title: "Batches & Expiry"
 subtitle: "Track Manufactured Batches Expiration Dates and MRP"
 order: 3
 app: "products-inventory"
 category: "Products"
 slug: "batches-expiry-mrp"
-seo_title: "Track Batches Expiry Dates and MRP in BusinessKit"
+seo_title: "Products: Tracking Batches, Expiration Dates, and MRP"
 description: "Track manufactured batch numbers, expiration dates, Maximum Retail Prices, and shelf locations in BusinessKit for pharmaceuticals, food, and FMCG retail."
 keywords:
   - "batch tracking inventory"
@@ -19,9 +19,10 @@ faq:
     a: "The billing interface flags expired batches with a warning indicator, prompting the cashier or store manager to select valid stock."
   - q: "Is MRP required for every product batch?"
     a: "No, MRP is optional for non-regulated goods, but retail compliance in jurisdictions like India requires printing the batch MRP on customer receipts."
+status: publish
+collection: "Products"
+updated: 2026-11-21
 ---
-
-# Batches, Expiry, and MRP
 
 Batch tracking enables retail stores, pharmacies, and food distributors to **record lot numbers, shelf locations, and expiration dates** for perishable and regulated merchandise. BusinessKit pairs batch balances with Maximum Retail Price (MRP) limits to prevent selling above statutory pricing caps.
 
@@ -69,3 +70,22 @@ During point-of-sale checkout, adding a batch-tracked product presents a batch s
 Selecting a batch binds the line item to that specific lot ID. The completed invoice decrements the batch remaining quantity and records the lot number on the customer invoice.
 
 To automate supplier deliveries and lot pricing updates in a single step, follow [receive a supplier delivery and update selling prices](/docs/products-inventory/receive-supplier-delivery-update-selling-prices).
+
+```html
+<p class="lead">Maintain strict batch control, audit manufacturing and expiration dates, and support Maximum Retail Price (MRP) mandates for pharmaceuticals and perishable consumer goods.</p>
+<h2>Batch Control Pillars</h2>
+<div class="accordion-group">
+  <details class="accordion-item" open>
+    <summary class="accordion-summary"><strong>FEFO Automatic Selection</strong></summary>
+    <div class="accordion-content">
+      <p>First-Expired-First-Out (FEFO) logic suggests expiring batches first during billing to minimize perishable store waste.</p>
+    </div>
+  </details>
+  <details class="accordion-item">
+    <summary class="accordion-summary"><strong>MRP Enforcement</strong></summary>
+    <div class="accordion-content">
+      <p>Guarantees invoice selling rates do not exceed the printed Maximum Retail Price for regulatory compliance.</p>
+    </div>
+  </details>
+</div>
+```

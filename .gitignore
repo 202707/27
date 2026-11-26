@@ -27,6 +27,7 @@ keystore.properties
 centraldb.sqlite
 user_db.sqlite
 deployments_debug.json
+build-error.md
 
 # Cache
 .cache

@@ -33,6 +33,7 @@ use crate::db::schema::domains::MY_DOMAINS_SCHEMA;
 use crate::db::schema::feedback::SCHEMA_SQL as FEEDBACK_SCHEMA;
 use crate::db::schema::forms::SCHEMA_SQL as FORMS_SCHEMA;
 use crate::db::schema::gsc::SCHEMA_SQL as GSC_SCHEMA;
+use crate::db::schema::inbox::INBOX_SCHEMA;
 use crate::db::schema::jobs::SCHEMA_SQL as JOBS_SCHEMA;
 use crate::db::schema::links::SCHEMA_SQL as LINKS_SCHEMA;
 use crate::db::schema::payroll::PAYROLL_SCHEMA;
@@ -146,6 +147,7 @@ pub async fn install_app(
         "affiliate" => &[AFFILIATE_SCHEMA],
         "forms" => &[FORMS_SCHEMA],
         "jobs" => &[JOBS_SCHEMA],
+        "inbox" => &[INBOX_SCHEMA],
         "domains" | "my_domains" | "my-domains" => &[MY_DOMAINS_SCHEMA],
         "links" | "link-in-bio" | "link_in_bio" => &[LINKS_SCHEMA],
         "store" | "store-digital" | "store_digital" => &[PRODUCTS_SCHEMA, PRODUCT_TRIGGERS_SCHEMA],

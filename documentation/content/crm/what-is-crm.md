@@ -5,7 +5,7 @@ order: 1
 app: "crm"
 category: "Get Started"
 slug: "what-is-crm"
-seo_title: "What Is CRM in BusinessKit Customer Relationship Management"
+seo_title: "CRM: Overview of Contacts, Pipelines, and Deals"
 description: "Learn what CRM is in BusinessKit, how it organizes sales leads, tracks deal pipelines, and automates outreach activities for growing businesses and agencies."
 keywords:
   - "what is crm"
@@ -19,9 +19,10 @@ faq:
     a: "A contact represents an individual person or client company, while a deal represents an active sales opportunity with a monetary value and pipeline stage."
   - q: "Is BusinessKit CRM accessible offline?"
     a: "Yes, BusinessKit caches CRM contacts and active deals locally in your profile database, syncing changes when connected."
+status: publish
+collection: "Get Started"
+updated: 2026-11-21
 ---
-
-# What Is CRM
 
 Customer Relationship Management (CRM) centralizes your company sales pipeline, prospective buyer interactions, and customer communication history into a single workspace. In BusinessKit, the CRM **bridges marketing discovery and revenue by tracking prospective leads, deal values, and follow-up activities**, preventing lost opportunities.
 
@@ -54,3 +55,22 @@ BusinessKit structures customer relationships into three interconnected layers:
 4. **Follow-Up Automation**: Set next follow-up dates to ensure your sales team follows through promptly on open proposals.
 
 For an end-to-end workflow connecting prospect capture to an open sales opportunity, follow [add a lead and open a deal](/docs/crm/add-lead-open-deal).
+
+```html
+<p class="lead">BusinessKit CRM streamlines customer relationships, sales pipelines, lead capturing, and deal negotiations from an offline-first workspace.</p>
+<h2>Core Modules</h2>
+<div class="accordion-group">
+  <details class="accordion-item" open>
+    <summary class="accordion-summary"><strong>1. Contact Directory</strong></summary>
+    <div class="accordion-content">
+      <p>Manage individual contacts, corporate accounts, communication histories, and custom tags.</p>
+    </div>
+  </details>
+  <details class="accordion-item">
+    <summary class="accordion-summary"><strong>2. Visual Deal Pipelines</strong></summary>
+    <div class="accordion-content">
+      <p>Track deal values across stages: Qualification, Proposal Sent, Negotiation, Won, or Lost.</p>
+    </div>
+  </details>
+</div>
+```

@@ -1,11 +1,11 @@
 ---
-title: "Compose a Social Post"
+title: "Compose Posts"
 subtitle: "Craft Multi-Platform Posts and Attach Media"
 order: 3
 app: "social"
 category: "Posts"
 slug: "compose-social-post"
-seo_title: "Compose and Preview Social Media Posts in BusinessKit"
+seo_title: "Social: Composing Social Media Posts and Media Assets"
 description: "Craft multi-network social media posts, attach images and videos, customize platform captions, and monitor character counts in BusinessKit Social tools."
 keywords:
   - "compose social post"
@@ -19,9 +19,10 @@ faq:
     a: "BusinessKit supports uploading JPG, PNG, and WebP images, as well as MP4 videos within standard social platform size limits."
   - q: "How does BusinessKit enforce platform character limits?"
     a: "The post composer displays real-time character counters per network, warning you if content exceeds 280 characters for X or 3,000 for LinkedIn."
+status: publish
+collection: "Posts"
+updated: 2026-11-21
 ---
-
-# Compose a Social Post
 
 Creating engaging social updates requires adapting your messaging to the formatting rules, tone, and character limits of different networks. In BusinessKit, the post composer **provides a unified editor to draft updates, attach media files, tailor platform-specific captions, and preview appearances**, speeding up content creation.
 
@@ -66,3 +67,30 @@ The BusinessKit post composer includes built-in publishing safeguards:
 ```
 
 To see an end-to-end publishing demonstration, read [schedule and publish a social post](/docs/social/schedule-publish-social-post).
+
+```html
+<p class="lead">Draft multi-network social posts with image attachments, character count limits, link previews, and AI-assisted caption generation.</p>
+<h2>Composer Features</h2>
+<table>
+  <thead>
+    <tr>
+      <th>Feature</th>
+      <th>Function</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Character Counter</strong></td>
+      <td>Live countdown per target platform (280 for X, 3000 for LinkedIn)</td>
+    </tr>
+    <tr>
+      <td><strong>Media Attachment</strong></td>
+      <td>Drag and drop product images or select from the Media Library</td>
+    </tr>
+    <tr>
+      <td><strong>AI Assistant</strong></td>
+      <td>Generate catchy hashtags and summary variations with local AI agents</td>
+    </tr>
+  </tbody>
+</table>
+```

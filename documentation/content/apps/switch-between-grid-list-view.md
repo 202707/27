@@ -1,7 +1,7 @@
 ---
-title: "Switch Between Grid and List View"
+title: "Grid List View"
 subtitle: "Toggle card and table catalog layouts"
-seo_title: "How to Switch Between Grid and List Views in BusinessKit"
+seo_title: "Apps: Switch Between Grid and List View in App Directory"
 slug: switch-between-grid-list-view
 description: "Toggle between visual grid cards and categorized list rows on the BusinessKit Apps page using top bar controls to customize your catalog browsing preferences."
 app: apps
@@ -60,3 +60,74 @@ Selecting **Grid** shows large cards with preview banners and status pills. Sele
 
 - [Browse Apps](/docs/apps/browse-apps): Explore all available business modules.
 - [Install an App](/docs/apps/install-app): Add an on-demand application to your profile.
+
+```html
+<p>Toggle between visual multi-column grid cards and compact categorized list rows on the BusinessKit Apps page to suit your workspace layout and monitor width.</p>
+
+<div data-type="info-card" class="tech-callout tech-callout--info" role="note">
+  <div class="tech-callout__content">
+    <p><strong>Persistent Session Preference:</strong> Your selected catalog view mode is preserved in application state across navigation sessions. Switching view layouts does not affect installed tools or database schemas.</p>
+  </div>
+</div>
+
+<h2>Catalog Layout Comparison</h2>
+<table>
+  <thead>
+    <tr>
+      <th>Layout Mode</th>
+      <th>Display Characteristics</th>
+      <th>Recommended Screen / Setup</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Grid View</strong></td>
+      <td>Visual 1–4 column tile cards with hero banners, category tags, and action buttons.</td>
+      <td>Large widescreen desktop monitors with ample horizontal room.</td>
+    </tr>
+    <tr>
+      <td><strong>List View</strong></td>
+      <td>Compact horizontal rows grouped under category pill headers with sub-feature cards.</td>
+      <td>Laptops, tablets, or when the autonomous AI agent sidebar is expanded.</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>How to Switch Catalog View Modes</h2>
+<div data-type="steps" class="tech-steps">
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">Step 1: Locate View Toggle</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Navigate to <strong>Apps</strong>. In the top navigation bar, find the layout toggle icons located to the right of the search input field.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">Step 2: Switch to Grid Layout</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Click the <strong>Grid</strong> icon (four-square grid) to display apps as spacious visual cards with app banners and feature taglines.</p>
+    </div>
+  </div>
+  <div data-type="step-item" class="tech-step">
+    <div data-type="step-title" class="tech-step__title">Step 3: Switch to List Layout</div>
+    <div data-type="step-content" class="tech-step__content">
+      <p>Click the <strong>List</strong> icon (horizontal lines) to display apps in grouped category rows with sub-feature badges (e.g., Products, Restaurant, Stays).</p>
+    </div>
+  </div>
+</div>
+
+<h2>Frequently Asked Questions</h2>
+<div data-type="accordion-group" class="tech-accordion">
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="true">
+    <div data-type="accordion-title" class="tech-accordion__summary">Does switching views alter the installed state of my apps?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
+      <p>No. The view mode only affects visual presentation on the Apps screen and does not modify your data or app installations.</p>
+    </div>
+  </div>
+  <div data-type="accordion-item" class="tech-accordion__item" data-open="false">
+    <div data-type="accordion-title" class="tech-accordion__summary">Does BusinessKit remember my preferred view setting?</div>
+    <div data-type="accordion-content" class="tech-accordion__content">
+      <p>Yes. BusinessKit maintains your selected view mode within your local session context across page navigations.</p>
+    </div>
+  </div>
+</div>
+```

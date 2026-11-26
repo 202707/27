@@ -1,16 +1,16 @@
 ---
-title: "Price Lists and Customer Pricing"
+title: "Customer Pricing"
 subtitle: "Set up wholesale and custom pricing tiers"
-seo_title: "How to Create Price Lists and Customer Pricing in Shop"
+seo_title: "Shop: Custom Price Lists and Wholesale Tiers"
 slug: price-lists-customer-pricing
 description: "Create wholesale price lists, item-level price overrides, and custom tier discounts in BusinessKit Shop to automate specialized customer pricing at checkout."
 app: shop
 collection: Pricing & Discounts
 type: how-to
-order: 8
+order: 7
 created: 2026-10-23
-updated: 2026-10-23
-status: draft
+updated: 2026-11-21
+status: publish
 verified_from:
   - src-tauri/src/commands/shop/price_lists.rs
   - src/routes/dashboard/shop/settings/
@@ -74,3 +74,26 @@ Add an item to a bill for a walk-in customer and note the standard rate. Then se
 
 - [Discount Codes](/docs/shop/discount-codes): Create promotional coupons and temporary sale discounts.
 - [Give a Wholesale Customer Their Own Prices](/docs/shop/give-wholesale-customer-own-prices): Walk through a step-by-step wholesale workflow.
+
+```html
+<p class="lead">Create tiered pricing rules, wholesale contract schedules, and customer-specific price lists that apply automatically during checkout.</p>
+<div class="info-card" data-variant="tip">
+  <div class="info-card-title">Automated Rate Selection</div>
+  <p>When selecting a customer with an assigned price list, item rates instantly switch from default MRP to the negotiated wholesale rate.</p>
+</div>
+<h2>Pricing Strategies</h2>
+<div class="accordion-group">
+  <details class="accordion-item" open>
+    <summary class="accordion-summary"><strong>Percentage Markdown</strong></summary>
+    <div class="accordion-content">
+      <p>Deduct a fixed percentage (e.g. 15% off MRP) across entire categories or brands.</p>
+    </div>
+  </details>
+  <details class="accordion-item">
+    <summary class="accordion-summary"><strong>Fixed Contract Rates</strong></summary>
+    <div class="accordion-content">
+      <p>Override rates with explicit per-item contract prices regardless of regular retail adjustments.</p>
+    </div>
+  </details>
+</div>
+```

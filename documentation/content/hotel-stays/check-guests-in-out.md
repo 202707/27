@@ -1,11 +1,11 @@
 ---
-title: "Check Guests In and Out"
+title: "Check-In & Check-Out"
 subtitle: "Manage Front-Desk Guest Arrivals and Key Returns"
 order: 6
 app: "hotel-stays"
 category: "Reservations"
 slug: "check-guests-in-out"
-seo_title: "Check Hotel Guests In and Out in BusinessKit Stays"
+seo_title: "Hotel: Seamless Front Desk Check-In and Check-Out"
 description: "Check hotel guests in and out, open stay folios, inspect running room tabs, and clear rooms for housekeeping in BusinessKit front-desk hospitality management."
 keywords:
   - "hotel check in process"
@@ -19,9 +19,10 @@ faq:
     a: "No, BusinessKit requires settling or transferring all open folio charges before completing the checkout action and releasing the room."
   - q: "What happens to the room after check-out is complete?"
     a: "The room status transitions to maintenance or dirty, signaling housekeeping staff to clean and sanitize the room for the next guest."
+status: publish
+collection: "Reservations"
+updated: 2026-11-21
 ---
-
-# Check Guests In and Out
 
 Front-desk check-in and check-out workflows control property access, key issuance, and final payment collection. In BusinessKit, performing check-in **activates room occupancy and initializes a billing folio**, while check-out verifies zero balances, archives the stay, and triggers room cleaning.
 
@@ -65,3 +66,11 @@ When guests return keys on their departure date:
 5. Once the folio balance reaches zero, click **Complete Check-out**.
 
 BusinessKit marks the reservation `checked_out`, finalizes the invoice document, and marks the room card amber (`maintenance / cleaning`), signaling housekeeping to refresh the unit.
+
+```html
+<p class="lead">Execute rapid front-desk check-in, issue room keys, capture security deposits, and process departures with unified invoice settlement.</p>
+<div class="info-card" data-variant="info">
+  <div class="info-card-title">Housekeeping Status Integration</div>
+  <p>Checking out a guest immediately flags the room status as <em>Dirty / Needs Cleaning</em> on the housekeeping dashboard.</p>
+</div>
+```

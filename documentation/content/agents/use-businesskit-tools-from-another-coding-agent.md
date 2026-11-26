@@ -1,16 +1,16 @@
 ---
-title: "Use BusinessKit Tools from Another Coding Agent (MCP)"
+title: "MCP Tool Access"
 subtitle: "Bridge External Coding Agents via Model Context Protocol"
-seo_title: "Connect External Coding Agents to BusinessKit MCP Guide"
+seo_title: "Agents: Using BusinessKit MCP Tools from External Agents"
 slug: use-businesskit-tools-from-another-coding-agent
 description: "Expose BusinessKit database tools to external agents like Claude Code or Cursor using the built-in stdio Model Context Protocol server. Connect tools safely."
 app: agents
-collection: Connect External Agents
+collection: "Connect External Agents"
 type: recipe
 order: 12
 created: 2026-10-23
-updated: 2026-10-23
-status: draft
+updated: 2026-11-21
+status: publish
 verified_from:
   - docs/ARCHITECTURE.md
   - src-tauri/src/commands/agents/mcp_server.rs
@@ -112,3 +112,11 @@ Review [Keep Agents Away from Account Credentials](/docs/agents/keep-agents-away
 - [See Which Tools Are Available](/docs/agents/see-which-tools-are-available): Viewing active tools in your profile.
 - [Keep Agents Away from Account Credentials](/docs/agents/keep-agents-away-from-account-credentials): Security controls and credential protection.
 - [How Your Data Is Stored](/docs/settings-account/how-data-is-stored): Understanding the database architecture.
+
+```html
+<p class="lead">Connect external coding agents (Cursor, Claude Desktop, Antigravity) to BusinessKit's Model Context Protocol (MCP) server to query inventory, bills, and CRM data.</p>
+<div class="info-card" data-variant="tip">
+  <div class="info-card-title">Standard Model Context Protocol</div>
+  <p>External LLMs can create invoices, update product pricing, check inventory balances, and publish blog posts using standard JSON-RPC tool calls.</p>
+</div>
+```

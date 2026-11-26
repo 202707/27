@@ -1,11 +1,11 @@
 ---
 title: "Create a Deal"
 subtitle: "Open Sales Opportunities and Assign Deal Values"
-order: 8
+order: 6
 app: "crm"
 category: "Deals"
 slug: "create-deal"
-seo_title: "Create Sales Deals and Opportunities in BusinessKit CRM"
+seo_title: "CRM: Opening Deals, Estimating Value, and Expected Close"
 description: "Create sales deals and opportunities in BusinessKit CRM, assign contract values, select pipeline stages, and project expected close dates for prospects."
 keywords:
   - "create sales deal"
@@ -19,9 +19,10 @@ faq:
     a: "Deal values are entered in major currency units and stored internally in cents in crm_deals to eliminate floating-point rounding errors."
   - q: "What standard pipeline stages are available when creating a deal?"
     a: "Standard stages include Lead, Qualified, Discovery, Proposal Sent, Negotiation, Closed Won, and Closed Lost."
+status: publish
+collection: "Deals"
+updated: 2026-11-21
 ---
-
-# Create a Deal
 
 Opening a deal attaches a specific commercial sales opportunity to an identified customer or organization. In BusinessKit, creating a deal **records projected revenue values, target close dates, win probabilities, and pipeline stages**, allowing your sales management team to forecast incoming cash flow.
 
@@ -71,3 +72,13 @@ BusinessKit invokes `create_deal`, writing the record to your profile database a
 To modify deal parameters or advance stages, see [edit and delete a deal](/docs/crm/edit-delete-deal).
 
 For an end-to-end tutorial covering lead capture and deal creation, follow [add a lead and open a deal](/docs/crm/add-lead-open-deal).
+
+```html
+<p class="lead">Open new commercial sales opportunities, assign estimated deal currency values, and set target closing dates.</p>
+<h2>Deal Parameters</h2>
+<ul>
+  <li><strong>Deal Name:</strong> Short description of the contract scope.</li>
+  <li><strong>Monetary Value:</strong> Expected revenue upon successful contract execution.</li>
+  <li><strong>Pipeline Stage:</strong> Initial stage (e.g. Discovery or Demo Completed).</li>
+</ul>
+```

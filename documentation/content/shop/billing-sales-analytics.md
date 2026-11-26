@@ -1,16 +1,16 @@
 ---
-title: "Billing and Sales Analytics"
+title: "Sales Analytics"
 subtitle: "Review revenue, margins, and sales volume"
-seo_title: "How to Read Billing and Sales Analytics in BusinessKit Shop"
+seo_title: "Shop: Daily Sales Analytics and Revenue Reports"
 slug: billing-sales-analytics
 description: "Inspect gross turnover, profit margins, invoice volumes, and geographic revenue distributions in the BusinessKit Shop analytics and performance reporting tools."
 app: shop
 collection: Reports
 type: how-to
-order: 21
+order: 19
 created: 2026-10-23
-updated: 2026-10-23
-status: draft
+updated: 2026-11-21
+status: publish
 verified_from:
   - src-tauri/src/commands/shop/shop_analytics.rs
   - src/components/shop/SingleItemBillingAnalytics.tsx
@@ -69,3 +69,30 @@ The charts plot your daily turnover curves and calculate total profit margins di
 
 - [Today's Profit and Item Rate History](/docs/shop/today-profit-item-rate-history): Track same-day margins and price changes.
 - [Dashboard Analytics](/docs/dashboard/dashboard-analytics): Compare shop revenue with overall workspace metrics.
+
+```html
+<p class="lead">Visualize sales velocity, top-performing product categories, cashier productivity, and revenue breakdowns across customizable date ranges.</p>
+<h2>Key Performance Dashboards</h2>
+<table>
+  <thead>
+    <tr>
+      <th>Report Module</th>
+      <th>Key Metrics Tracked</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Daily Sales Summary</strong></td>
+      <td>Gross revenue, discounts applied, taxes collected, net sales</td>
+    </tr>
+    <tr>
+      <td><strong>Payment Method Mix</strong></td>
+      <td>Distribution across Cash, Card, UPI, and Customer Credit</td>
+    </tr>
+    <tr>
+      <td><strong>Top Selling Products</strong></td>
+      <td>High-volume items by units sold and margin contribution</td>
+    </tr>
+  </tbody>
+</table>
+```

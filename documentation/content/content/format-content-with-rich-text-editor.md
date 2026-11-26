@@ -1,11 +1,11 @@
 ---
-title: "Format Content with the Rich Text Editor"
+title: "Rich Text Editor"
 subtitle: "Style Headings Blockquotes Code and Media Embeds"
 order: 3
 app: "content"
 category: "Content Hubs"
 slug: "format-content-with-rich-text-editor"
-seo_title: "Format Articles with Rich Text Editor in BusinessKit"
+seo_title: "Content: Formatting Posts with the TipTap Rich Text Editor"
 description: "Format articles in BusinessKit CMS with headings, markdown syntax, blockquotes, code blocks, bulleted lists, and embedded images using the rich text editor."
 keywords:
   - "rich text editor cms"
@@ -19,9 +19,10 @@ faq:
     a: "Yes, you can click the Image icon in the formatting bar to insert and position images from your media library anywhere within the body text."
   - q: "How are external hyperlinks formatted in the editor?"
     a: "Highlight any word or phrase, press Ctrl+K or Cmd+K, paste the target URL, and press Enter to create a clean hyperlink."
+status: publish
+collection: "Content Hubs"
+updated: 2026-11-21
 ---
-
-# Format Content with the Rich Text Editor
 
 Clear typography and visual hierarchy transform technical information into readable, engaging guides. In BusinessKit, the rich text editor **combines visual formatting tools with keyboard Markdown shortcuts, blockquotes, code blocks, and media embeds**, giving writers complete aesthetic control over their publications.
 
@@ -71,3 +72,7 @@ Authors who prefer writing in pure Markdown can paste raw Markdown text directly
 These formatting conventions apply directly when writing blog posts in [write a blog post](/docs/blog/write-blog-post).
 
 Once your draft is formatted and proofread, prepare it for public distribution under [publish, unpublish and archive content](/docs/content/publish-unpublish-archive-content).
+
+```html
+<p class="lead">Format articles with the modern TipTap WYSIWYG editor supporting syntax-highlighted code blocks, tables, task lists, and embedded media.</p>
+```

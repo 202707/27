@@ -1,16 +1,16 @@
 ---
-title: "Loyalty Points and Wallets"
+title: "Loyalty Points"
 subtitle: "Reward customers and redeem reward points"
-seo_title: "How to Manage Customer Loyalty Points in BusinessKit"
+seo_title: "Shop: Customer Loyalty Rewards and Store Wallets"
 slug: loyalty-points-wallets
 description: "Configure customer loyalty reward points, track points ledgers on completed invoices, and redeem reward balances at checkout in the BusinessKit Shop workspace."
 app: shop
 collection: Customers & Vendors
 type: how-to
-order: 17
+order: 15
 created: 2026-10-23
-updated: 2026-10-23
-status: draft
+updated: 2026-11-21
+status: publish
 verified_from:
   - src-tauri/src/commands/shop/customers.rs
   - src/components/shop/CustomerDetailSlideOver.tsx
@@ -81,3 +81,29 @@ The customer's updated points balance reflects on their customer card and appear
 
 - [Customer Tags and Campaign Audiences](/docs/shop/customer-tags-campaign-audiences): Segment customers for marketing campaigns.
 - [Discount Codes](/docs/shop/discount-codes): Complement points with coupon campaigns.
+
+```html
+<p class="lead">Reward repeat shoppers by awarding loyalty points on purchases and allowing balance redemption during counter checkout.</p>
+<h2>Program Parameters</h2>
+<table>
+  <thead>
+    <tr>
+      <th>Setting</th>
+      <th>Explanation</th>
+      <th>Example Rule</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Earn Rate</strong></td>
+      <td>Points accrued per currency unit spent</td>
+      <td>1 point per $10 spent</td>
+    </tr>
+    <tr>
+      <td><strong>Redemption Value</strong></td>
+      <td>Cash equivalent per point redeemed</td>
+      <td>100 points = $5.00 discount</td>
+    </tr>
+  </tbody>
+</table>
+```

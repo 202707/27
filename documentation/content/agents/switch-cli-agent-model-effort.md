@@ -1,16 +1,16 @@
 ---
-title: "Switch the CLI Agent's Model and Effort"
+title: "Switch Models"
 subtitle: "Configure Agent Reasoning Effort and Intelligence Models"
-seo_title: "Switch CLI Agent Models and Reasoning Effort in App"
+seo_title: "Agents: Switching AI Models and Reasoning Effort Levels"
 slug: switch-cli-agent-model-effort
 description: "Configure CLI coding agent models, toggle extended thinking tokens, and adjust low, medium, or high reasoning effort in BusinessKit desktop environments."
 app: agents
-collection: Local CLI Agents
+collection: "Local CLI Agents"
 type: recipe
 order: 6
 created: 2026-10-23
-updated: 2026-10-23
-status: draft
+updated: 2026-11-21
+status: publish
 verified_from:
   - docs/ARCHITECTURE.md
   - src-tauri/src/commands/agents/cli.rs
@@ -88,3 +88,7 @@ Higher effort levels consume more reasoning tokens, increasing execution costs. 
 - [Resume a CLI Session](/docs/agents/resume-cli-session): Keeping context across terminal turns.
 - [Track Agent Usage and Cost](/docs/agents/track-agent-usage-cost): Monitoring token and financial metrics.
 - [Where Agent Files Go](/docs/agents/where-agent-files-go): Locating generated files and workspaces.
+
+```html
+<p class="lead">Toggle between lightweight, high-speed models and high-effort reasoning models for complex refactoring or multi-file code generation.</p>
+```

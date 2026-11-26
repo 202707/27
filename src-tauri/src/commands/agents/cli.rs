@@ -410,6 +410,133 @@ pub fn get_profile_workspace_dir(profile_id: &str) -> Result<PathBuf, String> {
     Ok(workspace)
 }
 
+/// Returns the absolute path to the active profile's agent workspace directory.
+#[tauri::command]
+pub async fn get_agent_workspace_path(
+    profile_id: Option<String>,
+    state: State<'_, Arc<AppState>>,
+) -> Result<String, String> {
+    let pid = match profile_id {
+        Some(p) if !p.trim().is_empty() => p,
+        _ => state.require_profile().await?,
+    };
+    let dir = get_profile_workspace_dir(&pid)?;
+    Ok(dir.to_string_lossy().to_string())
+}
+
+/// Opens the given filesystem path in an external application (Finder, Cursor, Antigravity, Devin, Zed, Sublime, Xcode, VS Code, or Terminal).
+#[tauri::command]
+pub async fn open_path_in_app(path: String, app_name: Option<String>) -> Result<(), String> {
+    let path_buf = PathBuf::from(&path);
+    if !path_buf.exists() {
+        return Err(format!("Path does not exist: {}", path));
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        let app = app_name.as_deref().unwrap_or("Finder").trim();
+        if app.eq_ignore_ascii_case("finder") {
+            let status = Command::new("open")
+                .arg(&path)
+                .status()
+                .map_err(|e| format!("Failed to open Finder: {}", e))?;
+            if !status.success() {
+                return Err(format!("Finder exited with status: {}", status));
+            }
+            return Ok(());
+        }
+
+        // Try standard macOS open -a "<app>" "<path>"
+        let res = Command::new("open")
+            .args(["-a", app, &path])
+            .status();
+
+        match res {
+            Ok(status) if status.success() => Ok(()),
+            _ => {
+                // Secondary fallback: test if a CLI equivalent is installed in PATH
+                let cli_bin = match app.to_lowercase().as_str() {
+                    "cursor" => Some("cursor"),
+                    "antigravity" => Some("agy"),
+                    "devin" => Some("devin"),
+                    "zed" => Some("zed"),
+                    "sublime text" | "sublime" => Some("subl"),
+                    "visual studio code" | "vscode" => Some("code"),
+                    "visual studio code - insiders" | "vscode-insiders" => Some("code-insiders"),
+                    "vscodium" | "codium" => Some("codium"),
+                    "terminal" => Some("open"),
+                    "iterm" | "iterm2" => Some("iterm2"),
+                    _ => None,
+                };
+                if let Some(bin) = cli_bin {
+                    let mut cmd = Command::new(bin);
+                    if bin == "open" {
+                        cmd.args(["-a", "Terminal", &path]);
+                    } else {
+                        cmd.arg(&path);
+                    }
+                    if let Ok(c_status) = cmd.status() {
+                        if c_status.success() {
+                            return Ok(());
+                        }
+                    }
+                }
+                Err(format!(
+                    "Could not open in {}. Please make sure '{}' is installed on your Mac.",
+                    app, app
+                ))
+            }
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        if let Some(app) = app_name.as_deref() {
+            let app_lower = app.to_lowercase();
+            let bin = match app_lower.as_str() {
+                "cursor" => "cursor",
+                "vscode" | "visual studio code" => "code",
+                "sublime" | "sublime text" => "subl",
+                "zed" => "zed",
+                "terminal" => "wt",
+                _ => app,
+            };
+            let status = Command::new(bin).arg(&path).status()
+                .map_err(|e| format!("Failed to launch {}: {}", bin, e))?;
+            if !status.success() {
+                return Err(format!("Command exited with error: {}", status));
+            }
+            Ok(())
+        } else {
+            let _ = Command::new("explorer").arg(&path).status()
+                .map_err(|e| format!("Failed to launch explorer: {}", e))?;
+            Ok(())
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        if let Some(app) = app_name.as_deref() {
+            let status = Command::new(app).arg(&path).status()
+                .map_err(|e| format!("Failed to launch {}: {}", app, e))?;
+            if !status.success() {
+                return Err(format!("Command exited with error: {}", status));
+            }
+            Ok(())
+        } else {
+            let _ = Command::new("xdg-open").arg(&path).status()
+                .map_err(|e| format!("Failed to launch xdg-open: {}", e))?;
+            Ok(())
+        }
+    }
+
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = (path, app_name);
+        Err("Open in external app is only supported on desktop".to_string())
+    }
+}
+
 /// Locates a CLI binary by name, searching PATH and common user installation paths.
 pub fn find_cli_binary(bin_name: &str) -> Option<PathBuf> {
     // 1. Direct which lookup in PATH

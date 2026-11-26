@@ -1,11 +1,11 @@
 ---
-title: "GST Returns (GSTR-1 and GSTR-3B)"
+title: "GST Returns"
 subtitle: "Track Outward Supplies and Monthly Tax Summaries"
-order: 4
+order: 3
 app: "tax"
 category: "Returns"
 slug: "gst-returns"
-seo_title: "File GST Returns GSTR-1 and GSTR-3B in BusinessKit"
+seo_title: "Tax: Generating GSTR-1 and GSTR-3B Tax Returns"
 description: "Generate GSTR-1 outward sales tables, summarize GSTR-3B tax liabilities, and track filing status with ARN numbers in BusinessKit GST return management."
 keywords:
   - "gstr 1 return summary"
@@ -19,9 +19,10 @@ faq:
     a: "BusinessKit queries all confirmed sales documents within the specified calendar month or quarter, aggregating taxable values and tax components automatically."
   - q: "Can you log an official Acknowledgement Reference Number (ARN) once filed?"
     a: "Yes, you can mark the period as filed and record the government portal ARN number to maintain an immutable compliance record."
+status: publish
+collection: "Returns"
+updated: 2026-11-21
 ---
-
-# GST Returns (GSTR-1 and GSTR-3B)
 
 Periodic GST returns reconcile sales revenue with statutory tax collections, ensuring accurate remittance to revenue authorities. In BusinessKit, the GST return engine **pulls data from confirmed sales invoices and inward purchases to compile GSTR-1 outward tables and GSTR-3B liability summaries**, eliminating manual data entry.
 
@@ -74,3 +75,13 @@ The period status transitions from `draft` to `filed`, locking the period agains
 For businesses subject to source deductions, monitor statutory withholdings under [track tds and tcs](/docs/tax/track-tds-tcs).
 
 To walk through a complete invoice-to-filing tutorial, review [prepare your gst return from your invoices](/docs/tax/prepare-gst-return-from-invoices).
+
+```html
+<p class="lead">Aggregate monthly outward B2B and B2C sales into government-compliant GSTR-1 and GSTR-3B summaries for seamless online tax portal filing.</p>
+<h2>Filing Tables Generated</h2>
+<ul>
+  <li><code>Table 4 (B2B)</code>: Invoices issued to registered GSTIN businesses with tax breakdown.</li>
+  <li><code>Table 5 & 7 (B2C)</code>: Consolidated consumer retail sales separated by state.</li>
+  <li><code>Table 12 (HSN Summary)</code>: Quantity and tax value aggregated by HSN codes.</li>
+</ul>
+```

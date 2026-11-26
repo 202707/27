@@ -1,16 +1,16 @@
 ---
-title: "Payments on a Bill"
+title: "Bill Payments"
 subtitle: "Collect cash, card, and digital payments"
-seo_title: "How to Record Payments on a Bill in BusinessKit Shop"
+seo_title: "Shop: Split Payments, Cash, and Due Balances"
 slug: payments-on-bill
 description: "Collect multi-tender payments on retail and B2B invoices across cash, cards, UPI, and bank transfers with automatic balance reconciliation in BusinessKit Shop."
 app: shop
 collection: Billing & POS
 type: how-to
-order: 12
+order: 10
 created: 2026-10-23
-updated: 2026-10-23
-status: draft
+updated: 2026-11-21
+status: publish
 verified_from:
   - src-tauri/src/commands/shop/payments.rs
   - src/components/shop/BillingTable.tsx
@@ -69,3 +69,35 @@ The invoice payment breakdown updates immediately. If the cumulative payments eq
 
 - [POS Shifts and Cash Counting](/docs/shop/pos-shifts-cash-counting): Reconcile drawer cash with daily receipts.
 - [Sell on Credit and Collect Payment Later](/docs/shop/sell-on-credit-collect-payment-later): Issue unpaid invoices to trusted accounts.
+
+```html
+<p class="lead">Record customer payments using multiple payment methods on a single transaction, accept credit balances, and track partial due settlements.</p>
+<div class="info-card" data-variant="info">
+  <div class="info-card-title">Split Tender Flexibility</div>
+  <p>Accept a combination of cash, card swipe, UPI QR code, and customer wallet points on a single invoice.</p>
+</div>
+<h2>Payment Recording Sequence</h2>
+<div class="steps">
+  <div class="step-item">
+    <div class="step-num">1</div>
+    <div class="step-body">
+      <strong>Select Payment Method</strong>
+      <p>Choose Cash, Card, UPI, or Store Credit.</p>
+    </div>
+  </div>
+  <div class="step-item">
+    <div class="step-num">2</div>
+    <div class="step-body">
+      <strong>Enter Amount Tendered</strong>
+      <p>Input payment amount; change due or outstanding balance recalculates automatically.</p>
+    </div>
+  </div>
+  <div class="step-item">
+    <div class="step-num">3</div>
+    <div class="step-body">
+      <strong>Complete Settlement</strong>
+      <p>Invoice marks as Paid or Partial with exact ledger entries.</p>
+    </div>
+  </div>
+</div>
+```

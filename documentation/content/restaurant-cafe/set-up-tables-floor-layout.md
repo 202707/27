@@ -1,11 +1,11 @@
 ---
-title: "Set Up Tables and the Floor Layout"
+title: "Tables & Layout"
 subtitle: "Configure Dining Tables Sections and Seating Capacity"
 order: 1
 app: "restaurant-cafe"
 category: "Floor"
 slug: "set-up-tables-floor-layout"
-seo_title: "Set Up Restaurant Tables and Floor Layout BusinessKit"
+seo_title: "Restaurant: Setting Up Dining Tables and Floor Layout"
 description: "Configure dining tables, seating capacities, floor sections, and live occupancy statuses in BusinessKit for efficient restaurant and café service workflows."
 keywords:
   - "restaurant table setup"
@@ -19,9 +19,10 @@ faq:
     a: "Tables transition through available, occupied, reserved, and maintenance statuses with corresponding color-coded visual cards on the grid."
   - q: "Can you customize base cover charges or minimum spending per table?"
     a: "Yes, each table configuration supports an optional base rate field to enforce minimum billing or private dining room cover charges."
+status: publish
+collection: "Floor"
+updated: 2026-11-21
 ---
-
-# Set Up Tables and the Floor Layout
 
 BusinessKit provides a visual table grid that mirrors your physical dining room, **enabling hostesses and floor managers to monitor live seating availability at a glance**. You define seating capacities, floor sections, and amenities for each dining spot.
 
@@ -72,3 +73,34 @@ Clicking any occupied table opens the active ticket drawer, allowing servers to 
 To send food orders from a seated table to your culinary team, proceed to [send orders to the kitchen (KOT)](/docs/restaurant-cafe/send-orders-kitchen).
 
 For an end-to-end service walkthrough, follow [take a restaurant order from table to final bill](/docs/restaurant-cafe/take-restaurant-order-from-table-final-bill).
+
+```html
+<p class="lead">Design your restaurant or café floor plan, create dining sections such as indoor halls, outdoor patios, and bar counters, and configure table seating capacities.</p>
+<h2>Floor Layout Configuration</h2>
+<table>
+  <thead>
+    <tr>
+      <th>Zone / Section</th>
+      <th>Table Numbering</th>
+      <th>Capacity Range</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Main Dining Hall</strong></td>
+      <td>T1 - T20</td>
+      <td>2, 4, or 6 seats</td>
+    </tr>
+    <tr>
+      <td><strong>Outdoor Terrace</strong></td>
+      <td>O1 - O10</td>
+      <td>4 to 8 seats</td>
+    </tr>
+    <tr>
+      <td><strong>Bar Counter</strong></td>
+      <td>B1 - B8</td>
+      <td>Single barstools</td>
+    </tr>
+  </tbody>
+</table>
+```

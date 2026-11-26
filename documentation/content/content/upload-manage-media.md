@@ -1,11 +1,11 @@
 ---
-title: "Upload and Manage Media"
+title: "Media Library"
 subtitle: "Centralize Photos Graphics and Document Attachments"
-order: 7
+order: 6
 app: "content"
 category: "Media Library"
 slug: "upload-manage-media"
-seo_title: "Upload and Manage Media Assets in BusinessKit Library"
+seo_title: "Content: Uploading and Managing Assets in the Media Library"
 description: "Upload photos, videos, and document attachments to Cloudflare R2 and Webflow Asset storage using the unified BusinessKit Media Library management workspace."
 keywords:
   - "media library cms"
@@ -19,9 +19,10 @@ faq:
     a: "The library supports JPEG, PNG, WebP, AVIF, SVG vector graphics, MP4 video files, and PDF downloadable attachments."
   - q: "Can you reuse uploaded images across multiple products and articles?"
     a: "Yes, every uploaded asset is assigned a unique media ID that can be attached across catalog products, blog articles, and hero banners."
+status: publish
+collection: "Media Library"
+updated: 2026-11-21
 ---
-
-# Upload and Manage Media
 
 A centralized asset repository eliminates duplicate file uploads, standardizes brand imagery, and delivers high-resolution assets to global visitors at edge speeds. In BusinessKit, the Media Library **manages photos, product mockups, banner graphics, and downloadable documents stored in Cloudflare R2 or Webflow Assets**, making media instantly accessible across all publishing tools.
 
@@ -67,3 +68,7 @@ The Media Library grid presents assets as responsive thumbnail cards:
 - **Copy Public URL**: Copy canonical CDN links to clipboard for external sharing.
 
 Assets in this library serve as hero banners in [create and edit content](/docs/content/create-edit-content) and illustrate articles in [write a blog post](/docs/blog/write-blog-post).
+
+```html
+<p class="lead">Upload hero images, product graphics, PDFs, and videos to your centralized media library with automated CDN URL generation.</p>
+```

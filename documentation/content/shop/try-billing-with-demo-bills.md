@@ -1,16 +1,16 @@
 ---
-title: "Try Billing with Demo Bills"
+title: "Demo Bills"
 subtitle: "Practice checkout without ledger changes"
-seo_title: "How to Try Billing with Demo Bills in BusinessKit Shop"
+seo_title: "Shop: Training Staff with Demo Invoices and Sample Data"
 slug: try-billing-with-demo-bills
 description: "Practice cashier workflows and test receipt printer layouts using demo bills in BusinessKit Shop without altering real accounting ledgers or tax returns."
 app: shop
 collection: Billing & POS
 type: how-to
-order: 15
+order: 13
 created: 2026-10-23
-updated: 2026-10-23
-status: draft
+updated: 2026-11-21
+status: publish
 verified_from:
   - src-tauri/src/commands/shop/demo.rs
   - src/components/shop/DemoBillGenerator.tsx
@@ -69,3 +69,11 @@ Demo bills log in the **Demo Bills History** tab for review. Notice that your re
 
 - [Invoices and Sales Orders](/docs/shop/invoices-sales-orders): Create real, live invoices for customers.
 - [Bill a Walk-In Customer and Print the Invoice](/docs/shop/bill-walk-in-customer-print-invoice): Walk through a live retail transaction.
+
+```html
+<p class="lead">Train new cashiers and test scanner workflows in a safe sandbox mode using pre-configured demo bills without polluting your official tax registers.</p>
+<div class="info-card" data-variant="info">
+  <div class="info-card-title">Risk-Free Training Mode</div>
+  <p>Demo invoices allow cashiers to practice split payments, discounts, and item additions without affecting real stock counts or tax liability.</p>
+</div>
+```

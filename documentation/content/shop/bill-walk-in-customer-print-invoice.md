@@ -1,16 +1,16 @@
 ---
-title: "Bill a Walk-In Customer and Print the Invoice"
+title: "Walk-In Billing"
 subtitle: "Complete retail counter checkout in seconds"
-seo_title: "How to Bill a Walk-In Customer and Print Invoice in Shop"
+seo_title: "Shop: Step-by-Step Walk-In Checkout and Receipt Printing"
 slug: bill-walk-in-customer-print-invoice
 description: "Follow this end-to-end recipe in BusinessKit Shop to quickly ring up a walk-in retail customer, record cash or card payments, and print a thermal receipt slip."
 app: shop
 collection: Recipes
 type: how-to
-order: 24
+order: 21
 created: 2026-10-23
-updated: 2026-10-23
-status: draft
+updated: 2026-11-21
+status: publish
 verified_from:
   - src/components/shop/NewBillModal.tsx
   - src/components/shop/InvoicePrintModal.tsx
@@ -76,3 +76,31 @@ The invoice appears on your billing ledger marked with a green **Paid** badge, c
 
 - [POS Shifts and Cash Counting](/docs/shop/pos-shifts-cash-counting): Reconcile the day's cash receipts at shift close.
 - [Sell on Credit and Collect Payment Later](/docs/shop/sell-on-credit-collect-payment-later): Handle accounts for customers who pay on invoice terms.
+
+```html
+<p class="lead">A complete step-by-step cashier guide to ringing up walk-in retail purchases, scanning barcodes, taking payment, and printing receipts.</p>
+<h2>Checkout Execution Steps</h2>
+<div class="steps">
+  <div class="step-item">
+    <div class="step-num">1</div>
+    <div class="step-body">
+      <strong>Scan or Select Items</strong>
+      <p>Point barcode scanner at item tags or tap items from the visual catalog grid.</p>
+    </div>
+  </div>
+  <div class="step-item">
+    <div class="step-num">2</div>
+    <div class="step-body">
+      <strong>Apply Discounts or Coupons</strong>
+      <p>Enter promo codes or select cashier discount presets if applicable.</p>
+    </div>
+  </div>
+  <div class="step-item">
+    <div class="step-num">3</div>
+    <div class="step-body">
+      <strong>Collect Payment & Print</strong>
+      <p>Select Cash or UPI, enter amount, and press <em>Pay & Print</em> to trigger thermal receipt output.</p>
+    </div>
+  </div>
+</div>
+```

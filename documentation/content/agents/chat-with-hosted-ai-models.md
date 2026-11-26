@@ -1,16 +1,16 @@
 ---
-title: "Chat with Hosted AI Models"
+title: "Chat Hosted Models"
 subtitle: "Stream Native In-App Intelligence and Tool Operations"
-seo_title: "Chat with Hosted AI Models in BusinessKit Agent Hub"
+seo_title: "Agents: Chatting with Hosted Cloud AI Models and Providers"
 slug: chat-with-hosted-ai-models
 description: "Stream real-time answers from Anthropic Claude, OpenAI, Gemini, and DeepSeek in BusinessKit. Automate business tasks using native tool execution loops."
 app: agents
-collection: Chat with Hosted Models
+collection: "Hosted Models"
 type: recipe
 order: 13
 created: 2026-10-23
-updated: 2026-10-23
-status: draft
+updated: 2026-11-21
+status: publish
 verified_from:
   - docs/ARCHITECTURE.md
   - src-tauri/src/commands/agents/chat.rs
@@ -102,3 +102,7 @@ When the model invokes a database tool:
 - [Stop a Running Reply](/docs/agents/stop-running-reply): Canceling active token generation.
 - [Pin, Save, Rename and Delete Chats](/docs/agents/pin-save-rename-delete-chats): Session history management.
 - [Use Slash Commands](/docs/agents/use-slash-commands): Fast-path shortcuts for database actions.
+
+```html
+<p class="lead">Chat directly with leading commercial LLMs (Gemini, Claude, GPT) using your own API keys with full privacy and zero training retention.</p>
+```

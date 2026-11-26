@@ -1,11 +1,11 @@
 ---
-title: "Set Room Rates and Booking Rules"
+title: "Rates & Rules"
 subtitle: "Configure Nightly Tariffs Seasonal Overrides and Rules"
 order: 2
 app: "hotel-stays"
 category: "Rooms & Rates"
 slug: "set-room-rates-booking-rules"
-seo_title: "Set Hotel Room Rates and Booking Rules BusinessKit"
+seo_title: "Hotel: Configuring Seasonal Room Rates and Booking Rules"
 description: "Set nightly room rates, holiday price overrides, minimum length of stay, and check-in or check-out hours in BusinessKit for hotels and vacation rentals."
 keywords:
   - "hotel room rates"
@@ -19,9 +19,10 @@ faq:
     a: "Yes, you can configure minimum nights rules globally or per room, rejecting reservation attempts shorter than the required duration."
   - q: "Where are default check-in and check-out times configured?"
     a: "Standard check-in and check-out hours are stored in the room booking rules JSON config and print directly on guest confirmation receipts."
+status: publish
+collection: "Rooms & Rates"
+updated: 2026-11-21
 ---
-
-# Set Room Rates and Booking Rules
 
 Dynamic room pricing and clear booking policies prevent undercharging during peak seasons and protect your property against scheduling disruptions. In BusinessKit, hoteliers can **define base nightly tariffs, calendar date rate overrides, and operational length-of-stay rules**, ensuring consistent reservation quotes.
 
@@ -74,3 +75,11 @@ To update these policies:
 These nightly rates calculate room charges automatically when booking reservations in [manage stay reservations](/docs/hotel-stays/manage-stay-reservations) and posting stay folios under [manage guest folios and settle bills](/docs/hotel-stays/manage-guest-folios-settle-bills).
 
 To sync your availability calendar with external online travel agencies, configure [sync room calendars with booking sites (iCal)](/docs/hotel-stays/sync-room-calendars-with-booking-sites).
+
+```html
+<p class="lead">Set seasonal weekday/weekend tariff rates, define minimum stay requirements during holiday rushes, and configure advance deposit rules.</p>
+<div class="info-card" data-variant="tip">
+  <div class="info-card-title">Dynamic Seasonal Tariffs</div>
+  <p>Set custom date ranges for holiday peaks with automatic multiplier rates across room types.</p>
+</div>
+```

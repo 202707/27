@@ -1,11 +1,11 @@
 ---
-title: "Send Orders to the Kitchen (KOT)"
+title: "Kitchen Orders (KOT)"
 subtitle: "Fire Kitchen Order Tickets and Custom Cooking Notes"
 order: 4
 app: "restaurant-cafe"
 category: "Kitchen"
 slug: "send-orders-kitchen"
-seo_title: "Send Orders to Kitchen KOT in BusinessKit Restaurant"
+seo_title: "Restaurant: Sending Orders to the Kitchen with KOTs"
 description: "Fire Kitchen Order Tickets (KOT) from table registers to prep stations, add special dietary instructions, and track dining courses in BusinessKit restaurants."
 keywords:
   - "kitchen order ticket kot"
@@ -19,9 +19,10 @@ faq:
     a: "Yes, each dish line supports individual cooking notes like no onion, extra spicy, gluten-free, or dressing on the side."
   - q: "Can a table send multiple KOT tickets over the course of a meal?"
     a: "Yes, guests can order appetizers first, entrees later, and desserts last, generating separate chronological KOT tickets linked to the same table ticket."
+status: publish
+collection: "Kitchen"
+updated: 2026-11-21
 ---
-
-# Send Orders to the Kitchen (KOT)
 
 A Kitchen Order Ticket (KOT) bridges front-of-house service staff and back-of-house culinary teams. In BusinessKit, firing a KOT **creates an official prep document in the database and pushes dish requirements to the kitchen display queue**, preventing lost orders and verbal miscommunications.
 
@@ -69,3 +70,34 @@ Once transmitted, BusinessKit performs two actions simultaneously:
 When guests request additional rounds of food or dessert, follow the exact same steps. BusinessKit appends subsequent KOTs to the running table tab without overwriting previously prepared courses.
 
 To finalize the order and produce the customer check, read [take a restaurant order from table to final bill](/docs/restaurant-cafe/take-restaurant-order-from-table-final-bill).
+
+```html
+<p class="lead">Fire table orders directly to thermal kitchen printers or digital Kitchen Display Systems (KDS) with seat numbers and special cooking notes.</p>
+<h2>KOT Ticket Details</h2>
+<table>
+  <thead>
+    <tr>
+      <th>Ticket Field</th>
+      <th>Function</th>
+      <th>Example Output</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Table & Waiter</strong></td>
+      <td>Identifies dining party and responsible server</td>
+      <td>Table T-04 / Server: Alex</td>
+    </tr>
+    <tr>
+      <td><strong>Item & Quantity</strong></td>
+      <td>Ordered dish count with modifiers</td>
+      <td>2x Woodfired Pizza (No Onions)</td>
+    </tr>
+    <tr>
+      <td><strong>Timestamp & Round</strong></td>
+      <td>Firing time and running order iteration</td>
+      <td>19:42 · Round 2 (Add-on)</td>
+    </tr>
+  </tbody>
+</table>
+```

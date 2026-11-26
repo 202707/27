@@ -1,11 +1,11 @@
 ---
-title: "Switch Profiles and Organizations"
+title: "Switch Profiles"
 subtitle: "Switch Between Organizations and Business Profiles"
-order: 1
+order: 2
 app: "settings-account"
 category: "Profiles & Organizations"
 slug: "switch-profiles-organizations"
-seo_title: "Switch Profiles and Organizations in BusinessKit Guide"
+seo_title: "Settings: Switching Between Profiles and Organizations"
 description: "Switch between business profiles and parent organizations in BusinessKit to manage multiple legal entities, retail stores, or client accounts with ease."
 keywords:
   - "switch profiles businesskit"
@@ -19,9 +19,10 @@ faq:
     a: "Yes, your authenticated user account can own personal organizations and accept member invitations to external client or partner organizations."
   - q: "Do profiles within the same organization share customer records?"
     a: "No, each profile operates within an isolated database partition with dedicated customers, inventory balances, invoices, and accounting books."
+status: publish
+collection: "Profile & Team"
+updated: 2026-11-21
 ---
-
-# Switch Profiles and Organizations
 
 Managing several business brands, subsidiary branches, or client accounts requires moving between workspaces quickly. In BusinessKit, the workspace switcher lets you **switch between parent organizations and child business profiles in seconds, re-establishing database connections automatically**, keeping business data isolated.
 
@@ -68,3 +69,7 @@ If your user account belongs to multiple company organizations or client teams:
 To control which team members have authority to access specific profiles, see [who can open a profile](/docs/settings-account/who-can-open-profile).
 
 To update profile logos, business addresses, or currency preferences, review [edit your profile](/docs/settings-account/edit-profile).
+
+```html
+<p class="lead">Seamlessly switch between multiple venture profiles and distinct organization accounts without logging out of your desktop workspace.</p>
+```

@@ -1,11 +1,11 @@
 ---
-title: "Browse the Leads Table"
+title: "Leads Table"
 subtitle: "Filter Sort and Search Prospects and Customers"
 order: 5
 app: "crm"
 category: "Contacts"
 slug: "browse-leads-table"
-seo_title: "Browse and Filter the Leads Table in BusinessKit CRM"
+seo_title: "CRM: Filtering, Sorting, and Managing the Leads Table"
 description: "Browse, search, sort, and filter sales leads in BusinessKit CRM by status, outreach stage, lead score, and tags to focus on high-priority prospect accounts."
 keywords:
   - "browse leads table"
@@ -19,9 +19,10 @@ faq:
     a: "The search bar matches across contact first names, last names, email addresses, phone numbers, and company names in real time."
   - q: "Can you sort contacts by Lead Score to prioritize morning sales calls?"
     a: "Yes, clicking the Lead Score column header sorts the table descending, surfacing the highest-intent opportunities at the top."
+status: publish
+collection: "Contacts"
+updated: 2026-11-21
 ---
-
-# Browse the Leads Table
 
 The Leads Table serves as the master directory for all prospects, existing clients, and corporate partners in your organization. In BusinessKit, the table interface **combines real-time search, multi-field filtering, and column sorting**, enabling sales representatives to isolate hot opportunities and organize outreach calls.
 
@@ -67,3 +68,7 @@ BusinessKit categorizes lead scores into visual tiers:
 Clicking any row opens the contact drawer, allowing you to review recent activity history or execute [create a deal](/docs/crm/create-deal).
 
 To review a full lead qualification walkthrough, see [add a lead and open a deal](/docs/crm/add-lead-open-deal).
+
+```html
+<p class="lead">Filter and search prospective leads using customizable table columns, status tags, and last-contacted activity filters.</p>
+```

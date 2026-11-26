@@ -1,11 +1,11 @@
 ---
-title: "Profit & Loss, Balance Sheet and Trial Balance"
+title: "Financial Reports"
 subtitle: "Generate Real-Time Financial Statements and Balance Checks"
-order: 9
+order: 8
 app: "accounts"
 category: "Reports"
 slug: "profit-loss-balance-sheet-trial-balance"
-seo_title: "Profit and Loss Balance Sheet Trial Balance BusinessKit"
+seo_title: "Accounts: Profit & Loss, Balance Sheet, and Trial Balance"
 description: "Generate Profit & Loss statements, Balance Sheets, and Trial Balance reports in BusinessKit to analyze financial performance and verify general ledger integrity."
 keywords:
   - "profit and loss statement"
@@ -19,9 +19,10 @@ faq:
     a: "A Trial Balance where debits do not equal credits indicates a data corruption issue, since double-entry posting rules require exact balance matching."
   - q: "Can you export financial statements for external tax accountants?"
     a: "Yes, you can export the Profit & Loss statement, Balance Sheet, and Trial Balance in CSV, PDF, or Excel formats for external audit review."
+status: publish
+collection: "Reports"
+updated: 2026-11-21
 ---
-
-# Profit & Loss, Balance Sheet and Trial Balance
 
 Financial reports transform hundreds of isolated sales, expenses, and banking transactions into coherent summaries of business profitability and solvency. In BusinessKit, the reports engine **computes Profit & Loss, Balance Sheet, and Trial Balance statements dynamically from journal lines**, providing instant financial insights without month-end batch delays.
 
@@ -80,3 +81,34 @@ Profit & Loss Summary (Oct 1 - Oct 31, 2026)
 If discrepancies occur due to manual adjustments, inspect individual transactions via [journal entries and corrections](/docs/accounts/journal-entries-corrections).
 
 To perform a complete financial reconciliation before generating final statements, follow [close the month: reconcile bank and gateway payments](/docs/accounts/close-month-reconcile-bank-gateway-payments).
+
+```html
+<p class="lead">Generate statutory financial statements including Trial Balance, Profit & Loss Statement (Income Statement), and Balance Sheet for tax filings and investor reviews.</p>
+<h2>Standard Reports Summary</h2>
+<table>
+  <thead>
+    <tr>
+      <th>Report</th>
+      <th>Financial Scope</th>
+      <th>Core Equation</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Profit & Loss (P&L)</strong></td>
+      <td>Operating performance over a date range</td>
+      <td>Revenue - Expenses = Net Profit</td>
+    </tr>
+    <tr>
+      <td><strong>Balance Sheet</strong></td>
+      <td>Financial snapshot at a specific point in time</td>
+      <td>Assets = Liabilities + Equity</td>
+    </tr>
+    <tr>
+      <td><strong>Trial Balance</strong></td>
+      <td>Audits mathematical parity across all ledger accounts</td>
+      <td>Total Debits = Total Credits</td>
+    </tr>
+  </tbody>
+</table>
+```

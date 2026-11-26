@@ -1,11 +1,11 @@
 ---
 title: "Connect Cloudflare"
 subtitle: "Link Cloudflare Credentials and Custom DNS Zones"
-order: 3
+order: 1
 app: "website"
 category: "Publish"
 slug: "connect-cloudflare"
-seo_title: "Connect Cloudflare Account and API Token in BusinessKit"
+seo_title: "Website: Connecting Cloudflare Workers and Custom Domains"
 description: "Connect your Cloudflare account ID and API token to BusinessKit to deploy global edge storefronts, custom domains, and automated SSL certificates."
 keywords:
   - "connect cloudflare"
@@ -19,9 +19,10 @@ faq:
     a: "Credentials are stored securely in your operating system's native encrypted keychain under profile organization service identifiers."
   - q: "Can you link custom domain names to your deployed website?"
     a: "Yes, connecting Cloudflare lists all active DNS zones in your account, allowing you to attach custom apex or subdomain URLs with automatic SSL."
+status: publish
+collection: "Publish"
+updated: 2026-11-21
 ---
-
-# Connect Cloudflare
 
 Connecting your Cloudflare account allows BusinessKit to publish your storefront, links, and public pages directly to Cloudflare's high-speed global edge network. By **linking your Cloudflare Account ID and scoped API token, BusinessKit automates Worker uploads, environment bindings, and custom domain routing**, eliminating manual server maintenance.
 
@@ -71,3 +72,11 @@ BusinessKit communicates with the Cloudflare v4 API to validate permissions and 
 With your Cloudflare integration verified, you can publish edge workers in [deploy your site](/docs/website/deploy-site).
 
 To monitor deployment versions and production status, visit [check deployment status](/docs/website/check-deployment-status).
+
+```html
+<p class="lead">Link your Cloudflare account to deploy serverless edge workers, attach custom domain names, and route global customer traffic.</p>
+<div class="info-card" data-variant="tip">
+  <div class="info-card-title">Edge Speed & SSL</div>
+  <p>Connecting Cloudflare automates free SSL certificate provisioning, CDN edge caching, and globally distributed serverless routing.</p>
+</div>
+```

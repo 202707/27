@@ -17,6 +17,7 @@ pub mod feedback;
 pub mod fin;
 pub mod forms;
 pub mod gsc;
+pub mod inbox;
 pub mod jobs;
 pub mod license;
 pub mod links;

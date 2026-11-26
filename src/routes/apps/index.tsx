@@ -244,6 +244,16 @@ const ALL_APPS: ReadonlyArray<AppItem> = [
 
   // ── AI & Customer Engagement ───────────────────────────────────────────────
   {
+    id: "inbox",
+    name: "Inbox",
+    description: "Agent-first email: Gmail, Outlook, hosted & alias mailboxes",
+    tagline: "Triage, draft & send with AI.",
+    iconId: "social",
+    href: "/dashboard/inbox",
+    color: "#3B82F6",
+    category: "AI & Customer Engagement",
+  },
+  {
     id: "chat-agent",
     name: "Chat Agent",
     description: "AI live chat & voice call support",

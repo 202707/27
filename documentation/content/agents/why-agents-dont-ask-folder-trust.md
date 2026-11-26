@@ -1,16 +1,16 @@
 ---
-title: "Why Agents Don't Ask for Folder Trust"
+title: "Folder Trust"
 subtitle: "Automated Workspace Trust and Sandboxed Security"
-seo_title: "Why Agents Do Not Ask for Folder Trust in BusinessKit"
+seo_title: "Agents: Sandboxed File Access and Execution Security Model"
 slug: why-agents-dont-ask-folder-trust
 description: "Learn how BusinessKit pre-trusts profile workspace folders for Antigravity and Claude agents, eliminating interactive security confirmation blocks completely."
 app: agents
-collection: Local CLI Agents
+collection: "Local CLI Agents"
 type: concept
 order: 9
 created: 2026-10-23
-updated: 2026-10-23
-status: draft
+updated: 2026-11-21
+status: publish
 verified_from:
   - docs/ARCHITECTURE.md
   - src-tauri/src/commands/agents/pty.rs
@@ -80,3 +80,7 @@ Pre-trusting the workspace does not compromise device security:
 - [Run Local CLI Agents](/docs/agents/run-local-cli-agents): Launching headless developer agents.
 - [Work in the Built-in Terminal](/docs/agents/work-in-built-in-terminal): Interactive shell terminal commands.
 - [Keep Agents Away from Account Credentials](/docs/agents/keep-agents-away-from-account-credentials): Security controls and isolation.
+
+```html
+<p class="lead">Understanding BusinessKit's scoped workspace boundary: agents work strictly within your designated workspace directory without demanding system-wide root permissions.</p>
+```

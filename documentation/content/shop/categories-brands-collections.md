@@ -1,7 +1,7 @@
 ---
-title: "Categories, Brands and Collections"
+title: "Categories & Brands"
 subtitle: "Organize products by category and maker"
-seo_title: "How to Manage Categories, Brands, and Collections in Shop"
+seo_title: "Shop: Setting Up Categories, Brands, and Collections"
 slug: categories-brands-collections
 description: "Structure your retail catalog in BusinessKit Shop by setting up parent-child categories, manufacturer brands, and curated promotional product collections."
 app: shop
@@ -9,8 +9,8 @@ collection: Setup
 type: how-to
 order: 3
 created: 2026-10-23
-updated: 2026-10-23
-status: draft
+updated: 2026-11-21
+status: publish
 verified_from:
   - src-tauri/src/commands/shop/categories.rs
   - src-tauri/src/commands/shop/brands.rs
@@ -77,3 +77,43 @@ When adding or editing items in **Products & Inventory**, your registered catego
 
 - [Units of Measure](/docs/shop/units-measure): Define pieces, kilograms, liters, and service units.
 - [Products, Services and Bundles](/docs/products-inventory/products-services-bundles): Add items to your organized catalog.
+
+```html
+<p class="lead">Structure your retail catalog into organized categories, brands, and visual collections for quick cashier lookup and public storefront browsing.</p>
+<h2>Taxonomy Structure</h2>
+<table>
+  <thead>
+    <tr>
+      <th>Grouping Type</th>
+      <th>Primary Function</th>
+      <th>Database Storage</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Categories</strong></td>
+      <td>Hierarchical product classifications with inherited tax rates</td>
+      <td><code>categories</code> table</td>
+    </tr>
+    <tr>
+      <td><strong>Brands</strong></td>
+      <td>Manufacturer and vendor branding for customer filtering</td>
+      <td><code>brands</code> table</td>
+    </tr>
+    <tr>
+      <td><strong>Collections</strong></td>
+      <td>Curated product groups for seasonal sales and featured storefront displays</td>
+      <td><code>collections</code> table</td>
+    </tr>
+  </tbody>
+</table>
+<div class="faq-section">
+  <h2>Frequently Asked Questions</h2>
+  <details class="accordion-item">
+    <summary class="accordion-summary"><strong>Can a product belong to multiple collections?</strong></summary>
+    <div class="accordion-content">
+      <p>Yes. While an item has one primary category, it can be linked to multiple promotional collections.</p>
+    </div>
+  </details>
+</div>
+```

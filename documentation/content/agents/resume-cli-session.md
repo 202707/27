@@ -1,16 +1,16 @@
 ---
-title: "Resume a CLI Session"
+title: "Resume Sessions"
 subtitle: "Restore Conversation Context and Terminal State"
-seo_title: "How to Resume a Local CLI Agent Session in the App"
+seo_title: "Agents: Resuming Saved CLI Conversations and Context"
 slug: resume-cli-session
 description: "Resume previous CLI agent sessions using stored resume references in BusinessKit. Retain conversation context, file history, and active developer progress."
 app: agents
-collection: Local CLI Agents
+collection: "Local CLI Agents"
 type: recipe
 order: 7
 created: 2026-10-23
-updated: 2026-10-23
-status: draft
+updated: 2026-11-21
+status: publish
 verified_from:
   - docs/ARCHITECTURE.md
   - src-tauri/src/commands/agents/cli.rs
@@ -73,3 +73,7 @@ To preserve important threads indefinitely, follow [Pin, Save, Rename and Delete
 - [Pin, Save, Rename and Delete Chats](/docs/agents/pin-save-rename-delete-chats): Organizing saved conversation sessions.
 - [Where Agent Files Go](/docs/agents/where-agent-files-go): Locating agent file outputs.
 - [Track Agent Usage and Cost](/docs/agents/track-agent-usage-cost): Monitoring token expenditures.
+
+```html
+<p class="lead">Pick up previous autonomous work by reconnecting to suspended CLI session threads with full shell history and tool state intact.</p>
+```

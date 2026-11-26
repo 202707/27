@@ -1,16 +1,16 @@
 ---
-title: "Launch a Discount Code for a Sale"
+title: "Sale Discounts"
 subtitle: "Run a limited-time coupon promotion"
-seo_title: "How to Launch a Discount Code Sale in BusinessKit Shop"
+seo_title: "Shop: Launching Promotional Discount Codes for Sales"
 slug: launch-discount-code-sale
 description: "Follow this complete recipe in BusinessKit Shop to create coupon codes, configure order thresholds and date windows, and redeem them smoothly during checkout."
 app: shop
 collection: Recipes
 type: how-to
-order: 27
+order: 24
 created: 2026-10-23
-updated: 2026-10-23
-status: draft
+updated: 2026-11-21
+status: publish
 verified_from:
   - src-tauri/src/commands/shop/discounts.rs
   - src/routes/dashboard/shop/settings/discounts/
@@ -80,3 +80,13 @@ The printed receipt shows a dedicated discount line item reflecting the applied 
 
 - [Discount Codes](/docs/shop/discount-codes): Explore flat-rate and buy-one-get-one coupon options.
 - [Billing and Sales Analytics](/docs/shop/billing-sales-analytics): Measure the net profit impact of your promotional sale.
+
+```html
+<p class="lead">Create and launch time-limited discount coupons for festive sales, weekend promotions, or clearance events.</p>
+<h2>Setup Checklist</h2>
+<ul>
+  <li>Define coupon code name (e.g. <code>DIWALI10</code> or <code>WEEKEND20</code>).</li>
+  <li>Set start date and expiration timestamp.</li>
+  <li>Configure minimum order requirement and maximum discount cap.</li>
+</ul>
+```

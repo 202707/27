@@ -1,16 +1,16 @@
 ---
 title: "Discount Codes"
 subtitle: "Create promotional coupons and sale discounts"
-seo_title: "How to Create Discount Codes and Coupons in Shop"
+seo_title: "Shop: Creating and Redeeming Promotional Discount Codes"
 slug: discount-codes
 description: "Create percentage or flat discount coupon codes with minimum order limits, usage caps, and expiration dates in BusinessKit Shop to run promotional sales."
 app: shop
 collection: Pricing & Discounts
 type: how-to
-order: 9
+order: 8
 created: 2026-10-23
-updated: 2026-10-23
-status: draft
+updated: 2026-11-21
+status: publish
 verified_from:
   - src-tauri/src/commands/shop/discounts.rs
   - src/routes/dashboard/shop/settings/discounts/
@@ -71,3 +71,34 @@ On the **Discount Codes** table, monitor the **Usage Count** column to track how
 
 - [Invoices and Sales Orders](/docs/shop/invoices-sales-orders): Apply discounts to active sales bills.
 - [Launch a Discount Code for a Sale](/docs/shop/launch-discount-code-sale): Follow a complete promotional campaign workflow.
+
+```html
+<p class="lead">Launch promotional discount codes with validity windows, minimum purchase thresholds, and usage limits across POS registers and online storefronts.</p>
+<h2>Discount Configuration Parameters</h2>
+<table>
+  <thead>
+    <tr>
+      <th>Parameter</th>
+      <th>Description</th>
+      <th>Example</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Code</strong></td>
+      <td>Alphanumeric trigger entered at checkout</td>
+      <td><code>FESTIVE20</code></td>
+    </tr>
+    <tr>
+      <td><strong>Discount Type</strong></td>
+      <td>Percentage or flat currency deduction</td>
+      <td>20% or $10 off</td>
+    </tr>
+    <tr>
+      <td><strong>Min Order Value</strong></td>
+      <td>Minimum qualifying subtotal required to activate</td>
+      <td>$50.00</td>
+    </tr>
+  </tbody>
+</table>
+```

@@ -5,7 +5,7 @@ order: 2
 app: "crm"
 category: "Get Started"
 slug: "open-crm"
-seo_title: "Open and Navigate CRM Workspace in BusinessKit Guide"
+seo_title: "CRM: Launching and Navigating the CRM Workspace"
 description: "Open the CRM module in BusinessKit, navigate contacts and deals workspaces, and access sales pipeline views from desktop and mobile navigation docks."
 keywords:
   - "open crm workspace"
@@ -19,9 +19,10 @@ faq:
     a: "Yes, desktop users can press Cmd+Shift+N on macOS or Ctrl+Shift+N on Windows to spawn an independent window dedicated to CRM."
   - q: "Does accessing the CRM require an active profile license?"
     a: "Yes, CRM features require an active profile license seat allocated to your organization account."
+status: publish
+collection: "Get Started"
+updated: 2026-11-21
 ---
-
-# Open the CRM
 
 Navigating to the CRM workspace gives sales reps and account managers instant access to active leads, open deals, and scheduled follow-up tasks. In BusinessKit, you can **launch the CRM from the primary sidebar or spawn an independent desktop window**, enabling you to manage sales pipelines without closing point-of-sale registers.
 
@@ -59,3 +60,7 @@ Once opened, the CRM organizes sales operations into dedicated views:
 - **Deals Pipeline**: Drag and drop opportunities across sales stages from initial inquiry to closed-won.
 
 With your CRM open, begin adding prospect records to populate your pipeline.
+
+```html
+<p class="lead">Launch the CRM workspace from your desktop application sidebar to access contacts, active sales pipelines, and follow-up tasks.</p>
+```

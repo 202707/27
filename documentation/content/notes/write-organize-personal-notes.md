@@ -1,16 +1,16 @@
 ---
-title: "Write and Organize Personal Notes"
+title: "Personal Notes"
 subtitle: "Capture Thoughts and Structure Personal Workspace Notes"
-seo_title: "Write and Organize Personal Notes in BusinessKit Notes"
+seo_title: "Notes: Writing, Tagging, and Organizing Private Personal Notes"
 slug: write-organize-personal-notes
 description: "Capture ideas, format rich text notes, tag categories, and organize private business workspace documentation in BusinessKit. Keep your personal notes synced."
 app: notes
-collection: Notes
+collection: "Publishing Channels"
 type: recipe
-order: 1
+order: 10
 created: 2026-10-23
-updated: 2026-10-23
-status: draft
+updated: 2026-11-21
+status: publish
 verified_from:
   - src/routes/dashboard/content/
   - src-tauri/src/commands/content.rs
@@ -96,3 +96,7 @@ Review [How Your Data Is Stored](/docs/settings-account/how-data-is-stored) for 
 - [Format Content with the Rich Text Editor](/docs/content/format-content-with-rich-text-editor): Text styles, callouts, and lists.
 - [Categories and Collections](/docs/content/categories-collections): Organizing items across collections.
 - [How Your Data Is Stored](/docs/settings-account/how-data-is-stored): Understanding profile database storage.
+
+```html
+<p class="lead">Capture private internal thoughts, code snippets, meeting minutes, and operational checklists securely inside your local workspace.</p>
+```

@@ -1,11 +1,11 @@
 ---
-title: "Connect Social Accounts"
+title: "Connect Accounts"
 subtitle: "Link Social Profiles for Multi-Channel Publishing"
 order: 1
 app: "social"
 category: "Accounts"
 slug: "connect-social-accounts"
-seo_title: "Connect Social Media Accounts in BusinessKit Social"
+seo_title: "Social: Connecting Social Media Accounts and Channels"
 description: "Connect your Twitter, LinkedIn, Instagram, and Facebook profiles to BusinessKit Social to manage multi-platform publishing and schedule cross-network posts."
 keywords:
   - "connect social accounts"
@@ -19,9 +19,10 @@ faq:
     a: "Yes, you can connect multiple brand handles or individual founder profiles across the same platform within an active organization."
   - q: "What happens when an OAuth token expires?"
     a: "BusinessKit flags the account with a reconnect badge, prompting you to re-authenticate with the social provider to refresh publication tokens."
+status: publish
+collection: "Accounts"
+updated: 2026-11-21
 ---
-
-# Connect Social Accounts
 
 Connecting your social channels enables your marketing team to publish brand announcements, promotions, and articles across multiple networks from a unified dashboard. In BusinessKit, linking social accounts **stores verified OAuth authorization tokens, syncs follower metrics, and activates cross-platform scheduling**, removing the need to log into separate network apps.
 
@@ -67,3 +68,13 @@ The Accounts view displays operational badges for each profile:
 With accounts connected, you can add posts to automated time slots via [schedule and queue posts](/docs/social/schedule-queue-posts).
 
 To follow a complete posting walkthrough from connection to broadcast, see [schedule and publish a social post](/docs/social/schedule-publish-social-post).
+
+```html
+<p class="lead">Connect Twitter/X, Instagram, LinkedIn, and Facebook profiles to BusinessKit via secure OAuth to broadcast announcements and product promotions.</p>
+<h2>Supported Networks</h2>
+<ul>
+  <li><strong>Twitter / X:</strong> Post text updates, image carousels, and storefront links.</li>
+  <li><strong>LinkedIn:</strong> Broadcast company updates and professional announcements.</li>
+  <li><strong>Instagram:</strong> Share visual catalogue highlights and bio link promotions.</li>
+</ul>
+```

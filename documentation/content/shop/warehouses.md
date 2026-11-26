@@ -1,7 +1,7 @@
 ---
 title: "Warehouses"
 subtitle: "Set up stores and storage locations"
-seo_title: "How to Manage Warehouses and Locations in BusinessKit"
+seo_title: "Shop: Managing Multi-Warehouse Stock Locations"
 slug: warehouses
 description: "Set up retail stores, central godowns, and transit locations in BusinessKit Shop to accurately track stock levels, receipts, and inter-warehouse transfers."
 app: shop
@@ -9,8 +9,8 @@ collection: Setup
 type: how-to
 order: 5
 created: 2026-10-23
-updated: 2026-10-23
-status: draft
+updated: 2026-11-21
+status: publish
 verified_from:
   - src-tauri/src/commands/shop/stock.rs
   - src-tauri/src/db/schema/shop-ops.rs
@@ -74,3 +74,22 @@ When creating a new sales bill in POS or recording a purchase delivery, the ware
 
 - [Stock Levels by Warehouse](/docs/products-inventory/stock-levels-by-warehouse): View real-time inventory balances by site.
 - [Stock Adjustments and Transfers](/docs/products-inventory/stock-adjustments-transfers): Move stock between two locations.
+
+```html
+<p class="lead">Organize physical storage locations, separate back-office godowns from front retail shelves, and track stock transfers across warehouses.</p>
+<h2>Warehouse Management Workflows</h2>
+<div class="accordion-group">
+  <details class="accordion-item" open>
+    <summary class="accordion-summary"><strong>1. Default Sales Warehouse</strong></summary>
+    <div class="accordion-content">
+      <p>Assign your front retail register to decrement stock automatically from a specific physical counter warehouse.</p>
+    </div>
+  </details>
+  <details class="accordion-item">
+    <summary class="accordion-summary"><strong>2. Stock Transfer Orders</strong></summary>
+    <div class="accordion-content">
+      <p>Move goods between central storage and retail stores with audit-logged stock dispatch and receipt confirmations.</p>
+    </div>
+  </details>
+</div>
+```

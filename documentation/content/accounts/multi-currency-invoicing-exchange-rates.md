@@ -1,11 +1,11 @@
 ---
-title: "Multi-Currency Invoicing and Exchange Rates"
+title: "Multi-Currency Forex"
 subtitle: "Manage Foreign Currencies Exchange Rates and Conversions"
-order: 10
+order: 9
 app: "accounts"
 category: "Currency"
 slug: "multi-currency-invoicing-exchange-rates"
-seo_title: "Multi-Currency Invoicing and Exchange Rates BusinessKit"
+seo_title: "Accounts: Multi-Currency Invoicing and Exchange Gain/Loss"
 description: "Invoice international clients, manage currency exchange rates, and convert foreign currency sales to base profile currencies in BusinessKit multi-currency."
 keywords:
   - "multi currency invoicing"
@@ -19,9 +19,10 @@ faq:
     a: "Yes, you can manually override market exchange rates by entering a fixed conversion rate for any currency pair."
   - q: "Where does realized forex gain or loss post upon payment settlement?"
     a: "When exchange rates shift between invoice date and payment date, the variance posts to a dedicated Foreign Exchange Gain/Loss account in the general ledger."
+status: publish
+collection: "Reports"
+updated: 2026-11-21
 ---
-
-# Multi-Currency Invoicing and Exchange Rates
 
 Trading with overseas clients and international suppliers requires billing in foreign currencies while maintaining accounting books in your domestic reporting currency. In BusinessKit, the multi-currency engine **manages daily exchange rates, issues foreign currency invoices, and converts transactions to base currency**, keeping global revenue accurate.
 
@@ -78,3 +79,9 @@ If the exchange rate shifts between the date an invoice is issued and the date t
 Both variances reflect automatically in statements produced under [profit & loss, balance sheet and trial balance](/docs/accounts/profit-loss-balance-sheet-trial-balance).
 
 To close foreign receivables and reconcile foreign bank currency accounts at month-end, review [close the month: reconcile bank and gateway payments](/docs/accounts/close-month-reconcile-bank-gateway-payments).
+
+```html
+<p class="lead">Invoice international clients in foreign currencies (USD, EUR, GBP), log spot exchange rates, and calculate realized and unrealized foreign exchange gains and losses.</p>
+<h2>Forex Accounting Mechanics</h2>
+<p>When an invoice is issued at $1 = ₹82 and settled when $1 = ₹83, the ₹1 delta posts automatically to <em>Realized Foreign Exchange Gain</em>.</p>
+```

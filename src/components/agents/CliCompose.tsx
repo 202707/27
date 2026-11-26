@@ -27,11 +27,12 @@ import {
   LuMessageSquare,
   LuImage,
   LuX,
-  LuTerminal,
 } from "@qwikest/icons/lucide";
 import { ProviderIcon } from "~/components/common/ProviderIcon";
 import { getModelDisplayName, modelSupportsReasoning, resolveCliModelId } from "~/lib/agent-config";
+import { getAgentWorkspacePath } from "~/lib/ipc";
 import { CommandSelector } from "./CommandSelector";
+import { OpenInAppMenu } from "./OpenInAppMenu";
 
 const STYLES = `
   .cli-compose-wrap {
@@ -122,18 +123,34 @@ export const CliCompose = component$<CliComposeProps>((props) => {
 
   const effortLabel =
     reasoningEffort.value === "low" ? "Low"
-    : reasoningEffort.value === "extra" ? "Extra"
-    : reasoningEffort.value === "max" ? "Max"
-    : reasoningEffort.value === "high" ? "High"
-    : "Medium";
+      : reasoningEffort.value === "extra" ? "Extra"
+        : reasoningEffort.value === "max" ? "Max"
+          : reasoningEffort.value === "high" ? "High"
+            : "Medium";
 
   const workspacePath = useSignal<string>("");
+  const openInMenuOpen = useSignal<boolean>(false);
 
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(({ cleanup }) => {
     if (typeof window === "undefined") return;
     const stored = localStorage.getItem("bk-terminal-workspace-path");
-    if (stored) workspacePath.value = stored;
+    if (stored) {
+      workspacePath.value = stored;
+    } else {
+      getAgentWorkspacePath()
+        .then((p) => {
+          if (p) {
+            workspacePath.value = p;
+            try {
+              localStorage.setItem("bk-terminal-workspace-path", p);
+            } catch {
+              // ignore
+            }
+          }
+        })
+        .catch(() => { });
+    }
 
     const onPath = (e: Event) => {
       const custom = e as CustomEvent<{ path: string }>;
@@ -156,11 +173,44 @@ export const CliCompose = component$<CliComposeProps>((props) => {
         />
       )}
 
-      {/* PTY Workspace path aligned flush with compose box left edge */}
-      {isPty && workspacePath.value && (
-        <div style="display:flex;align-items:center;gap:0.375rem;padding:0 0 0.375rem 2px;font-size:0.6875rem;color:var(--text-secondary);font-family:monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
-          <LuTerminal style="width:0.6875rem;height:0.6875rem;flex-shrink:0;color:var(--text-secondary);" />
-          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{workspacePath.value}</span>
+      {/* Workspace folder path with Finder icon & interactive Open-In menu */}
+      {(isPty || isCli) && workspacePath.value && (
+        <div style="position:relative;display:flex;align-items:center;gap:0.375rem;padding:0 0 0.375rem 2px;font-size:0.6875rem;color:var(--text-secondary);">
+          {/* Popover Open-In menu */}
+          <OpenInAppMenu
+            path={workspacePath.value}
+            isOpen={openInMenuOpen}
+            onClose$={$(() => { openInMenuOpen.value = false; })}
+          />
+
+          {/* Interactive Folder Path Text Trigger */}
+          <button
+            type="button"
+            data-open-in-trigger="true"
+            data-agent-trigger="true"
+            onClick$={$(() => { openInMenuOpen.value = !openInMenuOpen.value; })}
+            title="Click to open folder in Finder, Antigravity, Cursor, or Terminal"
+            style={`display:inline-flex;align-items:center;gap:0.375rem;max-width:100%;padding:2px 6px;border-radius:0.375rem;border:1px solid ${openInMenuOpen.value ? "var(--border)" : "transparent"};background:${openInMenuOpen.value ? "var(--surface-2)" : "transparent"};cursor:pointer;color:inherit;font-family:inherit;font-size:inherit;line-height:1;transition:background 0.15s ease, border-color 0.15s ease;`}
+            onMouseEnter$={(e, el) => {
+              el.style.background = "var(--surface-2)";
+              el.style.borderColor = "var(--border)";
+            }}
+            onMouseLeave$={(e, el) => {
+              if (!openInMenuOpen.value) {
+                el.style.background = "transparent";
+                el.style.borderColor = "transparent";
+              }
+            }}
+          >
+            <span
+              style="font-family:monospace;font-size:0.6875rem;color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:calc(100vw - 120px);"
+            >
+              {workspacePath.value}
+            </span>
+            <LuChevronDown
+              style={`width:0.625rem;height:0.625rem;color:var(--text-tertiary);opacity:0.7;flex-shrink:0;transition:transform 0.15s ease;${openInMenuOpen.value ? "transform:rotate(180deg);" : ""}`}
+            />
+          </button>
         </div>
       )}
 
@@ -171,8 +221,8 @@ export const CliCompose = component$<CliComposeProps>((props) => {
           isPty
             ? "background:var(--surface-2) !important;"
             : isCli
-            ? "background:var(--surface-3) !important;"
-            : ""
+              ? "background:var(--surface-3) !important;"
+              : ""
         }
       >
         {/* Attached file chip */}
@@ -253,7 +303,7 @@ export const CliCompose = component$<CliComposeProps>((props) => {
             <button
               type="button"
               data-agent-trigger="true"
-              onClick$={isStreaming.value ? $(() => {}) : props.onToggleModelSwitcher$}
+              onClick$={isStreaming.value ? $(() => { }) : props.onToggleModelSwitcher$}
               title="Click to switch AI Model"
               style={`height:21px;min-height:21px;max-height:21px;display:inline-flex;align-items:center;gap:0.3rem;padding:0 6px;border-radius:0.25rem;background:${pillBg};border:1px solid var(--border);font-size:0.6875rem;font-weight:500;color:var(--text-primary);cursor:${isStreaming.value ? "not-allowed" : "pointer"};box-sizing:border-box;line-height:1;transition:opacity 0.15s;${isStreaming.value ? "opacity:0.6;" : ""}`}
             >
@@ -267,7 +317,7 @@ export const CliCompose = component$<CliComposeProps>((props) => {
             {/* Effort pill */}
             {modelSupportsReasoning(effModelId, selectedProvider.value) && (
               <button type="button" data-agent-trigger="true"
-                onClick$={isStreaming.value ? $(() => {}) : props.onToggleEffort$}
+                onClick$={isStreaming.value ? $(() => { }) : props.onToggleEffort$}
                 title="Set Reasoning Effort"
                 style={`height:21px;min-height:21px;max-height:21px;display:inline-flex;align-items:center;gap:0.25rem;padding:0 6px;border-radius:0.25rem;background:var(--surface-1);border:1px solid var(--border);font-size:0.6875rem;font-weight:500;color:var(--text-primary);cursor:${isStreaming.value ? "not-allowed" : "pointer"};box-sizing:border-box;line-height:1;white-space:nowrap;${isStreaming.value ? "opacity:0.6;" : ""}`}
               >
@@ -279,19 +329,18 @@ export const CliCompose = component$<CliComposeProps>((props) => {
 
             {/* Auto mode */}
             <button type="button" data-agent-trigger="true"
-              onClick$={isStreaming.value ? $(() => {}) : props.onToggleAuto$}
+              onClick$={isStreaming.value ? $(() => { }) : props.onToggleAuto$}
               title="Tool execution mode"
-              style={`height:21px;min-height:21px;max-height:21px;display:inline-flex;align-items:center;gap:0.25rem;padding:0 6px;border-radius:0.25rem;font-size:0.6875rem;font-weight:500;cursor:${isStreaming.value ? "not-allowed" : "pointer"};box-sizing:border-box;line-height:1;background:${pillBg};border:1px solid var(--border);color:${
-                autoMode.value === "auto"
-                  ? "var(--success)"
-                  : autoMode.value === "ask"
+              style={`height:21px;min-height:21px;max-height:21px;display:inline-flex;align-items:center;gap:0.25rem;padding:0 6px;border-radius:0.25rem;font-size:0.6875rem;font-weight:500;cursor:${isStreaming.value ? "not-allowed" : "pointer"};box-sizing:border-box;line-height:1;background:${pillBg};border:1px solid var(--border);color:${autoMode.value === "auto"
+                ? "var(--success)"
+                : autoMode.value === "ask"
                   ? "#f59e0b"
                   : "var(--text-secondary)"
-              };${isStreaming.value ? "opacity:0.6;" : ""}`}
+                };${isStreaming.value ? "opacity:0.6;" : ""}`}
             >
               {autoMode.value === "auto" ? <LuZap style="width:0.625rem;height:0.625rem;flex-shrink:0;" />
                 : autoMode.value === "ask" ? <LuShield style="width:0.625rem;height:0.625rem;flex-shrink:0;" />
-                : <LuMessageSquare style="width:0.625rem;height:0.625rem;flex-shrink:0;" />}
+                  : <LuMessageSquare style="width:0.625rem;height:0.625rem;flex-shrink:0;" />}
               <span>{autoMode.value === "auto" ? "Auto" : autoMode.value === "ask" ? "Ask First" : "Chat Only"}</span>
               <LuChevronDown style="width:0.625rem;height:0.625rem;opacity:0.6;flex-shrink:0;" />
             </button>

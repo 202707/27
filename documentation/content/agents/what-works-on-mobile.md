@@ -1,16 +1,16 @@
 ---
-title: "What Works on Mobile"
+title: "Mobile Agent Support"
 subtitle: "Agent Capabilities Across iOS and Android Devices"
-seo_title: "What Works on Mobile in BusinessKit AI Agent Systems"
+seo_title: "Agents: Autonomous Agent Capabilities and Limitations on Mobile"
 slug: what-works-on-mobile
 description: "Understand mobile agent capabilities in BusinessKit. Learn how hosted chat and database tools run on phones while local CLI and terminal modes stay on desktop."
 app: agents
-collection: Get Started
+collection: "Get Started"
 type: concept
 order: 4
 created: 2026-10-23
-updated: 2026-10-23
-status: draft
+updated: 2026-11-21
+status: publish
 verified_from:
   - docs/ARCHITECTURE.md
   - src-tauri/src/commands/agents/pty.rs
@@ -87,3 +87,7 @@ If you attempt to access terminal functionality on mobile, review [Fix a Missing
 - [Hosted, CLI and Terminal Modes Compared](/docs/agents/hosted-cli-terminal-modes-compared): Breakdown of execution modes.
 - [Chat with Hosted AI Models](/docs/agents/chat-with-hosted-ai-models): How to use cloud intelligence.
 - [Fix a Missing Terminal on Mobile](/docs/agents/fix-missing-terminal-on-mobile): Troubleshooting mobile interface differences.
+
+```html
+<p class="lead">Learn which AI capabilities run natively on iOS and Android (hosted cloud models and tool calls) versus desktop-only features (raw PTY terminals and local node processes).</p>
+```

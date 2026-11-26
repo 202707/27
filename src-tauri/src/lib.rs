@@ -780,6 +780,8 @@ pub fn run() {
             commands::agents::delete_chat_session,
             commands::agents::get_active_cli_models,
             commands::agents::set_cli_active_model,
+            commands::agents::get_agent_workspace_path,
+            commands::agents::open_path_in_app,
             commands::agents::list_agent_commands,
             commands::agents::create_agent_command,
             commands::agents::update_agent_command,

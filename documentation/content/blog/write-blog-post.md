@@ -1,11 +1,11 @@
 ---
-title: "Write a Blog Post"
+title: "Write a Post"
 subtitle: "Draft and Publish Engaging Blog Articles"
-order: 1
+order: 8
 app: "blog"
 category: "Posts"
 slug: "write-blog-post"
-seo_title: "Write and Publish Blog Posts in BusinessKit Blog Guide"
+seo_title: "Blog: Drafting, Formatting, and Publishing Rich Blog Posts"
 description: "Write, format, and publish engaging company blog posts in BusinessKit with hero images, category tags, author profiles, and custom SEO title settings."
 keywords:
   - "write blog post"
@@ -19,9 +19,10 @@ faq:
     a: "Published blog posts appear in reverse chronological order on your public /blog route, featuring hero photos, reading times, and category tags."
   - q: "Can you attach related products to a blog post?"
     a: "Yes, you can link catalog items directly inside blog articles, rendering interactive buy cards with immediate checkout buttons."
+status: publish
+collection: "Publishing Channels"
+updated: 2026-11-21
 ---
-
-# Write a Blog Post
 
 Publishing regular blog posts builds brand credibility, educates customers on product capabilities, and generates long-term organic search traffic. In BusinessKit, the Blog workspace **provides an intuitive writing environment to draft articles, configure hero artwork, organize topic categories, and publish posts directly to your edge site**, without technical hurdles.
 
@@ -68,3 +69,7 @@ Every blog post created in BusinessKit combines reader-facing content with SEO d
 To update, retract, or schedule posts for specific release windows, manage states in [publish, unpublish and archive content](/docs/content/publish-unpublish-archive-content).
 
 Archived posts are removed from public listings while preserving historical URLs to avoid broken links.
+
+```html
+<p class="lead">Step-by-step guide to authoring engaging corporate blog posts, adding SEO meta titles and descriptions, and publishing to your live blog.</p>
+```

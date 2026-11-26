@@ -37,3 +37,4 @@ export {
 } from "./AgentToolsPicker";
 export { CommandSelector, type CommandSelectorProps } from "./CommandSelector";
 export { ContentCmsToggle, type ContentCmsToggleProps } from "./ContentCmsToggle";
+export { OpenInAppMenu, type OpenInAppMenuProps } from "./OpenInAppMenu";

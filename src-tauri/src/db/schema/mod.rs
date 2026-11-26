@@ -50,10 +50,12 @@ pub mod shop;
 pub mod shop_ops;
 
 pub mod accounts;
+pub mod inbox;
 pub mod payroll;
 pub mod tax;
 
 use accounts::ACCOUNTS_SCHEMA;
+use inbox::INBOX_SCHEMA;
 use payroll::PAYROLL_SCHEMA;
 use shop::SHOP_SCHEMA;
 use shop_ops::SHOP_OPS_SCHEMA;
@@ -76,6 +78,7 @@ pub async fn provision_all(conn: &crate::db::turso::TursoConn) -> anyhow::Result
         TAX_SCHEMA,
         ACCOUNTS_SCHEMA,
         PAYROLL_SCHEMA,
+        INBOX_SCHEMA,
     ];
 
     for group in all {

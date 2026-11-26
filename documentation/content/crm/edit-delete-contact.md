@@ -1,11 +1,11 @@
 ---
-title: "Edit and Delete a Contact"
+title: "Edit Contacts"
 subtitle: "Update Prospect Details and Archive Stale Contacts"
 order: 4
 app: "crm"
 category: "Contacts"
 slug: "edit-delete-contact"
-seo_title: "Edit and Delete Contacts in BusinessKit CRM Guide"
+seo_title: "CRM: Updating Contact Details and Archiving Leads"
 description: "Update contact details, manage lead scores and follow-up dates, or safely delete stale prospect profiles in BusinessKit CRM to keep contact lists clean."
 keywords:
   - "edit crm contact"
@@ -19,9 +19,10 @@ faq:
     a: "Yes, you can update lead scores, outreach attempt counters, next follow-up dates, and next action notes at any time from the contact editor."
   - q: "Does editing a contact update active deals associated with that person?"
     a: "Yes, modifying a contact's name, email, or company updates the customer details displayed across all linked deals and proposal vouchers."
+status: publish
+collection: "Contacts"
+updated: 2026-11-21
 ---
-
-# Edit and Delete a Contact
 
 Maintaining an accurate CRM directory requires updating contact information as prospect roles evolve and removing defunct or duplicate leads. In BusinessKit, you can **edit contact coordinates, adjust qualification scores, schedule upcoming follow-up dates, or archive stale records**, ensuring sales representatives focus on active buyers.
 
@@ -69,3 +70,7 @@ If a lead changes companies, proves unqualified, or requests removal:
 BusinessKit flags the record as `archived = true`. The contact disappears from active leads tables and deal creation selectors, but historical records tied to [create a deal](/docs/crm/create-deal) and past billing vouchers remain intact for accounting integrity.
 
 For a complete prospect management workflow, see [add a lead and open a deal](/docs/crm/add-lead-open-deal).
+
+```html
+<p class="lead">Update phone numbers, change company designations, and archive stale contacts without breaking historical transaction linkages.</p>
+```

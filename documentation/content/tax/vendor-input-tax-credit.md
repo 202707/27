@@ -1,11 +1,11 @@
 ---
-title: "Vendor Input Tax Credit"
+title: "Input Tax Credit"
 subtitle: "Reconcile Purchase Tax and Maximize Inward Credits"
-order: 5
+order: 4
 app: "tax"
 category: "Returns"
 slug: "vendor-input-tax-credit"
-seo_title: "Track Vendor Input Tax Credit ITC in BusinessKit"
+seo_title: "Tax: Tracking Vendor Input Tax Credit (ITC)"
 description: "Reconcile vendor input tax credit (ITC), verify supplier GSTIN compliance ratings, and offset purchase taxes against sales liabilities in BusinessKit."
 keywords:
   - "input tax credit itc"
@@ -19,9 +19,10 @@ faq:
     a: "BusinessKit aggregates taxable purchases and inward tax components recorded in goods receipts and supplier purchase bills by vendor GSTIN."
   - q: "What is a vendor GST compliance rating?"
     a: "A compliance score indicating whether the supplier files periodic outward returns promptly, ensuring their tax invoices qualify for full ITC claims."
+status: publish
+collection: "Returns"
+updated: 2026-11-21
 ---
-
-# Vendor Input Tax Credit
 
 Input Tax Credit (ITC) allows businesses to offset taxes paid on commercial purchases, raw materials, and operating expenses against taxes collected on sales. In BusinessKit, the vendor ITC dashboard **tracks tax paid to distributors, verifies supplier GST compliance, and compiles reconciliation reports**, preventing lost tax credits.
 
@@ -60,3 +61,31 @@ To safeguard tax deductions during official audits:
 4. If a supplier failed to file their outward invoice, flag their contact profile in BusinessKit to halt payment until the invoice appears on the portal.
 
 To prepare a complete monthly return incorporating both sales liabilities and purchase credits, follow [prepare your gst return from your invoices](/docs/tax/prepare-gst-return-from-invoices).
+
+```html
+<p class="lead">Track Input Tax Credit (ITC) accrued on purchase invoices, compare with vendor GSTR-2B statements, and offset tax liability against collected sales tax.</p>
+<h2>ITC Reconciliation Flow</h2>
+<div class="steps">
+  <div class="step-item">
+    <div class="step-num">1</div>
+    <div class="step-body">
+      <strong>Record Purchase Invoices</strong>
+      <p>Log supplier bills with vendor GSTIN and claimed tax breakdown.</p>
+    </div>
+  </div>
+  <div class="step-item">
+    <div class="step-num">2</div>
+    <div class="step-body">
+      <strong>Reconcile GSTR-2B</strong>
+      <p>Match inward invoices against government portal data to ensure vendor compliance.</p>
+    </div>
+  </div>
+  <div class="step-item">
+    <div class="step-num">3</div>
+    <div class="step-body">
+      <strong>Offset Tax Liability</strong>
+      <p>Net eligible ITC against outward tax payable in your monthly GSTR-3B.</p>
+    </div>
+  </div>
+</div>
+```

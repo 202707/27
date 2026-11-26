@@ -1,16 +1,16 @@
 ---
-title: "Run Local CLI Agents (Claude, Antigravity, Codex)"
+title: "Local CLI Agents"
 subtitle: "Execute Claude, Antigravity, and Codex Subprocesses"
-seo_title: "How to Run Local CLI Coding Agents in BusinessKit App"
+seo_title: "Agents: Running Local CLI Coding Agents in BusinessKit"
 slug: run-local-cli-agents
 description: "Run local CLI coding agents like Claude Code, Antigravity, and Codex inside BusinessKit. Stream NDJSON progress feeds and manage background code refactoring."
 app: agents
-collection: Local CLI Agents
+collection: "Local CLI Agents"
 type: recipe
 order: 5
 created: 2026-10-23
-updated: 2026-10-23
-status: draft
+updated: 2026-11-21
+status: publish
 verified_from:
   - docs/ARCHITECTURE.md
   - src-tauri/src/commands/agents/cli.rs
@@ -101,3 +101,7 @@ If an agent enters an unwanted loop:
 - [Switch the CLI Agent's Model and Effort](/docs/agents/switch-cli-agent-model-effort): Adjusting reasoning intensity.
 - [Resume a CLI Session](/docs/agents/resume-cli-session): Continuing multi-turn developer threads.
 - [Where Agent Files Go](/docs/agents/where-agent-files-go): Locating generated files and workspaces.
+
+```html
+<p class="lead">Spawn and supervise autonomous CLI coding agents like Claude Code or Antigravity directly inside your project directory.</p>
+```

@@ -1,11 +1,11 @@
 ---
-title: "Take a Restaurant Order from Table to Final Bill"
+title: "Table to Bill"
 subtitle: "Manage Full Dining Cycle from Seating to Settlement"
-order: 8
+order: 7
 app: "restaurant-cafe"
 category: "Recipes"
 slug: "take-restaurant-order-from-table-final-bill"
-seo_title: "Restaurant Order from Table to Final Bill BusinessKit"
+seo_title: "Restaurant: Complete Dining Order from Table to Final Bill"
 description: "Follow this complete operational recipe to seat restaurant guests, fire kitchen orders, track dining courses, and settle final guest checks in BusinessKit."
 keywords:
   - "restaurant order to bill recipe"
@@ -19,9 +19,10 @@ faq:
     a: "Yes, the payment settlement modal supports split tender, allowing guests to pay partially with cash, credit card, or digital UPI wallets."
   - q: "What happens to the table card on the floor grid once the bill is settled?"
     a: "Settling the bill marks the table status as available and turns the table card green, making it immediately available for the next seating."
+status: publish
+collection: "Recipes"
+updated: 2026-11-21
 ---
-
-# Take a Restaurant Order from Table to Final Bill
 
 Running a smooth dining shift requires synchronizing front-of-house hostesses, floor servers, and kitchen line cooks. This recipe guides your restaurant team through the **complete operational cycle from seating guests and firing kitchen tickets to printing customer checks and settling payments**.
 
@@ -79,3 +80,31 @@ Table 5 Guest Check Summary:
 4. Click **Complete Payment**.
 5. BusinessKit commits the settled invoice to sales records and updates profile accounts.
 6. The table card transitions back to **Available (Green)**, ready for the next party.
+
+```html
+<p class="lead">End-to-end operational guide for seating guests, taking table orders, firing KOTs, adding desserts, printing check receipts, and collecting payment.</p>
+<h2>Full Dining Cycle</h2>
+<div class="steps">
+  <div class="step-item">
+    <div class="step-num">1</div>
+    <div class="step-body">
+      <strong>Seat Guests & Open Table</strong>
+      <p>Tap vacant table on floor map, enter guest count, and assign server.</p>
+    </div>
+  </div>
+  <div class="step-item">
+    <div class="step-num">2</div>
+    <div class="step-body">
+      <strong>Take Order & Fire KOT</strong>
+      <p>Add appetizers and mains; click <em>Fire KOT</em> to send tickets to kitchen.</p>
+    </div>
+  </div>
+  <div class="step-item">
+    <div class="step-num">3</div>
+    <div class="step-body">
+      <strong>Print Check & Settle Payment</strong>
+      <p>Print bill for customer review, collect cash/card/UPI, and clear table for next party.</p>
+    </div>
+  </div>
+</div>
+```

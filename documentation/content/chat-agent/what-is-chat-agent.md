@@ -1,16 +1,16 @@
 ---
-title: "What Is Chat Agent"
+title: "What Is Chat"
 subtitle: "Automated Customer Messaging and Voice Call Support"
-seo_title: "What Is Chat Agent in BusinessKit Customer Support"
+seo_title: "Chat: Omnichannel Live Chat and AI Support Widget"
 slug: what-is-chat-agent
 description: "Discover BusinessKit Chat Agent for automated visitor messaging and AI voice call management. Provide real-time support and capture customer booking leads."
 app: chat-agent
-collection: Get Started
+collection: "Get Started"
 type: concept
 order: 1
 created: 2026-10-23
-updated: 2026-10-23
-status: draft
+updated: 2026-11-21
+status: publish
 verified_from:
   - src-tauri/src/db/schema/chat-agent.rs
   - src/routes/dashboard/index.tsx
@@ -89,3 +89,13 @@ To activate Chat Agent in your workspace, follow [Install Chat Agent](/docs/chat
 - [Browse Apps](/docs/apps/browse-apps): Exploring installable applications in BusinessKit.
 - [What Is CRM](/docs/crm/what-is-crm): Managing leads and contacts captured from chat sessions.
 - [How Your Data Is Stored](/docs/settings-account/how-data-is-stored): Understanding profile database storage.
+
+```html
+<p class="lead">Chat Agent provides an embeddable customer service chat widget on your storefront, connecting visitors to live agents or automated AI support.</p>
+<h2>Key Capabilities</h2>
+<ul>
+  <li><strong>Instant Web Widget:</strong> Light, zero-dependency chat bubble embedding across storefronts.</li>
+  <li><strong>Unified Inbox:</strong> Answer live website inquiries directly from your desktop app.</li>
+  <li><strong>AI Fallback:</strong> Automatically answers order tracking and store hours questions when staff are offline.</li>
+</ul>
+```

@@ -1,11 +1,11 @@
 ---
-title: "Schedule and Publish a Social Post"
+title: "Publishing Recipe"
 subtitle: "Publish and Schedule Content Across Multiple Platforms"
-order: 8
+order: 7
 app: "social"
 category: "Recipes"
 slug: "schedule-publish-social-post"
-seo_title: "Schedule and Publish Social Posts in BusinessKit Recipe"
+seo_title: "Social: Step-by-Step Scheduling and Multi-Channel Publishing"
 description: "Follow this practical step-by-step recipe to connect accounts, draft cross-network captions, attach images, and schedule social posts using BusinessKit."
 keywords:
   - "schedule social post recipe"
@@ -19,9 +19,10 @@ faq:
     a: "Verify that image dimensions match platform recommendations, ensuring 1:1 or 4:5 ratios for Instagram and 16:9 landscape for X and LinkedIn."
   - q: "Can you review how a post will look on mobile screens before scheduling?"
     a: "Yes, the composer includes a live preview toggle that renders your post in simulated mobile feed layouts for each selected platform."
+status: publish
+collection: "Recipes"
+updated: 2026-11-21
 ---
-
-# Schedule and Publish a Social Post
 
 Promoting product launches, blog articles, and seasonal discounts across multiple social networks requires coordinating accounts, creative media, and publishing timelines. This recipe guides marketing teams through the **end-to-end workflow of linking social accounts, composing cross-platform content, attaching promotional images, and scheduling automated delivery** in BusinessKit.
 
@@ -83,3 +84,31 @@ Step 3: Delivery Confirmation
 Open **Social** > **Calendar** to confirm that the scheduled card appears in tomorrow's morning slot.
 
 When the scheduled timestamp arrives, BusinessKit dispatches the post to all three platforms, recording live post URLs in your database.
+
+```html
+<p class="lead">Complete operational recipe to compose a seasonal product announcement, attach media, select networks, and schedule the broadcast.</p>
+<h2>Step-by-Step Execution</h2>
+<div class="steps">
+  <div class="step-item">
+    <div class="step-num">1</div>
+    <div class="step-body">
+      <strong>Open Composer</strong>
+      <p>Navigate to <em>Social</em> > <em>+ New Post</em> and select destination accounts.</p>
+    </div>
+  </div>
+  <div class="step-item">
+    <div class="step-num">2</div>
+    <div class="step-body">
+      <strong>Attach Media & Caption</strong>
+      <p>Add product photo and compose caption with hashtags.</p>
+    </div>
+  </div>
+  <div class="step-item">
+    <div class="step-num">3</div>
+    <div class="step-body">
+      <strong>Set Schedule Date</strong>
+      <p>Select peak audience time and commit post to the publishing queue.</p>
+    </div>
+  </div>
+</div>
+```

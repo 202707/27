@@ -1,11 +1,11 @@
 ---
-title: "Manage Guest Folios and Settle Bills"
+title: "Guest Folios"
 subtitle: "Record Incidentals Room Charges and Final Settlements"
 order: 8
 app: "hotel-stays"
 category: "Billing"
 slug: "manage-guest-folios-settle-bills"
-seo_title: "Manage Hotel Guest Folios and Settle Bills BusinessKit"
+seo_title: "Hotel: Managing Running Guest Folios and Room Charges"
 description: "Manage running hotel guest folios, record room service or laundry incidentals, and settle final checkout invoices across payment methods in BusinessKit."
 keywords:
   - "hotel guest folio"
@@ -19,9 +19,10 @@ faq:
     a: "Yes, front-desk and service staff can add charges categorized as room_service, laundry, minibar, or other to the active stay folio at any time."
   - q: "Can a guest folio be settled using multiple payment modes?"
     a: "Yes, BusinessKit supports split settlements, recording partial payments in cash, credit cards, or digital wallets until the balance reaches zero."
+status: publish
+collection: "Billing"
+updated: 2026-11-21
 ---
-
-# Manage Guest Folios and Settle Bills
 
 A guest folio acts as the financial master tab for an entire guest stay. In BusinessKit, a folio **accumulates accommodation room tariffs, restaurant dining bills, laundry charges, and taxes into a unified statement**, ensuring all incidentals are accounted for before departure.
 
@@ -76,3 +77,11 @@ When the guest prepares to depart:
 Upon zero balance confirmation, BusinessKit marks the folio `settled`, archives the reservation record, and updates accounting revenue books.
 
 For a complete front-desk check-in and checkout walkthrough, read [check in a hotel guest and settle their stay](/docs/hotel-stays/check-in-hotel-guest-settle-stay).
+
+```html
+<p class="lead">Aggregate room night tariffs, restaurant orders, minibar charges, laundry services, and spa appointments into a single running guest folio.</p>
+<div class="info-card" data-variant="tip">
+  <div class="info-card-title">Room-Charge Routing</div>
+  <p>Waiters and café staff can charge restaurant bills directly to Room 204 with guest signature confirmation.</p>
+</div>
+```

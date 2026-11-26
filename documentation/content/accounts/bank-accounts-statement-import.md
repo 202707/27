@@ -1,11 +1,11 @@
 ---
-title: "Bank Accounts and Statement Import"
+title: "Bank Statements"
 subtitle: "Register Bank Accounts and Import CSV Statements"
 order: 4
 app: "accounts"
 category: "Banking"
 slug: "bank-accounts-statement-import"
-seo_title: "Bank Accounts and Statement Import in BusinessKit Guide"
+seo_title: "Accounts: Bank Accounts Setup and CSV Statement Import"
 description: "Register commercial bank accounts, configure opening balances, and import CSV or OFX bank statements in BusinessKit for rapid financial reconciliation."
 keywords:
   - "bank account registration"
@@ -19,9 +19,10 @@ faq:
     a: "Each registered bank account binds to an asset account in fin_accounts, linking physical statement entries directly with general ledger balances."
   - q: "Can you manage multiple bank accounts in different currencies?"
     a: "Yes, you can register distinct current, checking, or savings accounts with dedicated operating currencies and opening balances."
+status: publish
+collection: "Banking"
+updated: 2026-11-21
 ---
-
-# Bank Accounts and Statement Import
 
 Connecting company bank accounts to your bookkeeping software provides the raw data required for bank reconciliation. In BusinessKit, you can **register multiple bank accounts, record opening balances, and import digital bank statements in CSV format**, importing statement lines into your financial workspace.
 
@@ -83,3 +84,9 @@ Imported statement rows are immediately available for clearing in [match bank tr
 For cash disbursements and vendor expenses paid from this account, record corresponding vouchers under [record expenses](/docs/accounts/record-expenses).
 
 To follow a complete month-end closing routine, read [close the month: reconcile bank and gateway payments](/docs/accounts/close-month-reconcile-bank-gateway-payments).
+
+```html
+<p class="lead">Connect checking, savings, and merchant accounts, and import bank transaction feeds using standard CSV or OFX statement files.</p>
+<h2>CSV Import Mapping</h2>
+<p>Map downloaded bank statement columns to Transaction Date, Narration/Description, Debit (Withdrawal), Credit (Deposit), and Reference Number.</p>
+```

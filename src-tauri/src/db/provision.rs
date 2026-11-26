@@ -51,6 +51,7 @@ pub fn get_all_known_schema_sql() -> Vec<&'static str> {
         crate::db::schema::forms::SCHEMA_SQL,
         crate::db::schema::jobs::SCHEMA_SQL,
         crate::db::schema::domains::MY_DOMAINS_SCHEMA,
+        crate::db::schema::inbox::INBOX_SCHEMA,
     ]
     .concat()
 }
@@ -797,6 +798,7 @@ pub const SCHEMA_SQL: &[&str] = &[
     description TEXT,
     icon TEXT,
     sort_order INTEGER NOT NULL DEFAULT 0,
+    order_index INTEGER DEFAULT 0,
     type TEXT,
     category_id TEXT,
     category_slug TEXT,

@@ -5,7 +5,7 @@ order: 2
 app: "store"
 category: "Get Started"
 slug: "install-store"
-seo_title: "Install Store App in BusinessKit Profile Workspace"
+seo_title: "Store: Installing and Enabling the Online Storefront Module"
 description: "Install the free Store application in BusinessKit to activate digital products, downloadable assets, course hosting, and consultation meeting workspaces."
 keywords:
   - "install store"
@@ -19,9 +19,10 @@ faq:
     a: "BusinessKit adds the Store icon to your left navigation sidebar and bottom app dock, provisioning digital product database tables in your profile."
   - q: "Can you install both Shop and Store in the same profile?"
     a: "Yes, you can run Shop for physical inventory and POS alongside Store for digital downloads and courses within the same business profile."
+status: publish
+collection: "Get Started"
+updated: 2026-11-21
 ---
-
-# Install Store
 
 Installing the Store application provisions the database tables and navigation shortcuts necessary to manage digital products, downloads, courses, and consultations. In BusinessKit, installing Store **activates the digital commerce workspace on your profile with a single click, completely free of charge**, letting you start selling immediately.
 
@@ -73,3 +74,7 @@ The Store landing grid presents eight dedicated workspaces:
 - **Services & Sponsorships**: Collect client project requirements.
 
 Your digital products are ready to configure and publish to your global edge storefront.
+
+```html
+<p class="lead">Enable the Store module to activate public e-commerce routes, customer checkout gateways, and web shopping cart sessions.</p>
+```

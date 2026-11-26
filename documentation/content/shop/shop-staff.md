@@ -1,7 +1,7 @@
 ---
 title: "Shop Staff"
 subtitle: "Manage cashiers, waiters, and sales staff"
-seo_title: "How to Add and Manage Shop Staff in BusinessKit"
+seo_title: "Shop: Staff Roles, Cashiers, and Permissions"
 slug: shop-staff
 description: "Register cashiers, restaurant waiters, and sales personnel in BusinessKit Shop to assign shift registers, track commissions, and log bill authorship."
 app: shop
@@ -9,8 +9,8 @@ collection: Setup
 type: how-to
 order: 6
 created: 2026-10-23
-updated: 2026-10-23
-status: draft
+updated: 2026-11-21
+status: publish
 verified_from:
   - src/components/shop/AddStaffSlideOver.tsx
   - src/components/shop/ShopStaffSelector.tsx
@@ -76,3 +76,38 @@ Select the staff dropdown in the top bar. Your registered team members appear wi
 
 - [POS Shifts and Cash Counting](/docs/shop/pos-shifts-cash-counting): Open and close cash drawer registers with staff assignments.
 - [Assign Waiters to Tables](/docs/restaurant-cafe/assign-waiters-tables): Allocate restaurant floor staff to specific tables.
+
+```html
+<p class="lead">Manage counter cashiers, sales representatives, and store managers with role-based access control across billing registers and financial reports.</p>
+<h2>Role Permission Matrix</h2>
+<table>
+  <thead>
+    <tr>
+      <th>Role</th>
+      <th>POS Checkout</th>
+      <th>Manual Discounts</th>
+      <th>Profit Reports</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Cashier</strong></td>
+      <td>Allowed</td>
+      <td>Restricted</td>
+      <td>Hidden</td>
+    </tr>
+    <tr>
+      <td><strong>Manager</strong></td>
+      <td>Allowed</td>
+      <td>Allowed</td>
+      <td>Visible</td>
+    </tr>
+    <tr>
+      <td><strong>Owner</strong></td>
+      <td>Full Access</td>
+      <td>Full Access</td>
+      <td>Full Access</td>
+    </tr>
+  </tbody>
+</table>
+```

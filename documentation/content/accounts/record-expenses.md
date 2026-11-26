@@ -5,7 +5,7 @@ order: 6
 app: "accounts"
 category: "Banking"
 slug: "record-expenses"
-seo_title: "Record Business Expenses and Disbursements BusinessKit"
+seo_title: "Accounts: Recording Operating Expenses and Disbursements"
 description: "Log operating expenses, utility bills, vendor disbursements, and receipt attachments in BusinessKit to track overhead costs and compute net profit accurately."
 keywords:
   - "record business expenses"
@@ -19,9 +19,10 @@ faq:
     a: "Yes, saving an expense creates an automated double-entry journal entry debiting the expense account and crediting the cash or bank asset account."
   - q: "Can you attach photo receipts or invoices to an expense voucher?"
     a: "Yes, you can upload digital receipt scans or PDF supplier bills directly to the expense record for audit verification."
+status: publish
+collection: "Banking"
+updated: 2026-11-21
 ---
-
-# Record Expenses
 
 Logging day-to-day operating expenditures keeps company overhead transparent and ensures accurate net income calculations. In BusinessKit, the expense manager lets financial staff **record utility bills, office rent, software subscriptions, travel costs, and supplier payments**, generating double-entry ledger entries upon confirmation.
 
@@ -80,3 +81,34 @@ Credit: 1002: Chase Operating Account                $320.00  (Bank asset decrea
 The expense reflects immediately in real-time statements generated under [profit & loss, balance sheet and trial balance](/docs/accounts/profit-loss-balance-sheet-trial-balance).
 
 When importing your monthly bank statement, this transaction matches against statement withdrawal lines during [close the month: reconcile bank and gateway payments](/docs/accounts/close-month-reconcile-bank-gateway-payments).
+
+```html
+<p class="lead">Log office rent, utility bills, employee travel expenses, and software subscriptions with tax deduction claims and attached receipt images.</p>
+<h2>Expense Voucher Attributes</h2>
+<table>
+  <thead>
+    <tr>
+      <th>Field</th>
+      <th>Description</th>
+      <th>Example</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Expense Category</strong></td>
+      <td>Target general ledger account</td>
+      <td><code>Rent Expense</code> (Debit)</td>
+    </tr>
+    <tr>
+      <td><strong>Paid Through</strong></td>
+      <td>Source funding account</td>
+      <td><code>HDFC Current A/c</code> (Credit)</td>
+    </tr>
+    <tr>
+      <td><strong>Tax Claimable</strong></td>
+      <td>Applicable Input Tax Credit</td>
+      <td>18% GST</td>
+    </tr>
+  </tbody>
+</table>
+```

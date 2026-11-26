@@ -5,7 +5,7 @@ order: 3
 app: "crm"
 category: "Contacts"
 slug: "add-contact"
-seo_title: "Add New Sales Contacts and Leads in BusinessKit CRM"
+seo_title: "CRM: Adding Leads, Customers, and Company Contacts"
 description: "Create new sales leads and customer contacts in BusinessKit CRM with phone numbers, emails, social links, lead scores, and custom tags for sales outreach."
 keywords:
   - "add crm contact"
@@ -19,9 +19,10 @@ faq:
     a: "Yes, you can add custom tags like wholesale, enterprise, vip, or cold-lead to organize and filter your contact database."
   - q: "Can you log social media handles like LinkedIn or Twitter on a contact?"
     a: "Yes, BusinessKit includes fields for platform names, profile URLs, and platform usernames to support omnichannel social outreach."
+status: publish
+collection: "Contacts"
+updated: 2026-11-21
 ---
-
-# Add a Contact
 
 Creating contact records allows sales reps and account managers to maintain organized communication histories with prospective buyers. In BusinessKit, adding a contact **captures verified contact coordinates, company affiliations, lead scores, and outreach notes in a centralized profile**, keeping your sales team aligned.
 
@@ -70,3 +71,30 @@ To update information as deals progress, see [edit and delete a contact](/docs/c
 To associate a prospective sale with this contact, proceed to [create a deal](/docs/crm/create-deal).
 
 For a complete prospect-to-opportunity workflow, follow [add a lead and open a deal](/docs/crm/add-lead-open-deal).
+
+```html
+<p class="lead">Capture contact records including full name, company designation, email, phone numbers, and social handles.</p>
+<h2>Contact Profile Fields</h2>
+<table>
+  <thead>
+    <tr>
+      <th>Field</th>
+      <th>Usage</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Primary Name</strong></td>
+      <td>Full legal or business name</td>
+    </tr>
+    <tr>
+      <td><strong>Company / Org</strong></td>
+      <td>Linked organization entity</td>
+    </tr>
+    <tr>
+      <td><strong>Contact Stage</strong></td>
+      <td>Lead, Prospect, Customer, Partner</td>
+    </tr>
+  </tbody>
+</table>
+```

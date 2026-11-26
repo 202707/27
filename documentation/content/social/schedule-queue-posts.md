@@ -1,11 +1,11 @@
 ---
-title: "Schedule and Queue Posts"
+title: "Queue Posts"
 subtitle: "Automate Social Publishing Timelines and Recurring Queues"
 order: 4
 app: "social"
 category: "Posts"
 slug: "schedule-queue-posts"
-seo_title: "Schedule and Queue Social Media Posts in BusinessKit"
+seo_title: "Social: Scheduling and Queuing Multi-Platform Posts"
 description: "Schedule social media posts for future dates, configure automated weekly publishing time slots, and manage content queues in BusinessKit Social management."
 keywords:
   - "schedule social posts"
@@ -19,9 +19,10 @@ faq:
     a: "Yes, you can drag and drop queued post cards to reshuffle delivery order without editing individual date settings."
   - q: "What happens if a scheduled post fails to publish at its designated time?"
     a: "BusinessKit updates the post status to failed and logs the error message, alerting you to refresh account tokens or fix media attachments."
+status: publish
+collection: "Posts"
+updated: 2026-11-21
 ---
-
-# Schedule and Queue Posts
 
 Consistent social publishing requires planning campaigns in advance rather than posting on the fly. In BusinessKit, you can **assign specific future broadcast dates or configure recurring weekly publishing queues**, ensuring your brand remains active during peak audience engagement hours.
 
@@ -74,3 +75,7 @@ To review scheduled content before delivery:
 - To discard an unwanted scheduled post, follow [delete a post](/docs/social/delete-post).
 
 For a complete scheduling tutorial, review [schedule and publish a social post](/docs/social/schedule-publish-social-post).
+
+```html
+<p class="lead">Queue social updates across customizable weekly time slots or select explicit calendar dates and times for automated broadcast.</p>
+```

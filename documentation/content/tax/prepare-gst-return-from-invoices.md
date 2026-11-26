@@ -1,11 +1,11 @@
 ---
-title: "Prepare Your GST Return from Your Invoices"
+title: "GST Return Recipe"
 subtitle: "Reconcile Sales Invoices and File Monthly GST"
-order: 11
+order: 6
 app: "tax"
 category: "Recipes"
 slug: "prepare-gst-return-from-invoices"
-seo_title: "Prepare Monthly GST Returns from Invoices in BusinessKit"
+seo_title: "Tax: Preparing GST Returns from Invoices Step-by-Step"
 description: "Follow this practical step-by-step recipe to reconcile sales invoices, aggregate inward purchase credits, and compile monthly GST returns in BusinessKit."
 keywords:
   - "prepare gst return recipe"
@@ -19,9 +19,10 @@ faq:
     a: "BusinessKit compares the customer state code with your company profile state code, assigning intra-state sales to CGST+SGST and inter-state sales to IGST."
   - q: "What document proves the return has been filed?"
     a: "The Acknowledgement Reference Number (ARN) issued by the government portal upon successful return submission serves as official legal proof."
+status: publish
+collection: "Recipes"
+updated: 2026-11-21
 ---
-
-# Prepare Your GST Return from Your Invoices
 
 Preparing a monthly GST return requires reconciling hundreds of retail and wholesale sales invoices against verified purchase bills. This recipe guides financial managers through **validating sales documents, verifying inward purchase tax credits, compiling GSTR-1 and GSTR-3B summaries, and logging filing reference numbers** in BusinessKit.
 
@@ -81,3 +82,31 @@ Return Preparation Summary:
 3. Click **Confirm Filing**.
 
 BusinessKit locks the period's invoices, preventing retrospective edits that could create discrepancies during annual audits.
+
+```html
+<p class="lead">A complete step-by-step accountant recipe to review monthly sales registers, validate missing GSTINs, and export JSON returns for GST portal filing.</p>
+<h2>Step-by-Step Procedure</h2>
+<div class="steps">
+  <div class="step-item">
+    <div class="step-num">1</div>
+    <div class="step-body">
+      <strong>Run Tax Audit Check</strong>
+      <p>Scan monthly invoices for missing HSN codes or invalid customer GSTIN formats.</p>
+    </div>
+  </div>
+  <div class="step-item">
+    <div class="step-num">2</div>
+    <div class="step-body">
+      <strong>Review GSTR-1 Summary</strong>
+      <p>Verify B2B, B2C Large, B2C Small, and Credit Note totals match the general ledger.</p>
+    </div>
+  </div>
+  <div class="step-item">
+    <div class="step-num">3</div>
+    <div class="step-body">
+      <strong>Export & File</strong>
+      <p>Download the official GST JSON payload and upload directly to the GSTN portal.</p>
+    </div>
+  </div>
+</div>
+```

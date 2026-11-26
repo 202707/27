@@ -1,11 +1,11 @@
 ---
-title: "Categories and Collections"
+title: "Taxonomy & Tags"
 subtitle: "Group Content by Topics Tags and Series"
 order: 5
 app: "content"
 category: "Content Hubs"
 slug: "categories-collections"
-seo_title: "Categories and Collections in BusinessKit Content CMS"
+seo_title: "Content: Organizing CMS Content with Categories and Collections"
 description: "Organize articles into categories, curated collections, and multi-part series in BusinessKit CMS to improve user navigation and search engine discoverability."
 keywords:
   - "content categories"
@@ -19,9 +19,10 @@ faq:
     a: "An article binds to one primary category for canonical routing, but can be featured across multiple promotional collections and series carousels."
   - q: "Do categories have dedicated archive landing pages on the public site?"
     a: "Yes, each category generates an automated topic landing page listing all published articles tagged under that category slug."
+status: publish
+collection: "Content Hubs"
+updated: 2026-11-21
 ---
-
-# Categories and Collections
 
 As your library of guides, blog posts, and technical articles expands, grouping content into logical topics becomes essential for audience retention and search engine optimization. In BusinessKit, categories and collections **provide hierarchical topic taxonomies and curated reading lists**, helping visitors explore related content easily.
 
@@ -71,3 +72,7 @@ Collections allow editors to guide readers through ordered multi-step reading pa
 On the public website, articles within a collection display previous and next chapter navigation buttons and a series table of contents sidebar.
 
 This structure also powers knowledge bases and educational articles created in [write a blog post](/docs/blog/write-blog-post).
+
+```html
+<p class="lead">Organize posts into hierarchical collections and topics for structured documentation trees and reader navigation.</p>
+```

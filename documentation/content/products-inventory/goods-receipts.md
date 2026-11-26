@@ -1,11 +1,11 @@
 ---
-title: "Goods Receipts (Purchases)"
+title: "Goods Receipts"
 subtitle: "Receive Supplier Shipments and Post Vendor Invoices"
-order: 8
+order: 7
 app: "products-inventory"
 category: "Stock"
 slug: "goods-receipts"
-seo_title: "Record Goods Receipts and Purchases in BusinessKit"
+seo_title: "Inventory: Receiving Supplier Purchase Orders into Stock"
 description: "Record vendor purchase shipments, inward logistics costs, cash discounts, and invoice reference numbers with goods receipts in BusinessKit inventory."
 keywords:
   - "goods receipts purchases"
@@ -19,9 +19,10 @@ faq:
     a: "Yes, BusinessKit includes fields for inward freight expenses, transporter name, LR number, and vehicle number to calculate true landed cost."
   - q: "Can you record free scheme quantities provided by suppliers?"
     a: "Yes, each line item on a goods receipt supports a free quantity field, adding units to inventory balance without inflating line item purchase costs."
+status: publish
+collection: "Stock"
+updated: 2026-11-21
 ---
-
-# Goods Receipts (Purchases)
 
 Goods receipts record incoming commercial shipments from suppliers, establishing legal ownership, inward logistics expenses, and inventory valuation. In BusinessKit, saving a goods receipt **increases warehouse stock levels and updates purchasing history in a single transaction**.
 
@@ -75,3 +76,34 @@ Upon confirmation, BusinessKit commits the transaction across multiple tables:
 To review historical receipts or inspect line-item breakdowns, click the **Purchases** tab in the inventory workspace.
 
 For a step-by-step workflow connecting inward deliveries to updated POS retail rates, follow [receive a supplier delivery and update selling prices](/docs/products-inventory/receive-supplier-delivery-update-selling-prices).
+
+```html
+<p class="lead">Receive supplier deliveries, inspect received quantities against purchase orders, and automatically update landed cost averages and inventory levels.</p>
+<h2>Goods Receipt Process</h2>
+<table>
+  <thead>
+    <tr>
+      <th>Stage</th>
+      <th>Key Action</th>
+      <th>System Effect</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Inward Delivery</strong></td>
+      <td>Unload goods and verify vendor delivery challan</td>
+      <td>Draft receipt created</td>
+    </tr>
+    <tr>
+      <td><strong>Quality & Count Check</strong></td>
+      <td>Scan batch numbers and verify damaged packaging</td>
+      <td>Shortage/damage flagged</td>
+    </tr>
+    <tr>
+      <td><strong>Accept & Settle</strong></td>
+      <td>Commit received quantities into inventory</td>
+      <td>Stock increments, AP liability posted</td>
+    </tr>
+  </tbody>
+</table>
+```

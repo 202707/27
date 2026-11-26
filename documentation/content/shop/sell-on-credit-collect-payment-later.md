@@ -1,16 +1,16 @@
 ---
-title: "Sell on Credit and Collect Payment Later"
+title: "Credit Sales"
 subtitle: "Deliver goods on terms and settle receivables"
-seo_title: "How to Sell on Credit and Settle Payments in Shop"
+seo_title: "Shop: Recording Credit Sales and Collecting Later"
 slug: sell-on-credit-collect-payment-later
 description: "Learn how to issue unpaid invoices to trusted accounts, track outstanding customer credit balances, and record settlements later in the BusinessKit Shop app."
 app: shop
 collection: Recipes
 type: how-to
-order: 25
+order: 22
 created: 2026-10-23
-updated: 2026-10-23
-status: draft
+updated: 2026-11-21
+status: publish
 verified_from:
   - src-tauri/src/commands/shop/billing.rs
   - src-tauri/src/commands/shop/payments.rs
@@ -72,3 +72,31 @@ The invoice balance drops to zero, its status pill flips to **Paid**, and the cu
 
 - [Customers and Credit Balances](/docs/shop/customers-credit-balances): Set credit limits and review store credit balances.
 - [How Invoices Post to the Ledger](/docs/accounts/how-invoices-post-ledger): Understand automatic double-entry accounting records.
+
+```html
+<p class="lead">Workflow for recording sales on credit for trusted buyers, updating customer khata ledgers, and recording balance payments at a later date.</p>
+<h2>Step-by-Step Procedure</h2>
+<div class="steps">
+  <div class="step-item">
+    <div class="step-num">1</div>
+    <div class="step-body">
+      <strong>Attach Customer Account</strong>
+      <p>Search and select the customer profile to verify their credit limit.</p>
+    </div>
+  </div>
+  <div class="step-item">
+    <div class="step-num">2</div>
+    <div class="step-body">
+      <strong>Settle as Credit Due</strong>
+      <p>Select <em>Credit / Due</em> as the payment method; invoice settles with zero upfront cash.</p>
+    </div>
+  </div>
+  <div class="step-item">
+    <div class="step-num">3</div>
+    <div class="step-body">
+      <strong>Collect Later Settlement</strong>
+      <p>When the customer pays, open their profile ledger and record a payment against the outstanding bill.</p>
+    </div>
+  </div>
+</div>
+```

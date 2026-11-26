@@ -1,16 +1,16 @@
 ---
-title: "Hosted, CLI and Terminal Modes Compared"
+title: "Agent Modes"
 subtitle: "Choosing Between Hosted, CLI, and Terminal Modes"
-seo_title: "Compare Hosted, CLI and Terminal Agent Modes in App"
+seo_title: "Agents: Comparing Hosted, CLI, and Terminal Execution Modes"
 slug: hosted-cli-terminal-modes-compared
 description: "Compare Hosted API models, headless CLI subprocesses, and interactive desktop terminal modes in BusinessKit. Choose the best agent engine for your workflow."
 app: agents
-collection: Get Started
+collection: "Get Started"
 type: concept
 order: 3
 created: 2026-10-23
-updated: 2026-10-23
-status: draft
+updated: 2026-11-21
+status: publish
 verified_from:
   - docs/ARCHITECTURE.md
   - src-tauri/src/commands/agents/chat.rs
@@ -88,3 +88,7 @@ Terminal mode embeds a complete interactive pseudo-terminal (PTY) into the deskt
 - [What Works on Mobile](/docs/agents/what-works-on-mobile): Mobile device capabilities and boundaries.
 - [Run Local CLI Agents](/docs/agents/run-local-cli-agents): Configuring and executing local CLI binaries.
 - [Work in the Built-in Terminal](/docs/agents/work-in-built-in-terminal): Using the embedded desktop terminal.
+
+```html
+<p class="lead">Compare the strengths and security perimeters of hosted cloud chat, autonomous CLI coding agents, and raw interactive PTY terminals.</p>
+```

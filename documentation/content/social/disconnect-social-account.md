@@ -1,11 +1,11 @@
 ---
-title: "Disconnect a Social Account"
+title: "Disconnect Accounts"
 subtitle: "Revoke Social Tokens and Remove Profiles"
 order: 2
 app: "social"
 category: "Accounts"
 slug: "disconnect-social-account"
-seo_title: "Disconnect Social Media Accounts in BusinessKit Social"
+seo_title: "Social: Disconnecting and Revoking Social Account Access"
 description: "Safely disconnect social media accounts, revoke stored OAuth tokens, and cancel pending scheduled queue posts in BusinessKit Social marketing management."
 keywords:
   - "disconnect social account"
@@ -19,9 +19,10 @@ faq:
     a: "No, disconnecting an account only revokes publication permissions in BusinessKit; previously published live posts remain on the social network."
   - q: "Can you reconnect a disconnected social account later?"
     a: "Yes, you can reconnect the account at any time by executing the standard OAuth authentication flow."
+status: publish
+collection: "Accounts"
+updated: 2026-11-21
 ---
-
-# Disconnect a Social Account
 
 Disconnecting a social media account revokes BusinessKit's access tokens and removes the channel from active publishing targets. In BusinessKit, disconnecting an account **sets connection status to inactive, purges cached OAuth credentials, and pauses automated queues for that profile**, preventing unintended broadcasts.
 
@@ -64,3 +65,7 @@ Any posts previously scheduled for the disconnected channel remain in the databa
 To link replacement profiles, return to [connect social accounts](/docs/social/connect-social-accounts).
 
 For a complete publishing guide, see [schedule and publish a social post](/docs/social/schedule-publish-social-post).
+
+```html
+<p class="lead">Revoke OAuth access tokens and safely disconnect third-party social media accounts without deleting past analytics history.</p>
+```

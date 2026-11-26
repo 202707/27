@@ -1,16 +1,16 @@
 ---
-title: "Write and Publish Public Docs"
+title: "Publish Docs"
 subtitle: "Publish Product Guides and Knowledge Base Articles"
-seo_title: "Write and Publish Public Docs in BusinessKit Documentation"
+seo_title: "Docs: Authoring and Publishing Hierarchical Public Documentation"
 slug: write-publish-public-docs
 description: "Author customer guides, technical manuals, and knowledge base articles in BusinessKit. Structure documentation collections and publish to your edge website."
 app: docs
-collection: Public Documentation
+collection: "Publishing Channels"
 type: recipe
-order: 1
+order: 9
 created: 2026-10-23
-updated: 2026-10-23
-status: draft
+updated: 2026-11-21
+status: publish
 verified_from:
   - src/routes/dashboard/content/
   - src-tauri/src/commands/content.rs
@@ -94,3 +94,7 @@ To manage revisions or retract outdated guides, follow [Publish, Unpublish and A
 - [Format Content with the Rich Text Editor](/docs/content/format-content-with-rich-text-editor): Rich text formatting controls.
 - [Categories and Collections](/docs/content/categories-collections): Organizing articles into topic hierarchies.
 - [Deploy Site](/docs/website/deploy-site): Pushing updated documentation pages to your edge domain.
+
+```html
+<p class="lead">Organize technical product documentation, API specifications, and user manuals into multi-level sidebar hierarchies.</p>
+```

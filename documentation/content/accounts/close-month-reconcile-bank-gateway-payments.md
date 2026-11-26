@@ -1,11 +1,11 @@
 ---
-title: "Close the Month: Reconcile Bank and Gateway Payments"
+title: "Month-End Close"
 subtitle: "Execute Month-End Financial Closing and Payment Reconciliation"
-order: 11
+order: 10
 app: "accounts"
 category: "Recipes"
 slug: "close-month-reconcile-bank-gateway-payments"
-seo_title: "Close the Month Reconcile Bank and Gateways BusinessKit"
+seo_title: "Accounts: Monthly Financial Closing and Bank Reconciliation"
 description: "Follow this step-by-step month-end closing recipe to reconcile bank statements, match payment gateways, post expenses, and lock financial books in BusinessKit."
 keywords:
   - "month end closing recipe"
@@ -19,9 +19,10 @@ faq:
     a: "Inspect pending checks, unposted gateway transfers, or timing differences between processor payouts and bank clearance dates."
   - q: "Can financial records be edited after a monthly closing is locked?"
     a: "Once locked, retrospective modifications require administrator privileges or offsetting adjusting entries in subsequent open periods."
+status: publish
+collection: "Recipes"
+updated: 2026-11-21
 ---
-
-# Close the Month: Reconcile Bank and Gateway Payments
 
 A rigorous month-end closing procedure ensures that your general ledger reflects actual cash, cleared card payouts, and verified operating expenses. This recipe provides accounting staff with an **ordered, end-of-month checklist to reconcile bank statements, clear payment gateway fees, log incidental expenses, and verify final financial statements** in BusinessKit.
 
@@ -75,3 +76,31 @@ Step 2: Bank Statement Reconciliation
 3. Open the **Profit & Loss** report to evaluate monthly gross margin and net operating income.
 4. Open the **Balance Sheet** to review cash positions, inventory valuation, and liabilities under [profit & loss, balance sheet and trial balance](/docs/accounts/profit-loss-balance-sheet-trial-balance).
 5. Export financial statements in PDF or Excel format for executive review and external accounting archives.
+
+```html
+<p class="lead">Step-by-step month-end closing procedure for bookkeepers: reconciling bank statements, reviewing suspense accounts, and locking historical periods.</p>
+<h2>Month-End Closing Sequence</h2>
+<div class="steps">
+  <div class="step-item">
+    <div class="step-num">1</div>
+    <div class="step-body">
+      <strong>Complete Bank & Gateway Reconciliation</strong>
+      <p>Ensure zero unmatched transactions remain in bank statement feeds.</p>
+    </div>
+  </div>
+  <div class="step-item">
+    <div class="step-num">2</div>
+    <div class="step-body">
+      <strong>Post Depreciation & Accruals</strong>
+      <p>Record monthly asset depreciation entries and unpaid salary accruals.</p>
+    </div>
+  </div>
+  <div class="step-item">
+    <div class="step-num">3</div>
+    <div class="step-body">
+      <strong>Lock Accounting Period</strong>
+      <p>Lock the closed month to prevent accidental backdated edits to finalized tax ledgers.</p>
+    </div>
+  </div>
+</div>
+```

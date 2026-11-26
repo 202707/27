@@ -1,16 +1,16 @@
 ---
-title: "Fix a Profile Stuck on Setup"
+title: "Fix Setup Errors"
 subtitle: "Troubleshooting Database Provisioning and Status Freezes"
-seo_title: "Fix BusinessKit Profiles Stuck on Setup or Provisioning"
+seo_title: "Help: Troubleshooting Profiles Stuck on Initial Database Setup"
 slug: fix-profile-stuck-on-setup
 description: "Learn how to resolve profiles stuck on setup, database provisioning loops, or pending schema checks in BusinessKit. Recover your business workspace quickly."
 app: help
-collection: Fix Problems
+collection: "Troubleshooting"
 type: recipe
 order: 3
 created: 2026-10-23
-updated: 2026-10-23
-status: draft
+updated: 2026-11-21
+status: publish
 verified_from:
   - docs/ARCHITECTURE.md
   - src-tauri/src/db/provision.rs
@@ -79,3 +79,7 @@ If the profile database still refuses connection:
 - [How Your Data Is Stored](/docs/settings-account/how-data-is-stored): Understanding the database architecture.
 - [Organizations, Plans and Profile Allocation](/docs/settings-account/organizations-plans-profile-allocation): Assigning profiles to active organization plans.
 - [Fix "Access Denied" When Switching Profiles](/docs/help/fix-access-denied-when-switching-profiles): Resolving profile authorization rejections.
+
+```html
+<p class="lead">Remediate database initialization hangs caused by file permission locks, interrupted network connections, or corrupted local SQLite files.</p>
+```

@@ -1,16 +1,16 @@
 ---
-title: "Invoices and Sales Orders"
+title: "Invoices & Orders"
 subtitle: "Create retail bills and order estimates"
-seo_title: "How to Create Invoices and Sales Orders in BusinessKit"
+seo_title: "Shop: Creating Invoices, Sales Orders, and Proforma Bills"
 slug: invoices-sales-orders
 description: "Create retail sales invoices, issue customer estimates, convert sales orders into bills, and track automatic tax splits and ledger entries in BusinessKit Shop."
 app: shop
 collection: Billing & POS
 type: how-to
-order: 11
+order: 9
 created: 2026-10-23
-updated: 2026-10-23
-status: draft
+updated: 2026-11-21
+status: publish
 verified_from:
   - src-tauri/src/commands/shop/billing.rs
   - src/components/shop/NewBillModal.tsx
@@ -72,3 +72,29 @@ The invoice appears on the **Billing Table** with a unique document number, time
 - [Payments on a Bill](/docs/shop/payments-on-bill): Collect multi-mode payments across cash, card, and UPI.
 - [Print or Download an Invoice](/docs/shop/print-or-download-invoice): Output thermal receipts or PDF invoices.
 - [Turn a Sales Order into an Invoice](/docs/shop/turn-sales-order-into-invoice): Convert pending orders into completed sales.
+
+```html
+<p class="lead">Draft sales orders for future fulfillment or generate instant point-of-sale invoices with line-item tax calculations and automated inventory deduction.</p>
+<h2>Workflow Comparison</h2>
+<table>
+  <thead>
+    <tr>
+      <th>Document Type</th>
+      <th>Inventory Status</th>
+      <th>Ledger Impact</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Sales Order</strong></td>
+      <td>Reserved / Unchanged</td>
+      <td>Pending fulfillment</td>
+    </tr>
+    <tr>
+      <td><strong>Tax Invoice</strong></td>
+      <td>Decremented immediately</td>
+      <td>Revenue & Tax recognized</td>
+    </tr>
+  </tbody>
+</table>
+```

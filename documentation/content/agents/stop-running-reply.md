@@ -1,16 +1,16 @@
 ---
-title: "Stop a Running Reply"
+title: "Stop Streaming"
 subtitle: "Halt Active Agent Responses and Tool Loops"
-seo_title: "How to Stop a Running Agent Reply in BusinessKit App"
+seo_title: "Agents: Aborting and Stopping Live AI Streaming Replies"
 slug: stop-running-reply
 description: "Halt active agent token generation and cancel running tool loops instantly in BusinessKit. Learn how cooperative cancellation preserves clean database states."
 app: agents
-collection: Chat with Hosted Models
+collection: "Hosted Models"
 type: recipe
-order: 18
+order: 14
 created: 2026-10-23
-updated: 2026-10-23
-status: draft
+updated: 2026-11-21
+status: publish
 verified_from:
   - docs/ARCHITECTURE.md
   - src-tauri/src/commands/agents/chat.rs
@@ -84,3 +84,7 @@ Review [Chat with Hosted AI Models](/docs/agents/chat-with-hosted-ai-models) for
 - [Open the Agent Hub](/docs/agents/open-agent-hub): Interface overview and controls.
 - [Pin, Save, Rename and Delete Chats](/docs/agents/pin-save-rename-delete-chats): Managing saved conversation threads.
 - [Track Agent Usage and Cost](/docs/agents/track-agent-usage-cost): Auditing token usage across sessions.
+
+```html
+<p class="lead">Instantly halt token generation and abort active tool execution when an AI assistant response veers off course.</p>
+```

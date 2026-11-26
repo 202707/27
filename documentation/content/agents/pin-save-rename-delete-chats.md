@@ -1,16 +1,16 @@
 ---
-title: "Pin, Save, Rename and Delete Chats"
+title: "Organize Chats"
 subtitle: "Organize, Protect, and Manage Conversation Threads"
-seo_title: "How to Pin, Save, Rename and Delete Chats in the App"
+seo_title: "Agents: Pinning, Renaming, Saving, and Deleting Conversations"
 slug: pin-save-rename-delete-chats
 description: "Organize your agent conversations in BusinessKit. Learn how to pin important threads, save templates, rename session titles, and delete obsolete chat records."
 app: agents
-collection: Chat with Hosted Models
+collection: "Hosted Models"
 type: recipe
-order: 19
+order: 15
 created: 2026-10-23
-updated: 2026-10-23
-status: draft
+updated: 2026-11-21
+status: publish
 verified_from:
   - docs/ARCHITECTURE.md
   - src-tauri/src/commands/agents/chat.rs
@@ -97,3 +97,7 @@ To delete a conversation thread:
 - [Open the Agent Hub](/docs/agents/open-agent-hub): Workspace navigation and layout.
 - [Stop a Running Reply](/docs/agents/stop-running-reply): Canceling active token generation.
 - [How Long Chat History Is Kept](/docs/agents/how-long-chat-history-is-kept): Retention policies and auto-pruning.
+
+```html
+<p class="lead">Pin high-value strategy discussions, rename threads with descriptive topics, and export conversations for team documentation.</p>
+```

@@ -1,11 +1,11 @@
 ---
-title: "Take Table Reservations"
+title: "Table Reservations"
 subtitle: "Book Dining Time Slots and Prevent Overbooking"
 order: 2
 app: "restaurant-cafe"
 category: "Floor"
 slug: "take-table-reservations"
-seo_title: "Take Restaurant Table Reservations in BusinessKit"
+seo_title: "Restaurant: Taking and Managing Table Reservations"
 description: "Book dining time slots, manage guest party sizes, track reservation source channels, and prevent double-booking dining tables using BusinessKit restaurant tools."
 keywords:
   - "table reservations"
@@ -19,9 +19,10 @@ faq:
     a: "BusinessKit alerts hostesses if a walk-in seating overlaps an upcoming reservation slot, allowing managers to reassign tables proactively."
   - q: "What reservation source channels are supported?"
     a: "Reservations record direct phone bookings, walk-ins, online website forms, and third-party portals like Zomato or EazyDiner."
+status: publish
+collection: "Floor"
+updated: 2026-11-21
 ---
-
-# Take Table Reservations
 
 BusinessKit includes an automated reservation ledger that **prevents overlapping dining bookings and manages table turnover**. Hostesses can check live slot availability, record guest party sizes, and transition reservations from confirmed bookings to seated dining tables.
 
@@ -69,3 +70,11 @@ When guests arrive at the restaurant host stand:
 5. Servers can immediately begin firing appetizers and beverages through [send orders to the kitchen (KOT)](/docs/restaurant-cafe/send-orders-kitchen).
 
 To review the entire dining sequence from check-in to checkout, visit [take a restaurant order from table to final bill](/docs/restaurant-cafe/take-restaurant-order-from-table-final-bill).
+
+```html
+<p class="lead">Book dining reservations in advance, capture guest dietary preferences, log arrival timestamps, and avoid double-booking during peak hours.</p>
+<div class="info-card" data-variant="tip">
+  <div class="info-card-title">Live Table Color Indicators</div>
+  <p>Tables visually display statuses on the floor map: Green (Vacant), Red (Occupied / Billed), Yellow (Reserved), and Blue (Bill Printed).</p>
+</div>
+```

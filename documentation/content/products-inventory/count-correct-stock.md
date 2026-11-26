@@ -1,11 +1,11 @@
 ---
-title: "Count and Correct Your Stock"
+title: "Stock Audits"
 subtitle: "Execute Physical Inventory Counts and Reconcile Variances"
-order: 12
+order: 11
 app: "products-inventory"
 category: "Recipes"
 slug: "count-correct-stock"
-seo_title: "Perform Physical Stock Counts and Reconcile in BusinessKit"
+seo_title: "Inventory: Performing Physical Stock Audits and Correction"
 description: "Learn how to run physical stock counts, identify shrinkage, and post audited inventory adjustment records to reconcile stock balances in BusinessKit."
 keywords:
   - "count and correct stock"
@@ -19,9 +19,10 @@ faq:
     a: "BusinessKit records an adjustment_out ledger entry with the exact quantity deficit, deducting units from the warehouse balance and preserving your explanatory notes."
   - q: "Can you review past stock count adjustment notes?"
     a: "Yes, all adjustment notes appear in the stock ledger movements table and can be inspected at any time for accounting audits."
+status: publish
+collection: "Recipes"
+updated: 2026-11-21
 ---
-
-# Count and Correct Your Stock
 
 Physical stock counts keep digital inventory aligned with actual merchandise on retail shelves and warehouse racks. This recipe outlines how to **conduct a physical inventory count, determine variance discrepancies, and record audited adjustment entries** in BusinessKit.
 
@@ -76,3 +77,31 @@ Physical Inventory Audit Sheet
 Return to the **Position** tab and verify that the on-hand quantity now reflects the verified physical count.
 
 To review the timestamped transaction and reason notes, switch to the **Movements** tab in the inventory workspace. The adjustment is fully logged in accordance with [stock adjustments and transfers](/docs/products-inventory/stock-adjustments-transfers).
+
+```html
+<p class="lead">Step-by-step procedure for performing cycle counts, logging shelf audits, and reconciling discrepancies between physical stock and software balances.</p>
+<h2>Audit Execution Steps</h2>
+<div class="steps">
+  <div class="step-item">
+    <div class="step-num">1</div>
+    <div class="step-body">
+      <strong>Initiate Cycle Count Session</strong>
+      <p>Freeze stock movement for the selected category or warehouse shelf aisle.</p>
+    </div>
+  </div>
+  <div class="step-item">
+    <div class="step-num">2</div>
+    <div class="step-body">
+      <strong>Scan Physical Counts</strong>
+      <p>Scan each item barcode and record total physical counts present on the shelf.</p>
+    </div>
+  </div>
+  <div class="step-item">
+    <div class="step-num">3</div>
+    <div class="step-body">
+      <strong>Reconcile Variance</strong>
+      <p>Review over/short discrepancies and post a single corrective reconciliation entry.</p>
+    </div>
+  </div>
+</div>
+```

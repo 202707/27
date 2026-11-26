@@ -1,16 +1,16 @@
 ---
-title: "Fix \"Access Denied\" When Switching Profiles"
+title: "Fix Access Denied"
 subtitle: "Resolving Profile Permission and Membership Errors"
-seo_title: "Fix Access Denied When Switching BusinessKit Profiles"
+seo_title: "Help: Fixing Access Denied When Switching Profiles"
 slug: fix-access-denied-when-switching-profiles
 description: "Resolve Access Denied errors when switching profiles in BusinessKit. Learn how to verify team invitations, organization ownership, and cached role tokens."
 app: help
-collection: Fix Problems
+collection: "Troubleshooting"
 type: recipe
 order: 2
 created: 2026-10-23
-updated: 2026-10-23
-status: draft
+updated: 2026-11-21
+status: publish
 verified_from:
   - docs/ARCHITECTURE.md
   - src-tauri/src/commands/organization.rs
@@ -79,3 +79,7 @@ If your organization owns multiple profiles under a tiered plan:
 - [Switch Profiles and Organizations](/docs/settings-account/switch-profiles-organizations): How to transition between authorized workspaces.
 - [Organizations, Plans and Profile Allocation](/docs/settings-account/organizations-plans-profile-allocation): Managing profile seats under plans.
 - [Fix Sign-In Problems](/docs/help/fix-sign-in-problems): Troubleshooting session tokens and credentials.
+
+```html
+<p class="lead">Resolve permissions errors when moving between venture workspaces by verifying organization role membership and refreshing cached session credentials.</p>
+```

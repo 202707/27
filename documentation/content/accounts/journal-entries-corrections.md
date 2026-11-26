@@ -1,11 +1,11 @@
 ---
-title: "Journal Entries and Corrections"
+title: "Journal Entries"
 subtitle: "Record Manual Adjustments and Correct Financial Errors"
 order: 3
 app: "accounts"
 category: "Books"
 slug: "journal-entries-corrections"
-seo_title: "Post Manual Journal Entries and Corrections BusinessKit"
+seo_title: "Accounts: Manual Journal Entries and Balance Corrections"
 description: "Create manual journal entries, post adjusting debit and credit lines, and correct accounting errors in BusinessKit with balanced double-entry validation."
 keywords:
   - "manual journal entries"
@@ -19,9 +19,10 @@ faq:
     a: "No, BusinessKit rejects unbalanced journal entries, requiring total debit amounts to match total credit amounts exactly."
   - q: "How do you correct an error in a previously posted journal entry?"
     a: "Standard accounting practice requires posting an offsetting reversing journal entry or an adjusting journal entry rather than deleting historical rows."
+status: publish
+collection: "Books"
+updated: 2026-11-21
 ---
-
-# Journal Entries and Corrections
 
 Manual journal entries allow accountants and bookkeepers to record transactions that do not originate from standard sales invoices or bank imports. In BusinessKit, the general journal provides a **structured ledger for posting depreciation, payroll allocations, owner capital contributions, and error corrections**, maintaining full audit integrity.
 
@@ -81,3 +82,11 @@ This corrective entry neutralizes the incorrect balance while preserving an immu
 Verified journal entries immediately update balances reflected on the [profit & loss, balance sheet and trial balance](/docs/accounts/profit-loss-balance-sheet-trial-balance).
 
 For standard cash and credit card operational expenses, enter receipts directly using [record expenses](/docs/accounts/record-expenses).
+
+```html
+<p class="lead">Post manual adjusting journal vouchers for depreciation, accrued expenses, bad debt write-offs, or correcting misclassified transactions.</p>
+<div class="info-card" data-variant="tip">
+  <div class="info-card-title">Enforced Balance Rule</div>
+  <p>A manual journal entry cannot be saved unless Total Debits equal Total Credits exactly.</p>
+</div>
+```

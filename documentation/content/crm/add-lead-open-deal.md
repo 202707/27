@@ -1,11 +1,11 @@
 ---
-title: "Add a Lead and Open a Deal"
+title: "Lead to Deal"
 subtitle: "Capture Inbound Leads and Launch Sales Opportunities"
-order: 17
+order: 8
 app: "crm"
 category: "Recipes"
 slug: "add-lead-open-deal"
-seo_title: "Add a Lead and Open a Deal in BusinessKit CRM Recipe"
+seo_title: "CRM: Adding a New Lead and Opening a Pipeline Deal"
 description: "Follow this practical step-by-step recipe to capture inbound sales leads, qualify buyer intent, and open tracked sales deals in BusinessKit CRM pipelines."
 keywords:
   - "add lead open deal recipe"
@@ -19,9 +19,10 @@ faq:
     a: "Yes, BusinessKit only requires a contact's first name to link a deal, though capturing email and phone coordinates is recommended."
   - q: "How do you know if an opened deal appears in your pipeline dashboard?"
     a: "Newly opened deals immediately generate visual cards in the corresponding column of the Deals Kanban pipeline view."
+status: publish
+collection: "Recipes"
+updated: 2026-11-21
 ---
-
-# Add a Lead and Open a Deal
 
 Turning inbound website inquiries or trade show introductions into paying clients requires disciplined qualification. This recipe guides sales representatives through the **practical workflow of capturing contact information, qualifying buying intent, and creating an active deal card in the sales pipeline** using BusinessKit CRM.
 
@@ -77,3 +78,31 @@ Step 2: Deal Registered
 1. Open the **Deals Pipeline** view to locate the newly created opportunity card in the `Discovery` column.
 2. After conducting your introductory discovery call, drag the card into `Proposal Sent`.
 3. As terms are agreed upon, advance the card to `Negotiation` and finally `Closed Won` following the guidelines in [edit and delete a deal](/docs/crm/edit-delete-deal).
+
+```html
+<p class="lead">Practical walkthrough for qualifying an inbound inquiry, logging contact records, and opening an active pipeline deal.</p>
+<h2>Sales Initiation Sequence</h2>
+<div class="steps">
+  <div class="step-item">
+    <div class="step-num">1</div>
+    <div class="step-body">
+      <strong>Create Contact Record</strong>
+      <p>Log prospect's name, email, and company details.</p>
+    </div>
+  </div>
+  <div class="step-item">
+    <div class="step-num">2</div>
+    <div class="step-body">
+      <strong>Open Deal</strong>
+      <p>Attach the deal to the contact with estimated contract value.</p>
+    </div>
+  </div>
+  <div class="step-item">
+    <div class="step-num">3</div>
+    <div class="step-body">
+      <strong>Schedule Follow-Up</strong>
+      <p>Set a reminder date for product demonstration or proposal submission.</p>
+    </div>
+  </div>
+</div>
+```

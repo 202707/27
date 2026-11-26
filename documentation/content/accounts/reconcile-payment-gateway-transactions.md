@@ -1,11 +1,11 @@
 ---
-title: "Reconcile Payment Gateway Transactions"
+title: "Gateway Reconciliation"
 subtitle: "Reconcile Online Gateway Settlements and Processing Fees"
-order: 8
+order: 7
 app: "accounts"
 category: "Banking"
 slug: "reconcile-payment-gateway-transactions"
-seo_title: "Reconcile Payment Gateway Transactions in BusinessKit"
+seo_title: "Accounts: Reconciling Payment Gateway Payouts and Fees"
 description: "Reconcile online gateway settlements, merchant processing fees, net payouts, and bank batch deposits from Razorpay, Stripe, and UPI using BusinessKit."
 keywords:
   - "reconcile payment gateway"
@@ -19,9 +19,10 @@ faq:
     a: "BusinessKit splits the gross payout into the net cash deposit debited to your bank account and an automated merchant processing fee debited to expenses."
   - q: "Can you import payout settlement reports directly from payment processors?"
     a: "Yes, you can import settlement CSV reports from Stripe, Razorpay, or PayPal to match individual customer payments against aggregated bank payout batches."
+status: publish
+collection: "Banking"
+updated: 2026-11-21
 ---
-
-# Reconcile Payment Gateway Transactions
 
 Online checkouts through Stripe, Razorpay, PayPal, or UPI simplify customer payments but complicate accounting because processors deposit net funds after deducting processing fees. In BusinessKit, the gateway reconciliation tool **splits lump-sum bank payouts into gross customer revenue, processor fee expenses, and net cash deposits**, ensuring every cent reconciles.
 
@@ -80,3 +81,11 @@ The resulting bank debit links directly with the imported bank statement row in 
 Processor fees reflect accurately on the income statement without manual entry in [record expenses](/docs/accounts/record-expenses).
 
 To execute a complete monthly financial closing across all accounts, follow [close the month: reconcile bank and gateway payments](/docs/accounts/close-month-reconcile-bank-gateway-payments).
+
+```html
+<p class="lead">Reconcile lump-sum bank payouts from payment gateways such as Stripe, Razorpay, or Square against individual online storefront orders.</p>
+<div class="info-card" data-variant="info">
+  <div class="info-card-title">Fee Deductions Accounting</div>
+  <p>Gateway settlement batches automatically separate gross customer payments, gateway processing commission fees, and the net payout deposited to your bank.</p>
+</div>
+```

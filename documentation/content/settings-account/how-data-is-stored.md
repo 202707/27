@@ -1,16 +1,16 @@
 ---
-title: "How Your Data Is Stored"
+title: "Data Storage"
 subtitle: "Two Databases and What Lives in Each"
-seo_title: "Where BusinessKit Stores Your Business Data and Records"
+seo_title: "Settings: How Business Data Is Stored in SQLite and Cloudflare"
 slug: how-data-is-stored
 description: "BusinessKit isolates every profile in its own database and keeps accounts and licenses in central storage. Learn how your business data stays protected."
 app: settings-account
-collection: Your Data & Security
+collection: "Storage & System"
 type: concept
-order: 9
+order: 4
 created: 2026-10-23
-updated: 2026-10-23
-status: draft
+updated: 2026-11-21
+status: publish
 verified_from:
   - README.md
   - docs/ARCHITECTURE.md
@@ -97,3 +97,7 @@ When a new profile is created, its profile database is provisioned without schem
 - [Who Can Open a Profile](/docs/settings-account/who-can-open-profile): Understand profile access requirements and permission boundaries.
 - [How Database Setup and Updates Work](/docs/settings-account/how-database-setup-updates-work): See how tables, indexes, and migrations apply.
 - [What Happens When You Sign Out](/docs/settings-account/what-happens-when-you-sign-out): Details on memory clearing and local token destruction.
+
+```html
+<p class="lead">Understand BusinessKit's local-first architecture: all transactions write to local SQLite databases first, syncing encrypted snapshots to Cloudflare Turso when online.</p>
+```

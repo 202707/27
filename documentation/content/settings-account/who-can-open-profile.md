@@ -1,11 +1,11 @@
 ---
-title: "Who Can Open a Profile"
+title: "Profile Roles"
 subtitle: "Understand Profile Ownership and Member Access Rules"
-order: 5
+order: 3
 app: "settings-account"
 category: "Profiles & Organizations"
 slug: "who-can-open-profile"
-seo_title: "Who Can Open a Profile in BusinessKit Access Control"
+seo_title: "Settings: Profile Permissions and Team Member Roles"
 description: "Understand profile ownership rules, organization membership privileges, and security access controls that determine who can open a profile in BusinessKit."
 keywords:
   - "who can open profile"
@@ -19,9 +19,10 @@ faq:
     a: "BusinessKit's security guard blocks the database connection, purges cached session identifiers, and displays an Access Denied security alert."
   - q: "Can an external invited member access all profiles in an organization?"
     a: "Organization owners can grant organization-wide membership or restrict invitations to specific individual business profiles."
+status: publish
+collection: "Profile & Team"
+updated: 2026-11-21
 ---
-
-# Who Can Open a Profile
 
 Protecting sensitive financial ledgers, customer credit balances, and operational inventory requires strict access control boundaries. In BusinessKit, access security **verifies user identity and organization ownership against the Central database before establishing any local database session**, preventing unauthorized profile access.
 
@@ -63,3 +64,7 @@ Database isolation mechanisms are detailed under [how your data is stored](/docs
 4. **Session Key Validation**: If authorized, BusinessKit retrieves the profile's dedicated database URL and authentication token from the OS encrypted keychain.
 
 If access checks fail due to revoked credentials or altered organization roles, BusinessKit triggers an automatic session purge described in [what happens when you sign out](/docs/settings-account/what-happens-when-you-sign-out).
+
+```html
+<p class="lead">Manage user access rights, team permissions, and role delegations (Owner, Manager, Staff, Cashier) for each business profile.</p>
+```

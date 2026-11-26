@@ -1,7 +1,7 @@
 ---
 title: "What Is Shop"
 subtitle: "Retail point of sale and inventory system"
-seo_title: "What Is BusinessKit Shop: POS, Stock & Invoicing"
+seo_title: "Shop: POS Billing, Inventory, and Retail Architecture"
 slug: what-is-shop
 description: "Learn how BusinessKit Shop manages point of sale billing, multi-warehouse inventory, customer pricing, and shifts from a unified retail command center."
 app: shop
@@ -9,8 +9,8 @@ collection: Get Started
 type: concept
 order: 1
 created: 2026-10-23
-updated: 2026-10-23
-status: draft
+updated: 2026-11-21
+status: publish
 verified_from:
   - src-tauri/src/commands/shop/
   - src/routes/dashboard/shop/index.tsx
@@ -54,3 +54,47 @@ In addition to standard counter checkout, Shop integrates specialized suites:
 - [Install Shop](/docs/shop/install-shop): Provision Shop schema into your profile database.
 - [Invoices and Sales Orders](/docs/shop/invoices-sales-orders): Learn billing and checkout workflows.
 - [Categories, Brands and Collections](/docs/shop/categories-brands-collections): Set up your product catalog structure.
+
+```html
+<p class="lead">Shop is BusinessKit's centralized retail operating engine, unifying counter point-of-sale checkout, inventory tracking, customer accounts, and sales invoicing into one offline-first workspace.</p>
+<div class="info-card" data-variant="info">
+  <div class="info-card-title">Multi-Sector Retail Engine</div>
+  <p>Shop scales seamlessly across retail boutiques, wholesale distributors, restaurants with kitchen displays (KOT), and boutique hotels with guest folios.</p>
+</div>
+<h2>Core Operational Pillars</h2>
+<div class="accordion-group">
+  <details class="accordion-item" open>
+    <summary class="accordion-summary"><strong>1. Point of Sale & Quick Billing</strong></summary>
+    <div class="accordion-content">
+      <p>Scan barcodes or tap product grids to generate walk-in receipts or B2B tax invoices. Supports split payments across cash, card, and UPI, plus drawer float reconciliation.</p>
+    </div>
+  </details>
+  <details class="accordion-item">
+    <summary class="accordion-summary"><strong>2. Real-Time Stock & Warehouse Balances</strong></summary>
+    <div class="accordion-content">
+      <p>Maintain multi-location inventory, track batch numbers and expiration dates, and automate reorder alerts as goods are sold or received.</p>
+    </div>
+  </details>
+  <details class="accordion-item">
+    <summary class="accordion-summary"><strong>3. Customer Accounts & Credit Ledgers</strong></summary>
+    <div class="accordion-content">
+      <p>Issue store credit, manage customer loyalty points, and assign contracted wholesale price lists to repeat buyers.</p>
+    </div>
+  </details>
+</div>
+<div class="faq-section">
+  <h2>Frequently Asked Questions</h2>
+  <details class="accordion-item">
+    <summary class="accordion-summary"><strong>Can I use Shop for both retail stores and restaurants?</strong></summary>
+    <div class="accordion-content">
+      <p>Yes. Shop includes specialized workflows for retail point of sale, dining table orders with kitchen tickets, and hotel room reservations.</p>
+    </div>
+  </details>
+  <details class="accordion-item">
+    <summary class="accordion-summary"><strong>Does Shop support barcode scanners and receipt printers?</strong></summary>
+    <div class="accordion-content">
+      <p>Yes. You can scan barcodes directly during checkout and print formatted thermal receipts or downloadable PDF invoices.</p>
+    </div>
+  </details>
+</div>
+```

@@ -1,11 +1,11 @@
 ---
-title: "Stock Levels by Warehouse"
+title: "Warehouse Stock"
 subtitle: "Monitor On-Hand Inventory Balances Across Locations"
-order: 5
+order: 4
 app: "products-inventory"
 category: "Stock"
 slug: "stock-levels-by-warehouse"
-seo_title: "Check Real-Time Stock Levels by Warehouse in BusinessKit"
+seo_title: "Inventory: Real-Time Stock Levels Across Warehouses"
 description: "Monitor on-hand stock quantities, low-stock alerts, and warehouse inventory positions in real time across retail stores and storage facilities in BusinessKit."
 keywords:
   - "warehouse stock levels"
@@ -19,9 +19,10 @@ faq:
     a: "Yes, if backorders are enabled or stock adjustments are posted before receiving supplier invoices, on-hand balances can reflect negative quantities."
   - q: "Can you filter inventory positions by a specific warehouse?"
     a: "Yes, the Position tab provides a warehouse dropdown filter to isolate stock balances for a single retail store or central fulfillment depot."
+status: publish
+collection: "Stock"
+updated: 2026-11-21
 ---
-
-# Stock Levels by Warehouse
 
 BusinessKit tracks physical inventory positions in real time across all configured stores, back rooms, and distribution centers. Every stock balance is derived dynamically from verified ledger movements, **ensuring accurate counts without batch drift or caching errors**.
 
@@ -60,3 +61,30 @@ For a complete historical breakdown of every stock transaction behind a balance,
 ## Relocating Stock Across Locations
 
 When inventory needs to move from a central warehouse to a retail front, avoid deleting and re-adding items. Instead, use [stock adjustments and transfers](/docs/products-inventory/stock-adjustments-transfers) to execute an audited two-way ledger movement that preserves financial valuation.
+
+```html
+<p class="lead">Monitor physical inventory quantities across retail showrooms, central godowns, and regional fulfillment centers in real time.</p>
+<h2>Stock Valuation Indicators</h2>
+<table>
+  <thead>
+    <tr>
+      <th>Stock Metric</th>
+      <th>Calculation Description</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Quantity on Hand (QOH)</strong></td>
+      <td>Physical inventory verified inside the warehouse storage location</td>
+    </tr>
+    <tr>
+      <td><strong>Committed Stock</strong></td>
+      <td>Units allocated to pending sales orders or reserved customer invoices</td>
+    </tr>
+    <tr>
+      <td><strong>Available to Sell (ATS)</strong></td>
+      <td>Quantity on hand minus committed units ready for immediate sale</td>
+    </tr>
+  </tbody>
+</table>
+```

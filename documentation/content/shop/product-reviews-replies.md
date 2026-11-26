@@ -1,16 +1,16 @@
 ---
-title: "Product Reviews and Replies"
+title: "Product Reviews"
 subtitle: "Collect feedback and publish merchant replies"
-seo_title: "How to Manage Product Reviews and Replies in Shop"
+seo_title: "Shop: Moderating Customer Reviews and Store Replies"
 slug: product-reviews-replies
 description: "Collect customer ratings, verify genuine purchases, moderate review content, and publish public replies to buyer feedback in the BusinessKit Shop app."
 app: shop
 collection: Reviews
 type: how-to
-order: 20
+order: 18
 created: 2026-10-23
-updated: 2026-10-23
-status: draft
+updated: 2026-11-21
+status: publish
 verified_from:
   - src-tauri/src/commands/shop/reviews.rs
   - src/routes/dashboard/testimonials/
@@ -66,3 +66,13 @@ Published reviews appear on your storefront product detail pages and link-in-bio
 
 - [Billing and Sales Analytics](/docs/shop/billing-sales-analytics): Monitor customer satisfaction and sales metrics.
 - [Products, Services and Bundles](/docs/products-inventory/products-services-bundles): Manage reviewed catalog items.
+
+```html
+<p class="lead">Inspect customer ratings, moderate feedback, and publish official store replies to customer reviews on your online storefront.</p>
+<h2>Review Management Controls</h2>
+<ul>
+  <li><strong>Approve / Reject:</strong> Verify verified-buyer status before publishing reviews publicly.</li>
+  <li><strong>Public Reply:</strong> Post official vendor clarifications or gratitude responses.</li>
+  <li><strong>Rating Analytics:</strong> Track average customer satisfaction scores per product catalog.</li>
+</ul>
+```

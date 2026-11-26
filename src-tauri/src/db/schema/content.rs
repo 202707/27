@@ -89,6 +89,7 @@ pub const SCHEMA_SQL: &[&str] = &[
     external_links INTEGER,
     sources TEXT,
     sent_count INTEGER DEFAULT 0,
+    order_index INTEGER DEFAULT 0,
 
     -- Timestamps
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),

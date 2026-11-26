@@ -1,11 +1,11 @@
 ---
-title: "Set Up Tax Rates"
+title: "Tax Rates"
 subtitle: "Create Named Rates and Statutory Tax Slabs"
 order: 2
 app: "tax"
 category: "Setup"
 slug: "set-up-tax-rates"
-seo_title: "Configure Tax Rates and GST Slabs in BusinessKit Guide"
+seo_title: "Tax: Configuring Tax Slabs, GST, VAT, and Rates"
 description: "Set up named tax rates, GST percentage slabs, and split tax components in BusinessKit to automate sales tax calculations across products and invoices."
 keywords:
   - "tax rates setup"
@@ -19,9 +19,10 @@ faq:
     a: "Yes, you can configure a dedicated Nil or Exempt rate with a 0% percentage for non-taxable groceries, medicines, or export merchandise."
   - q: "How do you apply a newly created tax rate to existing catalog products?"
     a: "You can assign the tax rate to individual items in the product editor or execute a bulk rate assignment from the tax configuration table."
+status: publish
+collection: "Setup"
+updated: 2026-11-21
 ---
-
-# Set Up Tax Rates
 
 Configuring statutory tax rates ensures that point-of-sale registers and invoices compute accurate tax liabilities for every transaction. In BusinessKit, tax rates represent **named percentage rules that split into component levies or consolidate into flat taxes**, depending on transaction jurisdiction.
 
@@ -75,3 +76,11 @@ Once created, link tax rates to products in [products, services, and bundles](/d
 When added to invoices, line items compute taxes according to the selected rate. Inward and outward tax totals accumulate into periodic reports accessible under [gst returns (gstr-1 and gstr-3b)](/docs/tax/gst-returns).
 
 For a complete reconciliation tutorial, follow [prepare your gst return from your invoices](/docs/tax/prepare-gst-return-from-invoices).
+
+```html
+<p class="lead">Define standard tax slabs, configure compound tax rates, and assign default percentage rates across item categories and service lines.</p>
+<div class="info-card" data-variant="tip">
+  <div class="info-card-title">Intra-State vs Inter-State GST</div>
+  <p>In India GST mode, BusinessKit compares the customer's state code with your company GSTIN to automatically apply intra-state (CGST + SGST) or inter-state (IGST).</p>
+</div>
+```

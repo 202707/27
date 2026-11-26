@@ -1,16 +1,16 @@
 ---
 title: "Install Chat Agent"
 subtitle: "Add Live Messaging to Your Active Workspace"
-seo_title: "How to Install Chat Agent in Your BusinessKit Profile"
+seo_title: "Chat: Installing and Provisioning the Chat Agent Widget"
 slug: install-chat-agent
 description: "Install the Chat Agent app to provision live messaging tables, configure support channels, and manage incoming customer inquiries in your business profile."
 app: chat-agent
-collection: Get Started
+collection: "Get Started"
 type: recipe
 order: 2
 created: 2026-10-23
-updated: 2026-10-23
-status: draft
+updated: 2026-11-21
+status: publish
 verified_from:
   - src-tauri/src/db/provision.rs
   - src-tauri/src/db/schema/chat-agent.rs
@@ -80,3 +80,7 @@ Read [How Database Setup and Updates Work](/docs/settings-account/how-database-s
 - [Install an App](/docs/apps/install-app): General instructions for installing apps from the catalog.
 - [Browse Apps](/docs/apps/browse-apps): Exploring free and premium tools in BusinessKit.
 - [How Database Setup and Updates Work](/docs/settings-account/how-database-setup-updates-work): Understanding database provisioning.
+
+```html
+<p class="lead">Enable the Chat Agent module to provision live chat tables, configure brand colors, and generate your embed script snippet.</p>
+```

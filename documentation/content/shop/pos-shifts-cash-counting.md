@@ -1,16 +1,16 @@
 ---
-title: "POS Shifts and Cash Counting"
+title: "POS Shifts"
 subtitle: "Open registers and reconcile cash drawers"
-seo_title: "How to Manage POS Shifts and Cash Counting in Shop"
+seo_title: "Shop: Shift Management, Opening Float, and Cash Counting"
 slug: pos-shifts-cash-counting
 description: "Open cash drawer registers with opening floats, track real-time payments, and reconcile cash counting at shift close to detect drawer variances in Shop."
 app: shop
 collection: Billing & POS
 type: how-to
-order: 13
+order: 11
 created: 2026-10-23
-updated: 2026-10-23
-status: draft
+updated: 2026-11-21
+status: publish
 verified_from:
   - src-tauri/src/commands/shop/shift.rs
   - src/components/shop/ShiftRegisterModal.tsx
@@ -76,3 +76,28 @@ The closed shift archives into your historical shift log with timestamped openin
 
 - [Billing and Sales Analytics](/docs/shop/billing-sales-analytics): Review daily revenue and payment mode distributions.
 - [Print or Download an Invoice](/docs/shop/print-or-download-invoice): Output thermal shift reports and receipts.
+
+```html
+<p class="lead">Open cashier shifts with starting cash floats, monitor live register sales, and perform end-of-day drawer counting to identify discrepancies.</p>
+<h2>Shift Reconciliation Process</h2>
+<div class="accordion-group">
+  <details class="accordion-item" open>
+    <summary class="accordion-summary"><strong>1. Shift Opening</strong></summary>
+    <div class="accordion-content">
+      <p>Enter opening float cash balance before any sales transactions are accepted.</p>
+    </div>
+  </details>
+  <details class="accordion-item">
+    <summary class="accordion-summary"><strong>2. Real-Time Shift Monitoring</strong></summary>
+    <div class="accordion-content">
+      <p>Inspect collected cash, digital payment totals, and refund deductions throughout the active shift.</p>
+    </div>
+  </details>
+  <details class="accordion-item">
+    <summary class="accordion-summary"><strong>3. Cash Drawer Count & Close</strong></summary>
+    <div class="accordion-content">
+      <p>Input denomination counts; the register flags exact overage or shortage totals upon closing.</p>
+    </div>
+  </details>
+</div>
+```

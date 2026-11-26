@@ -1,11 +1,11 @@
 ---
-title: "Edit Your Profile"
+title: "Edit Profile"
 subtitle: "Update Business Name Brand Identity and Currency"
-order: 3
+order: 1
 app: "settings-account"
 category: "Profiles & Organizations"
 slug: "edit-profile"
-seo_title: "Edit Business Profile Details in BusinessKit Settings"
+seo_title: "Settings: Editing Business Profile Details and Branding"
 description: "Update business names, upload company logos, set default currencies, and configure contact details in BusinessKit profile settings to customize invoices."
 keywords:
   - "edit business profile"
@@ -19,9 +19,10 @@ faq:
     a: "No, internal database IDs and profile UUIDs remain permanent to prevent breaking existing data links, invoices, and edge worker routes."
   - q: "Where does the uploaded company logo appear?"
     a: "Your company logo appears on printable customer invoices, receipts, payment vouchers, and your public online storefront header."
+status: publish
+collection: "Profile & Team"
+updated: 2026-11-21
 ---
-
-# Edit Your Profile
 
 Keeping company contact coordinates, visual branding, and operating currency settings up to date ensures your public storefront and commercial documents remain professional. In BusinessKit, editing your profile **updates company identity fields across invoices, receipts, and public web portals in a single action**, keeping branding consistent.
 
@@ -67,3 +68,7 @@ BusinessKit invokes `update_profile`, updating the active profile database and s
 Updated profile details appear immediately on printable documents configured under [print or download an invoice](/docs/shop/print-or-download-invoice).
 
 To move between multiple company profiles, see [switch profiles and organizations](/docs/settings-account/switch-profiles-organizations).
+
+```html
+<p class="lead">Update your legal business name, brand logo, contact email, phone number, and physical headquarters address across invoices and public storefronts.</p>
+```

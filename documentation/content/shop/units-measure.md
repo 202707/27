@@ -1,7 +1,7 @@
 ---
 title: "Units of Measure"
 subtitle: "Configure count, weight, and volume units"
-seo_title: "How to Set Up Units of Measure in BusinessKit Shop"
+seo_title: "Shop: Configuring Units of Measure and Conversions"
 slug: units-measure
 description: "Configure measurement units in BusinessKit Shop for inventory counting, billing calculations, and fractional quantities across weight, volume, and time."
 app: shop
@@ -9,8 +9,8 @@ collection: Setup
 type: how-to
 order: 4
 created: 2026-10-23
-updated: 2026-10-23
-status: draft
+updated: 2026-11-21
+status: publish
 verified_from:
   - src-tauri/src/commands/shop/units.rs
   - src/routes/dashboard/shop/units/
@@ -76,3 +76,38 @@ Open **Products & Inventory** and select **Add Product**. The **Unit of Measure*
 
 - [Warehouses](/docs/shop/warehouses): Set up storage locations and retail stores.
 - [Products, Services and Bundles](/docs/products-inventory/products-services-bundles): Assign units to catalog items.
+
+```html
+<p class="lead">Define measurement standards for retail packaging, loose bulk items, and fractional quantities across billing and inventory ledgers.</p>
+<div class="info-card" data-variant="info">
+  <div class="info-card-title">Base Units vs Derived Units</div>
+  <p>Track wholesale stock in boxes or cases while selling in individual pieces or kilograms using automated conversion ratios.</p>
+</div>
+<h2>Common Measurement Configurations</h2>
+<table>
+  <thead>
+    <tr>
+      <th>Unit Code</th>
+      <th>Display Name</th>
+      <th>Fractional Billing</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>PCS</code></td>
+      <td>Pieces / Units</td>
+      <td>Integer only (1, 2, 3)</td>
+    </tr>
+    <tr>
+      <td><code>KG</code></td>
+      <td>Kilograms</td>
+      <td>Supported (e.g. 0.750 kg)</td>
+    </tr>
+    <tr>
+      <td><code>BOX</code></td>
+      <td>Carton / Case</td>
+      <td>Converted to base units</td>
+    </tr>
+  </tbody>
+</table>
+```

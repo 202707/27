@@ -1,16 +1,16 @@
 ---
-title: "Open the Agent Hub"
+title: "Open Agent Hub"
 subtitle: "Navigate the Workspace Agent Hub Interface"
-seo_title: "How to Open and Use the BusinessKit Agent Hub Guide"
+seo_title: "Agents: Launching and Navigating the Agent Hub Workspace"
 slug: open-agent-hub
 description: "Learn how to open the Agent Hub in BusinessKit, select execution modes, navigate conversation histories, and start automated tasks for your business profile."
 app: agents
-collection: Get Started
+collection: "Get Started"
 type: recipe
 order: 2
 created: 2026-10-23
-updated: 2026-10-23
-status: draft
+updated: 2026-11-21
+status: publish
 verified_from:
   - src/components/agents/
   - src-tauri/src/commands/agents/mod.rs
@@ -80,3 +80,7 @@ Learn more about commands in [Use Slash Commands](/docs/agents/use-slash-command
 - [Hosted, CLI and Terminal Modes Compared](/docs/agents/hosted-cli-terminal-modes-compared): Understanding each mode's capabilities.
 - [Use Slash Commands](/docs/agents/use-slash-commands): Fast-path shortcuts for frequent tasks.
 - [Switch Profiles and Organizations](/docs/settings-account/switch-profiles-organizations): Managing profile boundaries for agent tasks.
+
+```html
+<p class="lead">Access the centralized Agent Hub from the primary application dock to manage active chat sessions, model tokens, and CLI agents.</p>
+```

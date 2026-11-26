@@ -527,6 +527,8 @@ async fn resolve_or_create_collection(
     category_id: &str,
     cms_slug: &str,
     collection_arg: &str,
+    parent_id: Option<&str>,
+    collection_order: Option<i64>,
 ) -> Result<ResolvedCollection, String> {
     let trimmed = collection_arg.trim();
     if trimmed.is_empty() {
@@ -535,7 +537,7 @@ async fn resolve_or_create_collection(
 
     let mut rows = conn
         .query(
-            "SELECT id, title, slug
+            "SELECT id, title, slug, parent_id
              FROM collections
              WHERE (profile_id = ?1 OR profile_id IS NULL)
                AND COALESCE(archived, 0) = 0
@@ -552,8 +554,24 @@ async fn resolve_or_create_collection(
         .map_err(|e| format!("Failed resolving collection '{}': {e}", trimmed))?;
 
     if let Some(row) = rows.next().await.map_err(|e| e.to_string())? {
+        let col_id: String = row.get(0).unwrap_or_default();
+        let existing_parent: Option<String> = row.get(3).unwrap_or(None);
+        if let Some(pid) = parent_id {
+            if !pid.is_empty() && existing_parent.as_deref().unwrap_or("").is_empty() && pid != col_id {
+                let _ = conn.execute(
+                    "UPDATE collections SET parent_id = ?1 WHERE id = ?2",
+                    turso_params![pid, col_id.clone()],
+                ).await;
+            }
+        }
+        if let Some(ord) = collection_order {
+            let _ = conn.execute(
+                "UPDATE collections SET order_index = ?1, sort_order = ?1 WHERE id = ?2",
+                turso_params![ord, col_id.clone()],
+            ).await;
+        }
         return Ok(ResolvedCollection {
-            id: row.get(0).unwrap_or_default(),
+            id: col_id,
             title: row.get(1).unwrap_or_default(),
             slug: row.get(2).unwrap_or_default(),
         });
@@ -566,18 +584,21 @@ async fn resolve_or_create_collection(
 
     let new_id = format!("col_{}", &Uuid::new_v4().to_string().replace('-', "")[..12]);
     let unique_slug = ensure_unique_collection_slug(conn, profile_id, trimmed, cms_slug).await?;
+    let ord = collection_order.unwrap_or(0);
 
     conn.execute(
         "INSERT INTO collections
-           (id, profile_id, title, slug, category_id, category_slug, is_active, archived)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, 0)",
+           (id, profile_id, parent_id, title, slug, category_id, category_slug, is_active, archived, sort_order, order_index)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, 0, ?8, ?8)",
         turso_params![
             new_id.clone(),
             profile_id,
+            parent_id,
             trimmed,
             unique_slug.clone(),
             category_id,
-            cms_slug
+            cms_slug,
+            ord
         ],
     )
     .await
@@ -622,9 +643,25 @@ pub async fn blog_post_create(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, S
     let requested_slug = optional_trimmed_string(&args, &["slug"]).unwrap_or_else(|| title.to_string());
     let clean_slug = ensure_unique_content_slug(conn, profile_id, &hub.category_id, &requested_slug, None).await?;
 
+    let parent_order = args
+        .get("parent_collection_order")
+        .or_else(|| args.get("collection_parent_order"))
+        .and_then(Value::as_i64);
+    let parent_arg = optional_trimmed_string(&args, &["collection_parent", "parent_collection", "parent_id"]);
+    let resolved_parent_id = if let Some(ref p_arg) = parent_arg {
+        let p_col = resolve_or_create_collection(conn, profile_id, &hub.category_id, &hub.slug, p_arg, None, parent_order).await?;
+        Some(p_col.id)
+    } else {
+        None
+    };
+
+    let col_order = args
+        .get("collection_order")
+        .or_else(|| args.get("collection_order_index"))
+        .and_then(Value::as_i64);
     let collection_arg = optional_trimmed_string(&args, &["collection", "collection_id"]);
     let resolved_col = if let Some(ref c_arg) = collection_arg {
-        Some(resolve_or_create_collection(conn, profile_id, &hub.category_id, &hub.slug, c_arg).await?)
+        Some(resolve_or_create_collection(conn, profile_id, &hub.category_id, &hub.slug, c_arg, resolved_parent_id.as_deref(), col_order).await?)
     } else {
         None
     };
@@ -633,6 +670,12 @@ pub async fn blog_post_create(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, S
     let published = parse_published_from_args(&args, 0);
     let hidden = parse_boolish_flag(args.get("hidden")).unwrap_or(0);
     let hide_author = parse_boolish_flag(args.get("hide_author")).unwrap_or(0);
+
+    let order_index = args
+        .get("order_index")
+        .or_else(|| args.get("order"))
+        .and_then(Value::as_i64)
+        .unwrap_or(0);
 
     let excerpt = optional_trimmed_string(&args, &["excerpt"]);
     let ai_summary = optional_trimmed_string(&args, &["ai_summary"]);
@@ -653,12 +696,12 @@ pub async fn blog_post_create(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, S
             slug, title, excerpt, content, hero_image_url, cta_button_text, cta_button_url,
             additional_details, sections, hide_default_sections, published, hidden, archived,
             hide_author, ai_summary, seo_title, seo_description, seo_keywords,
-            word_count, reading_time_mins, created_at, updated_at)
+            word_count, reading_time_mins, order_index, created_at, updated_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6, ?7,
                  ?8, ?9, ?10, ?11, ?12, ?13, ?14,
                  ?15, '[]', 0, ?16, ?17, 0,
                  ?18, ?19, ?20, ?21, ?22,
-                 ?23, ?24, strftime('%Y-%m-%dT%H:%M:%SZ','now'), strftime('%Y-%m-%dT%H:%M:%SZ','now'))",
+                 ?23, ?24, ?25, strftime('%Y-%m-%dT%H:%M:%SZ','now'), strftime('%Y-%m-%dT%H:%M:%SZ','now'))",
         turso_params![
             post_id.clone(),
             hub.cms_id.clone(),
@@ -683,7 +726,8 @@ pub async fn blog_post_create(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, S
             seo_description,
             seo_keywords,
             word_count,
-            reading_time_mins
+            reading_time_mins,
+            order_index
         ],
     )
     .await
@@ -706,6 +750,7 @@ pub async fn blog_post_create(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, S
         "title": title,
         "slug": clean_slug,
         "status": if published == 1 { "published" } else { "draft" },
+        "order_index": order_index,
         "word_count": word_count,
         "reading_time_mins": reading_time_mins,
         "public_url_hint": public_url_hint
@@ -740,7 +785,7 @@ pub async fn content_list(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, Strin
         .query(
             "SELECT a.id, a.title, a.slug, a.excerpt, a.published, a.hidden, a.word_count,
                     a.reading_time_mins, a.cms_id, a.category_id, a.collection_id, a.updated_at,
-                    h.slug, c.title, c.slug
+                    h.slug, c.title, c.slug, COALESCE(a.order_index, 0)
              FROM content a
              LEFT JOIN cms h ON h.id = a.cms_id
              LEFT JOIN collections c ON c.id = a.collection_id
@@ -748,7 +793,7 @@ pub async fn content_list(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, Strin
                AND COALESCE(a.archived, 0) = 0
                AND (?2 IS NULL OR a.cms_id = ?2 OR a.category_id = ?3)
                AND (?4 = 0 OR a.published = 1)
-             ORDER BY a.updated_at DESC
+             ORDER BY COALESCE(a.order_index, 0) ASC, a.created_at ASC, a.title ASC
              LIMIT ?5",
             turso_params![
                 profile_id,
@@ -778,6 +823,7 @@ pub async fn content_list(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, Strin
         let cms_slug: Option<String> = row.get(12).unwrap_or(None);
         let collection_title: Option<String> = row.get(13).unwrap_or(None);
         let collection_slug: Option<String> = row.get(14).unwrap_or(None);
+        let order_index: i64 = row.get(15).unwrap_or(0);
 
         let effective_hub_slug = cms_slug.clone().unwrap_or_else(|| "blog".to_string());
         items.push(json!({
@@ -792,6 +838,7 @@ pub async fn content_list(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, Strin
             "collection_slug": collection_slug,
             "excerpt": excerpt,
             "status": if published == 1 { "published" } else { "draft" },
+            "order_index": order_index,
             "hidden": hidden == 1,
             "word_count": word_count,
             "reading_time_mins": reading_time_mins,
@@ -802,13 +849,13 @@ pub async fn content_list(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, Strin
 
     let mut col_rows = conn
         .query(
-            "SELECT id, title, slug, category_id, category_slug
+            "SELECT id, title, slug, category_id, category_slug, parent_id, COALESCE(order_index, sort_order, 0)
              FROM collections
              WHERE (profile_id = ?1 OR profile_id IS NULL)
                AND COALESCE(archived, 0) = 0
                AND COALESCE(is_active, 1) = 1
                AND (?2 IS NULL OR category_id = ?2 OR LOWER(COALESCE(category_slug, '')) = LOWER(?3))
-             ORDER BY sort_order ASC, title ASC
+             ORDER BY COALESCE(order_index, sort_order, 0) ASC, title ASC
              LIMIT 100",
             turso_params![
                 profile_id,
@@ -827,6 +874,8 @@ pub async fn content_list(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, Strin
             "slug": row.get::<String>(2).unwrap_or_default(),
             "category_id": row.get::<Option<String>>(3).unwrap_or(None),
             "category_slug": row.get::<Option<String>>(4).unwrap_or(None),
+            "parent_id": row.get::<Option<String>>(5).unwrap_or(None),
+            "order_index": row.get::<i64>(6).unwrap_or(0),
         }));
     }
 
@@ -904,7 +953,7 @@ pub async fn content_get(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, String
                     a.cta_button_text, a.cta_button_url, a.additional_details,
                     a.ai_summary, a.seo_title, a.seo_description, a.seo_keywords,
                     a.published, a.hidden, a.hide_author, a.word_count, a.reading_time_mins,
-                    a.created_at, a.updated_at, h.slug, c.title, c.slug
+                    a.created_at, a.updated_at, h.slug, c.title, c.slug, COALESCE(a.order_index, 0)
              FROM content a
              LEFT JOIN cms h ON h.id = a.cms_id
              LEFT JOIN collections c ON c.id = a.collection_id
@@ -948,6 +997,7 @@ pub async fn content_get(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, String
     let cms_slug: Option<String> = row.get(24).unwrap_or(None);
     let collection_title: Option<String> = row.get(25).unwrap_or(None);
     let collection_slug: Option<String> = row.get(26).unwrap_or(None);
+    let order_index: i64 = row.get(27).unwrap_or(0);
 
     let additional_details: Value = serde_json::from_str(&additional_details_raw).unwrap_or_else(|_| json!([]));
     let eff_hub_slug = cms_slug.clone().unwrap_or_else(|| "blog".to_string());
@@ -975,6 +1025,7 @@ pub async fn content_get(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, String
         "seo_keywords": seo_keywords,
         "status": if published == 1 { "published" } else { "draft" },
         "published": published == 1,
+        "order_index": order_index,
         "hidden": hidden == 1,
         "hide_author": hide_author == 1,
         "word_count": word_count,
@@ -1041,11 +1092,32 @@ pub async fn content_update(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, Str
         None => (None, None, None),
     };
 
-    let new_col = if let Some(c_arg) = optional_trimmed_string(&args, &["collection", "collection_id"]) {
-        Some(resolve_or_create_collection(conn, profile_id, &eff_cat_id, &eff_hub_slug, &c_arg).await?)
+    let new_parent_order = args
+        .get("parent_collection_order")
+        .or_else(|| args.get("collection_parent_order"))
+        .and_then(Value::as_i64);
+    let new_parent_arg = optional_trimmed_string(&args, &["collection_parent", "parent_collection", "parent_id"]);
+    let new_resolved_parent_id = if let Some(ref p_arg) = new_parent_arg {
+        let p_col = resolve_or_create_collection(conn, profile_id, &eff_cat_id, &eff_hub_slug, p_arg, None, new_parent_order).await?;
+        Some(p_col.id)
     } else {
         None
     };
+
+    let new_col_order = args
+        .get("collection_order")
+        .or_else(|| args.get("collection_order_index"))
+        .and_then(Value::as_i64);
+    let new_col = if let Some(c_arg) = optional_trimmed_string(&args, &["collection", "collection_id"]) {
+        Some(resolve_or_create_collection(conn, profile_id, &eff_cat_id, &eff_hub_slug, &c_arg, new_resolved_parent_id.as_deref(), new_col_order).await?)
+    } else {
+        None
+    };
+
+    let new_order_index = args
+        .get("order_index")
+        .or_else(|| args.get("order"))
+        .and_then(Value::as_i64);
 
     let new_published = parse_boolish_flag(args.get("published"))
         .or_else(|| parse_boolish_flag(args.get("status")));
@@ -1089,8 +1161,9 @@ pub async fn content_update(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, Str
            published          = COALESCE(?20, published),
            hidden             = COALESCE(?21, hidden),
            hide_author        = COALESCE(?22, hide_author),
+           order_index        = COALESCE(?23, order_index),
            updated_at         = strftime('%Y-%m-%dT%H:%M:%SZ','now')
-         WHERE id = ?23 AND profile_id = ?24",
+         WHERE id = ?24 AND profile_id = ?25",
         turso_params![
             ctx.agent_user_id.clone(),
             target_hub.as_ref().map(|h| h.cms_id.clone()),
@@ -1114,6 +1187,7 @@ pub async fn content_update(args: Value, ctx: &ToolCtx<'_>) -> Result<Value, Str
             new_published,
             new_hidden,
             new_hide_author,
+            new_order_index,
             existing_id.clone(),
             profile_id
         ],

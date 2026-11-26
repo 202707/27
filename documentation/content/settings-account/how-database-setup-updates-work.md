@@ -1,16 +1,16 @@
 ---
-title: "How Database Setup and Updates Work"
+title: "Database Migrations"
 subtitle: "How Schemas and Migrations Apply Safely"
-seo_title: "How BusinessKit Sets Up and Updates Your Databases"
+seo_title: "Settings: How Database Setup and Automated Migrations Work"
 slug: how-database-setup-updates-work
 description: "Learn how BusinessKit provisions profile schemas, applies idempotent migrations, and preserves existing data when apps launch or upgrade. See how it works."
 app: settings-account
-collection: Your Data & Security
+collection: "Storage & System"
 type: concept
-order: 11
+order: 5
 created: 2026-10-23
-updated: 2026-10-23
-status: draft
+updated: 2026-11-21
+status: publish
 verified_from:
   - docs/ARCHITECTURE.md
   - src-tauri/src/db/provision.rs
@@ -77,3 +77,7 @@ If your network connection drops during a schema update:
 - [Update the App](/docs/settings-account/update-app): Installing desktop and mobile updates.
 - [What Happens When You Sign Out](/docs/settings-account/what-happens-when-you-sign-out): Cache clearing and credential destruction.
 - [Switch Profiles and Organizations](/docs/settings-account/switch-profiles-organizations): How the app transitions between database endpoints.
+
+```html
+<p class="lead">Review how schema versioning, automated DDL table migrations, and profile database provisioning maintain zero-downtime upgrades.</p>
+```

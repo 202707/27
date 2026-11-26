@@ -1,11 +1,11 @@
 ---
-title: "Variants and Barcodes"
+title: "Variants & Barcodes"
 subtitle: "Configure Item Options Barcodes and SKUs"
 order: 2
 app: "products-inventory"
 category: "Products"
 slug: "variants-barcodes"
-seo_title: "Manage Product Variants and Barcodes in BusinessKit"
+seo_title: "Products: Managing Product Variants, SKUs, and Barcodes"
 description: "Set up product variants, barcode scanning, price adjustments, and SKU numbers in BusinessKit for rapid point-of-sale checkout and warehouse inventory."
 keywords:
   - "product variants"
@@ -19,9 +19,10 @@ faq:
     a: "A price delta adds or subtracts an amount relative to the parent item base selling price, updating automatically whenever the parent price changes."
   - q: "Can you scan manufacturer UPC and EAN barcodes directly?"
     a: "Yes, you can scan standard UPC, EAN, Code 128, and QR codes directly into the barcode field using any USB or Bluetooth barcode scanner."
+status: publish
+collection: "Products"
+updated: 2026-11-21
 ---
-
-# Variants and Barcodes
 
 Product variants let you manage multiple variations of a parent item, such as different sizes, colors, and materials, **without creating redundant standalone product records**. Each variant maintains its own SKU, scannable barcode, price delta, and individual stock quantity.
 
@@ -68,3 +69,38 @@ During active sales inside [bill a walk-in customer and print the invoice](/docs
 When a scanner transmits a decoded barcode followed by an Enter keypress, BusinessKit executes an instant lookup. The matching variant line appends to the current bill without requiring manual modal searches.
 
 Variant stock levels decrease in real time across the active warehouse, updating [stock levels by warehouse](/docs/products-inventory/stock-levels-by-warehouse).
+
+```html
+<p class="lead">Manage multi-dimensional product matrices such as size and color variations, generate custom SKU codes, and register manufacturer barcodes for instant scanner checkout.</p>
+<div class="info-card" data-variant="tip">
+  <div class="info-card-title">Barcode Scanning Acceleration</div>
+  <p>Assigning unique UPC, EAN, or internal Code-128 barcodes enables rapid point-of-sale scanning with automatic cart line addition.</p>
+</div>
+<h2>Variant Architecture</h2>
+<table>
+  <thead>
+    <tr>
+      <th>Attribute</th>
+      <th>Supported Options</th>
+      <th>Impact on Stock</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Attributes</strong></td>
+      <td>Size, Color, Material, Flavor, Finish</td>
+      <td>Independent stock ledger per SKU</td>
+    </tr>
+    <tr>
+      <td><strong>Price Overrides</strong></td>
+      <td>Custom MRP and Selling Price per variant</td>
+      <td>Differentiated line billing</td>
+    </tr>
+    <tr>
+      <td><strong>Barcodes</strong></td>
+      <td>Unique EAN-13, UPC-A, or Code-128 per variant</td>
+      <td>Immediate POS resolution</td>
+    </tr>
+  </tbody>
+</table>
+```

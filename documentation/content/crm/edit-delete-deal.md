@@ -1,11 +1,11 @@
 ---
-title: "Edit and Delete a Deal"
+title: "Manage Deals"
 subtitle: "Advance Pipeline Stages and Update Contract Terms"
-order: 9
+order: 7
 app: "crm"
 category: "Deals"
 slug: "edit-delete-deal"
-seo_title: "Edit and Delete Sales Deals in BusinessKit CRM Pipeline"
+seo_title: "CRM: Updating Deal Stages, Win/Loss Reasons, and Values"
 description: "Update sales deal values, advance pipeline stages, log win-loss reasons, or delete obsolete opportunities in BusinessKit CRM to maintain pipeline accuracy."
 keywords:
   - "edit sales deal"
@@ -19,9 +19,10 @@ faq:
     a: "Yes, marking a deal as Closed Lost prompts you to select or type a lost reason such as Budget Constraints, Timing, or Competitor Chosen."
   - q: "Does deleting a deal remove the associated customer contact?"
     a: "No, deleting a deal removes the specific sales opportunity without affecting the linked contact record or other historical deals."
+status: publish
+collection: "Deals"
+updated: 2026-11-21
 ---
-
-# Edit and Delete a Deal
 
 As sales negotiations progress, deal values shift, deadlines adjust, and opportunities transition from initial evaluation to signed contracts. In BusinessKit, you can **edit opportunity values, advance pipeline stages, document win-loss reasons, or remove obsolete opportunities**, keeping your revenue pipeline realistic.
 
@@ -71,3 +72,7 @@ If an opportunity was created in error, represents duplicate data, or was abando
 Deleting a deal does not delete the customer profile, which remains available under [edit and delete a contact](/docs/crm/edit-delete-contact).
 
 To review a complete walkthrough from initial prospect entry to signed deal, read [add a lead and open a deal](/docs/crm/add-lead-open-deal).
+
+```html
+<p class="lead">Advance deals through pipeline stages, record win/loss rationale, and adjust contract scope negotiations.</p>
+```

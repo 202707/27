@@ -1,16 +1,16 @@
 ---
-title: "Turn a Sales Order into an Invoice"
+title: "Order Invoicing"
 subtitle: "Fulfill orders and generate final billing"
-seo_title: "How to Convert a Sales Order into an Invoice in Shop"
+seo_title: "Shop: Converting Sales Orders into Settled Invoices"
 slug: turn-sales-order-into-invoice
 description: "Learn how to convert pending sales orders into completed invoices upon fulfillment, update warehouse inventory, and record payments in BusinessKit Shop."
 app: shop
 collection: Recipes
 type: how-to
-order: 28
+order: 25
 created: 2026-10-23
-updated: 2026-10-23
-status: draft
+updated: 2026-11-21
+status: publish
 verified_from:
   - src-tauri/src/commands/shop/billing.rs
   - src/components/shop/BillingTable.tsx
@@ -75,3 +75,31 @@ On your **Billing Table**, the sales order displays a status of **Fulfilled**, a
 
 - [Invoices and Sales Orders](/docs/shop/invoices-sales-orders): Manage quotes and recurring orders.
 - [How Invoices Post to the Ledger](/docs/accounts/how-invoices-post-ledger): Review the accounting journal entries created by finalized invoices.
+
+```html
+<p class="lead">Convert confirmed advance orders or quotations into finalized tax invoices with automatic stock deduction and delivery tracking.</p>
+<h2>Conversion Workflow</h2>
+<div class="steps">
+  <div class="step-item">
+    <div class="step-num">1</div>
+    <div class="step-body">
+      <strong>Open Sales Order</strong>
+      <p>Locate the approved sales order in the <em>Orders</em> tab.</p>
+    </div>
+  </div>
+  <div class="step-item">
+    <div class="step-num">2</div>
+    <div class="step-body">
+      <strong>Click Convert to Invoice</strong>
+      <p>Items and prices transfer automatically into the invoice composer.</p>
+    </div>
+  </div>
+  <div class="step-item">
+    <div class="step-num">3</div>
+    <div class="step-body">
+      <strong>Finalize & Deduct Stock</strong>
+      <p>Record payment; inventory decrements from the warehouse upon invoice issuance.</p>
+    </div>
+  </div>
+</div>
+```

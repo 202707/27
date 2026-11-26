@@ -1,11 +1,11 @@
 ---
-title: "Receive a Supplier Delivery and Update Selling Prices"
+title: "Receive Deliveries"
 subtitle: "Process Vendor Deliveries and Adjust Selling Margins"
-order: 10
+order: 9
 app: "products-inventory"
 category: "Recipes"
 slug: "receive-supplier-delivery-update-selling-prices"
-seo_title: "Receive Supplier Delivery and Update Prices BusinessKit"
+seo_title: "Inventory: Receiving Deliveries and Updating Selling Rates"
 description: "Follow this practical step-by-step recipe to log incoming supplier purchase deliveries, verify batch costs, and adjust retail selling prices in BusinessKit."
 keywords:
   - "receive supplier delivery recipe"
@@ -19,9 +19,10 @@ faq:
     a: "Yes, you can edit the base item price under Products and adjust specific wholesale or VIP tier rates in the price lists module."
   - q: "How are freight surcharges reflected in the new item cost?"
     a: "BusinessKit divides total inward logistics expenses across received items, updating the landing cost field used for profit margin calculations."
+status: publish
+collection: "Recipes"
+updated: 2026-11-21
 ---
-
-# Receive a Supplier Delivery and Update Selling Prices
 
 When wholesale vendor costs increase or packaging designs change, receiving a delivery requires **logging inward stock counts and adjusting retail selling prices**. This recipe walks through recording commercial purchase invoices, allocating freight expenses, and updating catalog rates to maintain healthy profit margins.
 
@@ -69,3 +70,31 @@ If landing costs rose from $12.00 to $14.70, maintaining a 40% margin requires r
 The revised selling price applies immediately to new point-of-sale bills and online storefront listings configured in [products, services, and bundles](/docs/products-inventory/products-services-bundles).
 
 For enterprise accounts with contract agreements, review and update tiered pricing under [price lists and customer pricing](/docs/shop/price-lists-customer-pricing).
+
+```html
+<p class="lead">Step-by-step cashier and warehouse recipe for receiving supplier deliveries, validating purchase costs, and updating retail prices on the shelf.</p>
+<h2>Operational Sequence</h2>
+<div class="steps">
+  <div class="step-item">
+    <div class="step-num">1</div>
+    <div class="step-body">
+      <strong>Open Goods Receipt Screen</strong>
+      <p>Navigate to <em>Inventory</em> > <em>Goods Receipts</em> and click <em>+ New Inward Delivery</em>.</p>
+    </div>
+  </div>
+  <div class="step-item">
+    <div class="step-num">2</div>
+    <div class="step-body">
+      <strong>Scan Delivered Items</strong>
+      <p>Verify quantities, purchase unit costs, batch numbers, and expiry dates.</p>
+    </div>
+  </div>
+  <div class="step-item">
+    <div class="step-num">3</div>
+    <div class="step-body">
+      <strong>Review Margin & Update Rates</strong>
+      <p>Adjust retail selling price or MRP if supplier purchase costs have increased.</p>
+    </div>
+  </div>
+</div>
+```

@@ -1,11 +1,11 @@
 ---
-title: "Products, Services, and Bundles"
+title: "Products & Bundles"
 subtitle: "Configure Physical Goods Services and Product Bundles"
 order: 1
 app: "products-inventory"
 category: "Products"
 slug: "products-services-bundles"
-seo_title: "Manage Products Services and Bundles in BusinessKit"
+seo_title: "Products: Configuring Physical Goods, Services, and Bundles"
 description: "Configure physical goods, service charges, and product bundles in BusinessKit with dedicated tax rates, categories, and inventory tracking settings."
 keywords:
   - "businesskit products"
@@ -19,9 +19,10 @@ faq:
     a: "No, each product or service links to a single tax rate rule that determines applicable GST, VAT, or sales tax during billing."
   - q: "How do you hide an inactive product from the POS terminal?"
     a: "Edit the product in the products table and toggle the active status off, or use the product filter toggle to isolate inactive catalog items."
+status: publish
+collection: "Products"
+updated: 2026-11-21
 ---
-
-# Products, Services, and Bundles
 
 BusinessKit categorizes catalog items into physical inventory, non-stock services, and bundled kits to **streamline point-of-sale checkout and warehouse reconciliation**. You define standard selling prices, default purchase costs, tax codes, and inventory tracking rules from a unified slide-over panel.
 
@@ -63,3 +64,53 @@ For items with variations in size, color, or packaging, configure [variants and 
 When **Track Inventory** is enabled on a physical product, BusinessKit prevents negative billing stock when backorders are disabled. Every purchase, sale, return, and transfer updates the real-time stock balance visible under [stock levels by warehouse](/docs/products-inventory/stock-levels-by-warehouse).
 
 For non-stock items such as delivery surcharges or installation services, turn off **Track Inventory**. Invoices record the revenue line without creating entries in the warehouse stock ledger.
+
+```html
+<p class="lead">Configure physical retail inventory, billable services, and bundled combo packages with customized tax rules, pricing schedules, and stock tracking settings.</p>
+<h2>Item Classifications</h2>
+<table>
+  <thead>
+    <tr>
+      <th>Item Type</th>
+      <th>Inventory Tracking</th>
+      <th>Costing Support</th>
+      <th>Typical Application</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Physical Item</strong></td>
+      <td>Real-time across warehouses</td>
+      <td>Landed & standard purchase cost</td>
+      <td>Retail goods, packaged goods, raw materials</td>
+    </tr>
+    <tr>
+      <td><strong>Service</strong></td>
+      <td>Non-inventoried</td>
+      <td>Labor & margin markup</td>
+      <td>Consulting, repair labor, delivery charges</td>
+    </tr>
+    <tr>
+      <td><strong>Bundle Kit</strong></td>
+      <td>Component deduction</td>
+      <td>Combined item cost</td>
+      <td>Gift hampers, combo meals, equipment bundles</td>
+    </tr>
+  </tbody>
+</table>
+<div class="faq-section">
+  <h2>Frequently Asked Questions</h2>
+  <details class="accordion-item">
+    <summary class="accordion-summary"><strong>What is the difference between physical goods and services?</strong></summary>
+    <div class="accordion-content">
+      <p>Physical goods adjust warehouse stock levels upon purchase and sale. Services appear directly on invoices and sales orders without impacting inventory ledgers.</p>
+    </div>
+  </details>
+  <details class="accordion-item">
+    <summary class="accordion-summary"><strong>Can an item link to multiple tax rates?</strong></summary>
+    <div class="accordion-content">
+      <p>No, each item assigns a single primary tax rule that calculates applicable GST, VAT, or sales tax at checkout.</p>
+    </div>
+  </details>
+</div>
+```

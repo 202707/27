@@ -1,11 +1,11 @@
 ---
-title: "Publish, Unpublish and Archive Content"
+title: "Publish & Archive"
 subtitle: "Control Article Visibility and Publication Lifecycle"
 order: 4
 app: "content"
 category: "Content Hubs"
 slug: "publish-unpublish-archive-content"
-seo_title: "Publish Unpublish and Archive Content in BusinessKit"
+seo_title: "Content: Publishing, Unpublishing, and Archiving CMS Posts"
 description: "Control article visibility in BusinessKit CMS, publish draft posts to edge workers, unpublish obsolete guides, or archive deprecated content documentation."
 keywords:
   - "publish cms content"
@@ -19,9 +19,10 @@ faq:
     a: "Status updates take effect immediately in your profile database, clearing edge worker cache headers within seconds."
   - q: "Can an archived article be restored back to published status?"
     a: "Yes, you can filter your content table by archived items, open the editor, and click Restore or Publish to bring it back to active production."
+status: publish
+collection: "Content Hubs"
+updated: 2026-11-21
 ---
-
-# Publish, Unpublish and Archive Content
 
 Managing an active publication requires controlling which articles are visible to readers and retiring outdated product documentation. In BusinessKit, the publication lifecycle **transitions articles between draft, published, hidden, and archived states**, giving your editorial team complete authority over public site content.
 
@@ -78,3 +79,7 @@ When documentation pertains to obsolete features or retired catalog products:
 These visibility rules apply across articles and blog posts written in [write a blog post](/docs/blog/write-blog-post).
 
 To sync published content updates to global production nodes, consult [deploy your site](/docs/website/deploy-site).
+
+```html
+<p class="lead">Control article publication lifecycles, take content offline without deleting historical URLs, and manage soft-archive records.</p>
+```

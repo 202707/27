@@ -1,11 +1,11 @@
 ---
-title: "Manage Stay Reservations"
+title: "Manage Reservations"
 subtitle: "Track Guest Bookings Dates and Source Channels"
 order: 4
 app: "hotel-stays"
 category: "Reservations"
 slug: "manage-stay-reservations"
-seo_title: "Manage Hotel and Stay Reservations in BusinessKit"
+seo_title: "Hotel: Managing Guest Reservations and Direct Bookings"
 description: "Track hotel reservations, manage arrival dates and booking channels, prevent date conflicts, and update reservation statuses in BusinessKit Stays management."
 keywords:
   - "hotel reservations management"
@@ -19,9 +19,10 @@ faq:
     a: "The booking engine queries shop_reservations for overlapping slot timestamps, returning an error if another confirmed or active booking occupies the room."
   - q: "Can you change reservation dates after a booking has been confirmed?"
     a: "Yes, front-desk staff can modify arrival or departure dates provided the new date window is free of conflicting bookings."
+status: publish
+collection: "Reservations"
+updated: 2026-11-21
 ---
-
-# Manage Stay Reservations
 
 The Stays reservation ledger records every upcoming, active, and completed guest booking. In BusinessKit, front-desk managers can **create direct bookings, assign rooms, prevent date collisions, and monitor reservation channels**, ensuring accurate room allocations and dependable arrivals.
 
@@ -70,3 +71,31 @@ After creating a reservation, capture individual guest identities and passport d
 When the guest arrives on their scheduled check-in date, receptionists use [check guests in and out](/docs/hotel-stays/check-guests-in-out) to transition the booking into active house occupancy.
 
 To view all scheduled arrivals for the current shift, open [see today's arrivals and departures](/docs/hotel-stays/see-today-arrivals-departures).
+
+```html
+<p class="lead">Create walk-in guest reservations, process phone inquiries, assign available rooms, and track advance booking deposit receipts.</p>
+<h2>Booking Status Flow</h2>
+<div class="steps">
+  <div class="step-item">
+    <div class="step-num">1</div>
+    <div class="step-body">
+      <strong>Tentative / Inquired</strong>
+      <p>Dates held temporarily pending confirmation or advance deposit.</p>
+    </div>
+  </div>
+  <div class="step-item">
+    <div class="step-num">2</div>
+    <div class="step-body">
+      <strong>Confirmed</strong>
+      <p>Advance deposit received; room locked on the stay calendar.</p>
+    </div>
+  </div>
+  <div class="step-item">
+    <div class="step-num">3</div>
+    <div class="step-body">
+      <strong>Checked In</strong>
+      <p>Guest arrives; active folio opens for restaurant and room service charges.</p>
+    </div>
+  </div>
+</div>
+```

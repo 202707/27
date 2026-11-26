@@ -1,11 +1,11 @@
 ---
-title: "Delete a Post"
+title: "Delete Posts"
 subtitle: "Cancel Scheduled Queues and Remove Posts"
 order: 6
 app: "social"
 category: "Posts"
 slug: "delete-post"
-seo_title: "Delete and Cancel Social Media Posts in BusinessKit"
+seo_title: "Social: Deleting and Removing Scheduled or Published Posts"
 description: "Delete draft social posts, cancel upcoming scheduled queue messages, and remove published social entries in BusinessKit Social content management workflows."
 keywords:
   - "delete social post"
@@ -19,9 +19,10 @@ faq:
     a: "Deleting a published post removes the local record from BusinessKit and attempts an API deletion request to supported networks like X and LinkedIn."
   - q: "Can a deleted social post be recovered?"
     a: "No, deleting a post permanently removes the draft text and media bindings from social_posts; you must re-compose if needed."
+status: publish
+collection: "Posts"
+updated: 2026-11-21
 ---
-
-# Delete a Post
 
 Plans change, marketing campaigns get rescheduled, and obsolete draft messages need periodic pruning. In BusinessKit, you can **cancel upcoming scheduled queue posts, discard unwanted drafts, and purge published records**, ensuring your social editorial calendar contains only verified, current content.
 
@@ -65,3 +66,7 @@ If your content remains valuable but the timing needs adjustment, avoid deleting
 - Alternatively, click **Publish Now** to push the post out immediately via [publish a post now](/docs/social/publish-post-now).
 
 For a complete publishing and queue tutorial, review [schedule and publish a social post](/docs/social/schedule-publish-social-post).
+
+```html
+<p class="lead">Cancel upcoming scheduled queue items or delete published posts from connected platform feeds directly from your desktop app.</p>
+```

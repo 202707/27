@@ -1,11 +1,11 @@
 ---
-title: "Understand Occupancy and Revenue"
+title: "Occupancy & RevPAR"
 subtitle: "Analyze Hotel Occupancy Rates and Revenue Performance"
 order: 9
 app: "hotel-stays"
 category: "Insights"
 slug: "understand-occupancy-revenue"
-seo_title: "Understand Hotel Occupancy and Revenue in BusinessKit"
+seo_title: "Hotel: Tracking Occupancy Rates, ADR, and RevPAR Metrics"
 description: "Analyze hotel occupancy rates, average daily rates (ADR), RevPAR, and booking channel revenue in BusinessKit to optimize accommodation pricing performance."
 keywords:
   - "hotel occupancy analytics"
@@ -19,9 +19,10 @@ faq:
     a: "Occupancy Rate is calculated by dividing total occupied room nights by total available room nights during a specified reporting window, multiplied by 100."
   - q: "Can you analyze revenue by booking channel like Airbnb vs direct bookings?"
     a: "Yes, the Analytics tab breaks down revenue and reservation counts across Direct Phone, Walk-in, Airbnb, and other OTA channels."
+status: publish
+collection: "Insights"
+updated: 2026-11-21
 ---
-
-# Understand Occupancy and Revenue
 
 Tracking lodging performance metrics empowers hotel general managers and property hosts to **evaluate pricing strategies, identify seasonal booking trends, and maximize property profitability**. BusinessKit aggregates daily folio settlements and room night history into clear financial benchmarks.
 
@@ -67,3 +68,34 @@ Using these analytics, property operators make informed decisions:
 - **High Incidentals**: Analyze guest folios settled under [manage guest folios and settle bills](/docs/hotel-stays/manage-guest-folios-settle-bills) to expand popular offerings like room service breakfasts and guided excursions.
 
 To monitor daily shift movements alongside long-term analytics, consult [see today's arrivals and departures](/docs/hotel-stays/see-today-arrivals-departures).
+
+```html
+<p class="lead">Analyze key hospitality metrics including Occupancy Percentage, Average Daily Rate (ADR), and Revenue per Available Room (RevPAR).</p>
+<h2>Hospitality KPIs</h2>
+<table>
+  <thead>
+    <tr>
+      <th>KPI Metric</th>
+      <th>Formula / Definition</th>
+      <th>Strategic Impact</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Occupancy Rate</strong></td>
+      <td>(Rooms Sold / Total Available Rooms) × 100</td>
+      <td>Capacity utilization</td>
+    </tr>
+    <tr>
+      <td><strong>ADR</strong></td>
+      <td>Total Room Revenue / Number of Rooms Sold</td>
+      <td>Pricing power</td>
+    </tr>
+    <tr>
+      <td><strong>RevPAR</strong></td>
+      <td>Total Room Revenue / Total Available Rooms</td>
+      <td>Overall property health</td>
+    </tr>
+  </tbody>
+</table>
+```

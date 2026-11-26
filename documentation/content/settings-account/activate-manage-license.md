@@ -1,11 +1,11 @@
 ---
-title: "Activate and Manage Your License"
+title: "Manage Licenses"
 subtitle: "Register License Keys and Monitor Organization Plans"
-order: 7
+order: 9
 app: "settings-account"
 category: "Plan & License"
 slug: "activate-manage-license"
-seo_title: "Activate and Manage Your License in BusinessKit Guide"
+seo_title: "Settings: Activating and Managing Offline License Keys"
 description: "Activate offline license keys, manage organization plan subscriptions, monitor seat allocations, and verify active license statuses in BusinessKit settings."
 keywords:
   - "activate license key"
@@ -19,9 +19,10 @@ faq:
     a: "Yes, organization licenses are tied to your company account and authorized profile seats, allowing access across all your team's desktop and mobile devices."
   - q: "What happens if a license key expires or renewal payment fails?"
     a: "BusinessKit enters a grace period displaying an amber license alert, temporarily maintaining data access while you update billing payment details."
+status: publish
+collection: "Licensing & Updates"
+updated: 2026-11-21
 ---
-
-# Activate and Manage Your License
 
 An active BusinessKit license validates access to premium software modules such as Shop, POS, Tax, Double-Entry Accounting, and CRM. In BusinessKit, the license manager **validates cryptographic activation keys, caches entitlement states locally for offline operation, and tracks seat allocations**, ensuring uninterrupted business operations.
 
@@ -71,3 +72,7 @@ To expand your organization license:
 - To transfer a seat to a different branch profile, use [switch profiles and organizations](/docs/settings-account/switch-profiles-organizations).
 
 To ensure your desktop app receives the latest features and security patches, follow [update the app](/docs/settings-account/update-app).
+
+```html
+<p class="lead">Activate offline pro license keys, verify cryptographically signed entitlements, and manage multi-device hardware activations.</p>
+```

@@ -1,11 +1,11 @@
 ---
-title: "Reorder Stock Before It Runs Out"
+title: "Reorder Stock"
 subtitle: "Identify Depleted Stock and Generate Supplier Replenishments"
-order: 11
+order: 10
 app: "products-inventory"
 category: "Recipes"
 slug: "reorder-stock-before-it-runs-out"
-seo_title: "Reorder Low Stock Before It Runs Out in BusinessKit"
+seo_title: "Inventory: Preventing Stockouts with Proactive Reorders"
 description: "Learn how to identify low-stock alerts, calculate supplier replenishment quantities, and create vendor purchase orders before running out of stock in BusinessKit."
 keywords:
   - "reorder stock recipe"
@@ -19,9 +19,10 @@ faq:
     a: "Adjust the reorder quantity setting in the product reorder rule to match or exceed the supplier's required MOQ."
   - q: "Can you create a reorder rule for items with zero current stock?"
     a: "Yes, you can establish reorder thresholds on any product regardless of current stock balance, flagging the item immediately for replenishment."
+status: publish
+collection: "Recipes"
+updated: 2026-11-21
 ---
-
-# Reorder Stock Before It Runs Out
 
 Running out of fast-moving products causes lost revenue and frustrated shoppers. This recipe shows you how to **monitor automated replenishment alerts, calculate required purchase quantities, and create supplier orders** before shelves run empty.
 
@@ -63,3 +64,31 @@ To minimize freight charges and meet supplier order minimums, group depleted pro
 6. Click **Receive Stock** to commit the document in [goods receipts (purchases)](/docs/products-inventory/goods-receipts).
 
 Upon saving, incoming units credit the warehouse ledger balance. The item balance rises above the safety threshold, automatically removing it from the Triggered Alerts queue.
+
+```html
+<p class="lead">Actionable guide to identifying fast-depleting catalog items and generating purchase orders to replenish inventory before stockouts occur.</p>
+<h2>Replenishment Steps</h2>
+<div class="steps">
+  <div class="step-item">
+    <div class="step-num">1</div>
+    <div class="step-body">
+      <strong>Review Low Stock Dashboard</strong>
+      <p>Filter products by <em>Below Reorder Point</em> to isolate urgent restocking requirements.</p>
+    </div>
+  </div>
+  <div class="step-item">
+    <div class="step-num">2</div>
+    <div class="step-body">
+      <strong>Generate PO Drafts</strong>
+      <p>Click <em>Create Purchase Orders</em>; items group automatically by preferred vendor.</p>
+    </div>
+  </div>
+  <div class="step-item">
+    <div class="step-num">3</div>
+    <div class="step-body">
+      <strong>Send to Suppliers</strong>
+      <p>Export or email purchase order PDFs directly to supplier sales contacts.</p>
+    </div>
+  </div>
+</div>
+```

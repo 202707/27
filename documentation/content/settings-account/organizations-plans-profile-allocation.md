@@ -1,11 +1,11 @@
 ---
-title: "Organizations, Plans and Profile Allocation"
+title: "Plans & Allocation"
 subtitle: "Manage Organization Subscriptions and Plan Allocations"
-order: 2
+order: 7
 app: "settings-account"
 category: "Profiles & Organizations"
 slug: "organizations-plans-profile-allocation"
-seo_title: "Organizations, Plans and Profile Allocation BusinessKit"
+seo_title: "Settings: Organization Plans, Tiers, and Profile Allocation"
 description: "Manage organization subscription plans, allocate license seats to business profiles, and unlock premium application features in BusinessKit account settings."
 keywords:
   - "organization subscription plans"
@@ -19,9 +19,10 @@ faq:
     a: "Yes, an organization can allocate a Pro plan to a high-volume retail profile while running secondary testing profiles on the Free plan."
   - q: "What happens if a profile's allocated plan is downgraded or removed?"
     a: "The profile reverts to Free plan access, restricting premium modules like Shop, Tax, and Accounts while preserving access to Link in Bio and Store."
+status: publish
+collection: "Licensing & Updates"
+updated: 2026-11-21
 ---
-
-# Organizations, Plans and Profile Allocation
 
 Understanding how subscription plans flow from company organizations to child business profiles ensures your team has access to the tools they need. In BusinessKit, an organization **purchases subscription tiers and allocates plan licenses to specific business profiles**, unlocking premium modules like Shop, POS, Tax, and General Ledger.
 
@@ -70,3 +71,7 @@ License activation keys and renewal management are covered in [activate and mana
 BusinessKit updates the Central database registry and pushes license claims to the profile's local state.
 
 To control team member access across allocated profiles, review [who can open a profile](/docs/settings-account/who-can-open-profile).
+
+```html
+<p class="lead">Review plan tiers (Free, Pro, Business), maximum active venture profiles, user seat allocations, and edge bandwidth quotas.</p>
+```
