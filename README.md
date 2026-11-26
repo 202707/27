@@ -46,6 +46,14 @@ Desktop (macOS/Windows/Linux) and mobile (iOS/Android) version of the BusinessKi
 - **Directory Isolation**: `src/lib/` is UI helpers only (`ipc.ts`, `types.ts`, `design-system.ts`, `app-context.tsx`) with zero DB/business logic. All business logic belongs in `src-tauri/src/`.
 - **18 Domain Schemas**: Schema resides exclusively in `src-tauri/src/db/schema/` across 18 domains (`shop`, `shop-ops`, `accounts`, `tax`, `payroll`, `core`, `crm`, `social`, `content`, `community`, `affiliate`, `agents`, `ads`, `forms`, `jobs`, `feedback`, `gsc`, `email`). Each defines `provision()`, called by `run_all()`; schema migrations run once on app start in `schema_version.rs`.
 
+## AI Agents & MCP Tool Parity Rules (`src-tauri/src/commands/agents` ⇄ `businesskit-agent`)
+
+- **Strict 1:1 Parity Rule**: Whenever you work on `src-tauri/src/commands/agents/` (Rust in-app chat toolbelt, commands, prompts, or MCP stdio server), you **MUST also update** the standalone [`businesskit-agent`](https://github.com/businesskitai/businesskit-agent) repository:
+  1. **Tools & Schemas**: Keep `src-tauri/src/commands/agents/tools/` and `businesskit-agent/src/tools/` identical in tool names, parameter schemas, and behavioral logic.
+  2. **Slash Commands & Skills**: Sync any new commands or skills between `src-tauri/src/commands/agents/commands.rs` / `scaffold.rs` and `businesskit-agent/commands/` / `businesskit-agent/skills/`.
+  3. **Build TypeScript Server**: After updating `businesskit-agent/src/tools/`, always run `npm run build` inside `businesskit-agent` so `dist/server.js` remains up-to-date for external MCP clients.
+  4. **Test Both Transports**: Run `cargo test --lib commands::agents` in `src-tauri` AND verify the stdio JSON-RPC handshake in `businesskit-agent`. Commit and push both repositories.
+
 ## Porting from Web & Platform Targets
 
 - **Reference Codebase**: Port 1:1 from `/Users/2.o/businesskit/businesskit-web/` (read reference, rewrite fully, never edit web files). Map `ThinSidebar.tsx` → `AppSidebar.tsx`, `DashboardBar.tsx` → `AppTopbar.tsx`. Replace web loaders/forms/fetch with `invoke()`, and `event.env` with context `AppState`.
