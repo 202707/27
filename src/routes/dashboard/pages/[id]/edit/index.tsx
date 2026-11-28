@@ -17,6 +17,7 @@ export const onStaticGenerate: StaticGenerateHandler = () => {
 import { invoke } from "@tauri-apps/api/core";
 import { LuLaptop, LuTablet, LuSmartphone } from "@qwikest/icons/lucide";
 import { useAppContext } from "~/lib/app-context";
+import { clearAppDraft, getAppDraft, setAppDraft } from "~/lib/app-drafts";
 import { designSystem } from "~/lib/design-system";
 import { PageComponents } from "~/components/page/PageComponents";
 
@@ -239,6 +240,9 @@ export default component$(() => {
 
   const saveStatus = useSignal<"idle" | "saving" | "saved">("idle");
   const errorMsg = useSignal("");
+  const loadedReady = useSignal(false);
+  const activeDraftKey = useSignal("");
+  const baselineJson = useSignal("");
 
   // Notify Topbar of initial state and updates
   // eslint-disable-next-line qwik/no-use-visible-task
@@ -266,21 +270,41 @@ export default component$(() => {
     track(() => loc.params.id);
 
     // Primary: sessionStorage (set by navigation caller before nav()) — reliable across all build modes
-    // Fallback: window.location.search, then loc.url.searchParams, then loc.params.id
+    // Fallback: window.location.search, loc.url.searchParams, loc.params.id, then last opened page id
     let pid = "";
     if (typeof window !== "undefined") {
       const stored = window.sessionStorage.getItem("__bk_edit_page_id");
+      const urlId =
+        new URLSearchParams(window.location.search).get("id") ||
+        loc.url.searchParams.get("id") ||
+        (loc.params.id && !(["edit", "default", "new"].includes(loc.params.id)) ? loc.params.id : "") ||
+        "";
+
       if (stored) {
         pid = stored;
         window.sessionStorage.removeItem("__bk_edit_page_id");
-      } else {
-        pid = new URLSearchParams(window.location.search).get("id")
-          || loc.url.searchParams.get("id")
-          || (loc.params.id && !(["edit", "default", "new"].includes(loc.params.id)) ? loc.params.id : "")
-          || "";
+      } else if (urlId) {
+        pid = urlId;
+      } else if (loc.params.id !== "new") {
+        pid = window.sessionStorage.getItem("__bk_last_edit_page_id") || "";
+      }
+
+      pid = pid.trim();
+      if (pid && pid !== "new") {
+        window.sessionStorage.setItem("__bk_last_edit_page_id", pid);
+        const currentParams = new URLSearchParams(window.location.search);
+        if (currentParams.get("id") !== pid) {
+          currentParams.set("id", pid);
+          const syncedPath = `${window.location.pathname}?${currentParams.toString()}`;
+          window.history.replaceState(null, "", syncedPath);
+          window.dispatchEvent(
+            new CustomEvent("bk-sync-app-tab-path", {
+              detail: { pathname: window.location.pathname, path: syncedPath },
+            })
+          );
+        }
       }
     }
-    pid = pid.trim();
 
     loading.value = true;
     try {
@@ -323,6 +347,45 @@ export default component$(() => {
         excerptValue.value = "";
         visualPageContent.value = [];
       }
+
+      const dKey = `page:${appState.activeProfileId.value || "default"}:${pageId.value || pid || "new"}`;
+      activeDraftKey.value = dKey;
+      const baseSnap = JSON.stringify({
+        title: titleValue.value,
+        slug: slugValue.value,
+        excerpt: excerptValue.value,
+        published: pagePublished.value,
+        navActive: navActive.value,
+        menuActive: menuActive.value,
+        footerActive: footerActive.value,
+        sections: visualPageContent.value,
+      });
+      baselineJson.value = baseSnap;
+
+      const savedDraft = getAppDraft<{
+        title: string;
+        slug: string;
+        excerpt: string;
+        published: boolean;
+        navActive: boolean;
+        menuActive: boolean;
+        footerActive: boolean;
+        sections: SectionBlock[];
+      }>(dKey);
+
+      if (savedDraft) {
+        titleValue.value = savedDraft.title ?? titleValue.value;
+        slugValue.value = savedDraft.slug ?? slugValue.value;
+        excerptValue.value = savedDraft.excerpt ?? excerptValue.value;
+        pagePublished.value = typeof savedDraft.published === "boolean" ? savedDraft.published : pagePublished.value;
+        navActive.value = typeof savedDraft.navActive === "boolean" ? savedDraft.navActive : navActive.value;
+        menuActive.value = typeof savedDraft.menuActive === "boolean" ? savedDraft.menuActive : menuActive.value;
+        footerActive.value = typeof savedDraft.footerActive === "boolean" ? savedDraft.footerActive : footerActive.value;
+        if (Array.isArray(savedDraft.sections)) {
+          visualPageContent.value = savedDraft.sections;
+        }
+      }
+      loadedReady.value = true;
 
       // Load custom components from Turso user_components
       try {
@@ -382,10 +445,35 @@ export default component$(() => {
         data.profile_id = appState.activeProfileId.value;
         data.user_id = appState.userId?.value || "user_1";
         const newPage: any = await invoke("create_page", { data });
-        if (newPage?.id) pageId.value = newPage.id;
+        if (newPage?.id) {
+          if (activeDraftKey.value) clearAppDraft(activeDraftKey.value);
+          pageId.value = newPage.id;
+          activeDraftKey.value = `page:${appState.activeProfileId.value || "default"}:${newPage.id}`;
+          if (typeof window !== "undefined") {
+            window.sessionStorage.setItem("__bk_last_edit_page_id", newPage.id);
+            const syncedPath = `${window.location.pathname}?id=${encodeURIComponent(newPage.id)}`;
+            window.history.replaceState(null, "", syncedPath);
+            window.dispatchEvent(
+              new CustomEvent("bk-sync-app-tab-path", {
+                detail: { pathname: window.location.pathname, path: syncedPath },
+              })
+            );
+          }
+        }
       }
 
       if (intent === "publish") pagePublished.value = true;
+      baselineJson.value = JSON.stringify({
+        title: titleValue.value,
+        slug: slugValue.value,
+        excerpt: excerptValue.value,
+        published: pagePublished.value,
+        navActive: navActive.value,
+        menuActive: menuActive.value,
+        footerActive: footerActive.value,
+        sections: visualPageContent.value,
+      });
+      if (activeDraftKey.value) clearAppDraft(activeDraftKey.value);
       saveStatus.value = "saved";
       setTimeout(() => { saveStatus.value = "idle"; }, 2000);
     } catch (e: any) {
@@ -434,6 +522,56 @@ export default component$(() => {
     };
   });
 
+  // Auto-save unsaved edits to app-drafts across tab switches & unmount
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(({ track, cleanup }) => {
+    const ready = track(() => loadedReady.value);
+    const title = track(() => titleValue.value);
+    const slug = track(() => slugValue.value);
+    const excerpt = track(() => excerptValue.value);
+    const published = track(() => pagePublished.value);
+    const navA = track(() => navActive.value);
+    const menuA = track(() => menuActive.value);
+    const footerA = track(() => footerActive.value);
+    const sections = track(() => visualPageContent.value);
+    const dKey = activeDraftKey.value;
+    if (!ready || !dKey) return;
+
+    const payload = {
+      title,
+      slug,
+      excerpt,
+      published,
+      navActive: navA,
+      menuActive: menuA,
+      footerActive: footerA,
+      sections,
+    };
+    const serialized = JSON.stringify(payload);
+    if (serialized !== baselineJson.value) {
+      setAppDraft(dKey, payload);
+    } else {
+      clearAppDraft(dKey);
+    }
+
+    cleanup(() => {
+      if (!loadedReady.value || !activeDraftKey.value) return;
+      const latest = {
+        title: titleValue.value,
+        slug: slugValue.value,
+        excerpt: excerptValue.value,
+        published: pagePublished.value,
+        navActive: navActive.value,
+        menuActive: menuActive.value,
+        footerActive: footerActive.value,
+        sections: visualPageContent.value,
+      };
+      if (JSON.stringify(latest) !== baselineJson.value) {
+        setAppDraft(activeDraftKey.value, latest);
+      }
+    });
+  });
+
   const customComponents = useSignal<Record<string, CustomComponentData>>({});
   const availableCustomComponents = useSignal<{ id: string; name: string; thumbnailUrl: string | null; collection: string | null }[]>([]);
 
@@ -441,6 +579,7 @@ export default component$(() => {
     <div
       class={`page-editor-workspace mode-${deviceMode.value}`}
       data-device-mode={deviceMode.value}
+      data-bk-structured-editor="true"
     >
       {/* Mobile Page-Top Header: Page Title + Device Switcher [Laptop] [Tablet] [Mobile] */}
       <div class="mobile-page-top-bar">

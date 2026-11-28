@@ -79,6 +79,8 @@ export interface AppsDashboardCardProps {
   isInstalled?: boolean;
   /** Called when the user clicks Install */
   onInstall$?: QRL<() => void>;
+  /** Called when user opens an already-installed / live app */
+  onOpen$?: QRL<() => void>;
   /** True while install is in-flight */
   installing?: boolean;
   /** True if app requires an upgrade */
@@ -107,7 +109,7 @@ const DatabaseLinkIcon = (props: { style?: string }) => (
   </svg>
 );
 
-function IconForId(props: { id: AppsDashboardCardIconId; style?: string }) {
+export function IconForId(props: { id: AppsDashboardCardIconId | string; style?: string }) {
   const sizeStyle =
     props.style ??
     "width: 1.5rem; height: 1.5rem; stroke-width: 2px; color: var(--text-secondary);";
@@ -172,6 +174,8 @@ function IconForId(props: { id: AppsDashboardCardIconId; style?: string }) {
       return <LuDatabase style={sizeStyle} />;
     case "payroll":
       return <LuUsers style={sizeStyle} />;
+    default:
+      return <LuLaptop style={sizeStyle} />;
   }
 }
 
@@ -377,7 +381,7 @@ export const AppsDashboardCard = component$<AppsDashboardCardProps>((props) => {
   }
 
   return (
-    <Link href={props.href} class={interactiveClass} style={shellStyle}>
+    <Link href={props.href} onClick$={props.onOpen$} class={interactiveClass} style={shellStyle}>
       {content}
     </Link>
   );

@@ -39,6 +39,7 @@ tsconfig.tsbuildinfo
 businesskit-router
 businesskit-web
 businesskit-cloud
+businesskit-agent
 businesskit-app-*
 sessions
 

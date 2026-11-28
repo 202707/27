@@ -74,7 +74,8 @@ export default component$(() => {
       showCreate.value = false;
       newTitle.value = "";
       window.sessionStorage.setItem("__bk_edit_form_id", form.id);
-      await nav(`/dashboard/forms/default/edit/`);
+      window.sessionStorage.setItem("__bk_last_edit_form_id", form.id);
+      await nav(`/dashboard/forms/default/edit/?id=${encodeURIComponent(form.id)}`);
     } catch (e: any) {
       // Tauri IPC errors come as plain strings, not Error objects
       createError.value = typeof e === "string" ? e : (e?.message || JSON.stringify(e) || "Failed to create form.");
@@ -273,7 +274,8 @@ export default component$(() => {
           showDelete={true}
           onEdit$={$(async (id: string) => {
             window.sessionStorage.setItem("__bk_edit_form_id", id);
-            await nav(`/dashboard/forms/default/edit/`);
+            window.sessionStorage.setItem("__bk_last_edit_form_id", id);
+            await nav(`/dashboard/forms/default/edit/?id=${encodeURIComponent(id)}`);
           })}
           onDelete$={$((id: string) => {
             deleteId.value = id;
@@ -290,7 +292,8 @@ export default component$(() => {
                 title="View Submissions"
                 onClick$={$(async () => {
                   window.sessionStorage.setItem("__bk_edit_form_id", form.id);
-                  await nav(`/dashboard/forms/default/submissions/`);
+                  window.sessionStorage.setItem("__bk_last_edit_form_id", form.id);
+                  await nav(`/dashboard/forms/default/submissions/?id=${encodeURIComponent(form.id)}`);
                 })}
                 style="padding:0.375rem;background:var(--surface-3);border:1px solid var(--border);border-radius:0.5rem;cursor:pointer;display:flex;color:var(--text-secondary);"
               >

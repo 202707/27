@@ -630,7 +630,10 @@ pub fn extract_or_normalize_schema(args: &Value, html: &str) -> String {
     for f in &fields {
         let name = f["name"].as_str().unwrap_or("");
         let lower = name.to_lowercase();
-        if lower.contains("btn") || lower.contains("button") {
+        if (lower.contains("btn") || lower.contains("button"))
+            && !lower.ends_with("url")
+            && !lower.ends_with("link")
+        {
             let url_name = format!("{name}Url");
             if !fields.iter().any(|x| x["name"] == url_name) {
                 let base_label = f["label"].as_str().unwrap_or(name);

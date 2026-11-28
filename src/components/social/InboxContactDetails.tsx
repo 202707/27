@@ -66,7 +66,8 @@ export const SocialInboxContactDetails = component$<Props>(({ conversation, onCl
               onClick$={(e) => {
                 e.preventDefault();
                 window.sessionStorage.setItem("__bk_view_contact_id", conversation.crmContactId!);
-                nav("/dashboard/crm/default/");
+                window.sessionStorage.setItem("__bk_last_view_contact_id", conversation.crmContactId!);
+                nav(`/dashboard/crm/default/?id=${encodeURIComponent(conversation.crmContactId!)}`);
               }}
             >
               <LuUser style="width:0.8rem;height:0.8rem;" />

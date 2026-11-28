@@ -34,6 +34,8 @@ import {
   updateFormIPC, updateFormQuestionsIPC, toggleFormPublishedIPC,
 } from "~/lib/ipc";
 import type { QuestionRow } from "~/lib/types";
+import { useAppContext } from "~/lib/app-context";
+import { clearAppDraft, getAppDraft, setAppDraft } from "~/lib/app-drafts";
 import { FormsBuilderCtx } from "~/lib/forms-builder-context";
 import { QuestionSidebar } from "~/components/forms/builder/QuestionSidebar";
 import { QuestionPreview } from "~/components/forms/builder/QuestionPreview";
@@ -114,15 +116,20 @@ type LocalQuestion = {
 
 export default component$(() => {
   const loc = useLocation();
-  // Read formId from sessionStorage first (set before nav), then URL fallbacks
+  const appCtx = useAppContext();
+  // Read formId from sessionStorage first (set before nav), then URL/last-opened fallbacks
   const formId = typeof window !== "undefined"
     ? (() => {
         const stored = window.sessionStorage.getItem("__bk_edit_form_id");
-        if (stored) { window.sessionStorage.removeItem("__bk_edit_form_id"); return stored; }
-        return new URLSearchParams(window.location.search).get("id")
+        const resolved = stored
+          || new URLSearchParams(window.location.search).get("id")
           || loc.url.searchParams.get("id")
           || (!(["default", "new"].includes(loc.params.id)) ? loc.params.id : "")
+          || window.sessionStorage.getItem("__bk_last_edit_form_id")
           || "";
+        if (stored) window.sessionStorage.removeItem("__bk_edit_form_id");
+        if (resolved) window.sessionStorage.setItem("__bk_last_edit_form_id", resolved);
+        return resolved;
       })()
     : (loc.params.id || "");
 
@@ -183,6 +190,27 @@ export default component$(() => {
       if (questions.value.length > 0 && !selectedId.value) {
         selectedId.value = questions.value[0].id;
       }
+
+      const dKey = `form:${appCtx.activeProfileId.value || "default"}:${formId || "default"}`;
+      const savedDraft = getAppDraft<{
+        formTitle: string;
+        questions: LocalQuestion[];
+        thankYou: typeof DEFAULT_THANK_YOU;
+        selectedId: string | null;
+        editingThankYou: boolean;
+      }>(dKey);
+      if (savedDraft) {
+        formTitle.value = savedDraft.formTitle ?? formTitle.value;
+        if (Array.isArray(savedDraft.questions)) {
+          questions.value = savedDraft.questions;
+        }
+        if (savedDraft.thankYou) {
+          thankYou.value = { ...DEFAULT_THANK_YOU, ...savedDraft.thankYou };
+        }
+        selectedId.value = savedDraft.selectedId ?? selectedId.value;
+        editingThankYou.value = Boolean(savedDraft.editingThankYou);
+        dirty.value = true;
+      }
     } catch (e) {
       console.error("Failed to load form:", e);
     } finally {
@@ -224,6 +252,7 @@ export default component$(() => {
       ]);
 
       dirty.value = false;
+      clearAppDraft(`form:${appCtx.activeProfileId.value || "default"}:${formId || "default"}`);
     } catch (e) {
       console.error("Save failed:", e);
     } finally {
@@ -340,6 +369,44 @@ export default component$(() => {
     showDetails, goToNextQuestion, goToPrevQuestion,
   });
 
+  // Auto-save dirty form builder state across tab switches
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(({ track, cleanup }) => {
+    const isLoading = track(() => loading.value);
+    const isDirty = track(() => dirty.value);
+    const fTitle = track(() => formTitle.value);
+    const qs = track(() => questions.value);
+    const ty = track(() => thankYou.value);
+    const sel = track(() => selectedId.value);
+    const edTy = track(() => editingThankYou.value);
+    if (isLoading) return;
+
+    const dKey = `form:${appCtx.activeProfileId.value || "default"}:${formId || "default"}`;
+    if (isDirty) {
+      setAppDraft(dKey, {
+        formTitle: fTitle,
+        questions: qs,
+        thankYou: ty,
+        selectedId: sel,
+        editingThankYou: edTy,
+      });
+    } else {
+      clearAppDraft(dKey);
+    }
+
+    cleanup(() => {
+      if (!loading.value && dirty.value) {
+        setAppDraft(dKey, {
+          formTitle: formTitle.value,
+          questions: questions.value,
+          thankYou: thankYou.value,
+          selectedId: selectedId.value,
+          editingThankYou: editingThankYou.value,
+        });
+      }
+    });
+  });
+
   // ── Sync local signals into root FormsBuilderCtx so AppTopbar can read them
   // Root layout provides the context; we just push our local signals into it.
   const rootBuilder = useContext(FormsBuilderCtx);
@@ -441,7 +508,7 @@ export default component$(() => {
       `}</style>
 
       {/* ── 3-Panel layout ────────────────────────────────────────────── */}
-      <div class="form-builder-outer">
+      <div class="form-builder-outer" data-bk-structured-editor="true">
         {loading.value ? (
           <div style="flex:1;display:flex;align-items:center;justify-content:center;color:var(--text-secondary);">
             Loading form…

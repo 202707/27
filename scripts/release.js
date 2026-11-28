@@ -132,7 +132,7 @@ if (fs.existsSync(mcpServerPath)) {
 // 7. src-tauri/src/commands/updater.rs (uses env!("CARGO_PKG_VERSION") dynamically)
 console.log(`\x1b[32m✓\x1b[0m src-tauri/src/commands/updater.rs (dynamic CARGO_PKG_VERSION: ${newVersion})`);
 
-// 8. src/components/app/AppTopbar.tsx
+// 8. src/components/app/AppTopbar.tsx & src/lib/github-release.ts
 const topbarPath = path.join(ROOT_DIR, 'src', 'components', 'app', 'AppTopbar.tsx');
 if (fs.existsSync(topbarPath)) {
   let topbarContent = fs.readFileSync(topbarPath, 'utf8');
@@ -146,6 +146,21 @@ if (fs.existsSync(topbarPath)) {
   );
   fs.writeFileSync(topbarPath, topbarContent, 'utf8');
   console.log(`\x1b[32m✓\x1b[0m src/components/app/AppTopbar.tsx (${newTag} / ${newVersion})`);
+}
+
+const ghReleasePath = path.join(ROOT_DIR, 'src', 'lib', 'github-release.ts');
+if (fs.existsSync(ghReleasePath)) {
+  let ghContent = fs.readFileSync(ghReleasePath, 'utf8');
+  ghContent = ghContent.replace(
+    /const FALLBACK_TAG\s*=\s*"[^"]+";/,
+    `const FALLBACK_TAG = "${newTag}";`
+  );
+  ghContent = ghContent.replace(
+    /const FALLBACK_VER\s*=\s*"[^"]+";/,
+    `const FALLBACK_VER = "${newVersion}";`
+  );
+  fs.writeFileSync(ghReleasePath, ghContent, 'utf8');
+  console.log(`\x1b[32m✓\x1b[0m src/lib/github-release.ts (${newTag} / ${newVersion})`);
 }
 
 // 9. src-tauri/gen/apple/businesskit_iOS/Info.plist

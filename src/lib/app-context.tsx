@@ -12,6 +12,7 @@
 
 import { createContextId, type Signal, useContext } from "@builder.io/qwik";
 import type { LicenseStatus, Organization, Profile } from "./types";
+import type { OpenAppTab } from "./app-tabs";
 
 export type AnalyticsTimeRange = "7d" | "30d" | "12m" | "all";
 
@@ -171,6 +172,10 @@ export interface AppContextState {
   insightsSearchQuery: Signal<string>;
   mobileSidebarOpen: Signal<boolean>;
   analytics: Signal<RealAnalyticsState | null>;
+  openAppTabs: Signal<OpenAppTab[]>;
+  activeAppTabId: Signal<string | null>;
+  appTabsRevealNonce: Signal<number>;
+  appTabsBarVisible: Signal<boolean>;
 }
 
 export const AppContext = createContextId<AppContextState>("bk.app-context");

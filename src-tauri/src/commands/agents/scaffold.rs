@@ -8,7 +8,7 @@
 //! 2. Custom slash commands (`commands/my-command.md`) are untracked -> NEVER deleted.
 //! 3. `context/*.md` (business persona, brand voice, about-me) -> Snapshotted in-memory and restored on pull.
 //! 4. `memory/` and `output/` -> Git-ignored -> NEVER touched.
-//! 5. Offline Fallback -> Embedded static templates compiled in via `include_str!` if Git/network is unavailable.
+//! 5. Always syncs directly from the real `businesskit-agent` Git repository (no hardcoded templates).
 
 use std::collections::HashMap;
 use std::fs;
@@ -18,59 +18,6 @@ use serde_json::json;
 use log::{info, warn};
 
 pub const AGENT_REPO_URL: &str = "https://github.com/businesskitai/businesskit-agent.git";
-
-/// Embedded static template files from businesskit-agent repository (offline fallback).
-pub const AGENT_STATIC_TEMPLATES: &[(&str, &str)] = &[
-    ("commands/add-contact.md", include_str!("../../../../businesskit-agent/commands/add-contact.md")),
-    ("commands/add-inventory-from-invoice.md", include_str!("../../../../businesskit-agent/commands/add-inventory-from-invoice.md")),
-    ("commands/adjust-stock.md", include_str!("../../../../businesskit-agent/commands/adjust-stock.md")),
-    ("commands/capabilities.md", include_str!("../../../../businesskit-agent/commands/capabilities.md")),
-    ("commands/check-stock.md", include_str!("../../../../businesskit-agent/commands/check-stock.md")),
-    ("commands/create-component.md", include_str!("../../../../businesskit-agent/commands/create-component.md")),
-    ("commands/create-invoice.md", include_str!("../../../../businesskit-agent/commands/create-invoice.md")),
-    ("commands/create-new-bill.md", include_str!("../../../../businesskit-agent/commands/create-new-bill.md")),
-    ("commands/create-page.md", include_str!("../../../../businesskit-agent/commands/create-page.md")),
-    ("commands/list-components.md", include_str!("../../../../businesskit-agent/commands/list-components.md")),
-    ("commands/list-content.md", include_str!("../../../../businesskit-agent/commands/list-content.md")),
-    ("commands/list-pages.md", include_str!("../../../../businesskit-agent/commands/list-pages.md")),
-    ("commands/publish-page.md", include_str!("../../../../businesskit-agent/commands/publish-page.md")),
-    ("commands/send-invoice.md", include_str!("../../../../businesskit-agent/commands/send-invoice.md")),
-    ("commands/seo-audit.md", include_str!("../../../../businesskit-agent/commands/seo-audit.md")),
-    ("commands/update-contact.md", include_str!("../../../../businesskit-agent/commands/update-contact.md")),
-    ("commands/update-content.md", include_str!("../../../../businesskit-agent/commands/update-content.md")),
-    ("commands/update-page.md", include_str!("../../../../businesskit-agent/commands/update-page.md")),
-    ("commands/update-price.md", include_str!("../../../../businesskit-agent/commands/update-price.md")),
-    ("commands/update-agent.md", include_str!("../../../../businesskit-agent/commands/update-agent.md")),
-    ("commands/write-blog.md", include_str!("../../../../businesskit-agent/commands/write-blog.md")),
-    ("commands/write-docs.md", include_str!("../../../../businesskit-agent/commands/write-docs.md")),
-    ("commands/write-guide.md", include_str!("../../../../businesskit-agent/commands/write-guide.md")),
-    ("commands/write-newsletter.md", include_str!("../../../../businesskit-agent/commands/write-newsletter.md")),
-    ("context/about-me.md", include_str!("../../../../businesskit-agent/context/about-me.md")),
-    ("context/brand-voice.md", include_str!("../../../../businesskit-agent/context/brand-voice.md")),
-    ("context/brand.md", include_str!("../../../../businesskit-agent/context/brand.md")),
-    ("context/business.md", include_str!("../../../../businesskit-agent/context/business.md")),
-    ("context/working-style.md", include_str!("../../../../businesskit-agent/context/working-style.md")),
-    ("memory/readme.md", include_str!("../../../../businesskit-agent/memory/readme.md")),
-    ("skills/README.md", include_str!("../../../../businesskit-agent/skills/README.md")),
-    ("skills/billing/SKILL.md", include_str!("../../../../businesskit-agent/skills/billing/SKILL.md")),
-    ("skills/brand/SKILL.md", include_str!("../../../../businesskit-agent/skills/brand/SKILL.md")),
-    ("skills/cms/SKILL.md", include_str!("../../../../businesskit-agent/skills/cms/SKILL.md")),
-    ("skills/cms/references/cms-hubs.md", include_str!("../../../../businesskit-agent/skills/cms/references/cms-hubs.md")),
-    ("skills/cms/references/html-blocks.md", include_str!("../../../../businesskit-agent/skills/cms/references/html-blocks.md")),
-    ("skills/copywriting/SKILL.md", include_str!("../../../../businesskit-agent/skills/copywriting/SKILL.md")),
-    ("skills/crm/SKILL.md", include_str!("../../../../businesskit-agent/skills/crm/SKILL.md")),
-    ("skills/docs/SKILL.md", include_str!("../../../../businesskit-agent/skills/docs/SKILL.md")),
-    ("skills/docs/references/how-to.md", include_str!("../../../../businesskit-agent/skills/docs/references/how-to.md")),
-    ("skills/humanizer/SKILL.md", include_str!("../../../../businesskit-agent/skills/humanizer/SKILL.md")),
-    ("skills/inbox/SKILL.md", include_str!("../../../../businesskit-agent/skills/inbox/SKILL.md")),
-    ("skills/inventory/SKILL.md", include_str!("../../../../businesskit-agent/skills/inventory/SKILL.md")),
-    ("skills/pages/SKILL.md", include_str!("../../../../businesskit-agent/skills/pages/SKILL.md")),
-    ("skills/pages/references/sections-catalog.json", include_str!("../../../../businesskit-agent/skills/pages/references/sections-catalog.json")),
-    ("skills/social/SKILL.md", include_str!("../../../../businesskit-agent/skills/social/SKILL.md")),
-    ("skills/social/content-seo.md", include_str!("../../../../businesskit-agent/skills/social/content-seo.md")),
-    (".claude/settings.json", include_str!("../../../../businesskit-agent/.claude/settings.json")),
-    (".claude/settings.local.json", include_str!("../../../../businesskit-agent/.claude/settings.local.json")),
-];
 
 /// Finds the git binary across standard PATH and common system locations.
 pub fn find_git_binary() -> Option<PathBuf> {
@@ -146,6 +93,13 @@ fn copy_missing_only(src: &Path, dst: &Path) -> std::io::Result<()> {
 ///
 /// Ensures user customizations to `context/`, `memory/`, and custom skills are preserved.
 pub fn sync_repo_from_github(workspace: &Path) -> Result<String, String> {
+    sync_repo_from_url(workspace, AGENT_REPO_URL)
+}
+
+/// Clones or pulls the given agent Git repository URL into `workspace`.
+///
+/// Ensures user customizations to `context/`, `memory/`, and custom skills are preserved.
+fn sync_repo_from_url(workspace: &Path, repo_url: &str) -> Result<String, String> {
     let git_bin = find_git_binary()
         .ok_or_else(|| "Git binary not found on system PATH".to_string())?;
 
@@ -209,7 +163,7 @@ pub fn sync_repo_from_github(workspace: &Path) -> Result<String, String> {
             }
         }
 
-        info!("Agent workspace updated cleanly from {}", AGENT_REPO_URL);
+        info!("Agent workspace updated cleanly from {}", repo_url);
         Ok("Updated agent workspace from GitHub successfully".to_string())
     } else {
         // --- INITIAL CLONE MODE ---
@@ -220,7 +174,7 @@ pub fn sync_repo_from_github(workspace: &Path) -> Result<String, String> {
         if is_empty {
             // Direct clone into empty workspace
             let clone_res = Command::new(&git_bin)
-                .args(["clone", "--depth", "1", AGENT_REPO_URL, workspace.to_str().unwrap()])
+                .args(["clone", "--depth", "1", repo_url, workspace.to_str().unwrap()])
                 .output()
                 .map_err(|e| format!("Failed to execute git clone: {}", e))?;
 
@@ -234,7 +188,7 @@ pub fn sync_repo_from_github(workspace: &Path) -> Result<String, String> {
             // Non-empty directory: clone into temp directory, then overlay files safely
             let temp_dir = std::env::temp_dir().join(format!("bk_clone_{}", uuid::Uuid::new_v4()));
             let clone_res = Command::new(&git_bin)
-                .args(["clone", "--depth", "1", AGENT_REPO_URL, temp_dir.to_str().unwrap()])
+                .args(["clone", "--depth", "1", repo_url, temp_dir.to_str().unwrap()])
                 .output()
                 .map_err(|e| format!("Failed to clone to temp dir: {}", e))?;
 
@@ -252,7 +206,7 @@ pub fn sync_repo_from_github(workspace: &Path) -> Result<String, String> {
             copy_res.map_err(|e| format!("Failed to overlay cloned repo into workspace: {}", e))?;
         }
 
-        info!("Agent workspace cloned from {}", AGENT_REPO_URL);
+        info!("Agent workspace cloned from {}", repo_url);
         Ok("Cloned agent repository into workspace".to_string())
     }
 }
@@ -267,8 +221,8 @@ pub fn format_workspace_prompt(system_prompt: &str) -> String {
 
 /// Fully scaffolds the agent workspace for a given profile.
 ///
-/// Attempts to sync dynamically with GitHub, falling back to embedded static templates
-/// if Git or internet connection is unavailable.
+/// Always syncs from the real `businesskit-agent` Git repository (`AGENT_REPO_URL`),
+/// then mirrors commands/skills and generates MCP & instruction files.
 pub fn scaffold_profile_workspace(
     workspace: &Path,
     profile_id: &str,
@@ -277,26 +231,25 @@ pub fn scaffold_profile_workspace(
     fs::create_dir_all(workspace)
         .map_err(|e| format!("Failed to create workspace directory: {}", e))?;
 
-    // 1. Attempt dynamic Git clone / pull from GitHub
+    // 1. Always sync from the real businesskit-agent GitHub repository
     if let Err(err) = sync_repo_from_github(workspace) {
         warn!(
-            "GitHub sync not available ({}), falling back to embedded templates for workspace {}",
-            err,
-            workspace.display()
+            "Failed to sync real agent repository ({}) for workspace {}: {}",
+            AGENT_REPO_URL,
+            workspace.display(),
+            err
         );
-
-        // Fallback: write embedded templates
-        for (rel_path, content) in AGENT_STATIC_TEMPLATES {
-            let dest = workspace.join(rel_path);
-            if (rel_path.starts_with("context/") || rel_path.starts_with("memory/")) && dest.exists() {
-                continue;
-            }
-            if let Some(parent) = dest.parent() {
-                let _ = fs::create_dir_all(parent);
-            }
-            let _ = fs::write(&dest, content);
-        }
     }
+
+    scaffold_workspace_mirrors_and_configs(workspace, profile_id, system_prompt)
+}
+
+/// Mirrors commands/skills and generates agent rules, instructions, and MCP configs.
+fn scaffold_workspace_mirrors_and_configs(
+    workspace: &Path,
+    profile_id: &str,
+    system_prompt: &str,
+) -> Result<(), String> {
 
     let prompt_content = format_workspace_prompt(system_prompt);
 
@@ -417,29 +370,41 @@ mod tests {
     }
 
     #[test]
-    fn test_embedded_templates_count() {
-        assert!(AGENT_STATIC_TEMPLATES.len() >= 45);
-        let command_count = AGENT_STATIC_TEMPLATES
-            .iter()
-            .filter(|(p, _)| p.starts_with("commands/"))
-            .count();
-        assert_eq!(command_count, 24);
-
-        let skill_count = AGENT_STATIC_TEMPLATES
-            .iter()
-            .filter(|(p, _)| p.starts_with("skills/"))
-            .count();
-        assert!(skill_count >= 15);
-    }
-
-    #[test]
     fn test_scaffold_creates_mirror_structure_and_preserves_customizations() {
+        let git_bin = find_git_binary().expect("Git must be installed for scaffold test");
         let unique_id = uuid::Uuid::new_v4().to_string();
+        let remote_repo = std::env::temp_dir().join(format!("bk_test_remote_{}", unique_id));
         let ws = std::env::temp_dir().join(format!("bk_test_ws_{}", unique_id));
         let profile_id = "test-profile-123";
         let prompt = "System prompt test";
 
-        scaffold_profile_workspace(&ws, profile_id, prompt).expect("Scaffold should succeed");
+        // Create a real local git repository to simulate businesskit-agent
+        fs::create_dir_all(remote_repo.join("commands")).unwrap();
+        fs::create_dir_all(remote_repo.join("skills").join("billing")).unwrap();
+        fs::create_dir_all(remote_repo.join("context")).unwrap();
+        fs::write(remote_repo.join("commands").join("create-invoice.md"), "# Create Invoice v1").unwrap();
+        fs::write(remote_repo.join("skills").join("billing").join("SKILL.md"), "# Billing v1").unwrap();
+        fs::write(remote_repo.join("context").join("business.md"), "Default Business").unwrap();
+
+        let run_git = |dir: &Path, args: &[&str]| {
+            let out = Command::new(&git_bin).arg("-C").arg(dir).args(args).output().unwrap();
+            assert!(
+                out.status.success(),
+                "git {:?} failed: {}",
+                args,
+                String::from_utf8_lossy(&out.stderr)
+            );
+        };
+        run_git(&remote_repo, &["init", "-b", "main"]);
+        run_git(&remote_repo, &["config", "user.email", "test@businesskit.test"]);
+        run_git(&remote_repo, &["config", "user.name", "Test"]);
+        run_git(&remote_repo, &["add", "."]);
+        run_git(&remote_repo, &["commit", "-m", "initial"]);
+
+        let remote_url = format!("file://{}", remote_repo.to_str().unwrap());
+        sync_repo_from_url(&ws, &remote_url).expect("Initial clone from real git repo should succeed");
+        scaffold_workspace_mirrors_and_configs(&ws, profile_id, prompt)
+            .expect("Mirror and config scaffolding should succeed");
 
         assert!(ws.join("CLAUDE.md").exists());
         assert!(ws.join("AGENTS.md").exists());
@@ -465,20 +430,28 @@ mod tests {
         let custom_cmd = ws.join("commands").join("my-custom-cmd.md");
         fs::write(&custom_cmd, "Custom Command Content").unwrap();
 
-        // Run scaffold again (simulating update)
-        scaffold_profile_workspace(&ws, profile_id, prompt).unwrap();
+        // 4. Upstream repo receives an update
+        fs::write(remote_repo.join("skills").join("billing").join("SKILL.md"), "# Billing v2").unwrap();
+        run_git(&remote_repo, &["add", "."]);
+        run_git(&remote_repo, &["commit", "-m", "update billing skill"]);
 
-        // Verify custom files are preserved!
-        let content_after = fs::read_to_string(&custom_biz).unwrap();
-        assert_eq!(content_after, "Custom Business Content 12345");
+        // Run sync + mirror again (simulating update)
+        sync_repo_from_url(&ws, &remote_url).expect("Repo update should succeed");
+        scaffold_workspace_mirrors_and_configs(&ws, profile_id, prompt).unwrap();
 
+        // Verify upstream update arrived AND custom files are preserved!
+        assert_eq!(
+            fs::read_to_string(ws.join(".agents").join("skills").join("billing").join("SKILL.md")).unwrap(),
+            "# Billing v2"
+        );
+        assert_eq!(fs::read_to_string(&custom_biz).unwrap(), "Custom Business Content 12345");
         assert!(custom_skill_file.exists());
         assert_eq!(fs::read_to_string(&custom_skill_file).unwrap(), "Custom Skill Content");
-
         assert!(custom_cmd.exists());
         assert_eq!(fs::read_to_string(&custom_cmd).unwrap(), "Custom Command Content");
 
         // Clean up
         let _ = fs::remove_dir_all(&ws);
+        let _ = fs::remove_dir_all(&remote_repo);
     }
 }

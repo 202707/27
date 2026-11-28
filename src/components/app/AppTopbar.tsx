@@ -13,8 +13,11 @@
 
 import { component$, $, useSignal, useVisibleTask$, useContext } from "@builder.io/qwik";
 import { useLocation, useNavigate, Link } from "@builder.io/qwik-city";
-import { LuLayoutGrid, LuList, LuEye, LuRefreshCw, LuBarChart2, LuPanelLeft, LuBot, LuDatabase, LuSearch, LuX, LuMenu, LuLaptop, LuTablet, LuSmartphone } from "@qwikest/icons/lucide";
+import { LuLayoutGrid, LuList, LuEye, LuRefreshCw, LuBarChart2, LuPanelLeft, LuBot, LuDatabase, LuSearch, LuX, LuMenu, LuLaptop, LuTablet, LuSmartphone, LuPlus } from "@qwikest/icons/lucide";
 import { useAppContext } from "~/lib/app-context";
+import { type DesktopOs, detectDesktopEnvironment, saveAppTabs } from "~/lib/app-tabs";
+import { captureRouteDomDraft, hasUnsavedOpenModal } from "~/lib/app-drafts";
+import { IconForId } from "~/components/AppsDashboardCard";
 import { useCategoryCtx } from "~/lib/category-context";
 import { CommunityCtx } from "~/lib/community-context";
 import { StoreTabs } from "~/components/StoreTabs";
@@ -58,6 +61,7 @@ const AppsIcon = (props: { style?: string }) => (
 interface AppTopbarProps {
   title?: string;
   breadcrumb?: string[];
+  showDesktopAppTabs?: boolean;
 }
 
 function isNewerVersion(latestTag: string, currentVer: string): boolean {
@@ -79,7 +83,7 @@ function isNewerVersion(latestTag: string, currentVer: string): boolean {
   return false;
 }
 
-function getOsDownloadInfo(tag = "v0.0.24", assets: any[] = []): { osName: string; url: string; ext: string } {
+function getOsDownloadInfo(tag = "v0.0.25", assets: any[] = []): { osName: string; url: string; ext: string } {
   const cleanTag = tag.startsWith("v") ? tag : `v${tag}`;
   const version = cleanTag.replace(/^v/, "");
 
@@ -182,7 +186,7 @@ function categoryLabel(slug: string): string {
   return map[slug] ?? (slug.charAt(0).toUpperCase() + slug.slice(1));
 }
 
-export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) => {
+export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb, showDesktopAppTabs = false }) => {
   const ctx = useAppContext();
   const catCtx = useCategoryCtx();
   const commCtx = useContext(CommunityCtx);
@@ -215,7 +219,7 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
   const isRefreshing = useSignal(false);
   const dynamicBreadcrumb = useSignal<string[] | null>(null);
   const topbarStaffId = useSignal<string | null>(null);
-  const currentAppVersion = useSignal("0.0.24");
+  const currentAppVersion = useSignal("0.0.25");
   const latestReleaseTag = useSignal<string | null>(null);
   const hasUpdate = useSignal(false);
   const latestReleaseAssets = useSignal<any[]>([]);
@@ -231,11 +235,184 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
   } | null>(null);
 
   const pagesDeviceMode = useSignal<"desktop" | "tablet" | "mobile">("desktop");
+  const desktopOs = useSignal<DesktopOs | null>(null);
+  const isWin7Desktop = useSignal(false);
+  const isHoveringTabs = useSignal(false);
+  const isPointerInZone = useSignal(false);
+  const isFlashVisible = useSignal(false);
+  const recentlyOpenedId = useSignal<string | null>(null);
+  const pendingTabSwitch = useSignal<{ tabId: string | null; path: string } | null>(null);
   const setPagesDeviceMode = $((mode: "desktop" | "tablet" | "mobile") => {
     pagesDeviceMode.value = mode;
     if (typeof window !== "undefined") {
       localStorage.setItem("bk-pages-device-mode", mode);
       document.dispatchEvent(new CustomEvent('page-device-mode', { detail: mode }));
+    }
+  });
+
+  // Desktop-only detection + smooth macOS-style top-edge hover reveal
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(({ cleanup }) => {
+    if (!showDesktopAppTabs) return;
+    const env = detectDesktopEnvironment();
+    desktopOs.value = env.isDesktop ? env.os : null;
+    if (!env.isDesktop || !env.os) return;
+
+    isWin7Desktop.value = document.documentElement.classList.contains("is-win7");
+
+    let hideTimer: ReturnType<typeof setTimeout> | null = null;
+    const clearHideTimer = () => {
+      if (hideTimer !== null) {
+        clearTimeout(hideTimer);
+        hideTimer = null;
+      }
+    };
+
+    const leftSafePx = env.os === "mac" ? 88 : 132;
+    const rightSafePx = env.os === "mac" ? 24 : 148;
+
+    const scheduleHide = () => {
+      if (hideTimer !== null) return;
+      hideTimer = setTimeout(() => {
+        hideTimer = null;
+        if (!isPointerInZone.value) {
+          isHoveringTabs.value = false;
+        }
+      }, 180);
+    };
+
+    const onMouseMove = (e: MouseEvent) => {
+      if (ctx.openAppTabs.value.length === 0) return;
+
+      const inHorizontalSpan = e.clientX >= leftSafePx && e.clientX <= window.innerWidth - rightSafePx;
+      const inTriggerBand = e.clientY >= 0 && e.clientY <= 44 && inHorizontalSpan;
+      const inKeepBand = isHoveringTabs.value && e.clientY >= 0 && e.clientY <= 52 && inHorizontalSpan;
+
+      if (inTriggerBand || inKeepBand) {
+        clearHideTimer();
+        isPointerInZone.value = true;
+        if (!isHoveringTabs.value) {
+          isHoveringTabs.value = true;
+        }
+      } else {
+        isPointerInZone.value = false;
+        if (isHoveringTabs.value) {
+          scheduleHide();
+        }
+      }
+    };
+
+    const onDocMouseLeave = () => {
+      isPointerInZone.value = false;
+      if (isHoveringTabs.value) {
+        scheduleHide();
+      }
+    };
+
+    window.addEventListener("mousemove", onMouseMove, { passive: true });
+    document.addEventListener("mouseleave", onDocMouseLeave);
+    cleanup(() => {
+      clearHideTimer();
+      window.removeEventListener("mousemove", onMouseMove);
+      document.removeEventListener("mouseleave", onDocMouseLeave);
+    });
+  });
+
+  // Reveal animation when an app opens as a tab → hold briefly → disappear
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(({ track, cleanup }) => {
+    const nonce = track(() => ctx.appTabsRevealNonce.value);
+    if (nonce <= 0) return;
+    if (!desktopOs.value || ctx.openAppTabs.value.length === 0) return;
+
+    isFlashVisible.value = true;
+    recentlyOpenedId.value = ctx.activeAppTabId.value;
+
+    const hideTimer = setTimeout(() => {
+      isFlashVisible.value = false;
+      recentlyOpenedId.value = null;
+    }, 2200);
+
+    cleanup(() => clearTimeout(hideTimer));
+  });
+
+  // Sync visibility to AppContext so TitleBar fades its center title cleanly
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(({ track }) => {
+    if (!showDesktopAppTabs) return;
+    const os = track(() => desktopOs.value);
+    const count = track(() => ctx.openAppTabs.value.length);
+    const hovering = track(() => isHoveringTabs.value);
+    const flashing = track(() => isFlashVisible.value);
+    const pending = track(() => pendingTabSwitch.value);
+    ctx.appTabsBarVisible.value = Boolean(os && count > 0 && (hovering || flashing || pending !== null));
+  });
+
+  const executeTabSwitch$ = $((tabId: string | null, targetPath: string) => {
+    pendingTabSwitch.value = null;
+    captureRouteDomDraft(ctx.activeProfileId.value, `${loc.url.pathname}${loc.url.search}`);
+    ctx.activeAppTabId.value = tabId;
+    saveAppTabs(ctx.activeProfileId.value, ctx.openAppTabs.value, tabId);
+    nav(targetPath);
+  });
+
+  const requestTabSwitch$ = $((tabId: string | null, targetPath: string) => {
+    const currentFullPath = `${loc.url.pathname}${loc.url.search}`;
+    if (tabId !== null && ctx.activeAppTabId.value === tabId && currentFullPath === targetPath) {
+      return;
+    }
+    if (hasUnsavedOpenModal()) {
+      pendingTabSwitch.value = { tabId, path: targetPath };
+      isHoveringTabs.value = true;
+      return;
+    }
+    executeTabSwitch$(tabId, targetPath);
+  });
+
+  const handleZoneEnter$ = $(() => {
+    if (!desktopOs.value || ctx.openAppTabs.value.length === 0) return;
+    isPointerInZone.value = true;
+    isHoveringTabs.value = true;
+  });
+
+  const handleZoneLeave$ = $(() => {
+    isPointerInZone.value = false;
+    setTimeout(() => {
+      if (!isPointerInZone.value) {
+        isHoveringTabs.value = false;
+      }
+    }, 180);
+  });
+
+  const handleCloseAppTab$ = $((tabId: string) => {
+    const current = ctx.openAppTabs.value;
+    const idx = current.findIndex((t) => t.id === tabId);
+    if (idx === -1) return;
+
+    const nextTabs = current.filter((t) => t.id !== tabId);
+    const wasActive = ctx.activeAppTabId.value === tabId;
+
+    let nextActiveId = ctx.activeAppTabId.value;
+    let nextRoute: string | null = null;
+
+    if (wasActive) {
+      const fallback = nextTabs[idx] ?? nextTabs[idx - 1] ?? null;
+      nextActiveId = fallback ? fallback.id : null;
+      nextRoute = fallback ? fallback.lastPath : "/apps";
+    }
+
+    ctx.openAppTabs.value = nextTabs;
+    ctx.activeAppTabId.value = nextActiveId;
+    saveAppTabs(ctx.activeProfileId.value, nextTabs, nextActiveId);
+
+    if (nextTabs.length === 0) {
+      isHoveringTabs.value = false;
+      isFlashVisible.value = false;
+      isPointerInZone.value = false;
+    }
+
+    if (nextRoute) {
+      nav(nextRoute);
     }
   });
 
@@ -455,6 +632,142 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
           0% { transform: scale(0.9); opacity: 0.9; }
           70%, 100% { transform: scale(2.4); opacity: 0; }
         }
+        @keyframes bk-app-tab-pop {
+          0% { opacity: 0; transform: translateY(-4px); }
+          100% { opacity: 1; transform: translateY(0); }
+        }
+        .bk-app-tabs-overlay {
+          position: fixed;
+          top: 0;
+          left: 0;
+          right: 0;
+          height: var(--titlebar-height, 2.1rem);
+          z-index: 410;
+          display: flex;
+          align-items: flex-start;
+          pointer-events: none;
+          box-sizing: border-box;
+        }
+        .bk-app-tabs-overlay.is-win7-mode {
+          top: 0;
+          height: 2.1rem;
+        }
+        .bk-app-tabs-center {
+          flex: 1;
+          min-width: 0;
+          height: 100%;
+          display: flex;
+          align-items: stretch;
+          justify-content: center;
+          pointer-events: none;
+        }
+        .bk-app-tabs-pill {
+          display: inline-flex;
+          align-items: center;
+          gap: 0.2rem;
+          max-width: 100%;
+          height: 100%;
+          padding: 0 0.35rem;
+          border-radius: 0 0 0.6rem 0.6rem;
+          background: color-mix(in srgb, var(--surface-2) 86%, transparent);
+          -webkit-backdrop-filter: blur(18px) saturate(180%);
+          backdrop-filter: blur(18px) saturate(180%);
+          border-left: 1px solid var(--border);
+          border-right: 1px solid var(--border);
+          border-bottom: 1px solid var(--border);
+          border-top: none;
+          box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
+          overflow-x: auto;
+          scrollbar-width: none;
+          -webkit-app-region: no-drag;
+          opacity: 0;
+          transform: translate3d(0, -100%, 0);
+          will-change: transform, opacity;
+          pointer-events: none;
+          transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 210ms cubic-bezier(0.22, 1, 0.36, 1);
+          box-sizing: border-box;
+        }
+        .bk-app-tabs-pill::-webkit-scrollbar {
+          display: none;
+        }
+        .bk-app-tabs-pill.is-visible {
+          opacity: 1;
+          transform: translate3d(0, 0, 0);
+          pointer-events: auto;
+        }
+        .bk-app-tab-item {
+          display: inline-flex;
+          align-items: center;
+          gap: 0.35rem;
+          height: 1.48rem;
+          padding: 0 0.45rem 0 0.55rem;
+          border-radius: 0.38rem;
+          border: 1px solid transparent;
+          background: transparent;
+          color: var(--text-secondary);
+          font-size: 0.72rem;
+          font-weight: 500;
+          cursor: pointer;
+          white-space: nowrap;
+          flex-shrink: 0;
+          transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+          box-sizing: border-box;
+        }
+        .bk-app-tab-item:hover {
+          background: var(--surface-3);
+          color: var(--text-primary);
+        }
+        .bk-app-tab-item.is-active {
+          background: var(--surface-3);
+          color: var(--text-primary);
+          font-weight: 600;
+          border-color: var(--border);
+          box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+        }
+        .bk-app-tab-item.is-newly-opened {
+          animation: bk-app-tab-pop 340ms cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        .bk-app-tab-close {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          width: 0.95rem;
+          height: 0.95rem;
+          border-radius: 0.25rem;
+          border: none;
+          background: transparent;
+          color: var(--text-secondary);
+          opacity: 0.55;
+          cursor: pointer;
+          padding: 0;
+          flex-shrink: 0;
+          transition: background 120ms ease, color 120ms ease, opacity 120ms ease;
+        }
+        .bk-app-tab-item:hover .bk-app-tab-close,
+        .bk-app-tab-item.is-active .bk-app-tab-close {
+          opacity: 0.9;
+        }
+        .bk-app-tab-close:hover {
+          background: var(--border);
+          color: var(--text-primary);
+          opacity: 1 !important;
+        }
+        .bk-app-tabs-add {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          width: 1.38rem;
+          height: 1.38rem;
+          border-radius: 0.38rem;
+          color: var(--text-secondary);
+          text-decoration: none;
+          flex-shrink: 0;
+          transition: background 140ms ease, color 140ms ease;
+        }
+        .bk-app-tabs-add:hover {
+          background: var(--surface-3);
+          color: var(--text-primary);
+        }
         .bk-topbar-logo {
           display: none !important;
           align-items: center;
@@ -493,8 +806,130 @@ export default component$<AppTopbarProps>(({ title = "Dashboard", breadcrumb }) 
           .topbar-page-edit-title {
             display: none !important;
           }
+          .bk-app-tabs-overlay {
+            display: none !important;
+          }
         }
       `}</style>
+
+      {/* Desktop-only Hover App Tabs Bar (leaves left/right space for macOS ●●● and Win/Linux [—][□][×] controls) */}
+      {showDesktopAppTabs && desktopOs.value && ctx.openAppTabs.value.length > 0 && (
+        <div
+          class={`bk-app-tabs-overlay ${isWin7Desktop.value ? "is-win7-mode" : ""}`}
+          aria-label="Open apps"
+        >
+          {/* Left reserved spacer for macOS traffic lights or Win/Linux titlebar brand */}
+          <div
+            style={`flex-shrink:0;height:100%;pointer-events:none;width:${
+              isWin7Desktop.value
+                ? "1rem"
+                : desktopOs.value === "mac"
+                  ? "5.5rem"
+                  : "8.25rem"
+            };`}
+          />
+
+          <div class="bk-app-tabs-center">
+            <div
+              class={`bk-app-tabs-pill ${(isHoveringTabs.value || isFlashVisible.value || pendingTabSwitch.value !== null) ? "is-visible" : ""}`}
+              onMouseEnter$={handleZoneEnter$}
+              onMouseLeave$={handleZoneLeave$}
+            >
+              {pendingTabSwitch.value ? (
+                <div style="display:inline-flex;align-items:center;gap:0.45rem;padding:0 0.35rem;font-size:0.72rem;color:var(--text-primary);white-space:nowrap;">
+                  <span style="color:#f59e0b;font-weight:600;">Unsaved modal open — switch tab?</span>
+                  <button
+                    type="button"
+                    onClick$={() => {
+                      const target = pendingTabSwitch.value;
+                      if (target) executeTabSwitch$(target.tabId, target.path);
+                    }}
+                    style="height:1.3rem;padding:0 0.5rem;border-radius:0.32rem;border:none;background:var(--button-primary-bg);color:var(--button-primary-text);font-size:0.7rem;font-weight:600;cursor:pointer;"
+                  >
+                    Switch
+                  </button>
+                  <button
+                    type="button"
+                    onClick$={() => {
+                      pendingTabSwitch.value = null;
+                    }}
+                    style="height:1.3rem;padding:0 0.5rem;border-radius:0.32rem;border:1px solid var(--border);background:var(--surface-2);color:var(--text-secondary);font-size:0.7rem;font-weight:500;cursor:pointer;"
+                  >
+                    Stay
+                  </button>
+                </div>
+              ) : (
+                <>
+                  {ctx.openAppTabs.value.map((tab) => {
+                    const isActive = ctx.activeAppTabId.value === tab.id;
+                    const isNew = recentlyOpenedId.value === tab.id;
+                    return (
+                      <div
+                        key={tab.id}
+                        role="tab"
+                        aria-selected={isActive}
+                        title={`${tab.name} (${tab.lastPath})`}
+                        class={`bk-app-tab-item ${isActive ? "is-active" : ""} ${isNew ? "is-newly-opened" : ""}`}
+                        onClick$={() => {
+                          requestTabSwitch$(tab.id, tab.lastPath);
+                        }}
+                      >
+                        <span
+                          style={`width:6px;height:6px;border-radius:9999px;background:${tab.color};flex-shrink:0;opacity:${isActive ? "1" : "0.75"};`}
+                        />
+                        <IconForId
+                          id={tab.iconId}
+                          style={`width:0.78rem;height:0.78rem;flex-shrink:0;color:${isActive ? "var(--text-primary)" : "var(--text-secondary)"};`}
+                        />
+                        <span style="max-width:130px;overflow:hidden;text-overflow:ellipsis;">
+                          {tab.name}
+                        </span>
+                        <button
+                          type="button"
+                          class="bk-app-tab-close"
+                          title={`Close ${tab.name}`}
+                          aria-label={`Close ${tab.name}`}
+                          onClick$={(e) => {
+                            e.stopPropagation();
+                            handleCloseAppTab$(tab.id);
+                          }}
+                        >
+                          <LuX style="width:0.65rem;height:0.65rem;" />
+                        </button>
+                      </div>
+                    );
+                  })}
+
+                  <button
+                    type="button"
+                    class="bk-app-tabs-add"
+                    title="Open another app (/apps)"
+                    aria-label="Open another app"
+                    style="border:none;background:transparent;cursor:pointer;padding:0;"
+                    onClick$={() => {
+                      requestTabSwitch$(null, "/apps");
+                    }}
+                  >
+                    <LuPlus style="width:0.8rem;height:0.8rem;" />
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+
+          {/* Right reserved spacer for Windows/Linux [—][□][×] window controls */}
+          <div
+            style={`flex-shrink:0;height:100%;pointer-events:none;width:${
+              isWin7Desktop.value
+                ? "1rem"
+                : desktopOs.value === "mac"
+                  ? "1.5rem"
+                  : "9.25rem"
+            };`}
+          />
+        </div>
+      )}
+
       {/* License warning banner */}
       {licenseExpired && (
         <div style="background:#F59E0B;color:#000;font-size:0.8125rem;font-weight:500;padding:5px 1.5rem;display:flex;align-items:center;gap:8px;flex-shrink:0;">

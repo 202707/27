@@ -270,7 +270,7 @@ const BUILTIN_COMMANDS: &[BuiltinSeed] = &[
         domain_tags: &["pages"],
         cms_id: None,
         cms_slug: None,
-        required_tools: &["page_create"],
+        required_tools: &["page_create", "page_get_section_schema"],
     },
     BuiltinSeed {
         id: "cmd_publish_page",
@@ -281,7 +281,7 @@ const BUILTIN_COMMANDS: &[BuiltinSeed] = &[
         domain_tags: &["pages"],
         cms_id: None,
         cms_slug: None,
-        required_tools: &["page_publish"],
+        required_tools: &["page_publish", "page_list"],
     },
     BuiltinSeed {
         id: "cmd_list_pages",
@@ -303,7 +303,7 @@ const BUILTIN_COMMANDS: &[BuiltinSeed] = &[
         domain_tags: &["pages"],
         cms_id: None,
         cms_slug: None,
-        required_tools: &["page_update"],
+        required_tools: &["page_get", "page_update", "page_list", "page_get_section_schema"],
     },
     BuiltinSeed {
         id: "cmd_create_component",
@@ -314,7 +314,7 @@ const BUILTIN_COMMANDS: &[BuiltinSeed] = &[
         domain_tags: &["pages"],
         cms_id: None,
         cms_slug: None,
-        required_tools: &["component_create"],
+        required_tools: &["component_create", "page_get_section_schema"],
     },
     BuiltinSeed {
         id: "cmd_list_components",
@@ -432,14 +432,23 @@ pub async fn ensure_builtin_commands(conn: &TursoConn, profile_id: &str) -> Resu
     // Check if built-in commands already exist and are up-to-date for this profile
     let count_q = "SELECT COUNT(*), \
                    COALESCE(MAX(CASE WHEN slash = '/draft-post' OR name LIKE '%CMS%' THEN 1 ELSE 0 END), 0), \
-                   COALESCE(MAX(CASE WHEN id = 'cmd_draft_post' AND (cms_id IS NULL OR cms_slug IS NULL) THEN 1 ELSE 0 END), 0) \
+                   COALESCE(MAX(CASE WHEN id = 'cmd_draft_post' AND (cms_id IS NULL OR cms_slug IS NULL) THEN 1 ELSE 0 END), 0), \
+                   COALESCE(MAX(CASE WHEN id = 'cmd_create_component' AND required_tools NOT LIKE '%page_get_section_schema%' THEN 1 ELSE 0 END), 0), \
+                   COALESCE(MAX(CASE WHEN id = 'cmd_update_page' AND required_tools NOT LIKE '%page_get%' THEN 1 ELSE 0 END), 0) \
                    FROM agent_commands WHERE profile_id = ?1 AND is_builtin = 1";
     if let Ok(mut rows) = conn.query(count_q, crate::turso_params![profile_id]).await {
         if let Ok(Some(row)) = rows.next().await {
             let count: i64 = row.get(0).unwrap_or(0);
             let has_legacy: i64 = row.get(1).unwrap_or(0);
             let missing_cms: i64 = row.get(2).unwrap_or(0);
-            if count >= BUILTIN_COMMANDS.len() as i64 && has_legacy == 0 && missing_cms == 0 {
+            let stale_comp: i64 = row.get(3).unwrap_or(0);
+            let stale_upd: i64 = row.get(4).unwrap_or(0);
+            if count >= BUILTIN_COMMANDS.len() as i64
+                && has_legacy == 0
+                && missing_cms == 0
+                && stale_comp == 0
+                && stale_upd == 0
+            {
                 return Ok(());
             }
         }

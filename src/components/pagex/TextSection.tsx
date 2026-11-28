@@ -37,6 +37,8 @@ export const TextSection = component$<TextSectionProps>(({ htmlContent, data, or
     contentHtml = data;
   } else if (dataObj.htmlContent && typeof dataObj.htmlContent === 'string') {
     contentHtml = dataObj.htmlContent;
+  } else if (dataObj.text && typeof dataObj.text === 'string') {
+    contentHtml = dataObj.text;
   } else if (typeof htmlContent === 'string') {
     contentHtml = htmlContent;
   } else if (htmlContent && typeof htmlContent === 'object' && htmlContent.htmlContent) {

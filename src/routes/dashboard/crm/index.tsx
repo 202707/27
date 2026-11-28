@@ -412,7 +412,8 @@ export default component$(() => {
                         onClick$={(e) => {
                           e.stopPropagation();
                           window.sessionStorage.setItem("__bk_view_contact_id", contact.id);
-                          nav(`/dashboard/crm/default/`);
+                          window.sessionStorage.setItem("__bk_last_view_contact_id", contact.id);
+                          nav(`/dashboard/crm/default/?id=${encodeURIComponent(contact.id)}`);
                         }}
                         style={{
                           padding: "0.25rem 0.625rem",

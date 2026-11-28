@@ -601,25 +601,38 @@ export const PageSections = component$<PageSectionsProps>((props) => {
 
                   if (rawHtml) {
                     let renderedHtml = rawHtml;
+                    if (!editable) {
+                      renderedHtml = renderedHtml.replace(/\s+contenteditable=["'](?:true|plaintext-only)["']/gi, '');
+                    }
                     const secData = section.data && typeof section.data === "object" ? section.data : {};
 
+                    const styleOnlyKeys = new Set([
+                      "bgColor",
+                      "backgroundColor",
+                      "textColor",
+                      "color",
+                      "accentColor",
+                      "borderColor",
+                    ]);
+
                     for (const [key, val] of Object.entries(secData)) {
-                      if (val !== undefined && val !== null && typeof val === "string") {
-                        // 1. Text elements: <span/h1/p/button data-field="key">...</span>
-                        const textRegex = new RegExp(`(<(?!a\\b|img\\b)[^>]*data-field=["']${key}["'][^>]*>)([\\s\\S]*?)(<\\/[a-zA-Z0-9]+>)`, 'g');
-                        renderedHtml = renderedHtml.replace(textRegex, `$1${val}$3`);
+                      if (val !== undefined && val !== null && typeof val === "string" && !styleOnlyKeys.has(key)) {
+                        const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                        // 1. Text elements: <span/h1/p/button data-field="key">...</span> (never overwrite container/box/color elements)
+                        const textRegex = new RegExp(`(<(?!a\\b|img\\b|section\\b)(?![^>]*data-element-type=["'](?:box|color|image|link)["'])[^>]*data-field=["']${escapedKey}["'][^>]*>)([\\s\\S]*?)(<\\/[a-zA-Z0-9]+>)`, 'g');
+                        renderedHtml = renderedHtml.replace(textRegex, (_m: string, g1: string, _g2: string, g3: string) => `${g1}${val}${g3}`);
 
                         // 2. Link elements: href attribute on <a data-field="key">
-                        const linkRegex1 = new RegExp(`(<a\\b[^>]*data-field=["']${key}["'][^>]*\\bhref=["'])[^"']*?(["'])`, 'g');
-                        renderedHtml = renderedHtml.replace(linkRegex1, `$1${val}$2`);
-                        const linkRegex2 = new RegExp(`(<a\\b[^>]*\\bhref=["'])[^"']*?(["'][^>]*data-field=["']${key}["'])`, 'g');
-                        renderedHtml = renderedHtml.replace(linkRegex2, `$1${val}$2`);
+                        const linkRegex1 = new RegExp(`(<a\\b[^>]*data-field=["']${escapedKey}["'][^>]*\\bhref=["'])[^"']*?(["'])`, 'g');
+                        renderedHtml = renderedHtml.replace(linkRegex1, (_m: string, g1: string, g2: string) => `${g1}${val}${g2}`);
+                        const linkRegex2 = new RegExp(`(<a\\b[^>]*\\bhref=["'])[^"']*?(["'][^>]*data-field=["']${escapedKey}["'])`, 'g');
+                        renderedHtml = renderedHtml.replace(linkRegex2, (_m: string, g1: string, g2: string) => `${g1}${val}${g2}`);
 
                         // 3. Image elements: src attribute on <img data-field="key">
-                        const imgRegex1 = new RegExp(`(<img\\b[^>]*data-field=["']${key}["'][^>]*\\bsrc=["'])[^"']*?(["'])`, 'g');
-                        renderedHtml = renderedHtml.replace(imgRegex1, `$1${val}$2`);
-                        const imgRegex2 = new RegExp(`(<img\\b[^>]*\\bsrc=["'])[^"']*?(["'][^>]*data-field=["']${key}["'])`, 'g');
-                        renderedHtml = renderedHtml.replace(imgRegex2, `$1${val}$2`);
+                        const imgRegex1 = new RegExp(`(<img\\b[^>]*data-field=["']${escapedKey}["'][^>]*\\bsrc=["'])[^"']*?(["'])`, 'g');
+                        renderedHtml = renderedHtml.replace(imgRegex1, (_m: string, g1: string, g2: string) => `${g1}${val}${g2}`);
+                        const imgRegex2 = new RegExp(`(<img\\b[^>]*\\bsrc=["'])[^"']*?(["'][^>]*data-field=["']${escapedKey}["'])`, 'g');
+                        renderedHtml = renderedHtml.replace(imgRegex2, (_m: string, g1: string, g2: string) => `${g1}${val}${g2}`);
                       }
                     }
 
@@ -628,15 +641,18 @@ export const PageSections = component$<PageSectionsProps>((props) => {
                     if (secData.bgColor || secData.backgroundColor) {
                       const bg = secData.bgColor || secData.backgroundColor;
                       styleObj["--bg-color"] = bg;
+                      styleObj["--surface-1"] = bg;
                       styleObj["backgroundColor"] = bg;
                     }
                     if (secData.textColor || secData.color) {
                       const tc = secData.textColor || secData.color;
                       styleObj["--text-color"] = tc;
+                      styleObj["--text-primary"] = tc;
                       styleObj["color"] = tc;
                     }
                     if (secData.accentColor) {
                       styleObj["--accent-color"] = secData.accentColor;
+                      styleObj["--accent"] = secData.accentColor;
                     }
 
                     return (
@@ -731,7 +747,15 @@ export const PageSections = component$<PageSectionsProps>((props) => {
               activeCustomSchema.push({ name: "textColor", label: "Text Color", type: "color" });
             }
 
-            const btnFields = activeCustomSchema.filter((f) => f.name.toLowerCase().includes("btn") || f.name.toLowerCase().includes("button") || f.type === "button");
+            const btnFields = activeCustomSchema.filter((f) => {
+              const lower = f.name.toLowerCase();
+              return (
+                (lower.includes("btn") || lower.includes("button") || f.type === "button") &&
+                !lower.endsWith("url") &&
+                !lower.endsWith("link") &&
+                f.type !== "url"
+              );
+            });
             for (const bf of btnFields) {
               const urlName = `${bf.name}Url`;
               if (!activeCustomSchema.some((f) => f.name === urlName || f.name === `${bf.name}Link`)) {

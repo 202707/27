@@ -125,7 +125,7 @@ pub async fn run_stdio_mcp_server(args: Vec<String>) {
                         },
                         "serverInfo": {
                             "name": "businesskit",
-                            "version": "0.0.24"
+                            "version": "0.0.25"
                         }
                     }
                 });

@@ -377,7 +377,7 @@ pub fn registry() -> Vec<ToolSpec> {
                     "excerpt": { "type": "string", "description": "Short summary or meta excerpt for the page, optional" },
                     "sections": {
                         "type": "array",
-                        "description": "List of visual section blocks. Common types & data schemas:\n- sc_navbar: { brandName, brandLogoUrl, links: [{label, url}], ctaText, ctaUrl, loginText, loginUrl, bgColor, isSticky }\n- sc_hero: { badgeText, title, titleAccent, subtitle, primaryBtnText, primaryBtnUrl, secondaryBtnText, secondaryBtnUrl, previewImageUrl, bgColor }\n- sc_use_cases: { badgeText, title, subtitle, tabs: [{id, label, icon, title, description, features}], bgColor }\n- sc_workspace: { badgeText, title, subtitle, bullets: [{title, description}], imageUrl, imageAlt, bgColor }\n- sc_under_the_hood: { badgeText, title, subtitle, bullets: [{title, description}], imageUrl, imageAlt, bgColor }\n- sc_footer: { brandName, brandLogoUrl, tagline, statusText, statusOnline: true, columns: [{title, links: [{label, url}]}], copyrightText, bgColor }\n- hero_section: { text1, text2, heading, text3, mediaUrl, text4, bgColor, highlightBoxColor }\n- pricing: { plans: [{title, price, interval, description, features: [], isPopular, buttonText, buttonUrl}] }\n- faq: { items: [{question, answer}] }\n- text: { text: 'Markdown or HTML text' }\n- custom: { component_id: 'comp_...' } (must reference a component created via component_create)",
+                        "description": "List of visual section blocks. Common types & data schemas:\n- sc_navbar: { brandName, brandLogoUrl, links: [{label, url}], ctaText, ctaUrl, loginText, loginUrl, bgColor, isSticky }\n- sc_hero: { title, subtitle, primaryButtonText, primaryButtonUrl, secondaryButtonText, secondaryButtonUrl, noteText, githubRepo, bgColor }\n- sc_use_cases: { badgeText, title, subtitle, pillText, tabs: [{id, icon, title, eyebrow, subtitle, headline, body, code}], bgColor }\n- sc_workspace: { badgeText, title, subtitle, stats: [{value, label, description}], overviewTitle, overviewIcon, overviewSubtitle, tabs: [{id, title, subtitle, breadcrumb, code}], bgColor }\n- sc_under_the_hood: { badgeText, title, stats: [{value, label, description}], overviewTitle, overviewIcon, overviewSubtitle, tabs: [{id, title, subtitle, breadcrumb, code}], bgColor }\n- sc_footer: { brandName, brandLogoUrl, brandUrl, tagline, statusText, statusDotColor, columns: [{title, links: [{label, url}]}], copyright, githubUrl, twitterUrl, discordUrl, bgColor }\n- hero_section: { logoUrl, text1, text2, heading, text3, mediaUrl, text4, bgColor, highlightBoxColor }\n- pricing: { title, description, plans: [{offer, title, description, scarcity, price, sale_price, price_text, features: [{key, value}], cta_text, cta_url}], bgColor }\n- faq: { title, description, items: [{question, answer}], bgColor }\n- testimonials: { title, description, items: [{name, role, platform, url, quote, avatar_url, rating}], bgColor }\n- cta_section: { title, h3, description, richtext, buttonText, buttonUrl, bgColor }\n- text: { title, description, htmlContent, bgColor }\n- custom: { component_id: 'comp_...' } (must reference a component created via component_create)",
                         "items": { "type": "object" }
                     },
                     "content": { "type": "string", "description": "Fallback text or markdown if sections is not provided, optional" },
@@ -708,12 +708,12 @@ pub fn tools_for_slash_command(message: &str) -> Option<Vec<ToolSpec>> {
         "/list-content" => Some(&["content_list"]),
         "/get-content" => Some(&["content_get"]),
         "/seo-audit" => Some(&["content_list", "content_get", "content_update"]),
-        "/create-page" => Some(&["page_create"]),
+        "/create-page" => Some(&["page_create", "page_get_section_schema"]),
         "/get-page" => Some(&["page_get"]),
-        "/update-page" => Some(&["page_update"]),
-        "/publish-page" => Some(&["page_publish"]),
+        "/update-page" => Some(&["page_get", "page_update", "page_list", "page_get_section_schema"]),
+        "/publish-page" => Some(&["page_publish", "page_list"]),
         "/list-pages" => Some(&["page_list"]),
-        "/create-component" => Some(&["component_create"]),
+        "/create-component" => Some(&["component_create", "page_get_section_schema"]),
         "/list-components" => Some(&["component_list"]),
         "/expiring-domains" | "/domains" => Some(&["domain_list_expiring"]),
         "/domain-notes" => Some(&["domain_set_agent_notes"]),
@@ -891,8 +891,18 @@ mod tests {
         assert_eq!(fast_stock[0].name, "inventory_get_levels");
 
         let fast_page = tools_for_slash_command("/create-page About Us").unwrap();
-        assert_eq!(fast_page.len(), 1);
-        assert_eq!(fast_page[0].name, "page_create");
+        let page_names: Vec<&str> = fast_page.iter().map(|t| t.name).collect();
+        assert_eq!(page_names, vec!["page_create", "page_get_section_schema"]);
+
+        let fast_comp = tools_for_slash_command("/create-component ROI Calculator").unwrap();
+        let comp_names: Vec<&str> = fast_comp.iter().map(|t| t.name).collect();
+        assert_eq!(comp_names, vec!["component_create", "page_get_section_schema"]);
+
+        let fast_upd_page = tools_for_slash_command("/update-page home").unwrap();
+        assert_eq!(fast_upd_page.len(), 4);
+
+        let fast_pub_page = tools_for_slash_command("/publish-page home").unwrap();
+        assert_eq!(fast_pub_page.len(), 2);
 
         let fast_bill = tools_for_slash_command("/create-new-bill 5 Tellzy 40 Tab 1258.83 -15%").unwrap();
         assert_eq!(fast_bill.len(), 1);

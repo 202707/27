@@ -353,17 +353,37 @@ export default component$(() => {
     let cid = "";
     if (typeof window !== "undefined") {
       const stored = window.sessionStorage.getItem("__bk_view_contact_id");
+      const urlId =
+        new URLSearchParams(window.location.search).get("id") ||
+        loc.url.searchParams.get("id") ||
+        (loc.params.id && !(["detail", "default", "new"].includes(loc.params.id)) ? loc.params.id : "") ||
+        "";
+
       if (stored) {
         cid = stored;
         window.sessionStorage.removeItem("__bk_view_contact_id");
-      } else {
-        cid = new URLSearchParams(window.location.search).get("id")
-          || loc.url.searchParams.get("id")
-          || (loc.params.id && !(["detail", "default", "new"].includes(loc.params.id)) ? loc.params.id : "")
-          || "";
+      } else if (urlId) {
+        cid = urlId;
+      } else if (loc.params.id !== "new") {
+        cid = window.sessionStorage.getItem("__bk_last_view_contact_id") || "";
+      }
+
+      cid = cid.trim();
+      if (cid && cid !== "new") {
+        window.sessionStorage.setItem("__bk_last_view_contact_id", cid);
+        const currentParams = new URLSearchParams(window.location.search);
+        if (currentParams.get("id") !== cid) {
+          currentParams.set("id", cid);
+          const syncedPath = `${window.location.pathname}?${currentParams.toString()}`;
+          window.history.replaceState(null, "", syncedPath);
+          window.dispatchEvent(
+            new CustomEvent("bk-sync-app-tab-path", {
+              detail: { pathname: window.location.pathname, path: syncedPath },
+            })
+          );
+        }
       }
     }
-    cid = cid.trim();
 
     loading.value = true;
     try {

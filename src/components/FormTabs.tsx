@@ -52,12 +52,14 @@ export const FormTabs = component$(() => {
   // Extract form ID from path: /dashboard/forms/<id>/<segment>
   const segments = path.replace(/^\/dashboard\/forms\/?/, "").split("/").filter(Boolean);
   const formId   = segments[0] ?? null;
+  const queryId  = loc.url.searchParams.get("id");
   const isOnDetail = !!formId && path !== "/dashboard/forms" && !path.endsWith("/forms/");
+  const idQuerySuffix = queryId ? `?id=${encodeURIComponent(queryId)}` : "";
 
   const tabs = isOnDetail
     ? DETAIL_TABS.map((t) => ({
         label: t.label,
-        href:  t.seg === "" ? "/dashboard/forms/" : `/dashboard/forms/${formId}/${t.seg}/`,
+        href:  t.seg === "" ? "/dashboard/forms/" : `/dashboard/forms/${formId}/${t.seg}/${idQuerySuffix}`,
         icon:  t.icon,
         seg:   t.seg,
       }))

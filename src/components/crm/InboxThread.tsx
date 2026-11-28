@@ -96,7 +96,8 @@ export const InboxThread = component$((props: {
             class="view-profile-btn"
             onClick$={() => {
               window.sessionStorage.setItem("__bk_view_contact_id", c.id);
-              nav(`/dashboard/crm/default/`);
+              window.sessionStorage.setItem("__bk_last_view_contact_id", c.id);
+              nav(`/dashboard/crm/default/?id=${encodeURIComponent(c.id)}`);
             }}
             style="font-size:0.75rem;font-weight:600;color:var(--text-primary);text-decoration:none;white-space:nowrap;padding:0.4rem 0.875rem;border:1px solid var(--border);border-radius:2rem;background:var(--surface-3);transition:background 0.15s;cursor:pointer;"
           >

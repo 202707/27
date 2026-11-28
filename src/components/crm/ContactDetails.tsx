@@ -291,7 +291,8 @@ export const ContactDetails = component$((props: {
           onClick$={(e) => {
             e.preventDefault();
             window.sessionStorage.setItem("__bk_view_contact_id", c.id);
-            nav("/dashboard/crm/default/");
+            window.sessionStorage.setItem("__bk_last_view_contact_id", c.id);
+            nav(`/dashboard/crm/default/?id=${encodeURIComponent(c.id)}`);
           }}
         >
           View Full Profile (Timeline & Deals) →

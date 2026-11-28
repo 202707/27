@@ -18,6 +18,12 @@ import { AppsDashboardCard } from "~/components/AppsDashboardCard";
 import { MobileAppDock } from "~/components/MobileAppDock";
 import { designSystem } from "~/lib/design-system";
 import { useAppContext } from "~/lib/app-context";
+import {
+  type OpenAppTab,
+  detectDesktopEnvironment,
+  saveAppTabs,
+  slugifyAppId,
+} from "~/lib/app-tabs";
 import { invoke } from "@tauri-apps/api/core";
 import { version } from "../../../package.json";
 
@@ -618,8 +624,64 @@ export default component$(() => {
     return filteredApps.value.length > 0;
   });
 
+  // ── Desktop app-tab registration helper ────────────────────────────────────
+  const registerOpenAppTab = $((tabMeta: {
+    id: string;
+    name: string;
+    color: string;
+    iconId: string;
+    baseHref: string;
+  }) => {
+    const { isDesktop } = detectDesktopEnvironment();
+    if (!isDesktop) return;
+
+    const current = ctx.openAppTabs.value;
+    const existing = current.find((t) => t.id === tabMeta.id);
+    const matchPrefixes = tabMeta.id === "links" ? ["/dashboard/c"] : undefined;
+
+    if (existing) {
+      ctx.activeAppTabId.value = existing.id;
+      ctx.appTabsRevealNonce.value = ctx.appTabsRevealNonce.value + 1;
+      saveAppTabs(ctx.activeProfileId.value, current, existing.id);
+      return;
+    }
+
+    const newTab: OpenAppTab = {
+      id: tabMeta.id,
+      name: tabMeta.name,
+      color: tabMeta.color,
+      iconId: tabMeta.iconId,
+      baseHref: tabMeta.baseHref,
+      matchPrefixes,
+      lastPath: tabMeta.baseHref,
+      openedAt: Date.now(),
+    };
+    const nextTabs = [...current, newTab];
+    ctx.openAppTabs.value = nextTabs;
+    ctx.activeAppTabId.value = newTab.id;
+    ctx.appTabsRevealNonce.value = ctx.appTabsRevealNonce.value + 1;
+    saveAppTabs(ctx.activeProfileId.value, nextTabs, newTab.id);
+  });
+
+  const makeOpenHandler = (
+    id: string,
+    name: string,
+    color: string,
+    iconId: string,
+    baseHref: string
+  ): QRL<() => void> =>
+    $(() => {
+      registerOpenAppTab({ id, name, color, iconId, baseHref });
+    });
+
   // ── Install handler factory ───────────────────────────────────────────────
-  const makeInstallHandler = (appId: string, href: string): QRL<() => void> =>
+  const makeInstallHandler = (
+    appId: string,
+    href: string,
+    name?: string,
+    color?: string,
+    iconId?: string
+  ): QRL<() => void> =>
     $(async () => {
       if (installingApp.value) return; // already installing something
       installingApp.value = appId;
@@ -628,6 +690,13 @@ export default component$(() => {
         installedAppsList.value = updated;
         appsSessionCache.current = updated;
         ctx.installedApps.value = updated;
+        registerOpenAppTab({
+          id: appId,
+          name: name || appId,
+          color: color || "#6366F1",
+          iconId: iconId || appId,
+          baseHref: href,
+        });
         // Navigate to the app after install
         nav(href);
       } catch (e) {
@@ -680,6 +749,10 @@ export default component$(() => {
   const isLinksInstalled = installedAppsList.value.includes("links") || installedAppsList.value.includes("link-in-bio") || installedAppsList.value.includes("link_in_bio");
 
   const renderAppCard = (app: AppItem, index: number, layout: "grid" | "list") => {
+    const tabId = app.id ?? slugifyAppId(app.name);
+    const existingTab = ctx.openAppTabs.value.find((t) => t.id === tabId);
+    const resumeHref = existingTab?.lastPath || app.href;
+
     if (app.id) {
       const isInstalled =
         (app.id === "store"
@@ -694,7 +767,7 @@ export default component$(() => {
       return (
         <AppsDashboardCard
           key={app.id}
-          href={cardUpgradeRequired ? "/dashboard/settings?tab=plan" : app.href}
+          href={cardUpgradeRequired ? "/dashboard/settings?tab=plan" : resumeHref}
           backgroundImageUrl=""
           label={cardUpgradeRequired ? "PREMIUM" : (isInstalled ? "INSTALLED" : "INSTALL")}
           title={app.name}
@@ -708,17 +781,19 @@ export default component$(() => {
           isInstalled={isInstalled && !cardUpgradeRequired}
           installing={isInstalling}
           upgradeRequired={cardUpgradeRequired}
-          onInstall$={cardUpgradeRequired ? $(() => { nav("/dashboard/settings?tab=plan") }) : makeInstallHandler(app.id, app.href)}
+          onOpen$={cardUpgradeRequired ? undefined : makeOpenHandler(tabId, app.name, app.color, app.iconId, app.href)}
+          onInstall$={cardUpgradeRequired ? $(() => { nav("/dashboard/settings?tab=plan") }) : makeInstallHandler(app.id, app.href, app.name, app.color, app.iconId)}
           layout={layout}
         />
       );
     }
 
     if (app.category === "Business & POS" && app.href.startsWith("/dashboard/shop/")) {
+      const shopSubTab = isShopInstalled ? existingTab : undefined;
       return (
         <AppsDashboardCard
           key={app.name}
-          href={isShopInstalled ? app.href : (showUpgrade ? "/dashboard/settings?tab=plan" : "/dashboard/shop")}
+          href={isShopInstalled ? (shopSubTab?.lastPath || app.href) : (showUpgrade ? "/dashboard/settings?tab=plan" : "/dashboard/shop")}
           backgroundImageUrl=""
           label={isShopInstalled ? "ACTIVE" : "REQUIRES SHOP"}
           title={app.name === "Products" ? "Products & Inventory" : app.name === "Restaurant" ? "Restaurant & Café" : app.name === "Hotel / Stays" ? "Hotel & Stays" : app.name}
@@ -732,7 +807,8 @@ export default component$(() => {
           isInstalled={isShopInstalled}
           installing={installingApp.value === "shop"}
           faded={!isShopInstalled}
-          onInstall$={isShopInstalled ? undefined : (showUpgrade ? $(() => { nav("/dashboard/settings?tab=plan"); }) : makeInstallHandler("shop", "/dashboard/shop"))}
+          onOpen$={isShopInstalled ? makeOpenHandler(tabId, app.name, app.color, app.iconId, app.href) : undefined}
+          onInstall$={isShopInstalled ? undefined : (showUpgrade ? $(() => { nav("/dashboard/settings?tab=plan"); }) : makeInstallHandler("shop", "/dashboard/shop", "Shop", "#F97316", "shop"))}
           layout={layout}
         />
       );
@@ -742,7 +818,7 @@ export default component$(() => {
       return (
         <AppsDashboardCard
           key={app.name}
-          href={isStoreInstalled ? app.href : "/dashboard/store"}
+          href={isStoreInstalled ? resumeHref : "/dashboard/store"}
           backgroundImageUrl=""
           label={isStoreInstalled ? "ACTIVE" : "REQUIRES STORE"}
           title={app.name}
@@ -756,7 +832,8 @@ export default component$(() => {
           isInstalled={isStoreInstalled}
           installing={installingApp.value === "store"}
           faded={!isStoreInstalled}
-          onInstall$={isStoreInstalled ? undefined : makeInstallHandler("store", "/dashboard/store")}
+          onOpen$={isStoreInstalled ? makeOpenHandler(tabId, app.name, app.color, app.iconId, app.href) : undefined}
+          onInstall$={isStoreInstalled ? undefined : makeInstallHandler("store", "/dashboard/store", "Store (Digital)", "#F59E0B", "digital-download")}
           layout={layout}
         />
       );
@@ -767,7 +844,7 @@ export default component$(() => {
     return (
       <AppsDashboardCard
         key={app.name}
-        href={app.href}
+        href={resumeHref}
         disabled={!isLive}
         backgroundImageUrl={layout === "grid" ? "https://cdn.prod.website-files.com/5b964cdb39ac8923aa9f2207/697a6a8b867df1eb08ad63fb_app-bg-1.avif" : ""}
         label={isLive ? liveLabel : "COMING SOON"}
@@ -778,6 +855,7 @@ export default component$(() => {
         footerColor={app.color}
         iconId={app.iconId}
         ctaLabel={isLive ? "Open" : "Soon"}
+        onOpen$={isLive ? makeOpenHandler(tabId, app.name, app.color, app.iconId, app.href) : undefined}
         layout={layout}
       />
     );

@@ -22,6 +22,17 @@ import {
 } from "@builder.io/qwik";
 import { useNavigate, useLocation } from "@builder.io/qwik-city";
 import { AppContext, type AppContextState } from "~/lib/app-context";
+import {
+  type OpenAppTab,
+  detectDesktopEnvironment,
+  findCatalogAppForPath,
+  findMatchingOpenTab,
+  isNonAppShellRoute,
+  loadActiveAppTabId,
+  loadAppTabs,
+  saveAppTabs,
+} from "~/lib/app-tabs";
+import { captureRouteDomDraft, restoreRouteDomDraft } from "~/lib/app-drafts";
 import { CategoryCtx, type CategoryContextState } from "~/lib/category-context";
 import { CommunityCtx, type CommunityContextState } from "~/lib/community-context";
 import { SeoSettingsModal } from "~/components/SeoSettingsModal";
@@ -53,42 +64,42 @@ const PUBLIC_ROUTES = ["/login", "/auth", "/onboarding"];
 
 /** Maps URL path segments → human-readable page names for the native title bar. */
 const ROUTE_LABELS: Record<string, string> = {
-  "/dashboard":                  "Dashboard",
-  "/apps":                       "Apps",
-  "/dashboard/insights":         "Insights",
-  "/dashboard/profile":          "Links",
-  "/dashboard/c/links":          "Links",
-  "/dashboard/store":            "Store",
+  "/dashboard": "Dashboard",
+  "/apps": "Apps",
+  "/dashboard/insights": "Insights",
+  "/dashboard/profile": "Links",
+  "/dashboard/c/links": "Links",
+  "/dashboard/store": "Store",
   "/dashboard/store/digital-download": "Digital Downloads",
-  "/dashboard/store/courses":          "Courses",
-  "/dashboard/store/event":            "Events",
-  "/dashboard/store/listing":          "Listings",
-  "/dashboard/store/meeting":          "Meetings",
-  "/dashboard/store/service":          "Services",
-  "/dashboard/jobs":                   "Jobs",
-  "/dashboard/forms":                  "Forms",
-  "/dashboard/store/sponsorship":      "Sponsorships",
-  "/dashboard/store/webinar":          "Webinars",
-  "/dashboard/community":              "Community",
-  "/sales":                      "Sales",
-  "/subscribers":                "Subscribers",
-  "/dashboard/analytics":        "Analytics",
-  "/affiliate":                  "Affiliate",
-  "/dashboard/agents":           "Agents",
-  "/dashboard/media":            "Media Library",
-  "/dashboard/pages":            "Pages",
-  "/dashboard/deploy":           "Deploy",
-  "/dashboard/crm":              "CRM",
-  "/dashboard/social":           "Social",
-  "/dashboard/accounts":         "Accounts",
-  "/dashboard/tax":              "Tax",
-  "/dashboard/domains":          "Domains",
-  "/dashboard/shop":             "Shop",
-  "/dashboard/shop/restaurant":  "Restaurant",
-  "/dashboard/shop/stays":       "Hotel / Stays",
-  "/dashboard/settings":         "Settings",
+  "/dashboard/store/courses": "Courses",
+  "/dashboard/store/event": "Events",
+  "/dashboard/store/listing": "Listings",
+  "/dashboard/store/meeting": "Meetings",
+  "/dashboard/store/service": "Services",
+  "/dashboard/jobs": "Jobs",
+  "/dashboard/forms": "Forms",
+  "/dashboard/store/sponsorship": "Sponsorships",
+  "/dashboard/store/webinar": "Webinars",
+  "/dashboard/community": "Community",
+  "/sales": "Sales",
+  "/subscribers": "Subscribers",
+  "/dashboard/analytics": "Analytics",
+  "/affiliate": "Affiliate",
+  "/dashboard/agents": "Agents",
+  "/dashboard/media": "Media Library",
+  "/dashboard/pages": "Pages",
+  "/dashboard/deploy": "Deploy",
+  "/dashboard/crm": "CRM",
+  "/dashboard/social": "Social",
+  "/dashboard/accounts": "Accounts",
+  "/dashboard/tax": "Tax",
+  "/dashboard/domains": "Domains",
+  "/dashboard/shop": "Shop",
+  "/dashboard/shop/restaurant": "Restaurant",
+  "/dashboard/shop/stays": "Hotel / Stays",
+  "/dashboard/settings": "Settings",
   "/dashboard/settings/profile": "Profile Settings",
-  "/dashboard/settings/status":  "UserDB Status",
+  "/dashboard/settings/status": "UserDB Status",
 };
 
 function routeLabel(pathname: string): string {
@@ -122,6 +133,10 @@ export default component$(() => {
   const insightsSearchQuery = useSignal("");
   const mobileSidebarOpen = useSignal(false);
   const analytics = useSignal<import("~/lib/app-context").RealAnalyticsState | null>(null);
+  const openAppTabs = useSignal<OpenAppTab[]>([]);
+  const activeAppTabId = useSignal<string | null>(null);
+  const appTabsRevealNonce = useSignal(0);
+  const appTabsBarVisible = useSignal(false);
   const bootStep = useSignal("Initializing...");
 
   // eslint-disable-next-line qwik/no-use-visible-task
@@ -187,54 +202,54 @@ export default component$(() => {
 
   // Provide AppContext to all children
   useContextProvider(AppContext, {
-    license, org, organizations, profiles, activeProfileId, installedApps, theme, loading, viewMode, sidebarMode, agentChatOpen, agentChatWidth, sqlRunnerOpen, sqlRunnerInitialQuery, appsSearchQuery, insightsSearchQuery, mobileSidebarOpen, analytics,
+    license, org, organizations, profiles, activeProfileId, installedApps, theme, loading, viewMode, sidebarMode, agentChatOpen, agentChatWidth, sqlRunnerOpen, sqlRunnerInitialQuery, appsSearchQuery, insightsSearchQuery, mobileSidebarOpen, analytics, openAppTabs, activeAppTabId, appTabsRevealNonce, appTabsBarVisible,
   } satisfies AppContextState);
 
   // ── CategoryCtx — shared between category pages and AppTopbar ────────────
-  const catSlug        = useSignal("");
-  const catProfSlug    = useSignal("");
-  const catProfTitle   = useSignal("");
-  const catHidden      = useSignal(false);
-  const catSeoOpen     = useSignal(false);
+  const catSlug = useSignal("");
+  const catProfSlug = useSignal("");
+  const catProfTitle = useSignal("");
+  const catHidden = useSignal(false);
+  const catSeoOpen = useSignal(false);
   const catSeoSettings = useSignal<import("~/lib/types").LinkPageRow | SettingsRow | null>(null);
-  const catSeoSaving   = useSignal(false);
-  const catOnSeoSave   = useSignal<QRL<(data: any) => Promise<void>> | null>(null);
+  const catSeoSaving = useSignal(false);
+  const catOnSeoSave = useSignal<QRL<(data: any) => Promise<void>> | null>(null);
   const catOnHiddenSave = useSignal<QRL<(hidden: boolean) => Promise<void>> | null>(null);
   const catSidebarCollapsed = useSignal(false);
-  const catActiveTab   = useSignal<"Links" | "Analytics">("Links");
+  const catActiveTab = useSignal<"Links" | "Analytics">("Links");
   useContextProvider(CategoryCtx, {
-    categorySlug:  catSlug,
-    profileSlug:   catProfSlug,
-    profileTitle:  catProfTitle,
-    isHidden:      catHidden,
-    seoOpen:       catSeoOpen,
-    seoSettings:   catSeoSettings,
-    seoSaving:     catSeoSaving,
-    onSeoSave$:    catOnSeoSave,
+    categorySlug: catSlug,
+    profileSlug: catProfSlug,
+    profileTitle: catProfTitle,
+    isHidden: catHidden,
+    seoOpen: catSeoOpen,
+    seoSettings: catSeoSettings,
+    seoSaving: catSeoSaving,
+    onSeoSave$: catOnSeoSave,
     onHiddenSave$: catOnHiddenSave,
     sidebarCollapsed: catSidebarCollapsed,
-    activeTab:     catActiveTab,
+    activeTab: catActiveTab,
   } satisfies CategoryContextState);
 
   // ── FormsBuilderCtx — shared between forms edit page and AppTopbar ───────────
-  const fbTitle      = useSignal("");
-  const fbDirty      = useSignal(false);
-  const fbSaving     = useSignal(false);
-  const fbPublished  = useSignal(false);
+  const fbTitle = useSignal("");
+  const fbDirty = useSignal(false);
+  const fbSaving = useSignal(false);
+  const fbPublished = useSignal(false);
   const fbPublishing = useSignal(false);
-  const fbDoSave     = useSignal<QRL<() => Promise<void>> | null>(null);
-  const fbTogglePub  = useSignal<QRL<() => Promise<void>> | null>(null);
+  const fbDoSave = useSignal<QRL<() => Promise<void>> | null>(null);
+  const fbTogglePub = useSignal<QRL<() => Promise<void>> | null>(null);
   useContextProvider(FormsBuilderCtx, {
-    formTitle:     fbTitle,
-    dirty:         fbDirty,
-    saving:        fbSaving,
-    published:     fbPublished,
-    publishing:    fbPublishing,
-    doSave:        $(async () => { if (fbDoSave.value) await fbDoSave.value(); }),
+    formTitle: fbTitle,
+    dirty: fbDirty,
+    saving: fbSaving,
+    published: fbPublished,
+    publishing: fbPublishing,
+    doSave: $(async () => { if (fbDoSave.value) await fbDoSave.value(); }),
     togglePublish: $(async () => { if (fbTogglePub.value) await fbTogglePub.value(); }),
     // expose the writable signal slots so the edit page can install its QRLs
-    _doSaveSlot:     fbDoSave,
-    _togglePubSlot:  fbTogglePub,
+    _doSaveSlot: fbDoSave,
+    _togglePubSlot: fbTogglePub,
   });
 
   // ── CommunityCtx ─────────────────────────────────────────────────────────────
@@ -260,7 +275,7 @@ export default component$(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.ctrlKey && e.key.toLowerCase() === "f") {
         e.preventDefault();
-        import("~/lib/ipc").then(({ toggleFullscreen }) => toggleFullscreen()).catch(() => {});
+        import("~/lib/ipc").then(({ toggleFullscreen }) => toggleFullscreen()).catch(() => { });
       }
       // Cmd+Shift+N / Ctrl+Shift+N: Open New Window for active profile
       if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "n") {
@@ -269,7 +284,7 @@ export default component$(() => {
         if (activeProfileId.value) {
           import("~/lib/ipc").then(({ openProfileWindow }) => {
             openProfileWindow(activeProfileId.value!, curProfile?.title);
-          }).catch(() => {});
+          }).catch(() => { });
         }
       }
     };
@@ -324,10 +339,10 @@ export default component$(() => {
         import("~/lib/ipc").then(({ getActiveProfileId, switchProject }) => {
           getActiveProfileId().then(currentRustId => {
             if (currentRustId && currentRustId !== myProfile) {
-              switchProject(myProfile).catch(() => {});
+              switchProject(myProfile).catch(() => { });
             }
-          }).catch(() => {});
-        }).catch(() => {});
+          }).catch(() => { });
+        }).catch(() => { });
       }
     };
     window.addEventListener("focus", onWindowFocus);
@@ -359,6 +374,157 @@ export default component$(() => {
       .catch(() => { document.title = title; }); // fallback for web/dev
   });
 
+  // ── Desktop App Tabs: restore per-profile tabs & sync lastPath on route change ─
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(({ track }) => {
+    const profileId = track(() => activeProfileId.value);
+    const { isDesktop } = detectDesktopEnvironment();
+    if (!isDesktop || !profileId) return;
+
+    const restored = loadAppTabs(profileId);
+    const restoredActive = loadActiveAppTabId(profileId);
+    openAppTabs.value = restored;
+    activeAppTabId.value = restoredActive;
+  });
+
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(({ track }) => {
+    const pathname = track(() => loc.url.pathname);
+    const search = track(() => loc.url.search);
+    const isBooting = track(() => loading.value);
+    const profileId = activeProfileId.value;
+
+    const { isDesktop } = detectDesktopEnvironment();
+    if (!isDesktop || isBooting || !profileId) return;
+
+    const fullPath = `${pathname}${search}`;
+    const currentTabs = openAppTabs.value;
+
+    if (isNonAppShellRoute(pathname)) {
+      if (activeAppTabId.value !== null) {
+        activeAppTabId.value = null;
+        saveAppTabs(profileId, currentTabs, null);
+      }
+      return;
+    }
+
+    const matchedOpen = findMatchingOpenTab(currentTabs, pathname, activeAppTabId.value);
+    if (matchedOpen) {
+      let changed = false;
+      const nextTabs = currentTabs.map((t) => {
+        if (t.id === matchedOpen.id && t.lastPath !== fullPath) {
+          changed = true;
+          return { ...t, lastPath: fullPath };
+        }
+        return t;
+      });
+      if (changed) {
+        openAppTabs.value = nextTabs;
+      }
+      if (activeAppTabId.value !== matchedOpen.id) {
+        activeAppTabId.value = matchedOpen.id;
+        changed = true;
+      }
+      if (changed) {
+        saveAppTabs(profileId, nextTabs, matchedOpen.id);
+      }
+      return;
+    }
+
+    // Auto-register app tab when navigating directly (e.g., via sidebar or deep link)
+    const catalogEntry = findCatalogAppForPath(pathname);
+    if (catalogEntry) {
+      const newTab: OpenAppTab = {
+        id: catalogEntry.id,
+        name: catalogEntry.name,
+        color: catalogEntry.color,
+        iconId: catalogEntry.iconId,
+        baseHref: catalogEntry.baseHref,
+        matchPrefixes: catalogEntry.matchPrefixes,
+        lastPath: fullPath,
+        openedAt: Date.now(),
+      };
+      const nextTabs = [...currentTabs, newTab];
+      openAppTabs.value = nextTabs;
+      activeAppTabId.value = newTab.id;
+      appTabsRevealNonce.value = appTabsRevealNonce.value + 1;
+      saveAppTabs(profileId, nextTabs, newTab.id);
+    }
+  });
+
+  // Sync tab lastPath when a dynamic [id] page resolves its ID from sessionStorage
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(({ cleanup }) => {
+    const { isDesktop } = detectDesktopEnvironment();
+    if (!isDesktop) return;
+
+    const onSyncTabPath = (e: Event) => {
+      const detail = (e as CustomEvent<{ pathname?: string; path?: string }>).detail;
+      if (!detail?.pathname || !detail?.path) return;
+      const profileId = activeProfileId.value;
+      if (!profileId) return;
+
+      const currentTabs = openAppTabs.value;
+      const matched = findMatchingOpenTab(currentTabs, detail.pathname, activeAppTabId.value);
+      if (!matched || matched.lastPath === detail.path) return;
+
+      const nextTabs = currentTabs.map((t) =>
+        t.id === matched.id ? { ...t, lastPath: detail.path! } : t
+      );
+      openAppTabs.value = nextTabs;
+      saveAppTabs(profileId, nextTabs, activeAppTabId.value);
+    };
+
+    window.addEventListener("bk-sync-app-tab-path", onSyncTabPath);
+    cleanup(() => window.removeEventListener("bk-sync-app-tab-path", onSyncTabPath));
+  });
+
+  // Mark user-edited form inputs & restore per-route DOM/scroll drafts across tab switches
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(({ cleanup }) => {
+    const { isDesktop } = detectDesktopEnvironment();
+    if (!isDesktop) return;
+
+    const markEdited = (e: Event) => {
+      const target = e.target as HTMLElement | null;
+      if (!target || typeof target.setAttribute !== "function") return;
+      if (target.closest('[data-bk-structured-editor="true"]')) return;
+      if (target.matches('input, textarea, select, [contenteditable="true"]')) {
+        const t = (target.getAttribute("type") || "").toLowerCase();
+        if (t !== "search" && t !== "password" && t !== "file") {
+          target.setAttribute("data-bk-user-edited", "1");
+        }
+      }
+    };
+
+    document.addEventListener("input", markEdited, true);
+    document.addEventListener("change", markEdited, true);
+    cleanup(() => {
+      document.removeEventListener("input", markEdited, true);
+      document.removeEventListener("change", markEdited, true);
+    });
+  });
+
+  // eslint-disable-next-line qwik/no-use-visible-task
+  useVisibleTask$(({ track, cleanup }) => {
+    const pathname = track(() => loc.url.pathname);
+    const search = track(() => loc.url.search);
+    const isBooting = track(() => loading.value);
+    const profileId = activeProfileId.value;
+    const { isDesktop } = detectDesktopEnvironment();
+    if (!isDesktop || isBooting || !profileId) return;
+
+    const fullPath = `${pathname}${search}`;
+    const t1 = setTimeout(() => restoreRouteDomDraft(profileId, fullPath), 120);
+    const t2 = setTimeout(() => restoreRouteDomDraft(profileId, fullPath), 420);
+
+    cleanup(() => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+      captureRouteDomDraft(profileId, fullPath);
+    });
+  });
+
 
   // Boot sequence — runs once on mount and on auth-changed
   // eslint-disable-next-line qwik/no-use-visible-task
@@ -369,225 +535,225 @@ export default component$(() => {
       const path = loc.url.pathname;
       const isPublic = PUBLIC_ROUTES.some((r) => path.startsWith(r));
 
-    try {
-      // ── Step 1: Check keychain session (instant, no network) ────────────────
-      bootStep.value = "Checking session...";
-      const session = await authStatus();
+      try {
+        // ── Step 1: Check keychain session (instant, no network) ────────────────
+        bootStep.value = "Checking session...";
+        const session = await authStatus();
 
-      if (!session && !isPublic) {
-        nav("/login", { replaceState: true });
-        loading.value = false;
-        return;
-      }
+        if (!session && !isPublic) {
+          nav("/login", { replaceState: true });
+          loading.value = false;
+          return;
+        }
 
-      // ── Step 2: Wait for Central DB to be ready (max 3s, 150ms polls) ───────
-      // Rust setup_app() connects Turso async — this eliminates the startup race.
-      // First check is instant (DB is usually ready by the time the frontend loads).
-      bootStep.value = "Connecting to database...";
-      const DB_READY_TIMEOUT = 3_000;
-      const DB_POLL_MS = 150;
-      const dbStart = Date.now();
-      let dbReady = false;
-      try { dbReady = await isCentralDbReady(); } catch { /* not ready yet */ }
-      while (!dbReady && Date.now() - dbStart < DB_READY_TIMEOUT) {
-        await new Promise((r) => setTimeout(r, DB_POLL_MS));
+        // ── Step 2: Wait for Central DB to be ready (max 3s, 150ms polls) ───────
+        // Rust setup_app() connects Turso async — this eliminates the startup race.
+        // First check is instant (DB is usually ready by the time the frontend loads).
+        bootStep.value = "Connecting to database...";
+        const DB_READY_TIMEOUT = 3_000;
+        const DB_POLL_MS = 150;
+        const dbStart = Date.now();
+        let dbReady = false;
         try { dbReady = await isCentralDbReady(); } catch { /* not ready yet */ }
-      }
-      if (!dbReady) console.warn("Central DB readiness timeout — proceeding anyway");
-
-      // ── Step 3: Load license + org + profiles + apps + invites ─────────────────────────
-      bootStep.value = "Loading data...";
-      let bootErr = "";
-      const [lic, fetchedOrg, fetchedProfiles, fetchedOrganizations, fetchedInvites] = await Promise.all([
-        getLicenseStatus().catch((e) => { bootErr += `LicErr:${e} `; return null; }),
-        getOrganization().catch((e) => { bootErr += `OrgErr:${e} `; return null; }),
-        getProjects().catch((e) => { bootErr += `ProjErr:${e} `; return [] as Profile[]; }),
-        getUserOrganizations().catch((e) => { bootErr += `UserOrgErr:${e} `; return [] as Organization[]; }),
-        import("@tauri-apps/api/core").then(m => m.invoke("get_my_pending_invites")).catch((e) => { bootErr += `InvErr:${e} `; return [] as any[]; }),
-      ]) as [LicenseStatus | null, Organization | null, Profile[], Organization[], any[]];
-
-      if (bootErr) {
-        console.warn("[boot] Non-fatal boot warnings:", bootErr);
-      }
-
-      // Save invites to a new signal
-      pendingInvites.value = fetchedInvites;
-
-      let activeOrg = fetchedOrg;
-      let finalProfiles = fetchedProfiles;
-
-      // If org not in Rust state yet but user has orgs, auto-switch to first one
-      if (!activeOrg && fetchedOrganizations.length > 0) {
-        bootStep.value = "Switching organization...";
-        activeOrg = fetchedOrganizations[0];
-        try {
-          const { switchOrganization, getProjects: refetchProjects } = await import("~/lib/ipc");
-          await switchOrganization(activeOrg.id);
-          finalProfiles = await refetchProjects().catch(() => [] as Profile[]);
-        } catch (e) {
-          console.error("Auto-switch org failed:", e);
+        while (!dbReady && Date.now() - dbStart < DB_READY_TIMEOUT) {
+          await new Promise((r) => setTimeout(r, DB_POLL_MS));
+          try { dbReady = await isCentralDbReady(); } catch { /* not ready yet */ }
         }
-      }
+        if (!dbReady) console.warn("Central DB readiness timeout — proceeding anyway");
 
-      // If still no profiles AND we have an active session, retry once after 400ms.
-      // Mobile can have a slight delay between DB connect completing and queries succeeding.
-      if (finalProfiles.length === 0 && session) {
-        console.warn("[boot] No profiles on first attempt — retrying in 400ms...");
-        await new Promise((r) => setTimeout(r, 400));
-        try {
-          const { getProjects: refetchProjects, getUserOrganizations: refetchOrgs } = await import("~/lib/ipc");
-          const [retryProfiles, retryOrgs] = await Promise.all([
-            refetchProjects().catch(() => [] as Profile[]),
-            refetchOrgs().catch(() => [] as Organization[]),
-          ]);
-          if (retryProfiles.length > 0) {
-            finalProfiles = retryProfiles;
-            console.log("[boot] Retry succeeded, got profiles:", retryProfiles.length);
-          }
-          if (retryOrgs.length > 0 && !activeOrg) {
-            activeOrg = retryOrgs[0];
-            fetchedOrganizations.push(...retryOrgs);
-          }
-        } catch (e) {
-          console.error("[boot] Retry failed:", e);
-        }
-      }
+        // ── Step 3: Load license + org + profiles + apps + invites ─────────────────────────
+        bootStep.value = "Loading data...";
+        let bootErr = "";
+        const [lic, fetchedOrg, fetchedProfiles, fetchedOrganizations, fetchedInvites] = await Promise.all([
+          getLicenseStatus().catch((e) => { bootErr += `LicErr:${e} `; return null; }),
+          getOrganization().catch((e) => { bootErr += `OrgErr:${e} `; return null; }),
+          getProjects().catch((e) => { bootErr += `ProjErr:${e} `; return [] as Profile[]; }),
+          getUserOrganizations().catch((e) => { bootErr += `UserOrgErr:${e} `; return [] as Organization[]; }),
+          import("@tauri-apps/api/core").then(m => m.invoke("get_my_pending_invites")).catch((e) => { bootErr += `InvErr:${e} `; return [] as any[]; }),
+        ]) as [LicenseStatus | null, Organization | null, Profile[], Organization[], any[]];
 
-      // ── Step 4: Resolve active profile ───────────────────────────────────────
-      // Priority:
-      //   1. ?switch=profileId or ?profile=profileId — explicit window / sidebar navigation
-      //   2. sessionStorage (bk-window-profile) — strictly isolated per window on reload
-      //   3. Rust in-memory state  — survives webview reloads if single window
-      //   4. localStorage (bk-active-profile) — global fallback on fresh app launch
-      //   5. First profile  — fallback on first ever launch
-      const searchParams = new URLSearchParams(window.location.search);
-      const switchParam = searchParams.get("switch") || searchParams.get("profile");
-      const windowStoredId = typeof sessionStorage !== "undefined" ? sessionStorage.getItem("bk-window-profile") : null;
-      const requestedId = switchParam || windowStoredId || null;
-
-      // Check Rust state (survives webview reload)
-      let rustActiveId: string | null = null;
-      try { rustActiveId = await getActiveProfileId(); } catch {}
-
-      // localStorage fallback (survives app restart)
-      const storedId = localStorage.getItem("bk-active-profile");
-
-      const resolvedId =
-        (requestedId && finalProfiles.find(p => p.id === requestedId) ? requestedId : null) ??
-        (rustActiveId && finalProfiles.find(p => p.id === rustActiveId) ? rustActiveId : null) ??
-        (storedId   && finalProfiles.find(p => p.id === storedId)   ? storedId   : null) ??
-        finalProfiles[0]?.id ?? null;
-
-      // Persist choice so window reload retains its own profile & app restart remembers
-      if (resolvedId) {
-        if (typeof sessionStorage !== "undefined") sessionStorage.setItem("bk-window-profile", resolvedId);
-        localStorage.setItem("bk-active-profile", resolvedId);
-      } else {
-        if (typeof sessionStorage !== "undefined") sessionStorage.removeItem("bk-window-profile");
-        localStorage.removeItem("bk-active-profile");
-      }
-
-      license.value = lic;
-      org.value = activeOrg;
-      profiles.value = finalProfiles;
-      organizations.value = fetchedOrganizations.length > 0
-        ? fetchedOrganizations
-        : activeOrg ? [activeOrg] : [];
-      activeProfileId.value = resolvedId;
-
-      // Sync Rust state to the resolved profile and fetch apps
-      if (resolvedId) {
-        bootStep.value = "Connecting to profile...";
-        try {
-          await Promise.race([
-            switchProject(resolvedId),
-            new Promise((_, reject) => setTimeout(() => reject(new Error("switchProject timeout")), 6000)),
-          ]);
-          console.log("[boot] switchProject OK for:", resolvedId);
-          // If requestedId was from an invited/team org outside initial finalProfiles, refresh org, profiles & license
-          if (requestedId && !finalProfiles.some(p => p.id === requestedId)) {
-            const [syncedOrg, syncedProfiles, syncedLic] = await Promise.all([
-              getOrganization().catch(() => null),
-              getProjects().catch(() => [] as Profile[]),
-              getLicenseStatus().catch(() => null),
-            ]);
-            if (syncedOrg) org.value = syncedOrg;
-            if (syncedProfiles.length > 0) {
-              finalProfiles = syncedProfiles;
-              profiles.value = syncedProfiles;
-            }
-            if (syncedLic) license.value = syncedLic;
-          }
-        } catch (e) {
-          console.warn("[boot] switchProject notice:", e);
+        if (bootErr) {
+          console.warn("[boot] Non-fatal boot warnings:", bootErr);
         }
 
-        // Fetch installed apps
-        bootStep.value = "Fetching apps...";
-        try {
-          const { invoke } = await import("@tauri-apps/api/core");
-          const [apps, s] = await Promise.race([
-            Promise.all([
-              invoke<string[]>("get_installed_apps").catch(() => []),
-              invoke<any>("get_settings").catch(() => null),
-            ]),
-            new Promise<any>((resolve) => setTimeout(() => resolve([[], null]), 4000)),
-          ]);
-          installedApps.value = apps || [];
-          if (s?.currency) {
-            const { setGlobalCurrency } = await import("~/lib/fin-format");
-            setGlobalCurrency(s.currency);
-          }
-        } catch (e) {
-          console.error("[boot] get_installed_apps FAILED:", e);
-          installedApps.value = [];
-        }
+        // Save invites to a new signal
+        pendingInvites.value = fetchedInvites;
 
-        // Log full Rust state so we can diagnose which guard is None
-        try {
-          const debug = await Promise.race([
-            (window as any).__TAURI__?.core?.invoke?.("get_app_debug") ??
-              import("@tauri-apps/api/core").then(m => m.invoke("get_app_debug")),
-            new Promise<string>((resolve) => setTimeout(() => resolve("timeout"), 2000)),
-          ]);
-          console.log("[boot] Rust state:", debug);
-        } catch (e) { /* web mode — ignore */ }
-      }
+        let activeOrg = fetchedOrg;
+        let finalProfiles = fetchedProfiles;
 
-      // Check if active profile's UserDB needs provisioning or configuration.
-      // Uses lightweight get_provision_status (Central DB only — no UserDB queries).
-      if (resolvedId && !isPublic) {
-        bootStep.value = "Checking database status...";
-        const statusPath = "/dashboard/settings/status";
-        const credsPath = "/dashboard/settings/credentials";
-        const onboardingPath = "/onboarding";
-        if (path !== statusPath && path !== credsPath && path !== onboardingPath) {
+        // If org not in Rust state yet but user has orgs, auto-switch to first one
+        if (!activeOrg && fetchedOrganizations.length > 0) {
+          bootStep.value = "Switching organization...";
+          activeOrg = fetchedOrganizations[0];
           try {
-            const ps = await Promise.race([
-              getProvisionStatus(),
-              new Promise<any>((_, reject) => setTimeout(() => reject(new Error("getProvisionStatus timeout")), 4000)),
-            ]);
-            if (ps.has_userdb === false) {
-              localStorage.removeItem(`bk-provisioned-${resolvedId}`);
-              nav(onboardingPath);
-              return;
-            }
-            if (!ps.last_provisioned_at) {
-              localStorage.removeItem(`bk-provisioned-${resolvedId}`);
-              nav(statusPath);
-              return;
-            }
-            localStorage.setItem(`bk-provisioned-${resolvedId}`, String(ps.last_provisioned_at));
+            const { switchOrganization, getProjects: refetchProjects } = await import("~/lib/ipc");
+            await switchOrganization(activeOrg.id);
+            finalProfiles = await refetchProjects().catch(() => [] as Profile[]);
           } catch (e) {
-            console.warn("[boot] getProvisionStatus check:", e);
+            console.error("Auto-switch org failed:", e);
           }
         }
-      }
 
-      // Clean ?switch= from URL so refreshes don't re-fire the switch
-      if (requestedId) {
-        window.history.replaceState({}, "", window.location.pathname);
-      }
+        // If still no profiles AND we have an active session, retry once after 400ms.
+        // Mobile can have a slight delay between DB connect completing and queries succeeding.
+        if (finalProfiles.length === 0 && session) {
+          console.warn("[boot] No profiles on first attempt — retrying in 400ms...");
+          await new Promise((r) => setTimeout(r, 400));
+          try {
+            const { getProjects: refetchProjects, getUserOrganizations: refetchOrgs } = await import("~/lib/ipc");
+            const [retryProfiles, retryOrgs] = await Promise.all([
+              refetchProjects().catch(() => [] as Profile[]),
+              refetchOrgs().catch(() => [] as Organization[]),
+            ]);
+            if (retryProfiles.length > 0) {
+              finalProfiles = retryProfiles;
+              console.log("[boot] Retry succeeded, got profiles:", retryProfiles.length);
+            }
+            if (retryOrgs.length > 0 && !activeOrg) {
+              activeOrg = retryOrgs[0];
+              fetchedOrganizations.push(...retryOrgs);
+            }
+          } catch (e) {
+            console.error("[boot] Retry failed:", e);
+          }
+        }
+
+        // ── Step 4: Resolve active profile ───────────────────────────────────────
+        // Priority:
+        //   1. ?switch=profileId or ?profile=profileId — explicit window / sidebar navigation
+        //   2. sessionStorage (bk-window-profile) — strictly isolated per window on reload
+        //   3. Rust in-memory state  — survives webview reloads if single window
+        //   4. localStorage (bk-active-profile) — global fallback on fresh app launch
+        //   5. First profile  — fallback on first ever launch
+        const searchParams = new URLSearchParams(window.location.search);
+        const switchParam = searchParams.get("switch") || searchParams.get("profile");
+        const windowStoredId = typeof sessionStorage !== "undefined" ? sessionStorage.getItem("bk-window-profile") : null;
+        const requestedId = switchParam || windowStoredId || null;
+
+        // Check Rust state (survives webview reload)
+        let rustActiveId: string | null = null;
+        try { rustActiveId = await getActiveProfileId(); } catch { }
+
+        // localStorage fallback (survives app restart)
+        const storedId = localStorage.getItem("bk-active-profile");
+
+        const resolvedId =
+          (requestedId && finalProfiles.find(p => p.id === requestedId) ? requestedId : null) ??
+          (rustActiveId && finalProfiles.find(p => p.id === rustActiveId) ? rustActiveId : null) ??
+          (storedId && finalProfiles.find(p => p.id === storedId) ? storedId : null) ??
+          finalProfiles[0]?.id ?? null;
+
+        // Persist choice so window reload retains its own profile & app restart remembers
+        if (resolvedId) {
+          if (typeof sessionStorage !== "undefined") sessionStorage.setItem("bk-window-profile", resolvedId);
+          localStorage.setItem("bk-active-profile", resolvedId);
+        } else {
+          if (typeof sessionStorage !== "undefined") sessionStorage.removeItem("bk-window-profile");
+          localStorage.removeItem("bk-active-profile");
+        }
+
+        license.value = lic;
+        org.value = activeOrg;
+        profiles.value = finalProfiles;
+        organizations.value = fetchedOrganizations.length > 0
+          ? fetchedOrganizations
+          : activeOrg ? [activeOrg] : [];
+        activeProfileId.value = resolvedId;
+
+        // Sync Rust state to the resolved profile and fetch apps
+        if (resolvedId) {
+          bootStep.value = "Connecting to profile...";
+          try {
+            await Promise.race([
+              switchProject(resolvedId),
+              new Promise((_, reject) => setTimeout(() => reject(new Error("switchProject timeout")), 6000)),
+            ]);
+            console.log("[boot] switchProject OK for:", resolvedId);
+            // If requestedId was from an invited/team org outside initial finalProfiles, refresh org, profiles & license
+            if (requestedId && !finalProfiles.some(p => p.id === requestedId)) {
+              const [syncedOrg, syncedProfiles, syncedLic] = await Promise.all([
+                getOrganization().catch(() => null),
+                getProjects().catch(() => [] as Profile[]),
+                getLicenseStatus().catch(() => null),
+              ]);
+              if (syncedOrg) org.value = syncedOrg;
+              if (syncedProfiles.length > 0) {
+                finalProfiles = syncedProfiles;
+                profiles.value = syncedProfiles;
+              }
+              if (syncedLic) license.value = syncedLic;
+            }
+          } catch (e) {
+            console.warn("[boot] switchProject notice:", e);
+          }
+
+          // Fetch installed apps
+          bootStep.value = "Fetching apps...";
+          try {
+            const { invoke } = await import("@tauri-apps/api/core");
+            const [apps, s] = await Promise.race([
+              Promise.all([
+                invoke<string[]>("get_installed_apps").catch(() => []),
+                invoke<any>("get_settings").catch(() => null),
+              ]),
+              new Promise<any>((resolve) => setTimeout(() => resolve([[], null]), 4000)),
+            ]);
+            installedApps.value = apps || [];
+            if (s?.currency) {
+              const { setGlobalCurrency } = await import("~/lib/fin-format");
+              setGlobalCurrency(s.currency);
+            }
+          } catch (e) {
+            console.error("[boot] get_installed_apps FAILED:", e);
+            installedApps.value = [];
+          }
+
+          // Log full Rust state so we can diagnose which guard is None
+          try {
+            const debug = await Promise.race([
+              (window as any).__TAURI__?.core?.invoke?.("get_app_debug") ??
+              import("@tauri-apps/api/core").then(m => m.invoke("get_app_debug")),
+              new Promise<string>((resolve) => setTimeout(() => resolve("timeout"), 2000)),
+            ]);
+            console.log("[boot] Rust state:", debug);
+          } catch (e) { /* web mode — ignore */ }
+        }
+
+        // Check if active profile's UserDB needs provisioning or configuration.
+        // Uses lightweight get_provision_status (Central DB only — no UserDB queries).
+        if (resolvedId && !isPublic) {
+          bootStep.value = "Checking database status...";
+          const statusPath = "/dashboard/settings/status";
+          const credsPath = "/dashboard/settings/credentials";
+          const onboardingPath = "/onboarding";
+          if (path !== statusPath && path !== credsPath && path !== onboardingPath) {
+            try {
+              const ps = await Promise.race([
+                getProvisionStatus(),
+                new Promise<any>((_, reject) => setTimeout(() => reject(new Error("getProvisionStatus timeout")), 4000)),
+              ]);
+              if (ps.has_userdb === false) {
+                localStorage.removeItem(`bk-provisioned-${resolvedId}`);
+                nav(onboardingPath);
+                return;
+              }
+              if (!ps.last_provisioned_at) {
+                localStorage.removeItem(`bk-provisioned-${resolvedId}`);
+                nav(statusPath);
+                return;
+              }
+              localStorage.setItem(`bk-provisioned-${resolvedId}`, String(ps.last_provisioned_at));
+            } catch (e) {
+              console.warn("[boot] getProvisionStatus check:", e);
+            }
+          }
+        }
+
+        // Clean ?switch= from URL so refreshes don't re-fire the switch
+        if (requestedId) {
+          window.history.replaceState({}, "", window.location.pathname);
+        }
 
         // Only redirect to /onboarding when no profiles exist.
         // If profiles loaded, the user has data — don't send them to onboarding.
@@ -644,7 +810,7 @@ export default component$(() => {
   });
 
 
-  const path     = loc.url.pathname;
+  const path = loc.url.pathname;
   const isPublic = PUBLIC_ROUTES.some((r) => path.startsWith(r));
 
   // Public routes — no shell
@@ -691,8 +857,8 @@ export default component$(() => {
     sidebarMode.value === "hidden"
       ? "0px"
       : sidebarMode.value === "collapsed"
-      ? "var(--sidebar-collapsed-width, 3.6rem)"
-      : "14rem";
+        ? "var(--sidebar-collapsed-width, 3.6rem)"
+        : "14rem";
 
   const agentPanelWidthVal = agentChatOpen.value ? `${agentChatWidth.value}px` : "0px";
 
@@ -707,7 +873,7 @@ export default component$(() => {
         class={["app-main", agentChatOpen.value ? "agent-open" : ""]}
         style={`padding-left: ${catWidth}; margin-right: ${agentPanelWidthVal}; transition: padding-left 0.2s ease, margin-left 0.2s ease, margin-right 0.2s ease;`}
       >
-        <AppTopbar title={pageTitle} />
+        <AppTopbar title={pageTitle} showDesktopAppTabs />
         <main class="app-content">
           <Slot />
         </main>
@@ -721,7 +887,7 @@ export default component$(() => {
         saving={catSeoSaving}
         onSave$={async (data) => { if (catOnSeoSave.value) await catOnSeoSave.value(data); }}
       />
-      
+
       {pendingInvites.value.length > 0 && (
         <PendingInvitesModal
           invites={pendingInvites.value}

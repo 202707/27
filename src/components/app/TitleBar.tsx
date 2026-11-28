@@ -220,7 +220,7 @@ export default component$<TitleBarProps>(({ title }) => {
         {profileName && title && (
           <span
             data-tauri-drag-region
-            style="font-size:0.75rem;font-weight:500;color:var(--text-secondary);display:flex;align-items:center;gap:0.375rem;white-space:nowrap;user-select:none;pointer-events:none;"
+            style={`font-size:0.75rem;font-weight:500;color:var(--text-secondary);display:flex;align-items:center;gap:0.375rem;white-space:nowrap;user-select:none;pointer-events:none;transition:opacity 180ms ease, transform 240ms cubic-bezier(0.22, 1, 0.36, 1);opacity:${ctx.appTabsBarVisible.value ? "0" : "1"};transform:${ctx.appTabsBarVisible.value ? "translateY(6px)" : "translateY(0)"};`}
           >
             <span>{profileName}</span>
             <span style="opacity:0.5;">—</span>

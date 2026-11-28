@@ -29,7 +29,7 @@ pub fn pages_domain_prompt() -> &'static str {
           * `css`: Scoped CSS under a unique container class (e.g. `.comp-faq-custom { ... }`), min 80px 24px desktop padding, and design system tokens (`var(--surface-1, #09090b)`, `var(--surface-2, #18181b)`, `var(--accent, #38bdf8)`, `var(--text-primary, #ffffff)`, `var(--text-secondary, #a1a1aa)`).\n\
           * `schema`: Explicit field definitions array (`[{ name: \"title\", label: \"Headline\", type: \"text\" }, { name: \"primaryBtnUrl\", label: \"Button Link\", type: \"url\" }, { name: \"bgColor\", label: \"Background Color\", type: \"color\" }]`).\n\
        3. ASSEMBLE INTO PAGE: Call `page_create` (or `page_update`) and assemble the page sections in order, using `{ 'type': 'custom', 'component_id': id }` alongside native sections.\n\
-     - TOOLS: `page_create`, `page_update`, `page_publish`, `page_list`, `page_get_section_schema`, `component_create`, `component_list`.\n\
+     - TOOLS: `page_create`, `page_get`, `page_update`, `page_publish`, `page_list`, `page_get_section_schema`, `component_create`, `component_list`, `component_get`.\n\
      =============================================\n\n"
 }
 
@@ -48,13 +48,13 @@ pub fn pages_command_directive(trimmed: &str) -> Option<&'static str> {
     if trimmed.starts_with("/create-page") {
         Some(
             "=== ACTIVE COMMAND DIRECTIVE: /create-page ===\n\
-             The user invoked `/create-page`. Autonomously assemble a complete, beautiful landing page using tailored native sections (`sc_navbar`, `sc_hero`, `sc_use_cases`, `sc_workspace` or `sc_under_the_hood`, `pricing`, `faq`, `sc_footer`) matching the business context. Call `page_create` in 1 turn and report the page URL.\n\
+             The user invoked `/create-page`. Autonomously assemble a complete, beautiful landing page using tailored native sections (`sc_navbar`, `sc_hero`, `sc_use_cases`, `sc_workspace` or `sc_under_the_hood`, `pricing`, `faq`, `sc_footer`) matching the business context. Call `page_get_section_schema` if you need exact fields, then call `page_create` and report the page URL.\n\
              ==============================================\n\n",
         )
     } else if trimmed.starts_with("/update-page") {
         Some(
             "=== ACTIVE COMMAND DIRECTIVE: /update-page ===\n\
-             The user invoked `/update-page`. Update the page sections or metadata with `page_update`.\n\
+             The user invoked `/update-page`. First fetch the existing page with `page_get` (or `page_list` if ambiguous) so existing sections are preserved, then apply targeted changes with `page_update`.\n\
              ==============================================\n\n",
         )
     } else if trimmed.starts_with("/create-component") {
